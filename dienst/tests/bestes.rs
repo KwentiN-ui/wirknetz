@@ -1,5 +1,5 @@
 //! Frageart "Bestes" (M15 Teil B) über das Protokoll: jede Variante des Ergebnisses, die
-//! Fehler des Baus, Lastfälle und Zusatzgrößen.
+//! Fehler des Baus, Auslegungsfälle und Zusatzgrößen.
 #![expect(
     clippy::panic,
     clippy::many_single_char_names,
@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, BlockName,
-    Eintrag, Frage, GroesseName, Lastfall, ModellName, Optimiert, PunktName, Rolle, Zielrichtung,
+    Auslegungsfall, Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend,
+    BlockName, Eintrag, Frage, GroesseName, ModellName, Optimiert, PunktName, Rolle, Zielrichtung,
 };
 
 const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");
@@ -87,7 +87,7 @@ const KRAN_WERTE: [(&str, &str); 12] = [
     ("n_R", "2"),
 ];
 
-fn kran_anfrage(lastfaelle: Vec<Lastfall>) -> BestesAnfrage {
+fn kran_anfrage(auslegungsfaelle: Vec<Auslegungsfall>) -> BestesAnfrage {
     let mut f = frage("kran", &KRAN_WERTE, &["m_ges"], "Beispielkran");
     f.nachweise = [
         "Nachweis Spannung",
@@ -104,7 +104,7 @@ fn kran_anfrage(lastfaelle: Vec<Lastfall>) -> BestesAnfrage {
         optimiert: ["h", "b", "t_w", "t_f"]
             .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
             .to_vec(),
-        lastfaelle,
+        auslegungsfaelle,
     }
 }
 
@@ -115,8 +115,8 @@ fn gefunden(a: &BestesAntwort) -> &[Bindend] {
     }
 }
 
-fn schwer() -> Lastfall {
-    Lastfall {
+fn schwer() -> Auslegungsfall {
+    Auslegungsfall {
         name: "schwer".into(),
         werte: vec![
             (GroesseName::neu("Q"), "16000".into()),
@@ -126,7 +126,7 @@ fn schwer() -> Lastfall {
 }
 
 #[test]
-fn kran_leichtester_mit_und_ohne_lastfall() {
+fn kran_leichtester_mit_und_ohne_auslegungsfall() {
     let b = bestand();
     let beginn = Instant::now();
     let a = b.bestes(&kran_anfrage(vec![])).unwrap();
@@ -136,7 +136,7 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
     assert!(v.zulaessig);
     assert!(v.ziel_nachher < v.ziel_vorher.unwrap(), "{v:?}");
     assert_eq!(v.frei.len(), 4);
-    assert_eq!(a.lastfaelle, ["Arbeitspunkt"]);
+    assert_eq!(a.auslegungsfaelle, ["Arbeitspunkt"]);
     assert!(
         bindend
             .iter()
@@ -152,23 +152,23 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
         [GroesseName::neu("b"), GroesseName::neu("t_f")]
     );
 
-    // Ein schwerer Lastfall macht den Kran schwerer; ein bindender Nachweis nennt ihn.
+    // Ein schwerer Auslegungsfall macht den Kran schwerer; ein bindender Nachweis nennt ihn.
     let s = b.bestes(&kran_anfrage(vec![schwer()])).unwrap();
     let bindend = gefunden(&s);
-    assert_eq!(s.lastfaelle, ["Arbeitspunkt", "schwer"]);
+    assert_eq!(s.auslegungsfaelle, ["Arbeitspunkt", "schwer"]);
     assert!(s.ergebnis.vorschlag().ziel_nachher > v.ziel_nachher);
-    // Der Arbeitspunkt verletzt Nachweise nur im Lastfall schwer, jeder mit Auslastung über 1.
+    // Der Arbeitspunkt verletzt Nachweise nur im Auslegungsfall schwer, jeder mit Auslastung über 1.
     let start = &s.ergebnis.vorschlag().start_verletzt;
     assert!(!start.is_empty());
     for x in start {
-        assert_eq!(x.lastfall, "schwer");
+        assert_eq!(x.auslegungsfall, "schwer");
         assert!(x.wert.erfuellt() == Some(false), "{x:?}");
         assert!(s.verzeichnis.block(x.block.name()).is_some());
     }
     assert!(
-        bindend
-            .iter()
-            .any(|x| matches!(x, Bindend::Nachweis { lastfall, .. } if lastfall == "schwer")),
+        bindend.iter().any(
+            |x| matches!(x, Bindend::Nachweis { auslegungsfall, .. } if auslegungsfall == "schwer")
+        ),
         "{bindend:?}"
     );
 
@@ -235,7 +235,7 @@ fn getriebe_mit_zusatzgroesse_als_ziel() {
             optimiert: ["a", "bw"]
                 .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
                 .to_vec(),
-            lastfaelle: vec![],
+            auslegungsfaelle: vec![],
         })
         .unwrap();
     let bindend = gefunden(&a);
@@ -272,7 +272,7 @@ fn kein_zulaessiger_entwurf() {
             optimiert: ["x", "y"]
                 .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
                 .to_vec(),
-            lastfaelle: vec![],
+            auslegungsfaelle: vec![],
         })
         .unwrap();
     let BestesErgebnis::NichtErfuellbar {
@@ -315,7 +315,7 @@ fn tabellenmodell_und_messgeraet() {
             ziel: GroesseName::neu("sigH1"),
             richtung: Zielrichtung::Kleinstes,
             optimiert: vec![Optimiert::ohne_bereich(GroesseName::neu("bw"))],
-            lastfaelle: vec![],
+            auslegungsfaelle: vec![],
         })
         .unwrap();
     gefunden(&a);
@@ -347,7 +347,7 @@ fn tabellenmodell_und_messgeraet() {
             optimiert: ["b", "h"]
                 .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
                 .to_vec(),
-            lastfaelle: vec![],
+            auslegungsfaelle: vec![],
         })
         .unwrap();
     gefunden(&a);
@@ -384,23 +384,29 @@ fn fehler_des_baus() {
         fehler(a)
     );
 
-    let a = kran_anfrage(vec![Lastfall {
+    let a = kran_anfrage(vec![Auslegungsfall {
         name: "falsch".into(),
         werte: vec![(GroesseName::neu("h"), "1".into())],
     }]);
     assert!(matches!(
         fehler(a),
-        BestesFehler::LastfallBelegtFreie { .. }
+        BestesFehler::AuslegungsfallBelegtFreie { .. }
     ));
 
-    let a = kran_anfrage(vec![Lastfall {
+    let a = kran_anfrage(vec![Auslegungsfall {
         name: "unlesbar".into(),
         werte: vec![(GroesseName::neu("Q"), "viel".into())],
     }]);
-    assert!(matches!(fehler(a), BestesFehler::LastfallUnlesbar { .. }));
+    assert!(matches!(
+        fehler(a),
+        BestesFehler::AuslegungsfallUnlesbar { .. }
+    ));
 
     let a = kran_anfrage(vec![schwer(), schwer()]);
-    assert!(matches!(fehler(a), BestesFehler::LastfallDoppelt { .. }));
+    assert!(matches!(
+        fehler(a),
+        BestesFehler::AuslegungsfallDoppelt { .. }
+    ));
 
     let mut a = kran();
     a.frage.groessen.push(Eintrag {
@@ -417,7 +423,7 @@ fn fehler_des_baus() {
         ziel: GroesseName::neu("sigH1"),
         richtung: Zielrichtung::Kleinstes,
         optimiert: vec![Optimiert::ohne_bereich(GroesseName::neu("bw"))],
-        lastfaelle: vec![],
+        auslegungsfaelle: vec![],
     };
     let e = fehler(a);
     assert!(matches!(e, BestesFehler::FreieOhneBereich { .. }), "{e:?}");
@@ -444,7 +450,7 @@ fn fehler_des_baus() {
         ziel: GroesseName::neu("K"),
         richtung: Zielrichtung::Kleinstes,
         optimiert: vec![Optimiert::ohne_bereich(GroesseName::neu("n_R"))],
-        lastfaelle: vec![],
+        auslegungsfaelle: vec![],
     };
     let e = fehler(a);
     assert!(

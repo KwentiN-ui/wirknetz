@@ -159,7 +159,7 @@ node pruefung/zeichnen.js http://127.0.0.1:3010 "$kopie"
 | `faelle.js` | Fallblöcke, Stufentabellen, Kennlinien |
 | `frueh.js` | frühe Auslegung (`kran_frueh`) |
 | `diskret.js` | Kataloge, Auswahlen, ganze Zahlen, Nachbarwahl |
-| `bestes.js` | Optimierung, Lastfälle |
+| `bestes.js` | Optimierung, Auslegungsfälle |
 | `teile.js` | Teile, Anschlüsse und Symbole im Bild |
 | `skizze.js` | Skizze öffnen, Werte aus einer Frage, Punkt ziehen, Maß binden, Rückgängig (ändert Dateien) |
 | `skizze_zeichnen.js` | „+ Skizze“ in der Ebene, L-Profil zeichnen und bemaßen (voll bestimmt, überbestimmt rot), Maß an eine Größe binden, Kreisrohr, Rahmenauswahl, Umbenennen (ändert Dateien) |

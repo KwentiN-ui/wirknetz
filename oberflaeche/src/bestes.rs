@@ -1,4 +1,4 @@
-//! Frageart „Bestes“: Ziel, optimierte Größen und Lastfälle in der Frage, das Ergebnis als
+//! Frageart „Bestes“: Ziel, optimierte Größen und Auslegungsfälle in der Frage, das Ergebnis als
 //! Vorschlag über der gewöhnlichen Antwort. Nichts ändert sich, bis man den Vorschlag
 //! übernimmt.
 
@@ -7,9 +7,10 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Blockkennung,
-    Frage, Grenzen, GroesseInfo, GroesseName, Guete, Lastfall, Loesbarkeitsgrenze, Nachweiswert,
-    Optimiert, Rand, Randherkunft, SUCHE_SCHLUESSEL, Suchvorgabe, Vorschlag, Zielrichtung,
+    Auslegungsfall, Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend,
+    Blockkennung, Frage, Grenzen, GroesseInfo, GroesseName, Guete, Loesbarkeitsgrenze,
+    Nachweiswert, Optimiert, Rand, Randherkunft, SUCHE_SCHLUESSEL, Suchvorgabe, Vorschlag,
+    Zielrichtung,
 };
 
 use crate::api;
@@ -64,7 +65,7 @@ impl BestesStand {
                     ziel,
                     richtung,
                     optimiert: v.optimiert,
-                    lastfaelle: v.lastfaelle,
+                    auslegungsfaelle: v.auslegungsfaelle,
                 })
                 .await;
                 if im_browser {
@@ -133,9 +134,9 @@ pub(crate) fn betroffene_groesse(f: &BestesFehler) -> Option<&GroesseName> {
         | BestesFehler::SuchbereichAusserhalbModell { groesse, .. }
         | BestesFehler::SuchbereichDoppelt { groesse }
         | BestesFehler::FreieDiskret { groesse }
-        | BestesFehler::LastfallBelegtFreie { groesse, .. }
-        | BestesFehler::LastfallBelegtUnbekannte { groesse, .. }
-        | BestesFehler::LastfallUnlesbar { groesse, .. } => Some(groesse),
+        | BestesFehler::AuslegungsfallBelegtFreie { groesse, .. }
+        | BestesFehler::AuslegungsfallBelegtUnbekannte { groesse, .. }
+        | BestesFehler::AuslegungsfallUnlesbar { groesse, .. } => Some(groesse),
         BestesFehler::ZielNichtGesucht { ziel } | BestesFehler::ZielOhneFreie { ziel } => {
             Some(ziel)
         }
@@ -143,14 +144,14 @@ pub(crate) fn betroffene_groesse(f: &BestesFehler) -> Option<&GroesseName> {
     }
 }
 
-/// Der Lastfall, den ein Fehler des Baus nennt.
-fn betroffener_lastfall(f: &BestesFehler) -> Option<&str> {
+/// Der Auslegungsfall, den ein Fehler des Baus nennt.
+fn betroffener_auslegungsfall(f: &BestesFehler) -> Option<&str> {
     match f {
-        BestesFehler::LastfallBelegtFreie { lastfall, .. }
-        | BestesFehler::LastfallBelegtUnbekannte { lastfall, .. }
-        | BestesFehler::LastfallUnlesbar { lastfall, .. }
-        | BestesFehler::LastfallDoppelt { lastfall }
-        | BestesFehler::LastfallNichtLoesbar { lastfall, .. } => Some(lastfall),
+        BestesFehler::AuslegungsfallBelegtFreie { auslegungsfall, .. }
+        | BestesFehler::AuslegungsfallBelegtUnbekannte { auslegungsfall, .. }
+        | BestesFehler::AuslegungsfallUnlesbar { auslegungsfall, .. }
+        | BestesFehler::AuslegungsfallDoppelt { auslegungsfall }
+        | BestesFehler::AuslegungsfallNichtLoesbar { auslegungsfall, .. } => Some(auslegungsfall),
         _ => None,
     }
 }
@@ -660,11 +661,11 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
     .into_any()
 }
 
-/// Warum Suche und Lastfälle nicht mit einer Frage über einen Bereich gehen.
+/// Warum Suche und Auslegungsfälle nicht mit einer Frage über einen Bereich gehen.
 fn bereich_sperre() -> &'static str {
     t!(
-        "Die Frage läuft über einen Bereich; die Suche nach dem Besten und Lastfälle brauchen einen festen Wert jeder bekannten Größe. Erst die Rolle „über Bereich“ zurück auf „bekannt“ stellen.",
-        "The question runs over a range; the search for the best and load cases need a fixed value of every known quantity. First set the role “over range” back to “known”."
+        "Die Frage läuft über einen Bereich; die Suche nach dem Besten und Auslegungsfälle brauchen einen festen Wert jeder bekannten Größe. Erst die Rolle „über Bereich“ zurück auf „bekannt“ stellen.",
+        "The question runs over a range; the search for the best and design cases need a fixed value of every known quantity. First set the role “over range” back to “known”."
     )
 }
 
@@ -808,7 +809,7 @@ fn ZielZeile(
     }
 }
 
-/// Abschnitt „Optimierung“ in der Frage: Ziel, optimierte Größen mit Suchbereich, Lastfälle,
+/// Abschnitt „Optimierung“ in der Frage: Ziel, optimierte Größen mit Suchbereich, Auslegungsfälle,
 /// Knopf „Bestes suchen“ und ein kurzer Hinweis. Ohne Ziel eine Zeile.
 #[component]
 pub(crate) fn SuchEingabe(
@@ -822,15 +823,15 @@ pub(crate) fn SuchEingabe(
     bekannte: Signal<Vec<GroesseInfo>>,
     /// Optimierte Größen.
     variiert: RwSignal<Vec<OptZeile>>,
-    /// Weitere Lastfälle.
-    lastfaelle: RwSignal<Vec<Lastfall>>,
-    /// Punkte des Modells mit ihren bekannten, nicht optimierten Werten, als Lastfall
+    /// Weitere Auslegungsfälle.
+    auslegungsfaelle: RwSignal<Vec<Auslegungsfall>>,
+    /// Punkte des Modells mit ihren bekannten, nicht optimierten Werten, als Auslegungsfall
     /// übernehmbar.
     #[prop(into)]
-    punkte: Signal<Vec<Lastfall>>,
+    punkte: Signal<Vec<Auslegungsfall>>,
     /// Startet die Suche.
     suchen: Callback<()>,
-    /// Die Frage hat Größen über einem Bereich: Suche und Lastfälle gehen dann nicht.
+    /// Die Frage hat Größen über einem Bereich: Suche und Auslegungsfälle gehen dann nicht.
     #[prop(into)]
     ueber_bereich: Signal<bool>,
 ) -> impl IntoView {
@@ -861,11 +862,11 @@ pub(crate) fn SuchEingabe(
                 {move || leer().then(|| view! {
                     <p class="rest">{t!("Noch keine: Setze den Haken „optimieren“ an einer bekannten Größe.", "None yet: tick “optimise” on a known quantity.")}</p>
                 })}
-                <h4>{t!("Lastfälle", "Load cases")}</h4>
+                <h4>{t!("Auslegungsfälle", "Design cases")}</h4>
                 {move || if ueber_bereich.get() {
                     view! { <p class="rest" data-bestes-gesperrt="">{bereich_sperre()}</p> }.into_any()
                 } else {
-                    view! { <LastfallWahl lastfaelle punkte fehler/> }.into_any()
+                    view! { <AuslegungsfallWahl auslegungsfaelle punkte fehler/> }.into_any()
                 }}
             }
         })
@@ -896,7 +897,7 @@ pub(crate) fn SuchEingabe(
                     <summary>{t!("Was die Optimierung tut", "What the optimisation does")}</summary>
                     <p>{t!("Ziel: die gesuchte Größe, die möglichst klein oder groß werden soll.", "Goal: the sought quantity that should become as small or large as possible.")}</p>
                     <p>{t!("Optimierte Größen: bekannte Größen, die die Suche innerhalb ihres Suchbereichs verändern darf; alle anderen bleiben, wie sie sind. Die Suche startet von einem Raster im Suchbereich und, wenn er Werte hat, vom Arbeitspunkt.", "Optimised quantities: known quantities the search may change within their search range; all others stay as they are. The search starts from a grid in the search range and, if it has values, from the working point.")}</p>
-                    <p>{t!("Nachweise: Jeder gewählte Nachweis muss am Ergebnis in jedem Lastfall gelten. Das Ergebnis ist ein Vorschlag; nichts ändert sich, bis du ihn übernimmst.", "Checks: every chosen check must hold at the result in every load case. The result is a proposal; nothing changes until you apply it.")}</p>
+                    <p>{t!("Nachweise: Jeder gewählte Nachweis muss am Ergebnis in jedem Auslegungsfall gelten. Das Ergebnis ist ein Vorschlag; nichts ändert sich, bis du ihn übernimmst.", "Checks: every chosen check must hold at the result in every design case. The result is a proposal; nothing changes until you apply it.")}</p>
                 </details>
             }
         })
@@ -911,11 +912,11 @@ pub(crate) fn SuchEingabe(
     }
 }
 
-/// Liste der Lastfälle mit Eingabe `Name` und `Q=16000, L=26`.
+/// Liste der Auslegungsfälle mit Eingabe `Name` und `Q=16000, L=26`.
 #[component]
-fn LastfallWahl(
-    lastfaelle: RwSignal<Vec<Lastfall>>,
-    punkte: Signal<Vec<Lastfall>>,
+fn AuslegungsfallWahl(
+    auslegungsfaelle: RwSignal<Vec<Auslegungsfall>>,
+    punkte: Signal<Vec<Auslegungsfall>>,
     fehler: Memo<Option<BestesFehler>>,
 ) -> impl IntoView {
     let name = RwSignal::new(String::new());
@@ -926,8 +927,8 @@ fn LastfallWahl(
             name.get_untracked().trim(),
             werte.get_untracked().replace(';', ",")
         );
-        if let Some(l) = Lastfall::aus_wert(&text) {
-            lastfaelle.update(|v| {
+        if let Some(l) = Auslegungsfall::aus_wert(&text) {
+            auslegungsfaelle.update(|v| {
                 v.retain(|x| x.name != l.name);
                 v.push(l);
             });
@@ -935,22 +936,22 @@ fn LastfallWahl(
             werte.set(String::new());
         }
     };
-    let als_lastfall = move |l: Lastfall| {
-        lastfaelle.update(|v| {
+    let als_auslegungsfall = move |l: Auslegungsfall| {
+        auslegungsfaelle.update(|v| {
             v.retain(|x| x.name != l.name);
             v.push(l);
         });
     };
     view! {
-        <div class="lastfaelle">
-            <p class="rest">{t!("Der Arbeitspunkt ist der erste Lastfall; jeder weitere ändert bekannte, nicht optimierte Größen. Die Nachweise gelten in allen.", "The working point is the first load case; each further one changes known, non-optimised quantities. The checks hold in all of them.")}</p>
+        <div class="auslegungsfaelle">
+            <p class="rest">{t!("Der Arbeitspunkt ist der erste Auslegungsfall; jeder weitere ändert bekannte, nicht optimierte Größen. Die Nachweise gelten in allen.", "The working point is the first design case; each further one changes known, non-optimised quantities. The checks hold in all of them.")}</p>
             <ul>
-                <For each=move || lastfaelle.get() key=|l| l.als_wert() let(l)>
+                <For each=move || auslegungsfaelle.get() key=|l| l.als_wert() let(l)>
                     {
                         let n = l.name.clone();
                         let markiert = {
                             let n = n.clone();
-                            move || fehler.with(|f| f.as_ref().and_then(betroffener_lastfall) == Some(n.as_str()))
+                            move || fehler.with(|f| f.as_ref().and_then(betroffener_auslegungsfall) == Some(n.as_str()))
                         };
                         let werte = l
                             .werte
@@ -959,27 +960,27 @@ fn LastfallWahl(
                             .collect::<Vec<_>>()
                             .join(", ");
                         view! {
-                            <li class="lastfall" class:fehler=markiert>
+                            <li class="auslegungsfall" class:fehler=markiert>
                                 <strong>{l.name.clone()}</strong> ": " {werte} " "
-                                <button type="button" on:click=move |_| lastfaelle.update(|v| v.retain(|x| x.name != n))>{t!("Entfernen", "Remove")}</button>
+                                <button type="button" on:click=move |_| auslegungsfaelle.update(|v| v.retain(|x| x.name != n))>{t!("Entfernen", "Remove")}</button>
                             </li>
                         }
                     }
                 </For>
             </ul>
             <label class="suche">
-                {t!("Lastfall ", "Load case ")}
+                {t!("Auslegungsfall ", "Design case ")}
                 <input
-                    class="lastfall-name"
-                    aria-label=t!("Name des Lastfalls", "Name of the load case")
+                    class="auslegungsfall-name"
+                    aria-label=t!("Name des Auslegungsfalls", "Name of the design case")
                     placeholder="Name"
                     prop:value=move || name.get()
                     on:input:target=move |ev| name.set(ev.target().value())
                 />
                 " "
                 <input
-                    class="lastfall-werte"
-                    aria-label=t!("Werte des Lastfalls", "Values of the load case")
+                    class="auslegungsfall-werte"
+                    aria-label=t!("Werte des Auslegungsfalls", "Values of the design case")
                     placeholder="Q=16000, L=26"
                     prop:value=move || werte.get()
                     on:input:target=move |ev| werte.set(ev.target().value())
@@ -991,7 +992,7 @@ fn LastfallWahl(
                     }
                 />
                 " "
-                <button type="button" on:click=move |_| hinzu()>{t!("Lastfall anlegen", "Create load case")}</button>
+                <button type="button" on:click=move |_| hinzu()>{t!("Auslegungsfall anlegen", "Create design case")}</button>
             </label>
             {move || {
                 let knoepfe = punkte
@@ -999,8 +1000,8 @@ fn LastfallWahl(
                     .into_iter()
                     .filter(|l| !l.werte.is_empty())
                     .map(|l| {
-                        let titel = t!(format!("Punkt {} als Lastfall", l.name), format!("Point {} as load case", l.name));
-                        view! { <button type="button" on:click=move |_| als_lastfall(l.clone())>{titel}</button> }
+                        let titel = t!(format!("Punkt {} als Auslegungsfall", l.name), format!("Point {} as design case", l.name));
+                        view! { <button type="button" on:click=move |_| als_auslegungsfall(l.clone())>{titel}</button> }
                     })
                     .collect_view();
                 view! { <p class="punkte">{knoepfe}</p> }
@@ -1165,12 +1166,12 @@ pub(crate) fn VorschlagBereich() -> impl IntoView {
     .into_any()
 }
 
-/// Lastfall im Satz: Mit nur dem Arbeitspunkt wird er nicht genannt.
-fn im_lastfall(a: &BestesAntwort, lastfall: &str) -> String {
-    if a.lastfaelle.len() > 1 {
+/// Auslegungsfall im Satz: Mit nur dem Arbeitspunkt wird er nicht genannt.
+fn im_auslegungsfall(a: &BestesAntwort, auslegungsfall: &str) -> String {
+    if a.auslegungsfaelle.len() > 1 {
         t!(
-            format!(" im Lastfall {lastfall}"),
-            format!(" in load case {lastfall}")
+            format!(" im Auslegungsfall {auslegungsfall}"),
+            format!(" in design case {auslegungsfall}")
         )
     } else {
         String::new()
@@ -1276,18 +1277,18 @@ fn kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
 }
 
 /// Satz zum unzulässigen Arbeitspunkt: „Der Arbeitspunkt verletzt Nachweis Durchbiegung
-/// (Auslastung 1,31) und Nachweis Beulen (Auslastung 1,05) im Lastfall schwer; der Vorschlag
-/// ist der beste zulässige Entwurf von dort aus.“ Je Lastfall eine Gruppe, in der Reihenfolge
-/// der Lastfälle.
+/// (Auslastung 1,31) und Nachweis Beulen (Auslastung 1,05) im Auslegungsfall schwer; der Vorschlag
+/// ist der beste zulässige Entwurf von dort aus.“ Je Auslegungsfall eine Gruppe, in der Reihenfolge
+/// der Auslegungsfälle.
 fn start_satz(a: &BestesAntwort, v: &Vorschlag) -> String {
     let gruppen: Vec<String> = a
-        .lastfaelle
+        .auslegungsfaelle
         .iter()
         .filter_map(|lf| {
             let namen: Vec<String> = v
                 .start_verletzt
                 .iter()
-                .filter(|x| &x.lastfall == lf)
+                .filter(|x| &x.auslegungsfall == lf)
                 .map(|x| format!("{} ({})", x.block, nachweiswert(x.wert)))
                 .collect();
             let liste = match namen.split_last() {
@@ -1298,7 +1299,7 @@ fn start_satz(a: &BestesAntwort, v: &Vorschlag) -> String {
                     format!("{} and {letzter}", davor.join(", "))
                 ),
             };
-            Some(format!("{liste}{}", im_lastfall(a, lf)))
+            Some(format!("{liste}{}", im_auslegungsfall(a, lf)))
         })
         .collect();
     t!(
@@ -1546,17 +1547,17 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
     match b {
         Bindend::Nachweis {
             block,
-            lastfall,
+            auslegungsfall,
             preis: p,
         } => t!(
             format!(
                 "{block} bindet{}: {}",
-                im_lastfall(a, lastfall),
+                im_auslegungsfall(a, auslegungsfall),
                 preis(&GroesseName::neu(t!("Grenze", "limit")), *p)
             ),
             format!(
                 "{block} binds{}: {}",
-                im_lastfall(a, lastfall),
+                im_auslegungsfall(a, auslegungsfall),
                 preis(&GroesseName::neu(t!("Grenze", "limit")), *p)
             )
         ),
@@ -1596,38 +1597,47 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
         }
         Bindend::Fallgrenze {
             block,
-            lastfall,
+            auslegungsfall,
             fall,
             nachbar,
         } => t!(
             format!(
                 "{block} liegt{} am Fallwechsel von {fall} zu {nachbar}; jenseits wird {} nicht besser",
-                im_lastfall(a, lastfall),
+                im_auslegungsfall(a, auslegungsfall),
                 a.ziel
             ),
             format!(
                 "{block} lies{} at the case change from {fall} to {nachbar}; beyond it {} does not get better",
-                im_lastfall(a, lastfall),
+                im_auslegungsfall(a, auslegungsfall),
                 a.ziel
             )
         ),
-        Bindend::Loesbarkeit { lastfall, grenze } => match grenze {
+        Bindend::Loesbarkeit {
+            auslegungsfall,
+            grenze,
+        } => match grenze {
             Loesbarkeitsgrenze::Bereich { groesse, rand } => t!(
                 format!(
                     "Weiter geht es nicht, weil {groesse}{} den {} Rand seines Bereichs erreicht",
-                    im_lastfall(a, lastfall),
+                    im_auslegungsfall(a, auslegungsfall),
                     rand_wort(*rand)
                 ),
                 format!(
                     "It cannot go further because {groesse}{} reaches the {} edge of its range",
-                    im_lastfall(a, lastfall),
+                    im_auslegungsfall(a, auslegungsfall),
                     rand_wort(*rand)
                 )
             ),
             Loesbarkeitsgrenze::Fehler(f) => {
                 t!(
-                    format!("Weiter geht es nicht{}: {f}", im_lastfall(a, lastfall)),
-                    format!("It cannot go further{}: {f}", im_lastfall(a, lastfall))
+                    format!(
+                        "Weiter geht es nicht{}: {f}",
+                        im_auslegungsfall(a, auslegungsfall)
+                    ),
+                    format!(
+                        "It cannot go further{}: {f}",
+                        im_auslegungsfall(a, auslegungsfall)
+                    )
                 )
             }
         },
@@ -1697,7 +1707,7 @@ fn listen(a: &BestesAntwort, v: &Vorschlag) -> AnyView {
             .iter()
             .map(|x| {
                 view! {
-                    <li>{t!(format!("{} verletzt{}: {}", x.block, im_lastfall(a, &x.lastfall), nachweiswert(x.wert)), format!("{} fails{}: {}", x.block, im_lastfall(a, &x.lastfall), nachweiswert(x.wert)))}</li>
+                    <li>{t!(format!("{} verletzt{}: {}", x.block, im_auslegungsfall(a, &x.auslegungsfall), nachweiswert(x.wert)), format!("{} fails{}: {}", x.block, im_auslegungsfall(a, &x.auslegungsfall), nachweiswert(x.wert)))}</li>
                 }
             })
             .collect_view();
@@ -1713,12 +1723,12 @@ fn listen(a: &BestesAntwort, v: &Vorschlag) -> AnyView {
             .iter()
             .map(|n| {
                 view! {
-                    <li>{format!("{}{}: {}", n.block, im_lastfall(a, &n.lastfall), nachweiswert(n.wert))}</li>
+                    <li>{format!("{}{}: {}", n.block, im_auslegungsfall(a, &n.auslegungsfall), nachweiswert(n.wert))}</li>
                 }
             })
             .collect_view();
-        let titel = if a.lastfaelle.len() > 1 {
-            t!("Weitere Nachweise am Vorschlag (je Nachweis der maßgebende Lastfall)", "Further checks at the proposal (governing load case per check)")
+        let titel = if a.auslegungsfaelle.len() > 1 {
+            t!("Weitere Nachweise am Vorschlag (je Nachweis der maßgebende Auslegungsfall)", "Further checks at the proposal (governing design case per check)")
         } else {
             t!("Weitere Nachweise am Vorschlag", "Further checks at the proposal")
         };

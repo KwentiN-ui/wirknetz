@@ -4,8 +4,8 @@
 //!
 //! In der Adresse: `ziel=m_ges:kleinstes`, je optimierte Größe `variiert=h` oder mit
 //! Suchbereich `variiert=L:0.1..0.4` (der Schlüssel `frei` gehört der Rolle
-//! [`crate::Rolle::Frei`]), je Lastfall
-//! `lastfall=schwer:Q=20000,L=28`, und `suche=1`, solange der Vorschlag gezeigt wird.
+//! [`crate::Rolle::Frei`]), je Auslegungsfall
+//! `auslegungsfall=schwer:Q=20000,L=28`, und `suche=1`, solange der Vorschlag gezeigt wird.
 
 use std::fmt;
 
@@ -21,12 +21,12 @@ pub const ZIEL_SCHLUESSEL: &str = "ziel";
 /// Schlüssel einer optimierten Größe der Suche (mehrfach), Wert `Größe` oder
 /// `Größe:von..bis`.
 pub const VARIIERT_SCHLUESSEL: &str = "variiert";
-/// Schlüssel eines Lastfalls (mehrfach), Wert `Name:Größe=Wert,Größe=Wert`.
-pub const LASTFALL_SCHLUESSEL: &str = "lastfall";
+/// Schlüssel eines Auslegungsfalls (mehrfach), Wert `Name:Größe=Wert,Größe=Wert`.
+pub const AUSLEGUNGSFALL_SCHLUESSEL: &str = "auslegungsfall";
 /// Schlüssel, der die Suche auslöst und den Vorschlag zeigt.
 pub const SUCHE_SCHLUESSEL: &str = "suche";
 
-/// Name des Lastfalls, der der Arbeitspunkt selbst ist; er steht immer zuerst, und in ihm
+/// Name des Auslegungsfalls, der der Arbeitspunkt selbst ist; er steht immer zuerst, und in ihm
 /// zählt das Ziel.
 pub const ARBEITSPUNKT: &str = "Arbeitspunkt";
 
@@ -69,17 +69,17 @@ impl fmt::Display for Zielrichtung {
     }
 }
 
-/// Ein benannter Lastfall: Werte bekannter, nicht optimierter Größen, die vom Arbeitspunkt
+/// Ein benannter Auslegungsfall: Werte bekannter, nicht optimierter Größen, die vom Arbeitspunkt
 /// abweichen. Werte als Text wie eingegeben.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Lastfall {
+pub struct Auslegungsfall {
     /// Name, etwa `schwer`.
     pub name: String,
     /// Abweichende Werte.
     pub werte: Vec<(GroesseName, String)>,
 }
 
-impl Lastfall {
+impl Auslegungsfall {
     /// Wert in der Adresse: `schwer:Q=20000,L=28`.
     #[must_use]
     pub fn als_wert(&self) -> String {
@@ -92,7 +92,7 @@ impl Lastfall {
         format!("{}:{werte}", self.name)
     }
 
-    /// Lastfall aus seinem Wert in der Adresse; `None` ohne Namen. Paare ohne `=` werden
+    /// Auslegungsfall aus seinem Wert in der Adresse; `None` ohne Namen. Paare ohne `=` werden
     /// übergangen.
     #[must_use]
     pub fn aus_wert(w: &str) -> Option<Self> {
@@ -165,7 +165,7 @@ impl Optimiert {
     }
 }
 
-/// Was die Suche will: Ziel, Richtung, optimierte Größen, Lastfälle. Steht in der Adresse
+/// Was die Suche will: Ziel, Richtung, optimierte Größen, Auslegungsfälle. Steht in der Adresse
 /// neben der Frage.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Suchvorgabe {
@@ -173,8 +173,8 @@ pub struct Suchvorgabe {
     pub ziel: Option<(GroesseName, Zielrichtung)>,
     /// Optimierte Größen in der Reihenfolge der Angabe, je höchstens einmal.
     pub optimiert: Vec<Optimiert>,
-    /// Weitere Lastfälle nach dem Arbeitspunkt.
-    pub lastfaelle: Vec<Lastfall>,
+    /// Weitere Auslegungsfälle nach dem Arbeitspunkt.
+    pub auslegungsfaelle: Vec<Auslegungsfall>,
 }
 
 impl Suchvorgabe {
@@ -199,7 +199,7 @@ impl Suchvorgabe {
                         v.optimiert.push(o);
                     }
                 }
-                LASTFALL_SCHLUESSEL => v.lastfaelle.extend(Lastfall::aus_wert(w)),
+                AUSLEGUNGSFALL_SCHLUESSEL => v.auslegungsfaelle.extend(Auslegungsfall::aus_wert(w)),
                 _ => {}
             }
         }
@@ -219,9 +219,9 @@ impl Suchvorgabe {
                 .map(|o| (VARIIERT_SCHLUESSEL, o.als_wert())),
         );
         paare.extend(
-            self.lastfaelle
+            self.auslegungsfaelle
                 .iter()
-                .map(|l| (LASTFALL_SCHLUESSEL, l.als_wert())),
+                .map(|l| (AUSLEGUNGSFALL_SCHLUESSEL, l.als_wert())),
         );
         paare
     }
@@ -238,8 +238,8 @@ pub struct BestesAnfrage {
     pub richtung: Zielrichtung,
     /// Optimierte Größen, bekannt in der Frage, je mit Suchbereich.
     pub optimiert: Vec<Optimiert>,
-    /// Weitere Lastfälle; der Arbeitspunkt gilt immer als erster.
-    pub lastfaelle: Vec<Lastfall>,
+    /// Weitere Auslegungsfälle; der Arbeitspunkt gilt immer als erster.
+    pub auslegungsfaelle: Vec<Auslegungsfall>,
 }
 
 /// Woher ein Rand der Suche stammt.
@@ -274,13 +274,13 @@ pub struct Freiwert {
     pub am_rand: Option<Suchrand>,
 }
 
-/// Stand eines Nachweises am Vorschlag im maßgebenden Lastfall.
+/// Stand eines Nachweises am Vorschlag im maßgebenden Auslegungsfall.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Vorschlagsnachweis {
     /// Der Nachweis.
     pub block: Blockkennung,
-    /// Der maßgebende Lastfall: der mit der größten Auslastung oder dem kleinsten Abstand.
-    pub lastfall: String,
+    /// Der maßgebende Auslegungsfall: der mit der größten Auslastung oder dem kleinsten Abstand.
+    pub auslegungsfall: String,
     /// Auslastung oder Abstand.
     pub wert: Nachweiswert,
 }
@@ -321,9 +321,9 @@ pub struct Vorschlag {
     pub ziel_vorher: Option<f64>,
     /// Ziel am Vorschlag.
     pub ziel_nachher: f64,
-    /// `true`, wenn alle Nachweise in allen Lastfällen erfüllt sind.
+    /// `true`, wenn alle Nachweise in allen Auslegungsfällen erfüllt sind.
     pub zulaessig: bool,
-    /// Am Arbeitspunkt verletzte Nachweise je Lastfall; leer, wenn er zulässig ist.
+    /// Am Arbeitspunkt verletzte Nachweise je Auslegungsfall; leer, wenn er zulässig ist.
     pub start_verletzt: Vec<Verletzt>,
     /// Zahl der Schritte.
     pub schritte: usize,
@@ -343,7 +343,7 @@ pub struct Vorschlag {
     /// gibt es kein „vorher“.
     #[serde(default)]
     pub start_ausserhalb: Vec<GroesseName>,
-    /// Alle Nachweise am Vorschlag, je im maßgebenden Lastfall.
+    /// Alle Nachweise am Vorschlag, je im maßgebenden Auslegungsfall.
     pub nachweise: Vec<Vorschlagsnachweis>,
 }
 
@@ -368,8 +368,8 @@ pub enum Bindend {
     Nachweis {
         /// Der Nachweis.
         block: Blockkennung,
-        /// Der Lastfall.
-        lastfall: String,
+        /// Der Auslegungsfall.
+        auslegungsfall: String,
         /// Einfluss der Grenze auf das Ziel.
         preis: Einfluss,
     },
@@ -390,8 +390,8 @@ pub enum Bindend {
     Fallgrenze {
         /// Der Fallblock.
         block: Blockkennung,
-        /// Der Lastfall.
-        lastfall: String,
+        /// Der Auslegungsfall.
+        auslegungsfall: String,
         /// Fall am Ergebnis.
         fall: FallName,
         /// Fall jenseits der Grenze.
@@ -399,8 +399,8 @@ pub enum Bindend {
     },
     /// Jenseits hat das Netz keine Lösung; ohne Preis.
     Loesbarkeit {
-        /// Der Lastfall.
-        lastfall: String,
+        /// Der Auslegungsfall.
+        auslegungsfall: String,
         /// Der Grund.
         grenze: Loesbarkeitsgrenze,
     },
@@ -411,8 +411,8 @@ pub enum Bindend {
 pub struct Verletzt {
     /// Der Nachweis.
     pub block: Blockkennung,
-    /// Der Lastfall.
-    pub lastfall: String,
+    /// Der Auslegungsfall.
+    pub auslegungsfall: String,
     /// Auslastung oder Abstand.
     pub wert: Nachweiswert,
 }
@@ -471,8 +471,8 @@ pub struct BestesAntwort {
     pub ziel: GroesseName,
     /// Kleinstes oder größtes.
     pub richtung: Zielrichtung,
-    /// Die Lastfälle, der Arbeitspunkt zuerst.
-    pub lastfaelle: Vec<String>,
+    /// Die Auslegungsfälle, der Arbeitspunkt zuerst.
+    pub auslegungsfaelle: Vec<String>,
     /// Das Ergebnis.
     pub ergebnis: BestesErgebnis,
     /// Angaben zu allen genannten Größen und Blöcken.
@@ -565,38 +565,38 @@ pub enum BestesFehler {
         /// Fehler des ersten Starts.
         erster: Box<BestesFehler>,
     },
-    /// Ein Lastfall belegt eine freie Größe.
-    LastfallBelegtFreie {
-        /// Der Lastfall.
-        lastfall: String,
+    /// Ein Auslegungsfall belegt eine freie Größe.
+    AuslegungsfallBelegtFreie {
+        /// Der Auslegungsfall.
+        auslegungsfall: String,
         /// Die Größe.
         groesse: GroesseName,
     },
-    /// Ein Lastfall belegt eine Größe, die in der Frage nicht bekannt ist.
-    LastfallBelegtUnbekannte {
-        /// Der Lastfall.
-        lastfall: String,
+    /// Ein Auslegungsfall belegt eine Größe, die in der Frage nicht bekannt ist.
+    AuslegungsfallBelegtUnbekannte {
+        /// Der Auslegungsfall.
+        auslegungsfall: String,
         /// Die Größe.
         groesse: GroesseName,
     },
-    /// Ein Wert eines Lastfalls ist keine Zahl.
-    LastfallUnlesbar {
-        /// Der Lastfall.
-        lastfall: String,
+    /// Ein Wert eines Auslegungsfalls ist keine Zahl.
+    AuslegungsfallUnlesbar {
+        /// Der Auslegungsfall.
+        auslegungsfall: String,
         /// Die Größe.
         groesse: GroesseName,
         /// Die Eingabe.
         eingabe: String,
     },
-    /// Zwei Lastfälle tragen denselben Namen.
-    LastfallDoppelt {
+    /// Zwei Auslegungsfälle tragen denselben Namen.
+    AuslegungsfallDoppelt {
         /// Der Name.
-        lastfall: String,
+        auslegungsfall: String,
     },
-    /// Der Arbeitspunkt ist in einem Lastfall nicht lösbar.
-    LastfallNichtLoesbar {
-        /// Der Lastfall.
-        lastfall: String,
+    /// Der Arbeitspunkt ist in einem Auslegungsfall nicht lösbar.
+    AuslegungsfallNichtLoesbar {
+        /// Der Auslegungsfall.
+        auslegungsfall: String,
         /// Der Fehler.
         fehler: Box<FrageFehler>,
     },
@@ -608,41 +608,50 @@ pub enum BestesFehler {
 }
 
 impl BestesFehler {
-    /// Satz der Fehler eines Lastfalls.
-    fn lastfall_satz(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    /// Satz der Fehler eines Auslegungsfalls.
+    fn auslegungsfall_satz(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LastfallBelegtFreie { lastfall, groesse } => schreibe!(
+            Self::AuslegungsfallBelegtFreie {
+                auslegungsfall,
+                groesse,
+            } => schreibe!(
                 f,
-                "Lastfall {lastfall} belegt die optimierte Größe {groesse}; ein Lastfall ändert \
+                "Auslegungsfall {auslegungsfall} belegt die optimierte Größe {groesse}; ein Auslegungsfall ändert \
                  nur bekannte, nicht optimierte Größen.",
-                "Load case {lastfall} sets the optimised quantity {groesse}; a load case only \
+                "Design case {auslegungsfall} sets the optimised quantity {groesse}; a design case only \
                  changes known, non-optimised quantities."
             ),
-            Self::LastfallBelegtUnbekannte { lastfall, groesse } => schreibe!(
+            Self::AuslegungsfallBelegtUnbekannte {
+                auslegungsfall,
+                groesse,
+            } => schreibe!(
                 f,
-                "Lastfall {lastfall} belegt {groesse}, das in der Frage nicht bekannt ist.",
-                "Load case {lastfall} sets {groesse}, which is not known in the question."
+                "Auslegungsfall {auslegungsfall} belegt {groesse}, das in der Frage nicht bekannt ist.",
+                "Design case {auslegungsfall} sets {groesse}, which is not known in the question."
             ),
-            Self::LastfallUnlesbar {
-                lastfall,
+            Self::AuslegungsfallUnlesbar {
+                auslegungsfall,
                 groesse,
                 eingabe,
             } => schreibe!(
                 f,
-                "Lastfall {lastfall}: „{eingabe}“ ist keine Zahl für {groesse}.",
-                "Load case {lastfall}: “{eingabe}” is not a number for {groesse}."
+                "Auslegungsfall {auslegungsfall}: „{eingabe}“ ist keine Zahl für {groesse}.",
+                "Design case {auslegungsfall}: “{eingabe}” is not a number for {groesse}."
             ),
-            Self::LastfallDoppelt { lastfall } => {
+            Self::AuslegungsfallDoppelt { auslegungsfall } => {
                 schreibe!(
                     f,
-                    "Zwei Lastfälle heißen {lastfall}.",
-                    "Two load cases are called {lastfall}."
+                    "Zwei Auslegungsfälle heißen {auslegungsfall}.",
+                    "Two design cases are called {auslegungsfall}."
                 )
             }
-            Self::LastfallNichtLoesbar { lastfall, fehler } => schreibe!(
+            Self::AuslegungsfallNichtLoesbar {
+                auslegungsfall,
+                fehler,
+            } => schreibe!(
                 f,
-                "Der Arbeitspunkt ist im Lastfall {lastfall} nicht lösbar: {fehler}",
-                "The working point cannot be solved in load case {lastfall}: {fehler}"
+                "Der Arbeitspunkt ist im Auslegungsfall {auslegungsfall} nicht lösbar: {fehler}",
+                "The working point cannot be solved in design case {auslegungsfall}: {fehler}"
             ),
             _ => Ok(()),
         }
@@ -774,11 +783,11 @@ impl fmt::Display for BestesFehler {
                     "A check cannot be evaluated at the working point: {text}"
                 )
             }
-            Self::LastfallBelegtFreie { .. }
-            | Self::LastfallBelegtUnbekannte { .. }
-            | Self::LastfallUnlesbar { .. }
-            | Self::LastfallDoppelt { .. }
-            | Self::LastfallNichtLoesbar { .. } => self.lastfall_satz(f),
+            Self::AuslegungsfallBelegtFreie { .. }
+            | Self::AuslegungsfallBelegtUnbekannte { .. }
+            | Self::AuslegungsfallUnlesbar { .. }
+            | Self::AuslegungsfallDoppelt { .. }
+            | Self::AuslegungsfallNichtLoesbar { .. } => self.auslegungsfall_satz(f),
             Self::KeinStartLoesbar { starts, erster } => schreibe!(
                 f,
                 "Keiner der {starts} Starts ist lösbar; der erste: {erster}",
@@ -813,7 +822,7 @@ mod tests {
                     }),
                 },
             ],
-            lastfaelle: vec![Lastfall {
+            auslegungsfaelle: vec![Auslegungsfall {
                 name: "schwer".into(),
                 werte: vec![
                     (GroesseName::neu("Q"), "20000".into()),
@@ -825,14 +834,14 @@ mod tests {
         assert!(paare.contains(&("ziel", "m_ges:kleinstes".to_owned())));
         assert!(paare.contains(&("variiert", "h".to_owned())));
         assert!(paare.contains(&("variiert", "L:0.1..0.4".to_owned())));
-        assert!(paare.contains(&("lastfall", "schwer:Q=20000,L=28".to_owned())));
+        assert!(paare.contains(&("auslegungsfall", "schwer:Q=20000,L=28".to_owned())));
         let zurueck = Suchvorgabe::aus_abfrage(paare.iter().map(|(k, w)| (*k, w.as_str())));
         assert_eq!(zurueck, v);
         assert_eq!(
             Suchvorgabe::aus_abfrage([("ziel", "m_ges:mittleres")]).ziel,
             None
         );
-        assert_eq!(Lastfall::aus_wert(":Q=1"), None);
+        assert_eq!(Auslegungsfall::aus_wert(":Q=1"), None);
         // Alte Adressen ohne Bereich, unlesbarer Bereich zählt als keiner, doppelt einmal.
         let alt = Suchvorgabe::aus_abfrage([
             ("variiert", "h"),
@@ -843,7 +852,10 @@ mod tests {
             alt.optimiert,
             ["h", "b"].map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
         );
-        assert_eq!(Lastfall::aus_wert("leer").map(|l| l.werte.len()), Some(0));
+        assert_eq!(
+            Auslegungsfall::aus_wert("leer").map(|l| l.werte.len()),
+            Some(0)
+        );
     }
 
     #[test]
@@ -883,24 +895,24 @@ mod tests {
             BestesFehler::UnterStaerke { bloecke: vec![] },
             BestesFehler::Arbeitspunkt(Box::new(ff.clone())),
             BestesFehler::NachweisAmArbeitspunkt { text: "x.".into() },
-            BestesFehler::LastfallBelegtFreie {
-                lastfall: "s".into(),
+            BestesFehler::AuslegungsfallBelegtFreie {
+                auslegungsfall: "s".into(),
                 groesse: g(),
             },
-            BestesFehler::LastfallBelegtUnbekannte {
-                lastfall: "s".into(),
+            BestesFehler::AuslegungsfallBelegtUnbekannte {
+                auslegungsfall: "s".into(),
                 groesse: g(),
             },
-            BestesFehler::LastfallUnlesbar {
-                lastfall: "s".into(),
+            BestesFehler::AuslegungsfallUnlesbar {
+                auslegungsfall: "s".into(),
                 groesse: g(),
                 eingabe: "x".into(),
             },
-            BestesFehler::LastfallDoppelt {
-                lastfall: "s".into(),
+            BestesFehler::AuslegungsfallDoppelt {
+                auslegungsfall: "s".into(),
             },
-            BestesFehler::LastfallNichtLoesbar {
-                lastfall: "s".into(),
+            BestesFehler::AuslegungsfallNichtLoesbar {
+                auslegungsfall: "s".into(),
                 fehler: Box::new(ff.clone()),
             },
             BestesFehler::KeinStartLoesbar {
@@ -949,7 +961,7 @@ mod tests {
             zulaessig: true,
             start_verletzt: vec![Verletzt {
                 block: b(),
-                lastfall: "schwer".into(),
+                auslegungsfall: "schwer".into(),
                 wert: Nachweiswert::Auslastung(1.31),
             }],
             schritte: 7,
@@ -965,14 +977,14 @@ mod tests {
             start_ausserhalb: Vec::new(),
             nachweise: vec![Vorschlagsnachweis {
                 block: b(),
-                lastfall: ARBEITSPUNKT.into(),
+                auslegungsfall: ARBEITSPUNKT.into(),
                 wert: Nachweiswert::Auslastung(0.7),
             }],
         };
         let bindend = vec![
             Bindend::Nachweis {
                 block: b(),
-                lastfall: "schwer".into(),
+                auslegungsfall: "schwer".into(),
                 preis,
             },
             Bindend::Rand {
@@ -984,19 +996,19 @@ mod tests {
             },
             Bindend::Fallgrenze {
                 block: b(),
-                lastfall: ARBEITSPUNKT.into(),
+                auslegungsfall: ARBEITSPUNKT.into(),
                 fall: FallName::neu("upto 200"),
                 nachbar: FallName::neu("sonst"),
             },
             Bindend::Loesbarkeit {
-                lastfall: ARBEITSPUNKT.into(),
+                auslegungsfall: ARBEITSPUNKT.into(),
                 grenze: Loesbarkeitsgrenze::Bereich {
                     groesse: g(),
                     rand: Rand::Unten,
                 },
             },
             Bindend::Loesbarkeit {
-                lastfall: ARBEITSPUNKT.into(),
+                auslegungsfall: ARBEITSPUNKT.into(),
                 grenze: Loesbarkeitsgrenze::Fehler(FrageFehler::Intern { text: "x".into() }),
             },
         ];
@@ -1009,7 +1021,7 @@ mod tests {
                 vorschlag: vorschlag.clone(),
                 verletzt: vec![Verletzt {
                     block: b(),
-                    lastfall: ARBEITSPUNKT.into(),
+                    auslegungsfall: ARBEITSPUNKT.into(),
                     wert: Nachweiswert::Abstand(-0.1),
                 }],
             },
@@ -1026,7 +1038,7 @@ mod tests {
                 rechenstand: crate::Rechenstand::ANFANG,
                 ziel: GroesseName::neu("m_ges"),
                 richtung: Zielrichtung::Groesstes,
-                lastfaelle: vec![ARBEITSPUNKT.into(), "schwer".into()],
+                auslegungsfaelle: vec![ARBEITSPUNKT.into(), "schwer".into()],
                 ergebnis,
                 verzeichnis: Verzeichnis::default(),
             };
@@ -1043,7 +1055,7 @@ mod tests {
                     oben: 1.3,
                 }),
             }],
-            lastfaelle: vec![Lastfall {
+            auslegungsfaelle: vec![Auslegungsfall {
                 name: "schwer".into(),
                 werte: vec![(GroesseName::neu("Q"), "16000".into())],
             }],

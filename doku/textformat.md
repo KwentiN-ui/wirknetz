@@ -89,7 +89,7 @@ Bekannt sind die SI-Einheiten mit Vorsatz (`mm`, `kN`, `MPa`, `GPa`), dazu `min`
 und meint die absolute Temperatur; Temperaturdifferenzen und zusammengesetzte Einheiten
 nehmen `K`.
 
-Ein Wert, den der Text einer Größe gibt (`point`, `known`, `loadcase`, `range`,
+Ein Wert, den der Text einer Größe gibt (`point`, `known`, `designcase`, `range`,
 `optimize`), trägt seine Einheit in eckigen Klammern direkt hinter der Zahl:
 `S = 20e3[N]`. Es darf jede Einheit derselben Dimension sein, umgerechnet wird von selbst:
 `S = 20[kN]` ist dasselbe. Eine Spanne trägt die Einheit einmal am Ende, sie gilt für beide
@@ -366,7 +366,7 @@ end
 | `quantity`, `block`, `cases`, `steps`, `curve` | Zusätze, die nur in dieser Frage gelten |
 | `goal` | für die Suche nach dem Besten: `goal m min` oder `goal P max` |
 | `optimize` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimize b 0.03..0.1[m], h` |
-| `loadcase` | weiterer Lastfall mit abweichenden Werten: `loadcase schwer: S = 80e3[N]` |
+| `designcase` | weiterer Auslegungsfall mit abweichenden Werten: `designcase schwer: S = 80e3[N]` |
 
 Ein Fehler in einer Frage macht nie das Modell unlesbar. Nur die Frage fällt weg.
 
@@ -492,7 +492,7 @@ Beschreibungen, Kommentare und Text in Anführungszeichen unverändert.
 | `stufen` | `steps` | `ziel` | `goal` |
 | `bis` / `je` | `upto` / `per` | `kleinstes` / `groesstes` | `min` / `max` |
 | `kennlinie` | `curve` | `optimiere` | `optimize` |
-| `ueber` | `over` | `lastfall` | `loadcase` |
+| `ueber` | `over` | `lastfall` | `designcase` |
 | `baustein` | `component` | `bild` | `layout` |
 | `teil` | `part` | `rechteck` | `rect` |
 | `nutze` | `use` | `linie` | `line` |

@@ -272,7 +272,7 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
-    /// Ein Wert einer Größe (Punkt, `known`, `range`, `optimize`, `loadcase`) hat
+    /// Ein Wert einer Größe (Punkt, `known`, `range`, `optimize`, `designcase`) hat
     /// eine unlesbare oder unpassende Einheit ([`crate::wertangabe`]).
     Wert {
         /// Die Größe.

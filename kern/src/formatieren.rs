@@ -782,7 +782,7 @@ fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
                 None => woerter(rest),
             }
         }
-        Fragewort::Lastfall => {
+        Fragewort::Auslegungsfall => {
             let (name, nach) = rest.split_once(':')?;
             let werte: Vec<String> = glieder(nach).into_iter().map(paar).collect();
             format!("{}: {}", woerter(name), werte.join(", "))
