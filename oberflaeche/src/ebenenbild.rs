@@ -23,7 +23,7 @@ use crate::api;
 use crate::bild::{auswahl_ansicht, blockform_breit, kurz_auf};
 use crate::teile::{Meldung, MeldungArt};
 use crate::werkbank::Werkstand;
-use crate::zeichnen::ZU_BAUSTEIN;
+use crate::zeichnen::zu_baustein;
 use protokoll::zeichen_in;
 use protokoll::{Befehl, Ortwunsch};
 
@@ -2068,6 +2068,35 @@ fn Lagebild(
         let ort = zeichnen.freier_platz((mitte.0 + 90.0, mitte.1));
         zeichnen.block_zwischen(namen, ort, b);
     };
+    // Die gewählten Elemente in einen neuen Baustein; an ihrer Stelle ein Teil (Strg+G, „+ Teil“
+    // mit Auswahl, Knopf „Zu Baustein“). Erst eine Vorschau mit dem Namen zum Ändern.
+    let baustein_aus_wahl = move || {
+        let Some(b) = bearbeiten else {
+            return;
+        };
+        let elemente: Vec<String> = zeichnen
+            .markiert
+            .get_untracked()
+            .iter()
+            .filter_map(|i| zeichnen.wahlwert(*i))
+            .collect();
+        if elemente.is_empty() {
+            b.melde(
+                t!("Für einen neuen Baustein erst Größen und Blöcke wählen (Umschalt+Klick oder Rahmen ziehen).", "For a new component first select quantities and blocks (Shift+click or drag a frame)."),
+                false,
+            );
+            return;
+        }
+        zeichnen.teil_an.set(None);
+        b.pruefe(
+            Befehl::Zusammenfassen {
+                elemente,
+                baustein: String::new(),
+                teil: String::new(),
+            },
+            zu_baustein(),
+        );
+    };
     let entferne_wahl = {
         let steuer = steuer.clone();
         move || {
@@ -2131,6 +2160,10 @@ fn Lagebild(
                     let p = zeiger.get_value().unwrap_or_else(mitte_der_sicht);
                     zeichnen.neu_an.set(Some(frei_fuer_groesse(p)));
                 }
+                "g" | "G" if strg && !ev.alt_key() && !ev.shift_key() => {
+                    ev.prevent_default();
+                    baustein_aus_wahl();
+                }
                 "b" | "B" if !strg && !ev.alt_key() => {
                     ev.prevent_default();
                     block_aus_wahl();
@@ -2177,6 +2210,7 @@ fn Lagebild(
                 <button type="button" data-werkzeug="groesse" title=t!("Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)", "New quantity (key N, or double-click on a free spot)") on:click=move |_| { zeichnen.neu_lauf.set(false); zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht()))); }>{t!("+ Größe", "+ Quantity")}</button>
                 <button type="button" data-werkzeug="laufgroesse" title=t!("Neue Laufgröße (Domain): Zeit t, Ort x … mit Grenzen von..bis. Größen können dann als Verlauf über ihr angelegt werden.", "New domain: time t, position x … with bounds from..to. Quantities can then be created as a field over it.") on:click=move |_| { zeichnen.neu_lauf.set(true); zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht()))); }>{t!("+ Laufgröße", "+ Domain")}</button>
                 <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.neu_lauf.set(false); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
+                <button type="button" data-werkzeug="zu-baustein" title=t!("Die gewählten Größen und Blöcke wandern in einen neuen Baustein; an ihrer Stelle steht ein Teil, Verbindungen nach außen werden Anschlüsse. Erst kommt eine Vorschau (Strg+G).", "The selected quantities and blocks move into a new component; a part takes their place, connections to the outside become ports. A preview comes first (Ctrl+G).") prop:disabled=move || zeichnen.markiert.with(std::collections::BTreeSet::is_empty) on:click=move |_| baustein_aus_wahl()>{t!("Zu Baustein", "To component")}</button>
                 <button type="button" data-werkzeug="block" title=t!("Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "Block from the selected quantities (key B). Or: drag a line from the dot at a quantity's edge to another.") prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
                 <button type="button" data-werkzeug="auswahl"
                     title=move || { if groessen_gewaehlt() > 0 { t!("Katalog mit den gewählten Größen als Spalten: je Zeile ein Satz Werte, z. B. Normteile oder Werkstoffe. Rechts die Zeilen eintragen.", "Catalog with the selected quantities as columns: one set of values per row, e.g. standard parts or materials. Enter the rows on the right.") } else { t!("Neue Auswahl: eine Größe ohne Zahl, ihr Wert ist einer ihrer Zeilennamen. Mit gewählten Größen wird es ein Katalog.", "New choice: a quantity without a number, its value is one of its row names. With selected quantities it becomes a catalog.") } }
@@ -2254,7 +2288,7 @@ fn Lagebild(
                                                 baustein: event_target_value(&ev),
                                                 teil: String::new(),
                                             },
-                                            ZU_BAUSTEIN,
+                                            zu_baustein(),
                                         );
                                     }/>
                             </label>
@@ -2279,7 +2313,7 @@ fn Lagebild(
                     </div>
                 }
             })}
-            <p class="ebene-tipp">{t!("Doppelklick: neue Größe · T: neues Teil · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z", "Double-click: new quantity · T: new part · drag edge dot: connect · drag place at part: hand over · drag: move · Shift: select several · Del · Ctrl+Z")}</p>
+            <p class="ebene-tipp">{t!("Doppelklick: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z", "Double-click: new quantity · T: new part · Ctrl+G: selection to component · drag edge dot: connect · drag place at part: hand over · drag: move · Shift: select several · Del · Ctrl+Z")}</p>
         }
     });
     let ausserhalb = lage.ausserhalb;
@@ -2489,6 +2523,8 @@ fn Lagebild(
                             );
                         })
                         schliessen=Callback::new(move |()| zeichnen.teil_an.set(None))
+                        gewaehlt=zeichnen.markiert.with_untracked(std::collections::BTreeSet::len)
+                        aus_wahl=Callback::new(move |()| baustein_aus_wahl())
                     />
                 })
             })}
