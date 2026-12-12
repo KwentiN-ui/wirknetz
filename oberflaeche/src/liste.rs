@@ -34,9 +34,12 @@ fn zeile(e: &DateiEintrag, mit_fragen: bool) -> impl IntoView + use<> {
     let fehler = fehlertext(e);
     view! {
         <tr data-datei=e.pfad.to_string()>
-            <td><a href=bauen class="bauen">{e.pfad.to_string()}</a></td>
-            <td>{mit_fragen.then(|| view! { <a href=fragen class="fragen">{t!("Fragen", "Questions")}</a> })}</td>
+            <td class="datei-spalte"><a href=bauen.clone() class="bauen" title=t!("Öffnen zum Bauen", "Open to build")>{e.pfad.to_string()}</a></td>
             <td class="fehler-text">{fehler}</td>
+            <td class="aktionen">
+                <a href=bauen class="knopf-klein">{t!("Bauen", "Build")}</a>
+                {mit_fragen.then(|| view! { <a href=fragen class="fragen knopf-klein">{t!("Fragen", "Ask")}</a> })}
+            </td>
         </tr>
     }
 }
@@ -55,7 +58,7 @@ fn abschnitt(
             {if leer {
                 view! { <p class="rest">{t!("Keine.", "None.")}</p> }.into_any()
             } else {
-                view! { <table><tbody>{zeilen}</tbody></table> }.into_any()
+                view! { <table class="dateitabelle"><tbody>{zeilen}</tbody></table> }.into_any()
             }}
         </section>
     }

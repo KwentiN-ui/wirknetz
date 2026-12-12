@@ -785,7 +785,7 @@ fn Werkbank(
     };
     let ist = move |v: Vorwahl| move || vorwahl.get() == v;
     let titel_links = Signal::derive(move || match vorwahl.get() {
-        Vorwahl::Bauen => t!("Dateien", "Files"),
+        Vorwahl::Bauen => t!("Modell", "Model"),
         Vorwahl::Fragen => t!("Frage", "Question"),
     });
     let titel_rechts = Signal::derive(move || match vorwahl.get() {
@@ -818,7 +818,7 @@ fn Werkbank(
 
     view! {
         <crate::Kopfleiste>
-            <span class="datei-name">{move || datei.get().to_string()}</span>
+            <crate::baum::Dateiwahl datei/>
             <nav class="vorwahl" aria-label=t!("Vorwahl", "Mode")>
                 <a href=vorwahl_link(Vorwahl::Bauen) class:aktiv=ist(Vorwahl::Bauen) data-vorwahl="bauen">{t!("Bauen", "Build")}</a>
                 <a href=vorwahl_link(Vorwahl::Fragen) class:aktiv=ist(Vorwahl::Fragen) data-vorwahl="fragen">{t!("Fragen", "Ask")}</a>
@@ -846,7 +846,7 @@ fn Werkbank(
                         Vorwahl::Fragen => view! {
                             <nav class="reiter klein" aria-label=t!("Links", "Left")>
                                 <button type="button" class="reiter-knopf" class:aktiv=move || !links_baum.get() data-links="frage" on:click=move |_| links_baum.set(false)>{t!("Frage", "Question")}</button>
-                                <button type="button" class="reiter-knopf" class:aktiv=move || links_baum.get() data-links="dateien" on:click=move |_| links_baum.set(true)>{t!("Dateien", "Files")}</button>
+                                <button type="button" class="reiter-knopf" class:aktiv=move || links_baum.get() data-links="modell" title=t!("Fragen, Skizzen, Bausteine und Teile der offenen Datei", "Questions, sketches, components and parts of the open file") on:click=move |_| links_baum.set(true)>{t!("Modell", "Model")}</button>
                             </nav>
                             <div class="reiter-inhalt frage-links" class:verborgen=move || links_baum.get()>
                                 <crate::arbeit::FrageTabelle/>
