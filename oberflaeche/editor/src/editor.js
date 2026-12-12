@@ -367,7 +367,7 @@ function erzeuge(gast) {
         markClass: "wn-hinweis-leer",
         message: englisch()
           ? `Description missing: at the end of the line in quotes, e.g. "Width of the beam". It then appears next to ${m[2]} in lists and in the picture.`
-          : `Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, etwa "Breite des Balkens". Sie steht dann neben ${m[2]} in Listen und im Bild.`,
+          : `Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, z. B. "Breite des Balkens". Sie steht dann neben ${m[2]} in Listen und im Bild.`,
         actions: [],
       });
     }

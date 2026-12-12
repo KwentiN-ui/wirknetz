@@ -572,8 +572,8 @@ fn wert_text(w: &Elementwert, einheit: &str) -> (&'static str, String) {
             auslastung,
         } => {
             let (klasse, wort) = match z {
-                Zustand::Erfuellt => ("erfuellt", t!("hält", "holds")),
-                Zustand::Verletzt => ("verletzt", t!("hält nicht", "fails")),
+                Zustand::Erfuellt => ("erfuellt", t!("erfüllt", "holds")),
+                Zustand::Verletzt => ("verletzt", t!("nicht erfüllt", "fails")),
             };
             (
                 klasse,
@@ -2179,7 +2179,7 @@ fn Lagebild(
                 <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.neu_lauf.set(false); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
                 <button type="button" data-werkzeug="block" title=t!("Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "Block from the selected quantities (key B). Or: drag a line from the dot at a quantity's edge to another.") prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
                 <button type="button" data-werkzeug="auswahl"
-                    title=move || { if groessen_gewaehlt() > 0 { t!("Katalog mit den gewählten Größen als Spalten: je Zeile ein Satz Werte, etwa Normteile oder Werkstoffe. Rechts die Zeilen eintragen.", "Catalog with the selected quantities as columns: one set of values per row, e.g. standard parts or materials. Enter the rows on the right.") } else { t!("Neue Auswahl: eine Größe ohne Zahl, ihr Wert ist einer ihrer Zeilennamen. Mit gewählten Größen wird es ein Katalog.", "New choice: a quantity without a number, its value is one of its row names. With selected quantities it becomes a catalog.") } }
+                    title=move || { if groessen_gewaehlt() > 0 { t!("Katalog mit den gewählten Größen als Spalten: je Zeile ein Satz Werte, z. B. Normteile oder Werkstoffe. Rechts die Zeilen eintragen.", "Catalog with the selected quantities as columns: one set of values per row, e.g. standard parts or materials. Enter the rows on the right.") } else { t!("Neue Auswahl: eine Größe ohne Zahl, ihr Wert ist einer ihrer Zeilennamen. Mit gewählten Größen wird es ein Katalog.", "New choice: a quantity without a number, its value is one of its row names. With selected quantities it becomes a catalog.") } }
                     on:click=move |_| {
                         let (spalten, _) = zeichnen.gewaehlte_groessen();
                         let katalog = !spalten.is_empty();
@@ -4512,9 +4512,11 @@ fn FrageKarte(
                     {move || rolle.get().is_some().then(|| {
                         let n_e = n_e.clone();
                         view! {
-                            <button type="button" data-karte="heraus" on:click=move |_| {
+                            <button type="button" data-karte="heraus"
+                                title=t!("Die Größe ist dann weder bekannt noch gesucht; die Antwort rechnet sie mit, wo sie aus dem Modell folgt.", "The quantity is then neither known nor sought; the answer still computes it where it follows from the model.")
+                                on:click=move |_| {
                                 if let Some(e) = entfernen { e.0.set(Some(vec![n_e.clone()])); }
-                            }>{t!("aus der Frage", "out of the question")}</button>
+                            }>{t!("aus der Frage nehmen", "remove from the question")}</button>
                         }
                     })}
                 </div>
@@ -4546,7 +4548,7 @@ fn FrageKarte(
                         view! {
                             <button type="button" data-karte="nachweis-weg" on:click=move |_| {
                                 if let Some(a) = anfrage { a.0.set(Some(crate::teile::NachweisBitte::Weg(voll.clone()))); }
-                            }>{t!("Nachweis aus der Frage", "Check out of the question")}</button>
+                            }>{t!("Nachweis aus der Frage nehmen", "remove check from the question")}</button>
                         }.into_any()
                     } else {
                         let info = info.clone();

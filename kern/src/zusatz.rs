@@ -484,7 +484,7 @@ impl fmt::Display for ZusatzFehler {
             ),
             Self::ZusammengesetztesZeichen { name } => schreibe!(
                 f,
-                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)",
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (z. B. ü statt u mit Trema)",
                 "\"{name}\" contains a combining character; please use the precomposed character (e.g. ü instead of u with diaeresis)"
             ),
         }

@@ -709,7 +709,7 @@ impl fmt::Display for Rahmenfehler {
             ),
             Self::LaengeFehlt { wort } => schreibe!(
                 f,
-                "{wort} braucht eine Längeneinheit in eckigen Klammern, etwa [mm]",
+                "{wort} braucht eine Längeneinheit in eckigen Klammern, z. B. [mm]",
                 "{wort} needs a length unit in square brackets, such as [mm]"
             ),
             Self::EinheitFalsch { einheit } => schreibe!(

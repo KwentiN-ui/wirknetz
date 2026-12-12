@@ -1295,7 +1295,7 @@ impl fmt::Display for ModellFehler {
         match self {
             Self::ZusammengesetztesZeichen { name } => schreibe!(
                 f,
-                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)",
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (z. B. ü statt u mit Trema)",
                 "\"{name}\" contains a combining character; please use the precomposed character (e.g. ü instead of u with diaeresis)"
             ),
             Self::UngueltigerName { name } => schreibe!(
@@ -1305,7 +1305,7 @@ impl fmt::Display for ModellFehler {
             ),
             Self::ReservierterName { name } => schreibe!(
                 f,
-                "\"{name}\" ist in Formeln eine Konstante und kann keine Größe benennen; einen anderen Namen wählen, etwa {name}_1",
+                "\"{name}\" ist in Formeln eine Konstante und kann keine Größe benennen; einen anderen Namen wählen, z. B. {name}_1",
                 "\"{name}\" is a constant in formulas and cannot name a quantity; choose another name, e.g. {name}_1"
             ),
             Self::DoppelteGroesse { name } => schreibe!(
@@ -1332,7 +1332,7 @@ impl fmt::Display for ModellFehler {
             }
             Self::LeererBlock { name } => schreibe!(
                 f,
-                "Block \"{name}\" hat keine Größe; seine Formel nennt mindestens eine, etwa block {name}: a = 2*b",
+                "Block \"{name}\" hat keine Größe; seine Formel nennt mindestens eine, z. B. block {name}: a = 2*b",
                 "block \"{name}\" has no quantity; its formula names at least one, e.g. block {name}: a = 2*b"
             ),
             Self::DoppelterPort { block, groesse } => {
@@ -1442,7 +1442,7 @@ impl ModellFehler {
         match self {
             ModellFehler::GanzOhneBereich { groesse } => schreibe!(
                 f,
-                "Größe \"{groesse}\" ist ganz und braucht einen Bereich, etwa 1..8",
+                "Größe \"{groesse}\" ist ganz und braucht einen Bereich, z. B. 1..8",
                 "quantity \"{groesse}\" is integer and needs a range, e.g. 1..8"
             ),
             ModellFehler::MengeLeer { groesse } => {

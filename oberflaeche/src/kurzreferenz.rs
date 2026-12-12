@@ -4,45 +4,30 @@
 use leptos::prelude::*;
 use wirknetz_sprache::Text;
 
-/// Gerüst einer neuen Modelldatei: kommentiert, rechnet sofort.
+/// Gerüst einer neuen Modelldatei: winzig, ohne Meldung, rechnet sofort; alles Weitere
+/// steht in der Kurzreferenz.
 pub(crate) const GERUEST: Text = Text {
     de: "\
-# Modell: was es beschreibt, welche Annahmen gelten.
+# Spannung in einem Stab.
+quantity F    [N]    demand  \"Kraft\"
+quantity A    [m^2]  design  \"Querschnitt\"
+quantity sig  [Pa]           \"Spannung\"
 
-# Größen: quantity <Zeichen> [<Einheit>] <Art> <Bereich> \"<Beschreibung>\"
-# Art: demand (Vorgabe), design (Entwurf), uncertain; ohne Art folgt sie aus dem Modell.
-quantity F        [N]    demand             \"Last\"
-quantity d        [m]    design 0.001..0.1  \"Durchmesser\"
-quantity A        [m^2]                     \"Querschnittsfläche\"
-quantity sig      [Pa]                      \"Spannung\"
-quantity sig_zul  [Pa]                      \"Zulässige Spannung\"
+block Spannung: sig = F/A
+block Nachweis: sig <= 200e6[Pa]
 
-# Blöcke: block <Name>: <Gleichung>; eine Ungleichung ist ein Nachweis.
-block Querschnitt:       A = pi*d^2/4
-block Spannung:          sig = F/A
-block Nachweis Spannung: sig <= sig_zul
-
-# Punkte: benannte Arbeitspunkte, Startwerte und Bezug für Fragen.
-point Beispiel: F = 1000[N], d = 0.01[m], sig_zul = 200e6[Pa]
+point Beispiel: F = 1000[N], A = 1e-4[m^2]
 ",
     en: "\
-# Model: what it describes, which assumptions hold.
+# Stress in a bar.
+quantity F    [N]    demand  \"Force\"
+quantity A    [m^2]  design  \"Cross section\"
+quantity sig  [Pa]           \"Stress\"
 
-# Quantities: quantity <symbol> [<unit>] <kind> <range> \"<description>\"
-# Kind: demand (requirement), design (free to choose), uncertain; without a kind the model decides.
-quantity F        [N]    demand             \"Load\"
-quantity d        [m]    design 0.001..0.1  \"Diameter\"
-quantity A        [m^2]                     \"Cross-section area\"
-quantity sig      [Pa]                      \"Stress\"
-quantity sig_zul  [Pa]                      \"Allowable stress\"
+block Stress: sig = F/A
+block Check:  sig <= 200e6[Pa]
 
-# Blocks: block <name>: <equation>; an inequality is a check.
-block Cross section:  A = pi*d^2/4
-block Stress:         sig = F/A
-block Check stress:   sig <= sig_zul
-
-# Points: named working points, start values and reference for questions.
-point Example: F = 1000[N], d = 0.01[m], sig_zul = 200e6[Pa]
+point Example: F = 1000[N], A = 1e-4[m^2]
 ",
 };
 
@@ -169,7 +154,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Ableitung an einer Stelle", "Derivative at one point"),
                 satz: zwei!(
-                    "der(w)(L): die Ableitung an der Stelle L, etwa für ein Gelenk oder eine Einspannung.",
+                    "der(w)(L): die Ableitung an der Stelle L, z. B. für ein Gelenk oder eine Einspannung.",
                     "der(w)(L): the derivative at position L, e.g. for a hinge or a clamped end."
                 ),
                 text: "block Einspannung Winkel: der(w)(0[m]) = 0",
@@ -225,7 +210,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Sprung", "Step"),
                 satz: zwei!(
-                    "jump(V, a): Sprung des Verlaufs an der Stelle a, etwa unter einer Einzellast.",
+                    "jump(V, a): Sprung des Verlaufs an der Stelle a, z. B. unter einer Einzellast.",
                     "jump(V, a): step of the curve at position a, e.g. under a point load."
                 ),
                 text: "block Einzellast: jump(V, a) = -F",
@@ -432,7 +417,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Auswahl", "Choice"),
                 satz: zwei!(
-                    "Diskrete Wahl ohne Werte: nur Namen, etwa für Fälle oder Kataloge.",
+                    "Diskrete Wahl ohne Werte: nur Namen, z. B. für Fälle oder Kataloge.",
                     "Discrete pick without values: names only, e.g. for cases or catalogs."
                 ),
                 text: "choice Qualitaet: Q8, Q10, Q12",
