@@ -14,7 +14,7 @@
 //!     block     Volumen: vol = b*h*L
 //!     goal      vol min
 //!     optimize b 0.03..0.1, h
-//!     loadcase  schwer: S = 80e3
+//!     designcase  schwer: S = 80e3
 //! end
 //! ```
 //!
@@ -34,7 +34,7 @@
 //! die Einträge mit aufgelösten Kennungen und Stellen ([`Frageeintrag`]) und, wenn sie
 //! stellbar ist, alles zum Stellen ([`Fragestellung`]): die [`Frage`] des Kerns mit
 //! Zusatzgrößen, Zusatzblöcken, Nachweisen und Bezug, die Belegung des Orts und für die
-//! Suche nach dem Besten Ziel, optimierte Größen und Lastfälle. Prüfen
+//! Suche nach dem Besten Ziel, optimierte Größen und Auslegungsfälle. Prüfen
 //! ([`crate::Struktur::pruefe`]) und Rechnen bleiben beim Aufrufer.
 //!
 //! Geschrieben wird eine Frage aus einem [`Frageentwurf`]
@@ -46,7 +46,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::{FormelFehler, gefaltet, lies_zahl};
-use crate::bestes::{BestesFehler, BestesFrage, Lastfall, Suchbereich, Variiert, Ziel};
+use crate::bestes::{Auslegungsfall, BestesFehler, BestesFrage, Suchbereich, Variiert, Ziel};
 use crate::bild::{Hinweis, Hinweisursache};
 use crate::feld::Feldrolle;
 use crate::id::{AuswahlId, GroesseId, Kennung, ZusatzId};
@@ -67,7 +67,7 @@ use crate::{Zielrichtung, formatieren::EINRUECKUNG};
 /// Das Schlüsselwort, mit dem der Abschnitt beginnt.
 pub const FRAGE: &str = "question";
 
-/// Name des Lastfalls ohne Abweichung, der immer als erster gilt.
+/// Name des Auslegungsfalls ohne Abweichung, der immer als erster gilt.
 pub const ARBEITSPUNKT: &str = "Arbeitspunkt";
 
 /// Länge, ab der [`Frageentwurf::text`] eine Liste auf eine weitere Zeile umbricht.
@@ -103,8 +103,8 @@ pub enum Fragewort {
     Ziel,
     /// `optimize`: Größen, die die Suche verändern darf, wahlweise mit Suchbereich.
     Optimiere,
-    /// `loadcase`: ein weiterer Lastfall mit abweichenden Werten.
-    Lastfall,
+    /// `designcase`: ein weiterer Auslegungsfall mit abweichenden Werten.
+    Auslegungsfall,
 }
 
 impl Fragewort {
@@ -123,7 +123,7 @@ impl Fragewort {
         Self::Kennlinie,
         Self::Ziel,
         Self::Optimiere,
-        Self::Lastfall,
+        Self::Auslegungsfall,
     ];
 
     /// Das Wort im Text.
@@ -143,7 +143,7 @@ impl Fragewort {
             Self::Kennlinie => "curve",
             Self::Ziel => "goal",
             Self::Optimiere => "optimize",
-            Self::Lastfall => "loadcase",
+            Self::Auslegungsfall => "designcase",
         }
     }
 
@@ -415,13 +415,13 @@ pub enum Fragehindernis {
         /// Der Name, wie er unter `optimize` steht.
         name: String,
     },
-    /// `optimize` oder `loadcase` ohne `goal`: Beide gehören zur Suche nach dem Besten.
+    /// `optimize` oder `designcase` ohne `goal`: Beide gehören zur Suche nach dem Besten.
     OhneZiel {
         /// Das Wort der Zeile.
         wort: Fragewort,
     },
-    /// Ein Lastfall heißt wie der Arbeitspunkt, der immer als erster gilt.
-    LastfallArbeitspunkt {
+    /// Ein Auslegungsfall heißt wie der Arbeitspunkt, der immer als erster gilt.
+    AuslegungsfallArbeitspunkt {
         /// Der Name, wie er dasteht.
         name: String,
     },
@@ -458,7 +458,7 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// `range` steht zusammen mit `goal`, `optimize` oder `loadcase`: Die Frage über
+    /// `range` steht zusammen mit `goal`, `optimize` oder `designcase`: Die Frage über
     /// einen Bereich und die Suche nach dem Besten gehen noch nicht in einer Frage.
     BereichMitBestem {
         /// Das Wort der Suche nach dem Besten, das in der Frage steht.
@@ -557,10 +557,10 @@ impl fmt::Display for Fragehindernis {
                     "`{wort}` without `goal`; add a goal, e.g. goal m min"
                 )
             }
-            Self::LastfallArbeitspunkt { name } => schreibe!(
+            Self::AuslegungsfallArbeitspunkt { name } => schreibe!(
                 f,
-                "\"{name}\" heißt der Arbeitspunkt selbst; der Lastfall braucht einen anderen Namen",
-                "\"{name}\" is the name of the working point itself; the load case needs another name"
+                "\"{name}\" heißt der Arbeitspunkt selbst; der Auslegungsfall braucht einen anderen Namen",
+                "\"{name}\" is the name of the working point itself; the design case needs another name"
             ),
             Self::NameImModell { name } => schreibe!(
                 f,
@@ -630,10 +630,10 @@ pub enum Frageinhalt {
     Ziel(Ziel),
     /// Eine optimierte Größe mit ihrem Suchbereich.
     Optimiert(Variiert),
-    /// Ein abweichender Wert eines Lastfalls.
-    Lastfallwert {
-        /// Der Lastfall, nach seinem Platz in [`Fragestellung::lastfaelle`].
-        lastfall: usize,
+    /// Ein abweichender Wert eines Auslegungsfalls.
+    Auslegungsfallwert {
+        /// Der Auslegungsfall, nach seinem Platz in [`Fragestellung::auslegungsfaelle`].
+        auslegungsfall: usize,
         /// Die Größe.
         groesse: GroesseId,
         /// Der Wert.
@@ -663,7 +663,7 @@ pub struct Fragestellung {
     belegung: Belegung,
     ziel: Option<Ziel>,
     variiert: Vec<Variiert>,
-    lastfaelle: Vec<Lastfall>,
+    auslegungsfaelle: Vec<Auslegungsfall>,
     bereiche: Vec<Kastengroesse>,
 }
 
@@ -719,18 +719,18 @@ impl Fragestellung {
         &self.variiert
     }
 
-    /// Die weiteren Lastfälle, ohne den Arbeitspunkt.
+    /// Die weiteren Auslegungsfälle, ohne den Arbeitspunkt.
     #[must_use]
-    pub fn lastfaelle(&self) -> &[Lastfall] {
-        &self.lastfaelle
+    pub fn auslegungsfaelle(&self) -> &[Auslegungsfall] {
+        &self.auslegungsfaelle
     }
 
     /// Die Frage nach dem Besten zur geprüften Frage (aus [`Fragestellung::frage`]):
-    /// Ziel, optimierte Größen und die Belegung als Arbeitspunkt; mit weiteren Lastfällen
-    /// steht der Lastfall [`ARBEITSPUNKT`] ohne Abweichung voran. `None` ohne Ziel.
+    /// Ziel, optimierte Größen und die Belegung als Arbeitspunkt; mit weiteren Auslegungsfällen
+    /// steht der Auslegungsfall [`ARBEITSPUNKT`] ohne Abweichung voran. `None` ohne Ziel.
     ///
     /// # Errors
-    /// [`BestesFehler`] wie [`BestesFrage::neu`] und [`BestesFrage::mit_lastfaellen`].
+    /// [`BestesFehler`] wie [`BestesFrage::neu`] und [`BestesFrage::mit_auslegungsfaellen`].
     #[must_use]
     pub fn bestes<'f, 'm>(
         &self,
@@ -739,13 +739,13 @@ impl Fragestellung {
         let ziel = self.ziel?;
         let bau = || {
             let frage = BestesFrage::neu(geprueft, ziel, &self.variiert, self.belegung.clone())?;
-            if self.lastfaelle.is_empty() {
+            if self.auslegungsfaelle.is_empty() {
                 return Ok(frage);
             }
-            let mut lastfaelle = Vec::with_capacity(self.lastfaelle.len() + 1);
-            lastfaelle.push(Lastfall::neu(ARBEITSPUNKT, Vec::new()));
-            lastfaelle.extend(self.lastfaelle.iter().cloned());
-            frage.mit_lastfaellen(lastfaelle)
+            let mut auslegungsfaelle = Vec::with_capacity(self.auslegungsfaelle.len() + 1);
+            auslegungsfaelle.push(Auslegungsfall::neu(ARBEITSPUNKT, Vec::new()));
+            auslegungsfaelle.extend(self.auslegungsfaelle.iter().cloned());
+            frage.mit_auslegungsfaellen(auslegungsfaelle)
         };
         Some(bau())
     }
@@ -861,7 +861,7 @@ pub(crate) enum Fragezeile<'a> {
         richtung: &'a str,
     },
     Optimiere(Vec<Frei<'a>>),
-    Lastfall {
+    Auslegungsfall {
         name: &'a str,
         werte: Vec<Paar<'a>>,
     },
@@ -1009,7 +1009,7 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
                 })
                 .collect(),
         ),
-        Fragewort::Lastfall => {
+        Fragewort::Auslegungsfall => {
             let (name, werte) = rest
                 .split_once(':')
                 .ok_or_else(|| roh(rest, LeseUrsache::DoppelpunktFehlt))?;
@@ -1017,7 +1017,7 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
             if name.is_empty() {
                 return Err(roh(rest, LeseUrsache::NameFehlt));
             }
-            Fragezeile::Lastfall {
+            Fragezeile::Auslegungsfall {
                 name,
                 werte: paare(werte)?,
             }
@@ -1291,13 +1291,13 @@ struct Angaben<'a> {
     ziel: Option<(Ziel, &'a str)>,
     ziel_gesehen: bool,
     variiert: Vec<(Variiert, &'a str)>,
-    lastfaelle: Vec<Lastfall>,
+    auslegungsfaelle: Vec<Auslegungsfall>,
     bereiche: Vec<(Kastengroesse, &'a str)>,
     /// Das Wort der ersten Zeile `range`.
     erster_bereich: Option<&'a str>,
-    /// Das Wort der ersten Zeile `optimize` und der ersten Zeile `loadcase`.
+    /// Das Wort der ersten Zeile `optimize` und der ersten Zeile `designcase`.
     erste_optimiere: Option<&'a str>,
-    erster_lastfall: Option<&'a str>,
+    erster_auslegungsfall: Option<&'a str>,
 }
 
 impl<'a> Bau<'_, '_, '_, '_> {
@@ -1642,27 +1642,27 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     );
                 }
             }
-            Fragezeile::Lastfall { name, werte } => {
-                if a.erster_lastfall.is_none() {
-                    a.erster_lastfall = Some(zeile.wort);
+            Fragezeile::Auslegungsfall { name, werte } => {
+                if a.erster_auslegungsfall.is_none() {
+                    a.erster_auslegungsfall = Some(zeile.wort);
                 }
                 let arbeitspunkt = gefaltet(name) == ARBEITSPUNKT;
                 if arbeitspunkt {
                     self.hindert(
                         name,
-                        Fragehindernis::LastfallArbeitspunkt {
+                        Fragehindernis::AuslegungsfallArbeitspunkt {
                             name: name.to_owned(),
                         },
                     );
                 }
                 // Zeilen desselben Namens hängen sich aneinander.
                 let platz = a
-                    .lastfaelle
+                    .auslegungsfaelle
                     .iter()
                     .position(|l| gefaltet(&l.name) == gefaltet(name))
-                    .unwrap_or(a.lastfaelle.len());
+                    .unwrap_or(a.auslegungsfaelle.len());
                 let mut gelesen: Vec<(GroesseId, f64)> = a
-                    .lastfaelle
+                    .auslegungsfaelle
                     .get(platz)
                     .map(|l| l.werte.clone())
                     .unwrap_or_default();
@@ -1682,8 +1682,8 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     gelesen.push((groesse, wert));
                     if !arbeitspunkt {
                         self.eintrag(
-                            Frageinhalt::Lastfallwert {
-                                lastfall: platz,
+                            Frageinhalt::Auslegungsfallwert {
+                                auslegungsfall: platz,
                                 groesse,
                                 wert,
                             },
@@ -1696,9 +1696,9 @@ impl<'a> Bau<'_, '_, '_, '_> {
                 if arbeitspunkt {
                     return Ok(());
                 }
-                match a.lastfaelle.get_mut(platz) {
-                    Some(lastfall) => lastfall.werte = gelesen,
-                    None => a.lastfaelle.push(Lastfall::neu(name, gelesen)),
+                match a.auslegungsfaelle.get_mut(platz) {
+                    Some(auslegungsfall) => auslegungsfall.werte = gelesen,
+                    None => a.auslegungsfaelle.push(Auslegungsfall::neu(name, gelesen)),
                 }
             }
         }
@@ -1741,8 +1741,8 @@ impl<'a> Bau<'_, '_, '_, '_> {
                 Some(Fragewort::Ziel)
             } else if a.erste_optimiere.is_some() {
                 Some(Fragewort::Optimiere)
-            } else if a.erster_lastfall.is_some() {
-                Some(Fragewort::Lastfall)
+            } else if a.erster_auslegungsfall.is_some() {
+                Some(Fragewort::Auslegungsfall)
             } else {
                 None
             };
@@ -1776,7 +1776,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
             None => {
                 for (stueck, wort) in [
                     (a.erste_optimiere, Fragewort::Optimiere),
-                    (a.erster_lastfall, Fragewort::Lastfall),
+                    (a.erster_auslegungsfall, Fragewort::Auslegungsfall),
                 ] {
                     if let Some(stueck) = stueck {
                         self.hindert(stueck, Fragehindernis::OhneZiel { wort });
@@ -1963,7 +1963,7 @@ fn lies_frage(
             belegung,
             ziel: angaben.ziel.map(|(z, _)| z),
             variiert: angaben.variiert.iter().map(|(v, _)| *v).collect(),
-            lastfaelle: angaben.lastfaelle,
+            auslegungsfaelle: angaben.auslegungsfaelle,
             bereiche: angaben.bereiche.iter().map(|(k, _)| *k).collect(),
         },
     }))
@@ -2073,8 +2073,8 @@ pub struct Frageentwurf {
     pub ziel: Option<(String, Zielrichtung)>,
     /// Optimierte Größen, wahlweise mit Suchbereich als Text (untere, obere Grenze).
     pub optimiert: Vec<(String, Option<(String, String)>)>,
-    /// Weitere Lastfälle: Name und abweichende Werte.
-    pub lastfaelle: Vec<(String, Vec<(String, String)>)>,
+    /// Weitere Auslegungsfälle: Name und abweichende Werte.
+    pub auslegungsfaelle: Vec<(String, Vec<(String, String)>)>,
 }
 
 /// Ob ein Zusatzblock als Text mit einem Kopf `cases`, `steps` oder `curve` beginnt.
@@ -2170,8 +2170,8 @@ impl Frageentwurf {
             bekannt: self.bekannt.iter().map(wert).collect(),
             bereiche: self.bereiche.iter().map(spanne).collect(),
             optimiert: self.optimiert.iter().map(spanne).collect(),
-            lastfaelle: self
-                .lastfaelle
+            auslegungsfaelle: self
+                .auslegungsfaelle
                 .iter()
                 .map(|(name, werte)| (name.clone(), werte.iter().map(wert).collect()))
                 .collect(),
@@ -2207,7 +2207,7 @@ impl Frageentwurf {
                 texte.push(bis);
             }
         }
-        for (name, werte) in &self.lastfaelle {
+        for (name, werte) in &self.auslegungsfaelle {
             texte.push(name);
             texte.extend(paare(werte));
         }
@@ -2296,18 +2296,18 @@ impl Frageentwurf {
                 })
                 .collect(),
         );
-        for (name, werte) in &self.lastfaelle {
+        for (name, werte) in &self.auslegungsfaelle {
             let vorspann = format!("{}: ", name.trim());
             if werte.is_empty() {
                 zeilen.push((
-                    Fragewort::Lastfall,
+                    Fragewort::Auslegungsfall,
                     vorspann.trim_end().to_owned(),
                     Vec::new(),
                 ));
             } else {
                 haenge_liste(
                     &mut zeilen,
-                    Fragewort::Lastfall,
+                    Fragewort::Auslegungsfall,
                     &vorspann,
                     werte.iter().map(paar).collect(),
                 );
@@ -2427,16 +2427,16 @@ impl Frageentwurf {
                         entwurf.optimiert.push((frei.name.to_owned(), bereich));
                     }
                 }
-                Fragezeile::Lastfall { name, werte } => {
+                Fragezeile::Auslegungsfall { name, werte } => {
                     let werte = text_paare(werte);
-                    // Ein umbrochener Lastfall: Die Zeilen desselben Namens hängen sich an.
+                    // Ein umbrochener Auslegungsfall: Die Zeilen desselben Namens hängen sich an.
                     match entwurf
-                        .lastfaelle
+                        .auslegungsfaelle
                         .iter_mut()
                         .find(|(n, _)| gefaltet(n) == gefaltet(name))
                     {
                         Some((_, bisher)) => bisher.extend(werte),
-                        None => entwurf.lastfaelle.push((name.to_owned(), werte)),
+                        None => entwurf.auslegungsfaelle.push((name.to_owned(), werte)),
                     }
                 }
             }
@@ -2466,7 +2466,7 @@ mod tests {
         assert_eq!(freie[1].bereich, None);
         assert!(zerlege_zeile(Fragewort::Ziel, "vol kleiner").is_err());
         assert!(zerlege_zeile(Fragewort::Bekannt, "S 50e3").is_err());
-        assert!(zerlege_zeile(Fragewort::Lastfall, "schwer S = 1").is_err());
+        assert!(zerlege_zeile(Fragewort::Auslegungsfall, "schwer S = 1").is_err());
         assert!(zerlege_zeile(Fragewort::Start, "A, B").is_err());
     }
 

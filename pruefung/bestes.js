@@ -1,7 +1,7 @@
 // Klickfolgen zur Frageart „Bestes“ (M15 Teil B, M15c) gegen zwei laufende Server (nicht Teil
 // der CI): einer mit modelle/, einer mit pruefung/modelle/. Abschnitt „Optimierung“, Haken
 // „optimieren“ mit Suchbereich an der Zeile, Vorschlag aus einem Raster von Starts, Neuladen,
-// Übernehmen, Lastfälle, Zusatzgröße, kein zulässiger Entwurf, Tabellenmodell, Fehler mit
+// Übernehmen, Auslegungsfälle, Zusatzgröße, kein zulässiger Entwurf, Tabellenmodell, Fehler mit
 // Knöpfen, Verlauf am neuen Ort. Keine Panik, keine Konsolenfehler.
 //
 //   wirknetz-server --adresse 127.0.0.1:3000 --modelle modelle &
@@ -221,19 +221,19 @@ const FOLGEN = [
     await suchen(p);
     if (!/^Keine Verbesserung/.test(await kopf(p))) throw new Error('erneut: ' + await kopf(p));
   }, /m_ges = /, KRAN],
-  ['2b Lastfall schwer (alte Adresse variiert=h): Vorschlag schwerer, bindender Nachweis nennt den Lastfall', async p => {
+  ['2b Auslegungsfall schwer (alte Adresse variiert=h): Vorschlag schwerer, bindender Nachweis nennt den Auslegungsfall', async p => {
     const leicht = await nachher(p);
     await abschnitt(p, 'Optimierung');
-    await p.fill('input[aria-label="Name des Lastfalls"]', 'schwer');
-    await p.fill('input[aria-label="Werte des Lastfalls"]', 'Q=16000, L=26');
-    await p.click('button:has-text("Lastfall anlegen")');
+    await p.fill('input[aria-label="Name des Auslegungsfalls"]', 'schwer');
+    await p.fill('input[aria-label="Werte des Auslegungsfalls"]', 'Q=16000, L=26');
+    await p.click('button:has-text("Auslegungsfall anlegen")');
     await suchen(p); await keinFehler(p);
-    if (!abfrage(p).getAll('lastfall').includes('schwer:Q=16000,L=26')) throw new Error('lastfall fehlt: ' + p.url());
+    if (!abfrage(p).getAll('auslegungsfall').includes('schwer:Q=16000,L=26')) throw new Error('auslegungsfall fehlt: ' + p.url());
     const schwer = await nachher(p);
     if (!(schwer > leicht)) throw new Error(`nicht schwerer: ${leicht} -> ${schwer}`);
     const start = await p.locator('.vorschlag .start-unzulaessig').innerText();
-    if (!/^Der Arbeitspunkt verletzt Nachweis \S+ \(Auslastung [\d,]+ %\)( und Nachweis \S+ \(Auslastung [\d,]+ %\))* im Lastfall schwer; der Vorschlag ist der beste zulässige Entwurf von dort aus\.$/.test(start)) throw new Error('Satz zum Arbeitspunkt: ' + start);
-    await bindetMitPreis(p, /bindet im Lastfall schwer: 1 % mehr Grenze gibt [\d,]+ % weniger (Gesamtmasse )?\(?m_ges/);
+    if (!/^Der Arbeitspunkt verletzt Nachweis \S+ \(Auslastung [\d,]+ %\)( und Nachweis \S+ \(Auslastung [\d,]+ %\))* im Auslegungsfall schwer; der Vorschlag ist der beste zulässige Entwurf von dort aus\.$/.test(start)) throw new Error('Satz zum Arbeitspunkt: ' + start);
+    await bindetMitPreis(p, /bindet im Auslegungsfall schwer: 1 % mehr Grenze gibt [\d,]+ % weniger (Gesamtmasse )?\(?m_ges/);
     if (bilder) {
       await p.locator('.vorschlag').evaluate(e => e.scrollIntoView());
       await p.screenshot({ path: `${bilder}/m15b_vorschlag.png` });

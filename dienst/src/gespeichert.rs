@@ -103,10 +103,10 @@ pub(crate) fn abfrage_aus(
                 o
             })
             .collect(),
-        lastfaelle: e
-            .lastfaelle
+        auslegungsfaelle: e
+            .auslegungsfaelle
             .iter()
-            .map(|(name, werte)| protokoll::Lastfall {
+            .map(|(name, werte)| protokoll::Auslegungsfall {
                 name: name.clone(),
                 werte: werte
                     .iter()
@@ -180,8 +180,8 @@ pub(crate) fn entwurf_aus(
             )
         })
         .collect();
-    e.lastfaelle = vorgabe
-        .lastfaelle
+    e.auslegungsfaelle = vorgabe
+        .auslegungsfaelle
         .iter()
         .map(|l| {
             (
@@ -217,7 +217,7 @@ fn hindernisname(h: &wirknetz_kern::Fragehindernis) -> Option<String> {
         H::Doppelt { .. }
         | H::ZielNichtGesucht { .. }
         | H::OhneZiel { .. }
-        | H::LastfallArbeitspunkt { .. }
+        | H::AuslegungsfallArbeitspunkt { .. }
         | H::NameImModell { .. }
         | H::BereichMitBestem { .. } => None,
     }

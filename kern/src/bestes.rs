@@ -262,19 +262,19 @@ pub enum BestesFehler {
     Arbeitspunkt(RechenFehler),
     /// Ein Nachweis ist am Arbeitspunkt nicht auswertbar.
     NachweisAmArbeitspunkt(NachweisFehler),
-    /// Die Liste der Lastfälle ist leer.
-    KeinLastfall,
-    /// Ein Lastfall belegt eine freie Größe.
-    LastfallBelegtFreie {
-        /// Name des Lastfalls.
-        lastfall: String,
+    /// Die Liste der Auslegungsfälle ist leer.
+    KeinAuslegungsfall,
+    /// Ein Auslegungsfall belegt eine freie Größe.
+    AuslegungsfallBelegtFreie {
+        /// Name des Auslegungsfalls.
+        auslegungsfall: String,
         /// Name der Größe.
         name: String,
     },
-    /// Ein Lastfall belegt eine Größe, die in der Frage nicht bekannt ist.
-    LastfallBelegtUnbekannte {
-        /// Name des Lastfalls.
-        lastfall: String,
+    /// Ein Auslegungsfall belegt eine Größe, die in der Frage nicht bekannt ist.
+    AuslegungsfallBelegtUnbekannte {
+        /// Name des Auslegungsfalls.
+        auslegungsfall: String,
         /// Name der Größe.
         name: String,
     },
@@ -285,10 +285,10 @@ pub enum BestesFehler {
         /// Fehler des ersten Starts.
         erster: Box<BestesFehler>,
     },
-    /// Der Arbeitspunkt ist in einem Lastfall nicht lösbar.
-    LastfallNichtLoesbar {
-        /// Name des Lastfalls.
-        lastfall: String,
+    /// Der Arbeitspunkt ist in einem Auslegungsfall nicht lösbar.
+    AuslegungsfallNichtLoesbar {
+        /// Name des Auslegungsfalls.
+        auslegungsfall: String,
         /// Der Fehler beim Lösen.
         fehler: RechenFehler,
     },
@@ -394,24 +394,37 @@ impl fmt::Display for BestesFehler {
             Self::NachweisAmArbeitspunkt(e) => {
                 schreibe!(f, "am Arbeitspunkt: {e}", "at the working point: {e}")
             }
-            Self::KeinLastfall => schreibe!(f, "keine Lastfälle angegeben", "no load cases given"),
-            Self::LastfallBelegtFreie { lastfall, name } => {
+            Self::KeinAuslegungsfall => schreibe!(
+                f,
+                "keine Auslegungsfälle angegeben",
+                "no design cases given"
+            ),
+            Self::AuslegungsfallBelegtFreie {
+                auslegungsfall,
+                name,
+            } => {
                 schreibe!(
                     f,
-                    "Lastfall {lastfall} belegt die freie Größe {name}",
-                    "load case {lastfall} sets the free quantity {name}"
+                    "Auslegungsfall {auslegungsfall} belegt die freie Größe {name}",
+                    "design case {auslegungsfall} sets the free quantity {name}"
                 )
             }
-            Self::LastfallBelegtUnbekannte { lastfall, name } => schreibe!(
+            Self::AuslegungsfallBelegtUnbekannte {
+                auslegungsfall,
+                name,
+            } => schreibe!(
                 f,
-                "Lastfall {lastfall} belegt {name}, das in der Frage nicht bekannt ist",
-                "load case {lastfall} sets {name}, which is not known in the question"
+                "Auslegungsfall {auslegungsfall} belegt {name}, das in der Frage nicht bekannt ist",
+                "design case {auslegungsfall} sets {name}, which is not known in the question"
             ),
-            Self::LastfallNichtLoesbar { lastfall, fehler } => {
+            Self::AuslegungsfallNichtLoesbar {
+                auslegungsfall,
+                fehler,
+            } => {
                 schreibe!(
                     f,
-                    "Arbeitspunkt im Lastfall {lastfall} nicht lösbar: {fehler}",
-                    "working point in load case {lastfall} not solvable: {fehler}"
+                    "Arbeitspunkt im Auslegungsfall {auslegungsfall} nicht lösbar: {fehler}",
+                    "working point in design case {auslegungsfall} not solvable: {fehler}"
                 )
             }
             Self::KeinStartLoesbar { starts, erster } => schreibe!(
@@ -433,7 +446,7 @@ impl Error for BestesFehler {
         match self {
             Self::Arbeitspunkt(e) => Some(e),
             Self::NachweisAmArbeitspunkt(e) => Some(e),
-            Self::LastfallNichtLoesbar { fehler, .. } => Some(fehler),
+            Self::AuslegungsfallNichtLoesbar { fehler, .. } => Some(fehler),
             Self::KeinStartLoesbar { erster, .. } => Some(erster.as_ref()),
             Self::KeineFreieGroesse
             | Self::ZielNichtGesucht { .. }
@@ -446,25 +459,25 @@ impl Error for BestesFehler {
             | Self::FreieDiskret { .. }
             | Self::ZielOhneFreie { .. }
             | Self::UnterStaerke { .. }
-            | Self::KeinLastfall
-            | Self::LastfallBelegtFreie { .. }
-            | Self::LastfallBelegtUnbekannte { .. }
+            | Self::KeinAuslegungsfall
+            | Self::AuslegungsfallBelegtFreie { .. }
+            | Self::AuslegungsfallBelegtUnbekannte { .. }
             | Self::Intern => None,
         }
     }
 }
 
-/// Ein Lastfall: bekannte, nicht freie Größen mit Werten, die vom Arbeitspunkt abweichen.
+/// Ein Auslegungsfall: bekannte, nicht freie Größen mit Werten, die vom Arbeitspunkt abweichen.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Lastfall {
+pub struct Auslegungsfall {
     /// Name, etwa `Volllast`.
     pub name: String,
     /// Abweichende Werte.
     pub werte: Vec<(GroesseId, f64)>,
 }
 
-impl Lastfall {
-    /// Lastfall mit Namen und abweichenden Werten.
+impl Auslegungsfall {
+    /// Auslegungsfall mit Namen und abweichenden Werten.
     #[must_use]
     pub fn neu(name: impl Into<String>, werte: Vec<(GroesseId, f64)>) -> Self {
         Self {
@@ -475,7 +488,7 @@ impl Lastfall {
 }
 
 /// Eine Frage nach dem Besten: gewöhnliche Frage, Ziel, freie Größen, Arbeitspunkt und
-/// Lastfälle. Ohne angegebene Lastfälle gilt einer ohne Abweichung, `Arbeitspunkt`.
+/// Auslegungsfälle. Ohne angegebene Auslegungsfälle gilt einer ohne Abweichung, `Arbeitspunkt`.
 #[derive(Debug, Clone)]
 pub struct BestesFrage<'f, 'm> {
     frage: &'f GepruefteFrage<'m>,
@@ -484,9 +497,9 @@ pub struct BestesFrage<'f, 'm> {
     /// Suchbereich aus der Frage je freier Größe, in derselben Reihenfolge.
     suchbereiche: Vec<Option<Suchbereich>>,
     arbeitspunkt: Belegung,
-    lastfaelle: Vec<Lastfall>,
-    /// `true`, wenn die Lastfälle angegeben wurden; dann nennen Fehler den Lastfall.
-    mit_lastfaellen: bool,
+    auslegungsfaelle: Vec<Auslegungsfall>,
+    /// `true`, wenn die Auslegungsfälle angegeben wurden; dann nennen Fehler den Auslegungsfall.
+    mit_auslegungsfaellen: bool,
 }
 
 impl<'f, 'm> BestesFrage<'f, 'm> {
@@ -595,8 +608,8 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
             frei: eindeutig,
             suchbereiche,
             arbeitspunkt,
-            lastfaelle: vec![Lastfall::neu("Arbeitspunkt", Vec::new())],
-            mit_lastfaellen: false,
+            auslegungsfaelle: vec![Auslegungsfall::neu("Arbeitspunkt", Vec::new())],
+            mit_auslegungsfaellen: false,
         })
     }
 
@@ -646,49 +659,52 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
         &self.arbeitspunkt
     }
 
-    /// Dieselbe Frage mit diesen Lastfällen; ersetzt frühere. Jeder Nachweis muss in jedem
-    /// Lastfall gelten, das Ziel zählt im ersten.
+    /// Dieselbe Frage mit diesen Auslegungsfällen; ersetzt frühere. Jeder Nachweis muss in jedem
+    /// Auslegungsfall gelten, das Ziel zählt im ersten.
     ///
     /// # Errors
-    /// [`BestesFehler::KeinLastfall`] für eine leere Liste,
-    /// [`BestesFehler::LastfallBelegtFreie`], wenn ein Lastfall eine freie Größe belegt,
-    /// [`BestesFehler::LastfallBelegtUnbekannte`] für eine Größe, die in der Frage nicht
+    /// [`BestesFehler::KeinAuslegungsfall`] für eine leere Liste,
+    /// [`BestesFehler::AuslegungsfallBelegtFreie`], wenn ein Auslegungsfall eine freie Größe belegt,
+    /// [`BestesFehler::AuslegungsfallBelegtUnbekannte`] für eine Größe, die in der Frage nicht
     /// bekannt ist.
-    pub fn mit_lastfaellen(mut self, lastfaelle: Vec<Lastfall>) -> Result<Self, BestesFehler> {
-        if lastfaelle.is_empty() {
-            return Err(BestesFehler::KeinLastfall);
+    pub fn mit_auslegungsfaellen(
+        mut self,
+        auslegungsfaelle: Vec<Auslegungsfall>,
+    ) -> Result<Self, BestesFehler> {
+        if auslegungsfaelle.is_empty() {
+            return Err(BestesFehler::KeinAuslegungsfall);
         }
-        for lastfall in &lastfaelle {
-            for &(g, _) in &lastfall.werte {
+        for auslegungsfall in &auslegungsfaelle {
+            for &(g, _) in &auslegungsfall.werte {
                 let name = || self.frage.name_oder_kennung(g);
                 if self.frei.contains(&g) {
-                    return Err(BestesFehler::LastfallBelegtFreie {
-                        lastfall: lastfall.name.clone(),
+                    return Err(BestesFehler::AuslegungsfallBelegtFreie {
+                        auslegungsfall: auslegungsfall.name.clone(),
                         name: name(),
                     });
                 }
                 if !self.frage.bekannt().contains(&g) {
-                    return Err(BestesFehler::LastfallBelegtUnbekannte {
-                        lastfall: lastfall.name.clone(),
+                    return Err(BestesFehler::AuslegungsfallBelegtUnbekannte {
+                        auslegungsfall: auslegungsfall.name.clone(),
                         name: name(),
                     });
                 }
             }
         }
-        self.lastfaelle = lastfaelle;
-        self.mit_lastfaellen = true;
+        self.auslegungsfaelle = auslegungsfaelle;
+        self.mit_auslegungsfaellen = true;
         Ok(self)
     }
 
-    /// Die Lastfälle, mindestens einer.
+    /// Die Auslegungsfälle, mindestens einer.
     #[must_use]
-    pub fn lastfaelle(&self) -> &[Lastfall] {
-        &self.lastfaelle
+    pub fn auslegungsfaelle(&self) -> &[Auslegungsfall] {
+        &self.auslegungsfaelle
     }
 
-    /// Startbelegung je Lastfall: der Arbeitspunkt mit den Werten des Lastfalls.
+    /// Startbelegung je Auslegungsfall: der Arbeitspunkt mit den Werten des Auslegungsfalls.
     fn startbelegungen(&self) -> Vec<Belegung> {
-        self.lastfaelle
+        self.auslegungsfaelle
             .iter()
             .map(|l| {
                 let mut b = self.arbeitspunkt.clone();
@@ -761,7 +777,7 @@ fn suchgrenzen(
     }
 }
 
-/// Ein Stand der Suche: ein Ort, an dem alle Lastfälle gelöst sind.
+/// Ein Stand der Suche: ein Ort, an dem alle Auslegungsfälle gelöst sind.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suchort {
     belegung: Belegung,
@@ -780,9 +796,9 @@ impl Suchort {
         &self.belegung
     }
 
-    /// Die gelösten Belegungen der Lastfälle nach dem ersten, in ihrer Reihenfolge.
+    /// Die gelösten Belegungen der Auslegungsfälle nach dem ersten, in ihrer Reihenfolge.
     #[must_use]
-    pub fn weitere_lastfaelle(&self) -> &[Belegung] {
+    pub fn weitere_auslegungsfaelle(&self) -> &[Belegung] {
         &self.weitere
     }
 
@@ -821,8 +837,8 @@ pub enum Bindend {
     Nachweis {
         /// Der Nachweis.
         block: Blockkennung,
-        /// Nummer des Lastfalls, ab 0.
-        lastfall: usize,
+        /// Nummer des Auslegungsfalls, ab 0.
+        auslegungsfall: usize,
         /// Einfluss der Grenze auf das Ziel.
         preis: Einfluss,
     },
@@ -840,8 +856,8 @@ pub enum Bindend {
     /// Eine Grenze der Lösbarkeit: Jenseits hat das Netz keine Lösung, etwa weil eine
     /// Unbekannte ihren Bereich verlässt. Ohne Preis.
     Loesbarkeit {
-        /// Nummer des Lastfalls, ab 0.
-        lastfall: usize,
+        /// Nummer des Auslegungsfalls, ab 0.
+        auslegungsfall: usize,
         /// Der Grund.
         grenze: Loesbarkeitsgrenze,
     },
@@ -850,8 +866,8 @@ pub enum Bindend {
     Fallgrenze {
         /// Der Fallblock.
         block: Blockkennung,
-        /// Nummer des Lastfalls, ab 0.
-        lastfall: usize,
+        /// Nummer des Auslegungsfalls, ab 0.
+        auslegungsfall: usize,
         /// Fall am Ergebnis, ab 0.
         fall: usize,
         /// Fall jenseits der Grenze, ab 0.
@@ -925,8 +941,8 @@ fn bereich_aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Option<(Gro
 pub struct Verletzt {
     /// Der Nachweis.
     pub block: Blockkennung,
-    /// Nummer des Lastfalls, ab 0.
-    pub lastfall: usize,
+    /// Nummer des Auslegungsfalls, ab 0.
+    pub auslegungsfall: usize,
     /// Seine Bewertung am Ort.
     pub bewertung: Bewertung,
 }
@@ -1003,10 +1019,10 @@ pub enum Suchstand {
     Fertig(Bestes),
 }
 
-/// Ein Nachweis in einem Lastfall, linearisiert am Ort.
+/// Ein Nachweis in einem Auslegungsfall, linearisiert am Ort.
 #[derive(Debug, Clone)]
 struct Nebenbedingung {
-    lastfall: usize,
+    auslegungsfall: usize,
     block: Blockkennung,
     /// Überschuss, positiv heißt verletzt.
     c: f64,
@@ -1025,7 +1041,7 @@ struct Auswertung {
     f: f64,
     grad_f: Vec<f64>,
     neben: Vec<Nebenbedingung>,
-    /// Bezugsgröße der Abstandsnachweise, je Lastfall und Nachweis.
+    /// Bezugsgröße der Abstandsnachweise, je Auslegungsfall und Nachweis.
     skalen: Vec<Vec<f64>>,
 }
 
@@ -1115,10 +1131,10 @@ pub struct Suche<'f, 'm> {
     schritte: usize,
     loesungen: u64,
     ziel_vorher: f64,
-    /// Fälle des zuletzt abgelehnten Probepunkts, je Lastfall.
+    /// Fälle des zuletzt abgelehnten Probepunkts, je Auslegungsfall.
     abgelehnt_faelle: Option<Vec<Vec<Fallwahl>>>,
     /// Fehler des zuletzt abgelehnten Probepunkts ohne Lösung seit dem letzten angenommenen
-    /// Schritt, mit Lastfall.
+    /// Schritt, mit Auslegungsfall.
     abgelehnt_fehler: Option<(usize, RechenFehler)>,
     /// Multiplikatoren des letzten zulässigen quadratischen Programms.
     letzte_lambda: Option<Vec<f64>>,
@@ -1172,10 +1188,10 @@ impl<'f, 'm> Suche<'f, 'm> {
             Some(&mut start_verletzt),
         )
         .map_err(|e| match e {
-            Probefehler::Rechnen(k, fehler) if frage.mit_lastfaellen => {
-                BestesFehler::LastfallNichtLoesbar {
-                    lastfall: frage
-                        .lastfaelle
+            Probefehler::Rechnen(k, fehler) if frage.mit_auslegungsfaellen => {
+                BestesFehler::AuslegungsfallNichtLoesbar {
+                    auslegungsfall: frage
+                        .auslegungsfaelle
                         .get(k)
                         .map(|l| l.name.clone())
                         .unwrap_or_default(),
@@ -1204,7 +1220,7 @@ impl<'f, 'm> Suche<'f, 'm> {
     }
 
     /// Die am Start (dem Arbeitspunkt, in die Bereiche gelegt) verletzten Nachweise je
-    /// Lastfall mit ihrer gewöhnlichen Bewertung, wie in [`NichtErfuellbar::verletzt`]; leer,
+    /// Auslegungsfall mit ihrer gewöhnlichen Bewertung, wie in [`NichtErfuellbar::verletzt`]; leer,
     /// wenn der Start zulässig ist. Aus den Werten des Starts, ohne weitere Lösung.
     #[must_use]
     pub fn start_verletzt(&self) -> &[Verletzt] {
@@ -1579,7 +1595,7 @@ impl<'f, 'm> Suche<'f, 'm> {
                 .aktuell
                 .neben
                 .iter()
-                .all(|n| n.lastfall != k || n.erfuellt)
+                .all(|n| n.auslegungsfall != k || n.erfuellt)
             {
                 continue;
             }
@@ -1591,14 +1607,14 @@ impl<'f, 'm> Suche<'f, 'm> {
             else {
                 continue;
             };
-            for n in self.aktuell.neben.iter().filter(|n| n.lastfall == k) {
+            for n in self.aktuell.neben.iter().filter(|n| n.auslegungsfall == k) {
                 if n.erfuellt {
                     continue;
                 }
                 if let Ok(Ok(bewertung)) = bewerte(&loesung, n.block) {
                     verletzt.push(Verletzt {
                         block: n.block,
-                        lastfall: k,
+                        auslegungsfall: k,
                         bewertung,
                     });
                 }
@@ -1633,7 +1649,7 @@ impl<'f, 'm> Suche<'f, 'm> {
                 let skala = self
                     .aktuell
                     .skalen
-                    .get(nb.lastfall)
+                    .get(nb.auslegungsfall)
                     .and_then(|s| {
                         let j = self
                             .frage
@@ -1651,7 +1667,7 @@ impl<'f, 'm> Suche<'f, 'm> {
                 };
                 bindend.push(Bindend::Nachweis {
                     block: nb.block,
-                    lastfall: nb.lastfall,
+                    auslegungsfall: nb.auslegungsfall,
                     preis: Einfluss::aus_roh(-richtung * l, mass_ziel, mass_grenze),
                 });
             }
@@ -1680,9 +1696,9 @@ impl<'f, 'm> Suche<'f, 'm> {
                 });
             }
         }
-        if let Some((lastfall, fehler)) = &self.abgelehnt_fehler {
+        if let Some((auslegungsfall, fehler)) = &self.abgelehnt_fehler {
             bindend.push(Bindend::Loesbarkeit {
-                lastfall: *lastfall,
+                auslegungsfall: *auslegungsfall,
                 grenze: Loesbarkeitsgrenze::aus(self.frage.frage, fehler),
             });
         }
@@ -1694,7 +1710,7 @@ impl<'f, 'm> Suche<'f, 'm> {
                     {
                         bindend.push(Bindend::Fallgrenze {
                             block: w.block,
-                            lastfall: k,
+                            auslegungsfall: k,
                             fall: w.fall,
                             nachbar: v.fall,
                         });
@@ -1710,7 +1726,7 @@ impl<'f, 'm> Suche<'f, 'm> {
     }
 }
 
-/// Löst alle Lastfälle bei `u` und linearisiert Ziel und Nachweise.
+/// Löst alle Auslegungsfälle bei `u` und linearisiert Ziel und Nachweise.
 #[expect(
     clippy::many_single_char_names,
     reason = "Formelzeichen des Verfahrens"
@@ -1783,12 +1799,12 @@ fn werte_aus(
                 let bewertung = bewerte(&loesung, block)?.map_err(Probefehler::Nachweis)?;
                 verletzt.push(Verletzt {
                     block,
-                    lastfall: k,
+                    auslegungsfall: k,
                     bewertung,
                 });
             }
             neben.push(Nebenbedingung {
-                lastfall: k,
+                auslegungsfall: k,
                 block,
                 c,
                 a,

@@ -43,7 +43,7 @@ pub use uebergabe::{Anhang, Uebergabe, Uebergaben, Uebergeben};
 pub enum Art {
     /// Wir legen den Wert fest.
     Waehlbar,
-    /// Muss für alle Werte des Bereichs gelten (Lastfälle, Betriebsbereich).
+    /// Muss für alle Werte des Bereichs gelten (Auslegungsfälle, Betriebsbereich).
     Abzudecken,
     /// Ohne unseren Einfluss (Verschleiß, Toleranz).
     Unsicher,

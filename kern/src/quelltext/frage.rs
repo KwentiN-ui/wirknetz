@@ -21,7 +21,7 @@ impl Quelltext {
     }
 
     /// Der Entwurf mit der Einheit der Größe an jedem Wert, der eine braucht und keine
-    /// trägt ([`crate::wertangabe`]): `known`, `range`, `optimize`, `loadcase`.
+    /// trägt ([`crate::wertangabe`]): `known`, `range`, `optimize`, `designcase`.
     fn frage_mit_einheiten(&self, entwurf: &Frageentwurf) -> Frageentwurf {
         let einheit = |name: &str| self.einheit_in_frage(entwurf, name);
         let wert = |(name, w): &(String, String)| {
@@ -45,8 +45,8 @@ impl Quelltext {
             bekannt: entwurf.bekannt.iter().map(wert).collect(),
             bereiche: entwurf.bereiche.iter().map(spanne).collect(),
             optimiert: entwurf.optimiert.iter().map(spanne).collect(),
-            lastfaelle: entwurf
-                .lastfaelle
+            auslegungsfaelle: entwurf
+                .auslegungsfaelle
                 .iter()
                 .map(|(name, werte)| (name.clone(), werte.iter().map(wert).collect()))
                 .collect(),

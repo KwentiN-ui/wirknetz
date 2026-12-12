@@ -1739,7 +1739,7 @@ impl<'f, 'm> Ort<'f, 'm> {
 
     /// Löst ohne den Einfluss der Verläufe (Exponenten, Waage, Grenzabstände, Ableitungen
     /// der Verläufe), für Rechnungen, die nur Werte brauchen (Ecken eines Kastens,
-    /// Nachrechnen weiterer Lastfälle). Die Lösung sagt dann
+    /// Nachrechnen weiterer Auslegungsfälle). Die Lösung sagt dann
     /// [`Einflussgrund::NichtVerlangt`]. Ohne Verläufe ändert es nichts.
     #[must_use]
     pub fn ohne_einfluss(mut self) -> Self {

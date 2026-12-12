@@ -28,7 +28,7 @@ KARTE = {
     "rechteck": "rect", "linie": "line", "vieleck": "polygon", "gefuellt": "filled",
     "gefüllt": "filled", "bekannt": "known", "gesucht": "find", "bereich": "range",
     "nachweise": "checks", "wahl": "pick", "ziel": "goal", "optimiere": "optimize",
-    "lastfall": "loadcase",
+    "lastfall": "designcase",
 }
 
 ZEILENANFAENGE = {"quantity", "port", "choice", "catalog", "block", "cases", "steps", "curve",
@@ -38,7 +38,7 @@ FALLWOERTER = {"if", "per", "upto", "else"}
 UEBERALL = {"over", "per", "is", "and", "or", "from", "integer", "design", "demand",
             "uncertain", "depends", "balance", "scaling", "min", "max", "filled"} | FALLWOERTER
 FRAGEWOERTER = {"known", "range", "find", "checks", "start", "pick", "quantity", "block",
-                "cases", "steps", "curve", "goal", "optimize", "loadcase"}
+                "cases", "steps", "curve", "goal", "optimize", "designcase"}
 FORMEN = {"rect", "ellipse", "line", "polygon", "text", "port"}
 
 

@@ -299,8 +299,8 @@ ul.optimiert { margin: 0.2rem 0; padding-left: 1.2rem; }
 .groesse-name code { flex: none; }
 .beschreibung { font-family: system-ui, sans-serif; color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .vorschlag .starts-satz { margin: 0.15rem 0; }
-.lastfaelle ul { margin: 0.2rem 0; padding-left: 1.2rem; }
-.lastfaelle li.fehler { color: #a93226; }
+.auslegungsfaelle ul { margin: 0.2rem 0; padding-left: 1.2rem; }
+.auslegungsfaelle li.fehler { color: #a93226; }
 .zusatzgroessen li.fehler { color: #a93226; }
 .bestes-suchen { font-weight: bold; }
 .vorschlag { border: 2px solid #2471a3; border-radius: 6px; padding: 0.5rem 0.8rem; margin-bottom: 1rem; background: #f4f9fd; }
