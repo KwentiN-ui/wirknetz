@@ -767,6 +767,25 @@ fn eins(
             setze_inhalt(&mut q, ebene, block, &inhalt)?;
             Ok(einzeln(q, Some(format!("block:{block}"))))
         }
+        Befehl::Blocktext { block, text } => {
+            let p = q.finde(Elementart::Block, block, ebene).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Kein Block „{block}“ auf dieser Ebene"),
+                    format!("No block “{block}” on this level")
+                ))
+            })?;
+            let text = ohne_einzug(text);
+            if text.trim().is_empty() {
+                return Err(abgelehnt(t!(
+                    "Der Text des Blocks ist leer",
+                    "The block's text is empty"
+                )));
+            }
+            let neu = eingerueckt(&text, &einzug(&q, p));
+            q.ersetze(p, &neu).map_err(|f| aus_kern(&f))?;
+            let name = blockname_im_kopf(&text).unwrap_or(block);
+            Ok(einzeln(q, Some(format!("block:{name}"))))
+        }
         Befehl::GroesseAendern { name, angaben } => {
             let p = q.finde(Elementart::Groesse, name, ebene).ok_or_else(|| {
                 abgelehnt(t!(
@@ -774,7 +793,10 @@ fn eins(
                     format!("No quantity “{name}” on this level")
                 ))
             })?;
-            let alt_menge = alte_wertemenge(&q, ebene, name);
+            let alt_menge = match &angaben.menge {
+                Some(m) => Some(kern_wertemenge(m)),
+                None => alte_wertemenge(&q, ebene, name),
+            };
             let mut g = groesse(name, angaben, im_baustein).map_err(abgelehnt)?;
             if let Some(m) = alt_menge {
                 g = g.mit_wertemenge(m);
@@ -1761,6 +1783,7 @@ fn teilgroesse_angaben(
         beschreibung: g.beschreibung().unwrap_or_default().to_owned(),
         anschluss: false,
         lauf: crate::text::laufrolle(netz, netz.groesse_id(innen)?),
+        menge: None,
     })
 }
 
@@ -1938,6 +1961,60 @@ fn alte_beschreibung(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<S
         }
     };
     b.map(str::to_owned)
+}
+
+/// `text` ohne Leerzeilen am Anfang und Ende und ohne die gemeinsame Einrückung.
+fn ohne_einzug(text: &str) -> String {
+    let zeilen: Vec<&str> = text.lines().skip_while(|z| z.trim().is_empty()).collect();
+    let einzug = zeilen
+        .iter()
+        .filter(|z| !z.trim().is_empty())
+        .map(|z| z.len() - z.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    zeilen
+        .iter()
+        .map(|z| z.get(einzug..).unwrap_or_else(|| z.trim_start()))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_end()
+        .to_owned()
+}
+
+/// `text` mit `einzug` vor jeder nicht leeren Zeile.
+fn eingerueckt(text: &str, einzug: &str) -> String {
+    text.lines()
+        .map(|z| {
+            if z.trim().is_empty() {
+                String::new()
+            } else {
+                format!("{einzug}{z}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Der Name im Kopf eines Blocks (erste Zeile, die kein Kommentar ist): hinter dem ersten
+/// Wort bis zum Doppelpunkt
+/// (`steps Faktor: f over x` gibt `Faktor`).
+fn blockname_im_kopf(text: &str) -> Option<&str> {
+    let zeile = text
+        .lines()
+        .map(str::trim)
+        .find(|z| !z.is_empty() && !z.starts_with('#'))?;
+    let kopf = zeile.split_once(':')?.0.trim();
+    let name = kopf.split_once(char::is_whitespace)?.1.trim();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Die Wertemenge des Protokolls im Kern.
+fn kern_wertemenge(m: &protokoll::Wertemenge) -> wirknetz_kern::Wertemenge {
+    match m {
+        protokoll::Wertemenge::Stetig => wirknetz_kern::Wertemenge::Stetig,
+        protokoll::Wertemenge::Ganz => wirknetz_kern::Wertemenge::Ganz,
+        protokoll::Wertemenge::Liste(w) => wirknetz_kern::Wertemenge::Liste(w.as_slice().into()),
+    }
 }
 
 fn alte_wertemenge(

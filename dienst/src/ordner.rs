@@ -603,6 +603,7 @@ fn anlegen_vorschlag(fehlende_groesse: Option<&str>, befehl: &Befehl) -> Option<
             beschreibung: String::new(),
             anschluss: false,
             lauf: protokoll::Laufrolle::Keine,
+            menge: None,
         },
         ort: None,
     }];

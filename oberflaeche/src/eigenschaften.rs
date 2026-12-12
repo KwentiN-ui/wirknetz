@@ -307,7 +307,7 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                         view! { {satz}<GroesseBearbeiten g=g.clone() b/> }.into_any()
                     }
                     (Ebenenelement::Block(blk), Some(b)) => {
-                        view! { <BlockBearbeiten blk=blk.clone() b/> }.into_any()
+                        view! { <BlockBearbeiten blk=blk.clone() zeilen=k.zeilen b/> }.into_any()
                     }
                     (
                         Ebenenelement::Teil {
@@ -578,6 +578,22 @@ fn Namensfeld(art: &'static str, name: String, b: Bearbeiten) -> impl IntoView {
     }
 }
 
+/// Die Wertemenge aus der Wahl im Feld; `None`, solange eine Liste nicht lesbar ist.
+fn menge_aus(art: &str, liste: &str) -> Option<Wertemenge> {
+    match art {
+        "ganz" => Some(Wertemenge::Ganz),
+        "liste" => {
+            let werte = liste
+                .split(',')
+                .map(|w| w.trim().parse::<f64>().ok())
+                .collect::<Option<Vec<f64>>>()?;
+            let steigend = werte.windows(2).all(|p| matches!(p, [a, b] if a < b));
+            (!werte.is_empty() && steigend).then_some(Wertemenge::Liste(werte))
+        }
+        _ => Some(Wertemenge::Stetig),
+    }
+}
+
 /// Eine Größe bearbeiten: Name, Beschreibung, Einheit, Art, Bereich; einen Nachweis an
 /// ihr anlegen; entfernen.
 #[component]
@@ -629,6 +645,20 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
     };
     let von = RwSignal::new(von0);
     let bis = RwSignal::new(bis0);
+    // Wertemenge: stetig, ganzzahlig (`integer`) oder aus einer Liste (`from 1, 2, 5`).
+    let (menge_art0, liste0) = match &g.menge {
+        Wertemenge::Stetig => ("stetig", String::new()),
+        Wertemenge::Ganz => ("ganz", String::new()),
+        Wertemenge::Liste(w) => (
+            "liste",
+            w.iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    };
+    let menge_art = RwSignal::new(menge_art0.to_owned());
+    let liste = RwSignal::new(liste0);
     let laeufe = use_context::<Bildstand>()
         .map(Bildstand::laufgroessen)
         .unwrap_or_default();
@@ -648,6 +678,8 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 Some(r),
                 Some(v),
                 Some(bi),
+                Some(ma),
+                Some(li),
             ) = (
                 einheit.try_get_untracked(),
                 art.try_get_untracked(),
@@ -656,10 +688,17 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 rolle.try_get_untracked(),
                 von.try_get_untracked(),
                 bis.try_get_untracked(),
+                menge_art.try_get_untracked(),
+                liste.try_get_untracked(),
             )
             else {
                 return;
             };
+            // Eine Liste wartet, bis sie lesbar ist.
+            let Some(menge) = menge_aus(&ma, &li) else {
+                return;
+            };
+
             let lauf = crate::zeichnen::rolle_aus(&r, &v, &bi);
             // Eine Laufgröße ohne beide Grenzen wartet, bis sie eingetragen sind.
             if matches!(&lauf, protokoll::Laufrolle::Laufgroesse { von, bis } if von.is_empty() || bis.is_empty())
@@ -669,6 +708,10 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             // Eine Laufgröße hat keine Art und keinen Bereich außer ihren Grenzen; ein
             // Verlauf behält beide.
             let zahl = !matches!(lauf, protokoll::Laufrolle::Laufgroesse { .. });
+            // Ganze Zahlen ohne Bereich warten auf den Bereich (der Hinweis sagt es).
+            if zahl && menge == Wertemenge::Ganz && bereich.trim().is_empty() {
+                return;
+            }
             b.fuehre(
                 Befehl::GroesseAendern {
                     name: name.clone(),
@@ -679,6 +722,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                         bereich: if zahl { bereich } else { String::new() },
                         beschreibung,
                         anschluss,
+                        menge: zahl.then_some(menge),
                         lauf,
                     },
                 },
@@ -688,6 +732,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
     };
     let aendern_art = aendern.clone();
     let aendern_rolle = aendern.clone();
+    let aendern_menge = aendern.clone();
     let feld = move |titel: &'static str,
                      schluessel: &'static str,
                      s: RwSignal<String>,
@@ -768,6 +813,28 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             {
                 let bereich_feld = feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, etwa 0.02..0.1 oder offen 0..", "from..to, e.g. 0.02..0.1 or open 0.."));
                 view! { <div style:display=move || if ist_lauf() { "none" } else { "" }>{bereich_feld}</div> }
+            }
+            {
+                let liste_feld = feld(t!("Werte", "Values"), "liste", liste, t!("etwa 1, 2, 5, 10", "e.g. 1, 2, 5, 10"));
+                view! {
+                    <div style:display=move || if ist_lauf() { "none" } else { "" }>
+                        <label class="eigenschaft-feld">
+                            <span>{t!("Wertemenge", "Value set")}</span>
+                            <select data-feld="menge" on:change=move |ev| { menge_art.try_set(event_target_value(&ev)); aendern_menge(); }>
+                                <option value="stetig" selected=menge_art0 == "stetig">{t!("jeder Wert", "any value")}</option>
+                                <option value="ganz" selected=menge_art0 == "ganz">{t!("ganze Zahlen (integer)", "whole numbers (integer)")}</option>
+                                <option value="liste" selected=menge_art0 == "liste">{t!("aus einer Liste (from)", "from a list (from)")}</option>
+                            </select>
+                        </label>
+                        <div style:display=move || if menge_art.try_with(|m| m == "liste").unwrap_or(false) { "" } else { "none" }>{liste_feld}</div>
+                        {move || (menge_art.try_with(|m| m == "liste").unwrap_or(false) && liste.try_with(|l| menge_aus("liste", l).is_none()).unwrap_or(false)).then(|| view! {
+                            <p class="rest">{t!("Die Liste braucht steigende Zahlen mit Komma dazwischen, etwa 1, 2, 5.", "The list needs rising numbers separated by commas, e.g. 1, 2, 5.")}</p>
+                        })}
+                        {move || (menge_art.try_with(|m| m == "ganz").unwrap_or(false) && bereich.try_with(|b| b.trim().is_empty()).unwrap_or(false)).then(|| view! {
+                            <p class="rest">{t!("Ganze Zahlen brauchen einen Bereich, etwa 1..10.", "Whole numbers need a range, e.g. 1..10.")}</p>
+                        })}
+                    </div>
+                }
             }
             // Unsicher ohne Bereich: Die Antwort kann ihre Unschärfe nicht zeigen (Scheibe 6).
             {move || (art.try_get() == Some(protokoll::Art::Unsicher) && bereich.try_with(|b| b.trim().is_empty()).unwrap_or(false)).then(|| view! {
@@ -964,10 +1031,163 @@ fn groessen_von(blk: &BlockInfo) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Die Zeilen `zeilen` aus `text`, ohne die gemeinsame Einrückung.
+fn textstueck(text: &str, zeilen: protokoll::Zeilen) -> String {
+    let stueck: Vec<&str> = text
+        .lines()
+        .skip(zeilen.erste.saturating_sub(1))
+        .take(zeilen.letzte.saturating_add(1).saturating_sub(zeilen.erste))
+        .collect();
+    let einzug = stueck
+        .iter()
+        .filter(|z| !z.trim().is_empty())
+        .map(|z| z.len() - z.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    stueck
+        .iter()
+        .map(|z| z.get(einzug..).unwrap_or(z.trim_start()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Der Name im Kopf eines Blocks (erste Zeile, die kein Kommentar ist).
+fn blockname_im_kopf(text: &str) -> Option<&str> {
+    let zeile = text
+        .lines()
+        .map(str::trim)
+        .find(|z| !z.is_empty() && !z.starts_with('#'))?;
+    let name = zeile
+        .split_once(':')?
+        .0
+        .trim()
+        .split_once(char::is_whitespace)?
+        .1
+        .trim();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Vorlagen für einen Block aus Zeilen: Stufentabelle, Kennlinie, Fälle; `y` und `x` aus
+/// den Größen des Blocks, wo bekannt.
+fn blockvorlage(art: &str, name: &str, groessen: &[String]) -> String {
+    let y = groessen.last().map_or("y", String::as_str);
+    let x = groessen
+        .first()
+        .filter(|x| *x != y)
+        .map_or("x", String::as_str);
+    match art {
+        "steps" => format!("steps {name}: {y} over {x}\n    upto 1: 0\n    upto 2: 1\n"),
+        "curve" => format!("curve {name}: {y} over {x}\n    0: 0\n    1: 1\n    2: 4\n"),
+        _ => format!("cases {name}:\n    if {x} < 1: {y} = 0\n    else:   {y} = 1\n"),
+    }
+}
+
+/// Einen Block als Text schreiben, Kopf und Zeilen wie in der Datei: Stufentabelle,
+/// Kennlinie oder Fälle, für die es kein eigenes Formular gibt. Bei solchen Blöcken offen.
+#[component]
+fn Blocktext(
+    name: String,
+    zeilen: protokoll::Zeilen,
+    groessen: Vec<String>,
+    tabelle: bool,
+    b: Bearbeiten,
+) -> impl IntoView {
+    let text = RwSignal::new(String::new());
+    let geladen = RwSignal::new(false);
+    let angefasst = RwSignal::new(false);
+    let veraltet = RwSignal::new(false);
+    let name_laden = name.clone();
+    let offen = RwSignal::new(tabelle);
+    let datei = use_context::<Bildstand>().and_then(|s| {
+        s.bild
+            .with_untracked(|b| b.as_ref().map(|b| b.kopf.datei.clone()))
+    });
+    // Den Text des Blocks aus der Datei holen, sobald der Bereich offen ist.
+    Effect::new(move |_| {
+        let name_laden = name_laden.clone();
+        if !offen.get() || geladen.get_untracked() {
+            return;
+        }
+        let Some(d) = datei.clone() else {
+            return;
+        };
+        geladen.set(true);
+        leptos::task::spawn_local(async move {
+            match crate::api::text_holen(protokoll::TextAnfrage { datei: d }).await {
+                Ok(Ok(t)) => {
+                    // Was der Nutzer schon geschrieben hat, bleibt.
+                    if angefasst.try_get_untracked() == Some(false) {
+                        let stueck = textstueck(&t.text, zeilen);
+                        // Das Bild kann hinter der Datei herhinken: nur der eigene Text.
+                        if blockname_im_kopf(&stueck) == Some(name_laden.as_str()) {
+                            text.try_set(stueck);
+                        } else {
+                            veraltet.try_set(true);
+                        }
+                    }
+                }
+                _ => {
+                    geladen.try_set(false);
+                }
+            }
+        });
+    });
+    let uebernehmen = {
+        let name = name.clone();
+        move || {
+            let Some(t) = text.try_get_untracked() else {
+                return;
+            };
+            b.fuehre(
+                Befehl::Blocktext {
+                    block: name.clone(),
+                    text: t,
+                },
+                t!("Block geschrieben", "Block written"),
+            );
+        }
+    };
+    let uebernehmen2 = uebernehmen.clone();
+    let vorlage = move |art: &'static str, titel: &'static str| {
+        let name = name.clone();
+        let groessen = groessen.clone();
+        view! {
+            <button type="button" data-vorlage=art on:click=move |_| { angefasst.set(true); text.set(blockvorlage(art, &name, &groessen)); }>{titel}</button>
+        }
+    };
+    view! {
+        <details class="blocktext" data-blocktext="" prop:open=move || offen.get()
+            on:toggle=move |ev| {
+                use web_sys::wasm_bindgen::JsCast as _;
+                if let Some(e) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                    offen.set(e.has_attribute("open"));
+                }
+            }>
+            <summary>{if tabelle { t!("Zeilen bearbeiten", "Edit rows") } else { t!("Als Tabelle, Kennlinie oder Fälle schreiben", "Write as table, curve or cases") }}</summary>
+            <div class="vorlagen">
+                <span class="rest">{t!("Vorlage:", "Template:")}</span>
+                {vorlage("steps", t!("Stufen", "Steps"))}
+                {vorlage("curve", t!("Kennlinie", "Curve"))}
+                {vorlage("cases", t!("Fälle", "Cases"))}
+            </div>
+            {move || veraltet.get().then(|| view! { <p class="rest">{t!("Das Bild ist älter als die Datei; nach dem Speichern im Code neu wählen.", "The picture is older than the file; pick the block again after saving the code.")}</p> })}
+            <textarea data-feld="blocktext" rows="7" spellcheck="false"
+                prop:value=move || text.get()
+                on:input:target=move |ev| { angefasst.set(true); text.set(ev.target().value()); }
+                on:keydown=move |ev: leptos::ev::KeyboardEvent| if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); uebernehmen(); }
+            ></textarea>
+            <div class="blocktext-fuss">
+                <span class="rest">{t!("Wie in der Datei; Strg+Eingabe übernimmt.", "As in the file; Ctrl+Enter applies.")}</span>
+                <button type="button" class="primaer" data-knopf="blocktext" on:click=move |_| uebernehmen2()>{t!("übernehmen", "apply")}</button>
+            </div>
+        </details>
+    }
+}
+
 /// Einen Block bearbeiten: Name, Leiter der Wissensformen mit dem Editor der Stufe,
 /// entfernen.
 #[component]
-fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
+fn BlockBearbeiten(blk: BlockInfo, zeilen: protokoll::Zeilen, b: Bearbeiten) -> impl IntoView {
     let name = blk.name.to_string();
     let jetzt = stufe_von(blk.form);
     // Eine Formel ist die oberste Stufe (für die Exponenten beim Senken).
@@ -1222,6 +1442,7 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
             // Offen ist nur der Editor des blauen Reiters.
             <div class="stufen-editor" style:display=move || (formel_offen.get() && jetzt != Some(3)).then_some("none")>{editor}</div>
             {formel_editor}
+            {(blk.form != BlockForm::Katalog).then(|| view! { <Blocktext name=name.clone() zeilen groessen=groessen.clone() tabelle=matches!(blk.form, BlockForm::Fallblock | BlockForm::Kennlinie) b/> })}
             <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>{t!("Block entfernen", "Remove block")}</button>
         </div>
     }

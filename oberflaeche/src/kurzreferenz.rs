@@ -114,6 +114,14 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "quantity n [1] design 1..8 integer \"Anzahl\"",
             },
             Eintrag {
+                titel: zwei!("Werte aus einer Liste", "Values from a list"),
+                satz: zwei!(
+                    "from mit steigender Liste: nur diese Werte (Normreihe, Modul).",
+                    "from with a rising list: only these values (standard series, module)."
+                ),
+                text: "quantity m [mm] design from 1, 1.25, 1.5, 2 \"Modul\"",
+            },
+            Eintrag {
                 titel: zwei!("Unsichere Größe", "Uncertain quantity"),
                 satz: zwei!(
                     "uncertain: streut (Reibwert, Werkstoffkennwert).",
@@ -421,6 +429,14 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 ),
                 text: "catalog Werkstoff: sig_y, preis\n  S235: 235e6, 1.0\n  S355: 355e6, 1.15",
             },
+            Eintrag {
+                titel: zwei!("Auswahl", "Choice"),
+                satz: zwei!(
+                    "Diskrete Wahl ohne Werte: nur Namen, etwa für Fälle oder Kataloge.",
+                    "Discrete pick without values: names only, e.g. for cases or catalogs."
+                ),
+                text: "choice Qualitaet: Q8, Q10, Q12",
+            },
         ],
     ),
     (
@@ -450,6 +466,14 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 ),
                 text: "use \"bibliothek/stufe.wn\"",
             },
+            Eintrag {
+                titel: zwei!("Symbol", "Symbol"),
+                satz: zwei!(
+                    "Bild eines Bausteins im Blockbild: Formen, Texte mit {Größe}, Anschlüsse.",
+                    "Picture of a component in the block view: shapes, texts with {quantity}, ports."
+                ),
+                text: "    symbol\n        rect -100, -60, 100, 60\n        text 0, -80, 14 \"{name}\"\n        port T: -100, 0\n    end",
+            },
         ],
     ),
     (
@@ -462,6 +486,14 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Named working point: start values and reference for questions."
                 ),
                 text: "point Beispiel: F = 1000[N], d = 0.01[m]",
+            },
+            Eintrag {
+                titel: zwei!("Frage", "Question"),
+                satz: zwei!(
+                    "Gespeicherte Frage: bekannt, gesucht, Nachweise; optional goal, optimize, range.",
+                    "Saved question: known, sought, checks; optionally goal, optimize, range."
+                ),
+                text: "question Spannung \"Hält der Stab?\"\n    known F = 1[kN], A = 20[mm^2]\n    find  sig\n    checks Nachweis Spannung\nend",
             },
             Eintrag {
                 titel: zwei!("Datenreihe", "Data series"),

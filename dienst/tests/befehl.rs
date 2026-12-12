@@ -77,6 +77,7 @@ fn angaben(name: &str) -> Groessenangaben {
         beschreibung: "Leistung".to_owned(),
         anschluss: false,
         lauf: Laufrolle::Keine,
+        menge: None,
     }
 }
 
@@ -753,4 +754,51 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     assert_ne!(neu, "v0");
     let t = text(&ord, "m.wn");
     assert!(t.contains(&format!("v(0) = {neu}")), "{t}");
+}
+
+/// Den ganzen Text eines Blocks ersetzen (Stufentabelle aus dem Bild) und die Wertemenge
+/// einer Größe ändern: Die Oberfläche schreibt, was es dafür in den Formularen nicht gibt.
+#[test]
+fn blocktext_und_wertemenge() {
+    let (ord, _) = ordner();
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Blocktext {
+            block: "Spannung".to_owned(),
+            text: "steps Stufe: sig over F\n    upto 10: 1\n    upto 20: 2".to_owned(),
+        },
+    );
+    let Befehlsergebnis::Gespeichert { waehle, .. } = &erg else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(waehle.as_deref(), Some("block:Stufe"));
+    let t = text(&ord, "m.wn");
+    assert!(
+        t.contains("steps Stufe: sig over F\n    upto 10: 1\n"),
+        "{t}"
+    );
+    assert!(!t.contains("block Spannung"), "{t}");
+
+    let mut a = angaben("A");
+    a.einheit = "mm^2".to_owned();
+    a.art = Art::Folgt;
+    a.beschreibung = "Fläche".to_owned();
+    a.menge = Some(protokoll::Wertemenge::Liste(vec![1.0, 2.0, 5.0]));
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAendern {
+            name: "A".to_owned(),
+            angaben: a,
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    assert!(t.contains("from 1, 2, 5"), "{t}");
 }
