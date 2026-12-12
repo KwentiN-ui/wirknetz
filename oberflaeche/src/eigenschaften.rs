@@ -481,6 +481,38 @@ fn bilanz_satz(z: protokoll::Bilanz, im_baustein: bool) -> String {
     )
 }
 
+/// Ein Verlauf, den noch kein Block nennt: Block mit Formel anlegen (Verläufe kennen keine
+/// Abhängigkeit), mit einem Vorschlag aus den Einheiten, etwa `v = der(x)`.
+fn formelblock_satz(selbst: &[GroesseInfo], alle: &[GroesseInfo], b: Bearbeiten) -> AnyView {
+    let formel = RwSignal::new(crate::zeichnen::formel_vorschlag(selbst, alle));
+    let los = move || {
+        let Some(f) = formel.try_get_untracked().filter(|f| !f.trim().is_empty()) else {
+            return;
+        };
+        b.fuehre(
+            Befehl::FormelblockAnlegen {
+                name: String::new(),
+                formel: f,
+                ort: None,
+            },
+            t!("Block mit Formel angelegt", "Block with formula created"),
+        );
+    };
+    view! {
+        <div class="bau-satz" data-bau-satz="ohne-verwendung">
+            <p>{t!("Kein Block nennt diesen Verlauf; er wirkt noch nicht. Ein Block mit Verläufen braucht eine Formel:", "No block names this field; it has no effect yet. A block with fields needs a formula:")}</p>
+            <div class="formel-zeile">
+                <input type="text" data-feld="neue-formel" placeholder=t!("etwa v = der(x)", "e.g. v = der(x)")
+                    prop:value=move || formel.get()
+                    on:input=move |ev| formel.set(event_target_value(&ev))
+                    on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); los(); }/>
+                <button type="button" data-bau-knopf="formelblock" on:click=move |_| los()>{t!("Block anlegen", "Create block")}</button>
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
 /// Hinweis vom Bauen an einer Größe als ein Satz, mit dem naheliegenden Schritt.
 fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
     let (ohne, block) = s.bild.with(|bild| {
@@ -500,6 +532,15 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
         ))
     })?;
     if ohne {
+        let alle = s.groessen();
+        let selbst: Vec<GroesseInfo> = alle
+            .iter()
+            .filter(|g| g.name.als_str() == name)
+            .cloned()
+            .collect();
+        if crate::zeichnen::braucht_formel(&selbst) {
+            return Some(formelblock_satz(&selbst, &alle, b));
+        }
         let mit_block = name.to_owned();
         return Some(
             view! {
@@ -599,6 +640,8 @@ fn menge_aus(art: &str, liste: &str) -> Option<Wertemenge> {
 #[component]
 fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
     let name = g.name.to_string();
+    let startwert = matches!(g.lauf, protokoll::Laufrolle::Verlauf { .. })
+        .then(|| view! { <crate::zeichnen::StartwertAnlegen info=g.clone()/> });
     let anschluss = g.anschluss;
     let im_baustein = use_context::<Bildstand>().is_some_and(|s| {
         s.bild.with_untracked(|b| {
@@ -804,6 +847,8 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 let name = name.clone();
                 move || crate::zeichnen::rollen_hinweis(&rolle.try_get().unwrap_or_default(), &name).map(|h| view! { <p class="rest rollen-hinweis">{h}</p> })
             }
+            // Ein Verlauf bekommt seinen Startwert gleich beim Bauen, nicht erst in der Frage.
+            {startwert}
             <label class="eigenschaft-feld" style:display=move || if ist_lauf() { "none" } else { "" }>
                 <span>{t!("Art", "Kind")}</span>
                 <select data-feld="art" on:change=move |ev| { art.try_set(art_aus(&event_target_value(&ev))); aendern_art(); }>

@@ -103,6 +103,17 @@ pub enum Befehl {
         /// Ort der Mitte.
         ort: Option<(i32, i32)>,
     },
+    /// Einen Block mit einer Formel anlegen (`v = der(x)`), etwa zwischen Verläufen, die
+    /// keine Abhängigkeit kennen. Ohne Namen nennt der Dienst den Block nach der
+    /// Beschreibung der ersten Größe der Formel.
+    FormelblockAnlegen {
+        /// Wunschname; leer: aus der Formel.
+        name: String,
+        /// Die Formel, wie der Nutzer sie schreibt.
+        formel: String,
+        /// Ort der Mitte.
+        ort: Option<(i32, i32)>,
+    },
     /// Den Startwert eines Verlaufs anlegen: eine neue Größe (Wunschname in `angaben`; ist
     /// er vergeben, der nächste freie) und den Block `feld(anfang) = neu`, in einem Schritt.
     /// Gewählt ist danach die neue Größe (`groesse:name`).

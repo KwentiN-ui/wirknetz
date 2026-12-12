@@ -802,3 +802,60 @@ fn blocktext_und_wertemenge() {
     let t = text(&ord, "m.wn");
     assert!(t.contains("from 1, 2, 5"), "{t}");
 }
+
+/// Ein Bewegungsmodell nur aus Befehlen des Bilds: Die Laufgröße darf eine Grenze nennen,
+/// die es noch nicht gibt (sie entsteht mit), und Blöcke mit Verläufen entstehen mit einer
+/// Formel, benannt nach der Beschreibung ihrer ersten Größe.
+#[test]
+fn verlaeufe_aus_dem_bild() {
+    let s = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("b.wn"), Quelle::Text(String::new()))],
+        Box::new(s.clone()),
+    );
+    let groesse =
+        |name: &str, einheit: &str, beschreibung: &str, lauf: Laufrolle| Befehl::GroesseAnlegen {
+            angaben: Groessenangaben {
+                name: name.to_owned(),
+                einheit: einheit.to_owned(),
+                art: Art::Folgt,
+                bereich: String::new(),
+                beschreibung: beschreibung.to_owned(),
+                anschluss: false,
+                lauf,
+                menge: None,
+            },
+            ort: None,
+        };
+    let feld = || Laufrolle::Verlauf {
+        lauf: "t".to_owned(),
+    };
+    for b in [
+        groesse(
+            "t",
+            "s",
+            "Zeit",
+            Laufrolle::Laufgroesse {
+                von: "0".to_owned(),
+                bis: "t_max".to_owned(),
+            },
+        ),
+        groesse("x", "m", "Ort", feld()),
+        groesse("v", "m/s", "Geschwindigkeit", feld()),
+        Befehl::FormelblockAnlegen {
+            name: String::new(),
+            formel: "v = der(x)".to_owned(),
+            ort: None,
+        },
+    ] {
+        let erg = befehl(&ord, "b.wn", Ebenenwahl::Oberste, b);
+        assert!(
+            matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+            "{erg:?}\n{}",
+            text(&ord, "b.wn")
+        );
+    }
+    let t = text(&ord, "b.wn");
+    assert!(t.contains("quantity t_max"), "{t}");
+    assert!(t.contains("block Geschwindigkeit: v = der(x)"), "{t}");
+}

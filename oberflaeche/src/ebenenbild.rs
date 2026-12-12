@@ -136,6 +136,22 @@ impl Bildstand {
         })
     }
 
+    /// Alle Größen dieser Ebene mit Einheit und Rolle.
+    pub(crate) fn groessen(self) -> Vec<protokoll::GroesseInfo> {
+        self.bild.with_untracked(|b| {
+            let Some(Ebeneninhalt::Lage(l)) = b.as_ref().map(|b| &b.inhalt) else {
+                return Vec::new();
+            };
+            l.knoten
+                .iter()
+                .filter_map(|k| match &k.element {
+                    Ebenenelement::Groesse(g) => Some(g.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
     /// Die untere Grenze der Laufgröße `lauf` als Text (`0`), wenn sie im Bild steht.
     pub(crate) fn untere_grenze(self, lauf: &str) -> Option<String> {
         self.bild.with_untracked(|b| {
@@ -1086,6 +1102,10 @@ fn Inhalt(
                     })}
                     <button type="button" on:click=code>{t!("Im Code beginnen", "Start in code")}</button>
                 </div>
+                // Eine Ablehnung des ersten Befehls: Die Leiste unten im Bild gibt es noch nicht.
+                {bearbeiten.map(|b| move || b.nachricht.get().filter(|n| n.fehler).map(|n| view! {
+                    <div class="leer-fehler" data-leer-fehler=""><Meldung art=MeldungArt::Fehler text=n.text/></div>
+                }))}
                 {move || (formular.get()).then_some(bearbeiten).flatten().map(|b| view! {
                     <div class="erste-groesse"><crate::zeichnen::NeueGroesse links=24.0 oben=120.0
                         anlegen=Callback::new(move |angaben| {
@@ -2003,17 +2023,9 @@ fn Lagebild(
             );
             return;
         }
-        b.fuehre(
-            zeichnen.mit_festhalten(Befehl::BlockAnlegen {
-                name: String::new(),
-                groessen: namen,
-                ort: Some(zeichnen.ort((mitte.0 + 90.0, mitte.1))),
-            }),
-            t!(
-                "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
-                "Block created: a dependency. On the right it can be named and raised."
-            ),
-        );
+        // Neben die Größen, aber nicht auf andere Knoten.
+        let ort = zeichnen.freier_platz((mitte.0 + 90.0, mitte.1));
+        zeichnen.block_zwischen(namen, ort, b);
     };
     let entferne_wahl = {
         let steuer = steuer.clone();
@@ -2374,6 +2386,29 @@ fn Lagebild(
                     />
                 })
             })}
+            {move || zeichnen.formel_an.get().and_then(|(p, namen)| {
+                let b = bearbeiten?;
+                let s = sicht.get_untracked();
+                let (w, h) = feldmass.get_untracked();
+                let links = (s.x + p.0 * s.massstab).clamp(0.0, (w - 300.0).max(0.0));
+                let oben = (s.y + p.1 * s.massstab).clamp(0.0, (h - 200.0).max(0.0));
+                let infos = zeichnen.infos(&namen);
+                let vorschlag = zeichnen
+                    .groessen
+                    .with_value(|alle| crate::zeichnen::formel_vorschlag(&infos, alle));
+                let zeichen = infos.iter().map(|g| g.lauf.zeichen(g.name.als_str())).collect();
+                Some(view! {
+                    <crate::zeichnen::NeuerFormelblock links oben zeichen vorschlag
+                        anlegen=Callback::new(move |formel| {
+                            b.fuehre(
+                                zeichnen.mit_festhalten(Befehl::FormelblockAnlegen { name: String::new(), formel, ort: Some(zeichnen.ort(p)) }),
+                                t!("Block mit Formel angelegt. Rechts lässt sie sich ändern.", "Block with formula created. It can be changed on the right."),
+                            );
+                        })
+                        schliessen=Callback::new(move |()| zeichnen.formel_an.set(None))
+                    />
+                })
+            })}
             {move || zeichnen.teil_an.get().and_then(|p| {
                 let b = bearbeiten?;
                 let s = sicht.get_untracked();
@@ -2591,6 +2626,9 @@ fn bildpunkt(x: f64) -> i32 {
     x.round().clamp(-1.0e8, 1.0e8) as i32
 }
 
+/// Ein Block mit Verläufen, der auf seine Formel wartet: Ort in der Lage und die Größen.
+type Formelwunsch = ((f64, f64), Vec<String>);
+
 /// Zustand des Bearbeitens eines gezeichneten Bilds.
 #[derive(Clone, Copy)]
 struct Zeichnen {
@@ -2604,6 +2642,10 @@ struct Zeichnen {
     neu_lauf: RwSignal<bool>,
     /// Ort, an dem ein neues Teil entsteht (die Wahl des Bausteins ist offen).
     teil_an: RwSignal<Option<(f64, f64)>>,
+    /// Ein Block mit Verläufen wartet auf seine Formel: Ort in der Lage und die Größen.
+    formel_an: RwSignal<Option<Formelwunsch>>,
+    /// Die Größen der Ebene mit Einheit und Rolle, für den Vorschlag einer Formel.
+    groessen: StoredValue<Vec<protokoll::GroesseInfo>>,
     gerade_gezogen: StoredValue<bool>,
     /// Letzte Stelle der Gummilinie (Lage), für eine Größe, die beim Loslassen auf freiem
     /// Grund entsteht.
@@ -2652,6 +2694,16 @@ impl Zeichnen {
             neu_an: RwSignal::new(None),
             neu_lauf: RwSignal::new(false),
             teil_an: RwSignal::new(None),
+            formel_an: RwSignal::new(None),
+            groessen: StoredValue::new(
+                lage.knoten
+                    .iter()
+                    .filter_map(|k| match &k.element {
+                        Ebenenelement::Groesse(g) => Some(g.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
             gerade_gezogen: StoredValue::new(false),
             gummi_ende: StoredValue::new(None),
             daten: StoredValue::new(daten),
@@ -3088,14 +3140,7 @@ impl Zeichnen {
                     f64::midpoint(start.mitte.0, ende.mitte.0),
                     f64::midpoint(start.mitte.1, ende.mitte.1),
                 ));
-                b.fuehre(
-                    self.mit_festhalten(Befehl::BlockAnlegen {
-                        name: String::new(),
-                        groessen: vec![start.name, ende.name],
-                        ort: Some(self.ort(mitte)),
-                    }),
-                    t!("Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.", "Block created: a dependency. On the right it can be named and raised."),
-                );
+                self.block_zwischen(vec![start.name, ende.name], mitte, b);
             }
             (Knotenart::Groesse, Knotenart::Block) | (Knotenart::Block, Knotenart::Groesse) => {
                 let (groesse, block) = if start.art == Knotenart::Block {
@@ -3223,6 +3268,36 @@ impl Zeichnen {
     }
 
     /// Größen der Mehrfachwahl (Namen) und ihre Mitte.
+    /// Die Angaben dieser Größen der Ebene, in der Reihenfolge der Namen.
+    fn infos(self, namen: &[String]) -> Vec<protokoll::GroesseInfo> {
+        self.groessen.with_value(|alle| {
+            namen
+                .iter()
+                .filter_map(|n| alle.iter().find(|g| g.name.als_str() == n).cloned())
+                .collect()
+        })
+    }
+
+    /// Ein Block zwischen diesen Größen: mit Verläufen öffnet sich das Formular für die
+    /// Formel (Verläufe kennen keine Abhängigkeit), sonst entsteht eine Abhängigkeit.
+    fn block_zwischen(self, namen: Vec<String>, mitte: (f64, f64), b: crate::zeichnen::Bearbeiten) {
+        if crate::zeichnen::braucht_formel(&self.infos(&namen)) {
+            self.formel_an.set(Some((mitte, namen)));
+            return;
+        }
+        b.fuehre(
+            self.mit_festhalten(Befehl::BlockAnlegen {
+                name: String::new(),
+                groessen: namen,
+                ort: Some(self.ort(mitte)),
+            }),
+            t!(
+                "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
+                "Block created: a dependency. On the right it can be named and raised."
+            ),
+        );
+    }
+
     fn gewaehlte_groessen(self) -> (Vec<String>, (f64, f64)) {
         let wahl = self.markiert.get_untracked();
         self.daten.with_value(|daten| {

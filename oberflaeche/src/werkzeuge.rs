@@ -1060,8 +1060,13 @@ fn matrix(
         })
         .filter_map(|e| crate::frueh::kennzeichnung(e, a.bezug.as_ref(), v))
         .collect_view();
+    let nur_verlaeufe = !a.laeufe.is_empty();
     let leer = z.is_empty().then(|| {
-        view! { <p class="rest">{t!("Keine Eingänge mit Einfluss: die gesuchten Größen hängen an keiner bekannten.", "No inputs with influence: the sought quantities depend on no known one.")}</p> }
+        if nur_verlaeufe {
+            // Gesucht sind Verläufe: Ihr Einfluss steht als Geisterkurven im Verlauf.
+            return view! { <p class="rest">{t!("Gesucht sind Verläufe. Wie die Eingänge auf sie wirken, zeigt „Verlauf über …“: Zeiger links auf eine bekannte Größe zeigt die Kurven bei ±10 %.", "Fields are sought. How the inputs act on them is shown in “Plot over …”: pointing at a known quantity on the left shows the curves at ±10 %.")}</p> }.into_any();
+        }
+        view! { <p class="rest">{t!("Keine Eingänge mit Einfluss: die gesuchten Größen hängen an keiner bekannten.", "No inputs with influence: the sought quantities depend on no known one.")}</p> }.into_any()
     });
     view! {
         {kennz}
