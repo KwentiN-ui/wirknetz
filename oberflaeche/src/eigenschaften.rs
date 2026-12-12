@@ -698,10 +698,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             let Some(menge) = menge_aus(&ma, &li) else {
                 return;
             };
-            // Ganze Zahlen ohne Bereich warten auf den Bereich (der Hinweis sagt es).
-            if menge == Wertemenge::Ganz && bereich.trim().is_empty() {
-                return;
-            }
+
             let lauf = crate::zeichnen::rolle_aus(&r, &v, &bi);
             // Eine Laufgröße ohne beide Grenzen wartet, bis sie eingetragen sind.
             if matches!(&lauf, protokoll::Laufrolle::Laufgroesse { von, bis } if von.is_empty() || bis.is_empty())
@@ -711,6 +708,10 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             // Eine Laufgröße hat keine Art und keinen Bereich außer ihren Grenzen; ein
             // Verlauf behält beide.
             let zahl = !matches!(lauf, protokoll::Laufrolle::Laufgroesse { .. });
+            // Ganze Zahlen ohne Bereich warten auf den Bereich (der Hinweis sagt es).
+            if zahl && menge == Wertemenge::Ganz && bereich.trim().is_empty() {
+                return;
+            }
             b.fuehre(
                 Befehl::GroesseAendern {
                     name: name.clone(),
@@ -826,6 +827,9 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                             </select>
                         </label>
                         <div style:display=move || if menge_art.try_with(|m| m == "liste").unwrap_or(false) { "" } else { "none" }>{liste_feld}</div>
+                        {move || (menge_art.try_with(|m| m == "liste").unwrap_or(false) && liste.try_with(|l| menge_aus("liste", l).is_none()).unwrap_or(false)).then(|| view! {
+                            <p class="rest">{t!("Die Liste braucht steigende Zahlen mit Komma dazwischen, etwa 1, 2, 5.", "The list needs rising numbers separated by commas, e.g. 1, 2, 5.")}</p>
+                        })}
                         {move || (menge_art.try_with(|m| m == "ganz").unwrap_or(false) && bereich.try_with(|b| b.trim().is_empty()).unwrap_or(false)).then(|| view! {
                             <p class="rest">{t!("Ganze Zahlen brauchen einen Bereich, etwa 1..10.", "Whole numbers need a range, e.g. 1..10.")}</p>
                         })}
@@ -1047,6 +1051,22 @@ fn textstueck(text: &str, zeilen: protokoll::Zeilen) -> String {
         .join("\n")
 }
 
+/// Der Name im Kopf eines Blocks (erste Zeile, die kein Kommentar ist).
+fn blockname_im_kopf(text: &str) -> Option<&str> {
+    let zeile = text
+        .lines()
+        .map(str::trim)
+        .find(|z| !z.is_empty() && !z.starts_with('#'))?;
+    let name = zeile
+        .split_once(':')?
+        .0
+        .trim()
+        .split_once(char::is_whitespace)?
+        .1
+        .trim();
+    (!name.is_empty()).then_some(name)
+}
+
 /// Vorlagen für einen Block aus Zeilen: Stufentabelle, Kennlinie, Fälle; `y` und `x` aus
 /// den Größen des Blocks, wo bekannt.
 fn blockvorlage(art: &str, name: &str, groessen: &[String]) -> String {
@@ -1074,6 +1094,9 @@ fn Blocktext(
 ) -> impl IntoView {
     let text = RwSignal::new(String::new());
     let geladen = RwSignal::new(false);
+    let angefasst = RwSignal::new(false);
+    let veraltet = RwSignal::new(false);
+    let name_laden = name.clone();
     let offen = RwSignal::new(tabelle);
     let datei = use_context::<Bildstand>().and_then(|s| {
         s.bild
@@ -1081,6 +1104,7 @@ fn Blocktext(
     });
     // Den Text des Blocks aus der Datei holen, sobald der Bereich offen ist.
     Effect::new(move |_| {
+        let name_laden = name_laden.clone();
         if !offen.get() || geladen.get_untracked() {
             return;
         }
@@ -1089,8 +1113,22 @@ fn Blocktext(
         };
         geladen.set(true);
         leptos::task::spawn_local(async move {
-            if let Ok(Ok(t)) = crate::api::text_holen(protokoll::TextAnfrage { datei: d }).await {
-                text.try_set(textstueck(&t.text, zeilen));
+            match crate::api::text_holen(protokoll::TextAnfrage { datei: d }).await {
+                Ok(Ok(t)) => {
+                    // Was der Nutzer schon geschrieben hat, bleibt.
+                    if angefasst.try_get_untracked() == Some(false) {
+                        let stueck = textstueck(&t.text, zeilen);
+                        // Das Bild kann hinter der Datei herhinken: nur der eigene Text.
+                        if blockname_im_kopf(&stueck) == Some(name_laden.as_str()) {
+                            text.try_set(stueck);
+                        } else {
+                            veraltet.try_set(true);
+                        }
+                    }
+                }
+                _ => {
+                    geladen.try_set(false);
+                }
             }
         });
     });
@@ -1114,7 +1152,7 @@ fn Blocktext(
         let name = name.clone();
         let groessen = groessen.clone();
         view! {
-            <button type="button" data-vorlage=art on:click=move |_| text.set(blockvorlage(art, &name, &groessen))>{titel}</button>
+            <button type="button" data-vorlage=art on:click=move |_| { angefasst.set(true); text.set(blockvorlage(art, &name, &groessen)); }>{titel}</button>
         }
     };
     view! {
@@ -1132,9 +1170,10 @@ fn Blocktext(
                 {vorlage("curve", t!("Kennlinie", "Curve"))}
                 {vorlage("cases", t!("Fälle", "Cases"))}
             </div>
+            {move || veraltet.get().then(|| view! { <p class="rest">{t!("Das Bild ist älter als die Datei; nach dem Speichern im Code neu wählen.", "The picture is older than the file; pick the block again after saving the code.")}</p> })}
             <textarea data-feld="blocktext" rows="7" spellcheck="false"
                 prop:value=move || text.get()
-                on:input:target=move |ev| text.set(ev.target().value())
+                on:input:target=move |ev| { angefasst.set(true); text.set(ev.target().value()); }
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); uebernehmen(); }
             ></textarea>
             <div class="blocktext-fuss">
@@ -1403,7 +1442,7 @@ fn BlockBearbeiten(blk: BlockInfo, zeilen: protokoll::Zeilen, b: Bearbeiten) -> 
             // Offen ist nur der Editor des blauen Reiters.
             <div class="stufen-editor" style:display=move || (formel_offen.get() && jetzt != Some(3)).then_some("none")>{editor}</div>
             {formel_editor}
-            <Blocktext name=name.clone() zeilen groessen=groessen.clone() tabelle=jetzt.is_none() b/>
+            {(blk.form != BlockForm::Katalog).then(|| view! { <Blocktext name=name.clone() zeilen groessen=groessen.clone() tabelle=matches!(blk.form, BlockForm::Fallblock | BlockForm::Kennlinie) b/> })}
             <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>{t!("Block entfernen", "Remove block")}</button>
         </div>
     }

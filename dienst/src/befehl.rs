@@ -774,16 +774,16 @@ fn eins(
                     format!("No block “{block}” on this level")
                 ))
             })?;
-            let text = text.trim_end();
+            let text = ohne_einzug(text);
             if text.trim().is_empty() {
                 return Err(abgelehnt(t!(
                     "Der Text des Blocks ist leer",
                     "The block's text is empty"
                 )));
             }
-            let neu = eingerueckt(text, &einzug(&q, p));
+            let neu = eingerueckt(&text, &einzug(&q, p));
             q.ersetze(p, &neu).map_err(|f| aus_kern(&f))?;
-            let name = blockname_im_kopf(text).unwrap_or(block);
+            let name = blockname_im_kopf(&text).unwrap_or(block);
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
         Befehl::GroesseAendern { name, angaben } => {
@@ -1963,6 +1963,24 @@ fn alte_beschreibung(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<S
     b.map(str::to_owned)
 }
 
+/// `text` ohne Leerzeilen am Anfang und Ende und ohne die gemeinsame Einrückung.
+fn ohne_einzug(text: &str) -> String {
+    let zeilen: Vec<&str> = text.lines().skip_while(|z| z.trim().is_empty()).collect();
+    let einzug = zeilen
+        .iter()
+        .filter(|z| !z.trim().is_empty())
+        .map(|z| z.len() - z.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    zeilen
+        .iter()
+        .map(|z| z.get(einzug..).unwrap_or_else(|| z.trim_start()))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_end()
+        .to_owned()
+}
+
 /// `text` mit `einzug` vor jeder nicht leeren Zeile.
 fn eingerueckt(text: &str, einzug: &str) -> String {
     text.lines()
@@ -1977,10 +1995,15 @@ fn eingerueckt(text: &str, einzug: &str) -> String {
         .join("\n")
 }
 
-/// Der Name im Kopf eines Blocks: hinter dem ersten Wort bis zum Doppelpunkt
+/// Der Name im Kopf eines Blocks (erste Zeile, die kein Kommentar ist): hinter dem ersten
+/// Wort bis zum Doppelpunkt
 /// (`steps Faktor: f over x` gibt `Faktor`).
 fn blockname_im_kopf(text: &str) -> Option<&str> {
-    let kopf = text.lines().next()?.split_once(':')?.0.trim();
+    let zeile = text
+        .lines()
+        .map(str::trim)
+        .find(|z| !z.is_empty() && !z.starts_with('#'))?;
+    let kopf = zeile.split_once(':')?.0.trim();
     let name = kopf.split_once(char::is_whitespace)?.1.trim();
     (!name.is_empty()).then_some(name)
 }
