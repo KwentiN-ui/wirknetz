@@ -120,8 +120,11 @@ pub fn Baum(datei: Memo<DateiPfad>) -> impl IntoView {
                         view! {
                             <ul class="baum" role="tree">
                                 {move || {
-                                    datei.with(|d| dateien.iter().find(|e| &e.pfad == d).cloned())
-                                        .map(|e| view! { <Dateiknoten eintrag=e offen=datei/> })
+                                    match datei.with(|d| dateien.iter().find(|e| &e.pfad == d).cloned()) {
+                                        Some(e) => view! { <Dateiknoten eintrag=e offen=datei/> }.into_any(),
+                                        // Gerade angelegt, die Liste kommt noch.
+                                        None => view! { <li class="baum-datei offen"><span class="baum-zeile">{datei.get().to_string()}</span><p class="rest">{t!("Lade …", "Loading …")}</p></li> }.into_any(),
+                                    }
                                 }}
                             </ul>
                         }
@@ -456,7 +459,6 @@ fn dateiwahl_zeile(
     markiert: RwSignal<usize>,
     offen: RwSignal<bool>,
 ) -> impl IntoView + use<> {
-    let ist_markiert = markiert.get_untracked() == i;
     let art = match e.art {
         Dateiart::Modell => t!("Modell", "Model"),
         Dateiart::Bibliothek => t!("Bibliothek", "Library"),
@@ -465,8 +467,8 @@ fn dateiwahl_zeile(
     let schlecht = e.eigene_fehler > 0 || matches!(e.art, Dateiart::Unlesbar { .. });
     let fehler = fehlerzahl(e);
     view! {
-        <li class="dateiwahl-zeile" class:offen=ist_offen class:markiert=ist_markiert data-datei=e.pfad.to_string()
-            on:mouseenter=move |_| markiert.set(i)>
+        <li class="dateiwahl-zeile" class:offen=ist_offen class:markiert=move || markiert.get() == i data-datei=e.pfad.to_string()
+            on:mouseenter=move |_| if markiert.get_untracked() != i { markiert.set(i); }>
             <a href=href on:click=move |_| offen.set(false)>
                 <span class="dateiwahl-name">{e.pfad.to_string()}</span>
                 <span class="dateiwahl-art">{art}</span>
@@ -497,17 +499,32 @@ pub(crate) fn Dateiwahl(datei: Memo<DateiPfad>) -> impl IntoView {
     let abfrage = use_query_map();
     let hin = adresser();
     let navigate = use_navigate();
+    let knopf = NodeRef::<leptos::html::Button>::new();
+    // Nummer der letzten Anfrage: eine ältere Antwort überschreibt keine neuere.
+    let nr = StoredValue::new(0_u64);
+    // Schließen und den Fokus zurück auf den Knopf (etwa nach Esc aus dem Editor).
+    let schliessen = move || {
+        offen.set(false);
+        if let Some(k) = knopf.get_untracked() {
+            let _ = k.focus();
+        }
+    };
     // Bei jedem Öffnen die Liste frisch holen (Fehlerzahlen ändern sich beim Bauen).
     Effect::new(move |_| {
         if offen.get() {
             filter.set(String::new());
             markiert.set(0);
+            liste.set(None);
+            nr.update_value(|n| *n += 1);
+            let meine = nr.get_value();
             leptos::task::spawn_local(async move {
                 let l = match api::dateien_holen().await {
                     Ok(l) => Ok(l.dateien),
                     Err(f) => Err(f.to_string()),
                 };
-                let _ = liste.try_set(Some(l));
+                if nr.try_get_value() == Some(meine) {
+                    let _ = liste.try_set(Some(l));
+                }
             });
             request_animation_frame(move || {
                 if let Some(f) = feld.get_untracked() {
@@ -524,15 +541,52 @@ pub(crate) fn Dateiwahl(datei: Memo<DateiPfad>) -> impl IntoView {
         }
         jetzt
     });
-    // Strg+O öffnet und schließt, überall in der Werkbank.
+    // Die markierte Zeile bleibt sichtbar (Pfeiltasten in langen Listen).
+    Effect::new(move |_| {
+        markiert.track();
+        if !offen.get() {
+            return;
+        }
+        request_animation_frame(move || {
+            use web_sys::wasm_bindgen::JsCast as _;
+            let doc = document();
+            let liste_el = doc.query_selector(".dateiwahl-liste").ok().flatten();
+            let zeile = doc
+                .query_selector(".dateiwahl-zeile.markiert")
+                .ok()
+                .flatten()
+                .and_then(|z| z.dyn_into::<web_sys::HtmlElement>().ok());
+            if let (Some(l), Some(z)) = (liste_el, zeile) {
+                let (oben, hoehe) = (z.offset_top(), z.offset_height());
+                if oben < l.scroll_top() {
+                    l.set_scroll_top(oben);
+                } else if oben + hoehe > l.scroll_top() + l.client_height() {
+                    l.set_scroll_top(oben + hoehe - l.client_height());
+                }
+            }
+        });
+    });
+    // Strg+O öffnet und schließt, überall in der Werkbank; Esc schließt. Was der Editor
+    // schon selbst behandelt (Strg+O am Mac), bleibt beim Editor.
     Effect::new(move |_| {
         let h = window_event_listener(leptos::ev::keydown, move |ev| {
+            if ev.default_prevented() {
+                return;
+            }
             if (ev.ctrl_key() || ev.meta_key())
                 && !ev.shift_key()
+                && !ev.alt_key()
                 && ev.key().eq_ignore_ascii_case("o")
             {
                 ev.prevent_default();
-                offen.update(|o| *o = !*o);
+                if offen.get_untracked() {
+                    schliessen();
+                } else {
+                    offen.set(true);
+                }
+            } else if ev.key() == "Escape" && offen.get_untracked() {
+                ev.prevent_default();
+                schliessen();
             }
         });
         on_cleanup(move || h.remove());
@@ -555,7 +609,6 @@ pub(crate) fn Dateiwahl(datei: Memo<DateiPfad>) -> impl IntoView {
     let taste = {
         let ziel = ziel.clone();
         move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
-            "Escape" => offen.set(false),
             "ArrowDown" => {
                 ev.prevent_default();
                 let n = treffer.with_untracked(Vec::len).min(DATEIWAHL_HOECHSTENS);
@@ -565,7 +618,7 @@ pub(crate) fn Dateiwahl(datei: Memo<DateiPfad>) -> impl IntoView {
                 ev.prevent_default();
                 markiert.update(|m| *m = m.saturating_sub(1));
             }
-            "Enter" => {
+            "Enter" if !ev.is_composing() => {
                 ev.prevent_default();
                 let wahl = treffer
                     .with_untracked(|t| t.get(markiert.get_untracked()).map(|e| e.pfad.clone()));
@@ -581,7 +634,6 @@ pub(crate) fn Dateiwahl(datei: Memo<DateiPfad>) -> impl IntoView {
         let jetzt = datei.get();
         let alle = treffer.get();
         let gesamt = alle.len();
-        markiert.track();
         let zeilen = alle
             .into_iter()
             .take(DATEIWAHL_HOECHSTENS)
@@ -593,21 +645,22 @@ pub(crate) fn Dateiwahl(datei: Memo<DateiPfad>) -> impl IntoView {
             .collect_view();
         let rest = gesamt.saturating_sub(DATEIWAHL_HOECHSTENS);
         view! {
-            <ul class="dateiwahl-liste" role="listbox">{zeilen}</ul>
+            {(gesamt > 0).then(|| view! { <ul class="dateiwahl-liste">{zeilen}</ul> })}
             {(rest > 0).then(|| view! { <p class="rest">{t!(format!("… und {rest} weitere: Filter eingeben"), format!("… and {rest} more: type to filter"))}</p> })}
             {(gesamt == 0 && liste.with(|l| matches!(l, Some(Ok(_))))).then(|| view! { <p class="rest">{t!("Keine Datei passt.", "No file matches.")}</p> })}
         }
     };
     view! {
-        <button type="button" class="datei-name" data-dateiwahl="" class:aktiv=move || offen.get()
+        <button type="button" class="datei-name" data-dateiwahl="" node_ref=knopf class:aktiv=move || offen.get()
+            aria-haspopup="dialog" aria-expanded=move || if offen.get() { "true" } else { "false" }
             title=t!("Datei wechseln oder anlegen (Strg+O)", "Switch or create a file (Ctrl+O)")
             on:click=move |_| offen.update(|o| *o = !*o)>
             <span class="datei-text">{move || datei.get().to_string()}</span>
             <span class="pfeil" aria-hidden="true">"▾"</span>
         </button>
         <Show when=move || offen.get()>
-            <div class="dateiwahl-grund" on:click=move |_| offen.set(false)></div>
-            <div class="dateiwahl" role="dialog" aria-label=t!("Datei wechseln", "Switch file")>
+            <div class="dateiwahl-grund" on:click=move |_| schliessen()></div>
+            <div class="dateiwahl" role="dialog" aria-modal="true" aria-label=t!("Datei wechseln", "Switch file")>
                 <div class="dateiwahl-kopf">
                     <input type="search" class="dateiwahl-filter" node_ref=feld
                         placeholder=t!("Datei filtern …", "Filter files …")

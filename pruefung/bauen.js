@@ -312,7 +312,7 @@ const FOLGEN = [
     await warteSpeicher(p, /^gespeichert$/);
     await p.waitForTimeout(300);
     if (!lies('klein_neu.wn').includes('block Doppelt')) throw new Error('Text nicht auf der Platte');
-    if (await p.locator('.baum-datei[data-datei="klein_neu.wn"]').count() !== 1) throw new Error('neue Datei fehlt im Baum');
+    await p.waitForSelector('.baum-datei[data-datei="klein_neu.wn"] a', { timeout: 8000 });
     await p.goto(`${basis}/modell/klein_neu?bekannt=a:3&gesucht=b`, { waitUntil: 'networkidle' });
     await ruhig(p);
     const ergebnis = await antwortText(p);
