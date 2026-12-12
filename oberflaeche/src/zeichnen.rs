@@ -1049,14 +1049,12 @@ fn ableitung_zwischen(
     let Laufrolle::Verlauf { lauf } = &b.lauf else {
         return None;
     };
-    if matches!(a.lauf, Laufrolle::Laufgroesse { .. }) {
-        return None;
-    }
-    // Zwei Verläufe nur über derselben Laufgröße.
-    if let Laufrolle::Verlauf { lauf: anderer } = &a.lauf
-        && anderer != lauf
-    {
-        return None;
+    // Links ein Verlauf derselben Laufgröße oder eine Zahl (`a = der(v)`: die Ableitung
+    // ist an jeder Stelle gleich), nie die Laufgröße selbst.
+    match &a.lauf {
+        Laufrolle::Laufgroesse { .. } => return None,
+        Laufrolle::Verlauf { lauf: anderer } if anderer != lauf => return None,
+        _ => {}
     }
     let l = alle.iter().find(|g| g.name.als_str() == lauf)?;
     let (da, db, dl) = (dimension_von(a)?, dimension_von(b)?, dimension_von(l)?);
@@ -1086,15 +1084,18 @@ pub(crate) fn formel_vorschlag(
             return f;
         }
         let gleich = dimension_von(a).is_some() && dimension_von(a) == dimension_von(b);
+        // Gleichsetzen nur bei gleicher Rolle (zwei Zahlen oder zwei Verläufe derselben
+        // Laufgröße), nie mit einer Laufgröße.
         let lauf = |g: &protokoll::GroesseInfo| matches!(g.lauf, Laufrolle::Laufgroesse { .. });
-        if gleich && !lauf(a) && !lauf(b) {
+        if gleich && a.lauf == b.lauf && !lauf(a) {
             return format!("{} = {}", a.name, b.name);
         }
     }
     if beteiligt.len() == 1 {
         let partner = alle
             .iter()
-            .filter(|g| g.name != erste.name)
+            // Allein gewählt: nur andere Verläufe als Partner, keine Zahl wie `v0`.
+            .filter(|g| g.name != erste.name && matches!(g.lauf, Laufrolle::Verlauf { .. }))
             .find_map(|g| paar(erste, g));
         if let Some(f) = partner {
             return f;

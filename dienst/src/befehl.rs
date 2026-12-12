@@ -14,6 +14,7 @@ use protokoll::{
     Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag,
     Groessenangaben, Ortwunsch,
 };
+use wirknetz_kern::ausdruck::{KONSTANTEN, ist_funktionsname};
 use wirknetz_kern::bild::{Bildart, Bildort};
 use wirknetz_kern::entwurf::{Entwurf, Laufangabe};
 use wirknetz_kern::modell::Wissensform;
@@ -317,6 +318,27 @@ fn groessenentwurf(g: Groesse, lauf: &protokoll::Laufrolle) -> Result<Entwurf, S
     })
 }
 
+/// Der erste Name einer Formel, der eine Größe sein kann: keine Funktion (`der(`, `sin(`)
+/// und keine Konstante.
+fn erste_groesse(formel: &str) -> String {
+    let mut rest = formel;
+    loop {
+        rest = rest.trim_start_matches(|c: char| !c.is_alphabetic());
+        if rest.is_empty() {
+            return String::new();
+        }
+        let laenge = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len());
+        let (name, danach) = rest.split_at(laenge);
+        let funktion = danach.trim_start().starts_with('(') && ist_funktionsname(name);
+        if !funktion && !KONSTANTEN.contains(&name) {
+            return name.to_owned();
+        }
+        rest = danach;
+    }
+}
+
 /// Eine neue Laufgröße darf als Grenze eine Größe nennen, die es noch nicht gibt
 /// (`0..t_max` als erstes Element einer Datei): Sie entsteht mit der Einheit der
 /// Laufgröße, damit man im Bild nicht erst die Grenze und dann die Laufgröße anlegen muss.
@@ -336,6 +358,7 @@ fn grenzgroessen_anlegen(
     };
     for (grenze, unten) in [(von.trim(), true), (bis.trim(), false)] {
         if !ist_name(grenze)
+            || KONSTANTEN.contains(&grenze)
             || grenze == lauf
             || q.finde(Elementart::Groesse, grenze, ebene).is_some()
         {
@@ -351,7 +374,8 @@ fn grenzgroessen_anlegen(
             } else {
                 t!(format!("Ende von {lauf}"), format!("End of {lauf}"))
             },
-            anschluss: false,
+            // Im Baustein ist die Grenze ein Anschluss: Außen legt man sie fest.
+            anschluss: im_baustein,
             lauf: protokoll::Laufrolle::Keine,
             menge: None,
         };
@@ -721,11 +745,7 @@ fn eins(
             }
             let name = if name.trim().is_empty() {
                 // Vorgabe: die Beschreibung der ersten Größe (links), sonst ihr Name.
-                let erste: String = formel
-                    .trim_start_matches(|c: char| !c.is_alphabetic())
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
+                let erste = erste_groesse(formel);
                 let beschreibung = alte_beschreibung(&q, ebene, &erste);
                 [
                     beschreibung,

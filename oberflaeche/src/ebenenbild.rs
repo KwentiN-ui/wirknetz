@@ -3267,7 +3267,6 @@ impl Zeichnen {
         }
     }
 
-    /// Größen der Mehrfachwahl (Namen) und ihre Mitte.
     /// Die Angaben dieser Größen der Ebene, in der Reihenfolge der Namen.
     fn infos(self, namen: &[String]) -> Vec<protokoll::GroesseInfo> {
         self.groessen.with_value(|alle| {
@@ -3298,6 +3297,7 @@ impl Zeichnen {
         );
     }
 
+    /// Größen der Mehrfachwahl (Namen) und ihre Mitte.
     fn gewaehlte_groessen(self) -> (Vec<String>, (f64, f64)) {
         let wahl = self.markiert.get_untracked();
         self.daten.with_value(|daten| {
