@@ -779,7 +779,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             <div class="eigenschaft-feld nachweis-neu">
                 <span>{t!("Nachweis", "Check")}</span>
                 <span class="name">{name.clone()}</span>" ≤ "
-                <input type="text" data-feld="nachweis" placeholder="Grenze, etwa tau_zul"
+                <input type="text" data-feld="nachweis" placeholder=t!("Grenze, etwa tau_zul", "Limit, e.g. tau_zul")
                     prop:value=move || rechts.get()
                     on:input=move |ev| rechts.set(event_target_value(&ev))
                     on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); nachweis(); }
@@ -1193,7 +1193,7 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
             formel_offen.get().then(|| view! {
                 <label class="eigenschaft-feld formel">
                     <span>{t!("Formel", "Formula")}</span>
-                    <input type="text" data-feld="formel" node_ref=formel_feld placeholder="etwa P = M*om oder tau <= tau_zul"
+                    <input type="text" data-feld="formel" node_ref=formel_feld placeholder=t!("etwa P = M*om oder tau <= tau_zul", "e.g. P = M*om or tau <= tau_zul")
                         prop:value=move || formel.get()
                         on:input=move |ev| formel.set(event_target_value(&ev))
                         on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); if let Some(f) = formel.try_get_untracked() { setze(Blockstufe::Text(f), t!("Formel gespeichert", "Formula saved")); } }

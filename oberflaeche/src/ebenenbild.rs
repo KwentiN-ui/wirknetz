@@ -2177,7 +2177,7 @@ fn Lagebild(
                         };
                         Some(view! {
                             <label class="eigenschaft-feld"><span>{t!("Name des Bausteins", "Name of the component")}</span>
-                                <input type="text" data-feld="baustein-name" placeholder="frei gewählt" prop:value=wert
+                                <input type="text" data-feld="baustein-name" placeholder=t!("frei gewählt", "chosen freely") prop:value=wert
                                     on:focus=|ev| {
                                         use web_sys::wasm_bindgen::JsCast as _;
                                         if let Some(feld) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
@@ -4347,7 +4347,7 @@ fn FrageKarte(
                             type="text"
                             inputmode="decimal"
                             data-karte-wert=""
-                            placeholder="als bekannt"
+                            placeholder=t!("als bekannt", "as known")
                             prop:value=move || feld.get()
                             on:input:target=move |ev| {
                                 einheit_falsch.set(None);

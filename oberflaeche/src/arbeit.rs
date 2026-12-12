@@ -2396,7 +2396,7 @@ fn ZusatzWahl(
             <textarea
                 class="zusatz"
                 rows="2"
-                placeholder="Name: Formel, etwa Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: stufen oder kennlinie Name: y ueber x, darunter die Zeilen …"
+                placeholder=t!("Name: Formel, etwa Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: stufen oder kennlinie Name: y ueber x, darunter die Zeilen …", "Name: formula, e.g. Ratio: h = 0.175*b; or several lines as in the file: steps or curve Name: y over x, with the rows below …")
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| {

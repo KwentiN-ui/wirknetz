@@ -754,7 +754,7 @@ pub(crate) fn NeueGroesse(
         >
             <strong>{move || if ist_lauf() { t!("Neue Laufgröße (Domain)", "New domain") } else { t!("Neue Größe", "New quantity") }}</strong>
             <label>{t!("Beschreibung", "Description")}
-                <input type="text" node_ref=erstes data-neu="beschreibung" placeholder="etwa Leistung der Pumpe"
+                <input type="text" node_ref=erstes data-neu="beschreibung" placeholder=t!("etwa Leistung der Pumpe", "e.g. power of the pump")
                     prop:value=move || beschreibung.get() on:input=move |ev| beschreibung.set(feldwert(&ev))/>
             </label>
             <div class="zeile">
@@ -864,7 +864,7 @@ pub(crate) fn TeilWahl(
                 view! { <p class="rest">{t!("Kein Baustein zum Einsetzen. Einen Baustein schreibt man im Code (baustein Name … ende) oder holt ihn mit nutze aus einer Bibliothek.", "No component to insert. A component is written in code (component Name … end) or brought in from a library with use.")}</p> }.into_any()
             } else {
                 view! {
-                    <input type="text" node_ref=erstes data-neu="baustein-suche" placeholder="Baustein suchen"
+                    <input type="text" node_ref=erstes data-neu="baustein-suche" placeholder=t!("Baustein suchen", "Search component")
                         prop:value=move || suche.get() on:input=move |ev| suche.set(feldwert(&ev))/>
                     <ul class="baustein-liste">
                         {move || treffer().into_iter().map(|w| {

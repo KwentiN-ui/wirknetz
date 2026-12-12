@@ -483,7 +483,7 @@ pub(crate) fn Finder(
                     autocomplete="off"
                     class="finder-eingabe"
                     node_ref=eingabe
-                    placeholder="Größe, Block, Nachweis, Baustein oder Datei suchen (Name, Beschreibung, Formel)"
+                    placeholder=t!("Größe, Block, Nachweis, Baustein oder Datei suchen (Name, Beschreibung, Formel)", "Search quantity, block, check, component or file (name, description, formula)")
                     prop:value=move || text.get()
                     on:input:target=move |ev| {
                         let t = ev.target().value();
