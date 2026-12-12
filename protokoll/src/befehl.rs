@@ -45,6 +45,9 @@ pub struct Groessenangaben {
     /// Eine Laufgröße schreibt keine Art und keinen Bereich.
     #[serde(default)]
     pub lauf: crate::Laufrolle,
+    /// Neue Wertemenge (stetig, ganzzahlig, aus einer Liste); `None` behält die alte.
+    #[serde(default)]
+    pub menge: Option<crate::Wertemenge>,
 }
 
 /// Die nächste Stufe eines Blocks auf der Leiter der Wissensformen, oder eine Formel.
@@ -127,6 +130,16 @@ pub enum Befehl {
         block: String,
         /// Der neue Inhalt.
         stufe: Blockstufe,
+    },
+    /// Den ganzen Text eines Blocks ersetzen, Kopf und Zeilen, wie in der Datei: etwa eine
+    /// Stufentabelle (`steps`), eine Kennlinie (`curve`) oder Fälle (`cases`) schreiben.
+    /// Die Einrückung der Ebene setzt der Dienst davor. Gewählt ist danach der Block mit
+    /// dem Namen aus dem neuen Kopf.
+    Blocktext {
+        /// Der Block.
+        block: String,
+        /// Der neue Text, erste Zeile ohne Einrückung.
+        text: String,
     },
     /// Die Angaben einer Größe ändern (nicht den Namen).
     GroesseAendern {

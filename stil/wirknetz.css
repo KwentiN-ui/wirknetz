@@ -1371,3 +1371,11 @@ table.gewaehlt th { font-size: 12px; font-weight: 600; color: var(--leise); }
 table.gewaehlt td { vertical-align: top; padding-top: 0.35rem; padding-bottom: 0.35rem; }
 table.gewaehlt select.rolle, table.gewaehlt input.wert { min-height: 26px; }
 .groesse-zelle .beschr { font-size: 13px; }
+/* Block als Text: Stufen, Kennlinie, Fälle */
+details.blocktext { margin: 0.6rem 0; border: 1px solid var(--linie-leise); border-radius: var(--r); background: var(--flaeche); }
+details.blocktext > summary { cursor: pointer; padding: 0.35rem 0.6rem; font-size: 12px; font-weight: 600; color: var(--leise); }
+details.blocktext[open] > summary { border-bottom: 1px solid var(--linie-leise); }
+details.blocktext .vorlagen { display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; padding: 0.45rem 0.6rem 0; }
+details.blocktext .vorlagen button { min-height: 24px; padding: 0 0.5rem; font-size: 12px; }
+details.blocktext textarea { display: block; width: calc(100% - 1.2rem); margin: 0.45rem 0.6rem; font-family: var(--mono); font-size: 12px; resize: vertical; }
+details.blocktext .blocktext-fuss { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0 0.6rem 0.5rem; }

@@ -686,6 +686,7 @@ fn Bindung(kontext: Werkzeugkontext) -> impl IntoView {
                 beschreibung: beschreibung.get_untracked(),
                 anschluss: false,
                 lauf: protokoll::Laufrolle::Keine,
+                menge: None,
             };
             kontext.sende_alle(
                 vec![

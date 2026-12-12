@@ -729,6 +729,7 @@ pub(crate) fn NeueGroesse(
             beschreibung: beschreibung.get_untracked(),
             anschluss: false,
             lauf: r,
+            menge: None,
         });
         schliessen.run(());
     };
@@ -971,6 +972,7 @@ pub(crate) fn StartwertAnlegen(
                 ),
                 anschluss: false,
                 lauf: Laufrolle::Keine,
+                menge: None,
             };
             // Den Wert schreibt die Ebene nach dem Speichern als bekannt in die Adresse,
             // unter dem Namen, den der Server gewählt hat.
