@@ -270,7 +270,7 @@ pub(crate) fn ZusatzgroessenWahl(
             <input
                 class="zusatzgroesse"
                 aria-label=t!("Zusatzgröße", "Extra quantity")
-                placeholder=t!("Name [Einheit] von..bis, etwa vol [m^3]", "Name [unit] from..to, e.g. vol [m^3]")
+                placeholder=t!("Name [Einheit] von..bis, z. B. vol [m^3]", "Name [unit] from..to, e.g. vol [m^3]")
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| {
@@ -1150,7 +1150,7 @@ pub(crate) fn VorschlagBereich() -> impl IntoView {
                 match stand.ergebnis.await {
                     None => view! {
                         <p class="bestes-leer">
-                            {t!("Bestes sucht die Werte der Größen, die du optimierst, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise halten. ", "Best searches the values of the quantities you optimise at which a goal becomes smallest or largest and all checks hold. ")}
+                            {t!("Bestes sucht die Werte der Größen, die du optimierst, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise erfüllt sind. ", "Best searches the values of the quantities you optimise at which a goal becomes smallest or largest and all checks hold. ")}
                             <button type="button" data-ziel-festlegen="" on:click=move |_| crate::arbeit::zeige_optimierung()>{t!("Ziel festlegen", "Set goal")}</button>
                         </p>
                     }

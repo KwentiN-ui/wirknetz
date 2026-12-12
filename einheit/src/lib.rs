@@ -444,7 +444,7 @@ impl fmt::Display for EinheitFehler {
             Self::Zeichen { zeichen } => write!(f, "\"{zeichen}\" gehört nicht in eine Einheit"),
             Self::Exponent => write!(
                 f,
-                "nach ^ steht eine ganze Zahl, ein Dezimalbruch oder ein Bruch in Klammern, etwa m^2, s^-1, MPa^0.5 oder m^(1/3)"
+                "nach ^ steht eine ganze Zahl, ein Dezimalbruch oder ein Bruch in Klammern, z. B. m^2, s^-1, MPa^0.5 oder m^(1/3)"
             ),
             Self::Klammer => write!(f, "in der Einheit fehlt eine Klammer"),
             Self::Ende => write!(f, "die Einheit endet zu früh"),

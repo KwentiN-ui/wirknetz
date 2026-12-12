@@ -553,7 +553,7 @@ impl fmt::Display for Fragehindernis {
             Self::OhneZiel { wort } => {
                 schreibe!(
                     f,
-                    "`{wort}` ohne `goal`; ein Ziel ergänzen, etwa goal m min",
+                    "`{wort}` ohne `goal`; ein Ziel ergänzen, z. B. goal m min",
                     "`{wort}` without `goal`; add a goal, e.g. goal m min"
                 )
             }

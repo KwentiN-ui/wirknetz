@@ -581,12 +581,12 @@ impl fmt::Display for LeseUrsache {
             }
             Self::LaufOhneBereich { name } => schreibe!(
                 f,
-                "Laufgröße \"{name}\" braucht einen Bereich, etwa domain {name} [m] 0..L",
+                "Laufgröße \"{name}\" braucht einen Bereich, z. B. domain {name} [m] 0..L",
                 "domain \"{name}\" needs a range, e.g. domain {name} [m] 0..L"
             ),
             Self::EinheitFehlt => schreibe!(
                 f,
-                "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]",
+                "Einheit in eckigen Klammern fehlt, z. B. [m] oder [1]",
                 "unit in square brackets is missing, e.g. [m] or [1]"
             ),
             Self::EinheitLeer => schreibe!(
@@ -603,7 +603,7 @@ impl fmt::Display for LeseUrsache {
             }
             Self::BeschreibungOffen => schreibe!(
                 f,
-                "Beschreibung endet nicht mit `\"`, etwa \"Kraft am Rad\"",
+                "Beschreibung endet nicht mit `\"`, z. B. \"Kraft am Rad\"",
                 "description does not end with `\"`, e.g. \"force at the wheel\""
             ),
             Self::ZweiteArt { wort } => schreibe!(
@@ -629,7 +629,7 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::DoppelpunktFehlt => schreibe!(
                 f,
-                "Doppelpunkt nach dem Namen fehlt; Name und Inhalt trennt ein Doppelpunkt, etwa Name: …",
+                "Doppelpunkt nach dem Namen fehlt; Name und Inhalt trennt ein Doppelpunkt, z. B. Name: …",
                 "colon after the name is missing; a colon separates name and content, e.g. Name: …"
             ),
             Self::UnbekannterInhalt { text } => schreibe!(
@@ -639,13 +639,13 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::WaageOhneTrenner => schreibe!(
                 f,
-                "Waage braucht | zwischen den Seiten, etwa block W: balance I | h, b",
+                "Waage braucht | zwischen den Seiten, z. B. block W: balance I | h, b",
                 "balance needs | between the sides, e.g. block W: balance I | h, b"
             ),
             Self::StaerkeUnlesbar { text } => {
                 schreibe!(
                     f,
-                    "\"{text}\" ist nicht von der Form name^exponent, etwa block S: scaling q*A^-1",
+                    "\"{text}\" ist nicht von der Form name^exponent, z. B. block S: scaling q*A^-1",
                     "\"{text}\" is not of the form name^exponent, e.g. block S: scaling q*A^-1"
                 )
             }
@@ -666,7 +666,7 @@ impl fmt::Display for LeseUrsache {
             Self::PunktwertUnlesbar { text } => {
                 schreibe!(
                     f,
-                    "\"{text}\" ist nicht von der Form name = zahl, etwa a = 2[m]",
+                    "\"{text}\" ist nicht von der Form name = zahl, z. B. a = 2[m]",
                     "\"{text}\" is not of the form name = number, e.g. a = 2[m]"
                 )
             }
@@ -684,7 +684,7 @@ impl fmt::Display for LeseUrsache {
                     .first()
                     .map(|(name, einheit)| {
                         formatiere!(
-                            ", etwa {name} = 2[{einheit}]",
+                            ", z. B. {name} = 2[{einheit}]",
                             ", e.g. {name} = 2[{einheit}]"
                         )
                     })

@@ -67,7 +67,7 @@ impl fmt::Display for Wertfehler {
             ),
             Self::EinheitFehlt { groesse } => schreibe!(
                 f,
-                "der Wert braucht eine Einheit, etwa die der Größe: [{groesse}]",
+                "der Wert braucht eine Einheit, z. B. die der Größe: [{groesse}]",
                 "the value needs a unit, e.g. that of the quantity: [{groesse}]"
             ),
         }

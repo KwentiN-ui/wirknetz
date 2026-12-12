@@ -131,7 +131,7 @@ fn echte_unbestimmtheit_bleibt_ein_fehler() {
     assert!(
         fehler
             .to_string()
-            .starts_with("unbestimmt: x; es fehlt 1 Gleichung oder bekannte Größe, etwa: ")
+            .starts_with("unbestimmt: x; es fehlt 1 Gleichung oder bekannte Größe, z. B.: ")
     );
     // Mit r bekannt ist alles bestimmt.
     let frage = pruefe(&struktur, &["k", "r"], &["x"]).unwrap();

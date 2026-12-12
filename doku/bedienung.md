@@ -90,8 +90,8 @@ braucht: von den bekannten Größen links Schritt für Schritt zu den gesuchten.
 ![Streubereich](bilder/07_streubereich.png)
 
 Ist eine Größe im Modell `unsicher`, zeigt die Antwort zu jedem Wert, wie weit er streut, und
-in „Einfluss“, welcher Eingang wie viel zur Streuung beiträgt. Ein Nachweis hält dann
-entweder sicher, nur am Wert oder gar nicht.
+in „Einfluss“, welcher Eingang wie viel zur Streuung beiträgt. Ein Nachweis ist dann
+entweder sicher, nur am Wert oder gar nicht erfüllt.
 
 ![Frage über einen Bereich](bilder/08_frage_ueber_bereich.png)
 
