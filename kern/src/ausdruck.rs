@@ -1260,8 +1260,8 @@ impl fmt::Display for FormelFehler {
             ),
             Self::OhneBezugspunkt { funktion, .. } => schreibe!(
                 f,
-                "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. inertia_y(S, P)",
-                "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. inertia_y(S, P)"
+                "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. inertia_x(S, P)",
+                "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. inertia_x(S, P)"
             ),
             Self::EinheitImWert { .. } => schreibe!(
                 f,

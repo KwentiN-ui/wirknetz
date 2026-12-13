@@ -141,7 +141,7 @@ fn oeffnen_mit_und_ohne_werte() {
         .wert
         .unwrap();
     assert!((1.0..20.0).contains(&t), "t = {t}");
-    assert!(ergebnis(&s, "inertia_yz").abs() < 1e-6 * ergebnis(&s, "inertia_y"));
+    assert!(ergebnis(&s, "inertia_xy").abs() < 1e-6 * ergebnis(&s, "inertia_x"));
     let flaeche = 80.0 * 50.0 - (80.0 - 2.0 * t) * (50.0 - 2.0 * t);
     assert!((ergebnis(&s, "area") - flaeche).abs() < 1e-6 * flaeche);
 
@@ -349,7 +349,7 @@ fn umbenennen() {
     );
     let t = text(&ord);
     assert!(t.contains("sketch Querschnitt [mm]"), "{t}");
-    assert!(t.contains("inertia_y(Querschnitt)"), "{t}");
+    assert!(t.contains("inertia_x(Querschnitt)"), "{t}");
     assert!(
         !t.contains("(Profil)") && !t.contains("sketch Profil"),
         "{t}"

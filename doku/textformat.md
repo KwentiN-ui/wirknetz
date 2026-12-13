@@ -337,7 +337,7 @@ end
 
 Ein Werkzeug wie eine Skizze steht mit seinem Wort (`sketch`) im Abschnitt; im Bild ist es
 ein Knoten, verbunden mit den Größen, die seine Bedingungen nennen, und den Blöcken, die
-seine Ergebnisse (`area(Profil)`) oder Koordinaten (`Profil.C.z`) nutzen. Seine inneren
+seine Ergebnisse (`area(Profil)`) oder Koordinaten (`Profil.C.y`) nutzen. Seine inneren
 Größen und Blöcke haben keine eigene Zeile.
 
 ## Gespeicherte Fragen
@@ -395,7 +395,7 @@ end
 
 | Zeile | Bedeutung |
 | --- | --- |
-| `point P y, z` | Punkt mit seiner Zeichenlage (`y` nach rechts, `z` nach oben); die Koordinaten heißen `Profil.P.y`, `Profil.P.z` |
+| `point P x, y` | Punkt mit seiner Zeichenlage (`x` nach rechts, `y` nach oben); die Koordinaten heißen `Profil.P.x`, `Profil.P.y` |
 | `line P Q` | Strecke |
 | `arc M P Q` | Kreisbogen um `M` von `P` nach `Q` gegen den Uhrzeiger |
 | `circle M P` | Kreis um `M` durch `P` |
@@ -408,7 +408,7 @@ einen Bogen (`M P Q`). Mehrere Bezüge trennt ein Komma.
 
 | Zeile | Bedeutung |
 | --- | --- |
-| `fix P = y, z` | Punkt fest |
+| `fix P = x, y` | Punkt fest |
 | `coincident P Q` | Punkte fallen zusammen |
 | `on P, A B` / `on P, M R` | Punkt auf der Geraden / auf dem Kreis |
 | `horizontal A B`, `vertical A B` | waagerecht / senkrecht |
@@ -444,19 +444,19 @@ Funktionen in Formeln, in der Einheit der Skizze hoch der passenden Potenz:
 | Funktion | Bedeutung |
 | --- | --- |
 | `area(S)`, `perimeter(S)` | Fläche, Umfang aller Konturen |
-| `centroid_y(S)`, `centroid_z(S)` | Schwerpunkt |
-| `inertia_y(S)`, `inertia_z(S)`, `inertia_yz(S)` | Flächenmomente um den Schwerpunkt (`inertia_y` = ∫z² dA) |
+| `centroid_x(S)`, `centroid_y(S)` | Schwerpunkt |
+| `inertia_x(S)`, `inertia_y(S)`, `inertia_xy(S)` | Flächenmomente um den Schwerpunkt (`inertia_x` = ∫y² dA) |
 | `inertia_1(S)`, `inertia_2(S)` | Hauptträgheitsmomente |
-| `section_modulus_y(S)`, `section_modulus_z(S)` | Widerstandsmomente zur äußersten Faser |
+| `section_modulus_x(S)`, `section_modulus_y(S)` | Widerstandsmomente zur äußersten Faser |
 | `distance(S.A, S.B)` | Abstand zweier Punkte |
 
 Schwerpunkt und Flächenmomente nehmen als zweites Argument einen Punkt der Skizze und gelten
-dann um ihn statt um den Schwerpunkt: `inertia_y(S, A)` ist das Flächenmoment um die
-waagrechte Achse durch `A` (Steiner), `centroid_y(S, A)` der Abstand des Schwerpunkts von `A`
-in y, `inertia_1(S, A)`, `inertia_2(S, A)` die Hauptmomente um `A`. Der Punkt darf auch
+dann um ihn statt um den Schwerpunkt: `inertia_x(S, A)` ist das Flächenmoment um die
+waagrechte Achse durch `A` (Steiner), `centroid_x(S, A)` der Abstand des Schwerpunkts von `A`
+in x, `inertia_1(S, A)`, `inertia_2(S, A)` die Hauptmomente um `A`. Der Punkt darf auch
 `S.A` heißen. Widerstandsmomente, Fläche und Umfang nehmen keinen Punkt.
 
-Punktkoordinaten heißen `S.A.y`, `S.A.z`. Die Fragerichtung ist frei: Aus `inertia_y`
+Punktkoordinaten heißen `S.A.x`, `S.A.y`. Die Fragerichtung ist frei: Aus `inertia_x`
 gegeben lässt sich etwa die Wanddicke suchen (`modelle/rechteckrohr.wn`).
 
 ## Messdaten

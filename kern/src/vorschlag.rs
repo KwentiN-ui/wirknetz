@@ -120,7 +120,7 @@ pub enum Vorschlagsart {
     /// Ein Block (im Abschnitt `layout`, als Nachweis im Abschnitt `question`).
     Block,
     /// Ein Punkt (im Abschnitt `question` hinter `start`) oder ein Punkt einer Skizze (als
-    /// Bezugspunkt in `inertia_y(S, …)`).
+    /// Bezugspunkt in `inertia_x(S, …)`).
     Punkt,
     /// Ein Werkzeug (`sketch`), in den Klammern einer Ergebnisfunktion wie `area(…)`.
     Werkzeug,
@@ -241,7 +241,7 @@ fn offene_funktion(davor: &str) -> Option<&str> {
 }
 
 /// Die innerste offene Funktion vor der Marke mit ihren Argumenten bis dahin (das letzte
-/// ist das, in dem die Marke steht): `inertia_y(S, P` gibt `("inertia_y", ["S", " P"])`.
+/// ist das, in dem die Marke steht): `inertia_x(S, P` gibt `("inertia_x", ["S", " P"])`.
 fn offene_argumente(davor: &str) -> Option<(&str, Vec<&str>)> {
     let funktion = offene_funktion(davor)?;
     let mut tiefe = 0usize;
@@ -453,7 +453,7 @@ impl Verzeichnis {
             .collect()
     }
 
-    /// Die Ergebnisfunktionen (`area`, `inertia_y`, `distance`) der Werkzeugarten, die im
+    /// Die Ergebnisfunktionen (`area`, `inertia_x`, `distance`) der Werkzeugarten, die im
     /// Sichtbereich vorkommen: Ohne Skizze wäre `area` nur Rauschen in der Liste.
     fn ergebnisfunktionen(&self, bereich: usize) -> Vec<Vorschlag> {
         let mut arten: Vec<Werkzeugart> = Vec::new();
@@ -497,7 +497,7 @@ impl Verzeichnis {
         )
     }
 
-    /// Im zweiten Argument einer Ergebnisfunktion mit Lagebezug (`inertia_y(S, …)`): die
+    /// Im zweiten Argument einer Ergebnisfunktion mit Lagebezug (`inertia_x(S, …)`): die
     /// Punkte der Skizze `S`, wie sie in ihren `point`-Zeilen stehen. `None` außerhalb.
     fn bezugspunkte(&self, bereich: usize, davor: &str) -> Option<Vec<Vorschlag>> {
         let (funktion, argumente) = offene_argumente(davor)?;
@@ -1108,7 +1108,7 @@ impl Verzeichnis {
             teile: true,
         };
         let formel = |ort: Vorschlagsort| {
-            // Im zweiten Argument von `inertia_y(S, …)`: die Punkte der Skizze.
+            // Im zweiten Argument von `inertia_x(S, …)`: die Punkte der Skizze.
             if pfad.is_none()
                 && let Some(liste) = self.bezugspunkte(bereich, davor)
             {

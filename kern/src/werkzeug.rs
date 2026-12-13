@@ -530,7 +530,7 @@ pub struct Werkzeugkanten {
     /// etwa `distance A B = b`), in der Reihenfolge der Kennungen.
     pub gebunden: Vec<GroesseId>,
     /// Die Blöcke außerhalb des Werkzeugs, die seine Ergebnisse oder Koordinaten nutzen
-    /// (etwa `I = inertia_y(Profil)`), in der Reihenfolge der Kennungen.
+    /// (etwa `I = inertia_x(Profil)`), in der Reihenfolge der Kennungen.
     pub nutzer: Vec<BlockId>,
 }
 
@@ -937,19 +937,19 @@ pub(crate) enum Funktionsfehler {
 }
 
 /// Die Ergebnisfunktionen mit Lagebezug: Sie nehmen als zweites Argument einen Punkt der
-/// Skizze und gelten dann um ihn statt um den Schwerpunkt (`inertia_y(S, P)`).
+/// Skizze und gelten dann um ihn statt um den Schwerpunkt (`inertia_x(S, P)`).
 pub const MIT_BEZUGSPUNKT: [&str; 7] = [
+    "centroid_x",
     "centroid_y",
-    "centroid_z",
+    "inertia_x",
     "inertia_y",
-    "inertia_z",
-    "inertia_yz",
+    "inertia_xy",
     "inertia_1",
     "inertia_2",
 ];
 
 /// Löst in einer Formel eine Funktion `f(Name)` eines Werkzeugs auf: die innere Größe
-/// `Name.f`. Mit einem Punkt als zweitem Argument (`inertia_y(Name, P)`) gilt sie um diesen
+/// `Name.f`. Mit einem Punkt als zweitem Argument (`inertia_x(Name, P)`) gilt sie um diesen
 /// Punkt statt um den Schwerpunkt ([`MIT_BEZUGSPUNKT`]). `None`, wenn `name` keine
 /// Ergebnisfunktion ist oder die Zahl der Argumente nicht passt; `Some(Err(…))`, wenn eine
 /// Größe fehlt oder die Funktion keinen Bezugspunkt nimmt.
@@ -981,7 +981,7 @@ pub(crate) fn formelfunktion<E: Ebene>(
 }
 
 /// Eine Ergebnisfunktion mit Lagebezug um den Punkt `punkt` der Skizze `werkzeug` (Steiner):
-/// `inertia_y(S, P) = I_y + A (z_S − P.z)²`, `centroid_y(S, P) = y_S − P.y`, die Hauptmomente
+/// `inertia_x(S, P) = I_x + A (y_S − P.y)²`, `centroid_x(S, P) = x_S − P.x`, die Hauptmomente
 /// aus den verschobenen Momenten. Der Punkt steht mit oder ohne Namen der Skizze davor
 /// (`P` oder `S.P`).
 fn um_punkt<E: Ebene>(
@@ -1006,27 +1006,27 @@ fn um_punkt<E: Ebene>(
         })
     };
     let ergebnis = |f: &str| groesse(format!("{werkzeug}.{f}"), 0);
+    let px = koordinate("x")?;
     let py = koordinate("y")?;
-    let pz = koordinate("z")?;
     // Abstand des Schwerpunkts vom Punkt.
+    let dx = ergebnis("centroid_x")?.minus(px);
     let dy = ergebnis("centroid_y")?.minus(py);
-    let dz = ergebnis("centroid_z")?.minus(pz);
+    if name == "centroid_x" {
+        return Ok(dx);
+    }
     if name == "centroid_y" {
         return Ok(dy);
     }
-    if name == "centroid_z" {
-        return Ok(dz);
-    }
     let a = ergebnis("area")?;
-    let iy = ergebnis("inertia_y")?.plus(a.clone().mal(dz.clone().quadrat()));
-    let iz = ergebnis("inertia_z")?.plus(a.clone().mal(dy.clone().quadrat()));
-    let iyz = ergebnis("inertia_yz")?.plus(a.mal(dy).mal(dz));
+    let ix = ergebnis("inertia_x")?.plus(a.clone().mal(dy.clone().quadrat()));
+    let iy = ergebnis("inertia_y")?.plus(a.clone().mal(dx.clone().quadrat()));
+    let ixy = ergebnis("inertia_xy")?.plus(a.mal(dx).mal(dy));
     Ok(match name {
+        "inertia_x" => ix,
         "inertia_y" => iy,
-        "inertia_z" => iz,
-        "inertia_yz" => iyz,
-        "inertia_1" => flaeche::hauptmomente(iy, iz, iyz).0,
-        _ => flaeche::hauptmomente(iy, iz, iyz).1,
+        "inertia_xy" => ixy,
+        "inertia_1" => flaeche::hauptmomente(ix, iy, ixy).0,
+        _ => flaeche::hauptmomente(ix, iy, ixy).1,
     })
 }
 
@@ -1039,7 +1039,7 @@ pub fn ist_ergebnisfunktion(name: &str) -> bool {
 /// Die Funktion `distance(S.A, S.B)`: Abstand zweier Punkte einer Skizze.
 pub const ABSTAND: &str = "distance";
 
-/// `distance(S.A, S.B)` als `sqrt((B.y − A.y)² + (B.z − A.z)²)`.
+/// `distance(S.A, S.B)` als `sqrt((B.x − A.x)² + (B.y − A.y)²)`.
 fn abstand<E: Ebene>(
     argumente: &[&str],
     finde: &dyn Fn(&str) -> Option<GroesseId<E>>,
@@ -1067,8 +1067,8 @@ fn abstand<E: Ebene>(
         Ok(Ausdruck::Fkt(
             crate::ausdruck::Funktion::Sqrt,
             Box::new(Ausdruck::Add(
+                Box::new(quadrat("x")?),
                 Box::new(quadrat("y")?),
-                Box::new(quadrat("z")?),
             )),
         ))
     })())

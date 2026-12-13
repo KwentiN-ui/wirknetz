@@ -167,20 +167,20 @@ fn ergebnisname(funktion: &str) -> (String, &'static str) {
     let (text, zeichen) = match funktion {
         "area" => (t!("Fläche", "Area"), "A"),
         "perimeter" => (t!("Umfang", "Perimeter"), "U"),
+        "centroid_x" => (t!("Schwerpunkt x", "Centroid x"), "x_S"),
         "centroid_y" => (t!("Schwerpunkt y", "Centroid y"), "y_S"),
-        "centroid_z" => (t!("Schwerpunkt z", "Centroid z"), "z_S"),
+        "inertia_x" => (t!("Flächenmoment um x", "Second moment about x"), "I_x"),
         "inertia_y" => (t!("Flächenmoment um y", "Second moment about y"), "I_y"),
-        "inertia_z" => (t!("Flächenmoment um z", "Second moment about z"), "I_z"),
-        "inertia_yz" => (t!("Deviationsmoment", "Product of inertia"), "I_yz"),
+        "inertia_xy" => (t!("Deviationsmoment", "Product of inertia"), "I_xy"),
         "inertia_1" => (t!("größtes Hauptmoment", "Major principal moment"), "I_1"),
         "inertia_2" => (t!("kleinstes Hauptmoment", "Minor principal moment"), "I_2"),
+        "section_modulus_x" => (
+            t!("Widerstandsmoment um x", "Section modulus about x"),
+            "W_x",
+        ),
         "section_modulus_y" => (
             t!("Widerstandsmoment um y", "Section modulus about y"),
             "W_y",
-        ),
-        "section_modulus_z" => (
-            t!("Widerstandsmoment um z", "Section modulus about z"),
-            "W_z",
         ),
         _ => return (funktion.to_owned(), ""),
     };
@@ -643,13 +643,13 @@ fn skizzenbild(
             loch: k.ist_loch(),
         })
         .collect();
-    let schwerpunkt = ergebnis(ergebnisse, "centroid_y").zip(ergebnis(ergebnisse, "centroid_z"));
+    let schwerpunkt = ergebnis(ergebnisse, "centroid_x").zip(ergebnis(ergebnisse, "centroid_y"));
     let hauptachse = match (
+        ergebnis(ergebnisse, "inertia_x"),
         ergebnis(ergebnisse, "inertia_y"),
-        ergebnis(ergebnisse, "inertia_z"),
-        ergebnis(ergebnisse, "inertia_yz"),
+        ergebnis(ergebnisse, "inertia_xy"),
     ) {
-        // Eigenrichtung von [[I_z, I_yz], [I_yz, I_y]] (Momente zweiten Grades von y, z).
+        // Eigenrichtung von [[I_y, I_xy], [I_xy, I_x]] (Momente zweiten Grades von x, y).
         (Some(iy), Some(iz), Some(iyz)) => Some(0.5 * (2.0 * iyz).atan2(iz - iy)),
         _ => None,
     };

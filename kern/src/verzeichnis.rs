@@ -527,7 +527,7 @@ fn ist_namenszeichen(z: char) -> bool {
 
 /// Die Namen und Pfade in einem Stück Formel: Wörter aus Buchstaben, Ziffern, `_` und `.`,
 /// die nicht mit einer Ziffer beginnen und nicht als Funktion aufgerufen werden. Ein Punkt
-/// der Skizze ohne ihren Namen davor (`P` in `inertia_y(S, P)`) ist keine Größe des Modells
+/// der Skizze ohne ihren Namen davor (`P` in `inertia_x(S, P)`) ist keine Größe des Modells
 /// und fehlt.
 pub(crate) fn namen_in(text: &str) -> Vec<&str> {
     let mut woerter = Vec::new();

@@ -12,9 +12,9 @@
 //! end
 //! ```
 //!
-//! - `point P y, z`: ein Punkt mit seiner Zeichenlage in der Einheit der Skizze. Die Zahlen
-//!   sind keine Bedingung, nur der Startwert der Koordinaten `Profil.P.y` und `Profil.P.z`
-//!   (Größen mit Vorzeichen). `y` zeigt nach rechts, `z` nach oben.
+//! - `point P x, y`: ein Punkt mit seiner Zeichenlage in der Einheit der Skizze. Die Zahlen
+//!   sind keine Bedingung, nur der Startwert der Koordinaten `Profil.P.x` und `Profil.P.y`
+//!   (Größen mit Vorzeichen). `x` zeigt nach rechts, `y` nach oben.
 //! - `line P Q`: Strecke von `P` nach `Q`.
 //! - `arc M P Q`: Kreisbogen um `M` von `P` nach `Q` gegen den Uhrzeiger. Der Bogen selbst
 //!   verlangt `|MQ| = |MP|`.
@@ -64,7 +64,7 @@ impl PunktNr {
 pub struct Skizzenpunkt {
     /// Name, gefaltet.
     pub name: String,
-    /// Zeichenlage `[y, z]` in der Einheit der Skizze.
+    /// Zeichenlage `[x, y]` in der Einheit der Skizze.
     pub lage: [f64; 2],
     /// Zeile im Abschnitt, ab 0.
     pub zeile: usize,
@@ -196,7 +196,7 @@ impl Skizze {
         self.punkte.iter().position(|p| p.name == name).map(PunktNr)
     }
 
-    /// Endung der Koordinate `y` (`0`) oder `z` (`1`) eines Punkts: `P.y`, `P.z`.
+    /// Endung der Koordinate `x` (`0`) oder `y` (`1`) eines Punkts: `P.x`, `P.y`.
     fn koordinate(&self, nr: PunktNr, achse: Achse) -> Option<String> {
         self.punkt(nr)
             .map(|p| format!("{}.{}", p.name, achse.wort()))
@@ -216,16 +216,16 @@ impl Skizze {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Achse {
     /// Nach rechts.
-    Y,
+    X,
     /// Nach oben.
-    Z,
+    Y,
 }
 
 impl Achse {
     fn wort(self) -> &'static str {
         match self {
+            Self::X => "x",
             Self::Y => "y",
-            Self::Z => "z",
         }
     }
 }
@@ -245,7 +245,7 @@ pub enum SkizzenFehler {
         /// Der Name.
         name: String,
     },
-    /// Die Zeichenlage ist nicht `y, z` mit zwei Zahlen.
+    /// Die Zeichenlage ist nicht `x, y` mit zwei Zahlen.
     LageUnlesbar {
         /// Der Text.
         text: String,
@@ -297,8 +297,8 @@ impl fmt::Display for SkizzenFehler {
             ),
             Self::LageUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\": die Zeichenlage ist y, z mit zwei Zahlen, z. B. 10, 20",
-                "\"{text}\": the drawing position is y, z with two numbers, such as 10, 20"
+                "\"{text}\": die Zeichenlage ist x, y mit zwei Zahlen, z. B. 10, 20",
+                "\"{text}\": the drawing position is x, y with two numbers, such as 10, 20"
             ),
             Self::PunktUnbekannt { name } => schreibe!(
                 f,
@@ -346,7 +346,7 @@ fn fehler(stueck: &str, f: SkizzenFehler) -> Werkzeugfehler<'_> {
     }
 }
 
-/// Liest `y, z`.
+/// Liest `x, y`.
 fn lies_lage(text: &str) -> Option<[f64; 2]> {
     let (y, z) = text.split_once(',')?;
     let zahl = |t: &str| t.trim().parse::<f64>().ok().filter(|x| x.is_finite());
@@ -563,7 +563,7 @@ impl Werkzeug for Skizze {
         let grenze = BEREICH_JE_AUSDEHNUNG * self.ausdehnung();
         let mut groessen = Vec::with_capacity(2 * self.punkte.len());
         for punkt in &self.punkte {
-            for (achse, start) in [Achse::Y, Achse::Z].into_iter().zip(punkt.lage) {
+            for (achse, start) in [Achse::X, Achse::Y].into_iter().zip(punkt.lage) {
                 groessen.push(Innengroesse {
                     endung: format!("{}.{}", punkt.name, achse.wort()),
                     einheit: einheit.clone(),
@@ -589,8 +589,8 @@ impl Werkzeug for Skizze {
                 w.iyz,
                 i1,
                 i2,
-                w.iy / rand(Achse::Z, w.cz),
-                w.iz / rand(Achse::Y, w.cy),
+                w.iy / rand(Achse::Y, w.cz),
+                w.iz / rand(Achse::X, w.cy),
             ];
             for (ergebnis, start) in flaeche::ERGEBNISSE.into_iter().zip(starts) {
                 let k = flaeche::potenz(ergebnis);
@@ -699,7 +699,7 @@ impl Skizze {
         };
         let p0 = PunktNr(0);
         if !self.haelt_verschiebung() {
-            for (achse, wert) in [Achse::Y, Achse::Z].into_iter().zip(erster.lage) {
+            for (achse, wert) in [Achse::X, Achse::Y].into_iter().zip(erster.lage) {
                 if let Some(k) = self.koord(senke, p0, achse) {
                     senke.gleichung(
                         format!("{} {}", erster.name, achse.wort()),
@@ -772,7 +772,7 @@ impl Skizze {
                 self.koord(senke, a, achse)?,
             ))
         };
-        let (Some(dy), Some(dz)) = (d(Achse::Y), d(Achse::Z)) else {
+        let (Some(dy), Some(dz)) = (d(Achse::X), d(Achse::Y)) else {
             return;
         };
         // (B - A) × Richtung = 0
@@ -854,8 +854,8 @@ impl Skizze {
         }
         let punkt = |p: PunktNr| -> Option<[Ausdruck; 2]> {
             Some([
+                self.koord(senke, p, Achse::X)?,
                 self.koord(senke, p, Achse::Y)?,
-                self.koord(senke, p, Achse::Z)?,
             ])
         };
         let Some((i, umfang)) = flaeche::integrale(&self.konturen, &punkt) else {
@@ -877,44 +877,44 @@ impl Skizze {
         ) = (
             q("area"),
             q("perimeter"),
+            q("centroid_x"),
             q("centroid_y"),
-            q("centroid_z"),
+            q("inertia_x"),
             q("inertia_y"),
-            q("inertia_z"),
-            q("inertia_yz"),
+            q("inertia_xy"),
             q("inertia_1"),
             q("inertia_2"),
+            q("section_modulus_x"),
             q("section_modulus_y"),
-            q("section_modulus_z"),
         )
         else {
             return;
         };
-        let rand_z = flaeche::randabstand(&self.randpunkte, Achse::Z, &cz, &punkt);
-        let rand_y = flaeche::randabstand(&self.randpunkte, Achse::Y, &cy, &punkt);
+        let rand_z = flaeche::randabstand(&self.randpunkte, Achse::Y, &cz, &punkt);
+        let rand_y = flaeche::randabstand(&self.randpunkte, Achse::X, &cy, &punkt);
         let (h1, h2) = flaeche::hauptmomente(iy.clone(), iz.clone(), iyz.clone());
         let mut gleichungen = vec![
             ("area", area.clone(), i.a),
             ("perimeter", perimeter, umfang),
-            ("centroid_y", cy.clone(), i.sy.durch(area.clone())),
-            ("centroid_z", cz.clone(), i.sz.durch(area.clone())),
+            ("centroid_x", cy.clone(), i.sy.durch(area.clone())),
+            ("centroid_y", cz.clone(), i.sz.durch(area.clone())),
             (
-                "inertia_y",
+                "inertia_x",
                 iy.clone(),
                 i.izz.minus(area.clone().mal(cz.clone().quadrat())),
             ),
             (
-                "inertia_z",
+                "inertia_y",
                 iz.clone(),
                 i.iyy.minus(area.clone().mal(cy.clone().quadrat())),
             ),
-            ("inertia_yz", iyz, i.iyz.minus(area.mal(cy).mal(cz))),
+            ("inertia_xy", iyz, i.iyz.minus(area.mal(cy).mal(cz))),
             ("inertia_1", i1, h1),
             ("inertia_2", i2, h2),
         ];
         if let (Some(ez), Some(ey)) = (rand_z, rand_y) {
-            gleichungen.push(("section_modulus_y", wy, iy.durch(ez)));
-            gleichungen.push(("section_modulus_z", wz, iz.durch(ey)));
+            gleichungen.push(("section_modulus_x", wy, iy.durch(ez)));
+            gleichungen.push(("section_modulus_y", wz, iz.durch(ey)));
         }
         for (name, links, rechts) in gleichungen {
             senke.gleichung(name.to_owned(), None, links, rechts);
@@ -926,7 +926,7 @@ impl Skizze {
         senke.innen(&self.koordinate(nr, achse)?)
     }
 
-    /// `(Q.y - P.y)^2 + (Q.z - P.z)^2`.
+    /// `(Q.x - P.x)^2 + (Q.y - P.y)^2`.
     fn abstand_quadrat(&self, senke: &Senke<'_>, p: PunktNr, q: PunktNr) -> Option<Ausdruck> {
         let d = |achse| -> Option<Ausdruck> {
             Some(quadrat(sub(
@@ -934,7 +934,7 @@ impl Skizze {
                 self.koord(senke, p, achse)?,
             )))
         };
-        Some(add(d(Achse::Y)?, d(Achse::Z)?))
+        Some(add(d(Achse::X)?, d(Achse::Y)?))
     }
 
     /// Name eines Elements wie in seiner Zeile: `line A B`.
