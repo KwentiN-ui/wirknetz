@@ -12,8 +12,8 @@ use super::stufen::{
     Mengenwahl, Rollenwahl, braucht_formel, katalog_aus_auswahl, startwert_bereich,
     verlauf_vorschlag,
 };
+use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
-use crate::tasten::im_feld;
 
 thread_local! {
     /// Bis wann der nächste Block in den Eigenschaften seine Formel mit Fokus öffnet (nach
@@ -416,10 +416,8 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                 span { {t!("Nachweis", "Check")} }
                 span { class: "formel-zeile",
                     span { class: "name", "{name}" } " ≤ "
-                    input { r#type: "text", class: "mono", value: "{rechts}", placeholder: t!("Grenze, z. B. tau_zul", "Limit, e.g. tau_zul"),
-                        oninput: move |e| rechts.set(e.value()),
+                    Eingabefeld { wert: rechts, class: "mono", platzhalter: t!("Grenze, z. B. tau_zul", "Limit, e.g. tau_zul"),
                         onkeydown: move |e: KeyboardEvent| {
-                            im_feld(&e);
                             if e.key() == Key::Enter {
                                 e.prevent_default();
                                 nachweis2();
@@ -450,7 +448,7 @@ fn Startwert(karte: Karte, g: GroesseInfo) -> Element {
         format!("Initial value of {name} at {lauf} = {anfang}")
     );
     let schon = karte.hat_beschreibung(&beschreibung);
-    let mut wert = use_signal(String::new);
+    let wert = use_signal(String::new);
     let mut fehler = use_signal(|| false);
     let los = {
         let (name, anfang, start_name, einheit) = (
@@ -504,10 +502,8 @@ fn Startwert(karte: Karte, g: GroesseInfo) -> Element {
             if !schon {
                 div { class: "zeile",
                     label { class: "mono", "{name}({anfang}) = " }
-                    input { r#type: "text", class: "mono kurz", value: "{wert}", size: "6",
-                        oninput: move |e| wert.set(e.value()),
+                    Eingabefeld { wert, class: "mono kurz", groesse: 6,
                         onkeydown: move |e: KeyboardEvent| {
-                            im_feld(&e);
                             if e.key() == Key::Enter {
                                 los2();
                             }

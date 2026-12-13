@@ -8,8 +8,8 @@ use dioxus::prelude::*;
 use protokoll::{DateiPfad, Ebenenwahl, Editorvorschlaege, Editorvorschlag, FormelOrt};
 
 use crate::arbeit::{Folge, im_hintergrund};
+use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
-use crate::tasten::im_feld;
 
 /// Höchstens so viele Vorschläge in der Liste.
 const HOECHSTENS: usize = 8;
@@ -103,24 +103,8 @@ pub fn Formelfeld(
         }
         liste.set((0, Vec::new()));
     };
-    // Der Text, den das Feld zeigen soll: nur bei Änderungen von außen gesetzt (Vorschlag
-    // übernommen, neuer Wert). Beim Tippen gehört der Text dem Feld (siehe [`Eingabe`]).
-    let mut bekannt = use_signal(|| wert.peek().clone());
-    let mut soll = use_signal(|| wert.peek().clone());
-    use_effect(move || {
-        let w = wert();
-        if *bekannt.peek() != w {
-            bekannt.set(w.clone());
-            soll.set(w);
-        }
-    });
-    let eingabe = use_callback(move |v: String| {
-        bekannt.set(v.clone());
-        wert.set(v.clone());
-        frage(v);
-    });
+    let eingabe = use_callback(move |v: String| frage(v));
     let taste = use_callback(move |e: KeyboardEvent| {
-        im_feld(&e);
         let offen = !liste.peek().1.is_empty();
         let n = liste.peek().1.len();
         let jetzt = *markiert.peek();
@@ -153,7 +137,8 @@ pub fn Formelfeld(
     let jetzt = markiert();
     rsx! {
         span { class: "formelfeld",
-            Eingabe { soll, eingabe, taste, verlassen, platzhalter, fokus }
+            Eingabefeld { wert, class: "mono", platzhalter, fokus,
+                oneingabe: eingabe, onkeydown: taste, onblur: verlassen }
             if !gezeigt.is_empty() {
                 ul { class: "vorschlagsliste", role: "listbox",
                     for (i, v) in gezeigt.into_iter().enumerate() {
@@ -171,34 +156,6 @@ pub fn Formelfeld(
                     }
                 }
             }
-        }
-    }
-}
-
-/// Das Eingabefeld selbst. Es zeichnet sich nur neu, wenn `soll` sich ändert: `value` ist in
-/// Dioxus „flüchtig“ und wird bei jedem Neuzeichnen ins Feld geschrieben, auch unverändert.
-/// Zeichnete das Feld bei jedem Tastendruck neu, schriebe ein verspätetes Neuzeichnen einen
-/// alten Stand zurück und verschluckte schnell getippte Zeichen.
-#[component]
-fn Eingabe(
-    soll: Signal<String>,
-    eingabe: Callback<String>,
-    taste: Callback<KeyboardEvent>,
-    verlassen: Callback<()>,
-    platzhalter: String,
-    fokus: bool,
-) -> Element {
-    rsx! {
-        input { r#type: "text", class: "mono", value: "{soll}", placeholder: "{platzhalter}",
-            autocomplete: "off", spellcheck: "false",
-            onmounted: move |e| async move {
-                if fokus {
-                    let _ = e.data().set_focus(true).await;
-                }
-            },
-            oninput: move |e| eingabe.call(e.value()),
-            onkeydown: move |e| taste.call(e),
-            onblur: move |_| verlassen.call(()),
         }
     }
 }
