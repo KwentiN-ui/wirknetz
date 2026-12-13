@@ -284,6 +284,85 @@ pub fn balkenbreite(auslastung: f64) -> f64 {
     }
 }
 
+/// Die Matrix der Einflüsse: je bekannter Eingang (Zeile) und gesuchte Größe (Spalte), wie
+/// stark sie reagiert. Die Zeilen sind nach dem stärksten Einfluss geordnet: Was oben steht,
+/// treibt das Ergebnis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Einflussmatrix {
+    /// Die gesuchten Größen mit Zahl.
+    pub spalten: Vec<GroesseName>,
+    /// Je Eingang die Einflüsse in der Reihenfolge der Spalten.
+    pub zeilen: Vec<(GroesseName, Vec<Option<protokoll::Einfluss>>)>,
+}
+
+/// Stärke eines Einflusses zum Ordnen (der Betrag seines Werts, ohne Einfluss null).
+fn staerke(e: &protokoll::Einfluss) -> f64 {
+    match e.richtung {
+        protokoll::Richtung::KeinEinfluss => 0.0,
+        protokoll::Richtung::Steigt | protokoll::Richtung::Faellt => e.wert.abs(),
+    }
+}
+
+/// Die Einflussmatrix einer Antwort.
+#[must_use]
+pub fn einflussmatrix(a: &Antwort) -> Einflussmatrix {
+    let ergebnisse: Vec<&protokoll::Ergebnis> = a.mit_zahl().collect();
+    let spalten: Vec<GroesseName> = ergebnisse.iter().map(|e| e.gesucht.clone()).collect();
+    let mut eingaenge: Vec<GroesseName> = Vec::new();
+    for e in &ergebnisse {
+        for w in e.wirkungen.eintraege() {
+            if !eingaenge.contains(&w.bekannt) {
+                eingaenge.push(w.bekannt.clone());
+            }
+        }
+    }
+    let mut zeilen: Vec<(GroesseName, Vec<Option<protokoll::Einfluss>>)> = eingaenge
+        .into_iter()
+        .map(|x| {
+            let zellen = ergebnisse
+                .iter()
+                .map(|e| {
+                    e.wirkungen
+                        .eintraege()
+                        .iter()
+                        .find(|w| w.bekannt == x)
+                        .map(|w| w.einfluss)
+                })
+                .collect();
+            (x, zellen)
+        })
+        .collect();
+    let groesste = |z: &[Option<protokoll::Einfluss>]| {
+        z.iter().flatten().map(staerke).fold(0.0, f64::max)
+    };
+    zeilen.sort_by(|a, b| groesste(&b.1).total_cmp(&groesste(&a.1)));
+    Einflussmatrix { spalten, zeilen }
+}
+
+/// Breite des Balkens einer Zelle in Prozent: Betrag gegen den größten Betrag der Spalte.
+#[must_use]
+pub fn zellbreite(e: &protokoll::Einfluss, groesster: f64) -> f64 {
+    if groesster > 0.0 {
+        (staerke(e) / groesster * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    }
+}
+
+/// Der größte Betrag je Spalte der Matrix.
+#[must_use]
+pub fn spaltenmaxima(m: &Einflussmatrix) -> Vec<f64> {
+    (0..m.spalten.len())
+        .map(|i| {
+            m.zeilen
+                .iter()
+                .filter_map(|(_, z)| z.get(i).copied().flatten())
+                .map(|e| staerke(&e))
+                .fold(0.0, f64::max)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,5 +416,23 @@ mod tests {
             })
             .is_some()
         );
+    }
+
+    #[test]
+    fn staerkster_eingang_oben() {
+        use protokoll::{Einfluss, Richtung, Wirkform};
+        let e = |wert: f64| Einfluss { form: Wirkform::Exponent, wert, richtung: if wert > 0.0 { Richtung::Steigt } else { Richtung::Faellt } };
+        let mut m = Einflussmatrix {
+            spalten: vec![GroesseName::neu("z")],
+            zeilen: vec![
+                (GroesseName::neu("a"), vec![Some(e(0.5))]),
+                (GroesseName::neu("b"), vec![Some(e(-2.0))]),
+            ],
+        };
+        let groesste = |z: &[Option<Einfluss>]| z.iter().flatten().map(staerke).fold(0.0, f64::max);
+        m.zeilen.sort_by(|a, b| groesste(&b.1).total_cmp(&groesste(&a.1)));
+        assert_eq!(m.zeilen[0].0, GroesseName::neu("b"));
+        assert_eq!(spaltenmaxima(&m), vec![2.0]);
+        assert!((zellbreite(&e(0.5), 2.0) - 25.0).abs() < 1e-9);
     }
 }

@@ -215,3 +215,26 @@ button.vorschlag:hover { border-color: var(--akzent); background: var(--akzent-l
 dl.angaben { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.75rem; font-size: 13px; }
 dl.angaben dt { color: var(--leise); }
 dl.angaben dd { margin: 0; }
+
+/* Teil 2: Schieber, Änderung, Werkzeuge */
+input.schieber { width: 100%; margin: 0.25rem 0 0; min-height: 0; height: 16px; padding: 0; border: 0; box-shadow: none; accent-color: var(--akzent); }
+.ergebnis { display: flex; flex-direction: column; }
+.aenderung { order: 3; font-size: 12px; font-weight: 600; color: var(--akzent-dunkel); font-variant-numeric: tabular-nums; }
+.klein { font-size: 12px; }
+table.einfluss { width: 100%; font-size: 13px; }
+table.einfluss th { text-align: right; }
+table.einfluss th:first-child { text-align: left; }
+table.einfluss td.eingang { max-width: 10rem; }
+table.einfluss td.zelle { text-align: right; min-width: 4.5rem; }
+table.einfluss .zahl { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px; }
+.zellbahn { display: block; height: 4px; background: var(--flaeche-2); border-radius: 2px; margin-top: 2px; overflow: hidden; }
+.zellbahn .balken { display: block; height: 100%; background: var(--blass); }
+.zellbahn .balken.steigt { background: var(--steigt); }
+.zellbahn .balken.faellt { background: var(--senkt); }
+.reichweite ul { margin: 0.2rem 0 0.6rem; padding-left: 1.1rem; font-size: 13px; }
+.reichweite li { margin: 0.2rem 0; }
+.gang h3 { font-size: 13px; margin: 0.75rem 0 0.25rem; }
+.gang .formel { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.gang ol.schritte { padding-left: 1.2rem; font-size: 12px; }
+.gang ol.schritte li { margin: 0.25rem 0; overflow-wrap: anywhere; }
+.gang .wert { font-weight: 600; }

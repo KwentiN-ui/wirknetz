@@ -488,6 +488,9 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                                     Rolle::Frei => rsx! {},
                                 }
                             }
+                            if let Rolle::Bekannt(w) = &e.rolle {
+                                super::schieber::Schieber { name: g.clone(), text: w.clone(), info: info.clone() }
+                            }
                             if wahl == Rollenwahl::Bekannt {
                                 {
                                     let bereich = lesen::bereich_text(info.as_ref().and_then(|i| i.bereich), info.as_ref().map_or("", |i| i.einheit.as_str()));

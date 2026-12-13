@@ -10,6 +10,9 @@
 mod antwort;
 mod daten;
 mod lesen;
+mod rechengang;
+mod schieber;
+mod werkzeuge;
 mod spalte;
 mod zustand;
 
@@ -49,6 +52,11 @@ pub struct Fragenzustand {
     pub rueckmeldung: Signal<Option<Result<String, String>>>,
     /// Der linke Reiter.
     pub links: Signal<Linksreiter>,
+    /// Der rechte Reiter (Werkzeug).
+    pub werkzeug: Signal<werkzeuge::Werkzeug>,
+    /// Werte der Gesuchten beim Beginn einer Geste am Schieber; die Antwort zeigt die
+    /// Änderung dagegen. `None` außerhalb einer Geste.
+    pub bezug: Signal<Option<Vec<(protokoll::GroesseName, f64)>>>,
 }
 
 impl Fragenzustand {
@@ -62,6 +70,8 @@ impl Fragenzustand {
             gute: Signal::new(None),
             rueckmeldung: Signal::new(None),
             links: Signal::new(Linksreiter::default()),
+            werkzeug: Signal::new(werkzeuge::Werkzeug::default()),
+            bezug: Signal::new(None),
         }
     }
 }
@@ -204,8 +214,8 @@ pub fn felder() -> Felderinhalt {
         titel_links: t!("Frage", "Question").to_owned(),
         links: rsx! { spalte::FrageSpalte {} },
         mitte: rsx! { antwort::AntwortMitte {} },
-        titel_rechts: t!("Rechnung", "Computation").to_owned(),
-        rechts: rsx! { antwort::Rechnungsangaben {} },
+        titel_rechts: t!("Werkzeuge", "Tools").to_owned(),
+        rechts: rsx! { werkzeuge::Werkzeuge {} },
         titel_unten: t!("Verlauf", "Curve").to_owned(),
         unten: rsx! {
             p { class: "leise",

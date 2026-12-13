@@ -87,7 +87,14 @@ pub fn AntwortMitte() -> Element {
 /// Ergebnisse, Nachweise und Hinweise einer Antwort.
 #[component]
 fn Antwortinhalt(antwort: Antwort) -> Element {
+    let lage = Fragelage::hole();
+    let bezug = (lage.zustand().bezug)();
     let a = &antwort;
+    let aenderung = |g: &protokoll::GroesseName| -> Option<String> {
+        let vorher = bezug.as_ref()?.iter().find(|(n, _)| n == g)?.1;
+        let jetzt = a.mit_zahl().find(|e| &e.gesucht == g)?.wert;
+        super::schieber::aenderung(vorher, jetzt)
+    };
     let ergebnisse = lesen::ergebnisse(a);
     let nachweise = lesen::nachweise(a);
     let altstand = match &a.rechenstand.modell {
@@ -108,6 +115,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
         section { class: "ergebnisse",
             for e in ergebnisse {
                 div { key: "{e.name}", class: "ergebnis",
+                    if let Some(d) = aenderung(&e.name) { span { class: "aenderung", "{d}" } }
                     div { class: "ergebnis-name",
                         if !e.beschreibung.is_empty() { span { "{e.beschreibung} " } }
                         span { class: "zeichen", "{e.name}" }
@@ -431,12 +439,8 @@ fn Einstieg() -> Element {
 
 /// Rechts: was gerechnet wurde (Ausschnitt, Startwerte, Bezug, Wahlen).
 #[component]
-pub fn Rechnungsangaben() -> Element {
-    let lage = Fragelage::hole();
-    let gute = lage.gute();
-    let Some(a) = gute.as_ref() else {
-        return rsx! { p { class: "leise", {t!("Erscheint mit der ersten Antwort.", "Appears with the first answer.")} } };
-    };
+pub fn Rechnungsangaben(antwort: Antwort) -> Element {
+    let a = &antwort;
     let s = &a.start_auskunft;
     rsx! {
         dl { class: "angaben",
