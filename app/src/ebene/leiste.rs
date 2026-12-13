@@ -49,6 +49,15 @@ pub fn Bauleiste() -> Element {
         _ => None,
     };
     drop(wahl);
+    let (im_baustein, werkstatt_offen) = {
+        let e = fenster.ebene.read();
+        (
+            e.gezeigt.as_ref().is_some_and(|b| {
+                b.0.ort == e.ort && matches!(b.0.kopf.ebene, protokoll::Ebenenwahl::Baustein(_))
+            }),
+            e.werkstatt.is_some(),
+        )
+    };
     rsx! {
         div { class: "bauleiste", role: "toolbar",
             button { r#type: "button", title: t!("Neue Größe (N)", "New quantity (N)"),
@@ -98,6 +107,13 @@ pub fn Bauleiste() -> Element {
             }
             button { r#type: "button", class: "zeichen", title: t!("Wiederholen (Strg+Y)", "Redo (Ctrl+Y)"),
                 disabled: !vor, onclick: move |_| aendern::wiederholen(fenster), "↷"
+            }
+            if im_baustein {
+                button { r#type: "button", class: if werkstatt_offen { "aktiv" } else { "" },
+                    title: t!("Das Symbol des Bausteins zeichnen: so erscheinen seine Teile im Bild", "Draw the component's symbol: this is how its parts appear in the picture"),
+                    onclick: move |_| super::werkstatt::umschalten(fenster),
+                    {t!("Symbol …", "Symbol …")}
+                }
             }
             div { class: "menue",
                 button { r#type: "button", title: t!("Die Lage der Kästen ordnen", "Arrange the boxes"),
