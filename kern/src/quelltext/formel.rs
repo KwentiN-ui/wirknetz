@@ -60,14 +60,13 @@ impl Quelltext {
             let gleich = zeile.get(..ab(alt)).and_then(|t| t.rfind('=')).unwrap_or(0);
             let von = zeile.get(..gleich).map_or(gleich, |t| t.trim_end().len());
             let mut bis = ab(alt) + alt.len();
-            let ersatz = match formel {
-                Some(f) => format!(" = {f}"),
-                None => {
-                    // Ohne Formel trennt ein Leerzeichen vom Rest der Zeile.
-                    let danach = zeile.get(bis..).unwrap_or_default();
-                    bis += danach.len() - danach.trim_start().len();
-                    if danach.trim().is_empty() { "" } else { " " }.to_owned()
-                }
+            let ersatz = if let Some(f) = formel {
+                format!(" = {f}")
+            } else {
+                // Ohne Formel trennt ein Leerzeichen vom Rest der Zeile.
+                let danach = zeile.get(bis..).unwrap_or_default();
+                bis += danach.len() - danach.trim_start().len();
+                if danach.trim().is_empty() { "" } else { " " }.to_owned()
             };
             neu.replace_range(von..bis, &ersatz);
         } else if let Some(f) = formel {
