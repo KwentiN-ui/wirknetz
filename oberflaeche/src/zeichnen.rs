@@ -1227,6 +1227,9 @@ pub(crate) fn NeuerFormelblock(
     zeichen: Vec<String>,
     /// Vorschlag für die Formel aus den Einheiten.
     vorschlag: Option<String>,
+    /// Verläufe sind beteiligt (dann geht nur eine Formel, keine Abhängigkeit).
+    #[prop(optional)]
+    mit_verlaeufen: bool,
     anlegen: Callback<String>,
     schliessen: Callback<()>,
 ) -> impl IntoView {
@@ -1250,16 +1253,24 @@ pub(crate) fn NeuerFormelblock(
             schliessen.run(());
         }
     };
-    let satz = t!(
-        format!(
-            "Mit Verläufen braucht ein Block eine Formel ({}). der(x) ist die Ableitung nach der Laufgröße, x(0) der Wert am Anfang.",
-            zeichen.join(", ")
-        ),
-        format!(
-            "With fields a block needs a formula ({}). der(x) is the derivative along the domain, x(0) the value at the start.",
-            zeichen.join(", ")
+    let satz = if mit_verlaeufen {
+        t!(
+            format!(
+                "Mit Verläufen braucht ein Block eine Formel ({}). der(x) ist die Ableitung nach der Laufgröße, x(0) der Wert am Anfang.",
+                zeichen.join(", ")
+            ),
+            format!(
+                "With fields a block needs a formula ({}). der(x) is the derivative along the domain, x(0) the value at the start.",
+                zeichen.join(", ")
+            )
         )
-    );
+    } else {
+        t!(
+            "Eine Gleichung oder ein Nachweis, z. B. sig = F/A, A = area(Profil) oder sig <= sig_zul. Fehlt eine Größe, bietet die Meldung an, sie anzulegen.",
+            "An equation or a check, e.g. sig = F/A, A = area(Profile) or sig <= sig_max. If a quantity is missing, the message offers to create it."
+        )
+        .to_owned()
+    };
     view! {
         <form
             class="neue-groesse neuer-formelblock"
