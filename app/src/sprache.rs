@@ -73,3 +73,12 @@ pub fn Sprachwahl() -> Element {
         }
     }
 }
+
+/// Dezimaltrennzeichen der Sprache: im Deutschen Komma, im Englischen Punkt.
+#[must_use]
+pub fn dezimal(text: &str) -> String {
+    match aktuell() {
+        Sprache::De => text.replace('.', ","),
+        Sprache::En => text.to_owned(),
+    }
+}

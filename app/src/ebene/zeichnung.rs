@@ -271,35 +271,6 @@ pub(crate) fn blockform(form: BlockForm, m: Lagepunkt, h: f64) -> Element {
     }
 }
 
-/// Zahl in einer Zelle des Katalogs: vier geltende Stellen, ohne Nullen am Ende.
-#[must_use]
-pub fn zelle(x: f64) -> String {
-    if !x.is_finite() {
-        return format!("{x}");
-    }
-    if x == 0.0 {
-        return "0".to_owned();
-    }
-    let text = if (1e-3..1e5).contains(&x.abs()) {
-        let vor = x.abs().log10().floor() + 1.0;
-        let nach = (4.0 - vor).clamp(0.0, 8.0);
-        // Ganzzahlig und klein: passt verlustfrei.
-        let nach = format!("{nach:.0}").parse::<usize>().unwrap_or(0);
-        format!("{x:.nach$}")
-    } else {
-        format!("{x:.3e}")
-    };
-    let (mantisse, exponent) = text
-        .split_once('e')
-        .map_or((text.as_str(), None), |(m, e)| (m, Some(e)));
-    let mantisse = if mantisse.contains('.') {
-        mantisse.trim_end_matches('0').trim_end_matches('.')
-    } else {
-        mantisse
-    };
-    exponent.map_or_else(|| mantisse.to_owned(), |e| format!("{mantisse}e{e}"))
-}
-
 /// Eine Auswahl als Fähnchen, ein Katalog als Kasten mit kleiner Tabelle.
 fn auswahl(a: &AuswahlInfo, k: Kasten) -> Element {
     let m = mitte(&k);
@@ -340,7 +311,7 @@ fn auswahl(a: &AuswahlInfo, k: Kasten) -> Element {
                 g { class: "zeile",
                     text { x: links + 3.0, y: zeile_y(i + 2) - 4.0, "{z.name}" }
                     for (j, w) in z.werte.iter().enumerate() {
-                        text { x: spalte_x(j), y: zeile_y(i + 2) - 4.0, text_anchor: "middle", {zelle(*w)} }
+                        text { x: spalte_x(j), y: zeile_y(i + 2) - 4.0, text_anchor: "middle", {crate::format::knapp(*w)} }
                     }
                 }
             }
@@ -581,19 +552,5 @@ pub(crate) fn symbolform(form: &Symbolform, name: &str, baustein: &str) -> Eleme
                 {symboltext(stuecke, name, baustein)}
             }
         },
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn zahlen_im_katalog() {
-        assert_eq!(zelle(6204.0), "6204");
-        assert_eq!(zelle(0.5), "0.5");
-        assert_eq!(zelle(12.345_67), "12.35");
-        assert_eq!(zelle(2.1e11), "2.1e11");
-        assert_eq!(zelle(0.0), "0");
     }
 }

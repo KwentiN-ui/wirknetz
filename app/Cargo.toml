@@ -21,6 +21,7 @@ rfd.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 dienst.workspace = true
 protokoll.workspace = true
+wirknetz-einheit.workspace = true
 wirknetz-platte.workspace = true
 wirknetz-sprache.workspace = true
 

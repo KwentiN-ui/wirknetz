@@ -73,7 +73,7 @@ pub(crate) fn kaertchen(element: &Ebenenelement) -> Element {
                 art.to_owned()
             });
             if let Some(b) = g.bereich {
-                let grenze = |x: Option<f64>| x.map_or_else(String::new, super::zeichnung::zelle);
+                let grenze = |x: Option<f64>| x.map_or_else(String::new, crate::format::knapp);
                 let (u, o) = (grenze(b.unten), grenze(b.oben));
                 angaben.push(t!(format!("Bereich {u} … {o}"), format!("Range {u} … {o}")));
             }
