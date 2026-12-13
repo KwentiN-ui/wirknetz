@@ -8,10 +8,10 @@
 //!
 //! | Zeile | Gleichung |
 //! | --- | --- |
-//! | `fix P = y, z` | `P.y = y`, `P.z = z` |
+//! | `fix P = x, y` | `P.x = x`, `P.y = y` |
 //! | `coincident P Q` | `P = Q` |
 //! | `on P, A B` / `on P, M R` | `P` auf der Geraden / auf dem Kreis |
-//! | `horizontal A B`, `vertical A B` | gleiche `z` / gleiche `y` |
+//! | `horizontal A B`, `vertical A B` | gleiche `y` / gleiche `x` |
 //! | `parallel A B, C D`, `perpendicular A B, C D` | Kreuz- / Skalarprodukt null |
 //! | `tangent A B, M R` / `tangent M R, N S` | Abstand Mitte–Gerade = Radius / Kreise berühren sich (außen oder innen wie gezeichnet) |
 //! | `equal A B, C D` / `equal M R, N S` | gleiche Länge / gleicher Radius |
@@ -19,7 +19,7 @@
 //! | `distance P Q = e` | Abstand Punkt–Punkt |
 //! | `distance P, A B = e` | Abstand Punkt–Gerade (Seite wie gezeichnet) |
 //! | `distance A B, C D = e` | `C D` parallel zu `A B` im Abstand `e` |
-//! | `distance_x P Q = e`, `distance_y P Q = e` | `Q.y - P.y = e` / `Q.z - P.z = e` |
+//! | `distance_x P Q = e`, `distance_y P Q = e` | `Q.x - P.x = e` / `Q.y - P.y = e` |
 //! | `angle A B, C D = a` | Winkel von `A B` nach `C D` gegen den Uhrzeiger |
 //! | `radius M R = r`, `diameter M R = d` | Radius / Durchmesser eines Kreises oder Bogens (`M P Q`) |
 //!
@@ -274,7 +274,7 @@ impl From<Bedingungsfehler> for LeseUrsache {
 /// Was eine Art als Bezüge erwartet (für die Meldung), deutsch und englisch.
 fn erwartet(art: Bedingungsart) -> (&'static str, &'static str) {
     match art {
-        Bedingungsart::Fest => ("einen Punkt: fix P = y, z", "one point: fix P = y, z"),
+        Bedingungsart::Fest => ("einen Punkt: fix P = x, y", "one point: fix P = x, y"),
         Bedingungsart::Deckend => ("zwei Punkte: coincident P Q", "two points: coincident P Q"),
         Bedingungsart::Auf => (
             "Punkt und Element: on P, A B",
@@ -584,11 +584,11 @@ impl Geo<'_, '_> {
         self.skizze.koord(self.senke, p, achse)
     }
 
-    /// `[Q.y - P.y, Q.z - P.z]`.
+    /// `[Q.x - P.x, Q.y - P.y]`.
     fn d(&self, p: PunktNr, q: PunktNr) -> Option<[Ausdruck; 2]> {
         Some([
+            sub(self.k(q, Achse::X)?, self.k(p, Achse::X)?),
             sub(self.k(q, Achse::Y)?, self.k(p, Achse::Y)?),
-            sub(self.k(q, Achse::Z)?, self.k(p, Achse::Z)?),
         ])
     }
 
@@ -642,7 +642,7 @@ pub(crate) fn gleichungen(
     b: &Bedingung,
     senke: &mut Senke<'_>,
 ) -> Option<Vec<(Ausdruck, Ausdruck)>> {
-    use Achse::{Y, Z};
+    use Achse::{X, Y};
     use Bedingungsart as A;
     use Bezug as B;
     let mut werte = Vec::with_capacity(b.werte.len());
@@ -657,9 +657,9 @@ pub(crate) fn gleichungen(
     let mut wert = werte.into_iter();
     let mut naechster = || wert.next();
     Some(match (b.art, b.bezuege.as_slice()) {
-        (A::Fest, &[B::Punkt(p)]) => vec![(g.k(p, Y)?, naechster()?), (g.k(p, Z)?, naechster()?)],
+        (A::Fest, &[B::Punkt(p)]) => vec![(g.k(p, X)?, naechster()?), (g.k(p, Y)?, naechster()?)],
         (A::Deckend, &[B::Punkt(p), B::Punkt(q)]) => {
-            vec![(g.k(q, Y)?, g.k(p, Y)?), (g.k(q, Z)?, g.k(p, Z)?)]
+            vec![(g.k(q, X)?, g.k(p, X)?), (g.k(q, Y)?, g.k(p, Y)?)]
         }
         (A::Auf, &[B::Punkt(p), B::Gerade(a, e)]) => {
             vec![(Geo::kreuz(g.d(a, e)?, g.d(a, p)?), null())]
@@ -667,8 +667,8 @@ pub(crate) fn gleichungen(
         (A::Auf, &[B::Punkt(p), B::Rund { mitte, rand }]) => {
             vec![(g.r2(mitte, p)?, g.r2(mitte, rand)?)]
         }
-        (A::Waagerecht, &[B::Punkt(p), B::Punkt(q)]) => vec![(g.k(q, Z)?, g.k(p, Z)?)],
-        (A::Senkrecht, &[B::Punkt(p), B::Punkt(q)]) => vec![(g.k(q, Y)?, g.k(p, Y)?)],
+        (A::Waagerecht, &[B::Punkt(p), B::Punkt(q)]) => vec![(g.k(q, Y)?, g.k(p, Y)?)],
+        (A::Senkrecht, &[B::Punkt(p), B::Punkt(q)]) => vec![(g.k(q, X)?, g.k(p, X)?)],
         (A::Parallel, &[B::Gerade(a, e), B::Gerade(c, d)]) => {
             vec![(Geo::kreuz(g.d(a, e)?, g.d(c, d)?), null())]
         }
@@ -711,7 +711,7 @@ pub(crate) fn gleichungen(
                 ))
             };
             vec![
-                (Geo::kreuz(g.d(a, e)?, [halb(Y)?, halb(Z)?]), null()),
+                (Geo::kreuz(g.d(a, e)?, [halb(X)?, halb(Y)?]), null()),
                 (Geo::punkt(g.d(a, e)?, g.d(p, q)?), null()),
             ]
         }
@@ -736,10 +736,10 @@ pub(crate) fn gleichungen(
             ]
         }
         (A::AbstandY, &[B::Punkt(p), B::Punkt(q)]) => {
-            vec![(sub(g.k(q, Y)?, g.k(p, Y)?), naechster()?)]
+            vec![(sub(g.k(q, X)?, g.k(p, X)?), naechster()?)]
         }
         (A::AbstandZ, &[B::Punkt(p), B::Punkt(q)]) => {
-            vec![(sub(g.k(q, Z)?, g.k(p, Z)?), naechster()?)]
+            vec![(sub(g.k(q, Y)?, g.k(p, Y)?), naechster()?)]
         }
         (A::Winkel, &[B::Gerade(a, e), B::Gerade(c, d)]) => {
             // atan2(s, c) = 2 atan(s / (sqrt(s² + c²) + c)), Winkel von A B nach C D.

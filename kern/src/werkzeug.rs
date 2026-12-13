@@ -530,7 +530,7 @@ pub struct Werkzeugkanten {
     /// etwa `distance A B = b`), in der Reihenfolge der Kennungen.
     pub gebunden: Vec<GroesseId>,
     /// Die Blöcke außerhalb des Werkzeugs, die seine Ergebnisse oder Koordinaten nutzen
-    /// (etwa `I = inertia_y(Profil)`), in der Reihenfolge der Kennungen.
+    /// (etwa `I = inertia_x(Profil)`), in der Reihenfolge der Kennungen.
     pub nutzer: Vec<BlockId>,
 }
 
@@ -951,7 +951,7 @@ pub fn ist_ergebnisfunktion(name: &str) -> bool {
 /// Die Funktion `distance(S.A, S.B)`: Abstand zweier Punkte einer Skizze.
 pub const ABSTAND: &str = "distance";
 
-/// `distance(S.A, S.B)` als `sqrt((B.y − A.y)² + (B.z − A.z)²)`.
+/// `distance(S.A, S.B)` als `sqrt((B.x − A.x)² + (B.y − A.y)²)`.
 fn abstand<E: Ebene>(
     argumente: &[&str],
     finde: &dyn Fn(&str) -> Option<GroesseId<E>>,
@@ -974,8 +974,8 @@ fn abstand<E: Ebene>(
         Ok(Ausdruck::Fkt(
             crate::ausdruck::Funktion::Sqrt,
             Box::new(Ausdruck::Add(
+                Box::new(quadrat("x")?),
                 Box::new(quadrat("y")?),
-                Box::new(quadrat("z")?),
             )),
         ))
     })())

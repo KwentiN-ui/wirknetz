@@ -43,7 +43,7 @@ sketch Profil [mm] "Rechteckrohr"
     distance D A, H E = t
 end
 
-block Flächenmoment:         I = inertia_y(Profil)
+block Flächenmoment:         I = inertia_x(Profil)
 block Fläche:                A = area(Profil)
 block Biegung:               f = F*L^3/(3*E*I)
 block Masse:                 m = rho*A*L

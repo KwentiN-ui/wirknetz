@@ -426,7 +426,7 @@ impl Verzeichnis {
             .collect()
     }
 
-    /// Die Ergebnisfunktionen (`area`, `inertia_y`, `distance`) der Werkzeugarten, die im
+    /// Die Ergebnisfunktionen (`area`, `inertia_x`, `distance`) der Werkzeugarten, die im
     /// Sichtbereich vorkommen: Ohne Skizze wäre `area` nur Rauschen in der Liste.
     fn ergebnisfunktionen(&self, bereich: usize) -> Vec<Vorschlag> {
         let mut arten: Vec<Werkzeugart> = Vec::new();
