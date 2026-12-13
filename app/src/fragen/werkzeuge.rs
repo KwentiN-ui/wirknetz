@@ -104,7 +104,8 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
     let maxima = lesen::spaltenmaxima(&m);
     // Anteil an der Streuung (Unschärfe): je unsicherer Größe, für das gewählte Ziel, sonst
     // die erste gesuchte Größe.
-    let z = Fragelage::hole().zustand();
+    let lage = Fragelage::hole();
+    let z = lage.zustand();
     let mut ziel = use_signal(|| None::<Anteilsziel>);
     let ziele: Vec<(Anteilsziel, String)> = m
         .spalten
@@ -141,6 +142,7 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
         p { class: "leise klein",
             {t!("Wie stark jede gesuchte Größe auf jeden Eingang reagiert, am Arbeitspunkt: +1 heißt, 1 % mehr Eingang gibt 1 % mehr Ergebnis. Oben steht, was am stärksten treibt.", "How strongly each sought quantity responds to each input at the working point: +1 means 1 % more input gives 1 % more result. The strongest drivers are on top.")}
         }
+        div { class: "einfluss-rahmen",
         table { class: "einfluss",
             thead { tr {
                 th { {t!("Eingang", "Input")} }
@@ -172,7 +174,24 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
             tbody {
                 for (x, zellen) in m.zeilen.iter() {
                     tr { key: "{x}",
+                        onmouseenter: {
+                            let x = x.clone();
+                            let mut geist = z.lauf.geist_ueber;
+                            move |_| geist.set(Some(x.clone()))
+                        },
+                        onmouseleave: {
+                            let mut geist = z.lauf.geist_ueber;
+                            move |_| geist.set(None)
+                        },
                         td { class: "eingang",
+                            title: t!("Klick: Verlauf über diese Größe unten zeigen", "Click: show the curve over this quantity below"),
+                            onclick: {
+                                let x = x.clone();
+                                move |_| {
+                                    let x = x.clone();
+                                    lage.aendere(move |s| s.waehle_verlauf(x));
+                                }
+                            },
                             {
                                 let (b, z) = lesen::benannt(x, v.groesse(x));
                                 rsx! {
@@ -222,6 +241,7 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                     }
                 }
             }
+        }
         }
     }
 }

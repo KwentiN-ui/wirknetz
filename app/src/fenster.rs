@@ -96,6 +96,21 @@ impl Fensterzustand {
     }
 }
 
+impl Fensterzustand {
+    /// Setzt zurück, was zum offenen Projekt gehört: alles von [`Self::datei_gewechselt`]
+    /// und dazu Rückgängig/Wiederholen (die Schritte nennen Dateien des alten Projekts).
+    /// `projekt.rs` ruft das beim Öffnen eines Projekts, die Kopfleiste beim Schließen.
+    pub fn projekt_gewechselt(self) {
+        self.datei_gewechselt();
+        let mut aendern = self.aendern;
+        aendern.with_mut(|a| {
+            a.geschichte = crate::aendern::Geschichte::default();
+            a.meldung = None;
+            a.laeuft = false;
+        });
+    }
+}
+
 /// Was eine Vorwahl in die vier Felder der Werkbank legt.
 pub struct Felderinhalt {
     /// Titel links.
@@ -271,7 +286,10 @@ fn Kopfleiste(dateien_auf: Signal<bool>) -> Element {
                     r#type: "button",
                     class: "klappe",
                     title: t!("Projekt schließen", "Close project"),
-                    onclick: move |_| projekt.set(Projektzustand::Keins),
+                    onclick: move |_| {
+                        fenster.projekt_gewechselt();
+                        projekt.set(Projektzustand::Keins);
+                    },
                     "✕"
                 }
                 Dateiknopf { auf: dateien_auf }

@@ -126,6 +126,31 @@ pub fn orte(lage: &Ebenenlage, nur: &[usize], weg: (f64, f64)) -> Vec<Ortwunsch>
         .collect()
 }
 
+/// Orte der Knoten mit je eigenem Versatz (Aufräumen) und, wenn nötig, aller übrigen ohne
+/// Ort im Text an ihrem jetzigen Platz.
+#[must_use]
+pub fn orte_versetzt(lage: &Ebenenlage, versatz: &[(usize, (f64, f64))]) -> Vec<Ortwunsch> {
+    let festhalten = braucht_festhalten(lage);
+    lage.knoten
+        .iter()
+        .enumerate()
+        .filter_map(|(i, k)| {
+            let weg = versatz.iter().find(|(n, _)| *n == i).map(|(_, w)| *w);
+            if weg.is_none() && (!festhalten || k.fest) {
+                return None;
+            }
+            let (dx, dy) = weg.unwrap_or((0.0, 0.0));
+            let m = mitte(&k.kasten);
+            let (x, y) = ort(lage, punkt(m.x + dx, m.y + dy));
+            Some(Ortwunsch {
+                element: wahl(lage, i)?,
+                x,
+                y,
+            })
+        })
+        .collect()
+}
+
 /// `befehl`, davor die Lage aller Knoten ohne Ort festhalten, wenn nötig.
 #[must_use]
 pub fn mit_festhalten(lage: &Ebenenlage, befehl: Befehl) -> Befehl {

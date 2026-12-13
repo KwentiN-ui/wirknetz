@@ -142,6 +142,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                 }
             }
         }
+        super::lauf::Laeufe { antwort: antwort.clone() }
         if !nachweise.is_empty() {
             section { class: "nachweise",
                 h3 { {t!("Nachweise", "Checks")} }
