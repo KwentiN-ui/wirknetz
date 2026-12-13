@@ -16,6 +16,7 @@ pub mod arbeit;
 pub mod auswahl;
 pub mod bauen;
 pub mod dateiwahl;
+pub mod diagramm;
 pub mod ebene;
 pub mod eingabe;
 pub mod einstellungen;

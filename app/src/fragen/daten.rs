@@ -138,6 +138,30 @@ pub fn bereich(k: NachSchluessel) -> Option<Result<protokoll::Bereichsantwort, S
     )
 }
 
+/// Schlüssel eines Verlaufs: die Frage mit der Wahl des Verlaufs.
+pub type VerlaufSchluessel = Option<(OrdnerZeiger, protokoll::VerlaufAnfrage, Ordnerstand)>;
+
+/// Der Verlauf einer Frage über einer bekannten Größe.
+pub fn verlauf(k: VerlaufSchluessel) -> Option<Result<protokoll::VerlaufAntwort, FrageFehler>> {
+    let (ordner, anfrage, _) = k?;
+    Some(ordner.0.bestand().verlauf(&anfrage))
+}
+
+/// Schlüssel des Streubereichs um einen Verlauf.
+pub type SchlauchSchluessel = Option<(OrdnerZeiger, protokoll::SchlauchAnfrage, Ordnerstand)>;
+
+/// Der Streubereich (Schlauch) um die Kurven eines Verlaufs.
+pub fn schlauch(k: SchlauchSchluessel) -> Option<Result<protokoll::Schlauchantwort, String>> {
+    let (ordner, anfrage, _) = k?;
+    Some(
+        ordner
+            .0
+            .bestand()
+            .schlauch(&anfrage)
+            .map_err(|f| f.to_string()),
+    )
+}
+
 /// Schlüssel einer Suche nach Größen oder Nachweisen.
 pub type SuchSchluessel = (OrdnerZeiger, SuchAnfrage, Ordnerstand);
 
