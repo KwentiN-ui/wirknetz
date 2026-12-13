@@ -184,6 +184,30 @@ ul.zusatzbloecke, ul.zusatzgroessen { list-style: none; margin: 0 0 0.3rem; padd
 .zusatztext { white-space: pre-wrap; display: block; font-size: 12px; }
 .lesefehler { color: var(--fehler); font-size: 12px; display: block; }
 textarea.zusatz { width: 100%; font-family: var(--mono); font-size: 12px; }
+ul.optimierte, ul.auslegungsfaelle { list-style: none; margin: 0 0 0.3rem; padding: 0; }
+.optimierzeile { padding: 0.15rem 0.3rem; border-radius: var(--r-klein); }
+.optimierzeile.fehler, ul.auslegungsfaelle li.fehler, .ziel.fehler { background: #fde7ea; }
+.optimierzeile label { display: flex; gap: 0.25rem; align-items: center; cursor: pointer; }
+.suchbereich { margin-left: 1.3rem; flex-wrap: nowrap; }
+input.grenzfeld { width: 5.6rem; min-width: 0; }
+input.grenzfeld.falsch { border-color: var(--fehler); }
+input.schmal { width: 5rem; min-width: 0; }
+.klein-text { font-size: 12px; margin: 0.15rem 0; }
+.fehler-satz { color: var(--fehler); }
+.ziel select.breit { flex: 1; min-width: 0; }
+.vorschlag-oben { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.4rem 0.75rem 0.6rem; margin: 0 0 0.75rem; background: #fbfcfd; }
+.vorschlag-oben h3 { margin: 0; flex: 1; }
+.vorschlag-oben .rechnet { color: var(--akzent); font-size: 12px; }
+.vorschlag-oben .veraltet { color: var(--warnung); font-size: 12px; }
+.vorschlag-kopf { font-weight: 650; margin: 0.35rem 0; }
+.vorschlag-zustand { color: var(--warnung); font-weight: 650; margin: 0.25rem 0; }
+.vorschlag.unzulaessig .vorschlag-kopf { color: var(--fehler); }
+table.frei { border-collapse: collapse; font-size: 13px; margin: 0.3rem 0; }
+table.frei th, table.frei td { padding: 0.15rem 0.6rem; border-bottom: 1px solid var(--linie-leise); text-align: left; }
+table.frei tr.am-rand { background: #fff8e6; }
+.vorschlag h4 { margin: 0.5rem 0 0.2rem; font-size: 13px; }
+.vorschlag ul { margin: 0; padding-left: 1.2rem; font-size: 13px; }
+.knoepfe { margin-top: 0.5rem; }
 .punkte { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.25rem 0; }
 ul.gewaehlt { list-style: none; margin: 0.2rem 0; padding: 0; }
 ul.gewaehlt li { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
