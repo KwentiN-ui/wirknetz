@@ -142,11 +142,22 @@ pub fn Meldungsfeld() -> Element {
         }
         Abfrage::Da(Some(s)) => s.clone(),
     };
+    // Hat der Code ungespeicherte Fehler, gelten seine Meldungen (die Datei ist noch die alte).
+    let entwurf = fenster.code.entwurfsmeldungen(&s.datei);
+    let mut s = s;
+    if let Some(m) = entwurf.clone() {
+        let (meldungen, _) = teile(m);
+        s.meldungen = meldungen;
+        s.korrekturen = Vec::new();
+    }
     if s.meldungen.is_empty() && s.bau.is_empty() {
         return rsx! { p { class: "leise", {t!("Keine Meldungen.", "No messages.")} } };
     }
     let gesamt = s.meldungen.len();
     rsx! {
+        if entwurf.is_some() {
+            p { class: "meldung warnung", {t!("Der Code hat ungespeicherte Fehler; die Meldungen gelten für den Entwurf.", "The code has unsaved errors; the messages are for the draft.")} }
+        }
         if gesamt == 0 {
             p { class: "leise", {t!("Keine Fehler.", "No errors.")} }
         } else {
@@ -183,13 +194,16 @@ fn Meldungszeile(
     };
     let fremd = m.datei != offen;
     let ziel = m.datei.clone();
+    let zeile = m.stelle.zeile;
     rsx! {
         li { class: klasse,
             button { r#type: "button", class: "springe",
-                title: if fremd { t!("Diese Datei öffnen", "Open this file") } else { "" },
+                title: if fremd { t!("Diese Datei öffnen", "Open this file") } else { t!("Im Code zeigen", "Show in code") },
                 onclick: move |_| {
                     if fremd {
                         crate::projekt::waehle_datei(fenster, ziel.clone());
+                    } else {
+                        crate::code::springe(fenster, zeile);
                     }
                 },
                 span { class: "ort", {t!(
