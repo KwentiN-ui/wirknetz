@@ -857,16 +857,18 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
         <div class="eigenschaft-feld groessen-formel" data-groessen-formel="" style:display=move || if ist_lauf() { "none" } else { "" }
             title=t!("Kurz für einen gleichnamigen Block: quantity A [m^2] = Formel. Leer: keine Formel.", "Short for a block of the same name: quantity A [m^2] = formula. Empty: no formula.")>
             <span>{t!("Formel", "Formula")}</span>
-            <span class="name">{name.clone()}</span>" = "
-            <input type="text" data-feld="formel" placeholder=t!("z. B. pi*d^2/4", "e.g. pi*d^2/4")
-                prop:value=move || formel.get()
-                on:input=move |ev| formel.set(event_target_value(&ev))
-                on:change=move |_| formel_setzen()
-                on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); formel_setzen2(); }
-            />
-            {hat_formel.then(|| view! {
-                <button type="button" data-knopf="formel-als-block" title=t!("Schreibt die Formel als eigenen Block block A: A = …; für Fälle, Stufen oder mehr", "Writes the formula as a block of its own block A: A = …; for cases, steps or more") on:click=als_block>{t!("als Block", "as block")}</button>
-            })}
+            <span class="formel-zeile">
+                <span class="name">{name.clone()}</span>" = "
+                <input type="text" data-feld="formel" placeholder=t!("z. B. pi*d^2/4", "e.g. pi*d^2/4")
+                    prop:value=move || formel.get()
+                    on:input=move |ev| formel.set(event_target_value(&ev))
+                    on:change=move |_| formel_setzen()
+                    on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); formel_setzen2(); }
+                />
+                {hat_formel.then(|| view! {
+                    <button type="button" data-knopf="formel-als-block" title=t!("Schreibt die Formel als eigenen Block block A: A = …; für Fälle, Stufen oder mehr", "Writes the formula as a block of its own block A: A = …; for cases, steps or more") on:click=als_block>{t!("als Block", "as block")}</button>
+                })}
+            </span>
         </div>
     };
     let entfernen = {

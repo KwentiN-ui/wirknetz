@@ -78,11 +78,7 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
 /// Die Formel der Kurzform `quantity A [m^2] = Formel` einer Größe (rechte Seite), wie
 /// sie sich schreibt; `None` ohne.
 pub(crate) fn groessenformel<E: Ebene>(modell: &Modell<E>, g: GroesseId<E>) -> Option<String> {
-    let block = modell.block(modell.formel_der_groesse(g)?)?;
-    match block.inhalt() {
-        Inhalt::Gleichung { rechts, .. } => Some(formel(modell, rechts)),
-        _ => None,
-    }
+    modell.formeltext(g).map(str::to_owned)
 }
 
 /// Angaben zu einer Zusatzgröße der Frage: wie eine Größe direkt im Modell.
