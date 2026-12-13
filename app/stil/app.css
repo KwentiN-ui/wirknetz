@@ -463,3 +463,9 @@ table.nachbarn td.erfuellt { color: var(--steigt); }
 .verlauf-zahlen td.verletzt { color: var(--senkt); font-weight: 600; }
 .wahlverlauf-svg line, .wahlverlauf-svg .streifen-titel, .wahlverlauf-svg .streifen-einheit, .wahlverlauf-svg .skala { pointer-events: none; }
 table.nachbarn td, table.nachbarn th { white-space: nowrap; }
+/* Reiter der linken Spalte (Frage | Bestes). */
+.spalten-reiter { display: flex; gap: 2px; border-bottom: 1px solid var(--linie); margin: 0 0 0.5rem; }
+.spalten-reiter button { border: 1px solid transparent; border-bottom: 0; border-radius: var(--r-klein) var(--r-klein) 0 0; background: transparent; min-height: 26px; padding: 0 0.85rem; font-size: 13px; font-weight: 600; color: var(--leise); margin-bottom: -1px; }
+.spalten-reiter button:hover { color: var(--text); background: transparent; }
+.spalten-reiter button.aktiv { background: #fff; border-color: var(--linie); color: var(--text); }
+.spalten-reiter .reiter-marke { color: var(--akzent); }
