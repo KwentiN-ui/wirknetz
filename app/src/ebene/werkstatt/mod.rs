@@ -18,6 +18,7 @@ use self::formen::{Feld, RASTER, SICHT, Werkstattstand, Werkzeug, Ziel};
 use super::Bildlage;
 use super::zeichnung::{Geteilt, symbolform};
 use crate::aendern;
+use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 use crate::zeiger::schirmpunkt;
 
@@ -402,6 +403,15 @@ pub fn SymbolWerkstatt(lage: Geteilt<Bildlage>) -> Element {
     let geste = use_signal(|| None::<Geste>);
     let zeiger = use_signal(|| None::<Feld>);
     let mut flaeche = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    // Inhalt eines neuen Texts: das gemeinsame Feld hält ihn, der Werkstattstand merkt ihn.
+    let text = use_signal(|| {
+        fenster
+            .ebene
+            .peek()
+            .werkstatt
+            .as_ref()
+            .map_or_else(|| "{name}".to_owned(), |w| w.text.clone())
+    });
     let Some(st) = fenster.ebene.read().werkstatt.clone() else {
         return rsx! {};
     };
@@ -544,10 +554,9 @@ pub fn SymbolWerkstatt(lage: Geteilt<Bildlage>) -> Element {
                         "{text}"
                     }
                 }
-                input { r#type: "text", value: "{st.text}",
-                    title: t!("Inhalt eines neuen Texts: {name} ist der Name des Teils, {component} der des Bausteins, {x} eine Größe", "Content of a new text: {name} is the part's name, {component} the component's, {x} a quantity"),
-                    onkeydown: move |e| crate::tasten::im_feld(&e),
-                    oninput: move |e| { let v = e.value(); w3.aendere(|s| s.text = v); },
+                Eingabefeld { wert: text,
+                    titel: t!("Inhalt eines neuen Texts: {name} ist der Name des Teils, {component} der des Bausteins, {x} eine Größe", "Content of a new text: {name} is the part's name, {component} the component's, {x} a quantity"),
+                    oneingabe: move |v: String| w3.aendere(|s| s.text = v),
                 }
             }
             div { class: "symbol-mitte",
