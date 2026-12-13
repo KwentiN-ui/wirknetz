@@ -158,3 +158,10 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .menue-liste { position: absolute; top: 100%; left: 0; z-index: 20; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: var(--schatten); padding: 0.2rem; min-width: 10rem; }
 .menue-liste button { border: 0; background: transparent; text-align: left; }
 .menue-liste button:hover { background: var(--flaeche); }
+/* Frage im Bild (Fragen): Größen außerhalb der Frage gestrichelt, mitgerechnete grau
+   gefüllt, Marken eines Vorschlags von „Bestes“. */
+.ebene-svg .knoten.groesse.frage-nicht > rect { stroke-dasharray: 4 3; }
+.ebene-svg .knoten.groesse.frage-nicht text { fill: var(--leise); }
+.ebene-svg .knoten.groesse.frage-mitgerechnet > rect { fill: #f1f3f4; }
+.ebene-svg .knoten.variiert > rect { stroke: var(--akzent); stroke-width: 2.5; }
+.ebene-svg .knoten.bindend rect, .ebene-svg .knoten.bindend polygon, .ebene-svg .knoten.bindend ellipse { stroke: #8a5a00; stroke-width: 3; }

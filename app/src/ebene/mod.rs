@@ -38,12 +38,12 @@ use crate::projekt::OrdnerZeiger;
 use crate::zeiger::{Kamera, Lagepunkt, Schirmpunkt, Ziehen, radfaktor, radschritte, schirmpunkt};
 
 pub use ort::{Ebenenort, Ebenenstand, Glied};
-pub use zeichnung::{Geteilt, Knotenzustand};
+pub use zeichnung::{Ampel, Fragemarken, Geteilt, Knotenwert, Knotenwerte, Knotenzustand};
 
 use bearbeiten::{Ergebnis, Geste, Quelle};
 use geometrie::{Direkt, Linie, Stummelstrich, schneidet, umfang};
 use treffer::Treffer;
-use zeichnung::{Knotenbild, Knotenwerte};
+use zeichnung::Knotenbild;
 
 /// Kleinster Zoom beim Einpassen: Darunter wird die Schrift unlesbar. Passt die Ebene so
 /// nicht ins Feld, beginnt die Sicht links oben, und die Übersichtskarte zeigt, wo sie liegt.
