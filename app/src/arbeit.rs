@@ -93,6 +93,108 @@ where
     ergebnis
 }
 
+/// Warteschlange einer Rechnung: höchstens eine läuft, und von den Anfragen, die währenddessen
+/// kommen, wartet nur die neueste (zusammenfassen statt stapeln). So erzeugt ein Schieberegler
+/// nie mehr als zwei Rechnungen auf einmal, egal wie schnell er gezogen wird.
+#[derive(Debug)]
+pub struct Schlange<K> {
+    laeuft: Cell<bool>,
+    wartet: Cell<Option<K>>,
+}
+
+impl<K> Default for Schlange<K> {
+    fn default() -> Self {
+        Self {
+            laeuft: Cell::new(false),
+            wartet: Cell::new(None),
+        }
+    }
+}
+
+impl<K> Schlange<K> {
+    /// Eine neue Anfrage. `Some`, wenn sie gleich laufen soll; sonst wartet sie und
+    /// ersetzt eine ältere wartende.
+    pub fn anfrage(&self, k: K) -> Option<K> {
+        if self.laeuft.get() {
+            self.wartet.set(Some(k));
+            None
+        } else {
+            self.laeuft.set(true);
+            Some(k)
+        }
+    }
+
+    /// Die laufende Rechnung ist fertig: die wartende, die jetzt laufen soll, falls eine da
+    /// ist; sonst ruht die Schlange.
+    pub fn fertig(&self) -> Option<K> {
+        let naechste = self.wartet.take();
+        if naechste.is_none() {
+            self.laeuft.set(false);
+        }
+        naechste
+    }
+
+    /// Ob gerade gerechnet wird.
+    pub fn laeuft(&self) -> bool {
+        self.laeuft.get()
+    }
+}
+
+/// Eine Rechnung für die Ansicht: ihr Ergebnis und ob gerade eine neuere läuft.
+pub struct Rechnung<T: 'static> {
+    /// Ergebnis der zuletzt fertigen Rechnung.
+    pub ergebnis: Signal<Abfrage<T>>,
+    /// `true`, solange eine Rechnung läuft oder wartet.
+    pub rechnet: Signal<bool>,
+}
+
+impl<T> Clone for Rechnung<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Rechnung<T> {}
+
+/// Wie [`use_abfrage`], aber für teure Rechnungen, die schnell hintereinander angefragt
+/// werden (Tippen, Ziehen): Je Rechnung läuft höchstens ein Arbeitsfaden, dazu wartet die
+/// neueste Anfrage ([`Schlange`]). Jedes fertige Ergebnis wird gezeigt (beim Ziehen läuft
+/// die Antwort mit); das letzte gehört zur neuesten Anfrage.
+pub fn use_rechnung<K, T>(
+    schluessel: impl FnMut() -> K + 'static,
+    arbeit: fn(K) -> T,
+) -> Rechnung<T>
+where
+    K: PartialEq + Clone + Send + 'static,
+    T: Send + 'static,
+{
+    let schluessel = use_memo(schluessel);
+    let mut ergebnis = use_signal(|| Abfrage::Laeuft);
+    let mut rechnet = use_signal(|| false);
+    let schlange = use_hook(|| Rc::new(Schlange::<K>::default()));
+    use_effect(move || {
+        let k = schluessel();
+        let Some(k) = schlange.anfrage(k) else {
+            return;
+        };
+        rechnet.set(true);
+        let schlange = Rc::clone(&schlange);
+        spawn(async move {
+            let mut k = k;
+            loop {
+                let antwort = im_hintergrund(move || arbeit(k)).await;
+                ergebnis.set(antwort.map_or(Abfrage::Ausgefallen, Abfrage::Da));
+                match schlange.fertig() {
+                    Some(naechste) => k = naechste,
+                    None => break,
+                }
+            }
+            rechnet.set(false);
+        });
+    });
+    Rechnung { ergebnis, rechnet }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +207,21 @@ mod tests {
         let b = f.neu();
         assert!(!f.ist_neueste(a));
         assert!(f.ist_neueste(b));
+    }
+
+    #[test]
+    fn schlange_fasst_zusammen() {
+        let s = Schlange::default();
+        assert_eq!(s.anfrage(1), Some(1));
+        assert!(s.laeuft());
+        // Während 1 läuft, kommen 2, 3, 4: nur 4 wartet.
+        assert_eq!(s.anfrage(2), None);
+        assert_eq!(s.anfrage(3), None);
+        assert_eq!(s.anfrage(4), None);
+        assert_eq!(s.fertig(), Some(4));
+        assert!(s.laeuft());
+        assert_eq!(s.fertig(), None);
+        assert!(!s.laeuft());
+        assert_eq!(s.anfrage(5), Some(5));
     }
 }
