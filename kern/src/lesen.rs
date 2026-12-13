@@ -1471,7 +1471,7 @@ fn lies_groessenformel<'a>(
             };
             roh(stueck, f)
         })?;
-    bauer.formelblock(id, eintrag.groesse);
+    bauer.formelblock(id, eintrag.groesse, eintrag.formel);
     Ok(id)
 }
 
