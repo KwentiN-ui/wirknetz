@@ -62,6 +62,43 @@ pub struct Knotenzustand {
     pub einfach: bool,
 }
 
+/// Ampel eines Nachweises (Klasse am Kasten).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ampel {
+    /// Erfüllt mit Abstand.
+    Gut,
+    /// Knapp erfüllt.
+    Knapp,
+    /// Verletzt.
+    Verletzt,
+}
+
+impl Ampel {
+    const fn klasse(self) -> &'static str {
+        match self {
+            Self::Gut => " ampel-gut",
+            Self::Knapp => " ampel-knapp",
+            Self::Verletzt => " ampel-verletzt",
+        }
+    }
+}
+
+/// Was eine Frage an einem Knoten zeigt (die Vorwahl Fragen füllt es).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Knotenwert {
+    /// Der Wert, fertig formatiert, unter dem Kasten.
+    pub text: String,
+    /// Rolle in der Frage (Marke am Kasten).
+    pub rolle: Option<protokoll::Rolle>,
+    /// Ampel eines Nachweises.
+    pub ampel: Option<Ampel>,
+    /// Hinweis beim Überfahren (etwa ein Wirkungssatz).
+    pub titel: Option<String>,
+}
+
+/// Werte einer Frage je Element der offenen Ebene.
+pub type Knotenwerte = std::collections::HashMap<crate::auswahl::Gewaehlt, Knotenwert>;
+
 /// Klasse eines Knotens nach Art.
 fn artklasse(element: &Ebenenelement) -> &'static str {
     match element {
@@ -81,7 +118,12 @@ fn artklasse(element: &Ebenenelement) -> &'static str {
 
 /// Ein Knoten der Lage.
 #[component]
-pub fn Knotenbild(lage: Geteilt<Bildlage>, nr: usize, zustand: Knotenzustand) -> Element {
+pub fn Knotenbild(
+    lage: Geteilt<Bildlage>,
+    nr: usize,
+    zustand: Knotenzustand,
+    #[props(default)] wert: Option<Knotenwert>,
+) -> Element {
     let Some(knoten) = lage.0.lage.knoten.get(nr) else {
         return rsx! {};
     };
@@ -100,6 +142,9 @@ pub fn Knotenbild(lage: Geteilt<Bildlage>, nr: usize, zustand: Knotenzustand) ->
         if an {
             klasse.push_str(wort);
         }
+    }
+    if let Some(a) = wert.as_ref().and_then(|w| w.ampel) {
+        klasse.push_str(a.klasse());
     }
     let transform = zustand
         .versatz
@@ -147,10 +192,30 @@ pub fn Knotenbild(lage: Geteilt<Bildlage>, nr: usize, zustand: Knotenzustand) ->
             circle { class: "anfasser", cx: k.x + k.breite - 3.0, cy: k.y + k.hoehe / 2.0, r: 5 }
         }
     });
+    let wertbild = wert.map(|w| {
+        let rolle = match &w.rolle {
+            Some(protokoll::Rolle::Bekannt(_)) => Some(("rolle bekannt", "▶")),
+            Some(protokoll::Rolle::Gesucht) => Some(("rolle gesucht", "?")),
+            Some(protokoll::Rolle::Frei) => Some(("rolle frei", "○")),
+            None => None,
+        };
+        rsx! {
+            if let Some(t) = &w.titel {
+                title { "{t}" }
+            }
+            if let Some((c, z)) = rolle {
+                text { class: c, x: k.x - 4.0, y: k.y + 4.0, text_anchor: "end", "{z}" }
+            }
+            if !w.text.is_empty() {
+                text { class: "knotenwert", x: k.x + k.breite / 2.0, y: k.y + k.hoehe + 12.0, text_anchor: "middle", "{w.text}" }
+            }
+        }
+    });
     rsx! {
         g { class: klasse, transform,
             {form}
             {anfasser}
+            {wertbild}
         }
     }
 }
