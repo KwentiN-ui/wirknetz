@@ -122,8 +122,8 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .ebene-svg .ampel-verletzt rect { stroke: #c0392b; stroke-width: 2; }
 
 /* Bearbeiten im Bild */
-.bauleiste { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--linie-leise); }
-.bauleiste button { min-height: 26px; padding: 0 0.55rem; font-size: 13px; }
+.bauleiste { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--linie-leise); }
+.bauleiste button { min-height: 26px; padding: 0 0.42rem; font-size: 13px; }
 .bauleiste button.zeichen { width: 28px; padding: 0; font-size: 15px; }
 .bauleiste .trenner { width: 1px; height: 18px; background: var(--linie); margin: 0 0.2rem; }
 .ebene-svg .gummi { stroke: var(--akzent); stroke-width: 1.5; stroke-dasharray: 5 3; }

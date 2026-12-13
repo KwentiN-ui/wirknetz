@@ -87,7 +87,7 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-beschreibung { color: var(--text); }
 .punkte-zeichen { font-family: var(--mono); font-size: 12px; color: var(--leise); }
 .punkte-einheit { color: var(--leise); font-size: 12px; }
-.punkte-wert { width: 7rem; min-height: 24px; font-family: var(--mono); font-size: 12px; text-align: right; }
+.punkte-wert { width: 9rem; min-height: 24px; font-family: var(--mono); font-size: 12px; text-align: right; }
 .punkte-wert.ausserhalb { border-color: var(--warnung); background: #fff8e6; }
 .punkte-wert.folge { color: var(--leise); font-style: italic; }
 .punkte-wert.widerspricht { border-color: var(--fehler); }
@@ -106,3 +106,45 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .katalog-fuss, .katalog-neu { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
 .katalog-neu .breit { min-width: 20rem; }
 .punkte-werkzeuge label.kreuz { display: inline-flex; align-items: center; gap: 0.25rem; }
+
+/* Teil als Formular (Bündel) */
+.teilform h4 { margin: 0.75rem 0 0.25rem; font-size: 0.9rem; }
+.teilform h4 button.klein { font-size: 0.75rem; height: auto; padding: 0 0.4rem; font-weight: normal; }
+.teilform-kopf { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.teilform-kopf h3 { margin: 0; }
+.teilform-anschluesse { font-family: var(--mono); font-size: 0.8rem; color: var(--leise); margin: 0.1rem 0 0.3rem; line-height: 1.4; }
+.teilform-punkt select { max-width: 12rem; }
+.teilform-knoepfe { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.4rem 0; }
+.teilform-hinweis { margin: 0.4rem 0; }
+.teilform-tabelle { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.teilform-tabelle td { padding: 0.2rem 0.25rem; border-bottom: 1px solid var(--linie-leise); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teilform-tabelle td.beschreibung { width: 48%; line-height: 1.25; }
+.teilform-tabelle td.beschreibung .zeichen { font-family: var(--mono); font-weight: 600; }
+.teilform-tabelle td.beschreibung .klein { display: block; font-size: 0.75rem; color: var(--leise); overflow: hidden; text-overflow: ellipsis; }
+.teilform-tabelle .art-chip { display: inline-block; font-size: 0.68rem; line-height: 1.3; padding: 0 0.3rem; border-radius: 8px; margin-left: 0.25rem; vertical-align: 1px; background: var(--flaeche-2); color: var(--leise); }
+.teilform-tabelle .art-chip.art-waehlbar { background: #e8f0fc; color: var(--akzent); }
+.teilform-tabelle .art-chip.art-abzudecken { background: #fdf1e0; color: var(--warnung); }
+.teilform-tabelle .art-chip.art-unsicher { background: #f3e8fb; color: #7b3fa0; }
+.teilform-tabelle td.wertfeld { width: 28%; }
+.teilform-tabelle td.einheit { width: 14%; color: var(--leise); font-size: 0.8em; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
+.teilform-tabelle td:last-child { width: 1.8rem; text-align: right; overflow: visible; }
+.teilform-tabelle input.teilform-wert { width: 100%; text-align: right; font-family: var(--mono); height: 24px; padding: 0 0.25rem; }
+.teilform-tabelle input.teilform-wert.folge { color: var(--blass); }
+.teilform-tabelle input.teilform-wert::placeholder { color: var(--blass); font-style: italic; }
+.teilform-tabelle select { width: 100%; }
+.teilform-tabelle.ergebnisse td.beschreibung { width: 52%; }
+.teilform-tabelle.ergebnisse td.wert { width: 30%; text-align: right; font-family: var(--mono); color: var(--leise); font-style: italic; }
+.teilform-tabelle.nachweise td.beschreibung { width: 50%; }
+.teilform-tabelle.nachweise td.balken { width: 28%; }
+.teilform-tabelle.nachweise td.wert { width: 22%; text-align: right; font-family: var(--mono); }
+.teilform-tabelle .balken-grund { display: block; height: 6px; border-radius: 3px; background: var(--flaeche-2); }
+.teilform-tabelle .balken-wert { display: block; height: 6px; border-radius: 3px; background: var(--steigt); }
+.teilform-tabelle tr.verletzt .balken-wert { background: var(--warnung); }
+.teilform-tabelle tr.verletzt td.wert { color: var(--warnung); font-weight: 600; }
+.teilform { display: flex; flex-direction: column; margin-bottom: 0.6rem; }
+.teilform-tabelle button.stern { border: 0; background: transparent; min-height: 22px; padding: 0 0.2rem; color: var(--blass); }
+.teilform-tabelle button.stern.an { color: #e3a008; }
+.teilform-knoepfe button.klein { min-height: 22px; font-size: 12px; }
+.punkte-rueckmeldung { flex: 1 1 14rem; min-width: 0; }
+.punkte-rueckmeldung .rueckmeldung { box-shadow: none; flex-wrap: nowrap; padding: 0.1rem 0.4rem; }
+.punkte-rueckmeldung .rueckmeldung > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }

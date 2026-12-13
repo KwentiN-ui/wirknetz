@@ -196,6 +196,8 @@ pub fn fuehre(fenster: Fensterzustand, karte: &Karte, befehl: Befehl, erledigt: 
 #[component]
 pub fn Eigenschaften() -> Element {
     let fenster = use_context::<Fensterzustand>();
+    // Der Punkt der Teil-Formulare bleibt über neue Bilder hinweg gewählt.
+    use_context_provider(|| super::teilform::Teilpunkt(Signal::new(None)));
     let gezeigt = {
         let e = fenster.ebene.read();
         e.gezeigt.clone().filter(|b| b.0.ort == e.ort)
@@ -227,12 +229,18 @@ pub fn Eigenschaften() -> Element {
 /// Nichts gewählt: ein Satz dazu und die Bilanz der Ebene.
 #[component]
 fn Leer(karte: Karte) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let punkte = (fenster.code.ansicht)() == crate::code::Mittelansicht::Punkte;
     let bau = karte.bau();
     let bilanz = bau
         .bilanz
         .map(|z| bilanz_satz(z, karte.im_baustein()) + &werkzeug_anteil(&bau.werkzeuge));
     rsx! {
-        p { class: "rest", {t!("Wähle ein Element im Bild der Ebene.", "Pick an element in the level picture.")} }
+        if punkte {
+            p { class: "rest", {t!("Klick auf eine Zeile der Tabelle zeigt hier ihre Größe.", "Clicking a row of the table shows its quantity here.")} }
+        } else {
+            p { class: "rest", {t!("Wähle ein Element im Bild der Ebene.", "Pick an element in the level picture.")} }
+        }
         if let Some(t) = bilanz { p { class: "bilanz", "{t}" } }
     }
 }
@@ -301,7 +309,9 @@ fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
     let doppelt = match &k.element {
         Ebenenelement::Groesse(_) | Ebenenelement::Auswahl(_) => true,
         Ebenenelement::Block(b) => matches!(b.inhalt, Blockinhalt::Formel),
-        Ebenenelement::Teil { .. } | Ebenenelement::Werkzeug(_) => false,
+        // Auf der obersten Ebene zeigt das Bündel das Teil schon.
+        Ebenenelement::Teil { .. } => !karte.im_baustein(),
+        Ebenenelement::Werkzeug(_) => false,
     };
     let formular = match &k.element {
         Ebenenelement::Groesse(g) => rsx! {
@@ -318,8 +328,18 @@ fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
             name,
             baustein,
             anschluesse,
+            symbol,
             ..
         } => rsx! {
+            if !karte.im_baustein() {
+                super::teilform::TeilFormular {
+                    karte: karte.clone(),
+                    teil: name.to_string(),
+                    baustein: baustein.to_string(),
+                    symbol: symbol.clone(),
+                    anschluesse: anschluesse.iter().filter(|a| a.anschluss).map(|a| a.name.clone()).collect::<Vec<_>>(),
+                }
+            }
             super::teil::TeilBearbeiten {
                 karte: karte.clone(),
                 name: name.to_string(),

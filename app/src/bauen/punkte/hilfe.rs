@@ -221,6 +221,47 @@ fn natuerlich(a: &str, b: &str) -> std::cmp::Ordering {
     ta.len().cmp(&tb.len())
 }
 
+/// Ein Wert, wie er im Text steht (in der Einheit der Größe), lesbar mit Einheit: mit
+/// Vorsatz, wo einer passt (`0.0057575859` in `m` → `5,75759 mm`, `235e6` in `Pa` →
+/// `235 MPa`). Nur wenn das Feld den gezeigten Text wieder zur selben Zahl liest; sonst die
+/// Zahl wie geschrieben mit der Einheit dahinter. Ohne Einheit nur die Zahl.
+#[must_use]
+pub fn mit_einheit(text: &str, einheit: &str) -> String {
+    let ohne = einheit.trim().is_empty() || einheit.trim() == "1";
+    let Ok(x) = protokoll::dezimalpunkt(text).trim().parse::<f64>() else {
+        return anzeige(text);
+    };
+    if ohne {
+        return anzeige(&ohne_nullen(text));
+    }
+    let lesbar = kuerzer(&crate::format::mit_einheit(x, einheit, 6));
+    let zurueck = match crate::eingabe::in_einheit(&lesbar, einheit) {
+        crate::eingabe::Umgerechnet::Zahl(t) => {
+            protokoll::dezimalpunkt(&t).trim().parse::<f64>().ok()
+        }
+        _ => None,
+    };
+    if zurueck.is_some_and(|y| (y - x).abs() <= 1e-5 * x.abs().max(f64::MIN_POSITIVE)) {
+        lesbar
+    } else {
+        format!("{} {einheit}", anzeige(&ohne_nullen(text)))
+    }
+}
+
+/// Ohne angehängte Nullen in der Zahl vor der Einheit (`2,00000 m` → `2 m`).
+fn kuerzer(text: &str) -> String {
+    let (zahl, rest) = text.split_once(' ').unwrap_or((text, ""));
+    let komma = zahl.contains(',');
+    let punkt = zahl.replace(',', ".");
+    let kurz = ohne_nullen(&punkt);
+    let kurz = if komma { kurz.replace('.', ",") } else { kurz };
+    if rest.is_empty() {
+        kurz
+    } else {
+        format!("{kurz} {rest}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,6 +325,15 @@ mod tests {
         assert_eq!(ohne_nullen("1.50e3"), "1.50e3");
         assert_eq!(volle_zahl(None), "1");
         assert_eq!(kurz("s1.n"), "n");
+    }
+
+    #[test]
+    fn werte_mit_einheit() {
+        crate::sprache::setze(crate::sprache::Sprache::De);
+        assert_eq!(mit_einheit("0.0057575859", "m"), "5,75759 mm");
+        assert_eq!(mit_einheit("2.0", "m"), "2 m");
+        assert_eq!(mit_einheit("3", "1"), "3");
+        assert_eq!(mit_einheit("235e6", "Pa"), "235 MPa");
     }
 
     #[test]

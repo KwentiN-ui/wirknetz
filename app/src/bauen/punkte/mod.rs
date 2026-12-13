@@ -209,10 +209,11 @@ pub fn Punkteansicht() -> Element {
                 if laeuft {
                     span { class: "leise", {t!("speichert …", "saving …")} }
                 }
+                // Die Rückmeldung in der Kopfzeile: Sie verdeckt keine Zeile der Tabelle.
+                div { class: "punkte-rueckmeldung", crate::ebene::leiste::Rueckmeldung {} }
             }
             div { class: "punkte-meldung",
                 crate::ebene::leiste::Vorschaukarte {}
-                crate::ebene::leiste::Rueckmeldung {}
             }
             match s.gitter {
                 Err(f) => rsx! { p { class: "meldung fehler punkte-rand", "{f}" } },
@@ -548,11 +549,6 @@ fn Gitterreihe(
     let mut auswahl_s = fenster.auswahl;
     let kopf = match &z.art {
         Gitterart::Groesse(g) => {
-            let einheit = if g.einheit.is_empty() || g.einheit == "1" {
-                String::new()
-            } else {
-                format!("[{}]", crate::format::einheit_schoen(&g.einheit))
-            };
             let bereich = super::saetze::bereich_text(g.bereich);
             let k = kurz(g.name.als_str()).to_owned();
             let beschreibung = if g.beschreibung.is_empty() {
@@ -564,8 +560,6 @@ fn Gitterreihe(
                 span { class: "punkte-beschreibung", "{beschreibung}" }
                 " "
                 code { class: "punkte-zeichen", title: if bereich.is_empty() { String::new() } else { t!(format!("Bereich {bereich}"), format!("Range {bereich}")) }, "{k}" }
-                " "
-                span { class: "punkte-einheit", "{einheit}" }
             }
         }
         Gitterart::Auswahl(a) => {
@@ -620,8 +614,20 @@ fn Zelle(
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let roh = zelle.as_ref().map(|c| c.text.clone()).unwrap_or_default();
-    let alt = anzeige(&roh);
+    // Werte lesbar mit Einheit (`5,76 mm`); das Feld liest eine Eingabe mit Einheit wieder.
+    let einheit_zelle = match &art {
+        Gitterart::Groesse(g) => g.einheit.clone(),
+        Gitterart::Auswahl(_) => String::new(),
+    };
+    let lesbar = |w: f64| hilfe::mit_einheit(&w.to_string(), &einheit_zelle);
+    let alt = if roh.is_empty() || matches!(art, Gitterart::Auswahl(_)) {
+        anzeige(&roh)
+    } else {
+        hilfe::mit_einheit(&roh, &einheit_zelle)
+    };
     let mut wert = use_signal(|| alt.clone());
+    // Enter und das folgende `change` schicken denselben Wert nur einmal.
+    let mut gesendet = use_signal(|| None::<String>);
     let ausserhalb = zelle.as_ref().is_some_and(|c| c.ausserhalb);
     let folge = zelle.as_ref().is_some_and(|c| c.folge);
     let modellwert = zelle.as_ref().and_then(|c| c.modellwert);
@@ -635,7 +641,7 @@ fn Zelle(
             klasse_td.push_str(k);
         }
     }
-    let modell_text = modellwert.map(|w| anzeige(&crate::format::zahl(w)));
+    let modell_text = modellwert.map(lesbar);
     let feld = match &art {
         Gitterart::Groesse(g) => {
             let mut klasse = String::from("punkte-wert");
@@ -649,9 +655,7 @@ fn Zelle(
                     klasse.push_str(k);
                 }
             }
-            let bestimmt_text = bestimmt
-                .map(|w| anzeige(&crate::format::zahl(w)))
-                .unwrap_or_default();
+            let bestimmt_text = bestimmt.map(lesbar).unwrap_or_default();
             let stelle = zelle.as_ref().map(|c| {
                 t!(
                     format!(
@@ -684,7 +688,7 @@ fn Zelle(
             let sprung = zelle.as_ref().map(|c| c.zeile);
             let groesse = g.name.to_string();
             let einheit = g.einheit.clone();
-            let setze = {
+            let mut setze = {
                 let (datei, punkt, roh) = (datei.clone(), punkt.clone(), roh.clone());
                 move || {
                     let eingabe = wert.peek().trim().to_owned();
@@ -697,9 +701,10 @@ fn Zelle(
                         }
                     };
                     let neu = protokoll::dezimalpunkt(&neu).into_owned();
-                    if neu == roh {
+                    if neu == roh || gesendet.peek().as_deref() == Some(neu.as_str()) {
                         return;
                     }
+                    gesendet.set(Some(neu.clone()));
                     let s = if neu.is_empty() {
                         Punktsetzung::OhneWert {
                             groesse: groesse.clone(),
