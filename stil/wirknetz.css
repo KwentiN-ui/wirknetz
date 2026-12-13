@@ -1383,3 +1383,47 @@ details.blocktext .blocktext-fuss { display: flex; justify-content: space-betwee
 .legende.ebene-vorschlag { font-size: 0.8em; color: var(--leise); margin: 0.2rem 0.5rem; display: flex; align-items: center; gap: 0.2rem; }
 .legende.ebene-vorschlag svg { vertical-align: middle; fill: #fff; }
 .skizze-ursprung circle { fill: #fff; stroke: #5f6368; stroke-width: 1.5; }
+/* Teil als Formular (Teile als Bündel, Variante A) */
+.teilform { margin-top: 0.75rem; border-top: 1px solid var(--linie-leise); padding-top: 0.5rem; }
+.teilform h4 { margin: 0.75rem 0 0.25rem; font-size: 0.9rem; }
+.teilform h4 button.klein { font-size: 0.75rem; height: auto; padding: 0 0.4rem; font-weight: normal; }
+.teilform-kopf { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.teilform-kopf h3 { margin: 0; }
+.teilform-anschluesse { font-family: var(--mono); font-size: 0.8rem; color: var(--leise); margin: 0.1rem 0 0.3rem; line-height: 1.4; }
+.teilform { border-top: none; margin-top: 0; padding-top: 0; }
+details.teil-angaben { margin-top: 0.75rem; }
+.teilform-punkt select { max-width: 12rem; }
+.teilform-knoepfe { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.4rem 0; }
+.teilform-hinweis { margin: 0.4rem 0; }
+.teilform-tabelle { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.teilform-tabelle td { padding: 0.15rem 0.25rem; border-bottom: 1px solid var(--linie-leise); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teilform-tabelle td.beschreibung { width: 38%; }
+.teilform-tabelle td.beschreibung .name { color: var(--blass); font-family: var(--mono); font-size: 0.85em; }
+.teilform-tabelle td.wertfeld { width: 26%; }
+.teilform-tabelle td.einheit { width: 12%; color: var(--leise); font-size: 0.85em; }
+.teilform-tabelle td.art { width: 16%; color: var(--akzent); font-size: 0.8em; }
+.teilform-tabelle td:last-child { width: 8%; text-align: right; }
+.teilform-tabelle input.teilform-wert { width: 100%; text-align: right; font-family: var(--mono); height: 24px; }
+.teilform-tabelle input.teilform-wert.folge { color: var(--blass); }
+.teilform-tabelle input.teilform-wert::placeholder { color: var(--blass); font-style: italic; }
+.teilform-tabelle select { width: 100%; }
+.teilform-tabelle.ergebnisse td.beschreibung { width: 56%; }
+.teilform-tabelle.ergebnisse td.wert { width: 25%; text-align: right; font-family: var(--mono); color: var(--leise); font-style: italic; }
+.teilform-tabelle.nachweise td.beschreibung { width: 50%; }
+.teilform-tabelle.nachweise td.balken { width: 28%; }
+.teilform-tabelle.nachweise td.wert { width: 22%; text-align: right; font-family: var(--mono); }
+.teilform-tabelle .balken-grund { display: block; height: 6px; border-radius: 3px; background: var(--flaeche-2); }
+.teilform-tabelle .balken-wert { display: block; height: 6px; border-radius: 3px; background: var(--steigt); }
+.teilform-tabelle tr.verletzt .balken-wert { background: var(--warnung); }
+.teilform-tabelle tr.verletzt td.wert { color: var(--warnung); font-weight: 600; }
+.teilform-tabelle tr.verborgen { display: none; }
+button.stern { border: none; background: none; padding: 0 0.2rem; height: auto; color: var(--blass); cursor: pointer; font-size: 1rem; }
+button.stern.an { color: var(--warnung); }
+.ebene-svg .knoten.teil .teil-nachweise.am-punkt.verletzt { fill: var(--warnung); }
+
+/* Frage nach Teil gruppiert */
+table.gewaehlt tr.teilgruppe-kopf th { background: var(--flaeche); text-align: left; font-weight: normal; padding: 0.3rem; }
+table.gewaehlt tr.teilgruppe-kopf .teilgruppe-umklappen { border: none; background: none; padding: 0; height: auto; font-weight: 600; cursor: pointer; }
+table.gewaehlt tr.teilgruppe-kopf .teilgruppe-summe { font-size: 0.8rem; }
+table.gewaehlt tr.teilgruppe-kopf select.teilrolle { float: right; font-size: 0.8rem; height: 22px; max-width: 45%; }
+table.gewaehlt tbody.teilgruppe.zu tr:not(.teilgruppe-kopf) { display: none; }

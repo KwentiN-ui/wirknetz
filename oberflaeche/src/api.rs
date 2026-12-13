@@ -154,6 +154,18 @@ mod endpunkte {
         im_dienst(move |b| b.punktgitter(&anfrage)).await
     }
 
+    /// Ein Teil als Formular: Eingaben mit den Werten eines Punkts, Ergebnisse und Nachweise
+    /// daraus (Teile als Bündel).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn teilform_holen(
+        anfrage: protokoll::TeilformAnfrage,
+    ) -> Result<Result<protokoll::Teilform, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.teilform(&anfrage)).await
+    }
+
     /// Die gespeicherten Fragen einer Datei (Scheibe 4, Teil C).
     ///
     /// # Errors

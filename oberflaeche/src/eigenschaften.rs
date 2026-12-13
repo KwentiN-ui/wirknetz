@@ -353,6 +353,73 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                 } else {
                     inhalt(&k)
                 };
+                // Ein Teil der obersten Ebene: das ganze Bündel als Formular (Werte am Punkt).
+                let oberste_datei = bildstand.and_then(|s| {
+                    s.bild.with_untracked(|b| {
+                        b.as_ref()
+                            .filter(|b| b.kopf.ebene == protokoll::Ebenenwahl::Oberste)
+                            .map(|b| b.kopf.datei.clone())
+                    })
+                });
+                let formular = match (&k.element, oberste_datei) {
+                    (
+                        Ebenenelement::Teil {
+                            name,
+                            symbol,
+                            anschluesse,
+                            ..
+                        },
+                        Some(d),
+                    ) => {
+                        let datei = Memo::new(move |_| d.clone());
+                        let ports: Vec<String> = anschluesse
+                            .iter()
+                            .filter(|a| a.anschluss)
+                            .map(|a| a.name.clone())
+                            .collect();
+                        // Kompakt: was übergeben ist, dann was offen bleibt.
+                        let verbunden: Vec<String> = anschluesse
+                            .iter()
+                            .filter_map(|a| a.aussen.as_ref().map(|g| format!("{} = {g}", a.name)))
+                            .collect();
+                        let offen: Vec<String> = anschluesse
+                            .iter()
+                            .filter(|a| a.aussen.is_none())
+                            .map(|a| a.name.clone())
+                            .collect();
+                        let kurz = (verbunden.len(), offen.len(), {
+                            let mut t = verbunden.join(" · ");
+                            if !offen.is_empty() {
+                                if !t.is_empty() {
+                                    t.push_str(" · ");
+                                }
+                                t.push_str(&t!(
+                                    format!("{} offen", offen.join(", ")),
+                                    format!("{} open", offen.join(", "))
+                                ));
+                            }
+                            t
+                        });
+                        Some(view! {
+                            <crate::teilform::TeilFormular datei teil=name.to_string() symbol=symbol.clone() anschluesse=ports anschluss_kurz=kurz/>
+                        })
+                    }
+                    _ => None,
+                };
+                if formular.is_some() {
+                    // Das Bündel zuerst; Anschlüsse und Baustein-Angaben eingeklappt darunter.
+                    return view! {
+                        <div class="eigenschaft" data-eigenschaft=w.als_wert()>
+                            {formular}
+                            <details class="im-text teil-angaben">
+                                <summary>{t!("Anschlüsse und Baustein", "Ports and component")}</summary>
+                                {info}
+                            </details>
+                            {teil}
+                        </div>
+                    }
+                    .into_any();
+                }
                 view! { <div class="eigenschaft" data-eigenschaft=w.als_wert()>{teil}{info}</div> }
                     .into_any()
             }

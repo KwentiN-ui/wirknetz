@@ -35,7 +35,7 @@ fn gruppe(name: &str) -> &str {
 type Zellen<K> = HashMap<K, Vec<Option<Gitterzelle>>>;
 
 /// Die Punkte als Spalten und je Größe und Auswahl die Zellen der Punkte.
-fn zellen_der_punkte(
+pub(crate) fn zellen_der_punkte(
     m: &wirknetz_kern::Modell,
     struktur: &wirknetz_kern::Struktur<'_>,
     text: &str,

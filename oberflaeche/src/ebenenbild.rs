@@ -15,8 +15,8 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
     Art, BausteinName, DateiPfad, EbenenAnfrage, Ebenenbild, Ebenenelement, Ebeneninhalt,
-    Ebenenknoten, Ebenenlage, Ebenenwahl, Elementwert, Frage, Kasten, Knoten, KnotenArt, TeilPfad,
-    UebersichtAnfrage, Verbindungsart, Zustand,
+    Ebenenknoten, Ebenenlage, Ebenenwahl, Elementwert, Frage, Kasten, Knoten, KnotenArt, PunktName,
+    TeilPfad, UebersichtAnfrage, Verbindungsart, Zustand,
 };
 
 use crate::api;
@@ -479,9 +479,17 @@ fn umfang(kaesten: &[Kasten]) -> Option<Kasten> {
 #[derive(Clone, Copy)]
 struct TeilWerte(StoredValue<HashMap<String, (Elementwert, String)>>);
 
+/// Schlüssel der Adresse beim Bauen: der Punkt, an dem das Teil-Formular und der Kurzstatus
+/// der Teile gelten; ohne ihn der erste Punkt der Datei.
+pub(crate) const PUNKT_SCHLUESSEL: &str = "punkt";
+
 /// Nachweise der Frage je Teil der Ebene, nach Teilname; für die Marke am Teil.
 #[derive(Clone, Copy)]
-struct TeilNachweise(StoredValue<HashMap<String, protokoll::Teilnachweise>>);
+struct TeilNachweise(
+    StoredValue<HashMap<String, protokoll::Teilnachweise>>,
+    /// Ohne Frage: der Kurzstatus an einem Punkt (Bauen), nicht die Nachweise einer Frage.
+    bool,
+);
 
 /// In Fragen: das Element, dessen Karte offen ist. Ein Klick wählt nur; die Karte geht erst
 /// mit Doppelklick oder Rechtsklick auf, damit sie beim Wählen nicht im Weg steht.
@@ -492,6 +500,15 @@ fn teilnachweise_hier(
     bild: &Ebenenbild,
     ort: Option<&TeilPfad>,
 ) -> HashMap<String, protokoll::Teilnachweise> {
+    if bild.werte.is_none()
+        && let Some(v) = &bild.am_punkt
+    {
+        return v
+            .nachweise_in_teilen
+            .iter()
+            .map(|(n, t)| (n.to_string(), t.clone()))
+            .collect();
+    }
     let Some(Ok(liste)) = &bild.werte else {
         return HashMap::new();
     };
@@ -516,6 +533,15 @@ fn teilwerte_hier(
     bild: &Ebenenbild,
     ort: Option<&TeilPfad>,
 ) -> HashMap<String, (Elementwert, String)> {
+    if bild.werte.is_none()
+        && let Some(v) = &bild.am_punkt
+    {
+        return v
+            .in_teilen
+            .iter()
+            .map(|(n, w, e)| (n.to_string(), (w.clone(), e.clone())))
+            .collect();
+    }
     let Some(Ok(liste)) = &bild.werte else {
         return HashMap::new();
     };
@@ -672,6 +698,10 @@ pub(crate) fn Ebenenansicht(
     let fenster = RwSignal::new(None::<Kasten>);
     // Mit Fenster: um welches Element es liegen soll (gewählt oder erste gesuchte Größe).
     let um = RwSignal::new(None::<String>);
+    // Ohne Frage: der Punkt des Kurzstatus der Teile (leer: der erste Punkt der Datei).
+    let punkt = Memo::new(move |_| {
+        abfrage.with(|q| q.get_str(PUNKT_SCHLUESSEL).unwrap_or_default().to_owned())
+    });
     let bild = Resource::new(
         move || {
             (
@@ -681,15 +711,18 @@ pub(crate) fn Ebenenansicht(
                 fenster.get(),
                 werkstand.map(|w| w.stand.get()),
                 um.get(),
+                punkt.get(),
             )
         },
-        |(datei, ebene, frage, fenster, _, um)| {
+        |(datei, ebene, frage, fenster, _, um, punkt)| {
+            let punkt = (frage.is_none() && ebene.is_none()).then(|| PunktName::neu(&punkt));
             api::ebene_holen(EbenenAnfrage {
                 datei,
                 ebene: ebene.map_or(Ebenenwahl::Oberste, Ebenenwahl::Baustein),
                 fenster,
                 frage,
                 um,
+                punkt,
             })
         },
     );
@@ -1182,10 +1215,10 @@ fn Inhalt(
                 &bild,
                 ort.get_untracked().as_ref(),
             ))));
-            provide_context(TeilNachweise(StoredValue::new(teilnachweise_hier(
-                &bild,
-                ort.get_untracked().as_ref(),
-            ))));
+            provide_context(TeilNachweise(
+                StoredValue::new(teilnachweise_hier(&bild, ort.get_untracked().as_ref())),
+                bild.werte.is_none(),
+            ));
             let ohne_verwendung = bild.bau.ohne_verwendung.clone();
             view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster um gemerkt steuer ohne_verwendung/> }.into_any()
         }
@@ -3580,6 +3613,7 @@ fn Knotenbild(
         }
         // Ein Teil mit Nachweisen der Frage: sein maßgebender (höchste Auslastung).
         (Ebenenelement::Teil { name, .. }, _) => use_context::<TeilNachweise>()
+            .filter(|t| !t.1)
             .and_then(|t| t.0.with_value(|m| m.get(name.als_str()).cloned()))
             .filter(|t| !t.massgebend.is_empty())
             .map(|t| {
@@ -3798,9 +3832,20 @@ fn Knotenbild(
             // Zeile unter ihm, hinter dem Namen: nie außerhalb, wo sie auf Nachbarn läge.
             // In einer Frage zeigt sie die höchste Auslastung der Nachweise der Frage im Teil
             // (rot, wenn einer verletzt ist), sonst nur, dass es welche gibt.
+            let am_punkt = use_context::<TeilNachweise>().is_some_and(|t| t.1);
             let in_frage = use_context::<TeilNachweise>()
                 .and_then(|t| t.0.with_value(|m| m.get(name.als_str()).cloned()));
             let marke_text = (*nachweise > 0).then(|| match &in_frage {
+                // Kurzstatus (Bauen): Ampel mit der größten Auslastung am Punkt.
+                Some(protokoll::Teilnachweise {
+                    hoechste: Some(h),
+                    verletzt,
+                    ..
+                }) if am_punkt => format!(
+                    "{} max. {}",
+                    if *verletzt > 0 { "!" } else { "✓" },
+                    crate::format::prozent(*h)
+                ),
                 Some(protokoll::Teilnachweise {
                     hoechste: Some(h), ..
                 }) => format!("max. {}", crate::format::prozent(*h)),
@@ -3818,6 +3863,17 @@ fn Knotenbild(
             let verletzt = in_frage.as_ref().is_some_and(|t| t.verletzt > 0);
             let ist_in_frage = in_frage.is_some();
             let marke_titel = match &in_frage {
+                Some(t) if am_punkt => t!(format!(
+                    "Am Punkt: {} von {} Nachweisen in diesem Teil verletzt{}. Klick zeigt das Teil als Formular.",
+                    t.verletzt,
+                    t.anzahl,
+                    t.hoechste.map_or_else(String::new, |h| format!(", höchste Auslastung {}: {}", crate::format::prozent(h), t.massgebend)),
+                ), format!(
+                    "At the point: {} of {} checks in this part fail{}. Click shows the part as a form.",
+                    t.verletzt,
+                    t.anzahl,
+                    t.hoechste.map_or_else(String::new, |h| format!(", highest utilisation {}: {}", crate::format::prozent(h), t.massgebend)),
+                )),
                 Some(t) => t!(format!(
                     "{} von {} Nachweisen der Frage in diesem Teil verletzt{}; Doppelklick öffnet ihn.",
                     t.verletzt,
@@ -3834,7 +3890,7 @@ fn Knotenbild(
             let nachweis_marke = marke_text.clone().filter(|_| symbol.is_none()).map(|text| {
                 let titel = marke_titel.clone();
                 view! {
-                    <tspan class="teil-nachweise" class:verletzt=verletzt class:in-frage=ist_in_frage data-teil-nachweise=*nachweise>{format!(" · {text}")}
+                    <tspan class="teil-nachweise" class:verletzt=verletzt class:in-frage=ist_in_frage class:am-punkt=am_punkt data-teil-nachweise=*nachweise>{format!(" · {text}")}
                         <title>{titel}</title>
                     </tspan>
                 }
@@ -3911,7 +3967,7 @@ fn Knotenbild(
                     // Namen stehen innen), mit Symbol darunter (die Namen stehen darüber).
                     // Übergeben: Die Größe der Ebene zeigt den Wert schon; hier stünde er doppelt
                     // (bleibt im Tipp).
-                    let wert_am_platz = im_teil.get(&a.name).filter(|_| a.aussen.is_none()).map(|(k, w)| {
+                    let wert_am_platz = im_teil.get(&a.name).filter(|_| a.aussen.is_none() && !am_punkt).map(|(k, w)| {
                         let klasse = format!("platz-wert {k}");
                         let wx = if links { x - 8.0 } else { x + 8.0 };
                         let wy = if aussen { y + 13.0 } else { y - 5.0 };
@@ -3980,7 +4036,7 @@ fn Knotenbild(
                             <text class="symbol-name" x=cx y=k.y + k.hoehe + 12.0 text-anchor="middle">
                                 {(!zeigt).then(|| kurz_auf(name.als_str(), zeichen_in(k.breite) + 4))}
                                 {marke_text.map(|t| view! {
-                                    <tspan class="teil-nachweise" class:verletzt=verletzt class:in-frage=ist_in_frage data-teil-nachweise=*nachweise>{if zeigt { t } else { format!(" · {t}") }}<title>{marke_titel}</title></tspan>
+                                    <tspan class="teil-nachweise" class:verletzt=verletzt class:in-frage=ist_in_frage class:am-punkt=am_punkt data-teil-nachweise=*nachweise>{if zeigt { t } else { format!(" · {t}") }}<title>{marke_titel}</title></tspan>
                                 })}
                             </text>
                         })}
@@ -4285,7 +4341,8 @@ fn EbenenFehlerHinweis(fehler: protokoll::EbenenFehler, steuer: Steuer) -> impl 
             </div>
         }
         .into_any(),
-        protokoll::EbenenFehler::UnbekannterBaustein { .. } => {
+        protokoll::EbenenFehler::UnbekannterBaustein { .. }
+        | protokoll::EbenenFehler::UnbekanntesTeil { .. } => {
             view! { <Meldung art=MeldungArt::Fehler text/> }.into_any()
         }
     }

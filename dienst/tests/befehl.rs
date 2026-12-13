@@ -117,6 +117,7 @@ fn lage_ziehen_und_bild_folgt() {
             fenster: None,
             frage: None,
             um: None,
+            punkt: None,
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
@@ -570,6 +571,7 @@ fn symbol_setzen_und_am_teil_sehen() {
             fenster: None,
             frage: None,
             um: None,
+            punkt: None,
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
@@ -700,6 +702,7 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
             fenster: None,
             frage: None,
             um: None,
+            punkt: None,
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
