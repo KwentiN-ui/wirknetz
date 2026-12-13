@@ -18,6 +18,30 @@ pub enum Feld {
 
 /// Breite eines zugeklappten Felds in Pixeln: Platz für den Knopf zum Aufklappen.
 const ZU_PX: u16 = 34;
+/// Kleinste Größe eines offenen Felds beim Ziehen am Trenner.
+pub const KLEINSTE_PX: u16 = 120;
+/// Größte Größe eines Felds beim Ziehen am Trenner.
+pub const GROESSTE_PX: u16 = 900;
+
+/// Ein Zug am Trenner: welches Feld, Zeigerlage und Größe beim Beginn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Zug {
+    feld: Feld,
+    start: f64,
+    groesse: f64,
+}
+
+impl Zug {
+    /// Die neue Größe bei Zeigerlage `jetzt` (x für links/rechts, y für unten): Links wächst
+    /// nach rechts, rechts und unten wachsen zur Mitte hin.
+    fn groesse(self, jetzt: f64) -> f64 {
+        let d = jetzt - self.start;
+        match self.feld {
+            Feld::Links => self.groesse + d,
+            Feld::Rechts | Feld::Unten => self.groesse - d,
+        }
+    }
+}
 
 /// Welche Seitenfelder offen sind und wie groß sie sind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +103,36 @@ impl Felder {
         }
     }
 
+    /// Größe eines offenen Felds in Pixeln.
+    #[must_use]
+    pub const fn groesse(self, feld: Feld) -> u16 {
+        match feld {
+            Feld::Links => self.links_px,
+            Feld::Rechts => self.rechts_px,
+            Feld::Unten => self.unten_px,
+        }
+    }
+
+    /// Mit neuer Größe für `feld` (am Trenner gezogen), auf [`KLEINSTE_PX`] bis
+    /// [`GROESSTE_PX`] begrenzt; ein zugeklappes Feld geht dabei auf.
+    #[must_use]
+    pub fn mit_groesse(mut self, feld: Feld, px: f64) -> Self {
+        let px = px.clamp(f64::from(KLEINSTE_PX), f64::from(GROESSTE_PX));
+        // Begrenzt auf u16-Bereich: die Umwandlung verliert nichts.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "auf KLEINSTE_PX..GROESSTE_PX begrenzt"
+        )]
+        let px = px.round() as u16;
+        match feld {
+            Feld::Links => (self.links_px, self.links_zu) = (px, false),
+            Feld::Rechts => (self.rechts_px, self.rechts_zu) = (px, false),
+            Feld::Unten => (self.unten_px, self.unten_zu) = (px, false),
+        }
+        self
+    }
+
     /// Das CSS-Raster der Arbeitsfläche: fünf Spalten (links, Trenner, Mitte, Trenner,
     /// rechts) und drei Zeilen (Mitte, Trenner, unten).
     #[must_use]
@@ -128,8 +182,43 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
         }
     };
     let klapptitel = t!("Feld zu- oder aufklappen", "Collapse or expand panel");
+    let ziehtitel = t!("Ziehen ändert die Größe", "Drag to resize");
+    // Ziehen am Trenner: Bewegung und Loslassen hört die ganze Fläche (der Zeiger verlässt den
+    // schmalen Trenner gleich).
+    let mut zug = use_signal(|| None::<Zug>);
+    let beginne = move |feld: Feld| {
+        move |e: Event<PointerData>| {
+            e.prevent_default();
+            let p = e.client_coordinates();
+            let start = if feld == Feld::Unten { p.y } else { p.x };
+            zug.set(Some(Zug {
+                feld,
+                start,
+                groesse: f64::from(felder.peek().groesse(feld)),
+            }));
+        }
+    };
+    let ziehe = move |e: Event<PointerData>| {
+        let Some(z) = *zug.peek() else {
+            return;
+        };
+        let p = e.client_coordinates();
+        let jetzt = if z.feld == Feld::Unten { p.y } else { p.x };
+        let neu = felder.peek().mit_groesse(z.feld, z.groesse(jetzt));
+        if neu != *felder.peek() {
+            felder.set(neu);
+        }
+    };
+    let klasse_flaeche = if zug().is_some() {
+        "werkbank zieht"
+    } else {
+        "werkbank"
+    };
     rsx! {
-        div { class: "werkbank", style: f.raster(),
+        div { class: klasse_flaeche, style: f.raster(),
+            onpointermove: ziehe,
+            onpointerup: move |_| zug.set(None),
+            onpointerleave: move |_| zug.set(None),
             section { class: klasse(Feld::Links, "links"),
                 div { class: "feld-kopf",
                     span { class: "feld-titel", "{props.titel_links}" }
@@ -137,9 +226,9 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
                 }
                 div { class: "feld-inhalt", {props.links} }
             }
-            div { class: "trenner senkrecht links" }
+            div { class: "trenner senkrecht links", title: ziehtitel, onpointerdown: beginne(Feld::Links) }
             section { class: "feld mitte", {props.mitte} }
-            div { class: "trenner senkrecht rechts" }
+            div { class: "trenner senkrecht rechts", title: ziehtitel, onpointerdown: beginne(Feld::Rechts) }
             section { class: klasse(Feld::Rechts, "rechts"),
                 div { class: "feld-kopf",
                     button { r#type: "button", class: "klappe", title: klapptitel, onclick: klappe(Feld::Rechts), "{f.zeichen(Feld::Rechts)}" }
@@ -147,7 +236,7 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
                 }
                 div { class: "feld-inhalt", {props.rechts} }
             }
-            div { class: "trenner waagrecht" }
+            div { class: "trenner waagrecht", title: ziehtitel, onpointerdown: beginne(Feld::Unten) }
             section { class: klasse(Feld::Unten, "unten"),
                 div { class: "feld-kopf",
                     span { class: "feld-titel", "{props.titel_unten}" }
@@ -176,5 +265,27 @@ mod tests {
             f.umgeklappt(Feld::Links).umgeklappt(Feld::Unten),
             Felder::default()
         );
+    }
+
+    #[test]
+    fn ziehen_am_trenner() {
+        let z = Zug {
+            feld: Feld::Unten,
+            start: 700.0,
+            groesse: 200.0,
+        };
+        // Nach oben ziehen macht das untere Feld größer.
+        let f = Felder::default().mit_groesse(Feld::Unten, z.groesse(500.0));
+        assert_eq!(f.groesse(Feld::Unten), 400);
+        // Begrenzt, und ein zugeklapptes Feld geht auf.
+        let f = f.umgeklappt(Feld::Unten).mit_groesse(Feld::Unten, 5.0);
+        assert!(!f.zu(Feld::Unten));
+        assert_eq!(f.groesse(Feld::Unten), KLEINSTE_PX);
+        let links = Zug {
+            feld: Feld::Links,
+            start: 100.0,
+            groesse: 260.0,
+        };
+        assert!((links.groesse(150.0) - 310.0).abs() < 1e-9);
     }
 }
