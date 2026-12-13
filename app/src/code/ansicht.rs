@@ -13,6 +13,7 @@ use protokoll::{
 };
 
 use super::Codestand;
+use super::ablage;
 use super::bruecke::{Editor, Editorbefehl, Editorereignis};
 use super::kurzreferenz::Kurzreferenz;
 use super::sitzung::{
@@ -215,6 +216,7 @@ fn Codekopf(lage: Lage) -> Element {
     let veraltet = eigene.is_some_and(|s| s.zustand == super::sitzung::Speicherzustand::Veraltet);
     let leer = eigene.is_some_and(|s| s.getippt.trim().is_empty());
     let fund = (code.fund)();
+    let von_frueher = matches!(fund, Some(Entwurfsfund::VonFrueher(_)));
     let mut referenz = code.referenz;
     let aendern = lage.fenster.aendern;
     let meldung = aendern.read().meldung.clone();
@@ -304,12 +306,19 @@ fn Codekopf(lage: Lage) -> Element {
                     }
                 }
             },
-            Some(Entwurfsfund::Angeboten(text)) => rsx! {
+            Some(Entwurfsfund::Angeboten(text) | Entwurfsfund::VonFrueher(text)) => rsx! {
                 div { class: "code-hinweis", role: "status",
-                    {t!(
-                        "Es gibt einen ungespeicherten Entwurf von vorhin; die Datei wurde seitdem geändert. ",
-                        "There is an unsaved draft from earlier; the file has changed since. "
-                    )}
+                    if von_frueher {
+                        {t!(
+                            "Es gibt einen ungespeicherten Entwurf aus einer früheren Sitzung. ",
+                            "There is an unsaved draft from an earlier session. "
+                        )}
+                    } else {
+                        {t!(
+                            "Es gibt einen ungespeicherten Entwurf von vorhin; die Datei wurde seitdem geändert. ",
+                            "There is an unsaved draft from earlier; the file has changed since. "
+                        )}
+                    }
                     button {
                         r#type: "button",
                         class: "klein",
@@ -396,6 +405,7 @@ fn lade(lage: &Lage, behalten: bool) {
     let lage = lage.clone();
     let ordner = lage.ordner();
     let ebene = offene_ebene(&lage.fenster);
+    let wurzel = lage.projekt.wurzel.clone();
     spawn(async move {
         let d = lage.datei.clone();
         let geholt = im_hintergrund(move || {
@@ -406,13 +416,15 @@ fn lade(lage: &Lage, behalten: bool) {
                     unter: None,
                 })
                 .ok();
-            (u, b.text(&TextAnfrage { datei: d }))
+            // Ein Entwurf von einem früheren Lauf der App (nur beim frischen Laden).
+            let abgelegt = (!behalten).then(|| ablage::hole(&wurzel, &d)).flatten();
+            (u, b.text(&TextAnfrage { datei: d }), abgelegt)
         })
         .await;
         let mut ladefehler = lage.ladefehler;
-        let (u, t) = match geholt {
-            Some((u, Ok(t))) => (u, t),
-            Some((_, Err(f))) => {
+        let (u, t, abgelegt) = match geholt {
+            Some((u, Ok(t), a)) => (u, t, a),
+            Some((_, Err(f), _)) => {
                 ladefehler.set(Some(f.to_string()));
                 return;
             }
@@ -468,12 +480,14 @@ fn lade(lage: &Lage, behalten: bool) {
         {
             lage.sende(Editorbefehl::Springe(z));
         }
-        entwurf_pruefen(&lage, &text);
+        entwurf_pruefen(&lage, &text, abgelegt);
     });
 }
 
 /// Ein Entwurf von vorhin für diese Datei: wiederherstellen, anbieten oder vergessen.
-fn entwurf_pruefen(lage: &Lage, text: &str) {
+/// Einer aus diesem Lauf (im Fenster) kommt auf unverändertem Stand still zurück; einer
+/// von einem früheren Lauf (`abgelegt`, von der Platte) wird nur angeboten.
+fn entwurf_pruefen(lage: &Lage, text: &str, abgelegt: Option<Entwurf>) {
     let mut code = lage.code();
     let entwurf = code
         .entwuerfe
@@ -482,7 +496,15 @@ fn entwurf_pruefen(lage: &Lage, text: &str) {
         .get(&lage.datei)
         .cloned();
     let Some(e) = entwurf else {
-        code.fund.set(None);
+        let angeboten = abgelegt.filter(|a| {
+            let gilt = entwurf_beim_laden(a, text).is_some();
+            if !gilt {
+                ablage::vergiss(&lage.projekt.wurzel, &lage.datei);
+            }
+            gilt
+        });
+        code.fund
+            .set(angeboten.map(|a| Entwurfsfund::VonFrueher(a.text)));
         return;
     };
     match entwurf_beim_laden(&e, text) {
@@ -491,6 +513,7 @@ fn entwurf_pruefen(lage: &Lage, text: &str) {
                 .write()
                 .von(&lage.projekt)
                 .remove(&lage.datei);
+            ablage::vergiss(&lage.projekt.wurzel, &lage.datei);
             code.fund.set(None);
         }
         Some(true) => {
@@ -517,6 +540,7 @@ fn verwerfen(lage: &Lage) {
         .write()
         .von(&lage.projekt)
         .remove(&lage.datei);
+    ablage::vergiss(&lage.projekt.wurzel, &lage.datei);
     code.fund.set(None);
     lade(lage, false);
 }
@@ -538,14 +562,14 @@ fn setze(lage: &Lage, text: String) {
         let je = entwuerfe.von(&lage.projekt);
         if s.gespeichert == text {
             je.remove(&lage.datei);
+            ablage::vergiss(&lage.projekt.wurzel, &lage.datei);
         } else {
-            je.insert(
-                lage.datei.clone(),
-                Entwurf {
-                    basis: s.gespeichert,
-                    text: text.clone(),
-                },
-            );
+            let e = Entwurf {
+                basis: s.gespeichert,
+                text: text.clone(),
+            };
+            ablage::merke(&lage.projekt.wurzel, &lage.datei, &e);
+            je.insert(lage.datei.clone(), e);
         }
     }
     speichere(
@@ -644,6 +668,7 @@ async fn speichere_einmal(
         let je = entwuerfe.von(projekt);
         if je.get(datei).is_some_and(|e| e.text == text) {
             je.remove(datei);
+            ablage::vergiss(&projekt.wurzel, datei);
         }
         drop(entwuerfe);
         let mut stand = fenster.stand;

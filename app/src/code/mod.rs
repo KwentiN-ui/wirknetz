@@ -10,6 +10,7 @@
 //! Was den Wechsel von Ansicht und Sprache überstehen muss (ungespeicherter Text,
 //! Entwürfe), liegt im [`Codestand`] des Fensters.
 
+pub mod ablage;
 pub mod anfragen;
 pub mod ansicht;
 pub mod bruecke;
@@ -126,6 +127,16 @@ impl Codestand {
             befehle: Signal::new(Vec::new()),
             speichern: Signal::new(Speichern::default()),
         }
+    }
+
+    /// Ob Befehle an die Dateien gesperrt sind: Der Text im Editor hat Fehler (oder ist
+    /// veraltet) und ist nicht gespeichert. Ein Befehl liefe auf dem gespeicherten Text.
+    #[must_use]
+    pub fn sperrt(&self) -> bool {
+        self.sitzung
+            .peek()
+            .as_ref()
+            .is_some_and(|s| s.entwurfsmeldungen().is_some() && s.ungespeichert())
     }
 
     /// Die Meldungen des ungespeicherten Texts der Datei `datei` (für die Meldungsliste:
