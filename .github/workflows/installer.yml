@@ -1,0 +1,91 @@
+# Installer der Desktop-App: Windows-MSI und Linux-AppImage, gebaut mit der Dioxus-CLI
+# (`dx bundle`, Version unten festgelegt, gleich der Dioxus-Version der App; dx warnt sonst). Läuft nicht bei jedem Push: von Hand
+# (Actions → Installer → Run workflow, auf jedem Zweig), aus dem Release-Workflow (der
+# dann die Version vorher erhöht und beide Dateien ans GitHub Release hängt) und in PRs
+# nur, wenn sich die Bündelung selbst ändert.
+#
+# Ohne Signatur: Windows zeigt beim ersten Start die SmartScreen-Warnung.
+# Bündel-Einstellungen (Name, Symbol, Dateizuordnung .wn) in app/Dioxus.toml.
+name: Installer
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "app/Dioxus.toml"
+      - "app/bundle/**"
+      - "app/symbole/**"
+      - ".github/workflows/installer.yml"
+  workflow_call:
+    inputs:
+      stufe:
+        description: Wie der Release-Workflow die Version erhöht (patch, minor, major)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  DX_VERSION: 0.7.10
+
+jobs:
+  bundeln:
+    name: ${{ matrix.art }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            art: appimage
+            name: installer-linux
+          - os: windows-latest
+            art: msi
+            name: installer-windows
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Sonst checkt Windows mit CRLF aus und das Versionsskript findet die Zeile nicht.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Webview-Bibliotheken und AppImage-Werkzeuge (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev libfuse2 file
+      - name: Toolchain aus rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Version erhöhen (nur im Release)
+        if: inputs.stufe != ''
+        run: .github/skripte/version_erhoehen.sh '${{ inputs.stufe }}'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: installer
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: cargo-bins/cargo-binstall@main
+      - name: Dioxus-CLI ${{ env.DX_VERSION }} (vorgebaut)
+        run: |
+          cargo binstall --no-confirm --locked "dioxus-cli@$DX_VERSION"
+          dx --version
+      # Aus app/ heraus: dx liest dort Dioxus.toml, Pfade darin gelten relativ dazu.
+      - name: Bündeln (dx bundle --release)
+        working-directory: app
+        run: dx bundle --platform desktop --package-types ${{ matrix.art }} --release
+      - name: Ergebnis
+        run: |
+          ls -l target/bundle/
+          for f in target/bundle/*.AppImage target/bundle/*.msi; do
+            [ -e "$f" ] && echo "$(basename "$f"): $(du -h "$f" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          done
+          true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            target/bundle/*.AppImage
+            target/bundle/*.msi
+          if-no-files-found: error
+          retention-days: ${{ inputs.stufe != '' && 1 || 14 }}

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dateizuordnung .wn -> wirknetz.exe "<Datei>" für den MSI-Installer (WiX 3). Die App
+     öffnet dann den Ordner der Datei als Projekt und die Datei darin. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Fragment>
+        <DirectoryRef Id="INSTALLDIR">
+            <Component Id="WnZuordnung" Guid="3B6C2B8E-6F7A-4C1E-9E2D-5A0F4C7D1B21">
+                <ProgId Id="wirknetz.Modell" Description="wirknetz-Modell" Icon="MainExe" IconIndex="0" Advertise="no">
+                    <Extension Id="wn" ContentType="text/plain" Advertise="no">
+                        <Verb Id="open" TargetFile="MainExe" Argument="&quot;%1&quot;" />
+                    </Extension>
+                </ProgId>
+                <RegistryValue Root="HKLM" Key="Software\wirknetz\wirknetz" Name="dateizuordnung" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+        </DirectoryRef>
+    </Fragment>
+</Wix>

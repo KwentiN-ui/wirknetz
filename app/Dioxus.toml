@@ -1,0 +1,26 @@
+# Bündeln der Desktop-App mit der Dioxus-CLI (`dx bundle`, Version in
+# .github/workflows/installer.yml festgelegt). Siehe doku/entwickeln.md.
+[application]
+name = "wirknetz"
+out_dir = "../target/bundle"
+
+[bundle]
+identifier = "de.wirknetz.app"
+publisher = "wirknetz"
+icon = ["symbole/32x32.png", "symbole/128x128.png", "symbole/256x256.png", "symbole/512x512.png", "symbole/symbol.ico"]
+category = "Utility"
+short_description = "Wirkzusammenhänge technischer Modelle erkunden"
+copyright = "AGPL-3.0-only"
+
+# Linux: .desktop-Eintrag mit Dateizuordnung für .wn (wirkt, sobald die AppImage
+# eingebunden ist, etwa mit AppImageLauncher).
+[bundle.deb]
+desktop_template = "bundle/wirknetz.desktop"
+
+# Windows: Dateizuordnung .wn über ein WiX-Fragment; ohne Signatur.
+[bundle.windows]
+icon_path = "symbole/symbol.ico"
+
+[bundle.windows.wix]
+fragment_paths = ["bundle/wn_zuordnung.wxs"]
+component_refs = ["WnZuordnung"]
