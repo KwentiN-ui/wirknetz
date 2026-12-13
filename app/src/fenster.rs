@@ -56,6 +56,8 @@ pub struct Fensterzustand {
     pub auswahl: Signal<Auswahl>,
     /// Kamera des Ebenenbilds; gehört zur offenen Datei (zurückgesetzt beim Wechsel).
     pub kamera: Signal<Kamera>,
+    /// Die Fragen je Datei und die Antwort auf die offene (Vorwahl Fragen).
+    pub fragen: crate::fragen::Fragenzustand,
 }
 
 impl Fensterzustand {
@@ -105,6 +107,7 @@ pub fn Fenster() -> Element {
         felder: Signal::new(Felder::default()),
         auswahl: Signal::new(Auswahl::default()),
         kamera: Signal::new(Kamera::default()),
+        fragen: crate::fragen::Fragenzustand::neu(),
     });
     use_hook(move || {
         if let Some(ziel) = try_consume_context::<Start>().and_then(|s| s.0) {
@@ -126,7 +129,11 @@ pub fn Fenster() -> Element {
     });
     let sprache = SPRACHE();
     let offen = zustand.projekt.read().offen().is_some();
+    // Ein `key` wirkt nur in einer Liste: Als Liste aus einem Eintrag baut der Wechsel der
+    // Sprache alles darunter wirklich neu (ein einzelnes Element mit `key` behielt seine
+    // Kinder, und Bauteile ohne geänderte Eigenschaften zeigten die alte Sprache).
     rsx! {
+        for sprache in std::iter::once(sprache) {
         div { key: "{sprache.kuerzel()}", class: "app", lang: sprache.kuerzel(),
             style { {crate::STIL} }
             Kopfleiste {}
@@ -153,6 +160,7 @@ pub fn Fenster() -> Element {
             } else {
                 Startseite {}
             }
+        }
         }
     }
 }
