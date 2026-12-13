@@ -19,6 +19,7 @@ pub mod kaertchen;
 pub mod leiste;
 pub mod ort;
 pub mod treffer;
+pub mod werkstatt;
 pub mod zeichnung;
 
 use std::collections::BTreeSet;
@@ -379,6 +380,9 @@ pub fn Ebenenansicht(
                     leiste::Bauleiste {}
                 }
                 Lagebild { lage: lage.clone(), bearbeiten, werte }
+                if bearbeiten {
+                    werkstatt::SymbolWerkstatt { lage: lage.clone() }
+                }
             }
         },
     }
