@@ -105,7 +105,7 @@ pub struct Werkzeugergebnis {
     pub wert: Option<f64>,
     /// Die Einheit.
     pub einheit: String,
-    /// Größen des Modells, die das Ergebnis nutzen (`I` in `I = inertia_y(Profil)`).
+    /// Größen des Modells, die das Ergebnis nutzen (`I` in `I = inertia_x(Profil)`).
     #[serde(default)]
     pub nutzer: Vec<String>,
 }
@@ -205,7 +205,7 @@ pub enum Bestimmtheit {
 pub struct Skizzenpunkt {
     /// Name.
     pub name: String,
-    /// Lage `[y, z]` in der Einheit der Skizze, gelöst mit den Werten der Wertquelle.
+    /// Lage `[x, y]` in der Einheit der Skizze, gelöst mit den Werten der Wertquelle.
     pub lage: [f64; 2],
     /// Zeile im Abschnitt.
     pub zeile: usize,
@@ -331,7 +331,7 @@ pub struct Skizzenbild {
     pub bedingungen: Vec<Skizzenbedingung>,
     /// Die geschlossenen Konturen (leer ohne Fläche).
     pub konturen: Vec<Skizzenkontur>,
-    /// Schwerpunkt `[y, z]`.
+    /// Schwerpunkt `[x, y]`.
     pub schwerpunkt: Option<[f64; 2]>,
     /// Winkel der ersten Hauptachse gegen `y`, im Bogenmaß.
     pub hauptachse: Option<f64>,

@@ -239,8 +239,8 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Punkt", "Point"),
                 satz: zwei!(
-                    "point P y, z: y nach rechts, z nach oben, in der Einheit der Skizze.",
-                    "point P y, z: y to the right, z upwards, in the sketch's unit."
+                    "point P x, y: x nach rechts, y nach oben, in der Einheit der Skizze.",
+                    "point P x, y: x to the right, y upwards, in the sketch's unit."
                 ),
                 text: "    point P 10, 20",
             },
@@ -279,8 +279,8 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Lagebedingungen", "Geometric constraints"),
                 satz: zwei!(
-                    "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; fix P = y, z.",
-                    "horizontal, vertical, coincident (two points); parallel, perpendicular, equal (two elements); on P, A B; tangent; symmetric P Q, A B; fix P = y, z."
+                    "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; fix P = x, y.",
+                    "horizontal, vertical, coincident (two points); parallel, perpendicular, equal (two elements); on P, A B; tangent; symmetric P Q, A B; fix P = x, y."
                 ),
                 text: "    parallel A B, C D",
             },
@@ -303,32 +303,32 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Schwerpunkt", "Centroid"),
                 satz: zwei!(
-                    "centroid_y(S), centroid_z(S): Lage des Flächenschwerpunkts.",
-                    "centroid_y(S), centroid_z(S): position of the centroid."
+                    "centroid_x(S), centroid_y(S): Lage des Flächenschwerpunkts.",
+                    "centroid_x(S), centroid_y(S): position of the centroid."
                 ),
-                text: "block Schwerpunkt: e = centroid_z(Profil)",
+                text: "block Schwerpunkt: e = centroid_y(Profil)",
             },
             Eintrag {
                 titel: zwei!("Flächenmomente", "Second moments of area"),
                 satz: zwei!(
-                    "inertia_y(S), inertia_z(S), inertia_yz(S) um den Schwerpunkt; inertia_1(S), inertia_2(S): größtes und kleinstes Hauptmoment.",
-                    "inertia_y(S), inertia_z(S), inertia_yz(S) about the centroid; inertia_1(S), inertia_2(S): largest and smallest principal moment."
+                    "inertia_x(S), inertia_y(S), inertia_xy(S) um den Schwerpunkt; inertia_1(S), inertia_2(S): größtes und kleinstes Hauptmoment.",
+                    "inertia_x(S), inertia_y(S), inertia_xy(S) about the centroid; inertia_1(S), inertia_2(S): largest and smallest principal moment."
                 ),
-                text: "block Flächenmoment: I = inertia_y(Profil)",
+                text: "block Flächenmoment: I = inertia_x(Profil)",
             },
             Eintrag {
                 titel: zwei!("Widerstandsmoment", "Section modulus"),
                 satz: zwei!(
-                    "section_modulus_y(S), section_modulus_z(S): Flächenmoment durch den Abstand der äußersten Faser.",
-                    "section_modulus_y(S), section_modulus_z(S): second moment of area divided by the distance of the outermost fibre."
+                    "section_modulus_x(S), section_modulus_y(S): Flächenmoment durch den Abstand der äußersten Faser.",
+                    "section_modulus_x(S), section_modulus_y(S): second moment of area divided by the distance of the outermost fibre."
                 ),
-                text: "block Widerstandsmoment: W = section_modulus_y(Profil)",
+                text: "block Widerstandsmoment: W = section_modulus_x(Profil)",
             },
             Eintrag {
                 titel: zwei!("Abstand und Koordinate", "Distance and coordinate"),
                 satz: zwei!(
-                    "distance(S.A, S.B): Abstand zweier Punkte; S.A.y, S.A.z: Koordinate eines Punkts.",
-                    "distance(S.A, S.B): distance between two points; S.A.y, S.A.z: coordinate of a point."
+                    "distance(S.A, S.B): Abstand zweier Punkte; S.A.x, S.A.y: Koordinate eines Punkts.",
+                    "distance(S.A, S.B): distance between two points; S.A.x, S.A.y: coordinate of a point."
                 ),
                 text: "block Diagonale: d = distance(Profil.A, Profil.C)",
             },

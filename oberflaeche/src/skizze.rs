@@ -326,7 +326,7 @@ enum Teil {
     Bedingung(usize),
 }
 
-/// Ausschnitt: Bildpunkt = Ursprung + Lage · Maßstab (z nach oben).
+/// Ausschnitt: Bildpunkt = Ursprung + Lage · Maßstab (y nach oben).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Sicht {
     ox: f64,
@@ -1351,8 +1351,8 @@ fn raster(s: Sicht, w: f64, h: f64) -> impl IntoView {
         <path class="skizze-raster" d=d/>
         <line class="skizze-achse" x1="0" x2=w y1=ay y2=ay/>
         <line class="skizze-achse" x1=ax x2=ax y1="0" y2=h/>
-        <text class="skizze-achsname" x=w - 14.0 y=ay - 4.0>"y"</text>
-        <text class="skizze-achsname" x=ax + 4.0 y="12">"z"</text>
+        <text class="skizze-achsname" x=w - 14.0 y=ay - 4.0>"x"</text>
+        <text class="skizze-achsname" x=ax + 4.0 y="12">"y"</text>
         <g class="skizze-ursprung" data-ursprung="">
             <title>{t!(
                 "Ursprung (0, 0): Zeichenwerkzeuge fangen hier und legen einen festen Punkt an, gegen den man bemaßen kann",
@@ -1459,7 +1459,7 @@ fn schwerpunkt(b: &Skizzenbild, l: &[[f64; 2]], s: Sicht) -> Option<impl IntoVie
         [(w, "1"), (w + PI / 2.0, "2")]
             .into_iter()
             .map(|(w, n)| {
-                // z nach oben: im Bild geht die Richtung (cos, −sin).
+                // y nach oben: im Bild geht die Richtung (cos, −sin).
                 let (dx, dy) = (w.cos() * ausdehnung, -w.sin() * ausdehnung);
                 view! {
                     <line class="skizze-hauptachse" x1=x - dx y1=y - dy x2=x + dx y2=y + dy/>
