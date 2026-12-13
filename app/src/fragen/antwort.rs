@@ -23,6 +23,7 @@ pub fn AntwortMitte() -> Element {
         |k| k.and_then(daten::antwort),
         z.antwort,
     );
+    super::band::use_nachladen(lage);
     // Jede gültige Antwort merken: Scheitert die nächste, bleibt sie blass stehen.
     use_effect(move || {
         let mut gute = z.gute;
@@ -112,6 +113,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
     };
     rsx! {
         if let Some(t) = altstand { p { class: "meldung hinweis", "{t}" } }
+        super::band::BereichKopf {}
         section { class: "ergebnisse",
             for e in ergebnisse {
                 div { key: "{e.name}", class: "ergebnis",
@@ -135,6 +137,8 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                             }
                         },
                     }
+                    super::band::KopfBand { name: e.name.clone() }
+                    super::band::KopfVonBis { name: e.name.clone() }
                 }
             }
         }
@@ -142,8 +146,8 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
             section { class: "nachweise",
                 h3 { {t!("Nachweise", "Checks")} }
                 for n in nachweise {
+                    div { key: "{n.name}", class: "nachweis-block",
                     div {
-                        key: "{n.name}",
                         class: match (n.verletzt, n.massgebend) {
                             (true, _) => "nachweis verletzt",
                             (false, true) => "nachweis massgebend",
@@ -169,10 +173,14 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                             span { class: "nachweis-grund leise", "{grund}" }
                         }
                     }
+                    super::band::NachweisBand { name: n.name.clone() }
+                    super::band::NachweisStelle { name: n.name.clone() }
+                    }
                 }
             }
         }
         Hinweise { antwort: antwort.clone() }
+        ul { class: "hinweise", super::band::OhneBereich {} }
     }
 }
 

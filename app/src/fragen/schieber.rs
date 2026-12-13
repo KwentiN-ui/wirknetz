@@ -7,7 +7,7 @@
 //! getestet; das Bauteil verdrahtet nur Ereignisse.
 
 use dioxus::prelude::*;
-use protokoll::{GroesseInfo, GroesseName, Grenzen, Wertart};
+use protokoll::{Grenzen, GroesseInfo, GroesseName, Wertart};
 
 use super::Fragelage;
 

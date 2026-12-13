@@ -49,10 +49,21 @@ pub fn potenzgesetz(ziel: &str, n: &Naeherung) -> String {
 pub fn gilt(g: &Gueltigkeit) -> String {
     match g {
         Gueltigkeit::Allgemein => String::new(),
-        Gueltigkeit::AstDesOrts => t!("auf dem Ast des Arbeitspunkts", "on the branch of the working point").to_owned(),
-        Gueltigkeit::ImFall { .. } => t!("nur im Fall des Arbeitspunkts", "only in the case of the working point").to_owned(),
+        Gueltigkeit::AstDesOrts => t!(
+            "auf dem Ast des Arbeitspunkts",
+            "on the branch of the working point"
+        )
+        .to_owned(),
+        Gueltigkeit::ImFall { .. } => t!(
+            "nur im Fall des Arbeitspunkts",
+            "only in the case of the working point"
+        )
+        .to_owned(),
         Gueltigkeit::NaheBezug { bezug, .. } => match bezug {
-            Some(p) => t!(format!("nur nahe Punkt {p}"), format!("only near point {p}")),
+            Some(p) => t!(
+                format!("nur nahe Punkt {p}"),
+                format!("only near point {p}")
+            ),
             None => t!("nur nahe dem Bezug", "only near the reference").to_owned(),
         },
         Gueltigkeit::FuerDieWahl { wahlen, .. } => {
@@ -61,7 +72,10 @@ pub fn gilt(g: &Gueltigkeit) -> String {
                 .map(|w| format!("{}: {}", w.auswahl, w.zeile))
                 .collect::<Vec<_>>()
                 .join(", ");
-            t!(format!("nur für die Wahl {w}"), format!("only for the pick {w}"))
+            t!(
+                format!("nur für die Wahl {w}"),
+                format!("only for the pick {w}")
+            )
         }
     }
 }
@@ -73,11 +87,31 @@ fn grund(g: Grund) -> String {
             format!("die Größe steht {anzahl}-mal in der Gleichung"),
             format!("the quantity appears {anzahl} times in the equation")
         ),
-        Grund::AndererAst => t!("die Lösung liegt auf einem anderen Ast", "the solution lies on another branch").to_owned(),
-        Grund::ProbeGescheitert => t!("die umgestellte Formel besteht die Probe nicht", "the rearranged formula fails the check").to_owned(),
-        Grund::Knick => t!("min, max oder abs werden nicht umgestellt", "min, max or abs are not rearranged").to_owned(),
-        Grund::KeineGleichung => t!("der Block ist keine Gleichung", "the block is not an equation").to_owned(),
-        Grund::Intern => t!("interner Fehler beim Umstellen", "internal error while rearranging").to_owned(),
+        Grund::AndererAst => t!(
+            "die Lösung liegt auf einem anderen Ast",
+            "the solution lies on another branch"
+        )
+        .to_owned(),
+        Grund::ProbeGescheitert => t!(
+            "die umgestellte Formel besteht die Probe nicht",
+            "the rearranged formula fails the check"
+        )
+        .to_owned(),
+        Grund::Knick => t!(
+            "min, max oder abs werden nicht umgestellt",
+            "min, max or abs are not rearranged"
+        )
+        .to_owned(),
+        Grund::KeineGleichung => t!(
+            "der Block ist keine Gleichung",
+            "the block is not an equation"
+        )
+        .to_owned(),
+        Grund::Intern => t!(
+            "interner Fehler beim Umstellen",
+            "internal error while rearranging"
+        )
+        .to_owned(),
     }
 }
 
@@ -100,7 +134,14 @@ pub fn Rechengaenge(antwort: Antwort) -> Element {
             let ziel = gewaehlt()
                 .filter(|g| a.mit_zahl().any(|e| &e.gesucht == g))
                 .or_else(|| a.mit_zahl().next().map(|e| e.gesucht.clone()))?;
-            Some((o.ordner, RechengangAnfrage { frage: s.frage, ziel }, lage.ordnerstand()))
+            Some((
+                o.ordner,
+                RechengangAnfrage {
+                    frage: s.frage,
+                    ziel,
+                },
+                lage.ordnerstand(),
+            ))
         },
         |k| k.map(rechne),
         rechnung,
@@ -210,12 +251,20 @@ mod tests {
                 Term {
                     groesse: GroesseName::neu("S"),
                     x0: 50e3,
-                    einfluss: Einfluss { form: Wirkform::Exponent, wert: 0.5, richtung: Richtung::Steigt },
+                    einfluss: Einfluss {
+                        form: Wirkform::Exponent,
+                        wert: 0.5,
+                        richtung: Richtung::Steigt,
+                    },
                 },
                 Term {
                     groesse: GroesseName::neu("T"),
                     x0: 20.0,
-                    einfluss: Einfluss { form: Wirkform::RelativJeEinheit, wert: -0.01, richtung: Richtung::Faellt },
+                    einfluss: Einfluss {
+                        form: Wirkform::RelativJeEinheit,
+                        wert: -0.01,
+                        richtung: Richtung::Faellt,
+                    },
                 },
             ]),
         };

@@ -39,6 +39,18 @@ pub fn wert_text(wert: f64, info: Option<&GroesseInfo>) -> String {
     format::mit_einheit(gezeigt(wert, info), einheit, 4)
 }
 
+/// Ein eingegebener Wert, solange das Feld nicht bearbeitet wird, in handlicher Einheit:
+/// `50000` in N wird `50 kN`, `210e9` in Pa `210 GPa`. `None`, wenn der Text keine reine
+/// Zahl ist (dann bleibt er, wie getippt) oder die Größe keine Einheit hat.
+#[must_use]
+pub fn handlich(text: &str, einheit: &str) -> Option<String> {
+    if einheit.is_empty() || einheit == "1" {
+        return None;
+    }
+    let wert: f64 = text.trim().parse().ok()?;
+    Some(format::mit_einheit(wert, einheit, 6))
+}
+
 /// Bereich einer Größe lesbar mit Einheit, etwa `200 … 215 GPa`, offen `≥ 0 m`; leer ohne.
 #[must_use]
 pub fn bereich_text(bereich: Option<Grenzen>, einheit: &str) -> String {
@@ -332,9 +344,8 @@ pub fn einflussmatrix(a: &Antwort) -> Einflussmatrix {
             (x, zellen)
         })
         .collect();
-    let groesste = |z: &[Option<protokoll::Einfluss>]| {
-        z.iter().flatten().map(staerke).fold(0.0, f64::max)
-    };
+    let groesste =
+        |z: &[Option<protokoll::Einfluss>]| z.iter().flatten().map(staerke).fold(0.0, f64::max);
     zeilen.sort_by(|a, b| groesste(&b.1).total_cmp(&groesste(&a.1)));
     Einflussmatrix { spalten, zeilen }
 }
@@ -365,6 +376,15 @@ pub fn spaltenmaxima(m: &Einflussmatrix) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn handliche_einheit() {
+        assert_eq!(super::handlich("50000", "N").as_deref(), Some("50 kN"));
+        assert_eq!(super::handlich("210e9", "Pa").as_deref(), Some("210 GPa"));
+        assert_eq!(super::handlich("12.5", "mm").as_deref(), Some("12,5 mm"));
+        assert_eq!(super::handlich("2*a", "N"), None);
+        assert_eq!(super::handlich("3", ""), None);
+    }
+
     use super::*;
 
     #[test]
@@ -421,7 +441,15 @@ mod tests {
     #[test]
     fn staerkster_eingang_oben() {
         use protokoll::{Einfluss, Richtung, Wirkform};
-        let e = |wert: f64| Einfluss { form: Wirkform::Exponent, wert, richtung: if wert > 0.0 { Richtung::Steigt } else { Richtung::Faellt } };
+        let e = |wert: f64| Einfluss {
+            form: Wirkform::Exponent,
+            wert,
+            richtung: if wert > 0.0 {
+                Richtung::Steigt
+            } else {
+                Richtung::Faellt
+            },
+        };
         let mut m = Einflussmatrix {
             spalten: vec![GroesseName::neu("z")],
             zeilen: vec![
@@ -430,7 +458,8 @@ mod tests {
             ],
         };
         let groesste = |z: &[Option<Einfluss>]| z.iter().flatten().map(staerke).fold(0.0, f64::max);
-        m.zeilen.sort_by(|a, b| groesste(&b.1).total_cmp(&groesste(&a.1)));
+        m.zeilen
+            .sort_by(|a, b| groesste(&b.1).total_cmp(&groesste(&a.1)));
         assert_eq!(m.zeilen[0].0, GroesseName::neu("b"));
         assert_eq!(spaltenmaxima(&m), vec![2.0]);
         assert!((zellbreite(&e(0.5), 2.0) - 25.0).abs() < 1e-9);

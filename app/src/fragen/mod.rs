@@ -8,12 +8,13 @@
 //! Ziehen die Oberfläche nie aufhalten. `fenster.rs` ruft nur [`felder`].
 
 mod antwort;
+mod band;
 mod daten;
 mod lesen;
 mod rechengang;
 mod schieber;
-mod werkzeuge;
 mod spalte;
+mod werkzeuge;
 mod zustand;
 
 use std::sync::Arc;
@@ -57,6 +58,10 @@ pub struct Fragenzustand {
     /// Werte der Gesuchten beim Beginn einer Geste am Schieber; die Antwort zeigt die
     /// Änderung dagegen. `None` außerhalb einer Geste.
     pub bezug: Signal<Option<Vec<(protokoll::GroesseName, f64)>>>,
+    /// Unschärfe der letzten gültigen Antwort (`None`: keine unsichere bekannte Größe).
+    pub unschaerfe: Rechnung<Option<Result<protokoll::Unschaerfeantwort, String>>>,
+    /// Antwort über die Bereiche der Frage (`None`: keine Größe über einem Bereich).
+    pub bereich: Rechnung<Option<Result<protokoll::Bereichsantwort, String>>>,
 }
 
 impl Fragenzustand {
@@ -72,6 +77,8 @@ impl Fragenzustand {
             links: Signal::new(Linksreiter::default()),
             werkzeug: Signal::new(werkzeuge::Werkzeug::default()),
             bezug: Signal::new(None),
+            unschaerfe: Rechnung::neu(),
+            bereich: Rechnung::neu(),
         }
     }
 }
@@ -110,6 +117,23 @@ impl Fragelage {
     #[must_use]
     pub fn ordnerstand(self) -> protokoll::Ordnerstand {
         (self.fenster.stand)()
+    }
+
+    /// Die Frage an die offene Datei, ohne die Ansicht an die Signale zu binden.
+    #[must_use]
+    pub fn stand_jetzt(self) -> Option<Fragestand> {
+        let datei = self.fenster.projekt.peek().offen()?.datei.clone()?;
+        Some(self.fenster.fragen.fragen.peek().von(&datei))
+    }
+
+    /// Wechselt nach Bauen mit `g` gewählt (etwa um dort den Bereich einer Größe
+    /// einzutragen).
+    pub fn zeige_in_bauen(self, g: protokoll::GroesseName) {
+        let mut f = self.fenster;
+        f.auswahl.set(crate::auswahl::Auswahl::nur(
+            crate::auswahl::Gewaehlt::Groesse(g),
+        ));
+        f.vorwahl.set(crate::fenster::Vorwahl::Bauen);
     }
 
     /// Die offene Datei (liest das Signal).

@@ -5,7 +5,9 @@ use dioxus::prelude::*;
 use protokoll::{Antwort, GroesseName, NachweisStand, Verzeichnis};
 
 use super::Fragelage;
+use super::band::{self, Anteilsziel};
 use super::lesen;
+use crate::arbeit::Abfrage;
 use crate::format::{self, Aussage, Satzgroesse};
 
 /// Die Reiter rechts.
@@ -91,11 +93,50 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
     let m = lesen::einflussmatrix(&antwort);
     if m.zeilen.is_empty() {
         let text = antwort.einfluss_offen.clone().unwrap_or_else(|| {
-            t!("Keine Einflüsse: Die Antwort hat keine gesuchte Größe mit Zahl.", "No influences: the answer has no sought quantity with a number.").to_owned()
+            t!(
+                "Keine Einflüsse: Die Antwort hat keine gesuchte Größe mit Zahl.",
+                "No influences: the answer has no sought quantity with a number."
+            )
+            .to_owned()
         });
         return rsx! { p { class: "leise", "{text}" } };
     }
     let maxima = lesen::spaltenmaxima(&m);
+    // Anteil an der Streuung (Unschärfe): je unsicherer Größe, für das gewählte Ziel, sonst
+    // die erste gesuchte Größe.
+    let z = Fragelage::hole().zustand();
+    let mut ziel = use_signal(|| None::<Anteilsziel>);
+    let ziele: Vec<(Anteilsziel, String)> = m
+        .spalten
+        .iter()
+        .map(|g| {
+            (
+                Anteilsziel::Gesucht(g.clone()),
+                lesen::benannt(g, v.groesse(g)).1,
+            )
+        })
+        .chain(antwort.nachweise.iter().map(|n| {
+            (
+                Anteilsziel::Nachweis(n.block.name().clone()),
+                n.block.name().to_string(),
+            )
+        }))
+        .collect();
+    let gewaehlt = ziel()
+        .filter(|z| ziele.iter().any(|(x, _)| x == z))
+        .or_else(|| ziele.first().map(|(x, _)| x.clone()));
+    let anteil: Vec<(protokoll::GroesseName, f64)> =
+        match (&*z.unschaerfe.ergebnis.read(), &gewaehlt) {
+            (Abfrage::Da(Some(Ok(u))), Some(g)) => band::anteile(u, g),
+            _ => Vec::new(),
+        };
+    let anteil_von =
+        |x: &protokoll::GroesseName| anteil.iter().find(|(g, _)| g == x).map(|(_, a)| *a);
+    let mit_anteil = !anteil.is_empty();
+    let gewaehlt_index = gewaehlt
+        .as_ref()
+        .and_then(|g| ziele.iter().position(|(x, _)| x == g))
+        .unwrap_or(0);
     rsx! {
         p { class: "leise klein",
             {t!("Wie stark jede gesuchte Größe auf jeden Eingang reagiert, am Arbeitspunkt: +1 heißt, 1 % mehr Eingang gibt 1 % mehr Ergebnis. Oben steht, was am stärksten treibt.", "How strongly each sought quantity responds to each input at the working point: +1 means 1 % more input gives 1 % more result. The strongest drivers are on top.")}
@@ -107,6 +148,24 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                     {
                         let (b, z) = lesen::benannt(s, v.groesse(s));
                         rsx! { th { key: "{s}", title: "{b}", "{z}" } }
+                    }
+                }
+                if mit_anteil {
+                    th { class: "anteil",
+                        title: t!("Wie breit der Streubereich wäre, wenn nur diese unsichere Größe ihren Bereich durchläuft, im Verhältnis zum ganzen: hier lohnt es, die Unsicherheit zu verkleinern.", "How wide the scatter range would be if only this uncertain quantity ran through its range, relative to the whole: here it pays to reduce the uncertainty."),
+                        {t!("Anteil an der Streuung von ", "Share of the scatter of ")}
+                        select {
+                            onchange: {
+                                let ziele = ziele.clone();
+                                move |e: Event<FormData>| {
+                                    let i: usize = e.value().parse().unwrap_or(0);
+                                    ziel.set(ziele.get(i).map(|(x, _)| x.clone()));
+                                }
+                            },
+                            for (i, (_, name)) in ziele.iter().enumerate() {
+                                option { key: "{i}", value: "{i}", selected: i == gewaehlt_index, "{name}" }
+                            }
+                        }
                     }
                 }
             } }
@@ -142,6 +201,18 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                                                 }
                                             }
                                         }
+                                    }
+                                } else {
+                                    span { class: "leise", "–" }
+                                }
+                            }
+                        }
+                        if mit_anteil {
+                            td { class: "zelle anteil",
+                                if let Some(a) = anteil_von(x) {
+                                    div {
+                                        span { class: "zahl", "{format::kurz(a * 100.0)} %" }
+                                        span { class: "zellbahn", span { class: "balken anteil", style: "width: {a * 100.0:.0}%" } }
                                     }
                                 } else {
                                     span { class: "leise", "–" }
