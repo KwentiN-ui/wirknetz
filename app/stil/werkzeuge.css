@@ -2,12 +2,15 @@
    übernommen. Formen sind für den Zeiger durchsichtig: EINE Fläche nimmt die Ereignisse ab,
    Treffer rechnet Rust. */
 .werkzeug-ansicht { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.werkzeug-kopf { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--linie); flex-wrap: wrap; }
+.werkzeug-kopf { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--linie); flex-wrap: nowrap; min-width: 0; }
+.werkzeug-kopf > * { flex-shrink: 0; }
 .werkzeug-symbol { font-size: 1.1rem; color: var(--akzent); }
 .werkzeug-art { color: var(--leise); font-size: 0.85rem; }
 .werkzeug-name { font-size: 1rem; font-weight: 600; border: 1px solid transparent; border-radius: 4px; padding: 0 0.2rem; background: transparent; font-family: inherit; }
 .werkzeug-name:hover, .werkzeug-name:focus { border-color: #c8ccd0; background: #fff; }
-.werkzeug-beschreibung { color: var(--leise); }
+.werkzeug-kopf > .werkzeug-beschreibung { color: var(--leise); flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.werkzeug-kopf > .werkzeug-werte { flex-shrink: 1; min-width: 0; }
+.werkzeug-werte select { max-width: 12rem; }
 .werkzeug-frei { font-size: 0.8rem; padding: 0 0.4rem; border-radius: 8px; }
 .werkzeug-frei.bestimmt { background: #eef3ee; color: #2e7d32; }
 .werkzeug-frei.offen { background: #e8f0fb; color: #1565c0; }
@@ -59,3 +62,8 @@
 .skizze-entwurf circle { fill: #e37400; }
 .skizze-entwurf .skizze-fang { fill: none; stroke: #e37400; stroke-width: 1.5; }
 .skizze-leer { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); }
+/* Dialog und Rückmeldung oben rechts im Bild: Maße liegen meist unten und links. */
+.werkzeug-ueber { position: absolute; right: 0.5rem; top: 0.5rem; display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; max-width: 26rem; z-index: 5; pointer-events: none; }
+.werkzeug-ueber > * { pointer-events: auto; }
+.werkzeug-binden { min-width: 20rem; }
+.werkzeug-binden .formelfeld, .werkzeug-binden .formelfeld input { width: 100%; }

@@ -103,52 +103,57 @@ pub fn Formelfeld(
         }
         liste.set((0, Vec::new()));
     };
+    // Der Text, den das Feld zeigen soll: nur bei Änderungen von außen gesetzt (Vorschlag
+    // übernommen, neuer Wert). Beim Tippen gehört der Text dem Feld (siehe [`Eingabe`]).
+    let mut bekannt = use_signal(|| wert.peek().clone());
+    let mut soll = use_signal(|| wert.peek().clone());
+    use_effect(move || {
+        let w = wert();
+        if *bekannt.peek() != w {
+            bekannt.set(w.clone());
+            soll.set(w);
+        }
+    });
+    let eingabe = use_callback(move |v: String| {
+        bekannt.set(v.clone());
+        wert.set(v.clone());
+        frage(v);
+    });
+    let taste = use_callback(move |e: KeyboardEvent| {
+        im_feld(&e);
+        let offen = !liste.peek().1.is_empty();
+        let n = liste.peek().1.len();
+        let jetzt = *markiert.peek();
+        match e.key() {
+            Key::ArrowDown if offen => {
+                e.prevent_default();
+                markiert.set((jetzt + 1) % n.max(1));
+            }
+            Key::ArrowUp if offen => {
+                e.prevent_default();
+                markiert.set((jetzt + n.max(1) - 1) % n.max(1));
+            }
+            Key::Enter | Key::Tab if offen => {
+                e.prevent_default();
+                nimm(jetzt);
+            }
+            Key::Escape if offen => {
+                e.stop_propagation();
+                liste.set((0, Vec::new()));
+            }
+            Key::Enter => {
+                e.prevent_default();
+                los.call(());
+            }
+            _ => {}
+        }
+    });
+    let verlassen = use_callback(move |()| liste.set((0, Vec::new())));
     let (_, gezeigt) = liste.read().clone();
     let jetzt = markiert();
     rsx! {
         span { class: "formelfeld",
-            input { r#type: "text", class: "mono", value: "{wert}", placeholder: "{platzhalter}",
-                autocomplete: "off", spellcheck: "false",
-                onmounted: move |e| async move {
-                    if fokus {
-                        let _ = e.data().set_focus(true).await;
-                    }
-                },
-                oninput: move |e| {
-                    let v = e.value();
-                    wert.set(v.clone());
-                    frage(v);
-                },
-                onkeydown: move |e: KeyboardEvent| {
-                    im_feld(&e);
-                    let offen = !liste.peek().1.is_empty();
-                    let n = liste.peek().1.len();
-                    match e.key() {
-                        Key::ArrowDown if offen => {
-                            e.prevent_default();
-                            markiert.set((jetzt + 1) % n.max(1));
-                        }
-                        Key::ArrowUp if offen => {
-                            e.prevent_default();
-                            markiert.set((jetzt + n.max(1) - 1) % n.max(1));
-                        }
-                        Key::Enter | Key::Tab if offen => {
-                            e.prevent_default();
-                            nimm(jetzt);
-                        }
-                        Key::Escape if offen => {
-                            e.stop_propagation();
-                            liste.set((0, Vec::new()));
-                        }
-                        Key::Enter => {
-                            e.prevent_default();
-                            los.call(());
-                        }
-                        _ => {}
-                    }
-                },
-                onblur: move |_| liste.set((0, Vec::new())),
-            }
+            Eingabe { soll, eingabe, taste, verlassen, platzhalter, fokus }
             if !gezeigt.is_empty() {
                 ul { class: "vorschlagsliste", role: "listbox",
                     for (i, v) in gezeigt.into_iter().enumerate() {
@@ -166,6 +171,34 @@ pub fn Formelfeld(
                     }
                 }
             }
+        }
+    }
+}
+
+/// Das Eingabefeld selbst. Es zeichnet sich nur neu, wenn `soll` sich ändert: `value` ist in
+/// Dioxus „flüchtig“ und wird bei jedem Neuzeichnen ins Feld geschrieben, auch unverändert.
+/// Zeichnete das Feld bei jedem Tastendruck neu, schriebe ein verspätetes Neuzeichnen einen
+/// alten Stand zurück und verschluckte schnell getippte Zeichen.
+#[component]
+fn Eingabe(
+    soll: Signal<String>,
+    eingabe: Callback<String>,
+    taste: Callback<KeyboardEvent>,
+    verlassen: Callback<()>,
+    platzhalter: String,
+    fokus: bool,
+) -> Element {
+    rsx! {
+        input { r#type: "text", class: "mono", value: "{soll}", placeholder: "{platzhalter}",
+            autocomplete: "off", spellcheck: "false",
+            onmounted: move |e| async move {
+                if fokus {
+                    let _ = e.data().set_focus(true).await;
+                }
+            },
+            oninput: move |e| eingabe.call(e.value()),
+            onkeydown: move |e| taste.call(e),
+            onblur: move |_| verlassen.call(()),
         }
     }
 }

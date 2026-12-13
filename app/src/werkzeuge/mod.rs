@@ -16,6 +16,7 @@
 //! `fenster.rs` ruft nur [`felder`], wenn ein Werkzeug offen ist; Baum und Ebenenbild
 //! öffnen eines mit [`oeffne`].
 
+pub mod binden;
 pub mod skizze;
 
 use std::sync::Arc;
@@ -113,6 +114,11 @@ pub struct OffenesWerkzeug {
     pub werte: Wertquelle,
     /// Was es im Fenster behält.
     pub sicht: Sicht,
+    /// Ein Wert, der gerade gesetzt oder gebunden wird (der Dialog ist offen).
+    pub binden: Option<binden::Bindewunsch>,
+    /// Eine Umbenennung, die noch läuft: der alte Name und der Zähler der Ablehnungen davor
+    /// (wird sie abgelehnt, gilt der alte Name wieder).
+    pub umbenannt: Option<(String, u64)>,
 }
 
 /// Das geladene Werkzeug.
@@ -181,9 +187,11 @@ impl Werkzeugzustand {
     #[must_use]
     pub fn geladen(self) -> Option<Arc<Werkzeugstand>> {
         let offen = self.offen.read();
-        let name = &offen.as_ref()?.name;
+        let o = offen.as_ref()?;
+        // Während einer Umbenennung gilt der Stand unter dem alten Namen weiter.
+        let passt = |n: &String| *n == o.name || o.umbenannt.as_ref().is_some_and(|(a, _)| a == n);
         match &*self.stand.ergebnis.read() {
-            Abfrage::Da(Some(Ladung::Da(s))) if &s.kopf.name == name => Some(Arc::clone(s)),
+            Abfrage::Da(Some(Ladung::Da(s))) if passt(&s.kopf.name) => Some(Arc::clone(s)),
             _ => None,
         }
     }
@@ -215,6 +223,8 @@ pub fn oeffne(fenster: Fensterzustand, art: Werkzeugart, name: String) {
             name,
             werte: Wertquelle::Zeichnung,
             sicht: Sicht::neu(art),
+            binden: None,
+            umbenannt: None,
         }));
     }
 }
@@ -236,6 +246,78 @@ pub fn sende(fenster: Fensterzustand, befehl: Werkzeugbefehl, erledigt: &str) {
         },
         erledigt,
     );
+}
+
+/// Benennt das offene Werkzeug um, mit allen Verweisen; die Ansicht folgt dem neuen Namen
+/// gleich und kehrt zum alten zurück, wenn `dienst` ablehnt.
+pub fn benenne(fenster: Fensterzustand, neu: &str) {
+    let neu = neu.trim().to_owned();
+    let Some(o) = fenster.werkzeug.offen.peek().clone() else {
+        return;
+    };
+    if neu.is_empty() || neu == o.name || o.umbenannt.is_some() {
+        return;
+    }
+    if !binden::ist_name(&neu) {
+        melde(
+            fenster,
+            t!(
+                "Ein Name beginnt mit einem Buchstaben und hat nur Buchstaben, Ziffern und _.",
+                "A name starts with a letter and has only letters, digits and _."
+            ),
+            true,
+        );
+        return;
+    }
+    let vorher = fenster.aendern.peek().abgelehnt;
+    crate::aendern::fuehre(
+        fenster,
+        crate::aendern::Ziel {
+            datei: o.datei,
+            ebene: Ebenenwahl::Oberste,
+        },
+        Befehl::Umbenennen {
+            element: format!("werkzeug:{}", o.name),
+            neu: neu.clone(),
+        },
+        t!(
+            "Umbenannt, auch überall, wo der Name vorkommt",
+            "Renamed, also everywhere the name occurs"
+        ),
+    );
+    let mut offen = fenster.werkzeug.offen;
+    offen.with_mut(|w| {
+        if let Some(w) = w {
+            w.umbenannt = Some((std::mem::replace(&mut w.name, neu), vorher));
+        }
+    });
+}
+
+/// Schließt eine laufende Umbenennung ab: zurück zum alten Namen nach einer Ablehnung,
+/// sonst gilt der neue, sobald kein Befehl mehr läuft.
+fn umbenennung_pruefen(fenster: &Fensterzustand) {
+    let (abgelehnt, laeuft) = {
+        let a = fenster.aendern.read();
+        (a.abgelehnt, a.laeuft)
+    };
+    let mut offen = fenster.werkzeug.offen;
+    let Some((alt, vorher)) = offen.peek().as_ref().and_then(|o| o.umbenannt.clone()) else {
+        return;
+    };
+    if abgelehnt != vorher {
+        offen.with_mut(|w| {
+            if let Some(w) = w {
+                w.name = alt;
+                w.umbenannt = None;
+            }
+        });
+    } else if !laeuft {
+        offen.with_mut(|w| {
+            if let Some(w) = w {
+                w.umbenannt = None;
+            }
+        });
+    }
 }
 
 /// Sagt etwas zum Werkzeug (etwa, was für eine Bedingung zu wählen ist).
@@ -280,19 +362,33 @@ fn lade((ordner, anfrage, _): Schluessel) -> Ladung {
 type Listenschluessel = (OrdnerZeiger, DateiPfad, Ordnerstand);
 
 /// Die Werkzeuge einer Datei (Arbeitsfaden).
-fn werkzeuge_von(
-    (ordner, datei, _): Listenschluessel,
-) -> Result<Vec<protokoll::WerkzeugEintrag>, String> {
+fn werkzeuge_von((ordner, datei, _): Listenschluessel) -> Result<Dateiinhalt, String> {
     ordner
         .0
         .bestand()
         .uebersicht(&protokoll::UebersichtAnfrage { datei, unter: None })
-        .map(|u| u.werkzeuge)
+        .map(|u| Dateiinhalt {
+            werkzeuge: u.werkzeuge,
+            groessen: u
+                .groessen
+                .into_iter()
+                .map(|g| g.name.to_string())
+                .filter(|n| !n.contains('.'))
+                .collect(),
+        })
         .map_err(|f| f.to_string())
 }
 
-/// Die Werkzeuge einer Datei oder warum sie fehlen; `None` ohne offene Datei.
-type Listenstand = Option<Result<Vec<protokoll::WerkzeugEintrag>, String>>;
+/// Was der Rahmen von der Datei braucht: ihre Werkzeuge und die Namen ihrer Größen (für
+/// „neue Größe anlegen und binden“).
+#[derive(Debug, Clone, PartialEq)]
+struct Dateiinhalt {
+    werkzeuge: Vec<protokoll::WerkzeugEintrag>,
+    groessen: Vec<String>,
+}
+
+/// Der Inhalt der offenen Datei oder warum er fehlt; `None` ohne offene Datei.
+type Listenstand = Option<Result<Dateiinhalt, String>>;
 
 /// Die Werkzeuge der offenen Datei.
 fn use_werkzeuge() -> Signal<Abfrage<Listenstand>> {
@@ -316,6 +412,8 @@ fn use_werkzeuge() -> Signal<Abfrage<Listenstand>> {
 fn Werkzeugansicht() -> Element {
     let fenster = use_context::<Fensterzustand>();
     let z = fenster.werkzeug;
+    let inhalt = use_werkzeuge();
+    use_effect(move || umbenennung_pruefen(&fenster));
     use_rechnung_in(
         move || {
             let projekt = fenster.projekt.read();
@@ -371,6 +469,10 @@ fn Werkzeugansicht() -> Element {
     };
     let e = eintrag(art);
     let stand = z.geladen();
+    let groessen = match &*inhalt.read() {
+        Abfrage::Da(Some(Ok(d))) => d.groessen.clone(),
+        _ => Vec::new(),
+    };
     let hinweis = match &*z.stand.ergebnis.read() {
         Abfrage::Da(Some(Ladung::Fehlt)) => Some(
             t!(
@@ -393,7 +495,10 @@ fn Werkzeugansicht() -> Element {
             div { class: "werkzeug-flaeche",
                 if stand.is_some() {
                     {(e.flaeche)()}
-                    div { class: "bild-ueber", crate::ebene::leiste::Rueckmeldung {} }
+                    div { class: "werkzeug-ueber",
+                        binden::Bindedialog { groessen }
+                        crate::ebene::leiste::Rueckmeldung {}
+                    }
                 } else {
                     p { class: "leise", {t!("Lädt …", "Loading …")} }
                 }
@@ -507,7 +612,9 @@ fn Kopf(art: Werkzeugart) -> Element {
         div { class: "werkzeug-kopf",
             span { class: "werkzeug-symbol", "{e.symbol}" }
             span { class: "werkzeug-art", "{(e.name)()}" }
-            span { class: "werkzeug-name", "{o.name}" }
+            for n in std::iter::once(o.name.clone()) {
+                Namensfeld { key: "{n}", name: n.clone() }
+            }
             if let Some(u) = einheit {
                 span { class: "einheit", "[{u}]" }
             }
@@ -587,6 +694,50 @@ fn Kopf(art: Werkzeugart) -> Element {
     }
 }
 
+/// Der Name im Kopf, änderbar: Eingabe oder Verlassen des Felds benennt um, überall.
+#[component]
+fn Namensfeld(name: String) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    // Ungesteuert (`initial_value`), damit schnelles Tippen keine Zeichen verliert; Esc baut
+    // das Feld mit dem alten Namen neu (`fassung`).
+    let mut wert = use_signal(|| name.clone());
+    let mut fassung = use_signal(|| 0u32);
+    let breite = name.chars().count().max(4);
+    rsx! {
+        {std::iter::once(fassung()).map(|f| {
+            let name = name.clone();
+            rsx! {
+                input {
+                    key: "{f}",
+                    r#type: "text",
+                    class: "werkzeug-name mono",
+                    size: "{breite}",
+                    title: t!("Umbenennen: auch überall, wo der Name vorkommt", "Rename: also everywhere the name occurs"),
+                    initial_value: "{name}",
+                    oninput: move |e| wert.set(e.value()),
+                    onchange: move |_| benenne(fenster, &wert.peek()),
+                    onkeydown: move |e: KeyboardEvent| {
+                        crate::tasten::im_feld(&e);
+                        match e.key() {
+                            Key::Enter => {
+                                e.prevent_default();
+                                benenne(fenster, &wert.peek());
+                                crate::tasten::fokus_zurueck();
+                            }
+                            Key::Escape => {
+                                wert.set(name.clone());
+                                fassung.with_mut(|f| *f = f.wrapping_add(1));
+                                crate::tasten::fokus_zurueck();
+                            }
+                            _ => {}
+                        }
+                    },
+                }
+            }
+        })}
+    }
+}
+
 /// Links: die Werkzeuge der offenen Datei; Klick öffnet, oben zurück zur Ebene.
 #[component]
 fn Werkzeugliste() -> Element {
@@ -610,7 +761,7 @@ fn Werkzeugliste() -> Element {
             match &*liste.read() {
                 Abfrage::Da(Some(Ok(w))) => rsx! {
                     ul { class: "baum-liste",
-                        for w in w.iter().cloned() {
+                        for w in w.werkzeuge.iter().cloned() {
                             li { key: "{w.name}",
                                 button {
                                     r#type: "button",
@@ -645,6 +796,8 @@ fn Seitenfeld() -> Element {
     };
     let ergebnisse =
         skizze::live_ergebnisse(fenster.werkzeug).unwrap_or_else(|| s.ergebnisse.clone());
+    let n = s.kopf.name.clone();
+    let punkt = skizze::gewaehlter_punkt(fenster.werkzeug);
     let wert = |w: Option<f64>, einheit: &str| {
         w.map_or_else(|| "–".to_owned(), |w| mit_einheit(w, einheit, 4))
     };
@@ -663,7 +816,7 @@ fn Seitenfeld() -> Element {
                         for e in ergebnisse.iter() {
                             tr {
                                 class: if e.nutzer.is_empty() { "" } else { "genutzt" },
-                                title: if e.nutzer.is_empty() { String::new() } else { t!(format!("genutzt in: {}", e.nutzer.join(", ")), format!("used in: {}", e.nutzer.join(", "))) },
+                                title: if e.nutzer.is_empty() { format!("{}({n})", e.funktion) } else { t!(format!("{}({n}), genutzt in: {}", e.funktion, e.nutzer.join(", ")), format!("{}({n}), used in: {}", e.funktion, e.nutzer.join(", "))) },
                                 td { class: "beschreibung", "{e.beschreibung}" }
                                 td { class: "zeichen", "{e.zeichen}" }
                                 td { class: "wert", "{wert(e.wert, &e.einheit)}" }
@@ -673,9 +826,21 @@ fn Seitenfeld() -> Element {
                 }
                 p { class: "leise klein",
                     {t!(
-                        "In Formeln als Funktion: area(Name), inertia_x(Name) …",
-                        "In formulas as a function: area(Name), inertia_x(Name) …"
+                        format!("In Formeln: area({n}), inertia_x({n}) … (Name der Funktion beim Überfahren einer Zeile)"),
+                        format!("In formulas: area({n}), inertia_x({n}) … (function name when hovering a row)")
                     )}
+                }
+                p { class: "leise klein",
+                    {match &punkt {
+                        Some(p) => t!(
+                            format!("Um den gewählten Punkt {p}: inertia_x({n}, {p}), inertia_y({n}, {p}), inertia_xy({n}, {p}), centroid_x({n}, {p}) …"),
+                            format!("About the selected point {p}: inertia_x({n}, {p}), inertia_y({n}, {p}), inertia_xy({n}, {p}), centroid_x({n}, {p}) …")
+                        ),
+                        None => t!(
+                            format!("Um einen Punkt der Skizze: inertia_x({n}, A) … (einen Punkt wählen)"),
+                            format!("About a sketch point: inertia_x({n}, A) … (select a point)")
+                        ),
+                    }}
                 }
             }
             if !s.bindungen.is_empty() {
