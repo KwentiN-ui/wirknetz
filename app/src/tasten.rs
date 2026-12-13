@@ -30,6 +30,9 @@ pub enum Kuerzel {
     NeuerBlock,
     /// Gewähltes zu einem Baustein machen (Strg+G), nur in Bauen.
     ZuBaustein,
+    /// Eine Taste des offenen Werkzeugs (Skizze …): dessen eigene Tabelle
+    /// (`werkzeuge::taste_fuer`) geht in Bauen vor den Tasten des Ebenenbilds.
+    Werkzeug(crate::werkzeuge::Taste),
 }
 
 /// Die Tabelle: welches Kürzel eine Taste mit diesen Umschaltern in dieser Vorwahl
@@ -41,11 +44,18 @@ pub fn kuerzel(
     umschalt: bool,
     alt: bool,
     vorwahl: Vorwahl,
+    werkzeug: Option<protokoll::Werkzeugart>,
 ) -> Option<Kuerzel> {
     if alt {
         return None;
     }
     let bauen = vorwahl == Vorwahl::Bauen;
+    if bauen
+        && !strg
+        && let Some(art) = werkzeug
+    {
+        return crate::werkzeuge::taste_fuer(art, taste, umschalt).map(Kuerzel::Werkzeug);
+    }
     let zeichen = match taste {
         Key::Character(c) => Some(c.to_lowercase()),
         _ => None,
@@ -104,53 +114,64 @@ mod tests {
         let b = Vorwahl::Bauen;
         let f = Vorwahl::Fragen;
         assert_eq!(
-            kuerzel(&z("o"), true, false, false, f),
+            kuerzel(&z("o"), true, false, false, f, None),
             Some(Kuerzel::DateiWaehlen)
         );
         assert_eq!(
-            kuerzel(&z("O"), true, false, false, b),
+            kuerzel(&z("O"), true, false, false, b, None),
             Some(Kuerzel::DateiWaehlen)
         );
         assert_eq!(
-            kuerzel(&z("z"), true, false, false, f),
+            kuerzel(&z("z"), true, false, false, f, None),
             Some(Kuerzel::Rueckgaengig)
         );
         assert_eq!(
-            kuerzel(&z("Z"), true, true, false, b),
+            kuerzel(&z("Z"), true, true, false, b, None),
             Some(Kuerzel::Wiederholen)
         );
         assert_eq!(
-            kuerzel(&z("y"), true, false, false, b),
+            kuerzel(&z("y"), true, false, false, b, None),
             Some(Kuerzel::Wiederholen)
         );
         assert_eq!(
-            kuerzel(&z("n"), false, false, false, b),
+            kuerzel(&z("n"), false, false, false, b, None),
             Some(Kuerzel::NeueGroesse)
         );
         assert_eq!(
-            kuerzel(&z("t"), false, false, false, b),
+            kuerzel(&z("t"), false, false, false, b, None),
             Some(Kuerzel::NeuesTeil)
         );
         assert_eq!(
-            kuerzel(&z("b"), false, false, false, b),
+            kuerzel(&z("b"), false, false, false, b, None),
             Some(Kuerzel::NeuerBlock)
         );
         assert_eq!(
-            kuerzel(&z("g"), true, false, false, b),
+            kuerzel(&z("g"), true, false, false, b, None),
             Some(Kuerzel::ZuBaustein)
         );
         assert_eq!(
-            kuerzel(&Key::Delete, false, false, false, b),
+            kuerzel(&Key::Delete, false, false, false, b, None),
             Some(Kuerzel::Loeschen)
         );
         assert_eq!(
-            kuerzel(&Key::Escape, false, false, false, f),
+            kuerzel(&Key::Escape, false, false, false, f, None),
             Some(Kuerzel::Abbrechen)
         );
         // Bauen-Kürzel gelten in Fragen nicht, Alt nie.
-        assert_eq!(kuerzel(&z("n"), false, false, false, f), None);
-        assert_eq!(kuerzel(&Key::Delete, false, false, false, f), None);
-        assert_eq!(kuerzel(&z("z"), true, false, true, b), None);
-        assert_eq!(kuerzel(&z("x"), false, false, false, b), None);
+        assert_eq!(kuerzel(&z("n"), false, false, false, f, None), None);
+        assert_eq!(kuerzel(&Key::Delete, false, false, false, f, None), None);
+        assert_eq!(kuerzel(&z("z"), true, false, true, b, None), None);
+        assert_eq!(kuerzel(&z("x"), false, false, false, b, None), None);
+        // Ist ein Werkzeug offen, gehen seine Tasten vor (N: rechtwinklig statt neue Größe);
+        // Strg+Z bleibt Rückgängig.
+        let skizze = Some(protokoll::Werkzeugart::Skizze);
+        assert!(matches!(
+            kuerzel(&z("n"), false, false, false, b, skizze),
+            Some(Kuerzel::Werkzeug(_))
+        ));
+        assert_eq!(
+            kuerzel(&z("z"), true, false, false, b, skizze),
+            Some(Kuerzel::Rueckgaengig)
+        );
     }
 }

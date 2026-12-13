@@ -22,7 +22,8 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use protokoll::{
-    DateiPfad, Meldungsart, Ordnerstand, WerkzeugAnfrage, Werkzeugart, Werkzeugstand, Wertquelle,
+    Befehl, DateiPfad, Ebenenwahl, Meldungsart, Ordnerstand, WerkzeugAnfrage, Werkzeugart,
+    Werkzeugbefehl, Werkzeugstand, Wertquelle, ZiehAnfrage, ZiehAntwort,
 };
 
 use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
@@ -43,6 +44,29 @@ pub struct Eintrag {
     pub flaeche: fn() -> Element,
     /// Seine Werkzeugleiste unter dem Kopf.
     pub leiste: fn() -> Element,
+    /// Seine Tasten: welche Taste (ohne Strg) was auslöst.
+    pub taste: fn(&Key, bool) -> Option<Taste>,
+}
+
+/// Eine Taste eines Werkzeugs, je Werkzeug (für die Tabelle in `tasten.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Taste {
+    /// Eine Taste der Skizze.
+    Skizze(skizze::Taste),
+}
+
+/// Die Taste `taste` im offenen Werkzeug der Art `art` (ohne Strg; `umschalt` gedrückt).
+#[must_use]
+pub fn taste_fuer(art: Werkzeugart, taste: &Key, umschalt: bool) -> Option<Taste> {
+    (eintrag(art).taste)(taste, umschalt)
+}
+
+/// Führt eine Taste des offenen Werkzeugs aus; `true`, wenn sie etwas getan hat.
+#[must_use]
+pub fn taste(fenster: Fensterzustand, t: Taste) -> bool {
+    match t {
+        Taste::Skizze(t) => skizze::taste(fenster, t),
+    }
 }
 
 /// Der Eintrag eines Werkzeugs. Vollständig: Ein neues Werkzeug ist hier ein neuer Zweig.
@@ -109,6 +133,12 @@ pub struct Werkzeugzustand {
     pub offen: Signal<Option<OffenesWerkzeug>>,
     /// Der zuletzt geladene Stand (die Mitte lädt).
     pub stand: Rechnung<Option<Ladung>>,
+    /// Wohin gerade gezogen wird (`None`: es wird nicht gezogen). Die Mitte löst live.
+    pub zug: Signal<Option<ZiehAnfrage>>,
+    /// Die Antworten auf das Ziehen (höchstens eine Rechnung und eine wartende).
+    pub zugantwort: Rechnung<Option<ZiehAntwort>>,
+    /// Die gezogene Lage, bis der neue Stand geladen ist.
+    pub live: Signal<Option<ZiehAntwort>>,
 }
 
 impl Werkzeugzustand {
@@ -118,6 +148,9 @@ impl Werkzeugzustand {
         Self {
             offen: Signal::new(None),
             stand: Rechnung::neu(),
+            zug: Signal::new(None),
+            zugantwort: Rechnung::neu(),
+            live: Signal::new(None),
         }
     }
 
@@ -125,6 +158,22 @@ impl Werkzeugzustand {
     #[must_use]
     pub fn ist_offen(self) -> bool {
         self.offen.read().is_some()
+    }
+
+    /// Die Art des offenen Werkzeugs, ohne die Ansicht daran zu binden (für Tasten).
+    #[must_use]
+    pub fn offene_art(self) -> Option<Werkzeugart> {
+        self.offen.peek().as_ref().map(|o| o.sicht.art())
+    }
+
+    /// Die Wertquelle des offenen Werkzeugs.
+    #[must_use]
+    pub fn werte(self) -> Wertquelle {
+        self.offen
+            .peek()
+            .as_ref()
+            .map(|o| o.werte.clone())
+            .unwrap_or_default()
     }
 
     /// Der geladene Stand des offenen Werkzeugs; `None`, solange er lädt oder ein anderes
@@ -168,6 +217,31 @@ pub fn oeffne(fenster: Fensterzustand, art: Werkzeugart, name: String) {
             sicht: Sicht::neu(art),
         }));
     }
+}
+
+/// Schickt einen Befehl an das offene Werkzeug (rückgängig wie jeder Befehl).
+pub fn sende(fenster: Fensterzustand, befehl: Werkzeugbefehl, erledigt: &str) {
+    let Some(o) = fenster.werkzeug.offen.peek().clone() else {
+        return;
+    };
+    crate::aendern::fuehre(
+        fenster,
+        crate::aendern::Ziel {
+            datei: o.datei,
+            ebene: Ebenenwahl::Oberste,
+        },
+        Befehl::Werkzeug {
+            werkzeug: o.name,
+            befehl,
+        },
+        erledigt,
+    );
+}
+
+/// Sagt etwas zum Werkzeug (etwa, was für eine Bedingung zu wählen ist).
+pub fn melde(fenster: Fensterzustand, text: impl Into<String>, fehler: bool) {
+    let mut aendern = fenster.aendern;
+    aendern.with_mut(|a| a.melde(text, fehler));
 }
 
 /// Schließt das offene Werkzeug: Bauen zeigt wieder die Ebene.
@@ -261,6 +335,37 @@ fn Werkzeugansicht() -> Element {
         |k| k.map(lade),
         z.stand,
     );
+    // Ziehen: live lösen, ohne zu speichern.
+    use_rechnung_in(
+        move || {
+            let zug = z.zug.read().clone()?;
+            let projekt = fenster.projekt.read();
+            Some((
+                OrdnerZeiger(Arc::clone(&projekt.offen()?.projekt.ordner)),
+                zug,
+            ))
+        },
+        |k| k.and_then(|(o, a)| o.0.bestand().ziehe_werkzeug(&a).ok()),
+        z.zugantwort,
+    );
+    use_effect(move || {
+        let mut live = z.live;
+        if let Abfrage::Da(Some(a)) = &*z.zugantwort.ergebnis.read()
+            && a.lage.is_some()
+            && z.zug.peek().is_some()
+        {
+            live.set(Some(a.clone()));
+        }
+    });
+    // Ein neuer Stand oder eine Ablehnung beendet die gezogene Lage.
+    use_effect(move || {
+        let _ = z.stand.ergebnis.read();
+        let _ = fenster.aendern.read().abgelehnt;
+        let mut live = z.live;
+        if z.zug.peek().is_none() && live.peek().is_some() {
+            live.set(None);
+        }
+    });
     let Some(art) = z.offen.read().as_ref().map(|o| o.sicht.art()) else {
         return rsx! {};
     };
@@ -288,6 +393,7 @@ fn Werkzeugansicht() -> Element {
             div { class: "werkzeug-flaeche",
                 if stand.is_some() {
                     {(e.flaeche)()}
+                    div { class: "bild-ueber", crate::ebene::leiste::Rueckmeldung {} }
                 } else {
                     p { class: "leise", {t!("Lädt …", "Loading …")} }
                 }
@@ -393,6 +499,10 @@ fn Kopf(art: Werkzeugart) -> Element {
     let bestimmt = stand.as_ref().map(|s| Bestimmtheit::von(s).anzeige());
     let einheit = stand.as_ref().and_then(|s| s.kopf.einheit.clone());
     let beschreibung = stand.as_ref().and_then(|s| s.kopf.beschreibung.clone());
+    let (zurueck, vor) = {
+        let a = fenster.aendern.read();
+        (a.geschichte.kann_zurueck(), a.geschichte.kann_vor())
+    };
     rsx! {
         div { class: "werkzeug-kopf",
             span { class: "werkzeug-symbol", "{e.symbol}" }
@@ -450,6 +560,22 @@ fn Kopf(art: Werkzeugart) -> Element {
                 }
             }
             span { class: "werkzeug-luecke" }
+            button {
+                r#type: "button",
+                class: "werkzeug-knopf",
+                title: t!("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)"),
+                disabled: !zurueck,
+                onclick: move |_| crate::aendern::rueckgaengig(fenster),
+                "↶"
+            }
+            button {
+                r#type: "button",
+                class: "werkzeug-knopf",
+                title: t!("Wiederholen (Strg+Y)", "Redo (Ctrl+Y)"),
+                disabled: !vor,
+                onclick: move |_| crate::aendern::wiederholen(fenster),
+                "↷"
+            }
             button {
                 r#type: "button",
                 class: "werkzeug-knopf",

@@ -480,3 +480,81 @@ pub(crate) fn bedingungen(
         }
     }
 }
+
+/// Der Entwurf in Arbeit: gestrichelte Vorschau bis zum Zeiger, gefangene Punkte als Ring.
+pub(crate) fn entwurf(
+    entwurf: &[super::zeichnen::Anker],
+    zeiger: Option<super::zeichnen::Anker>,
+    art: Option<super::zeichnen::Zeichenart>,
+    l: &[Skizzenlage],
+    k: Kamera,
+) -> Element {
+    use super::zeichnen::{Anker, Zeichenart, bogenpunkte};
+    use std::fmt::Write as _;
+    let Some(art) = art else {
+        return rsx! {};
+    };
+    let mut anker: Vec<Skizzenlage> = entwurf.iter().filter_map(|a| a.lage(l)).collect();
+    if let Some(z) = zeiger.and_then(|z| z.lage(l)) {
+        anker.push(z);
+    }
+    let schirm = |p: Skizzenlage| geometrie::zum_schirm(k, p);
+    let zug = |punkte: &[Skizzenlage]| {
+        let mut d = String::new();
+        for (i, p) in punkte.iter().enumerate() {
+            let q = schirm(*p);
+            let _ = write!(
+                d,
+                "{}{:.1},{:.1} ",
+                if i == 0 { "M" } else { "L" },
+                q.x,
+                q.y
+            );
+        }
+        d
+    };
+    let d = match art {
+        Zeichenart::Punkt => String::new(),
+        Zeichenart::Linie => zug(&anker),
+        // Anfang und Ende als Strecke, mit dem dritten Punkt der Bogen durch ihn.
+        Zeichenart::Bogen => match anker.as_slice() {
+            [a, b] => zug(&[*a, *b]),
+            [a, b, c, ..] => zug(&bogenpunkte(*a, *b, *c)),
+            _ => String::new(),
+        },
+        Zeichenart::Kreis => match anker.as_slice() {
+            [m, r, ..] => {
+                let mm = schirm(*m);
+                let rad = laenge(sub(*r, *m)) * k.zoom();
+                format!(
+                    "M{:.1},{:.1} a{rad:.1},{rad:.1} 0 1,0 {:.1},0 a{rad:.1},{rad:.1} 0 1,0 {:.1},0",
+                    mm.x - rad,
+                    mm.y,
+                    2.0 * rad,
+                    -2.0 * rad
+                )
+            }
+            _ => String::new(),
+        },
+    };
+    let gesetzt: Vec<Schirmpunkt> = anker
+        .iter()
+        .take(entwurf.len())
+        .map(|p| schirm(*p))
+        .collect();
+    let fang = zeiger.and_then(|z| {
+        let auf_punkt = matches!(z, Anker::Alt(_) | Anker::Ursprung);
+        z.lage(l).map(|p| (schirm(p), auf_punkt))
+    });
+    rsx! {
+        g { class: "skizze-entwurf",
+            path { d }
+            for (i, q) in gesetzt.into_iter().enumerate() {
+                circle { key: "{i}", cx: q.x, cy: q.y, r: 3 }
+            }
+            if let Some((q, auf_punkt)) = fang {
+                circle { class: "skizze-fang", cx: q.x, cy: q.y, r: if auf_punkt { 7 } else { 4 } }
+            }
+        }
+    }
+}
