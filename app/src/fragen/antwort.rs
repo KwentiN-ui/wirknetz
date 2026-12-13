@@ -137,6 +137,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                             }
                         },
                     }
+                    if let Some(n) = &e.nachbarn { div { class: "ergebnis-nachbarn leise", "{n}" } }
                     super::band::KopfBand { name: e.name.clone() }
                     super::band::KopfVonBis { name: e.name.clone() }
                 }
@@ -375,6 +376,9 @@ fn Fehleranzeige(fehler: FrageFehler, stand: Fragestand) -> Element {
                     {t!("als Zusatzblock der Frage übernehmen", "take over as extra block of the question")}
                 }
             })
+        }
+        FrageFehler::NichtInMenge { .. } => {
+            Some(rsx! { super::diskret::NaechsteWerte { fehler: fehler.clone() } })
         }
         _ => None,
     };

@@ -10,7 +10,7 @@ use protokoll::{
     Laufkurve, Laufmarke, Markenart, Verzeichnis,
 };
 
-use crate::diagramm::achsen;
+use crate::diagramm::{achsen, zeilen};
 use crate::format::{anzahl_f64, mit_einheit};
 
 /// Rand links für die Beschriftung der Streifen.
@@ -175,21 +175,6 @@ pub fn einheiten_schoen(formel: &str) -> String {
         rest = nach.get(zu + 1..).unwrap_or_default();
     }
     aus.push_str(rest);
-    aus
-}
-
-/// Bricht einen Text an Leerzeichen in Zeilen von höchstens etwa `breite` Zeichen.
-fn zeilen(text: &str, breite: usize) -> Vec<String> {
-    let mut aus: Vec<String> = Vec::new();
-    for wort in text.split_whitespace() {
-        match aus.last_mut() {
-            Some(z) if z.chars().count() + 1 + wort.chars().count() <= breite => {
-                z.push(' ');
-                z.push_str(wort);
-            }
-            _ => aus.push(wort.to_owned()),
-        }
-    }
     aus
 }
 

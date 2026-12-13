@@ -88,6 +88,8 @@ pub struct Fragestand {
     pub gespeichert: Option<String>,
     /// Der Verlauf unten: über welche bekannte Größe, mit welcher Spanne.
     pub verlauf: Option<Verlaufswahl>,
+    /// Der Verlauf unten über die Zeilen einer Auswahl (statt über eine Größe).
+    pub wahlverlauf: Option<protokoll::AuswahlName>,
 }
 
 /// Wahl des Verlaufs: über welche bekannte Größe, wahlweise mit eigener Spanne.
@@ -108,6 +110,7 @@ impl Fragestand {
             vorgabe: Suchvorgabe::default(),
             gespeichert: None,
             verlauf: None,
+            wahlverlauf: None,
         }
     }
 
@@ -124,6 +127,7 @@ impl Fragestand {
             vorgabe: Suchvorgabe::aus_abfrage(roh()),
             gespeichert,
             verlauf: None,
+            wahlverlauf: None,
         }
     }
 
@@ -305,6 +309,7 @@ impl Fragestand {
     /// Wählt den Verlauf über `g` (eine neue Größe beginnt ohne eigene Spanne); dieselbe
     /// noch einmal schließt ihn.
     pub fn waehle_verlauf(&mut self, g: GroesseName) {
+        self.wahlverlauf = None;
         self.verlauf = match self.verlauf.take() {
             Some(v) if v.ueber == g => None,
             _ => Some(Verlaufswahl {
@@ -314,8 +319,33 @@ impl Fragestand {
         };
     }
 
+    /// Zeigt unten den Verlauf über die Zeilen einer Auswahl (statt über eine Größe) oder
+    /// keinen.
+    pub fn zeige_wahlverlauf(&mut self, a: Option<protokoll::AuswahlName>) {
+        if a.is_some() {
+            self.verlauf = None;
+        }
+        self.wahlverlauf = a;
+    }
+
+    /// Der gültige Verlauf über eine Auswahl: nur, solange die Frage sie wählt.
+    #[must_use]
+    pub fn wahlverlaufwahl(&self) -> Option<&protokoll::AuswahlName> {
+        self.wahlverlauf
+            .as_ref()
+            .filter(|a| self.frage.wahlen.iter().any(|w| &w.auswahl == *a))
+    }
+
+    /// Wählt eine Zeile einer Auswahl (eine frühere Wahl derselben Auswahl weicht).
+    pub fn waehle(&mut self, w: protokoll::Wahl) {
+        self.frage.waehle(w);
+    }
+
     /// Zeigt den Verlauf über `g` (bleibt er, bleibt seine Spanne) oder keinen.
     pub fn zeige_verlauf(&mut self, g: Option<GroesseName>) {
+        if g.is_some() {
+            self.wahlverlauf = None;
+        }
         self.verlauf = match (self.verlauf.take(), g) {
             (Some(v), Some(g)) if v.ueber == g => Some(v),
             (_, Some(g)) => Some(Verlaufswahl {

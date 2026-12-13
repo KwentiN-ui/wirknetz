@@ -148,6 +148,8 @@ pub fn Schieber(name: GroesseName, text: String, info: Option<GroesseInfo>) -> E
     let (bereich, wertart) = info
         .as_ref()
         .map_or((None, Wertart::Positiv), |i| (i.bereich, i.wertart));
+    // Eine Größe mit Wertemenge rastet auf ihre erlaubten Werte.
+    let menge = info.as_ref().map(|i| i.menge.clone()).unwrap_or_default();
     let Some(skala) = Skala::neu(bereich, wertart, anker().unwrap_or(jetzt)) else {
         return rsx! {};
     };
@@ -181,7 +183,7 @@ pub fn Schieber(name: GroesseName, text: String, info: Option<GroesseInfo>) -> E
                     let Ok(s) = e.value().parse::<f64>() else { return; };
                     let Some(a) = *anker.peek() else { return; };
                     let Some(sk) = Skala::neu(bereich, wertart, a) else { return; };
-                    let neu = format!("{}", gerundet(sk.wert(s)));
+                    let neu = format!("{}", gerundet(super::diskret::gerastet(&menge, sk.wert(s))));
                     let g = name.clone();
                     lage.aendere(move |st| st.setze_wert(&g, neu));
                 }
