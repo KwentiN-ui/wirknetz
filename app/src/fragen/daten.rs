@@ -242,6 +242,19 @@ pub fn suche_nachweise(
     ordner.0.bestand().suche_nachweise(&anfrage)
 }
 
+/// Schlüssel der Stützpunkte einer Kennlinie.
+pub type StuetzSchluessel = (OrdnerZeiger, protokoll::StuetzpunktAnfrage, Ordnerstand);
+
+/// Die Stützpunkte einer Kennlinie (höchstens [`protokoll::HOECHSTENS`]).
+///
+/// # Errors
+/// Unbekanntes Modell oder der Block ist keine Kennlinie.
+pub fn stuetzpunkte(
+    (ordner, anfrage, _): StuetzSchluessel,
+) -> Result<Liste<protokoll::Stuetzpunkt>, FrageFehler> {
+    ordner.0.bestand().stuetzpunkte(&anfrage)
+}
+
 /// Eine Suchanfrage.
 #[must_use]
 pub fn suchanfrage(frage: &Frage, text: &str, art: Option<Art>) -> SuchAnfrage {

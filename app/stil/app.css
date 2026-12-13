@@ -175,6 +175,15 @@ input.wertfeld.leer { border-color: var(--warnung); }
 .berechnet { font-family: var(--mono); color: var(--leise); }
 .feldmeldung { font-size: 12px; color: var(--fehler); max-width: 14rem; }
 details.abschnitt summary { font-weight: 600; cursor: pointer; padding: 0.2rem 0; }
+button.abschnitt-kopf { border: 0; background: none; padding: 0.2rem 0; font-weight: 600; min-height: 0; display: flex; gap: 0.25rem; align-items: baseline; }
+button.abschnitt-kopf:disabled { opacity: 1; cursor: default; color: var(--text); }
+.unterkopf { font-size: 12px; font-weight: 600; color: var(--leise); margin: 0.4rem 0 0.15rem; }
+ul.zusatzbloecke, ul.zusatzgroessen { list-style: none; margin: 0 0 0.3rem; padding: 0; }
+.zusatzblock, ul.zusatzgroessen li { padding: 0.2rem 0.3rem; border-radius: var(--r-klein); }
+.zusatzblock.fehler, ul.zusatzgroessen li.fehler { background: #fde7ea; }
+.zusatztext { white-space: pre-wrap; display: block; font-size: 12px; }
+.lesefehler { color: var(--fehler); font-size: 12px; display: block; }
+textarea.zusatz { width: 100%; font-family: var(--mono); font-size: 12px; }
 .punkte { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.25rem 0; }
 ul.gewaehlt { list-style: none; margin: 0.2rem 0; padding: 0; }
 ul.gewaehlt li { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
@@ -206,6 +215,32 @@ ul.gewaehlt li { display: flex; align-items: center; justify-content: space-betw
 .bahn .grenze { position: absolute; left: 80%; top: -2px; bottom: -2px; width: 2px; background: var(--text); }
 .hinweise .hinweis { margin: 0.3rem 0; }
 .hinweise .widerspruch { color: var(--fehler); }
+/* Fälle und Kennlinien der Antwort */
+.faelle h3 { margin: 0.75rem 0 0.35rem; }
+.fall { border-radius: var(--r-klein); }
+.fall.gewechselt { animation: aufleuchten 2.5s ease-out; }
+@keyframes aufleuchten { from { background: var(--hervor); } to { background: transparent; } }
+button.fall-kopf { border: 0; background: none; width: 100%; text-align: left; display: flex; gap: 0.25rem; align-items: baseline; flex-wrap: wrap; padding: 0.2rem 0.4rem; }
+button.fall-kopf:hover { background: var(--flaeche); }
+.fall-kopf .aktiv, .faelle-liste li.aktiv .fallname { font-weight: 650; color: var(--akzent); }
+.klappzeichen { width: 1em; color: var(--leise); }
+.faelle-liste { margin: 0.2rem 0 0.4rem 1.6rem; padding: 0; font-size: 13px; }
+.faelle-liste li.aktiv { background: var(--akzent-leise); }
+table.stufen, table.pruefungen, table.stuetzpunkte { border-collapse: collapse; font-size: 12px; margin: 0.3rem 0 0.5rem 1.4rem; }
+table.stufen td, table.stufen th, table.pruefungen td, table.pruefungen th, table.stuetzpunkte td { border-bottom: 1px solid var(--linie-leise); padding: 0.15rem 0.5rem; text-align: left; vertical-align: top; }
+table.stufen tr.aktiv { background: var(--akzent-leise); }
+table.stufen .spalte { background: var(--flaeche); }
+table.stufen .treffer { background: var(--hervor); }
+ul.wechsel { margin: 0; padding-left: 1rem; }
+.segment p { margin: 0.25rem 0; }
+.kennlinie { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-left: 1.4rem; font-size: 12px; }
+.kennlinie svg.skizze polyline { fill: none; stroke: var(--leise); stroke-width: 1.2; }
+.kennlinie svg.skizze line.aktiv { stroke: var(--akzent); stroke-width: 3; }
+.schieber-bahn { position: relative; }
+.streifen { position: relative; }
+.streifen-gitter .streifen-naeherung { pointer-events: auto; }
+.streifen-naeherung { position: absolute; right: 0.5rem; top: 0; font-size: 11px; color: var(--warnung); background: #fff8e6; border-radius: var(--r-klein); padding: 0 0.3rem; cursor: help; }
+.fallmarke { position: absolute; top: 0; width: 2px; height: 0.7rem; margin-left: -1px; background: #1f5fbf; opacity: 0.8; pointer-events: auto; cursor: help; }
 ul.fehlt { margin: 0.3rem 0; padding-left: 1.2rem; }
 ul.fehlt li { margin: 0.2rem 0; }
 ul.fehlt button, .hinweis button { margin-left: 0.3rem; }
