@@ -969,11 +969,25 @@ impl Feldrechnung {
                     }
                     Inhalt::Faelle(faelle) => {
                         let mut liste = Vec::with_capacity(faelle.faelle().len());
-                        for fall in faelle.faelle() {
+                        let moeglich = frage
+                            .moegliche_faelle(Blockkennung::Modell(b))
+                            .map(|(_, nummern)| nummern);
+                        for (nummer, fall) in faelle.faelle().iter().enumerate() {
                             let trifft = fall
                                 .bedingung()
                                 .wahl_trifft(&|a| wahl(a))
-                                .ok_or(RechenFehler::Intern)?;
+                                .ok_or(RechenFehler::Intern)?
+                                && moeglich.as_ref().is_none_or(|m| m.contains(&nummer));
+                            if !trifft {
+                                // Gilt am Ort nie; bei fester Wahl gehören seine Größen
+                                // nicht zur Frage.
+                                liste.push((
+                                    trifft,
+                                    Vec::new(),
+                                    formel(&plan, &Ausdruck::Zahl(0.0))?,
+                                ));
+                                continue;
+                            }
                             let mut vergleiche = Vec::new();
                             for v in fall.bedingung().vergleiche() {
                                 let stelle = knickstelle(modell, plan.x, &v.links, &v.rechts)
