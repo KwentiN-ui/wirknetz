@@ -31,14 +31,21 @@ fn ganz(x: f64) -> i64 {
     x as i64
 }
 
-/// Runde Beschriftung zum Schritt: feste Stellen zwischen 1e-3 und 1e4 (so viele, wie der
-/// Schritt verlangt), sonst mit Exponent.
-fn beschriftung(wert: f64, schritt: f64) -> String {
+/// Ob eine Achse mit diesen Werten feste Stellen schreibt: wenn der größte Betrag zwischen
+/// 1e-3 und 1e4 liegt. Eine Achse schreibt alle Striche gleich, nie `0.002` neben `5e-4`.
+fn fest(werte: impl Iterator<Item = f64>, schritt: f64) -> bool {
+    let groesst = werte.map(f64::abs).fold(0.0, f64::max);
+    (1e-3..1e5).contains(&groesst) && schritt >= 1e-7
+}
+
+/// Runde Beschriftung zum Schritt: mit festen Stellen (so viele, wie der Schritt verlangt)
+/// oder mit Exponent.
+fn beschriftung(wert: f64, schritt: f64, fest: bool) -> String {
     if wert == 0.0 {
         return "0".to_owned();
     }
     let betrag = wert.abs();
-    if (1e-3..1e4).contains(&betrag) && schritt >= 1e-7 {
+    if fest {
         let nach = usize::try_from(-potenz(schritt)).unwrap_or(0);
         format!("{wert:.nach$}")
     } else {
@@ -49,6 +56,12 @@ fn beschriftung(wert: f64, schritt: f64) -> String {
         let mantisse = gerundet / 10f64.powi(hoch);
         let nach = usize::try_from(hoch - p).unwrap_or(0);
         let text = format!("{mantisse:.nach$}");
+        // Ohne Nullen am Ende, damit `5e3` neben `1e4` steht, nicht neben `1.0e4`.
+        let text = if text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.')
+        } else {
+            &text
+        };
         format!("{text}e{hoch}")
     }
 }
@@ -70,6 +83,11 @@ pub fn linear(unten: f64, oben: f64) -> Vec<Teilstrich> {
             let letzter = ganz((oben / schritt).floor());
             let zahl = usize::try_from(letzter - erster + 1).unwrap_or(0);
             if zahl <= MEISTE {
+                #[expect(clippy::cast_precision_loss, reason = "Index eines Teilstrichs, klein")]
+                let fest = fest(
+                    [erster, letzter].into_iter().map(|i| i as f64 * schritt),
+                    schritt,
+                );
                 return (erster..=letzter)
                     .map(|i| {
                         #[expect(
@@ -79,7 +97,7 @@ pub fn linear(unten: f64, oben: f64) -> Vec<Teilstrich> {
                         let wert = i as f64 * schritt;
                         Teilstrich {
                             wert,
-                            text: beschriftung(wert, schritt),
+                            text: beschriftung(wert, schritt, fest),
                         }
                     })
                     .collect();
@@ -99,9 +117,11 @@ pub fn logarithmisch(unten: f64, oben: f64) -> Vec<Teilstrich> {
     }
     let erste = potenz(unten);
     let letzte = potenz(oben) + 1;
+    // Alle Striche gleich geschrieben: fest nur, wenn der ganze Bereich es zulässt.
+    let fest = unten >= 1e-3 && oben < 1e5;
     let strich = |wert: f64| Teilstrich {
         wert,
-        text: beschriftung(wert, wert),
+        text: beschriftung(wert, wert, fest),
     };
     let dekaden: Vec<f64> = (erste..=letzte)
         .map(|k| 10f64.powi(k))
@@ -125,6 +145,21 @@ pub fn logarithmisch(unten: f64, oben: f64) -> Vec<Teilstrich> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eine_schreibweise_je_achse() {
+        // Nicht 0.002 neben 5e-4.
+        assert_eq!(
+            texte(&linear(0.0, 0.0021)),
+            ["0", "0.0005", "0.0010", "0.0015", "0.0020"]
+        );
+        let log = logarithmisch(1e-4, 0.05);
+        assert!(
+            log.iter().all(|t| t.text.contains('e')),
+            "{:?}",
+            texte(&log)
+        );
+    }
 
     fn texte(t: &[Teilstrich]) -> Vec<&str> {
         t.iter().map(|x| x.text.as_str()).collect()

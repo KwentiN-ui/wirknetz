@@ -328,9 +328,11 @@ pub struct Streifenbild {
 /// Achsentitel: Name mit Einheit.
 #[must_use]
 pub fn titel(v: &Verzeichnis, name: &GroesseName) -> String {
-    match v.groesse(name).map_or("", |g| g.einheit.as_str()) {
-        "" | "1" => name.to_string(),
-        e => format!("{name} [{}]", crate::format::einheit_schoen(e)),
+    let e = crate::format::einheit_schoen(v.groesse(name).map_or("", |g| g.einheit.as_str()));
+    if e.is_empty() || e == "1" {
+        name.to_string()
+    } else {
+        format!("{name} [{e}]")
     }
 }
 
