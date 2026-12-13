@@ -29,6 +29,7 @@ fn arten() -> [(Art, &'static str, &'static str); 4] {
 #[component]
 pub fn Bauleiste() -> Element {
     let fenster = use_context::<Fensterzustand>();
+    let mut anordnen = use_signal(|| false);
     let a = fenster.aendern.read();
     let (zurueck, vor, laeuft) = (
         a.geschichte.kann_zurueck(),
@@ -98,15 +99,25 @@ pub fn Bauleiste() -> Element {
             button { r#type: "button", class: "zeichen", title: t!("Wiederholen (Strg+Y)", "Redo (Ctrl+Y)"),
                 disabled: !vor, onclick: move |_| aendern::wiederholen(fenster), "↷"
             }
-            button { r#type: "button",
-                title: t!("Überschneidungen lösen und ferne Blöcke zu ihren Größen holen; die übrige Lage bleibt", "Resolve overlaps and bring distant blocks to their quantities; the rest of the layout stays"),
-                onclick: move |_| aktion::aufraeumen(fenster),
-                {t!("Aufräumen", "Tidy up")}
-            }
-            button { r#type: "button",
-                title: t!("Die Lage im Text löschen: wirknetz ordnet wieder selbst an (Strg+Z holt sie zurück)", "Delete the layout in the text: wirknetz arranges again by itself (Ctrl+Z brings it back)"),
-                onclick: move |_| aktion::neu_anordnen(fenster),
-                {t!("Neu anordnen", "Rearrange")}
+            div { class: "menue",
+                button { r#type: "button", title: t!("Die Lage der Kästen ordnen", "Arrange the boxes"),
+                    onclick: move |_| { let o = !anordnen(); anordnen.set(o); },
+                    {t!("Anordnen ▾", "Arrange ▾")}
+                }
+                if anordnen() {
+                    div { class: "menue-liste", role: "menu",
+                        button { r#type: "button",
+                            title: t!("Überschneidungen lösen und ferne Blöcke zu ihren Größen holen; die übrige Lage bleibt", "Resolve overlaps and bring distant blocks to their quantities; the rest of the layout stays"),
+                            onclick: move |_| { anordnen.set(false); aktion::aufraeumen(fenster); },
+                            {t!("Aufräumen", "Tidy up")}
+                        }
+                        button { r#type: "button",
+                            title: t!("Die Lage im Text löschen: wirknetz ordnet wieder selbst an (Strg+Z holt sie zurück)", "Delete the layout in the text: wirknetz arranges again by itself (Ctrl+Z brings it back)"),
+                            onclick: move |_| { anordnen.set(false); aktion::neu_anordnen(fenster); },
+                            {t!("Neu anordnen", "Rearrange")}
+                        }
+                    }
+                }
             }
             span { class: "leise laeuft", {if laeuft { t!("speichert …", "saving …") } else { "" }} }
         }
@@ -320,7 +331,13 @@ pub fn Vorschaukarte() -> Element {
     let mut aendern_s = fenster.aendern;
     rsx! {
         div { class: "vorschaukarte", role: "dialog",
-            p { "{v.text}" }
+            p {
+                if v.text.trim().is_empty() {
+                    {t!("Sonst hängt nichts daran. Ausführen?", "Nothing else depends on it. Go ahead?")}
+                } else {
+                    "{v.text}"
+                }
+            }
             if mit_name {
                 label { {t!("Name des Bausteins", "Component name")}
                     input { r#type: "text", class: "mono", value: "{name}",

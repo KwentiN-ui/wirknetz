@@ -61,6 +61,7 @@ fn FrageInhalt() -> Element {
             if let Some(a) = &angaben {
                 Groessentabelle { stand: stand.clone(), angaben: a.clone() }
                 Punkte { stand: stand.clone(), punkte: a.punkte.clone() }
+                super::diskret::WahlZeilen { stand: stand.clone(), auswahlen: a.auswahlen.clone() }
             }
             Nachweise { stand: stand.clone(), angaben }
         }

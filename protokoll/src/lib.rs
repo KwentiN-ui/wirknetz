@@ -46,6 +46,7 @@ mod gitter;
 mod herkunft;
 mod kasten;
 mod kennung;
+pub mod kurzreferenz;
 mod lauf;
 mod rechengang;
 mod teilform;

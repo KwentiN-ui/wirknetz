@@ -65,6 +65,10 @@ pub struct Fensterzustand {
     /// Befehle an das Projekt: Rückgängig/Wiederholen, Rückmeldung, Vorschau
     /// ([`crate::aendern`]). Gemeinsam für alle Vorwahlen.
     pub aendern: Signal<crate::aendern::Aenderungsstand>,
+    /// Codeansicht und Umschalter der Mitte von Bauen; ungespeicherter Text je Datei
+    /// ([`crate::code`]). Bleibt beim Wechsel der Datei (die Codeansicht prüft selbst, zu
+    /// welcher Datei und welchem Projekt ihr Text gehört).
+    pub code: crate::code::Codestand,
     /// Das offene Werkzeug (Skizze …) mit seinem Stand; gehört zur offenen Datei. Ist eines
     /// offen, zeigt Bauen das Werkzeug statt der Ebene ([`crate::werkzeuge`]).
     pub werkzeug: crate::werkzeuge::Werkzeugzustand,
@@ -147,6 +151,7 @@ pub fn Fenster() -> Element {
         ebene: Signal::new(Ebenenstand::default()),
         fragen: crate::fragen::Fragenzustand::neu(),
         aendern: Signal::new(crate::aendern::Aenderungsstand::default()),
+        code: crate::code::Codestand::neu(),
         werkzeug: crate::werkzeuge::Werkzeugzustand::neu(),
     });
     // Die Dateiliste unter dem Dateinamen in der Kopfleiste (Klick oder Strg+O). Liegt

@@ -169,6 +169,22 @@ pub fn textbreite(text: &str) -> f64 {
     crate::format::anzahl_f64(text.chars().count()) * 6.5
 }
 
+/// Bricht einen Text an Leerzeichen in Zeilen von höchstens etwa `breite` Zeichen.
+#[must_use]
+pub fn zeilen(text: &str, breite: usize) -> Vec<String> {
+    let mut aus: Vec<String> = Vec::new();
+    for wort in text.split_whitespace() {
+        match aus.last_mut() {
+            Some(z) if z.chars().count() + 1 + wort.chars().count() <= breite => {
+                z.push(' ');
+                z.push_str(wort);
+            }
+            _ => aus.push(wort.to_owned()),
+        }
+    }
+    aus
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

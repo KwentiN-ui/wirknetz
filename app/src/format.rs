@@ -109,12 +109,10 @@ pub fn mass_zusatz(
     einheit_x: &str,
     einheit_z: &str,
 ) -> String {
-    let delta = || {
-        format!(
-            "{}{}",
-            schritt_text(schritt(bereich_x)),
-            einheit_dahinter(einheit_x)
-        )
+    // Mit Einheit in handlicher Größe (`10 kN/m` statt `10000 N/m`).
+    let delta = || match einheit_x {
+        "" | "1" => schritt_text(schritt(bereich_x)),
+        e => mit_einheit(schritt(bereich_x), e, 3),
     };
     match f {
         protokoll::Wirkform::Exponent => String::new(),
@@ -450,6 +448,15 @@ pub(crate) const MIT_VORSATZ: [&str; 17] = [
     "Pa", "N", "W", "J", "Hz", "V", "A", "Ω", "m", "s", "Nm", "N·m", "N*m", "Wh", "F", "H", "C",
 ];
 
+/// Ob vor die Einheit ein Vorsatz passt: eine aus [`MIT_VORSATZ`] oder ein Bruch, dessen
+/// Zähler eine davon ist (`N/m` → `kN/m`).
+fn vorsatzfaehig(einheit: &str) -> bool {
+    MIT_VORSATZ.contains(&einheit)
+        || einheit
+            .split_once('/')
+            .is_some_and(|(z, _)| MIT_VORSATZ.contains(&z))
+}
+
 /// Wert mit Einheit für Kopf, Werkzeuge und Tabellen: `stellen` geltende Stellen mit
 /// Dezimalkomma. Außerhalb von 1e-3 bis 1e5 trägt eine Einheit, vor die ein Vorsatz passt,
 /// ihn (`95,26 MPa`, `4,5 µm`); sonst steht die Zehnerpotenz hochgestellt da
@@ -468,7 +475,7 @@ pub fn mit_einheit(x: f64, einheit: &str, stellen: i32) -> String {
     let betrag = x.abs();
     // Mit einer Einheit, vor die ein Vorsatz passt, schon ab 1e4 und unter 0,1 der Vorsatz
     // (47,06 kN, 22,62 mm); sonst erst außerhalb von 1e-3 bis 1e5.
-    let vorsatzfaehig = MIT_VORSATZ.contains(&einheit);
+    let vorsatzfaehig = vorsatzfaehig(einheit);
     let schlicht = if vorsatzfaehig { 0.1..1e4 } else { 1e-3..1e5 };
     if !x.is_finite() || x == 0.0 || schlicht.contains(&betrag) {
         return hinten(geltend(x, stellen), "");
@@ -491,7 +498,7 @@ pub fn mit_einheit(x: f64, einheit: &str, stellen: i32) -> String {
         _ => None,
     };
     match vorsatz {
-        Some(v) if MIT_VORSATZ.contains(&einheit) => hinten(mantisse, v),
+        Some(v) if vorsatzfaehig => hinten(mantisse, v),
         _ => hinten(format!("{mantisse}·10{}", hochgestellt(hoch)), ""),
     }
 }

@@ -1,0 +1,40 @@
+/* Mitte von Bauen (Reiter Ebene / Code / Punkte) und Codeansicht (CodeMirror). */
+.bauen-mitte { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.mitte-reiter { display: flex; gap: 2px; padding: 0.3rem 0.5rem 0; border-bottom: 1px solid var(--linie); background: var(--flaeche); flex: none; }
+.mitte-reiter button { border: 1px solid transparent; border-bottom: 0; border-radius: var(--r-klein) var(--r-klein) 0 0; background: transparent; min-height: 26px; padding: 0 0.85rem; font-size: 13px; font-weight: 600; color: var(--leise); margin-bottom: -1px; }
+.mitte-reiter button:hover { color: var(--text); background: transparent; }
+.mitte-reiter button.aktiv { background: #fff; border-color: var(--linie); color: var(--text); }
+.mitte-reiter .ungespeichert { color: var(--fehler); }
+.mitte-inhalt { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.code { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0.4rem 0.5rem 0.3rem; gap: 0.3rem; }
+.code-kopf { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 13px; color: var(--leise); }
+.code-kopf .code-datei { font-family: var(--mono); color: var(--text); }
+.code-kopf .format-knopf { margin-left: auto; }
+.speicher.gut { color: var(--steigt); }
+.speicher.schlecht { color: var(--fehler); }
+.code-hinweis, .veraltet-hinweis, .code-nachricht { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.3rem 0.6rem; border-radius: var(--r-klein); font-size: 13px; }
+.code-hinweis { background: var(--akzent-leise); border: 1px solid var(--akzent); }
+.veraltet-hinweis { background: #fff4d6; }
+.code-nachricht { background: #f1f6fe; border: 1px solid #b6cdf0; }
+.code-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
+.code-nachricht button { border: 0; background: none; min-height: 0; margin-left: auto; padding: 0 0.2rem; }
+.code-rumpf { display: flex; flex: 1; min-height: 0; gap: 0.5rem; }
+.code-rumpf > .editor { flex: 1; min-width: 0; }
+
+.editor { min-height: 0; border: 1px solid var(--linie); overflow: hidden; }
+.editor .cm-editor { height: 100%; }
+.editor .cm-scroller { font-family: var(--mono); font-size: 14px; }
+.editor .wn-eigen { text-decoration: underline wavy var(--fehler); text-decoration-skip-ink: none; }
+.editor .wn-folge { text-decoration: underline dotted var(--warnung); text-decoration-skip-ink: none; }
+.editor .wn-hinweis-leer { text-decoration: underline dotted #6a8caf; text-decoration-skip-ink: none; }
+.wn-hinweis { padding: 0.2rem 0.45rem; font-size: 13px; max-width: 28rem; }
+input.wn-umbenennen { font-family: var(--mono); font-size: 13px; padding: 0.1rem 0.3rem; min-height: 0; border: 1px solid var(--akzent); border-radius: var(--r-klein); box-shadow: var(--schatten); background: #fff; }
+
+.kurzreferenz { flex: 0 0 22rem; overflow: auto; border: 1px solid var(--linie); padding: 0.3rem 0.6rem; font-size: 13px; background: var(--flaeche); }
+.kurzreferenz summary { font-weight: 600; cursor: pointer; margin: 0.3rem 0; }
+.kurzreferenz ul { list-style: none; padding: 0; margin: 0; }
+.kurzreferenz li { margin: 0 0 0.6rem; }
+.kurzreferenz .ref-kopf { display: flex; justify-content: space-between; align-items: center; }
+.kurzreferenz p { margin: 0.1rem 0; color: var(--leise); }
+.kurzreferenz pre { margin: 0.1rem 0; padding: 0.2rem 0.4rem; background: #fff; border: 1px solid var(--linie); white-space: pre-wrap; font-size: 12px; font-family: var(--mono); }

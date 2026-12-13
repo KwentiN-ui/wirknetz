@@ -48,6 +48,8 @@ pub struct Angaben {
     pub nachweise: Vec<BlockInfo>,
     /// Die Punkte des Modells.
     pub punkte: Liste<PunktInfo>,
+    /// Die Auswahlen und Kataloge des Modells (diskrete Wahlen der Frage).
+    pub auswahlen: Vec<protokoll::AuswahlInfo>,
 }
 
 impl Angaben {
@@ -97,6 +99,7 @@ pub fn angaben((ordner, g, _): AngabenSchluessel) -> Result<Angaben, FrageFehler
         groessen,
         nachweise,
         punkte: b.punkte(&g.modell)?,
+        auswahlen: b.auswahlen(&g.modell).unwrap_or_default(),
     })
 }
 
@@ -188,6 +191,38 @@ pub fn band(k: NachSchluessel) -> Option<Result<(Frage, protokoll::Bandantwort),
         })
         .map_err(|f| f.to_string());
     Some(b.map(|b| (frage, b)))
+}
+
+/// Schlüssel der Nachbarwahl: die Frage mit der Größe oder Auswahl.
+pub type WirkungSchluessel = Option<(OrdnerZeiger, protokoll::WirkungAnfrage, Ordnerstand)>;
+
+/// Was die Nachbarwahl einer Größe mit Wertemenge oder einer Auswahl ändert.
+pub fn wirkung(k: WirkungSchluessel) -> Option<Result<protokoll::WirkungAntwort, String>> {
+    let (ordner, anfrage, _) = k?;
+    Some(
+        ordner
+            .0
+            .bestand()
+            .wirkung(&anfrage)
+            .map_err(|f| f.to_string()),
+    )
+}
+
+/// Schlüssel des Verlaufs über eine Auswahl.
+pub type WahlverlaufSchluessel = Option<(OrdnerZeiger, protokoll::WahlverlaufAnfrage, Ordnerstand)>;
+
+/// Der Verlauf über die Zeilen einer Auswahl.
+pub fn wahlverlauf(
+    k: WahlverlaufSchluessel,
+) -> Option<Result<protokoll::WahlverlaufAntwort, String>> {
+    let (ordner, anfrage, _) = k?;
+    Some(
+        ordner
+            .0
+            .bestand()
+            .wahlverlauf(&anfrage)
+            .map_err(|f| f.to_string()),
+    )
 }
 
 /// Schlüssel einer Suche nach Größen oder Nachweisen.
