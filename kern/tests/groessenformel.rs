@@ -57,6 +57,10 @@ fn kurzform_ist_ein_gleichnamiger_block() {
             .beschreibung(),
         Some("Querschnitt")
     );
+    assert_eq!(
+        kurz.formeltext(kurz.groesse_id("A").unwrap()),
+        Some("pi*d^2/4")
+    );
     // Vorwärts und rückwärts wie mit Blöcken.
     let sig = loese(&kurz, &[("F", 1000.0), ("d", 0.01)], "sig");
     assert!((sig - 1000.0 / (std::f64::consts::PI * 0.01_f64.powi(2) / 4.0)).abs() < 1.0);

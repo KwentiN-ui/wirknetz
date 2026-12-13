@@ -245,7 +245,7 @@ impl<E: Ebene> Modell<E> {
             None => groesse_text(groesse),
         };
         // Die Kurzform `= Formel` steht vor der Beschreibung.
-        if let Some(rechts) = self.formeltext(id) {
+        if let Some(rechts) = self.formeltext(id).map(str::to_owned) {
             let ende = text.find(" \"").unwrap_or(text.len());
             text.insert_str(ende, &format!(" = {rechts}"));
         }
@@ -253,14 +253,11 @@ impl<E: Ebene> Modell<E> {
     }
 
     /// Die rechte Seite der Formel einer Größe mit der Kurzform `quantity A [m^2] = Formel`,
-    /// wie sie sich schreibt.
+    /// wie sie im Text steht (`area(Profil)`, nicht die innere Größe des Werkzeugs).
     #[must_use]
-    pub fn formeltext(&self, id: GroesseId<E>) -> Option<String> {
-        let block = self.bloecke.get(self.formel_der_groesse(id)?)?;
-        match &block.inhalt {
-            Inhalt::Gleichung { rechts, .. } => Some(self.formel(rechts)),
-            _ => None,
-        }
+    pub fn formeltext(&self, id: GroesseId<E>) -> Option<&str> {
+        let block = self.formel_der_groesse(id)?;
+        self.formelbloecke.get(&block).map(|(_, f)| f.as_str())
     }
 
     /// Die Rolle einer Größe für Verläufe in Namen und Texten: Laufgröße mit den Grenzen,

@@ -425,7 +425,7 @@ impl Modell {
             formelbloecke: self
                 .formelbloecke
                 .into_iter()
-                .map(|(b, g)| (BlockId::auf(b), GroesseId::auf(g)))
+                .map(|(b, (g, f))| (BlockId::auf(b), (GroesseId::auf(g), f)))
                 .collect(),
         })
     }
