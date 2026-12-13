@@ -13,6 +13,9 @@ pub(super) enum Anker {
     Alt(usize),
     /// Neuer Punkt, Lage in der Einheit der Skizze.
     Neu([f64; 2]),
+    /// Der Ursprung, solange kein Punkt auf ihm liegt: wird ein neuer Punkt bei 0, 0 mit
+    /// `fix`, so dass man gegen ihn bemaßen kann.
+    Ursprung,
 }
 
 impl Anker {
@@ -21,6 +24,7 @@ impl Anker {
         match self {
             Self::Alt(nr) => l.get(nr).copied(),
             Self::Neu(p) => Some(p),
+            Self::Ursprung => Some([0.0, 0.0]),
         }
     }
 }
@@ -32,7 +36,8 @@ pub(super) enum Zeichenart {
     Punkt,
     /// Ein Linienzug, Punkt für Punkt.
     Linie,
-    /// Ein Bogen: Mitte, Anfang, Ende (gegen den Uhrzeiger).
+    /// Ein Bogen durch drei Punkte: Anfang, Ende, dann ein Punkt auf dem Bogen, der Lage
+    /// und Radius festlegt. Die Mitte rechnet [`dreipunktbogen`].
     Bogen,
     /// Ein Kreis: Mitte, Randpunkt.
     Kreis,
@@ -73,8 +78,8 @@ pub(super) fn rasterschritt(m: f64) -> f64 {
         .unwrap_or(10.0 * p)
 }
 
-/// Fängt eine Lage: den nächsten Punkt innerhalb von `fang` Einheiten, sonst den nächsten
-/// Rasterpunkt (halber Rasterabstand), ohne Raster die Lage selbst.
+/// Fängt eine Lage: den nächsten Punkt innerhalb von `fang` Einheiten, sonst den Ursprung,
+/// sonst den nächsten Rasterpunkt (halber Rasterabstand), ohne Raster die Lage selbst.
 pub(super) fn fange(l: &[[f64; 2]], lage: [f64; 2], fang: f64, raster: Option<f64>) -> Anker {
     let naechster = l
         .iter()
@@ -84,6 +89,9 @@ pub(super) fn fange(l: &[[f64; 2]], lage: [f64; 2], fang: f64, raster: Option<f6
         .min_by(|a, b| a.1.total_cmp(&b.1));
     if let Some((i, _)) = naechster {
         return Anker::Alt(i);
+    }
+    if lage[0].hypot(lage[1]) <= fang {
+        return Anker::Ursprung;
     }
     match raster {
         Some(r) if r > 0.0 => {
@@ -141,14 +149,49 @@ pub(super) fn zeilen_fuer(
     geschlossen: bool,
     bild: &Skizzenbild,
     l: &[[f64; 2]],
+    einheit: &str,
 ) -> Vec<String> {
     let vorhanden: Vec<String> = bild.punkte.iter().map(|p| p.name.clone()).collect();
-    let neu_zahl = anker.iter().filter(|a| matches!(a, Anker::Neu(_))).count();
-    let mut frische = neue_namen(&vorhanden, neu_zahl).into_iter();
+    // Beim Bogen bekommen nur Anfang und Ende einen Namen; der dritte Anker legt nur die
+    // Lage fest, dafür kommt die Mitte als neuer Punkt dazu.
+    let (benannt, extra) = if art == Zeichenart::Bogen {
+        (anker.get(..2).unwrap_or(anker), 1)
+    } else {
+        (anker, 0)
+    };
+    let neu_zahl = benannt
+        .iter()
+        .filter(|a| matches!(a, Anker::Neu(_)))
+        .count();
+    // Der Ursprung wird höchstens ein Punkt, „O“ wenn der Name frei ist.
+    let ursprung = benannt.contains(&Anker::Ursprung).then(|| {
+        if vorhanden.iter().any(|v| v.eq_ignore_ascii_case("O")) {
+            neue_namen(&vorhanden, 1).pop().unwrap_or_default()
+        } else {
+            "O".to_owned()
+        }
+    });
+    let belegt: Vec<String> = vorhanden.iter().cloned().chain(ursprung.clone()).collect();
+    let mut frische = neue_namen(&belegt, neu_zahl + extra).into_iter();
     let mut zeilen = Vec::new();
     let mut namen: Vec<(String, [f64; 2])> = Vec::new();
-    for a in anker {
+    if let Some(o) = &ursprung {
+        zeilen.push(punktzeile(o, [0.0, 0.0]));
+        let null = if einheit.is_empty() {
+            "0".to_owned()
+        } else {
+            format!("0[{einheit}]")
+        };
+        zeilen.push(format!("fix {o} = {null}, {null}"));
+    }
+    for a in benannt {
         match *a {
+            Anker::Ursprung => {
+                let Some(name) = ursprung.clone() else {
+                    return Vec::new();
+                };
+                namen.push((name, [0.0, 0.0]));
+            }
             Anker::Alt(nr) => {
                 let (Some(p), Some(lage)) = (bild.punkte.get(nr), l.get(nr)) else {
                     return Vec::new();
@@ -159,11 +202,7 @@ pub(super) fn zeilen_fuer(
                 let Some(name) = frische.next() else {
                     return Vec::new();
                 };
-                zeilen.push(format!(
-                    "point {name} {}, {}",
-                    zahltext(p[0], 6),
-                    zahltext(p[1], 6)
-                ));
+                zeilen.push(punktzeile(&name, p));
                 namen.push((name, p));
             }
         }
@@ -197,10 +236,10 @@ pub(super) fn zeilen_fuer(
             zeilen.extend(lagebedingungen);
         }
         Zeichenart::Bogen => {
-            let [(m, _), (p, _), (q, _)] = namen.as_slice() else {
+            let Some(mehr) = bogenzeilen(&namen, anker.get(2), frische.next(), bild, l) else {
                 return Vec::new();
             };
-            zeilen.push(format!("arc {m} {p} {q}"));
+            zeilen.extend(mehr);
         }
         Zeichenart::Kreis => {
             let [(m, _), (r, _)] = namen.as_slice() else {
@@ -215,11 +254,88 @@ pub(super) fn zeilen_fuer(
     zeilen
 }
 
-/// Ende eines Bogens: `ziel` auf den Kreis um `m` durch `p` gelegt.
-pub(super) fn bogenende(m: [f64; 2], p: [f64; 2], ziel: [f64; 2]) -> [f64; 2] {
-    let r = (p[0] - m[0]).hypot(p[1] - m[1]);
-    let w = (ziel[1] - m[1]).atan2(ziel[0] - m[0]);
-    [runde(m[0] + r * w.cos()), runde(m[1] + r * w.sin())]
+/// Die Zeilen des Bogens von Anfang nach Ende (`namen`) durch den Anker `dritter`: die
+/// Mitte als neuer Punkt `mitte`, `arc` gegen den Uhrzeiger und `on`, wenn der dritte
+/// Anker ein vorhandener Punkt ist.
+fn bogenzeilen(
+    namen: &[(String, [f64; 2])],
+    dritter: Option<&Anker>,
+    mitte: Option<String>,
+    bild: &Skizzenbild,
+    l: &[[f64; 2]],
+) -> Option<Vec<String>> {
+    let ([(a, pa), (b, pb)], Some(dritter), Some(m)) = (namen, dritter, mitte) else {
+        return None;
+    };
+    let (mz, gegen) = dreipunktbogen(*pa, *pb, dritter.lage(l)?)?;
+    let mut zeilen = vec![punktzeile(&m, [runde(mz[0]), runde(mz[1])])];
+    // Der Kern läuft gegen den Uhrzeiger: sonst Anfang und Ende tauschen.
+    let bogen = if gegen {
+        format!("{m} {a} {b}")
+    } else {
+        format!("{m} {b} {a}")
+    };
+    zeilen.push(format!("arc {bogen}"));
+    // Auf einen vorhandenen Punkt gefangen: der Bogen bleibt durch ihn.
+    if let Anker::Alt(nr) = *dritter
+        && let Some(p) = bild.punkte.get(nr)
+        && p.name != *a
+        && p.name != *b
+    {
+        zeilen.push(format!("on {}, {bogen}", p.name));
+    }
+    Some(zeilen)
+}
+
+/// Die Zeile eines neuen Punkts.
+fn punktzeile(name: &str, p: [f64; 2]) -> String {
+    format!("point {name} {}, {}", zahltext(p[0], 6), zahltext(p[1], 6))
+}
+
+/// Der Bogen von `a` nach `b` durch `c`: seine Mitte und ob er von `a` nach `b` gegen den
+/// Uhrzeiger läuft. `None`, wenn die drei Punkte (fast) auf einer Geraden liegen.
+pub(super) fn dreipunktbogen(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<([f64; 2], bool)> {
+    let (bx, by) = (b[0] - a[0], b[1] - a[1]);
+    let (cx, cy) = (c[0] - a[0], c[1] - a[1]);
+    let d = 2.0 * (bx * cy - by * cx);
+    let (lb, lc) = (bx.hypot(by), cx.hypot(cy));
+    let lbc = (c[0] - b[0]).hypot(c[1] - b[1]);
+    if lb == 0.0 || lc == 0.0 || lbc == 0.0 || d.abs() <= 1e-6 * lb * lc {
+        return None;
+    }
+    let (bb, cc) = (bx * bx + by * by, cx * cx + cy * cy);
+    let m = [
+        a[0] + (cy * bb - by * cc) / d,
+        a[1] + (bx * cc - cx * bb) / d,
+    ];
+    let w = |p: [f64; 2]| (p[1] - m[1]).atan2(p[0] - m[0]);
+    let tau = std::f64::consts::TAU;
+    let wa = w(a);
+    let bis_b = (w(b) - wa).rem_euclid(tau);
+    let bis_c = (w(c) - wa).rem_euclid(tau);
+    Some((m, bis_c < bis_b))
+}
+
+/// Punkte auf dem Bogen von `a` nach `b` durch `c` (für die Vorschau); ohne Bogen die
+/// Strecke über `c`.
+pub(super) fn bogenpunkte(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Vec<[f64; 2]> {
+    let Some((m, gegen)) = dreipunktbogen(a, b, c) else {
+        return vec![a, c, b];
+    };
+    let tau = std::f64::consts::TAU;
+    let r = (a[0] - m[0]).hypot(a[1] - m[1]);
+    let wa = (a[1] - m[1]).atan2(a[0] - m[0]);
+    let mut weg = ((b[1] - m[1]).atan2(b[0] - m[0]) - wa).rem_euclid(tau);
+    if !gegen {
+        weg -= tau;
+    }
+    let n = 64;
+    (0..=n)
+        .map(|i| {
+            let w = wa + weg * f64::from(i) / f64::from(n);
+            [m[0] + r * w.cos(), m[1] + r * w.sin()]
+        })
+        .collect()
 }
 
 /// Eine Bedingung aus der Leiste.
@@ -628,7 +744,7 @@ mod tests {
             Anker::Neu([40.0, 0.0]),
             Anker::Neu([40.0, 30.0]),
         ];
-        let z = zeilen_fuer(Zeichenart::Linie, &anker, true, &b, &l);
+        let z = zeilen_fuer(Zeichenart::Linie, &anker, true, &b, &l, "mm");
         assert_eq!(
             z,
             [
@@ -641,6 +757,64 @@ mod tests {
                 "vertical B C",
             ]
         );
+    }
+
+    #[test]
+    fn ursprung_wird_fester_punkt() {
+        let b = bild(&[("A", [5.0, 5.0])], &[]);
+        let l = [[5.0, 5.0]];
+        assert_eq!(fange(&l, [0.1, -0.1], 0.5, Some(1.0)), Anker::Ursprung);
+        assert_eq!(fange(&l, [5.1, 5.0], 0.5, Some(1.0)), Anker::Alt(0));
+        let anker = [Anker::Ursprung, Anker::Neu([10.0, 0.0])];
+        let z = zeilen_fuer(Zeichenart::Linie, &anker, false, &b, &l, "mm");
+        assert_eq!(
+            z,
+            [
+                "point O 0, 0",
+                "fix O = 0[mm], 0[mm]",
+                "point B 10, 0",
+                "line O B",
+                "horizontal O B",
+            ]
+        );
+        // „O“ ist schon vergeben: der nächste freie Name.
+        let b = bild(&[("O", [5.0, 5.0])], &[]);
+        let z = zeilen_fuer(Zeichenart::Punkt, &[Anker::Ursprung], false, &b, &l, "mm");
+        assert_eq!(z, ["point A 0, 0", "fix A = 0[mm], 0[mm]"]);
+    }
+
+    #[test]
+    fn dreipunktbogen_mitte_und_richtung() {
+        // Oberer Halbkreis von (10,0) nach (-10,0) über (0,10): gegen den Uhrzeiger.
+        let (m, gegen) = dreipunktbogen([10.0, 0.0], [-10.0, 0.0], [0.0, 10.0]).unwrap();
+        assert!(m[0].abs() < 1e-9 && m[1].abs() < 1e-9);
+        assert!(gegen);
+        // Über (0,-10): im Uhrzeigersinn.
+        let (_, gegen) = dreipunktbogen([10.0, 0.0], [-10.0, 0.0], [0.0, -10.0]).unwrap();
+        assert!(!gegen);
+        assert!(dreipunktbogen([0.0, 0.0], [10.0, 0.0], [5.0, 0.0]).is_none());
+    }
+
+    #[test]
+    fn bogen_aus_drei_klicks() {
+        let b = bild(&[("A", [0.0, 0.0]), ("X", [10.0, -10.0])], &[]);
+        let l: Vec<[f64; 2]> = b.punkte.iter().map(|p| p.lage).collect();
+        // Von A nach (20,0) unten herum durch den vorhandenen Punkt X: gegen den Uhrzeiger.
+        let anker = [Anker::Alt(0), Anker::Neu([20.0, 0.0]), Anker::Alt(1)];
+        let z = zeilen_fuer(Zeichenart::Bogen, &anker, false, &b, &l, "mm");
+        assert_eq!(
+            z,
+            ["point B 20, 0", "point C 10, 0", "arc C A B", "on X, C A B",]
+        );
+        // Oben herum über einen neuen Punkt: im Uhrzeigersinn, also im Text von B nach A;
+        // kein `on`.
+        let anker = [
+            Anker::Alt(0),
+            Anker::Neu([20.0, 0.0]),
+            Anker::Neu([10.0, 10.0]),
+        ];
+        let z = zeilen_fuer(Zeichenart::Bogen, &anker, false, &b, &l, "mm");
+        assert_eq!(z, ["point B 20, 0", "point C 10, 0", "arc C B A"]);
     }
 
     #[test]

@@ -1173,7 +1173,7 @@ fn eins(
             let mut a = einzeln(q, Some(format!("teil:{name}")));
             if let Some(n) = eingesetzt.nutze {
                 a.hinweis = t!(
-                    format!("Dazu die Zeile nutze \"{n}\" am Dateianfang."),
+                    format!("Dazu die Zeile use \"{n}\" am Dateianfang."),
                     format!("This needs the line use \"{n}\" at the start of the file.")
                 );
             }

@@ -1,0 +1,75 @@
+quantity LBG            [1]     "Leichtbaugüte"
+quantity m              [kg]    "Masse"
+quantity c              [N/m]   "Steifigkeit"
+quantity V_innenraum [m^3] "Innenraumvolumen"
+quantity B              [m]     "Breite"
+quantity H              [m]     "Höhe"
+quantity L              [m]     "Länge"
+quantity I              [mm^4]  "Flächenträgheitsmoment Querschnitt"
+quantity E              [GPa]   "E-Modul Werkstoff"
+quantity t_s [mm] "Wandstärke"
+quantity Profil_Breite  [mm]    "Profilbreite"
+quantity A              [m^2]   "Querschnittsfläche"
+quantity rho            [kg/m^3]  "Materialdichte"
+quantity V_i            [m^3]     "Innenvolumen"
+quantity Profil_Höhe    [mm]      "Profilhöhe"
+block geschätzte_Steifigkeit: c = 2*E*I/L^3
+block Innenraumvolumen: V_innenraum = B*L*H - t_s^2*(4*L + 4*B + 4*H)
+block Querschnittsfläche:     A = area(Querschnitt)
+block Flächenträgheitsmoment: I = inertia_y(Querschnitt)
+block Innenvolumen Querschnitt: V_i = A * (4*B+4*H+4*L)
+block Masse: m = rho * V_i
+block Berechnung Leichtbaugüte: LBG = m / (c * V_innenraum) * 1[m^3/s^2]
+block Einhaltung Geometrie:      t_s <= Profil_Breite
+sketch Querschnitt [mm]
+    point A -1.600581, 4.80024
+    point B 9.692378, 4.80024
+    point C 9.692378, 1.745097
+    point D 1.454562, 1.745097
+    point E 1.454562, -6.492719
+    point F -1.600581, -6.492719
+    line A B
+    line B C
+    line C D
+    line D E
+    line E F
+    line F A
+    horizontal A B
+    vertical B C
+    horizontal C D
+    vertical D E
+    horizontal E F
+    vertical F A
+    equal E F, B C
+    distance E F = t_s
+    distance A B = Profil_Breite
+    distance F A = Profil_Höhe
+end
+point Stahl: rho = 7850[kg/m^3], t_s = 5[mm], L = 3[m], B = 2[m], H = 2[m], E = 210[GPa], Profil_Breite = 100[mm], Profil_Höhe = 100[mm]
+
+layout
+    quantity LBG:                   73, 256
+    quantity m:                     532, 192
+    quantity c:                     532, 256
+    quantity V_innenraum:           532, 320
+    quantity B:                     1017, 352
+    quantity H:                     1017, 416
+    quantity L:                     1017, 288
+    quantity I:                     1017, 160
+    quantity E:                     1017, 224
+    quantity t_s:                   1017, 480
+    quantity Profil_Breite:         1525, 256
+    quantity A:                     1525, 192
+    quantity rho:                   1017, 32
+    quantity V_i:                   1017, 96
+    block geschätzte_Steifigkeit:   759, 256
+    block Innenraumvolumen:         759, 320
+    block Querschnittsfläche:       1525, 320
+    block Flächenträgheitsmoment:   1282, 120
+    block Innenvolumen Querschnitt: 1282, 184
+    block Masse:                    759, 192
+    block Berechnung Leichtbaugüte: 297, 256
+    block Einhaltung Geometrie:     1282, 248
+    sketch Querschnitt:             1282, 352
+    quantity Profil_Höhe:           1292, 515
+end
