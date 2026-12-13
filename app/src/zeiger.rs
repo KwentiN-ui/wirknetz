@@ -39,13 +39,45 @@ pub const ZOOM_MAX: f64 = 8.0;
 /// Ab so vielen Pixeln Weg ist ein Druck ein Ziehen statt eines Klicks.
 pub const ZIEH_SCHWELLE: f64 = 4.0;
 
+/// Wie weit eine Kamera zoomen darf (Pixel je Einheit der Lage).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Zoombereich {
+    /// Kleinster Zoom.
+    pub min: f64,
+    /// Größter Zoom.
+    pub max: f64,
+}
+
+impl Zoombereich {
+    /// Das Ebenenbild: Lage in Pixeln, [`ZOOM_MIN`]..=[`ZOOM_MAX`].
+    pub const EBENE: Self = Self {
+        min: ZOOM_MIN,
+        max: ZOOM_MAX,
+    };
+    /// Eine Skizze: Lage in ihrer eigenen Einheit (mm, m …), daher fast frei.
+    pub const SKIZZE: Self = Self {
+        min: 1e-9,
+        max: 1e12,
+    };
+
+    fn begrenzt(self, zoom: f64) -> f64 {
+        if zoom.is_finite() && zoom > 0.0 {
+            zoom.clamp(self.min, self.max)
+        } else {
+            1.0_f64.clamp(self.min, self.max)
+        }
+    }
+}
+
 /// Wie die Lage auf die Zeichenfläche fällt: `schirm = lage · zoom + versatz`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Kamera {
     /// Wo der Ursprung der Lage auf dem Schirm liegt.
     versatz: Schirmpunkt,
-    /// Pixel je Einheit der Lage, in [`ZOOM_MIN`]..=[`ZOOM_MAX`].
+    /// Pixel je Einheit der Lage, im [`Zoombereich`].
     zoom: f64,
+    /// Wie weit sie zoomen darf.
+    bereich: Zoombereich,
 }
 
 impl Default for Kamera {
@@ -53,15 +85,8 @@ impl Default for Kamera {
         Self {
             versatz: Schirmpunkt { x: 0.0, y: 0.0 },
             zoom: 1.0,
+            bereich: Zoombereich::EBENE,
         }
-    }
-}
-
-fn begrenzt(zoom: f64) -> f64 {
-    if zoom.is_finite() {
-        zoom.clamp(ZOOM_MIN, ZOOM_MAX)
-    } else {
-        1.0
     }
 }
 
@@ -112,13 +137,14 @@ impl Kamera {
     #[must_use]
     pub fn gezoomt(self, stelle: Schirmpunkt, faktor: f64) -> Self {
         let fest = self.zur_lage(stelle);
-        let zoom = begrenzt(self.zoom * faktor);
+        let zoom = self.bereich.begrenzt(self.zoom * faktor);
         Self {
             versatz: Schirmpunkt {
                 x: stelle.x - fest.x * zoom,
                 y: stelle.y - fest.y * zoom,
             },
             zoom,
+            ..self
         }
     }
 
@@ -126,23 +152,39 @@ impl Kamera {
     /// Pixeln ein, mittig. Höchstens Zoom 1, damit Kleines nicht riesig wird.
     #[must_use]
     pub fn eingepasst(kasten: &Kasten, breite: f64, hoehe: f64, rand: f64) -> Self {
+        Self::eingepasst_in(kasten, breite, hoehe, rand, Zoombereich::EBENE, 1.0)
+    }
+
+    /// Wie [`Kamera::eingepasst`], aber im Zoombereich `bereich` und höchstens mit Zoom
+    /// `hoechstens` (die Skizze: so groß, wie es passt).
+    #[must_use]
+    pub fn eingepasst_in(
+        kasten: &Kasten,
+        breite: f64,
+        hoehe: f64,
+        rand: f64,
+        bereich: Zoombereich,
+        hoechstens: f64,
+    ) -> Self {
         let platz_x = (breite - 2.0 * rand).max(1.0);
         let platz_y = (hoehe - 2.0 * rand).max(1.0);
         let zoom = if kasten.breite > 0.0 && kasten.hoehe > 0.0 {
-            begrenzt(
-                (platz_x / kasten.breite)
-                    .min(platz_y / kasten.hoehe)
-                    .min(1.0),
-            )
+            (platz_x / kasten.breite).min(platz_y / kasten.hoehe)
+        } else if kasten.breite > 0.0 {
+            platz_x / kasten.breite
+        } else if kasten.hoehe > 0.0 {
+            platz_y / kasten.hoehe
         } else {
             1.0
         };
+        let zoom = bereich.begrenzt(zoom.min(hoechstens));
         Self {
             versatz: Schirmpunkt {
                 x: breite / 2.0 - (kasten.x + kasten.breite / 2.0) * zoom,
                 y: hoehe / 2.0 - (kasten.y + kasten.hoehe / 2.0) * zoom,
             },
             zoom,
+            bereich,
         }
     }
 }
