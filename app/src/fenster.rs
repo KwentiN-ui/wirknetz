@@ -8,13 +8,12 @@
 use dioxus::prelude::*;
 use protokoll::Ordnerstand;
 
-use crate::arbeit::Abfrage;
-use crate::dateiwahl::{Dateiwahl, fehlertext, use_dateiliste};
+use crate::auswahl::Auswahl;
 use crate::projekt::{Projektzustand, Startziel, oeffne, waehle_ordner};
 use crate::sprache::{SPRACHE, Sprachwahl};
 use crate::start::Startseite;
-use crate::struktur::Struktur;
 use crate::werkbank::{Felder, Werkbank};
+use crate::zeiger::Kamera;
 
 /// Die zwei Vorwahlen der Werkbank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -53,6 +52,42 @@ pub struct Fensterzustand {
     pub vorwahl: Signal<Vorwahl>,
     /// Aufteilung der Arbeitsfläche.
     pub felder: Signal<Felder>,
+    /// Was gewählt ist; gehört zur offenen Datei (leer nach Wechsel von Datei oder Projekt).
+    pub auswahl: Signal<Auswahl>,
+    /// Kamera des Ebenenbilds; gehört zur offenen Datei (zurückgesetzt beim Wechsel).
+    pub kamera: Signal<Kamera>,
+}
+
+impl Fensterzustand {
+    /// Setzt zurück, was zur offenen Datei gehört (Auswahl, Kamera). `projekt.rs` ruft das
+    /// bei jedem Wechsel der Datei oder des Projekts.
+    pub fn datei_gewechselt(self) {
+        let Self {
+            mut auswahl,
+            mut kamera,
+            ..
+        } = self;
+        auswahl.set(Auswahl::default());
+        kamera.set(Kamera::default());
+    }
+}
+
+/// Was eine Vorwahl in die vier Felder der Werkbank legt.
+pub struct Felderinhalt {
+    /// Titel links.
+    pub titel_links: String,
+    /// Inhalt links.
+    pub links: Element,
+    /// Das Modell in der Mitte.
+    pub mitte: Element,
+    /// Titel rechts.
+    pub titel_rechts: String,
+    /// Inhalt rechts.
+    pub rechts: Element,
+    /// Titel unten.
+    pub titel_unten: String,
+    /// Inhalt unten.
+    pub unten: Element,
 }
 
 /// Womit das erste Fenster startet (aus der Befehlszeile oder dem zuletzt offenen Ordner).
@@ -68,6 +103,8 @@ pub fn Fenster() -> Element {
         stand: Signal::new(Ordnerstand::ANFANG),
         vorwahl: Signal::new(Vorwahl::default()),
         felder: Signal::new(Felder::default()),
+        auswahl: Signal::new(Auswahl::default()),
+        kamera: Signal::new(Kamera::default()),
     });
     use_hook(move || {
         if let Some(ziel) = try_consume_context::<Start>().and_then(|s| s.0) {
@@ -94,15 +131,24 @@ pub fn Fenster() -> Element {
             style { {crate::STIL} }
             Kopfleiste {}
             if offen {
-                Werkbank {
-                    felder: zustand.felder,
-                    titel_links: t!("Dateien", "Files").to_owned(),
-                    links: rsx! { Dateiwahl {} },
-                    mitte: rsx! { Struktur {} },
-                    titel_rechts: t!("Eigenschaften", "Properties").to_owned(),
-                    rechts: rsx! {},
-                    titel_unten: t!("Meldungen", "Messages").to_owned(),
-                    unten: rsx! { Meldungszahl {} },
+                {
+                    // Jede Vorwahl liefert ihre Felder aus ihrem eigenen Modul.
+                    let f = match (zustand.vorwahl)() {
+                        Vorwahl::Bauen => crate::bauen::felder(),
+                        Vorwahl::Fragen => crate::fragen::felder(),
+                    };
+                    rsx! {
+                        Werkbank {
+                            felder: zustand.felder,
+                            titel_links: f.titel_links,
+                            links: f.links,
+                            mitte: f.mitte,
+                            titel_rechts: f.titel_rechts,
+                            rechts: f.rechts,
+                            titel_unten: f.titel_unten,
+                            unten: f.unten,
+                        }
+                    }
                 }
             } else {
                 Startseite {}
@@ -150,25 +196,6 @@ fn Kopfleiste() -> Element {
             }
             span { class: "kopf-rest" }
             Sprachwahl {}
-        }
-    }
-}
-
-/// Die Meldungen der offenen Datei, vorerst als Zahl.
-#[component]
-fn Meldungszahl() -> Element {
-    let fenster = use_context::<Fensterzustand>();
-    let liste = use_dateiliste();
-    let datei = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
-    let liste = liste.read();
-    let eintrag = match (&*liste, &datei) {
-        (Abfrage::Da(Some(l)), Some(d)) => l.dateien.iter().find(|e| &e.pfad == d),
-        _ => None,
-    };
-    let text = eintrag.map(fehlertext).unwrap_or_default();
-    rsx! {
-        p { class: if text.is_empty() { "leise" } else { "meldung fehler" },
-            if text.is_empty() { {t!("Keine Meldungen.", "No messages.")} } else { "{text}" }
         }
     }
 }
