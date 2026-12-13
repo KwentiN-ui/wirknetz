@@ -14,6 +14,8 @@ path = "src/main.rs"
 [dependencies]
 dioxus = { workspace = true, features = ["desktop", "macro", "html", "signals", "hooks", "launch"] }
 dirs.workspace = true
+rfd.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 dienst.workspace = true
 protokoll.workspace = true
 wirknetz-platte.workspace = true

@@ -10,8 +10,13 @@
 // Zuerst, damit das Makro `t!` in allen Modulen darunter gilt.
 #[macro_use]
 mod sprache;
+mod arbeit;
+mod dateiwahl;
 mod einstellungen;
 mod fenster;
+mod projekt;
+mod start;
+mod struktur;
 mod werkbank;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
@@ -23,6 +28,22 @@ const STIL: &str = include_str!("../stil/app.css");
 fn main() {
     let einstellungen = einstellungen::lies();
     sprache::setze(einstellungen.sprache);
+    // `wirknetz <Ordner>` oder `wirknetz <Datei.wn>` (Doppelklick); sonst der zuletzt
+    // geöffnete Ordner, wenn es ihn noch gibt.
+    let start = match std::env::args_os().nth(1).map(std::path::PathBuf::from) {
+        Some(pfad) => {
+            let ist_datei = pfad.is_file();
+            Some(projekt::Startziel::aus_argument(pfad, ist_datei))
+        }
+        None => einstellungen
+            .zuletzt
+            .first()
+            .filter(|o| o.is_dir())
+            .map(|o| projekt::Startziel {
+                wurzel: o.clone(),
+                datei: None,
+            }),
+    };
     let fenster = WindowBuilder::new()
         .with_title("wirknetz")
         .with_inner_size(LogicalSize::new(1400.0, 900.0))
@@ -35,5 +56,6 @@ fn main() {
         .with_background_color((255, 255, 255, 255));
     dioxus::LaunchBuilder::desktop()
         .with_cfg(konfiguration)
+        .with_context(fenster::Start(start))
         .launch(fenster::Fenster);
 }
