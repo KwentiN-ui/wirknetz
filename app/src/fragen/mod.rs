@@ -28,16 +28,6 @@ use crate::arbeit::{Abfrage, Rechnung};
 use crate::fenster::{Felderinhalt, Fensterzustand};
 use crate::projekt::OrdnerZeiger;
 
-/// Der linke Reiter der Vorwahl Fragen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Linksreiter {
-    /// Die Frage.
-    #[default]
-    Frage,
-    /// Die Dateien des Projekts.
-    Dateien,
-}
-
 /// Zustand der Vorwahl Fragen im Fenster: die Fragen je Datei und die Antwort auf die
 /// Frage an die offene Datei.
 #[derive(Clone, Copy)]
@@ -51,8 +41,6 @@ pub struct Fragenzustand {
     pub gute: Signal<Option<(DateiPfad, Antwort)>>,
     /// Rückmeldung des letzten Befehls (Speichern, Punkt anlegen): `Ok` Erfolg, `Err` Grund.
     pub rueckmeldung: Signal<Option<Result<String, String>>>,
-    /// Der linke Reiter.
-    pub links: Signal<Linksreiter>,
     /// Der rechte Reiter (Werkzeug).
     pub werkzeug: Signal<werkzeuge::Werkzeug>,
     /// Werte der Gesuchten beim Beginn einer Geste am Schieber; die Antwort zeigt die
@@ -74,7 +62,6 @@ impl Fragenzustand {
             antwort: Rechnung::neu(),
             gute: Signal::new(None),
             rueckmeldung: Signal::new(None),
-            links: Signal::new(Linksreiter::default()),
             werkzeug: Signal::new(werkzeuge::Werkzeug::default()),
             bezug: Signal::new(None),
             unschaerfe: Rechnung::neu(),

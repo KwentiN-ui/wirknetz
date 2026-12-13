@@ -1,0 +1,1091 @@
+//! Das Bild einer Ebene: Größen, Blöcke, Auswahlen, Teile und Werkzeuge mit ihren
+//! Verbindungen, wie `dienst` sie legt (`OMEdit` als Vorbild). Gehört dem Bauen-Strang; die
+//! Vorwahl Fragen zeigt dasselbe Bild und liest [`Ebenenstand`] nur.
+//!
+//! Aufbau: Die Lage der ganzen Ebene kommt einmal aus `dienst` ([`dienst::Bestand::ebene_ganz`])
+//! und wird auf dem Arbeitsfaden zu einer [`Bildlage`] vorbereitet (Linienzüge, Nachbarn,
+//! Namen für die Auswahl). Verschieben und Zoomen fragen `dienst` nie; gezeichnet wird nur,
+//! was im Blickfeld liegt. Zeigerereignisse nimmt EINE Fläche ab, die Formen darunter sind
+//! für den Zeiger durchsichtig; was getroffen ist, rechnet [`treffer`] in Rust.
+//!
+//! Reine Rechnung steht in eigenen Modulen mit Tests ([`geometrie`], [`treffer`], [`ort`]);
+//! die Bauteile hier verdrahten nur.
+
+pub mod geometrie;
+pub mod kaertchen;
+pub mod ort;
+pub mod treffer;
+pub mod zeichnung;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use dioxus::prelude::*;
+use protokoll::{
+    Bauzustand, DateiPfad, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt,
+    Ebenenkopf, Ebenenlage, Ebenenwahl, Kasten, Modellgueltigkeit, Ordnerstand, Rechenstand,
+};
+
+use crate::arbeit::{Abfrage, use_abfrage};
+use crate::auswahl::{Auswahl, Gewaehlt};
+use crate::fenster::Fensterzustand;
+use crate::projekt::OrdnerZeiger;
+use crate::zeiger::{Kamera, Lagepunkt, Schirmpunkt, Ziehen, radfaktor, radschritte, schirmpunkt};
+
+pub use ort::{Ebenenort, Ebenenstand, Glied};
+pub use zeichnung::{Geteilt, Knotenzustand};
+
+use geometrie::{Direkt, Linie, Stummelstrich, schneidet, umfang};
+use treffer::Treffer;
+use zeichnung::Knotenbild;
+
+/// Kleinster Zoom beim Einpassen: Darunter wird die Schrift unlesbar. Passt die Ebene so
+/// nicht ins Feld, beginnt die Sicht links oben, und die Übersichtskarte zeigt, wo sie liegt.
+const LESBAR: f64 = 0.75;
+/// Unter diesem Zoom entfällt die Beschriftung; die Kästen bleiben als Übersicht.
+const OHNE_SCHRIFT: f64 = 0.45;
+/// Rand beim Einpassen, in Pixeln.
+const RAND: f64 = 16.0;
+/// Was um das Blickfeld herum noch gezeichnet wird (Pixel), damit beim Verschieben nichts
+/// am Rand aufblitzt.
+const VORLAUF: f64 = 80.0;
+/// Breite der Übersichtskarte in Pixeln.
+const KARTE_BREITE: f64 = 150.0;
+
+/// Die Lage einer Ebene, vorbereitet zum Zeichnen (auf dem Arbeitsfaden gerechnet).
+#[derive(Debug)]
+pub struct Bildlage {
+    /// Die offene Datei, zu der das Bild gehört (die Ebene selbst kann in einer anderen
+    /// stehen, etwa ein Baustein aus einer Bibliothek).
+    pub offen: DateiPfad,
+    /// Welche Ebene gezeichnet ist.
+    pub ort: Ebenenort,
+    /// Auf welchem Stand gezeichnet ist.
+    pub rechenstand: Rechenstand,
+    /// Was über der Ebene steht.
+    pub kopf: Ebenenkopf,
+    /// Hinweise vom Bauen.
+    pub bau: Bauzustand,
+    /// Die Lage aus `dienst`.
+    pub lage: Ebenenlage,
+    /// Linienzüge der Verbindungen.
+    pub linien: Vec<Linie>,
+    /// Direkte Linien bei ausgeblendeten Blöcken.
+    pub direkte: Vec<Direkt>,
+    /// Stummel zu Elementen außerhalb.
+    pub stummel: Vec<Stummelstrich>,
+    /// Nachbarn je Knoten.
+    pub nachbarn: Vec<Vec<usize>>,
+    /// Je Knoten, ob er eine innere Größe ist (ausblendbar).
+    pub innen: Vec<bool>,
+    /// Je Knoten, wie er in der Auswahl heißt.
+    pub namen: Vec<Gewaehlt>,
+    /// Kasten um alle Knoten.
+    pub umfang: Kasten,
+}
+
+/// Wie ein Element in der gemeinsamen Auswahl heißt (Namen relativ zur offenen Ebene).
+#[must_use]
+pub fn gewaehlt_von(element: &Ebenenelement) -> Gewaehlt {
+    match element {
+        Ebenenelement::Groesse(g) => Gewaehlt::Groesse(g.name.clone()),
+        Ebenenelement::Block(b) => Gewaehlt::Block(b.name.clone()),
+        Ebenenelement::Auswahl(a) => Gewaehlt::Auswahl(a.name.clone()),
+        Ebenenelement::Teil { name, .. } => Gewaehlt::Teil(name.clone()),
+        Ebenenelement::Werkzeug(w) => Gewaehlt::Werkzeug(w.name.clone()),
+    }
+}
+
+impl Bildlage {
+    /// Bereitet die Lage vor.
+    #[must_use]
+    pub fn neu(
+        offen: DateiPfad,
+        ort: Ebenenort,
+        rechenstand: Rechenstand,
+        kopf: Ebenenkopf,
+        bau: Bauzustand,
+        lage: Ebenenlage,
+    ) -> Self {
+        let innen = geometrie::innen(&lage);
+        let umfang = umfang(lage.knoten.iter().map(|k| k.kasten)).unwrap_or(Kasten {
+            x: 0.0,
+            y: 0.0,
+            breite: lage.breite.max(1.0),
+            hoehe: lage.hoehe.max(1.0),
+        });
+        Self {
+            linien: geometrie::linien(&lage),
+            direkte: geometrie::direkte(&lage),
+            stummel: geometrie::stummel(&lage),
+            nachbarn: geometrie::nachbarn(&lage),
+            namen: lage
+                .knoten
+                .iter()
+                .map(|k| gewaehlt_von(&k.element))
+                .collect(),
+            innen,
+            umfang,
+            offen,
+            ort,
+            rechenstand,
+            kopf,
+            bau,
+            lage,
+        }
+    }
+
+    /// Ob Knoten `i` gezeichnet wird (nicht ausgeblendet).
+    #[must_use]
+    pub fn sichtbar(&self, i: usize, bloecke_aus: bool, innen_aus: bool) -> bool {
+        let block = matches!(
+            self.lage.knoten.get(i).map(|k| &k.element),
+            Some(Ebenenelement::Block(_))
+        );
+        !(bloecke_aus && block || innen_aus && self.innen.get(i).copied().unwrap_or(false))
+    }
+
+    /// Die Nummern der Knoten, die in `auswahl` liegen.
+    #[must_use]
+    pub fn gewaehlte(&self, auswahl: &Auswahl) -> BTreeSet<usize> {
+        if auswahl.ist_leer() {
+            return BTreeSet::new();
+        }
+        self.namen
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| auswahl.enthaelt(n))
+            .map(|(i, _)| i)
+            .collect()
+    }
+}
+
+/// Was `dienst` zur offenen Ebene sagt.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Bildantwort {
+    /// Die Lage.
+    Lage(Geteilt<Bildlage>),
+    /// Die Ebene hat zu viele Elemente für eine Lage.
+    ZuGross {
+        /// Elemente.
+        elemente: usize,
+        /// Grenze.
+        grenze: usize,
+    },
+    /// Die Ebene gibt es nicht (mehr).
+    Fehler(EbenenFehler),
+}
+
+/// Bereitet ein Bild der Ebene `ort` aus `dienst` vor.
+#[must_use]
+pub fn bildantwort(
+    offen: DateiPfad,
+    ort: Ebenenort,
+    bild: Result<Ebenenbild, EbenenFehler>,
+) -> Bildantwort {
+    let bild = match bild {
+        Ok(b) => b,
+        Err(f) => return Bildantwort::Fehler(f),
+    };
+    match bild.inhalt {
+        Ebeneninhalt::Lage(lage) => Bildantwort::Lage(Geteilt(Arc::new(Bildlage::neu(
+            offen,
+            ort,
+            bild.rechenstand,
+            bild.kopf,
+            bild.bau,
+            lage,
+        )))),
+        Ebeneninhalt::ZuGross {
+            elemente, grenze, ..
+        }
+        | Ebeneninhalt::EbeneZuGross { elemente, grenze } => {
+            Bildantwort::ZuGross { elemente, grenze }
+        }
+    }
+}
+
+/// Schlüssel der Abfrage: Ordner, Datei, Stand, Ebene.
+type Schluessel = (OrdnerZeiger, DateiPfad, Ordnerstand, Ebenenort);
+
+fn hole((ordner, datei, _, ort): Schluessel) -> Bildantwort {
+    let bild = ordner.0.bestand().ebene_ganz(&EbenenAnfrage {
+        datei: datei.clone(),
+        ebene: ort.wahl(),
+        fenster: None,
+        frage: None,
+        um: None,
+        punkt: None,
+    });
+    bildantwort(datei, ort, bild)
+}
+
+/// Wechselt die offene Ebene; die Kamera der alten wird gemerkt, die Auswahl geleert (sie
+/// nennt Elemente der offenen Ebene).
+pub fn gehe_zu(fenster: Fensterzustand, ort: Ebenenort) {
+    let Fensterzustand {
+        mut ebene,
+        mut kamera,
+        mut auswahl,
+        ..
+    } = fenster;
+    let jetzt = *kamera.peek();
+    let gemerkt = ebene.with_mut(|e| e.wechsle(ort, jetzt));
+    if let Some(k) = gemerkt {
+        kamera.set(k);
+    }
+    auswahl.set(Auswahl::default());
+}
+
+/// Kamera beim ersten Zeigen einer Ebene mit den Kästen `kaesten`: alles, wenn es lesbar
+/// passt. Sonst lesbar ([`LESBAR`]), links am Rand beginnend und senkrecht mittig auf die
+/// Knoten, die dann waagrecht im Feld liegen (die Spalten eines Schichtenbilds stehen
+/// mittig übereinander; oben links wäre oft leer).
+#[must_use]
+pub fn eingepasst(kaesten: &[Kasten], breite: f64, hoehe: f64) -> Kamera {
+    let Some(alle) = umfang(kaesten.iter().copied()) else {
+        return Kamera::default();
+    };
+    let k = Kamera::eingepasst(&alle, breite, hoehe, RAND);
+    if k.zoom() >= LESBAR {
+        return k;
+    }
+    let zoom = LESBAR;
+    let links = alle.x;
+    let rechts = links + (breite - 2.0 * RAND) / zoom;
+    let senkrecht = umfang(
+        kaesten
+            .iter()
+            .filter(|b| b.x <= rechts && b.x + b.breite >= links)
+            .copied(),
+    )
+    .unwrap_or(alle);
+    let platz = hoehe - 2.0 * RAND;
+    let mitte_y = if senkrecht.hoehe * zoom <= platz {
+        senkrecht.y + senkrecht.hoehe / 2.0
+    } else {
+        senkrecht.y + platz / zoom / 2.0
+    };
+    // Kamera mit Zoom `zoom`, die (links, mitte_y) auf (RAND, hoehe/2) legt.
+    let basis = Kamera::default().gezoomt(Schirmpunkt { x: 0.0, y: 0.0 }, zoom);
+    let ziel = basis.zum_schirm(Lagepunkt {
+        x: links,
+        y: mitte_y,
+    });
+    basis.geschwenkt(RAND - ziel.x, hoehe / 2.0 - ziel.y)
+}
+
+/// Der Ausschnitt der Lage, den die Kamera auf einem Feld von `breite` × `hoehe` zeigt,
+/// mit [`VORLAUF`].
+#[must_use]
+pub fn blickfeld(kamera: Kamera, breite: f64, hoehe: f64) -> Kasten {
+    let a = kamera.zur_lage(Schirmpunkt {
+        x: -VORLAUF,
+        y: -VORLAUF,
+    });
+    let b = kamera.zur_lage(Schirmpunkt {
+        x: breite + VORLAUF,
+        y: hoehe + VORLAUF,
+    });
+    Kasten {
+        x: a.x,
+        y: a.y,
+        breite: b.x - a.x,
+        hoehe: b.y - a.y,
+    }
+}
+
+/// Das Bild der offenen Ebene der offenen Datei, mit Kopf (Pfad der Ebenen) und Schaltern.
+#[component]
+pub fn Ebenenansicht() -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let antwort = use_abfrage(
+        move || {
+            let projekt = fenster.projekt.read();
+            let offen = projekt.offen()?;
+            Some((
+                OrdnerZeiger(Arc::clone(&offen.projekt.ordner)),
+                offen.datei.clone()?,
+                (fenster.stand)(),
+                fenster.ebene.read().ort.clone(),
+            ))
+        },
+        |k: Option<Schluessel>| k.map(hole),
+    );
+    let antwort = antwort.read();
+    match &*antwort {
+        Abfrage::Laeuft => rsx! { p { class: "leer", {t!("Zeichne …", "Drawing …")} } },
+        Abfrage::Ausgefallen => rsx! {
+            p { class: "meldung fehler", {t!("Das Bild ließ sich nicht rechnen.", "The picture could not be computed.")} }
+        },
+        Abfrage::Da(None) => rsx! {
+            p { class: "leer", {t!("Links eine Datei wählen.", "Choose a file on the left.")} }
+        },
+        Abfrage::Da(Some(Bildantwort::Fehler(f))) => {
+            let text = f.to_string();
+            rsx! {
+                div { class: "ebene",
+                    p { class: "meldung fehler", "{text}" }
+                    button { r#type: "button", onclick: move |_| gehe_zu(fenster, Ebenenort::Oberste),
+                        {t!("Zur obersten Ebene", "To the top level")}
+                    }
+                }
+            }
+        }
+        Abfrage::Da(Some(Bildantwort::ZuGross { elemente, grenze })) => rsx! {
+            div { class: "ebene",
+                Ebenenpfad { kopf: None }
+                p { class: "meldung hinweis",
+                    {t!(format!("Diese Ebene hat {elemente} Elemente, mehr als {grenze}: ohne Bild. Teile in Bausteine fassen hilft."), format!("This level has {elemente} elements, more than {grenze}: no picture. Grouping into components helps."))}
+                }
+            }
+        },
+        Abfrage::Da(Some(Bildantwort::Lage(lage))) => rsx! {
+            div { class: "ebene",
+                Ebenenpfad { kopf: Some(lage.clone()) }
+                Lagebild { lage: lage.clone() }
+            }
+        },
+    }
+}
+
+/// Über dem Bild: Modell › Teil › Teil, jedes Glied öffnet seine Ebene, und was die Ebene
+/// ist.
+#[component]
+fn Ebenenpfad(kopf: Option<Geteilt<Bildlage>>) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let ort = fenster.ebene.read().ort.clone();
+    let modell = fenster
+        .projekt
+        .read()
+        .offen()
+        .and_then(|o| o.datei.as_ref().map(|d| d.modell().to_string()))
+        .unwrap_or_default();
+    let glieder: Vec<String> = ort.glieder().iter().map(|g| g.teil.to_string()).collect();
+    let anzahl = glieder.len();
+    let titel = kopf.as_ref().map(|b| match &b.0.kopf.ebene {
+        Ebenenwahl::Oberste => t!(
+            format!("Oberste Ebene von {modell}"),
+            format!("Top level of {modell}")
+        ),
+        Ebenenwahl::Baustein(name) => {
+            let worte = match b.0.kopf.verwendungen.len() {
+                1 => t!("1 Verwendung", "1 use").to_owned(),
+                n => t!(format!("{n} Verwendungen"), format!("{n} uses")),
+            };
+            t!(
+                format!("Baustein {name}, {worte}"),
+                format!("Component {name}, {worte}")
+            )
+        }
+    });
+    let fehler = kopf.as_ref().and_then(|b| match &b.0.rechenstand.modell {
+        Modellgueltigkeit::Fehlerfrei => None,
+        Modellgueltigkeit::LetzterGuterStand { erste, .. } => Some(t!(
+            format!(
+                "Die Datei hat Fehler; gezeichnet ist der letzte Stand ohne Fehler. {}, Zeile {}: {}",
+                erste.datei, erste.stelle.zeile, erste.satz
+            ),
+            format!(
+                "The file has errors; drawn is the last state without errors. {}, line {}: {}",
+                erste.datei, erste.stelle.zeile, erste.satz
+            )
+        )),
+    });
+    let darueber = ort.darueber();
+    let baustein_allein = matches!(ort, Ebenenort::Baustein(_));
+    rsx! {
+        div { class: "ebene-kopf",
+            div { class: "ebene-pfad",
+                button {
+                    r#type: "button",
+                    class: "pfad-glied",
+                    title: t!("Ebene darüber (Rücktaste)", "Level above (Backspace)"),
+                    disabled: darueber.is_none(),
+                    onclick: move |_| if let Some(o) = darueber.clone() { gehe_zu(fenster, o) },
+                    "↑"
+                }
+                button { r#type: "button", class: if anzahl == 0 && !baustein_allein { "pfad-glied aktuell" } else { "pfad-glied" },
+                    onclick: move |_| gehe_zu(fenster, Ebenenort::Oberste),
+                    "{modell}"
+                }
+                for (i, g) in glieder.into_iter().enumerate() {
+                    span { class: "pfad-trenner", "›" }
+                    if i + 1 == anzahl {
+                        span { class: "pfad-glied aktuell", "{g}" }
+                    } else {
+                        button { r#type: "button", class: "pfad-glied",
+                            onclick: {
+                                let ziel = ort.bis(i + 1);
+                                move |_| gehe_zu(fenster, ziel.clone())
+                            },
+                            "{g}"
+                        }
+                    }
+                }
+                if let Some(t) = titel {
+                    span { class: "ebene-titel", "{t}" }
+                }
+            }
+            if let Some(f) = fehler {
+                p { class: "meldung fehler", "{f}" }
+            }
+        }
+    }
+}
+
+/// Ein laufender Druck im Bild.
+#[derive(Debug, Clone, PartialEq)]
+struct Druck {
+    /// Weg des Zeigers.
+    ziehen: Ziehen,
+    /// Was beim Drücken getroffen war.
+    treffer: Treffer,
+    /// Kamera beim Drücken (zum Verschieben).
+    kamera: Kamera,
+}
+
+/// Das Bild einer vorbereiteten Lage: Kamera, Auswahl, Zeiger.
+#[component]
+fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let Fensterzustand {
+        mut kamera,
+        mut auswahl,
+        mut ebene,
+        ..
+    } = fenster;
+    // Größe der Zeichenfläche, aus `onresize` (keine Browser-Messung).
+    let mut mass = use_signal(|| (0.0_f64, 0.0_f64));
+    // Der Knoten unter dem Zeiger: seine Linien leuchten, sein Kärtchen erscheint.
+    let mut ueber = use_signal(|| None::<usize>);
+    let mut druck = use_signal(|| None::<Druck>);
+    // Beim ersten Zeigen der Ebene: einpassen, sobald die Größe der Fläche bekannt ist.
+    // `use_reactive`: Die Wirkung sieht die neue Lage, wenn das Bild eine andere bekommt.
+    use_effect(use_reactive!(|lage| {
+        let (w, h) = mass();
+        let stand = ebene.read();
+        let offen = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
+        // Erst, wenn das Bild der offenen Ebene da ist (nicht das alte beim Wechsel von
+        // Ebene oder Datei).
+        if w < 1.0
+            || h < 1.0
+            || stand.kamera_steht
+            || stand.ort != lage.0.ort
+            || offen.as_ref() != Some(&lage.0.offen)
+        {
+            return;
+        }
+        drop(stand);
+        let kaesten: Vec<Kasten> = lage.0.lage.knoten.iter().map(|k| k.kasten).collect();
+        kamera.set(eingepasst(&kaesten, w, h));
+        ebene.with_mut(|e| e.kamera_steht = true);
+    }));
+    let b = &lage.0;
+    let k = kamera();
+    let (w, h) = mass();
+    let stand = ebene.read();
+    let (bloecke_aus, innen_aus) = (stand.bloecke_aus, stand.innen_aus);
+    drop(stand);
+    let sichtbar = |i: usize| b.sichtbar(i, bloecke_aus, innen_aus);
+    let feld = blickfeld(k, w, h);
+    let im_feld = |kasten: &Kasten| w > 0.0 && schneidet(kasten, &feld);
+    let gewaehlt = b.gewaehlte(&auswahl.read());
+    let mehrere = gewaehlt.len() > 1;
+    let nah: BTreeSet<usize> = gewaehlt
+        .iter()
+        .filter_map(|g| b.nachbarn.get(*g))
+        .flatten()
+        .copied()
+        .filter(|n| !gewaehlt.contains(n))
+        .collect();
+    let jetzt_ueber = ueber();
+    let gezogen = druck
+        .read()
+        .as_ref()
+        .is_some_and(|d| d.ziehen.ist_gezogen());
+    let ohne_verwendung: BTreeSet<&str> =
+        b.bau.ohne_verwendung.iter().map(String::as_str).collect();
+
+    let ohne_schrift = k.zoom() < OHNE_SCHRIFT;
+    // Knoten im Blickfeld.
+    let knoten: Vec<(usize, Knotenzustand)> = b
+        .lage
+        .knoten
+        .iter()
+        .enumerate()
+        .filter(|(i, kn)| sichtbar(*i) && im_feld(&kn.kasten))
+        .map(|(i, kn)| {
+            let zustand = Knotenzustand {
+                gewaehlt: gewaehlt.contains(&i),
+                markiert: mehrere && gewaehlt.contains(&i),
+                nah: nah.contains(&i),
+                bearbeitbar: false,
+                einfach: ohne_schrift,
+                ohne_verwendung: matches!(&kn.element, Ebenenelement::Groesse(g) if ohne_verwendung.contains(g.name.als_str())),
+                versatz: None,
+            };
+            (i, zustand)
+        })
+        .collect();
+    let linienklasse = |a: usize, bb: usize, grund: &str| {
+        let mut c = grund.to_owned();
+        if gewaehlt.contains(&a) || gewaehlt.contains(&bb) {
+            c.push_str(" nah");
+        }
+        if jetzt_ueber.is_some_and(|u| u == a || u == bb) {
+            c.push_str(" leuchtet");
+        }
+        c
+    };
+    let linien: Vec<(String, String)> = b
+        .linien
+        .iter()
+        .filter(|l| sichtbar(l.a) && sichtbar(l.b) && im_feld(&l.umfang))
+        .map(|l| (linienklasse(l.a, l.b, l.art.klasse()), l.zug(None, None)))
+        .collect();
+    let direkte: Vec<(String, String, String)> = if bloecke_aus {
+        b.direkte
+            .iter()
+            .filter(|d| sichtbar(d.a) && sichtbar(d.b))
+            .filter(|d| geometrie::umfang_punkte(&[d.von, d.nach]).is_some_and(|u| im_feld(&u)))
+            .map(|d| {
+                (
+                    linienklasse(d.a, d.b, "kante direkt"),
+                    geometrie::zug(&[d.von, d.nach]),
+                    d.bloecke.join(", "),
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let abzweige: Vec<(&'static str, f64, f64)> = b
+        .lage
+        .abzweige
+        .iter()
+        .filter(|a| {
+            im_feld(&Kasten {
+                x: a.ort.x,
+                y: a.ort.y,
+                breite: 0.0,
+                hoehe: 0.0,
+            })
+        })
+        .map(|a| (geometrie::abzweig_klasse(a.art), a.ort.x, a.ort.y))
+        .collect();
+    let stummel: Vec<(String, Stummelstrich)> = b
+        .stummel
+        .iter()
+        .filter(|s| sichtbar(s.innen))
+        .map(|s| {
+            let c = if gewaehlt.contains(&s.innen) {
+                "stummel nah"
+            } else {
+                "stummel"
+            };
+            (c.to_owned(), *s)
+        })
+        .collect();
+
+    // Kärtchen am Knoten unter dem Zeiger, rechts daneben (links, wenn rechts kein Platz).
+    let hinweis = jetzt_ueber.filter(|_| !gezogen).and_then(|n| {
+        let kn = b.lage.knoten.get(n)?;
+        let rechts = k.zum_schirm(Lagepunkt {
+            x: kn.kasten.x + kn.kasten.breite,
+            y: kn.kasten.y,
+        });
+        let links = k.zum_schirm(Lagepunkt {
+            x: kn.kasten.x,
+            y: kn.kasten.y,
+        });
+        let x = if rechts.x + 8.0 + 300.0 > w {
+            (links.x - 308.0).max(0.0)
+        } else {
+            rechts.x + 8.0
+        };
+        Some((
+            x,
+            (rechts.y - 4.0).max(0.0),
+            kaertchen::kaertchen(&kn.element),
+        ))
+    });
+
+    let anzahl_gezeichnet = knoten.len();
+    let gesamt = b.lage.knoten.len();
+    let v = k.versatz();
+    let transform = format!("translate({:.2} {:.2}) scale({:.5})", v.x, v.y, k.zoom());
+    let svg_klasse = if ohne_schrift {
+        "bild ebene-svg ohne-schrift"
+    } else {
+        "bild ebene-svg"
+    };
+
+    // Zeiger: eine Fläche nimmt alles ab; Treffer rechnet Rust.
+    let treffer_bei = {
+        let lage = lage.clone();
+        move |p: Schirmpunkt| {
+            let k = *kamera.peek();
+            let stand = ebene.peek();
+            let (ba, ia) = (stand.bloecke_aus, stand.innen_aus);
+            treffer::treffer(&lage.0.lage, k.zur_lage(p), k.zoom(), false, |i| {
+                lage.0.sichtbar(i, ba, ia)
+            })
+        }
+    };
+    let drueck = {
+        let treffer_bei = treffer_bei.clone();
+        move |e: PointerEvent| {
+            if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
+                return;
+            }
+            let p = schirmpunkt(e.data().as_ref());
+            druck.set(Some(Druck {
+                ziehen: Ziehen::ab(p),
+                treffer: treffer_bei(p),
+                kamera: *kamera.peek(),
+            }));
+        }
+    };
+    let bewege = {
+        let treffer_bei = treffer_bei.clone();
+        move |e: PointerEvent| {
+            let p = schirmpunkt(e.data().as_ref());
+            let laufend = druck.peek().clone();
+            if let Some(d) = laufend {
+                let z = d.ziehen.nach(p);
+                if z.ist_gezogen() && d.treffer == Treffer::Grund {
+                    kamera.set(d.kamera.geschwenkt(p.x - z.ab.x, p.y - z.ab.y));
+                }
+                if z != d.ziehen {
+                    druck.set(Some(Druck { ziehen: z, ..d }));
+                }
+                return;
+            }
+            let n = treffer_bei(p).knoten();
+            if *ueber.peek() != n {
+                ueber.set(n);
+            }
+        }
+    };
+    let lass_los = {
+        let lage = lage.clone();
+        move |e: PointerEvent| {
+            let Some(d) = druck.take() else {
+                return;
+            };
+            if d.ziehen.ist_gezogen() {
+                return;
+            }
+            let m = e.modifiers();
+            let dazu = m.shift() || m.ctrl() || m.meta();
+            let name = d
+                .treffer
+                .knoten()
+                .and_then(|n| lage.0.namen.get(n).cloned());
+            let neu = match (name, dazu) {
+                (Some(g), true) => auswahl.peek().clone().umgeschaltet(g),
+                (Some(g), false) => Auswahl::nur(g),
+                (None, true) => auswahl.peek().clone(),
+                (None, false) => Auswahl::default(),
+            };
+            if *auswahl.peek() != neu {
+                auswahl.set(neu);
+            }
+        }
+    };
+    let doppelklick = {
+        let lage = lage.clone();
+        let treffer_bei = treffer_bei.clone();
+        move |e: MouseEvent| {
+            let Some(n) = treffer_bei(schirmpunkt(e.data().as_ref())).knoten() else {
+                return;
+            };
+            if let Some(Ebenenelement::Teil { name, baustein, .. }) =
+                lage.0.lage.knoten.get(n).map(|k| &k.element)
+            {
+                let ziel = ebene.peek().ort.betreten(name.clone(), baustein.clone());
+                gehe_zu(fenster, ziel);
+            }
+        }
+    };
+    let rad = move |e: WheelEvent| {
+        let p = schirmpunkt(e.data().as_ref());
+        let faktor = radfaktor(radschritte(e.delta()));
+        let neu = kamera.peek().gezoomt(p, faktor);
+        kamera.set(neu);
+        ebene.with_mut(|s| s.kamera_steht = true);
+    };
+    let mut zoom = move |faktor: f64| {
+        let (w, h) = *mass.peek();
+        let neu = kamera.peek().gezoomt(
+            Schirmpunkt {
+                x: w / 2.0,
+                y: h / 2.0,
+            },
+            faktor,
+        );
+        kamera.set(neu);
+    };
+    let alles = {
+        let u = b.umfang;
+        move |_| {
+            let (w, h) = *mass.peek();
+            kamera.set(Kamera::eingepasst(&u, w, h, RAND));
+        }
+    };
+    let karte = (w > 0.0).then(|| Karte::neu(b, k, w, h)).flatten();
+
+    rsx! {
+        div { class: "ebene-rahmen",
+            div {
+                class: "ebene-feld",
+                onresize: move |e| {
+                    if let Ok(s) = e.get_content_box_size() {
+                        let neu = (s.width, s.height);
+                        if *mass.peek() != neu {
+                            mass.set(neu);
+                        }
+                    }
+                },
+                onpointerdown: drueck,
+                onpointermove: bewege,
+                onpointerup: lass_los,
+                onpointerleave: move |_| {
+                    druck.set(None);
+                    if ueber.peek().is_some() {
+                        ueber.set(None);
+                    }
+                },
+                ondoubleclick: doppelklick,
+                onwheel: rad,
+                svg { class: svg_klasse, width: "100%", height: "100%",
+                    g { transform,
+                        for (c, zug) in linien {
+                            polyline { class: c, points: zug }
+                        }
+                        for (c, zug, bloecke) in direkte {
+                            polyline { class: c, points: zug, title { "{bloecke}" } }
+                        }
+                        for (c, x, y) in abzweige {
+                            circle { class: c, cx: x, cy: y, r: 3 }
+                        }
+                        for (c, s) in stummel {
+                            line { class: c, x1: s.von.x, y1: s.von.y, x2: s.nach.x, y2: s.nach.y }
+                        }
+                        for (nr, zustand) in knoten {
+                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand }
+                        }
+                    }
+                }
+            }
+            if let Some((x, y, inhalt)) = hinweis {
+                div { class: "ebene-hinweis", style: "left: {x:.0}px; top: {y:.0}px;", {inhalt} }
+            }
+            div { class: "ebene-zoom",
+                button { r#type: "button", title: t!("Verkleinern", "Zoom out"), onclick: move |_| zoom(1.0 / 1.25), "−" }
+                button { r#type: "button", title: t!("Vergrößern", "Zoom in"), onclick: move |_| zoom(1.25), "+" }
+                button { r#type: "button", title: t!("Alles zeigen", "Show all"), onclick: alles, "⤢" }
+            }
+            if let Some(karte) = karte {
+                Uebersicht { karte }
+            }
+        }
+        div { class: "ebene-schalter",
+            label {
+                input {
+                    r#type: "checkbox",
+                    checked: bloecke_aus,
+                    onchange: move |e| ebene.with_mut(|s| s.bloecke_aus = e.checked()),
+                }
+                {t!(" Blöcke ausblenden", " Hide blocks")}
+            }
+            label {
+                input {
+                    r#type: "checkbox",
+                    checked: innen_aus,
+                    onchange: move |e| ebene.with_mut(|s| s.innen_aus = e.checked()),
+                }
+                {t!(" Innere Größen ausblenden", " Hide inner quantities")}
+            }
+            span { class: "rest",
+                {t!(format!("{anzahl_gezeichnet} von {gesamt} im Blickfeld"), format!("{anzahl_gezeichnet} of {gesamt} in view"))}
+            }
+            {legende(b)}
+        }
+    }
+}
+
+/// Die Übersichtskarte: alle Kästen klein, darauf das Blickfeld. Nur, wenn das Blickfeld
+/// nicht alles zeigt.
+#[derive(Debug, Clone, PartialEq)]
+struct Karte {
+    /// Maßstab Karte je Lage.
+    massstab: f64,
+    /// Ursprung der Karte in der Lage.
+    ursprung: Lagepunkt,
+    /// Breite und Höhe in Pixeln.
+    breite: f64,
+    hoehe: f64,
+    /// Kästen in Kartenpixeln.
+    kaesten: Geteilt<Vec<(f64, f64, f64, f64)>>,
+    /// Das Blickfeld in Kartenpixeln.
+    sicht: (f64, f64, f64, f64),
+    /// Feldgröße (für das Zentrieren).
+    feld: (f64, f64),
+    /// Kamera (Zoom bleibt beim Springen).
+    kamera: Kamera,
+}
+
+impl Karte {
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "Geometrie: Kamera, Maße, Umfang"
+    )]
+    fn neu(b: &Bildlage, k: Kamera, w: f64, h: f64) -> Option<Self> {
+        let u = b.umfang;
+        let oben_links = k.zum_schirm(Lagepunkt { x: u.x, y: u.y });
+        let unten_rechts = k.zum_schirm(Lagepunkt {
+            x: u.x + u.breite,
+            y: u.y + u.hoehe,
+        });
+        let alles_zu_sehen = oben_links.x >= -1.0
+            && oben_links.y >= -1.0
+            && unten_rechts.x <= w + 1.0
+            && unten_rechts.y <= h + 1.0;
+        if alles_zu_sehen || w < 420.0 || h < 260.0 {
+            return None;
+        }
+        let massstab = (KARTE_BREITE / u.breite).min(160.0 / u.hoehe);
+        let kaesten = b
+            .lage
+            .knoten
+            .iter()
+            .map(|kn| {
+                (
+                    (kn.kasten.x - u.x) * massstab,
+                    (kn.kasten.y - u.y) * massstab,
+                    (kn.kasten.breite * massstab).max(1.0),
+                    (kn.kasten.hoehe * massstab).max(1.0),
+                )
+            })
+            .collect();
+        let a = k.zur_lage(Schirmpunkt { x: 0.0, y: 0.0 });
+        let e = k.zur_lage(Schirmpunkt { x: w, y: h });
+        Some(Self {
+            massstab,
+            ursprung: Lagepunkt { x: u.x, y: u.y },
+            breite: u.breite * massstab,
+            hoehe: u.hoehe * massstab,
+            kaesten: Geteilt(Arc::new(kaesten)),
+            sicht: (
+                (a.x - u.x) * massstab,
+                (a.y - u.y) * massstab,
+                (e.x - a.x) * massstab,
+                (e.y - a.y) * massstab,
+            ),
+            feld: (w, h),
+            kamera: k,
+        })
+    }
+
+    /// Kamera, die die Mitte des Felds auf den Kartenpunkt `p` legt.
+    fn kamera_auf(&self, p: Schirmpunkt) -> Kamera {
+        let ziel = Lagepunkt {
+            x: self.ursprung.x + p.x / self.massstab,
+            y: self.ursprung.y + p.y / self.massstab,
+        };
+        let jetzt = self.kamera.zum_schirm(ziel);
+        self.kamera
+            .geschwenkt(self.feld.0 / 2.0 - jetzt.x, self.feld.1 / 2.0 - jetzt.y)
+    }
+}
+
+#[component]
+fn Uebersicht(karte: Karte) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let mut kamera = fenster.kamera;
+    let mut zieht = use_signal(|| false);
+    let (sx, sy, sb, sh) = karte.sicht;
+    let k1 = karte.clone();
+    let k2 = karte.clone();
+    rsx! {
+        div {
+            class: "ebene-karte",
+            style: "width: {karte.breite:.0}px; height: {karte.hoehe:.0}px;",
+            title: t!("Übersicht: Klick oder Ziehen verschiebt die Sicht", "Overview: click or drag moves the view"),
+            onpointerdown: move |e| {
+                zieht.set(true);
+                kamera.set(k1.kamera_auf(schirmpunkt(e.data().as_ref())));
+            },
+            onpointermove: move |e| {
+                if zieht() {
+                    kamera.set(k2.kamera_auf(schirmpunkt(e.data().as_ref())));
+                }
+            },
+            onpointerup: move |_| zieht.set(false),
+            onpointerleave: move |_| zieht.set(false),
+            svg { width: "100%", height: "100%",
+                for (x, y, b, h) in karte.kaesten.0.iter().copied() {
+                    rect { class: "karte-kasten", x, y, width: b, height: h }
+                }
+                rect { class: "karte-sicht", x: sx, y: sy, width: sb, height: sh }
+            }
+        }
+    }
+}
+
+/// Legende der Blockformen, die neben der Gleichung vorkommen.
+fn legende(b: &Bildlage) -> Option<Element> {
+    use protokoll::BlockForm;
+    let formen: BTreeSet<u8> = b
+        .lage
+        .knoten
+        .iter()
+        .filter_map(|k| match &k.element {
+            Ebenenelement::Block(bl) => Some(match bl.form {
+                BlockForm::Fallblock | BlockForm::Kennlinie => 1,
+                BlockForm::Staerke | BlockForm::Waage | BlockForm::Abhaengigkeit => 2,
+                BlockForm::Gleichung | BlockForm::Ungleichung | BlockForm::Katalog => 0,
+            }),
+            Ebenenelement::Auswahl(a) if a.katalog.is_some() => Some(3),
+            Ebenenelement::Auswahl(_) => Some(4),
+            _ => None,
+        })
+        .filter(|f| *f > 0)
+        .collect();
+    if formen.is_empty() {
+        return None;
+    }
+    Some(rsx! {
+        span { class: "legende bild",
+            svg { width: 26, height: 14, class: "block", rect { x: 1, y: 1, width: 24, height: 12 } }
+            {t!(" Gleichung ", " Equation ")}
+            if formen.contains(&1) {
+                svg { width: 26, height: 14, class: "block", g { class: "fall", polygon { points: "1,7 5,1 21,1 25,7 21,13 5,13" } } }
+                {t!(" Fallblock ", " Case block ")}
+                svg { width: 26, height: 14, class: "block", g { class: "kennlinie", rect { x: 1, y: 1, width: 24, height: 12, rx: 4 } polyline { class: "knick", points: "4,10 8,8 12,3" } } }
+                {t!(" Kennlinie ", " Curve ")}
+            }
+            if formen.contains(&2) {
+                svg { width: 26, height: 14, class: "block", g { class: "staerke", rect { x: 1, y: 1, width: 24, height: 12 } rect { class: "innen", x: 3, y: 3, width: 20, height: 8 } } }
+                {t!(" Stärke ", " Scaling ")}
+                svg { width: 26, height: 14, class: "block", g { class: "abhaengig heben", ellipse { cx: 13, cy: 7, rx: 12, ry: 6 } } }
+                {t!(" Abhängigkeit (fehlt für Zahlen)", " Dependency (missing for numbers)")}
+            }
+            if formen.contains(&3) {
+                svg { width: 26, height: 14, class: "auswahl katalog", rect { x: 1, y: 1, width: 24, height: 12, rx: 2 } line { x1: 1, y1: 5, x2: 25, y2: 5 } }
+                {t!(" Katalog ", " Catalog ")}
+            }
+            if formen.contains(&4) {
+                svg { width: 26, height: 14, class: "auswahl", polygon { points: "1,1 20,1 25,7 20,13 1,13" } }
+                {t!(" Auswahl ", " Choice ")}
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn einpassen_bleibt_lesbar() {
+        let kasten = |x: f64, y: f64| Kasten {
+            x,
+            y,
+            breite: 100.0,
+            hoehe: 30.0,
+        };
+        let klein = [kasten(0.0, 0.0), kasten(300.0, 170.0)];
+        assert!((eingepasst(&klein, 1000.0, 600.0).zoom() - 1.0).abs() < 1e-9);
+        // Breit: links eine Spalte unten, weit rechts eine hohe Spalte.
+        let gross = [
+            kasten(50.0, 5000.0),
+            kasten(20_000.0, 0.0),
+            kasten(20_000.0, 9000.0),
+        ];
+        let k = eingepasst(&gross, 1000.0, 600.0);
+        assert!((k.zoom() - LESBAR).abs() < 1e-9);
+        // Die linke Spalte liegt links am Rand, senkrecht in der Mitte.
+        let p = k.zum_schirm(Lagepunkt { x: 50.0, y: 5015.0 });
+        assert!((p.x - RAND).abs() < 1e-6 && (p.y - 300.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn blickfeld_folgt_der_kamera() {
+        let k = Kamera::default().geschwenkt(-100.0, -50.0);
+        let f = blickfeld(k, 800.0, 600.0);
+        assert!((f.x - (100.0 - VORLAUF)).abs() < 1e-9);
+        assert!((f.breite - (800.0 + 2.0 * VORLAUF)).abs() < 1e-9);
+        let z = k.gezoomt(Schirmpunkt { x: 0.0, y: 0.0 }, 2.0);
+        assert!(
+            (blickfeld(z, 800.0, 600.0).breite - f64::midpoint(800.0, 2.0 * VORLAUF)).abs() < 1e-9
+        );
+    }
+}
+
+#[cfg(test)]
+mod zeit {
+    use super::*;
+    use std::fmt::Write as _;
+
+    /// Einmal messen: große Ebene holen, vorbereiten, auf das Blickfeld zuschneiden.
+    #[test]
+    #[ignore = "Messung von Hand: cargo test -p app --release -- --ignored zeit"]
+    #[expect(clippy::many_single_char_names, reason = "kurze Messnamen")]
+    fn zeit_grosse_ebene() {
+        // Ein Netz aus 2000 Größen und 1970 Blöcken, jeder an zwei nahe Größen gehängt.
+        let mut text = String::new();
+        for i in 0..2000 {
+            let _ = writeln!(text, "quantity x{i} [m] \"Größe {i}\"");
+        }
+        for i in 30..2000 {
+            let (a, b) = (i - 1 - i % 29, i - 2 - (i * 7) % 28);
+            let _ = writeln!(text, "block b{i}: x{i} = x{a} + x{b}");
+        }
+        let datei = DateiPfad::neu("gross.wn").unwrap();
+        let b = dienst::Bestand::aus_dateien([(datei.clone(), dienst::Quelle::Text(text))]);
+        let anfrage = EbenenAnfrage {
+            datei,
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+        };
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let bild = b.ebene_ganz(&anfrage);
+            let t1 = t.elapsed();
+            let a = bildantwort(anfrage.datei.clone(), Ebenenort::Oberste, bild);
+            let t2 = t.elapsed();
+            let Bildantwort::Lage(l) = a else {
+                panic!("keine Lage")
+            };
+            // Weit herausgezoomt: rund 1000 Knoten im Blickfeld.
+            let feld = blickfeld(
+                Kamera::default().gezoomt(Schirmpunkt { x: 0.0, y: 0.0 }, 0.08),
+                1200.0,
+                800.0,
+            );
+            let t3 = std::time::Instant::now();
+            let n =
+                l.0.lage
+                    .knoten
+                    .iter()
+                    .filter(|k| schneidet(&k.kasten, &feld))
+                    .count();
+            let m =
+                l.0.linien
+                    .iter()
+                    .filter(|k| schneidet(&k.umfang, &feld))
+                    .count();
+            println!(
+                "{} Knoten: dienst {t1:.2?}, vorbereitet {t2:.2?}, zuschneiden {:.2?} ({n} Knoten, {m} Linien im Feld)",
+                l.0.lage.knoten.len(),
+                t3.elapsed()
+            );
+        }
+    }
+}

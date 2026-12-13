@@ -23,7 +23,7 @@ pub fn AntwortMitte() -> Element {
         |k| k.and_then(daten::antwort),
         z.antwort,
     );
-    super::band::use_nachladen(lage);
+    super::band::use_nachladen(&lage);
     // Jede gültige Antwort merken: Scheitert die nächste, bleibt sie blass stehen.
     use_effect(move || {
         let mut gute = z.gute;

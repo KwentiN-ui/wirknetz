@@ -38,7 +38,7 @@ fn frage(wert: f64, gesucht: usize) -> Frage {
             rolle: Rolle::Bekannt(format!("{wert}")),
         },
         Eintrag {
-            groesse: GroesseName::neu(&format!("x{gesucht}")),
+            groesse: GroesseName::neu(format!("x{gesucht}")),
             rolle: Rolle::Gesucht,
         },
     ];

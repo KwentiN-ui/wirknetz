@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(s.bereich(&g("Q")).map(|b| b.bis.as_str()), Some("5000"));
         // Wert an einer Stelle übernehmen, Bereiche fallen weg.
         let stelle = Kastenstelle {
-            werte: vec![(g("Q"), 4321.987_654)],
+            werte: vec![(g("Q"), 4_321.987_654)],
             wirkende: vec![g("Q")],
             katalogwerte: Vec::new(),
         };

@@ -198,11 +198,11 @@ pub fn Schieber(name: GroesseName, text: String, info: Option<GroesseInfo>) -> E
 mod tests {
     use super::*;
 
-    fn g(unten: f64, oben: f64) -> Option<Grenzen> {
-        Some(Grenzen {
+    fn g(unten: f64, oben: f64) -> Grenzen {
+        Grenzen {
             unten: Some(unten),
             oben: Some(oben),
-        })
+        }
     }
 
     #[test]
@@ -214,7 +214,7 @@ mod tests {
         assert!((s.wert(0.0) - 1.5).abs() < 1e-9);
         assert!((s.wert(STUFEN) - 6.0).abs() < 1e-9);
         assert!((s.wert(s.stellung(3.5)) / 3.5 - 1.0).abs() < 2e-3);
-        let Some(b) = Skala::neu(g(0.01, 4.0), Wertart::Positiv, 3.0) else {
+        let Some(b) = Skala::neu(Some(g(0.01, 4.0)), Wertart::Positiv, 3.0) else {
             panic!("Skala fehlt");
         };
         assert!((b.wert(STUFEN) - 4.0).abs() < 1e-9);
@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn lineare_skala_mit_vorzeichen() {
-        let Some(l) = Skala::neu(g(-2.0, 2.0), Wertart::MitVorzeichen, -0.3) else {
+        let Some(l) = Skala::neu(Some(g(-2.0, 2.0)), Wertart::MitVorzeichen, -0.3) else {
             panic!("Skala fehlt");
         };
         assert!((l.wert(STUFEN) - 0.1).abs() < 1e-9);

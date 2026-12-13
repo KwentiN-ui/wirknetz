@@ -475,6 +475,11 @@ fn grenzen_und_fehler() {
         bild.inhalt,
         Ebeneninhalt::ZuGross { elemente: 400, breite, hoehe, .. } if breite > 0.0 && hoehe > 0.0
     ));
+    // Ohne Übertragung (Desktop-App): die ganze Lage, gleich gelegt.
+    let ganz = b
+        .ebene_ganz(&anfrage("mittel.wn", Ebenenwahl::Oberste))
+        .unwrap();
+    assert_eq!(lage(&ganz).knoten.len(), 400);
 }
 
 /// A6: Bild einer Ebene mit 60 Elementen unter 5 ms (Release), gerechnet ohne gemerkte

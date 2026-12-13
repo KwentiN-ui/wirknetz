@@ -42,7 +42,7 @@ fn wort(v: &Verzeichnis, g: &GroesseName) -> String {
         .unwrap_or_else(|| g.to_string())
 }
 
-/// „Elastizitätsmodul bei 200 GPa und zulässige Spannung bei 230 MPa“: die wirkenden
+/// „Elastizitätsmodul bei 200 `GPa` und zulässige Spannung bei 230 `MPa`“: die wirkenden
 /// Größen einer Stelle.
 #[must_use]
 pub fn stelle_satz(s: &Kastenstelle, v: &Verzeichnis) -> String {
@@ -241,10 +241,11 @@ pub fn anteile(u: &Unschaerfeantwort, ziel: &Anteilsziel) -> Vec<(GroesseName, f
 /// eine neue rechnet oder scheitert, bleibt der letzte (kein Flackern, keine Rechnung auf
 /// einer ungültigen Frage). `None`, wenn `braucht` die Frage nicht will.
 fn nachschluessel(
-    lage: Fragelage,
+    lage: &Fragelage,
     letzt: &mut NachSchluessel,
     braucht: impl Fn(&Frage, &Verzeichnis) -> bool,
 ) -> NachSchluessel {
+    let lage = *lage;
     let z = lage.zustand();
     let neu = match &*z.antwort.ergebnis.read() {
         Abfrage::Da(Some(Ok(a))) => Some((|| {
@@ -264,17 +265,18 @@ fn nachschluessel(
 /// Lädt Unschärfe und Bereich nach jeder gültigen Antwort nach (ein Hook: im Bauteil der
 /// Antwort rufen, das nie wegklappt). Je Rechnung läuft höchstens eine, dazu wartet die
 /// neueste.
-pub fn use_nachladen(lage: Fragelage) {
+pub fn use_nachladen(lage: &Fragelage) {
+    let lage = *lage;
     let z = lage.zustand();
     let mut letzt_u: NachSchluessel = None;
     use_rechnung_in(
-        move || nachschluessel(lage, &mut letzt_u, hat_unsichere),
+        move || nachschluessel(&lage, &mut letzt_u, hat_unsichere),
         daten::unschaerfe,
         z.unschaerfe,
     );
     let mut letzt_b: NachSchluessel = None;
     use_rechnung_in(
-        move || nachschluessel(lage, &mut letzt_b, |f, _| !f.bereiche.is_empty()),
+        move || nachschluessel(&lage, &mut letzt_b, |f, _| !f.bereiche.is_empty()),
         daten::bereich,
         z.bereich,
     );
@@ -382,7 +384,8 @@ pub fn KopfVonBis(name: GroesseName) -> Element {
 
 /// Ein Sprung an eine Stelle: setzt ihre Werte in die Frage. An einer Stelle, an der ein
 /// Katalogwert zwischen den Zeilen liegt, nur ein Satz.
-fn sprung(lage: Fragelage, s: &Kastenstelle, text: String, ohne_bereiche: bool) -> Element {
+fn sprung(lage: &Fragelage, s: &Kastenstelle, text: &str, ohne_bereiche: bool) -> Element {
+    let lage = *lage;
     if s.anspringbar() {
         let s = s.clone();
         rsx! {
@@ -445,7 +448,7 @@ pub fn NachweisBand(name: BlockName) -> Element {
             rsx! {
                 p { class: "nachweis-satz kippt{blass}", title: "{titel}",
                     b { {t!("erfüllt am Wert, nicht im ganzen Streubereich: ", "holds at the value, not over the whole scatter range: ")} }
-                    {sprung(lage, kippt, satz, false)}
+                    {sprung(&lage, kippt, &satz, false)}
                     {t!(format!(" (dort {schlecht})"), format!(" (there {schlecht})"))}
                 }
             }
@@ -500,7 +503,7 @@ pub fn NachweisStelle(name: BlockName) -> Element {
         p { class: klasse, title: "{titel}",
             "{satz} "
             if springbar {
-                {sprung(lage, &e.stelle, t!("dorthin", "go there").to_owned(), true)}
+                {sprung(&lage, &e.stelle, t!("dorthin", "go there"), true)}
             }
         }
     }
@@ -563,7 +566,7 @@ pub fn BereichKopf() -> Element {
                 p { class: if haelt { "bereich-urteil" } else { "bereich-urteil verletzt" },
                     "{text} "
                     if !stelle.wirkende.is_empty() {
-                        {sprung(lage, &stelle, t!("dorthin", "go there").to_owned(), true)}
+                        {sprung(&lage, &stelle, t!("dorthin", "go there"), true)}
                     }
                 }
             }

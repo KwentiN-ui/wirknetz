@@ -1,0 +1,169 @@
+//! Trefferprüfung im Ebenenbild: Was liegt unter dem Zeiger? Gerechnet in Rust aus dem
+//! Lagepunkt in der Lage, nicht über Ereignisziele des Browsers, damit es auch ohne Webview
+//! (Dioxus Native) trägt.
+
+use protokoll::{Ebenenelement, Ebenenlage};
+
+use super::geometrie::{abstand, enthaelt, punkt};
+use crate::zeiger::Lagepunkt;
+
+/// Halbe Seitenlänge, in Bildpunkten des Bildschirms, in der ein Platz oder Anfasser
+/// getroffen ist.
+const GREIFWEITE: f64 = 7.0;
+
+/// Was unter dem Zeiger liegt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Treffer {
+    /// Freier Grund.
+    Grund,
+    /// Ein Knoten (Nummer in der Lage).
+    Knoten(usize),
+    /// Der Platz `innen` am Rand des Teils `teil`.
+    Platz {
+        /// Nummer des Teils.
+        teil: usize,
+        /// Name der Größe im Baustein.
+        innen: String,
+    },
+    /// Der Anfasser am rechten Rand einer Größe oder eines Blocks (Linie ziehen).
+    Anfasser(usize),
+}
+
+impl Treffer {
+    /// Der getroffene Knoten, wenn einer.
+    #[must_use]
+    pub const fn knoten(&self) -> Option<usize> {
+        match self {
+            Self::Grund => None,
+            Self::Knoten(n) | Self::Anfasser(n) | Self::Platz { teil: n, .. } => Some(*n),
+        }
+    }
+}
+
+/// Wo der Anfasser eines Knotens sitzt (nur Größen und Blöcke haben einen).
+#[must_use]
+pub fn anfasser(lage: &Ebenenlage, nr: usize) -> Option<Lagepunkt> {
+    let k = lage.knoten.get(nr)?;
+    matches!(
+        k.element,
+        Ebenenelement::Groesse(_) | Ebenenelement::Block(_)
+    )
+    .then(|| {
+        punkt(
+            k.kasten.x + k.kasten.breite - 3.0,
+            k.kasten.y + k.kasten.hoehe / 2.0,
+        )
+    })
+}
+
+/// Was im Lagepunkt `p` (Lage) liegt, beim Maßstab `massstab` (Bildschirm je Lage). `mit_griffen`:
+/// Plätze und Anfasser zählen (nur beim Bearbeiten). `sichtbar` sagt, welche Knoten
+/// gezeichnet sind (ausgeblendete trifft man nicht).
+#[must_use]
+pub fn treffer(
+    lage: &Ebenenlage,
+    p: Lagepunkt,
+    massstab: f64,
+    mit_griffen: bool,
+    sichtbar: impl Fn(usize) -> bool,
+) -> Treffer {
+    let weite = GREIFWEITE / massstab.max(0.01);
+    if mit_griffen {
+        // Plätze und Anfasser liegen auf dem Rand: vor den Kästen prüfen.
+        for (nr, k) in lage.knoten.iter().enumerate().rev() {
+            if !sichtbar(nr) || !enthaelt(&k.kasten, p, weite) {
+                continue;
+            }
+            if let Ebenenelement::Teil { anschluesse, .. } = &k.element {
+                let getroffen = k.plaetze.iter().zip(anschluesse).find(|(platz, _)| {
+                    (platz.x - p.x).abs() <= weite && (platz.y - p.y).abs() <= weite
+                });
+                if let Some((_, a)) = getroffen {
+                    return Treffer::Platz {
+                        teil: nr,
+                        innen: a.name.clone(),
+                    };
+                }
+            }
+            if anfasser(lage, nr).is_some_and(|a| abstand(a, p) <= weite) {
+                return Treffer::Anfasser(nr);
+            }
+        }
+    }
+    // Der zuletzt gezeichnete liegt oben.
+    lage.knoten
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(nr, k)| sichtbar(*nr) && enthaelt(&k.kasten, p, 0.0))
+        .map_or(Treffer::Grund, |(nr, _)| Treffer::Knoten(nr))
+}
+
+/// Die Knoten, deren Kasten der Rahmen von `a` nach `b` (Lage) schneidet.
+#[must_use]
+pub fn im_rahmen(
+    lage: &Ebenenlage,
+    a: Lagepunkt,
+    b: Lagepunkt,
+    sichtbar: impl Fn(usize) -> bool,
+) -> Vec<usize> {
+    let rahmen = protokoll::Kasten {
+        x: a.x.min(b.x),
+        y: a.y.min(b.y),
+        breite: (a.x - b.x).abs(),
+        hoehe: (a.y - b.y).abs(),
+    };
+    lage.knoten
+        .iter()
+        .enumerate()
+        .filter(|(nr, k)| sichtbar(*nr) && super::geometrie::schneidet(&k.kasten, &rahmen))
+        .map(|(nr, _)| nr)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protokoll::{DateiPfad, EbenenAnfrage, Ebenenwahl};
+
+    fn lage() -> Ebenenlage {
+        let datei = DateiPfad::neu("t.wn").unwrap();
+        let text = "quantity a [m] \"A\"\nquantity b [m] \"B\"\nblock f: b = 2 * a\n";
+        let bestand =
+            dienst::Bestand::aus_dateien([(datei.clone(), dienst::Quelle::Text(text.into()))]);
+        let anfrage = EbenenAnfrage {
+            datei,
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+        };
+        match bestand.ebene_ganz(&anfrage).unwrap().inhalt {
+            protokoll::Ebeneninhalt::Lage(l) => l,
+            anders => panic!("keine Lage: {anders:?}"),
+        }
+    }
+
+    #[test]
+    fn knoten_griff_und_grund() {
+        let l = lage();
+        assert_eq!(l.knoten.len(), 3);
+        let k = &l.knoten.first().unwrap().kasten;
+        let mitte = punkt(k.x + k.breite / 2.0, k.y + k.hoehe / 2.0);
+        assert_eq!(treffer(&l, mitte, 1.0, false, |_| true), Treffer::Knoten(0));
+        // Ausgeblendet trifft man nicht.
+        assert_eq!(treffer(&l, mitte, 1.0, false, |n| n != 0), Treffer::Grund);
+        let griff = anfasser(&l, 0).unwrap();
+        assert_eq!(
+            treffer(&l, griff, 1.0, true, |_| true),
+            Treffer::Anfasser(0)
+        );
+        assert_eq!(treffer(&l, griff, 1.0, false, |_| true), Treffer::Knoten(0));
+        let weit = punkt(k.x - 1000.0, k.y - 1000.0);
+        assert_eq!(treffer(&l, weit, 1.0, true, |_| true), Treffer::Grund);
+        let alle = im_rahmen(&l, punkt(-1e5, -1e5), punkt(1e5, 1e5), |_| true);
+        assert_eq!(alle, vec![0, 1, 2]);
+        assert!(im_rahmen(&l, weit, weit, |_| true).is_empty());
+    }
+}

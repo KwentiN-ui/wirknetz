@@ -61,14 +61,19 @@ pub fn use_dateiliste() -> Signal<Abfrage<Option<Dateiliste>>> {
     )
 }
 
-/// Die Dateiliste als Feld: Filter oben, Zeilen darunter.
+/// Die Dateiliste: Filter oben, Zeilen darunter. `gewaehlt` hört, wenn eine Datei geöffnet
+/// wurde (die Kopfleiste schließt dann ihre Liste); `fang` setzt den Filter beim Öffnen in
+/// den Fokus.
 #[component]
-pub fn Dateiwahl() -> Element {
+pub fn Dateiwahl(
+    #[props(default)] gewaehlt: Option<EventHandler<()>>,
+    #[props(default)] fang: bool,
+) -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let liste = use_dateiliste();
+    let liste_signal = use_dateiliste();
     let mut filter = use_signal(String::new);
     let offen = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
-    let liste = liste.read();
+    let liste = liste_signal.read();
     let dateien = match &*liste {
         Abfrage::Da(Some(l)) => &l.dateien[..],
         Abfrage::Da(None) | Abfrage::Laeuft => &[],
@@ -85,6 +90,29 @@ pub fn Dateiwahl() -> Element {
                 placeholder: t!("Dateien filtern", "Filter files"),
                 value: "{filter}",
                 oninput: move |e| filter.set(e.value()),
+                onmounted: move |e| async move {
+                    if fang {
+                        let _ = e.data().set_focus(true).await;
+                    }
+                },
+                onkeydown: move |e| {
+                    // Enter öffnet die erste Datei, die der Filter übrig lässt.
+                    if e.key() == Key::Enter {
+                        let erste = match &*liste_signal.read() {
+                            Abfrage::Da(Some(l)) => gefiltert(&l.dateien, &filter.read())
+                                .eintraege()
+                                .first()
+                                .map(|d| d.pfad.clone()),
+                            Abfrage::Da(None) | Abfrage::Laeuft | Abfrage::Ausgefallen => None,
+                        };
+                        if let Some(pfad) = erste {
+                            waehle_datei(fenster, pfad);
+                            if let Some(g) = gewaehlt {
+                                g.call(());
+                            }
+                        }
+                    }
+                },
             }
             ul { class: "dateiwahl-liste",
                 for d in gezeigt.eintraege().iter().copied() {
@@ -96,7 +124,12 @@ pub fn Dateiwahl() -> Element {
                             title: match &d.art { Dateiart::Unlesbar { text } => text.clone(), Dateiart::Modell | Dateiart::Bibliothek => d.pfad.to_string() },
                             onclick: {
                                 let pfad = d.pfad.clone();
-                                move |_| waehle_datei(fenster, pfad.clone())
+                                move |_| {
+                                    waehle_datei(fenster, pfad.clone());
+                                    if let Some(g) = gewaehlt {
+                                        g.call(());
+                                    }
+                                }
                             },
                             span { class: "dateiwahl-name", "{d.pfad}" }
                             span { class: if d.eigene_fehler > 0 { "fehlerzahl schlecht" } else { "fehlerzahl" }, {fehlertext(d)} }

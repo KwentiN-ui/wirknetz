@@ -1,5 +1,5 @@
 //! Die Spalte links: die Frage selbst. Oben die gespeicherten Fragen, dann die Größen mit
-//! Rolle und Wert, die Punkte und die Nachweise. Ein zweiter Reiter zeigt die Dateien.
+//! Rolle und Wert, die Punkte und die Nachweise.
 
 use std::collections::HashMap;
 
@@ -11,9 +11,8 @@ use protokoll::{
 use super::daten::{self, Angaben};
 use super::lesen;
 use super::zustand::Rollenwahl;
-use super::{Fragelage, Fragestand, Linksreiter};
+use super::{Fragelage, Fragestand};
 use crate::arbeit::{Abfrage, use_abfrage};
-use crate::dateiwahl::Dateiwahl;
 use crate::eingabe::{Umgerechnet, in_einheit};
 
 /// „12 von 340 gezeigt“, wenn etwas fehlt.
@@ -26,28 +25,10 @@ fn rest<T>(l: &Liste<T>) -> Option<String> {
     })
 }
 
-/// Die Spalte links mit ihren zwei Reitern.
+/// Die Spalte links: die Frage (die Datei wählt die Kopfleiste).
 #[component]
 pub fn FrageSpalte() -> Element {
-    let lage = Fragelage::hole();
-    let mut reiter = lage.zustand().links;
-    let jetzt = reiter();
-    rsx! {
-        div { class: "reiter klein",
-            for (r, name) in [(Linksreiter::Frage, t!("Frage", "Question")), (Linksreiter::Dateien, t!("Dateien", "Files"))] {
-                button {
-                    r#type: "button",
-                    class: if r == jetzt { "aktiv" },
-                    onclick: move |_| reiter.set(r),
-                    "{name}"
-                }
-            }
-        }
-        match jetzt {
-            Linksreiter::Dateien => rsx! { Dateiwahl {} },
-            Linksreiter::Frage => rsx! { FrageInhalt {} },
-        }
-    }
+    rsx! { FrageInhalt {} }
 }
 
 /// Die Frage: gespeicherte Fragen, Größen, Punkte, Nachweise.
@@ -63,7 +44,7 @@ fn FrageInhalt() -> Element {
         |k| k.map(daten::angaben),
     );
     let Some(stand) = lage.stand() else {
-        return rsx! { p { class: "leer", {t!("Unter „Dateien“ eine Datei wählen.", "Choose a file under “Files”.")} } };
+        return rsx! { p { class: "leer", {t!("Oben eine Datei wählen (Strg+O).", "Choose a file above (Ctrl+O).")} } };
     };
     let angaben = match &*angaben.read() {
         Abfrage::Da(Some(Ok(a))) => Some(a.clone()),

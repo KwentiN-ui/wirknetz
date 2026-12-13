@@ -162,7 +162,7 @@ button.aktiv { background: var(--akzent-leise); border-color: var(--akzent); col
 .groesse-kopf { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.3rem; }
 .groesse-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.35rem; min-width: 0; }
 .groesse-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.2rem; }
-select.rolle { min-height: 26px; padding: 0 0.25rem; width: 6.5rem; flex: none; }
+select.rolle { min-height: 26px; padding: 0 0.25rem; width: 7.5rem; flex: none; }
 .beschreibung { line-height: 1.25; }
 .wertzeile { display: flex; align-items: center; gap: 0.3rem; flex: 1 1 9rem; min-width: 0; }
 input.wertfeld { flex: 1; width: 0; min-width: 3rem; font-family: var(--mono); }
@@ -256,3 +256,12 @@ table.einfluss .zahl { font-variant-numeric: tabular-nums; font-family: var(--mo
 input.wertfeld.spanne { flex: 1 1 4rem; }
 .groesse.spannweite { border-left-style: dashed; }
 .balken.anteil { background: var(--warnung); } th.anteil select { min-height: 22px; max-width: 9rem; }
+/* Dateiwahl in der Kopfleiste */
+.datei-wahl { position: relative; }
+button.datei-knopf { display: flex; align-items: center; gap: 0.5rem; border: 1px solid transparent; background: transparent; font-family: var(--mono); font-size: 13px; max-width: 22rem; }
+button.datei-knopf:hover, button.datei-knopf.auf { background: var(--flaeche-2); border-color: var(--linie); }
+.datei-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.datei-pfeil { color: var(--leise); font-size: 10px; }
+.datei-decke { position: fixed; inset: 0; z-index: 20; }
+.datei-liste { position: absolute; top: calc(100% + 4px); left: 0; z-index: 21; width: 26rem; max-height: 70vh; overflow: auto; padding: 0.5rem; background: #fff; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12); }
+.app:focus { outline: none; }
