@@ -1069,6 +1069,14 @@ pub enum FormelFehler {
         /// Stelle.
         stelle: usize,
     },
+    /// Eine Ergebnisfunktion eines Werkzeugs nimmt keinen Bezugspunkt, etwa
+    /// `section_modulus_y(S, P)` oder `area(S, P)`.
+    OhneBezugspunkt {
+        /// Stelle des zweiten Arguments.
+        stelle: usize,
+        /// Die Funktion.
+        funktion: String,
+    },
 }
 
 impl FormelFehler {
@@ -1093,6 +1101,7 @@ impl FormelFehler {
             | Self::OrdnungUngueltig { stelle, .. }
             | Self::VergleichFehlt { stelle }
             | Self::GrenzeFehlt { stelle }
+            | Self::OhneBezugspunkt { stelle, .. }
             | Self::EinheitImWert { stelle } => *stelle,
         }
     }
@@ -1126,6 +1135,7 @@ impl FormelFehler {
             | Self::OrdnungUngueltig { stelle, .. }
             | Self::VergleichFehlt { stelle }
             | Self::GrenzeFehlt { stelle }
+            | Self::OhneBezugspunkt { stelle, .. }
             | Self::EinheitImWert { stelle } => *stelle = neu(*stelle),
         }
         self
@@ -1247,6 +1257,11 @@ impl fmt::Display for FormelFehler {
                 f,
                 "integral braucht keine oder zwei Grenzen: integral(q) oder integral(q, a, b)",
                 "integral takes no or two bounds: integral(q) or integral(q, a, b)"
+            ),
+            Self::OhneBezugspunkt { funktion, .. } => schreibe!(
+                f,
+                "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. inertia_x(S, P)",
+                "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. inertia_x(S, P)"
             ),
             Self::EinheitImWert { .. } => schreibe!(
                 f,
@@ -1584,10 +1599,19 @@ where
         let finde = |n: &str| (self.finde)(n);
         match crate::werkzeug::formelfunktion(&name, &texte, &finde) {
             Some(Ok(ausdruck)) => self.knoten(ausdruck, 1),
-            Some(Err(voll)) => Err(FormelFehler::UnbekannteGroesse {
-                stelle: argumente.first().map_or(start, |a| a.0),
+            Some(Err(crate::werkzeug::Funktionsfehler::Fehlt {
+                name: voll,
+                argument,
+            })) => Err(FormelFehler::UnbekannteGroesse {
+                stelle: argumente.get(argument).map_or(start, |a| a.0),
                 name: voll,
             }),
+            Some(Err(crate::werkzeug::Funktionsfehler::OhneBezugspunkt)) => {
+                Err(FormelFehler::OhneBezugspunkt {
+                    stelle: argumente.get(1).map_or(start, |a| a.0),
+                    funktion: name,
+                })
+            }
             None => Err(FormelFehler::UnbekannteFunktion {
                 stelle: start,
                 name,

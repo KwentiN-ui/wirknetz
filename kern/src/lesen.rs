@@ -1158,7 +1158,8 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
         | FormelFehler::EinheitImWert { .. }
         | FormelFehler::VerlaufErwartet { .. }
         | FormelFehler::VergleichFehlt { .. }
-        | FormelFehler::GrenzeFehlt { .. } => 1,
+        | FormelFehler::GrenzeFehlt { .. }
+        | FormelFehler::OhneBezugspunkt { .. } => 1,
         FormelFehler::OrdnungUngueltig { text, .. } => text.chars().count().max(1),
     }
 }

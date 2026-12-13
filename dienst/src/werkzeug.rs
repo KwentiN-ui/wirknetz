@@ -404,11 +404,18 @@ fn bindungen(
 }
 
 /// Die Werte der Wertquelle: für eine Frage ihre gelöste Antwort (bekannte und gesuchte
-/// Größen). Lässt sich die Frage nicht lösen, bleiben ihre bekannten Werte, und der dritte
-/// Wert sagt, warum.
+/// Größen), für einen Punkt seine Werte. Lässt sich die Frage nicht lösen, bleiben ihre
+/// bekannten Werte, und der dritte Wert sagt, warum.
 fn belegung(geladen: &Geladen, quelle: &Wertquelle) -> (Belegung, Wertquelle, Option<String>) {
-    let Wertquelle::Frage(name) = quelle else {
-        return (Belegung::neu(), Wertquelle::Zeichnung, None);
+    let name = match quelle {
+        Wertquelle::Zeichnung => return (Belegung::neu(), Wertquelle::Zeichnung, None),
+        Wertquelle::Punkt(name) => {
+            return match geladen.modell().punkt(name) {
+                Some(p) => (Belegung::aus_punkt(p), quelle.clone(), None),
+                None => (Belegung::neu(), Wertquelle::Zeichnung, None),
+            };
+        }
+        Wertquelle::Frage(name) => name,
     };
     let Some(stellung) = geladen.modell().frage(name).and_then(|f| f.stellung()) else {
         return (Belegung::neu(), Wertquelle::Zeichnung, None);
@@ -453,6 +460,10 @@ fn bekannte(geladen: &Geladen, quelle: &Wertquelle) -> Belegung {
             .frage(name)
             .and_then(|f| f.stellung())
             .map_or_else(Belegung::neu, |s| s.belegung().clone()),
+        Wertquelle::Punkt(name) => geladen
+            .modell()
+            .punkt(name)
+            .map_or_else(Belegung::neu, Belegung::aus_punkt),
         Wertquelle::Zeichnung => Belegung::neu(),
     }
 }
@@ -728,6 +739,7 @@ impl Bestand {
             bindungen: bindungen(modell, eintrag, &belegung),
             frei: eintrag.freiheit(modell).frei,
             fragen: modell.fragen().iter().map(|f| f.name().to_owned()).collect(),
+            punkte: modell.punkte().iter().map(|p| p.name().to_owned()).collect(),
             werte,
             unerfuellbar: frage_fehler.or_else(|| {
                 (!erfuellt).then(|| {

@@ -1095,3 +1095,115 @@ fn werkzeug_umbenennen() {
     // Der Name einer Größe ist vergeben.
     assert!(benenne_um(&dateien, &kopf.ziel, "b").is_err());
 }
+
+/// Schwerpunkt und Flächenmomente um einen Punkt der Skizze (`inertia_x(S, P)`, Steiner):
+/// am Rechteck von Hand; der Punkt darf `P` oder `S.P` heißen; Widerstandsmoment und
+/// unbekannte Punkte sind Fehler; ein Punkt der Skizze ist keine Größe des Modells, auch wenn
+/// eine Größe gleich heißt.
+#[test]
+#[expect(clippy::many_single_char_names, reason = "Rechteck von Hand")]
+fn werte_um_einen_punkt() {
+    use wirknetz_kern::umbenennen::benenne_um;
+    use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
+
+    let text = "\
+quantity b [mm] \"Breite\"
+quantity h [mm] \"Höhe\"
+quantity A [mm^2] \"eine Größe, die wie ein Punkt heißt\"
+quantity IyA [mm^4] \"um A\"
+quantity IzA [mm^4] \"um A, z\"
+quantity IyzB [mm^4] ..1e12 \"Deviation um B\"
+quantity cyA [mm] \"Schwerpunkt von A aus\"
+quantity I1A [mm^4] \"Hauptmoment um A\"
+quantity IyC [mm^4] \"um C, mit Pfad\"
+sketch R [mm]
+    point A 0, 0
+    point B 60, 0
+    point C 60, 8
+    point D 0, 8
+    line A B
+    line B C
+    line C D
+    line D A
+    fix A = 0[mm], 0[mm]
+    horizontal A B
+    vertical B C
+    horizontal C D
+    vertical D A
+    distance A B = b
+    distance B C = h
+end
+block Fläche: A = area(R)
+block Um_A: IyA = inertia_x(R, A)
+block Um_A_z: IzA = inertia_y(R, A)
+block Um_B: IyzB = inertia_xy(R, B)
+block Abstand: cyA = centroid_x(R, A)
+block Haupt: I1A = inertia_1(R, A)
+block Um_C: IyC = inertia_x(R, R.C)
+";
+    let modell = lies_modell(text).unwrap();
+    let (b, h) = (60.0_f64, 8.0_f64);
+    let w = loese(
+        &modell,
+        &[("b", b), ("h", h)],
+        &["IyA", "IzA", "IyzB", "cyA", "I1A", "IyC", "A"],
+    )
+    .unwrap();
+    let (iy, iz, iyz) = (
+        b * h.powi(3) / 3.0,
+        h * b.powi(3) / 3.0,
+        b * b * h * h / 4.0,
+    );
+    let mitte = f64::midpoint(iy, iz);
+    let r = ((iy - iz) / 2.0).hypot(iyz);
+    for (ist, soll) in w.iter().zip([iy, iz, -iyz, b / 2.0, mitte + r, iy, b * h]) {
+        assert!(relativ(*ist, soll) < 1e-12, "{ist} {soll} {w:?}");
+    }
+
+    // Fehler: ein Widerstandsmoment nimmt keinen Punkt; ein unbekannter Punkt.
+    for (zeile, teil) in [
+        ("W = section_modulus_y(R, A)", "section_modulus_y"),
+        ("W = inertia_x(R, X)", "R.X"),
+    ] {
+        let falsch = format!("{text}quantity W [mm^3] \"W\"\nblock Falsch: {zeile}\n");
+        let gelesen = lies_modell_alles(&falsch);
+        assert!(
+            gelesen.fehler.iter().any(|f| f.to_string().contains(teil)),
+            "{:?}",
+            gelesen.fehler
+        );
+    }
+
+    // Das `A` in `inertia_x(R, A)` ist der Punkt, nicht die Größe A: Umbenennen der Größe
+    // lässt es stehen.
+    let dateien: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::from([("r.wn".to_owned(), text.to_owned())]);
+    let ort = Textort {
+        zeile: 3,
+        spalte: 10,
+    };
+    let Auskunft::Name(n) = Verzeichnis::neu("r.wn", text, &dateien).auskunft(ort) else {
+        panic!("keine Auskunft zur Größe A");
+    };
+    let neu = benenne_um(&dateien, &n.ziel, "Fl").unwrap();
+    let neu = &neu.dateien.first().unwrap().text;
+    assert!(neu.contains("Fl = area(R)"), "{neu}");
+    assert!(neu.contains("IyA = inertia_x(R, A)"), "{neu}");
+    assert!(neu.contains("point A 0, 0"), "{neu}");
+    let gelesen = lies_modell_alles(neu);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+
+    // Vorschläge im zweiten Argument: die Punkte der Skizze.
+    let zeile = "block X: IyA = inertia_x(R, ";
+    let mit = format!("{text}{zeile}");
+    let vorschlaege = Verzeichnis::neu("", &mit, &KeineQuelle).vorschlaege(
+        Textort {
+            zeile: mit.lines().count(),
+            spalte: zeile.chars().count() + 1,
+        },
+        &KeineQuelle,
+    );
+    let namen: Vec<&str> = vorschlaege.liste.iter().map(|v| v.text.as_str()).collect();
+    assert_eq!(namen, ["A", "B", "C", "D"]);
+    assert_eq!(vorschlaege.liste[0].art, Vorschlagsart::Punkt);
+}

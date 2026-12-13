@@ -119,7 +119,8 @@ pub enum Vorschlagsart {
     Datenreihe,
     /// Ein Block (im Abschnitt `layout`, als Nachweis im Abschnitt `question`).
     Block,
-    /// Ein Punkt (im Abschnitt `question` hinter `start`).
+    /// Ein Punkt (im Abschnitt `question` hinter `start`) oder ein Punkt einer Skizze (als
+    /// Bezugspunkt in `inertia_x(S, …)`).
     Punkt,
     /// Ein Werkzeug (`sketch`), in den Klammern einer Ergebnisfunktion wie `area(…)`.
     Werkzeug,
@@ -232,6 +233,32 @@ fn offene_funktion(davor: &str) -> Option<&str> {
                     .last()
                     .map_or(vorher.len(), |(i, _)| i);
                 return vorher.get(anfang..).filter(|n| !n.is_empty());
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Die innerste offene Funktion vor der Marke mit ihren Argumenten bis dahin (das letzte
+/// ist das, in dem die Marke steht): `inertia_x(S, P` gibt `("inertia_x", ["S", " P"])`.
+fn offene_argumente(davor: &str) -> Option<(&str, Vec<&str>)> {
+    let funktion = offene_funktion(davor)?;
+    let mut tiefe = 0usize;
+    let mut ende = davor.len();
+    let mut argumente = Vec::new();
+    for (i, z) in davor.char_indices().rev() {
+        match z {
+            ')' => tiefe += 1,
+            '(' if tiefe > 0 => tiefe -= 1,
+            '(' => {
+                argumente.push(davor.get(i + 1..ende)?);
+                argumente.reverse();
+                return Some((funktion, argumente));
+            }
+            ',' if tiefe == 0 => {
+                argumente.push(davor.get(i + 1..ende)?);
+                ende = i;
             }
             _ => {}
         }
@@ -468,6 +495,40 @@ impl Verzeichnis {
                 })
                 .collect(),
         )
+    }
+
+    /// Im zweiten Argument einer Ergebnisfunktion mit Lagebezug (`inertia_x(S, …)`): die
+    /// Punkte der Skizze `S`, wie sie in ihren `point`-Zeilen stehen. `None` außerhalb.
+    fn bezugspunkte(&self, bereich: usize, davor: &str) -> Option<Vec<Vorschlag>> {
+        let (funktion, argumente) = offene_argumente(davor)?;
+        if !crate::werkzeug::MIT_BEZUGSPUNKT.contains(&funktion) {
+            return None;
+        }
+        let [werkzeug, _] = argumente.as_slice() else {
+            return None;
+        };
+        let gesucht = gefaltet(werkzeug.trim());
+        let (eintrag, _) = self
+            .werkzeuge(bereich)
+            .into_iter()
+            .find(|(e, _)| gefaltet(&e.name) == gesucht)?;
+        let mut punkte = Vec::new();
+        if eintrag.stelle.datei == Datei::HAUPT {
+            for nummer in eintrag.stelle.zeile + 1..=self.anzahl_zeilen() {
+                let zeile = self.zeile(nummer).map(ohne_kommentar).unwrap_or_default();
+                let (wort, rest) = erstes_wort(zeile.trim());
+                match wort {
+                    "end" => break,
+                    "point" => {
+                        if let Some(name) = rest.split_whitespace().next() {
+                            punkte.push(Vorschlag::wort(Vorschlagsart::Punkt, name));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some(punkte)
     }
 
     /// Die Einheiten aller Größen, die häufigste zuerst, bei Gleichstand die frühere.
@@ -1047,6 +1108,12 @@ impl Verzeichnis {
             teile: true,
         };
         let formel = |ort: Vorschlagsort| {
+            // Im zweiten Argument von `inertia_x(S, …)`: die Punkte der Skizze.
+            if pfad.is_none()
+                && let Some(liste) = self.bezugspunkte(bereich, davor)
+            {
+                return fertig(ort, liste);
+            }
             // In `area(…)`, `distance(…)`: die Werkzeuge, die die Funktion liefern.
             if pfad.is_none()
                 && let Some(liste) =

@@ -488,6 +488,12 @@ Funktionen in Formeln, in der Einheit der Skizze hoch der passenden Potenz:
 | `section_modulus_x(S)`, `section_modulus_y(S)` | Widerstandsmomente zur äußersten Faser |
 | `distance(S.A, S.B)` | Abstand zweier Punkte |
 
+Schwerpunkt und Flächenmomente nehmen als zweites Argument einen Punkt der Skizze und gelten
+dann um ihn statt um den Schwerpunkt: `inertia_x(S, A)` ist das Flächenmoment um die
+waagrechte Achse durch `A` (Steiner), `centroid_x(S, A)` der Abstand des Schwerpunkts von `A`
+in x, `inertia_1(S, A)`, `inertia_2(S, A)` die Hauptmomente um `A`. Der Punkt darf auch
+`S.A` heißen. Widerstandsmomente, Fläche und Umfang nehmen keinen Punkt.
+
 Punktkoordinaten heißen `S.A.x`, `S.A.y`. Die Fragerichtung ist frei: Aus `inertia_x`
 gegeben lässt sich etwa die Wanddicke suchen (`modelle/rechteckrohr.wn`).
 

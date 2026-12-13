@@ -60,6 +60,8 @@ pub enum Wertquelle {
     Zeichnung,
     /// Die bekannten Werte einer gespeicherten Frage der Datei (ihr Name).
     Frage(String),
+    /// Die Werte eines Punkts der Datei (sein Name).
+    Punkt(String),
 }
 
 /// Ein Werkzeug öffnen: Inhalt, Freiheitsgrade, Ergebnisse.
@@ -151,6 +153,9 @@ pub struct Werkzeugstand {
     pub frei: usize,
     /// Die gespeicherten Fragen der Datei, aus denen Werte kommen können.
     pub fragen: Vec<String>,
+    /// Die Punkte der Datei, aus denen Werte kommen können.
+    #[serde(default)]
+    pub punkte: Vec<String>,
     /// Die Wertquelle, mit der gerechnet ist.
     pub werte: Wertquelle,
     /// Die Werte ließen sich nicht erfüllen (die Lage ist die Zeichnung): warum.
