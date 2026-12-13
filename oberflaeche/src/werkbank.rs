@@ -3,13 +3,12 @@
 //! Zeile. Breiten ziehbar, jedes Feld zuklappbar; die Breiten merkt sich der Browser, alles
 //! andere steht in der Adresse.
 //!
-//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=ebene|code|frage` (fehlt: Ebene,
-//! in Fragen mit der Frage darüber; `frage` ist der Rechenweg), `ebene=<Baustein>` (fehlt: oberste Ebene),
+//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=ebene|code|punkte|lauf|werkzeug`
+//! (fehlt: Ebene, in Fragen mit der Frage darüber), `ebene=<Baustein>` (fehlt: oberste Ebene),
 //! `ort=<Pfad der Verwendung>`, `zeile=<n>` (Sprung im Code), dazu die Schlüssel der Frage.
 //!
 //! Die Vorwahl Fragen eines Modells hat die alte Adresse `/modell/<name>?…` (M18 B5): dort
-//! zeigt dieselbe Werkbank Frage und Antwort rechts, den Verlauf unten und den Rechenweg
-//! als Reiter der Mitte.
+//! zeigt dieselbe Werkbank Frage und Antwort rechts und den Verlauf unten.
 
 use std::fmt::Write as _;
 
@@ -20,7 +19,7 @@ use leptos_router::params::ParamsMap;
 use protokoll::{BausteinName, DateiPfad, Meldung, ModellName, Ordnerstand, TeilPfad};
 
 use crate::api;
-use crate::arbeit::{FrageBild, Fragestand, VerlaufZeile};
+use crate::arbeit::{Fragestand, VerlaufZeile};
 use crate::baum::Baum;
 use crate::code::Codeansicht;
 use crate::ebenenbild::{Bildstand, ELEMENT, Ebenenansicht, Wahl};
@@ -191,7 +190,6 @@ pub(crate) fn adresser() -> impl Fn(&DateiPfad, &ParamsMap) -> String + Clone + 
 enum Ansicht {
     Ebene,
     Code,
-    Frage,
     /// Das Gitter der Punkte.
     Punkte,
     /// Verlauf über x: die gelösten Felder der Frage über ihrer Laufgröße.
@@ -218,8 +216,8 @@ impl Ansicht {
             {
                 Self::Werkzeug
             }
-            (Some("ebene"), _) | (Some("frage" | "lauf"), Vorwahl::Bauen) => Self::Ebene,
-            (Some("frage"), Vorwahl::Fragen) => Self::Frage,
+            // `frage` war der Reiter Rechenweg; alte Adressen zeigen die Ebene.
+            (Some("ebene" | "frage"), _) | (Some("lauf"), Vorwahl::Bauen) => Self::Ebene,
             (Some("lauf"), Vorwahl::Fragen) => Self::Lauf,
             (Some(_) | None, v) => Self::standard(v),
         }
@@ -229,7 +227,6 @@ impl Ansicht {
         match self {
             Self::Ebene => "ebene",
             Self::Code => "code",
-            Self::Frage => "frage",
             Self::Punkte => "punkte",
             Self::Lauf => "lauf",
             Self::Werkzeug => "werkzeug",
@@ -670,7 +667,6 @@ fn Werkbank(
         [
             bauen,
             bauen || a == Ansicht::Code,
-            a == Ansicht::Frage,
             a == Ansicht::Punkte,
             a == Ansicht::Lauf,
             a == Ansicht::Werkzeug,
@@ -680,10 +676,9 @@ fn Werkbank(
         let i = match ansicht.get() {
             Ansicht::Ebene => 0,
             Ansicht::Code => 1,
-            Ansicht::Frage => 2,
-            Ansicht::Punkte => 3,
-            Ansicht::Lauf => 4,
-            Ansicht::Werkzeug => 5,
+            Ansicht::Punkte => 2,
+            Ansicht::Lauf => 3,
+            Ansicht::Werkzeug => 4,
         };
         if besucht.with_untracked(|b| b.get(i) == Some(&false)) {
             besucht.update(|b| {
@@ -694,8 +689,8 @@ fn Werkbank(
         }
     });
     let da = move |i: usize| Memo::new(move |_| besucht.with(|b| b.get(i) == Some(&true)));
-    let (ebene_da, code_da, frage_da, punkte_da, lauf_da) = (da(0), da(1), da(2), da(3), da(4));
-    let werkzeug_da = da(5);
+    let (ebene_da, code_da, punkte_da, lauf_da) = (da(0), da(1), da(2), da(3));
+    let werkzeug_da = da(4);
     let werkzeug_name =
         Memo::new(move |_| abfrage.with(|q| q.get(crate::werkzeugrahmen::WERKZEUG_SCHLUESSEL)));
     let navigate = leptos_router::hooks::use_navigate();
@@ -713,7 +708,7 @@ fn Werkbank(
                 q.insert("ansicht", ziel.wert().to_owned());
             }
             match ziel {
-                Ansicht::Frage | Ansicht::Punkte | Ansicht::Lauf | Ansicht::Werkzeug => {}
+                Ansicht::Punkte | Ansicht::Lauf | Ansicht::Werkzeug => {}
                 Ansicht::Code => {
                     // Steht die Schreibmarke schon im gewählten Element, bleibt sie dort.
                     let marke = werkstand.marke.get_untracked();
@@ -869,7 +864,6 @@ fn Werkbank(
                         {let zum_werkzeug = zum_werkzeug.clone(); move || werkzeug_name.get().map(|n| view! {
                             <button type="button" class="reiter-knopf reiter-werkzeug" class:aktiv=ist_ansicht(Ansicht::Werkzeug) data-ansicht="werkzeug" title=t!("Das offene Werkzeug", "The open tool") on:click=zum_werkzeug.clone()>{format!("⬠ {n}")}</button>
                         })}
-                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" title=t!("Rechenweg der Frage: von den Bekannten links Schritt für Schritt zu den Gesuchten", "Solution path of the question: from the known ones on the left step by step to the sought ones") on:click=reiter(Ansicht::Frage)>{t!("Rechenweg", "Solution path")}</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Lauf) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen || !(hat_lauf.get() || ansicht.get() == Ansicht::Lauf) data-ansicht="lauf" title=t!("Die gelösten Verläufe der Frage über ihrer Laufgröße, untereinander auf einer Achse", "The solved plots of the question over their domain, stacked on one axis") on:click=reiter(Ansicht::Lauf)>{lauf_titel}</button>
                     </nav>
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Ebene>
@@ -897,11 +891,6 @@ fn Werkbank(
                             <crate::werkzeuge::MitErsterAntwort>
                                 <crate::lauf::Laufansicht/>
                             </crate::werkzeuge::MitErsterAntwort>
-                        </Show>
-                    </div>
-                    <div class="reiter-inhalt frage-bild" class:verborgen=move || ansicht.get() != Ansicht::Frage>
-                        <Show when=move || frage_da.get()>
-                            <FrageBildZoom/>
                         </Show>
                     </div>
                 }
@@ -977,149 +966,5 @@ mod tests {
         assert_eq!(Masse::aus_text(&m.als_text()), Some(m));
         assert_eq!(Masse::aus_text("1 2"), None);
         assert_eq!(Masse::aus_text("NaN 1 1 0 0 0"), None);
-    }
-}
-
-/// Bild der Frage (Rechenweg) mit derselben Kamera wie die Ebene: anfangs eingepasst; das
-/// Rad zoomt um den Zeiger, Ziehen auf dem Grund verschiebt, +/− zoomen um die Mitte, ⤢
-/// passt wieder ein, ▣ zeigt das ganze Bild.
-#[component]
-fn FrageBildZoom() -> impl IntoView {
-    // Lage der Leinwand im Feld (x, y in Pixeln, Maßstab); `None`: eingepasst.
-    let sicht = RwSignal::new(None::<(f64, f64, f64)>);
-    let feld = NodeRef::<leptos::html::Div>::new();
-    // Ziehen: Start des Zeigers und Sicht bei Beginn; `bewegt` verhindert danach den Klick.
-    let zug = StoredValue::new(None::<(f64, f64, (f64, f64, f64))>);
-    let bewegt = StoredValue::new(false);
-    let svg_von = move || {
-        feld.get_untracked()?
-            .query_selector("svg.blockbild")
-            .ok()
-            .flatten()
-    };
-    // Die Sicht, wie sie gerade aussieht (auch eingepasst, aus der Lage des Bilds).
-    let jetzt = move || {
-        sicht.get_untracked().or_else(|| {
-            let f = feld.get_untracked()?;
-            let svg = svg_von()?;
-            let eigen: f64 = svg.get_attribute("width")?.parse().ok()?;
-            let (r, c) = (svg.get_bounding_client_rect(), f.get_bounding_client_rect());
-            (eigen > 0.0).then(|| (r.left() - c.left(), r.top() - c.top(), r.width() / eigen))
-        })
-    };
-    let zoome_um = move |px: f64, py: f64, faktor: f64| {
-        if let Some((x, y, m)) = jetzt() {
-            let neu = (m * faktor).clamp(0.05, 4.0);
-            let k = neu / m;
-            sicht.set(Some((px - (px - x) * k, py - (py - y) * k, neu)));
-        }
-    };
-    let mitte = move || {
-        feld.get_untracked().map_or((0.0, 0.0), |f| {
-            let r = f.get_bounding_client_rect();
-            (r.width() / 2.0, r.height() / 2.0)
-        })
-    };
-    let rad = move |ev: leptos::ev::WheelEvent| {
-        let Some(f) = feld.get_untracked() else {
-            return;
-        };
-        ev.prevent_default();
-        let r = f.get_bounding_client_rect();
-        zoome_um(
-            f64::from(ev.client_x()) - r.left(),
-            f64::from(ev.client_y()) - r.top(),
-            (-ev.delta_y() * 0.0015).exp(),
-        );
-    };
-    let fassen = move |ev: leptos::ev::PointerEvent| {
-        use web_sys::wasm_bindgen::JsCast as _;
-        if ev.button() != 0 {
-            return;
-        }
-        let bedienbar = ev
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .is_some_and(|e| {
-                e.closest("a, button, input, select, textarea, .bild-zoom")
-                    .ok()
-                    .flatten()
-                    .is_some()
-            });
-        if bedienbar {
-            return;
-        }
-        if let Some(s) = jetzt() {
-            bewegt.set_value(false);
-            zug.set_value(Some((
-                f64::from(ev.client_x()),
-                f64::from(ev.client_y()),
-                s,
-            )));
-        }
-    };
-    let ziehen = move |ev: leptos::ev::PointerEvent| {
-        if let Some((x0, y0, (x, y, m))) = zug.get_value() {
-            let (dx, dy) = (f64::from(ev.client_x()) - x0, f64::from(ev.client_y()) - y0);
-            if !bewegt.get_value() && dx.hypot(dy) < 3.0 {
-                return;
-            }
-            bewegt.set_value(true);
-            sicht.set(Some((x + dx, y + dy, m)));
-        }
-    };
-    let loslassen = move |_: leptos::ev::PointerEvent| zug.set_value(None);
-    let ganz = move || {
-        let f = feld.get_untracked()?;
-        let svg = svg_von()?;
-        let b: f64 = svg.get_attribute("width")?.parse().ok()?;
-        let h: f64 = svg.get_attribute("height")?.parse().ok()?;
-        let r = f.get_bounding_client_rect();
-        let m = ((r.width() - 8.0) / b)
-            .min((r.height() - 8.0) / h)
-            .clamp(0.05, 4.0);
-        (b > 0.0 && h > 0.0).then(|| ((r.width() - b * m) / 2.0, (r.height() - h * m) / 2.0, m))
-    };
-    view! {
-        <div class="bild-zoom">
-            <button type="button" title="vergrößern (auch Rad)" on:click=move |_| { let (x, y) = mitte(); zoome_um(x, y, 1.25); }>"+"</button>
-            <button type="button" title="verkleinern (auch Rad)" on:click=move |_| { let (x, y) = mitte(); zoome_um(x, y, 0.8); }>"−"</button>
-            <button type="button" title="lesbar einpassen" on:click=move |_| sicht.set(None)>"⤢"</button>
-            <button type="button" title="ganzes Bild ins Feld" data-ganz="" on:click=move |_| {
-                if let Some(s) = ganz() {
-                    sicht.set(Some(s));
-                }
-            }>"▣"</button>
-        </div>
-        <div
-            class="bild-gezoomt"
-            class:eingepasst=move || sicht.get().is_none()
-            class:frei=move || sicht.get().is_some()
-            node_ref=feld
-            on:wheel=rad
-            on:pointerdown=fassen
-            on:pointermove=ziehen
-            on:pointerup=loslassen
-            on:pointerleave=loslassen
-            // Nach dem Verschieben ist das Loslassen kein Klick auf das Bild.
-            on:click:capture=move |ev| {
-                if bewegt.get_value() {
-                    bewegt.set_value(false);
-                    ev.prevent_default();
-                    ev.stop_propagation();
-                }
-            }
-        >
-            <div
-                class="bild-leinwand"
-                style=move || {
-                    sicht.get().map_or_else(String::new, |(x, y, m)| {
-                        format!("transform: translate({x:.1}px, {y:.1}px) scale({m:.4})")
-                    })
-                }
-            >
-                <FrageBild/>
-            </div>
-        </div>
     }
 }

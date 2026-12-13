@@ -207,9 +207,10 @@ const FOLGEN = [
     await p.reload(); await ruhig(p);
     if (await kopf(p) !== k) throw new Error('Vorschlag nach Neuladen');
     if (!(await p.locator('input[aria-label="t_w optimieren"]').isChecked())) throw new Error('Haken nach Neuladen');
-    await p.click('[data-ansicht="frage"]'); await ruhig(p);
-    if (await p.locator('svg g.groesse.variiert').count() < 1) throw new Error('optimierte Größen im Bild nicht markiert');
-    if (await p.locator('svg g.block.bindend').count() < 1) throw new Error('bindender Nachweis im Bild nicht hervorgehoben');
+    // Die Marken stehen in der Ebene (der Reiter Rechenweg ist weg).
+    if (await p.locator('.ebene-svg g.knoten.groesse.variiert').count() < 1) throw new Error('optimierte Größen in der Ebene nicht markiert');
+    if (await p.locator('.ebene-svg g.knoten.block.bindend').count() < 1) throw new Error('bindender Nachweis in der Ebene nicht hervorgehoben');
+    if (await p.locator('[data-ebene-vorschlag]').count() !== 1) throw new Error('Legende des Vorschlags fehlt');
     const m = await nachher(p);
     const h0 = abfrage(p).getAll('bekannt').find(x => x.startsWith('h:'));
     await p.click('button.uebernehmen'); await ruhig(p); await keinFehler(p);
