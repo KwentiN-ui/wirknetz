@@ -22,6 +22,7 @@ on:
       - "oberflaeche/**"
       - "browser/**"
       - "server/**"
+      - "platte/**"
       - "stil/**"
       - "modelle/**"
       - "pruefung/modelle/**"
@@ -40,6 +41,7 @@ on:
       - "oberflaeche/**"
       - "browser/**"
       - "server/**"
+      - "platte/**"
       - "stil/**"
       - "modelle/**"
       - "pruefung/modelle/**"
@@ -64,7 +66,7 @@ env:
   # Keine Debug-Infos: die Oberfläche baut damit gut ein Drittel schneller, der Cache
   # bleibt klein.
   CARGO_PROFILE_DEV_DEBUG: "0"
-  PAKETE: -p wirknetz-sprache -p protokoll -p dienst -p oberflaeche -p browser -p server
+  PAKETE: -p wirknetz-sprache -p protokoll -p dienst -p oberflaeche -p browser -p server -p wirknetz-platte
 
 jobs:
   statisch:
@@ -92,7 +94,7 @@ jobs:
             exit 1
           fi
       - name: Clippy nativ
-        run: cargo clippy -p wirknetz-sprache -p protokoll -p dienst -p server --all-targets -- -D warnings
+        run: cargo clippy -p wirknetz-sprache -p protokoll -p dienst -p wirknetz-platte -p server --all-targets -- -D warnings
       - name: Clippy oberflaeche (Server und Browser)
         run: |
           cargo clippy -p oberflaeche --all-targets --features ssr -- -D warnings

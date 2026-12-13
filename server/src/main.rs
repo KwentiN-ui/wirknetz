@@ -90,13 +90,14 @@ async fn main() -> ExitCode {
     let optionen = server::einstellungen(aufruf.adresse, &aufruf.seite);
     // Änderungen von außen (anderer Editor, Git) werden zu neuen Ständen. Ohne Beobachtung
     // läuft der Server weiter; gespeichert wird dann nur, was die Oberfläche setzt.
-    let _beobachter = match server::platte::beobachte(Arc::clone(&ordner), aufruf.modelle.clone()) {
-        Ok(b) => Some(b),
-        Err(fehler) => {
-            eprintln!("Modellordner wird nicht beobachtet: {fehler}");
-            None
-        }
-    };
+    let _beobachter =
+        match server::platte::beobachte(Arc::clone(&ordner), aufruf.modelle.clone(), || {}) {
+            Ok(b) => Some(b),
+            Err(fehler) => {
+                eprintln!("Modellordner wird nicht beobachtet: {fehler}");
+                None
+            }
+        };
     let anwendung = server::anwendung(ordner, optionen);
     let horcher = match tokio::net::TcpListener::bind(aufruf.adresse).await {
         Ok(h) => h,

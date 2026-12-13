@@ -1,10 +1,14 @@
 //! Der Modellordner auf der Platte (M18 A3): lesen, schreiben über eine Zwischendatei,
-//! beobachten.
+//! beobachten. Geteilt von der Desktop-App (`app`) und dem alten Server (`server`); braucht
+//! keine Laufzeit für `async`, die Beobachtung entprellt auf einem eigenen Faden.
+
+#![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use dienst::{Ablage, Ordner, Quelle};
@@ -84,6 +88,18 @@ fn lies_datei(pfad: &Path) -> Quelle {
         },
         Err(f) => Quelle::Unlesbar(f.to_string()),
     }
+}
+
+/// Liest den Modellordner (auch Unterordner) in einen [`Ordner`], der auf die Platte
+/// schreibt. Eine unlesbare Datei wird als solche geführt und verhindert das Öffnen nicht.
+///
+/// # Errors
+/// Nur wenn das Verzeichnis selbst nicht lesbar ist.
+pub fn lade_ordner(wurzel: &Path) -> std::io::Result<Ordner> {
+    Ok(Ordner::neu(
+        lies_ordner(wurzel)?,
+        Box::new(Platte::neu(wurzel.to_path_buf())),
+    ))
 }
 
 /// Die Ablage auf der Platte unter dem Modellordner.
@@ -175,16 +191,24 @@ pub fn gleiche_ab(ordner: &Ordner, wurzel: &Path) -> bool {
     geaendert
 }
 
-/// Beobachtet den Modellordner und gleicht ihn nach jeder Ruhe von [`ENTPRELLEN`] ab. Der
-/// Beobachter läuft, solange der zurückgegebene Wert lebt.
+/// Eine laufende Beobachtung des Modellordners. Fällt sie weg, endet die Beobachtung und
+/// mit ihr der Faden, der entprellt und abgleicht.
+pub struct Beobachtung {
+    _beobachter: notify::RecommendedWatcher,
+}
+
+/// Beobachtet den Modellordner und gleicht ihn nach jeder Ruhe von [`ENTPRELLEN`] ab.
+/// Hat sich der Stand geändert, ruft der Faden danach `geaendert` auf (die App weckt damit
+/// ihre Ansicht). Die Beobachtung läuft, solange der zurückgegebene Wert lebt.
 ///
 /// # Errors
-/// Wenn das Betriebssystem keine Beobachtung erlaubt; der Server läuft dann ohne.
+/// Wenn das Betriebssystem keine Beobachtung erlaubt; der Ordner bleibt dann ohne.
 pub fn beobachte(
     ordner: Arc<Ordner>,
     wurzel: PathBuf,
-) -> notify::Result<notify::RecommendedWatcher> {
-    let (senden, mut empfangen) = tokio::sync::mpsc::unbounded_channel::<()>();
+    geaendert: impl Fn() + Send + 'static,
+) -> notify::Result<Beobachtung> {
+    let (senden, empfangen) = mpsc::channel::<()>();
     let mut beobachter =
         notify::recommended_watcher(move |ereignis: notify::Result<notify::Event>| {
             let betrifft_modelle = match &ereignis {
@@ -192,27 +216,33 @@ pub fn beobachte(
                 Err(_) => true,
             };
             if betrifft_modelle {
-                // Ist der Empfänger fort, endet der Server ohnehin.
+                // Ist der Empfänger fort, endet die Beobachtung ohnehin.
                 let _ = senden.send(());
             }
         })?;
     beobachter.watch(&wurzel, RecursiveMode::Recursive)?;
-    tokio::spawn(async move {
-        while empfangen.recv().await.is_some() {
-            // Entprellen: warten, bis ENTPRELLEN lang nichts mehr kam.
-            loop {
-                match tokio::time::timeout(ENTPRELLEN, empfangen.recv()).await {
-                    Ok(Some(())) => {}
-                    Ok(None) => return,
-                    Err(_) => break,
+    // Der Faden endet, sobald der Beobachter (und mit ihm der Sender) wegfällt.
+    std::thread::Builder::new()
+        .name("wirknetz-beobachtung".to_owned())
+        .spawn(move || {
+            while empfangen.recv().is_ok() {
+                // Entprellen: warten, bis ENTPRELLEN lang nichts mehr kam.
+                loop {
+                    match empfangen.recv_timeout(ENTPRELLEN) {
+                        Ok(()) => {}
+                        Err(RecvTimeoutError::Disconnected) => return,
+                        Err(RecvTimeoutError::Timeout) => break,
+                    }
+                }
+                if gleiche_ab(&ordner, &wurzel) {
+                    geaendert();
                 }
             }
-            let ordner = Arc::clone(&ordner);
-            let wurzel = wurzel.clone();
-            let _ = tokio::task::spawn_blocking(move || gleiche_ab(&ordner, &wurzel)).await;
-        }
-    });
-    Ok(beobachter)
+        })
+        .map_err(notify::Error::io)?;
+    Ok(Beobachtung {
+        _beobachter: beobachter,
+    })
 }
 
 fn ist_zwischendatei(pfad: &Path) -> bool {
