@@ -145,36 +145,48 @@ impl Bestand {
                 .unwrap_or_default()
                 .to_owned()
         };
-        let block = ort
-            .block
-            .as_deref()
-            .and_then(|b| q.finde(Elementart::Block, b, ebene))
-            .and_then(|p| Some((p.nummer(), q.stueck(p)?.text().lines().next()?)))
-            .and_then(|(i, erste)| Some((i, erste.split_once(':')?.0)));
+        // Ein Baustein, den die Datei nicht enthält: keine Vorschläge (nicht die der obersten
+        // Ebene).
+        let kopf_baustein = match ebene {
+            Some(b) => Some(q.finde(Elementart::Baustein, b, None)?),
+            None => None,
+        };
+        // Das Feld hält eine Formel: Die Kopfzeile ist `block Name:`, auch wenn der Block
+        // heute `steps`, `curve` oder `cases` ist.
+        let block = ort.block.as_deref().and_then(|b| {
+            let p = q.finde(Elementart::Block, b, ebene)?;
+            let z = einzug(q.stueck(p)?.text());
+            Some((p.nummer(), format!("{z}block {}: ", b.trim())))
+        });
         // Ersetzt das Stück `von..bis` durch die Zeile des Felds.
-        let (von, bis, kopf) = if let Some((i, vor)) = block {
-            (i, i + 1, format!("{vor}: "))
+        let (von, bis, kopf) = if let Some((i, kopf)) = block {
+            (i, i + 1, kopf)
         } else {
             // Ein neuer Block am Ende der Ebene: vor dem `end` des Bausteins oder am Ende
-            // der Datei.
+            // der Datei. Ein Feld `Name: Formel` darf mit seinem Wort beginnen (`steps …`).
+            let mit_wort = ort.block.is_none()
+                && ["block", "steps", "curve", "cases"].iter().any(|w| {
+                    feld.trim_start()
+                        .strip_prefix(w)
+                        .is_some_and(|r| r.starts_with([' ', '\t']))
+                });
+            let wort = if mit_wort { "" } else { "block " };
             let name = if ort.block.is_some() {
                 "wn_formel: "
             } else {
                 ""
             };
-            let ende = ebene
-                .and_then(|b| q.finde(Elementart::Baustein, b, None))
-                .and_then(|p| {
-                    stuecke.iter().enumerate().skip(p.nummer()).find(|(_, s)| {
-                        matches!(s.art(), Stueckart::Element(k) if k.art == Elementart::Ende)
-                    })
-                });
+            let ende = kopf_baustein.and_then(|p| {
+                stuecke.iter().enumerate().skip(p.nummer()).find(
+                    |(_, s)| matches!(s.art(), Stueckart::Element(k) if k.art == Elementart::Ende),
+                )
+            });
             match ende {
                 Some((i, s)) => {
                     let z = einzug(s.text());
-                    (i, i, format!("{z}    block {name}"))
+                    (i, i, format!("{z}    {wort}{name}"))
                 }
-                None => (stuecke.len(), stuecke.len(), format!("block {name}")),
+                None => (stuecke.len(), stuecke.len(), format!("{wort}{name}")),
             }
         };
         let mut neu = String::with_capacity(text.len() + feld.len() + kopf.len() + 2);

@@ -213,4 +213,14 @@ fn formelfeld_vorschlaege_der_ebene() {
     assert!(v.liste.iter().any(|x| x.text == "rho"), "{v:?}");
     let v = frage(rohr(), Some("Fehlt"), "Lag");
     assert!(v.liste.iter().any(|x| x.text == "Lager"), "{v:?}");
+    // Ein Baustein, den die Datei nicht kennt: nichts (nicht die Größen von oben).
+    let v = frage(
+        Ebenenwahl::Baustein(BausteinName::neu("Gibtsnicht")),
+        None,
+        "X: m = r",
+    );
+    assert!(v.liste.is_empty(), "{v:?}");
+    // Ein Zusatzblock mit eigenem Wort bekommt kein zweites `block`.
+    let v = frage(Ebenenwahl::Oberste, None, "block Neu: m = r");
+    assert!(v.liste.iter().any(|x| x.text == "rho"), "{v:?}");
 }
