@@ -518,7 +518,7 @@ fn ueberschuss(struktur: &Struktur<'_>, frage: &GepruefteFrage<'_>) -> Ueberschu
         .filter(|g| !im_ausschnitt.contains(g))
         .collect();
 
-    let sicht = Sicht::neu(struktur, &frage.zusatz);
+    let sicht = Sicht::neu(struktur, &frage.zusatz, &frage.feste_wahlen);
     let bekannt: HashSet<GroesseId> = frage.bekannt.iter().copied().collect();
     let bloecke: HashSet<Blockkennung> = frage.teile.iter().flat_map(Teil::bloecke).collect();
     let geloest: HashSet<GroesseId> = frage.teile.iter().flat_map(Teil::groessen).collect();
@@ -639,7 +639,7 @@ impl<'m> Struktur<'m> {
             return Err(StrukturFehler::FremdeKennung { groesse });
         }
         let ohne_zusatz = TypVec::neu();
-        let sicht = Sicht::neu(self, &ohne_zusatz);
+        let sicht = Sicht::neu(self, &ohne_zusatz, &[]);
         let nichts_bekannt = HashSet::new();
         let mut besucht = 0;
         let komponente = Komponente::sammle(&sicht, &nichts_bekannt, &groessen, &mut besucht);

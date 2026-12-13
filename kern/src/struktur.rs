@@ -113,6 +113,8 @@ pub struct Struktur<'m> {
     block_zu_groessen: Csr<BlockId, GroesseId>,
     /// Je Fallblock die Größen, die nur in seinen Bedingungen stehen (nur nicht leere).
     nur_bedingung: HashMap<BlockId, Vec<GroesseId>>,
+    /// Je Auswahl die Fallblöcke, deren Bedingungen sie mit `is` nennen.
+    faelle_je_auswahl: HashMap<AuswahlId, Vec<BlockId>>,
 }
 
 /// Name einer Größe des Modells oder einer Zusatzgröße; bei fremder Kennung deren Kurzform.
@@ -146,6 +148,7 @@ impl<'m> Struktur<'m> {
     pub fn neu(modell: &'m Modell) -> Self {
         let mut paare_b: Vec<(BlockId, GroesseId)> = Vec::new();
         let mut nur_bedingung = HashMap::new();
+        let mut faelle_je_auswahl: HashMap<AuswahlId, Vec<BlockId>> = HashMap::new();
         let mit_feldern = !modell.feldsystem().is_empty();
         let ports = |id: BlockId, block: &Block, eigene: Vec<GroesseId>| {
             if mit_feldern {
@@ -165,6 +168,9 @@ impl<'m> Struktur<'m> {
                     paare_b.extend(ports(id, block, block.ports()).into_iter().map(|g| (id, g)));
                 }
                 Inhalt::Faelle(faelle) => {
+                    for a in faelle.auswahlen() {
+                        faelle_je_auswahl.entry(a).or_default().push(id);
+                    }
                     let eigene = ports(id, block, faelle.gleichungsgroessen());
                     paare_b.extend(eigene.into_iter().map(|g| (id, g)));
                     let nur = faelle.nur_in_bedingungen();
@@ -185,6 +191,7 @@ impl<'m> Struktur<'m> {
             groesse_zu_bloecken: Csr::aus_paaren(knoten, &paare_g),
             block_zu_groessen: Csr::aus_paaren(modell.bloecke().len(), &paare_b),
             nur_bedingung,
+            faelle_je_auswahl,
         }
     }
 
@@ -406,7 +413,7 @@ impl<'m> Struktur<'m> {
             }
         }
 
-        let sicht = Sicht::neu(self, &frage.zusatz);
+        let sicht = Sicht::neu(self, &frage.zusatz, &frage.feste_wahlen);
         let zuordnung = self.ordne_zu(frage, &sicht, &bekannt, &ziele, erklaere)?;
         let ringe = self.ringe_von(frage, &zuordnung, erklaere)?;
         let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
@@ -434,7 +441,7 @@ impl<'m> Struktur<'m> {
         // Unbekannte Größen in Bedingungen von Fallblöcken werden Ziele, damit ihre Vergleiche
         // Grenzabstände über die bekannten Größen haben.
         for block in teile.iter().flat_map(Teil::bloecke) {
-            for g in bedingungsgroessen(modell, &frage.zusatz, block) {
+            for g in sicht.bedingungsgroessen(block) {
                 if !bekannt.contains(&g) && ist_ziel.insert(g) {
                     ziele.push(g);
                 }
@@ -454,6 +461,8 @@ impl<'m> Struktur<'m> {
             });
         }
         let ungenutzt = ungenutzte_zusatzbloecke(frage, &teile);
+        let beschneidende =
+            sicht.beschneidende(&frage.feste_wahlen, &teile, &bekannt_im_ausschnitt);
         Ok(GepruefteFrage {
             modell,
             bekannt: frage.bekannt.clone(),
@@ -462,6 +471,8 @@ impl<'m> Struktur<'m> {
             zusatz: frage.zusatz.clone(),
             zusatzgroessen: frage.zusatzgroessen.clone(),
             bezug: frage.bezug.clone(),
+            feste_wahlen: frage.feste_wahlen.clone(),
+            beschneidende,
             ungenutzt,
             ziele,
             teile,
@@ -580,6 +591,24 @@ fn bedingungsgroessen(
     }
 }
 
+/// Auswahlen in den Bedingungen eines Fallblocks der Frage; leer für andere Blöcke.
+fn auswahlen_des_blocks(
+    modell: &Modell,
+    zusatz: &TypVec<ZusatzId, Zusatzblock>,
+    block: Blockkennung,
+) -> Vec<AuswahlId> {
+    match block {
+        Blockkennung::Modell(b) => match modell.block(b).map(Block::inhalt) {
+            Some(Inhalt::Faelle(faelle)) => faelle.auswahlen(),
+            _ => Vec::new(),
+        },
+        Blockkennung::Zusatz(z) => match zusatz.get(z).map(Zusatzblock::inhalt) {
+            Some(Zusatzinhalt::Faelle(faelle)) => faelle.auswahlen(),
+            _ => Vec::new(),
+        },
+    }
+}
+
 /// Überzählige Blöcke außerhalb des Ausschnitts.
 ///
 /// Ausgehend von den im Ausschnitt bestimmten Größen und den Zusatz-Gleichungen wird
@@ -635,17 +664,66 @@ struct Sicht<'s, 'm> {
     zusatz_von: HashMap<GroesseId, Vec<ZusatzId>>,
     /// Je Zusatz-Fallblock die Größen nur in Bedingungen (nur nicht leere).
     zusatz_bedingung: HashMap<ZusatzId, Vec<GroesseId>>,
+    /// Fallblöcke, von denen bei den festen Wahlen nur einige Fälle gelten können.
+    beschnitten: HashMap<Blockkennung, Beschnitten>,
+}
+
+/// Ein Fallblock, eingeschränkt auf die Fälle, die bei den festen Wahlen gelten können.
+#[derive(Debug)]
+struct Beschnitten {
+    /// Paarbare Größen dieser Fälle.
+    paarbar: Vec<GroesseId>,
+    /// Größen nur in Bedingungen dieser Fälle.
+    nur_bedingung: Vec<GroesseId>,
+    /// Alle Größen in Bedingungen dieser Fälle.
+    bedingung: Vec<GroesseId>,
+}
+
+impl Beschnitten {
+    fn aus<E>(
+        faelle: &Faelle,
+        fest: &E,
+        ports: impl FnOnce(Vec<GroesseId>) -> Vec<GroesseId>,
+    ) -> Option<Self>
+    where
+        E: Fn(AuswahlId) -> Option<usize>,
+    {
+        let nummern = faelle.moegliche(fest)?;
+        let (gleichung, nur_bedingung) = faelle.groessen_der_faelle(&nummern);
+        let mut bedingung: Vec<GroesseId> = nummern
+            .iter()
+            .filter_map(|&n| faelle.fall(n))
+            .flat_map(|f| f.bedingung().vergleiche())
+            .flat_map(|v| v.links.groessen().into_iter().chain(v.rechts.groessen()))
+            .collect();
+        bedingung.sort_unstable();
+        bedingung.dedup();
+        Some(Self {
+            paarbar: ports(gleichung),
+            nur_bedingung,
+            bedingung,
+        })
+    }
 }
 
 impl<'s, 'm> Sicht<'s, 'm> {
-    fn neu(struktur: &'s Struktur<'m>, zusatz: &'s TypVec<ZusatzId, Zusatzblock>) -> Self {
+    fn neu(
+        struktur: &'s Struktur<'m>,
+        zusatz: &'s TypVec<ZusatzId, Zusatzblock>,
+        feste_wahlen: &[(AuswahlId, usize)],
+    ) -> Self {
         let mut zusatz_von: HashMap<GroesseId, Vec<ZusatzId>> = HashMap::new();
         let mut zusatz_bedingung = HashMap::new();
+        let mut beschnitten = HashMap::new();
+        let fest = |a: AuswahlId| feste_wahlen.iter().find(|(f, _)| *f == a).map(|(_, z)| *z);
         for (id, block) in zusatz.iter() {
             if let Zusatzinhalt::Faelle(faelle) = block.inhalt() {
                 let nur = faelle.nur_in_bedingungen();
                 if !nur.is_empty() {
                     zusatz_bedingung.insert(id, nur);
+                }
+                if let Some(b) = Beschnitten::aus(faelle, &fest, |g| g) {
+                    beschnitten.insert(Blockkennung::Zusatz(id), b);
                 }
             }
             if block.ist_gleichung() {
@@ -654,15 +732,49 @@ impl<'s, 'm> Sicht<'s, 'm> {
                 }
             }
         }
+        // Nur die Fallblöcke, die eine fest gewählte Auswahl nennen: Aufwand wie diese.
+        let modell = struktur.modell;
+        let mit_feldern = !modell.feldsystem().is_empty();
+        for (auswahl, _) in feste_wahlen {
+            for &id in struktur
+                .faelle_je_auswahl
+                .get(auswahl)
+                .into_iter()
+                .flatten()
+            {
+                let kennung = Blockkennung::Modell(id);
+                if beschnitten.contains_key(&kennung) {
+                    continue;
+                }
+                let Some(block) = modell.block(id) else {
+                    continue;
+                };
+                let Inhalt::Faelle(faelle) = block.inhalt() else {
+                    continue;
+                };
+                let ports = |eigene: Vec<GroesseId>| {
+                    if mit_feldern {
+                        feld::ports(modell, id, block, eigene)
+                    } else {
+                        eigene
+                    }
+                };
+                if let Some(b) = Beschnitten::aus(faelle, &fest, ports) {
+                    beschnitten.insert(kennung, b);
+                }
+            }
+        }
         Self {
             struktur,
             zusatz,
             zusatz_von,
             zusatz_bedingung,
+            beschnitten,
         }
     }
 
     /// Gleichungs-Blöcke, in denen die Größe vorkommt: die des Modells, dann Zusatzblöcke.
+    /// Ein beschnittener Fallblock nur, wenn die Größe in einem seiner möglichen Fälle steht.
     fn bloecke_von(&self, groesse: GroesseId) -> impl Iterator<Item = Blockkennung> + '_ {
         self.struktur
             .bloecke_von(groesse)
@@ -675,10 +787,20 @@ impl<'s, 'm> Sicht<'s, 'm> {
                     .flatten()
                     .map(|&z| Blockkennung::Zusatz(z)),
             )
+            .filter(move |b| {
+                self.beschnitten.is_empty()
+                    || self
+                        .beschnitten
+                        .get(b)
+                        .is_none_or(|e| e.paarbar.binary_search(&groesse).is_ok())
+            })
     }
 
     /// Paarbare Größen eines Gleichungs-Blocks; leer für andere Blöcke.
     fn groessen_von(&self, block: Blockkennung) -> &[GroesseId] {
+        if let Some(b) = self.beschnitten.get(&block) {
+            return &b.paarbar;
+        }
         match block {
             Blockkennung::Modell(b) => self.struktur.groessen_von(b),
             Blockkennung::Zusatz(z) => match self.zusatz.get(z) {
@@ -691,10 +813,66 @@ impl<'s, 'm> Sicht<'s, 'm> {
     /// Größen, die nur in den Bedingungen eines Fallblocks stehen: Sie brauchen einen Wert,
     /// werden aber nie diesem Block zugeordnet. Leer für andere Blöcke.
     fn nur_bedingung(&self, block: Blockkennung) -> &[GroesseId] {
+        if let Some(b) = self.beschnitten.get(&block) {
+            return &b.nur_bedingung;
+        }
         match block {
             Blockkennung::Modell(b) => self.struktur.nur_in_bedingungen(b),
             Blockkennung::Zusatz(z) => self.zusatz_bedingung.get(&z).map_or(&[], Vec::as_slice),
         }
+    }
+
+    /// Alle Größen in Bedingungen eines Fallblocks der Frage; leer für andere Blöcke.
+    fn bedingungsgroessen(&self, block: Blockkennung) -> Vec<GroesseId> {
+        match self.beschnitten.get(&block) {
+            Some(b) => b.bedingung.clone(),
+            None => bedingungsgroessen(self.struktur.modell, self.zusatz, block),
+        }
+    }
+
+    /// Die fest gewählten Auswahlen, die Fälle eines Blocks ausschließen, der im Ausschnitt
+    /// liegt oder mit einer anderen Zeile eine seiner Größen nennt, aufsteigend.
+    fn beschneidende(
+        &self,
+        feste_wahlen: &[(AuswahlId, usize)],
+        teile: &[Teil],
+        bekannt_im_ausschnitt: &[GroesseId],
+    ) -> Vec<AuswahlId> {
+        if self.beschnitten.is_empty() {
+            return Vec::new();
+        }
+        let bloecke: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
+        let groessen: HashSet<GroesseId> = teile
+            .iter()
+            .flat_map(Teil::groessen)
+            .chain(bekannt_im_ausschnitt.iter().copied())
+            .collect();
+        let alle_groessen = |b: Blockkennung| -> Vec<GroesseId> {
+            match b {
+                Blockkennung::Modell(m) => {
+                    let mut alle = self.struktur.groessen_von(m).to_vec();
+                    alle.extend(self.struktur.nur_in_bedingungen(m));
+                    alle
+                }
+                Blockkennung::Zusatz(z) => self
+                    .zusatz
+                    .get(z)
+                    .map(|e| e.ports().to_vec())
+                    .unwrap_or_default(),
+            }
+        };
+        let mut auswahlen: Vec<AuswahlId> = self
+            .beschnitten
+            .keys()
+            .filter(|&&b| {
+                bloecke.contains(&b) || alle_groessen(b).iter().any(|g| groessen.contains(g))
+            })
+            .flat_map(|&b| auswahlen_des_blocks(self.struktur.modell, self.zusatz, b))
+            .filter(|a| feste_wahlen.iter().any(|(f, _)| f == a))
+            .collect();
+        auswahlen.sort_unstable();
+        auswahlen.dedup();
+        auswahlen
     }
 
     /// Alle Größen, von denen ein Block abhängt: paarbare und nur in Bedingungen.
@@ -725,6 +903,8 @@ pub struct Frage {
     zusatz: TypVec<ZusatzId, Zusatzblock>,
     zusatzgroessen: Option<Zusatzgroessen>,
     bezug: Option<Punkt>,
+    /// Feste Wahlen: Fälle, die mit ihnen nicht gelten können, gehören nicht zur Frage.
+    feste_wahlen: Vec<(AuswahlId, usize)>,
 }
 
 impl Frage {
@@ -743,7 +923,31 @@ impl Frage {
             zusatz: TypVec::neu(),
             zusatzgroessen: None,
             bezug: None,
+            feste_wahlen: Vec::new(),
         }
+    }
+
+    /// Dieselbe Frage mit festen Wahlen; ersetzt frühere. Ein Fall, dessen Bedingung eine
+    /// andere Zeile einer fest gewählten Auswahl nennt, gehört dann nicht zur Frage, ebenso
+    /// alles, was nur er braucht (etwa eine Skizze, deren Ergebnis nur in ihm steht). Ihre
+    /// Größen braucht die Frage dann nicht zu kennen. Die Belegung am Ort muss dieselben
+    /// Zeilen wählen; für eine andere Zeile prüft [`GepruefteFrage::mit_wahl`] neu.
+    #[must_use]
+    pub fn mit_festen_wahlen(
+        mut self,
+        wahlen: impl IntoIterator<Item = (AuswahlId, usize)>,
+    ) -> Self {
+        let mut wahlen: Vec<(AuswahlId, usize)> = wahlen.into_iter().collect();
+        wahlen.sort_unstable();
+        wahlen.dedup_by_key(|(a, _)| *a);
+        self.feste_wahlen = wahlen;
+        self
+    }
+
+    /// Die festen Wahlen der Frage, nach Auswahl aufsteigend.
+    #[must_use]
+    pub fn feste_wahlen(&self) -> &[(AuswahlId, usize)] {
+        &self.feste_wahlen
     }
 
     /// Dieselbe Frage mit diesen Zusatzgrößen; ersetzt frühere. Zusatzblöcke, die sie
@@ -989,6 +1193,11 @@ pub struct GepruefteFrage<'m> {
     zusatz: TypVec<ZusatzId, Zusatzblock>,
     zusatzgroessen: Option<Zusatzgroessen>,
     bezug: Option<Punkt>,
+    /// Die festen Wahlen der Frage, nach Auswahl aufsteigend.
+    feste_wahlen: Vec<(AuswahlId, usize)>,
+    /// Die fest gewählten Auswahlen, die Fälle ausschließen: Mit einer anderen Zeile ist es
+    /// eine andere Frage ([`GepruefteFrage::mit_wahl`]).
+    beschneidende: Vec<AuswahlId>,
     ungenutzt: Vec<ZusatzId>,
     ziele: Vec<GroesseId>,
     teile: Vec<Teil>,
@@ -1079,9 +1288,16 @@ impl<'m> GepruefteFrage<'m> {
         blockname(self.modell, &self.zusatz, block)
     }
 
-    /// Ports eines Blocks der Frage, aufsteigend; leer für eine fremde Kennung.
+    /// Ports eines Blocks der Frage, aufsteigend; leer für eine fremde Kennung. Von einem
+    /// Fallblock nur die Größen der Fälle, die bei den festen Wahlen gelten können.
     #[must_use]
     pub fn ports(&self, block: Blockkennung) -> Vec<GroesseId> {
+        if let Some((faelle, nummern)) = self.moegliche_faelle(block) {
+            let (mut alle, nur) = faelle.groessen_der_faelle(&nummern);
+            alle.extend(nur);
+            alle.sort_unstable();
+            return alle;
+        }
         match block {
             Blockkennung::Modell(b) => self.modell.block(b).map(Block::ports).unwrap_or_default(),
             Blockkennung::Zusatz(z) => self
@@ -1243,7 +1459,7 @@ impl<'m> GepruefteFrage<'m> {
         let mut ports: HashSet<GroesseId> = bekannte_ports.into_iter().collect();
         for block in teile.iter().flat_map(Teil::bloecke) {
             ports.extend(self.ports(block));
-            for g in bedingungsgroessen(self.modell, &self.zusatz, block) {
+            for g in self.bedingungsgroessen(block) {
                 if !bekannt.contains(&g) && !ziele.contains(&g) {
                     ziele.push(g);
                 }
@@ -1277,6 +1493,8 @@ impl<'m> GepruefteFrage<'m> {
             zusatz: self.zusatz.clone(),
             zusatzgroessen: self.zusatzgroessen.clone(),
             bezug: self.bezug.clone(),
+            feste_wahlen: self.feste_wahlen.clone(),
+            beschneidende: self.beschneidende.clone(),
             ungenutzt: self.ungenutzt.clone(),
             ziele,
             bekannt_im_ausschnitt: self
@@ -1331,6 +1549,117 @@ impl<'m> GepruefteFrage<'m> {
                 )
                 | None => Vec::new(),
             },
+        }
+    }
+
+    /// Die festen Wahlen der Frage ([`Frage::mit_festen_wahlen`]), nach Auswahl aufsteigend.
+    #[must_use]
+    pub fn feste_wahlen(&self) -> &[(AuswahlId, usize)] {
+        &self.feste_wahlen
+    }
+
+    /// Ob die Frage mit dieser Zeile der Auswahl dieselbe ist: Sonst schließt die feste Wahl
+    /// Fälle aus, die mit der Zeile gälten, und [`GepruefteFrage::mit_wahl`] prüft neu.
+    #[must_use]
+    pub fn gilt_mit_wahl(&self, auswahl: AuswahlId, zeile: usize) -> bool {
+        !self.beschneidende.contains(&auswahl) || self.feste_wahlen.contains(&(auswahl, zeile))
+    }
+
+    /// Dieselbe Frage mit einer anderen festen Zeile der Auswahl, neu geprüft; ändert die
+    /// Zeile nichts am Aufbau ([`GepruefteFrage::gilt_mit_wahl`]), eine Kopie mit der neuen
+    /// Wahl. Aufwand: der Strukturgraph des Modells und eine Prüfung.
+    ///
+    /// # Errors
+    /// [`StrukturFehler`], wenn die Frage mit der Zeile nicht bestimmt ist, etwa weil eine
+    /// Skizze, die nur diese Zeile braucht, Maße ohne Wert hat.
+    pub fn mit_wahl(&self, auswahl: AuswahlId, zeile: usize) -> Result<Self, StrukturFehler> {
+        let mut feste_wahlen = self.feste_wahlen.clone();
+        match feste_wahlen.iter_mut().find(|(a, _)| *a == auswahl) {
+            Some(w) => w.1 = zeile,
+            None => feste_wahlen.push((auswahl, zeile)),
+        }
+        if self.gilt_mit_wahl(auswahl, zeile) {
+            let mut kopie = self.clone();
+            feste_wahlen.sort_unstable();
+            kopie.feste_wahlen = feste_wahlen;
+            return Ok(kopie);
+        }
+        let frage = Frage {
+            bekannt: self.bekannt.clone(),
+            gesucht: self.gesucht.clone(),
+            nachweise: self.nachweise.clone(),
+            zusatz: self.zusatz.clone(),
+            zusatzgroessen: self.zusatzgroessen.clone(),
+            bezug: self.bezug.clone(),
+            feste_wahlen: Vec::new(),
+        }
+        .mit_festen_wahlen(feste_wahlen);
+        Struktur::neu(self.modell).pruefe(&frage)
+    }
+
+    /// Die Frage für die Wahlen einer Belegung: sie selbst, wenn keine abweichende Wahl Fälle
+    /// ausschließt, sonst mit diesen Wahlen neu geprüft ([`GepruefteFrage::mit_wahl`]).
+    ///
+    /// # Errors
+    /// [`StrukturFehler`], wenn die Frage mit diesen Wahlen nicht bestimmt ist; dazu die
+    /// erste abweichende Wahl.
+    pub fn fuer_wahlen(
+        &self,
+        wahlen: impl IntoIterator<Item = (AuswahlId, usize)>,
+    ) -> Result<std::borrow::Cow<'_, Self>, (AuswahlId, usize, StrukturFehler)> {
+        let mut frage = std::borrow::Cow::Borrowed(self);
+        for (auswahl, zeile) in wahlen {
+            if !frage.gilt_mit_wahl(auswahl, zeile) {
+                let neu = frage
+                    .mit_wahl(auswahl, zeile)
+                    .map_err(|f| (auswahl, zeile, f))?;
+                frage = std::borrow::Cow::Owned(neu);
+            }
+        }
+        Ok(frage)
+    }
+
+    /// Der Fallblock und die Nummern seiner Fälle, die bei den festen Wahlen gelten können;
+    /// `None` für andere Blöcke und wenn alle Fälle gelten können.
+    pub(crate) fn moegliche_faelle(&self, block: Blockkennung) -> Option<(&Faelle, Vec<usize>)> {
+        if self.beschneidende.is_empty() {
+            return None;
+        }
+        let faelle = match block {
+            Blockkennung::Modell(b) => match self.modell.block(b)?.inhalt() {
+                Inhalt::Faelle(faelle) => faelle,
+                _ => return None,
+            },
+            Blockkennung::Zusatz(z) => match self.zusatz.get(z)?.inhalt() {
+                Zusatzinhalt::Faelle(faelle) => faelle,
+                _ => return None,
+            },
+        };
+        let fest = |a: AuswahlId| {
+            self.feste_wahlen
+                .iter()
+                .find(|(f, _)| *f == a)
+                .map(|(_, z)| *z)
+        };
+        Some((faelle, faelle.moegliche(&fest)?))
+    }
+
+    /// Größen in den Bedingungen eines Fallblocks der Frage, die bei den festen Wahlen
+    /// gelten können; leer für andere Blöcke.
+    fn bedingungsgroessen(&self, block: Blockkennung) -> Vec<GroesseId> {
+        match self.moegliche_faelle(block) {
+            Some((faelle, nummern)) => {
+                let mut alle: Vec<GroesseId> = nummern
+                    .iter()
+                    .filter_map(|&n| faelle.fall(n))
+                    .flat_map(|f| f.bedingung().vergleiche())
+                    .flat_map(|v| v.links.groessen().into_iter().chain(v.rechts.groessen()))
+                    .collect();
+                alle.sort_unstable();
+                alle.dedup();
+                alle
+            }
+            None => bedingungsgroessen(self.modell, &self.zusatz, block),
         }
     }
 

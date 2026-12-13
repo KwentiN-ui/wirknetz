@@ -199,7 +199,16 @@ fn nachgerechnet(
     loesung: &Loesung<'_, '_>,
     aendern: impl FnOnce(&mut Belegung),
 ) -> Result<Result<Nachgerechnet, RechenFehler>, AntwortFehler> {
-    let frage = loesung.ort().frage();
+    nachgerechnet_mit(loesung.ort().frage(), loesung, aendern)
+}
+
+/// Wie [`nachgerechnet`], aber in einer anderen Fassung derselben Frage (gleiche Größen,
+/// andere feste Wahl).
+fn nachgerechnet_mit(
+    frage: &GepruefteFrage<'_>,
+    loesung: &Loesung<'_, '_>,
+    aendern: impl FnOnce(&mut Belegung),
+) -> Result<Result<Nachgerechnet, RechenFehler>, AntwortFehler> {
     let mut belegung = loesung.belegung();
     aendern(&mut belegung);
     let neu = match Ort::neu(frage, &belegung).and_then(Ort::loese) {
@@ -355,6 +364,41 @@ impl Wahlwirkung {
     }
 }
 
+/// Die Lösung nachgerechnet mit einer anderen Zeile der Auswahl. Schließt die feste Wahl
+/// der Frage Fälle aus, wird die Frage für die Zeile neu geprüft.
+fn mit_zeile(
+    loesung: &Loesung<'_, '_>,
+    auswahl: AuswahlId,
+    zeile: usize,
+) -> Result<Result<Nachgerechnet, RechenFehler>, AntwortFehler> {
+    let frage = loesung.ort().frage();
+    if frage.gilt_mit_wahl(auswahl, zeile) {
+        return nachgerechnet(loesung, |b| b.waehle(auswahl, zeile));
+    }
+    match frage.mit_wahl(auswahl, zeile) {
+        Ok(neu) => nachgerechnet_mit(&neu, loesung, |b| b.waehle(auswahl, zeile)),
+        Err(grund) => Ok(Err(zeile_unbestimmt(frage, auswahl, zeile, grund))),
+    }
+}
+
+/// [`RechenFehler::ZeileUnbestimmt`] mit den Namen von Auswahl und Zeile.
+pub(crate) fn zeile_unbestimmt(
+    frage: &GepruefteFrage<'_>,
+    auswahl: AuswahlId,
+    zeile: usize,
+    grund: crate::struktur::StrukturFehler,
+) -> RechenFehler {
+    let modell = frage.modell();
+    RechenFehler::ZeileUnbestimmt {
+        auswahl: modell.auswahlname_oder_kennung(auswahl),
+        zeile: modell
+            .auswahl(auswahl)
+            .and_then(|a| a.zeilenname(zeile))
+            .map_or_else(|| zeile.to_string(), str::to_owned),
+        grund: Box::new(grund),
+    }
+}
+
 fn wahlwirkung(
     loesung: &Loesung<'_, '_>,
     auswahl: AuswahlId,
@@ -374,7 +418,7 @@ fn wahlwirkung(
         .map(|zeile| {
             Ok(Zeilenwirkung {
                 zeile,
-                ergebnis: nachgerechnet(loesung, |b| b.waehle(auswahl, zeile))?,
+                ergebnis: mit_zeile(loesung, auswahl, zeile)?,
             })
         })
         .collect::<Result<_, AntwortFehler>>()?;

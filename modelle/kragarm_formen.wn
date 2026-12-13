@@ -1,0 +1,93 @@
+# Kragarm mit wählbarer Form: Jede Form ist eine eigene Skizze, die Auswahl Form schaltet
+# um, welche Skizze Fläche und Flächenmoment liefert. Eine Frage mit fester Form braucht
+# nur die Maße dieser Skizze.
+
+quantity F [N]      demand "Last am Ende"
+quantity L [m]      demand "Länge des Kragarms"
+quantity E [Pa]            "Elastizitätsmodul"
+quantity b [mm]     design "Breite"
+quantity h [mm]     design "Höhe"
+quantity t [mm]     design "Wanddicke"
+quantity d [mm]     design "Durchmesser"
+quantity A [mm^2]          "Fläche"
+quantity I [mm^4]          "Flächenmoment"
+quantity f [mm]            "Durchbiegung am Ende"
+
+choice Form: Rechteck, Rohr, Kreis
+
+sketch Rechteck [mm] "Vollrechteck"
+    point A 0, 0
+    point B 60, 0
+    point C 60, 40
+    point D 0, 40
+    line A B
+    line B C
+    line C D
+    line D A
+    horizontal A B
+    vertical   B C
+    horizontal C D
+    vertical   D A
+    distance A B = b
+    distance B C = h
+end
+
+sketch Rohr [mm] "Rechteckrohr"
+    point A 0, 0
+    point B 60, 0
+    point C 60, 40
+    point D 0, 40
+    point E 5, 5
+    point F 55, 5
+    point G 55, 35
+    point H 5, 35
+    line A B
+    line B C
+    line C D
+    line D A
+    line E F
+    line F G
+    line G H
+    line H E
+    horizontal A B
+    vertical   B C
+    horizontal C D
+    vertical   D A
+    distance A B = b
+    distance B C = h
+    distance A B, E F = t
+    distance B C, F G = t
+    distance C D, G H = t
+    distance D A, H E = t
+end
+
+sketch Kreis [mm] "Vollkreis"
+    point M 0, 0
+    point R 20, 0
+    circle M R
+    distance M R = d/2
+end
+
+cases Fläche:
+    if Form is Rechteck: A = area(Rechteck)
+    if Form is Rohr:     A = area(Rohr)
+    else:                A = area(Kreis)
+
+cases Flächenmoment:
+    if Form is Rechteck: I = inertia_y(Rechteck)
+    if Form is Rohr:     I = inertia_y(Rohr)
+    else:                I = inertia_y(Kreis)
+
+block Biegung: f = F*L^3/(3*E*I)
+
+question Rohr "Durchbiegung mit dem Rechteckrohr"
+    known F = 1[kN], L = 1.5[m], E = 210[GPa], b = 80[mm], h = 50[mm], t = 4[mm]
+    find  f, A, I
+    pick  Form = Rohr
+end
+
+question Kreis "Durchbiegung mit dem Vollkreis"
+    known F = 1[kN], L = 1.5[m], E = 210[GPa], d = 40[mm]
+    find  f, A, I
+    pick  Form = Kreis
+end
