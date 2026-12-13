@@ -65,6 +65,9 @@ pub struct Fensterzustand {
     /// Befehle an das Projekt: Rückgängig/Wiederholen, Rückmeldung, Vorschau
     /// ([`crate::aendern`]). Gemeinsam für alle Vorwahlen.
     pub aendern: Signal<crate::aendern::Aenderungsstand>,
+    /// Das offene Werkzeug (Skizze …) mit seinem Stand; gehört zur offenen Datei. Ist eines
+    /// offen, zeigt Bauen das Werkzeug statt der Ebene ([`crate::werkzeuge`]).
+    pub werkzeug: crate::werkzeuge::Werkzeugzustand,
 }
 
 impl Fensterzustand {
@@ -76,8 +79,11 @@ impl Fensterzustand {
             mut kamera,
             mut ebene,
             mut aendern,
+            werkzeug,
             ..
         } = self;
+        let mut werkzeug_offen = werkzeug.offen;
+        werkzeug_offen.set(None);
         auswahl.set(Auswahl::default());
         kamera.set(Kamera::default());
         ebene.set(Ebenenstand::default());
@@ -141,6 +147,7 @@ pub fn Fenster() -> Element {
         ebene: Signal::new(Ebenenstand::default()),
         fragen: crate::fragen::Fragenzustand::neu(),
         aendern: Signal::new(crate::aendern::Aenderungsstand::default()),
+        werkzeug: crate::werkzeuge::Werkzeugzustand::neu(),
     });
     // Die Dateiliste unter dem Dateinamen in der Kopfleiste (Klick oder Strg+O). Liegt
     // hier oben, damit Strg+O überall im Fenster wirkt.
@@ -223,6 +230,7 @@ pub fn Fenster() -> Element {
                 {
                     // Jede Vorwahl liefert ihre Felder aus ihrem eigenen Modul.
                     let f = match (zustand.vorwahl)() {
+                        Vorwahl::Bauen if zustand.werkzeug.ist_offen() => crate::werkzeuge::felder(),
                         Vorwahl::Bauen => crate::bauen::felder(),
                         Vorwahl::Fragen => crate::fragen::felder(),
                     };
