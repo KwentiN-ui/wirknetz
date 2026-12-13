@@ -7,6 +7,7 @@
 //! `arbeit::use_rechnung_in` (höchstens eine Rechnung und eine wartende), damit Tippen und
 //! Ziehen die Oberfläche nie aufhalten. `fenster.rs` ruft nur [`felder`].
 
+mod abschnitt;
 mod antwort;
 mod band;
 mod bestes;
@@ -66,6 +67,8 @@ pub struct Fragenzustand {
     pub faelle: faelle::Fallzustand,
     /// Die Suche nach dem Besten.
     pub bestes: bestes::Bestesstand,
+    /// Reiter und Abschnitte der linken Spalte.
+    pub spalte: Signal<abschnitt::Spaltenzustand>,
 }
 
 impl Fragenzustand {
@@ -87,6 +90,7 @@ impl Fragenzustand {
             diskret: diskret::Wahlzustand::neu(),
             faelle: faelle::Fallzustand::neu(),
             bestes: bestes::Bestesstand::neu(),
+            spalte: Signal::new(abschnitt::Spaltenzustand::default()),
         }
     }
 }

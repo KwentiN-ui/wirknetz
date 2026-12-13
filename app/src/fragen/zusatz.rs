@@ -43,25 +43,16 @@ pub fn ins_modell(text: &str) -> Option<Befehl> {
 /// Der Abschnitt „Zusätze der Frage“.
 #[component]
 pub fn Zusaetze(stand: Fragestand) -> Element {
-    let mut auf = use_signal(|| false);
     let anzahl = stand.frage.zusatz.len() + stand.frage.zusatzgroessen.len();
-    let offen = auf() || anzahl > 0;
     rsx! {
-        div { class: "abschnitt",
-            button {
-                r#type: "button",
-                class: "abschnitt-kopf",
-                disabled: anzahl > 0,
-                title: t!("Blöcke und Größen, die nur für diese Frage gelten", "Blocks and quantities that only apply to this question"),
-                onclick: move |_| auf.toggle(),
-                span { class: "klappzeichen", if offen { "▾" } else { "▸" } }
-                {t!("Zusätze der Frage", "Extras of the question")}
-                span { class: "anzahl", " ({anzahl})" }
-            }
-            if offen {
-                Zusatzbloecke { stand: stand.clone() }
-                Zusatzgroessen { stand: stand.clone() }
-            }
+        super::abschnitt::Abschnitt {
+            art: super::abschnitt::Art::Zusaetze,
+            titel: t!("Zusätze der Frage", "Extras of the question").to_owned(),
+            anzahl: Some(anzahl),
+            standard: anzahl > 0,
+            hinweis: t!("Blöcke und Größen, die nur für diese Frage gelten", "Blocks and quantities that only apply to this question").to_owned(),
+            Zusatzbloecke { stand: stand.clone() }
+            Zusatzgroessen { stand: stand.clone() }
         }
     }
 }

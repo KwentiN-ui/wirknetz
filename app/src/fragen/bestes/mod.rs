@@ -139,26 +139,16 @@ pub fn BestesEingabe(
     groessen: Vec<GroesseInfo>,
     punkte: Liste<PunktInfo>,
 ) -> Element {
-    let mut auf = use_signal(|| false);
-    let offen = auf() || stand.vorgabe.ziel.is_some() || !stand.vorgabe.optimiert.is_empty();
     rsx! {
-        div { class: "abschnitt bestes-eingabe",
-            button {
-                r#type: "button",
-                class: "abschnitt-kopf",
-                disabled: stand.vorgabe.ziel.is_some(),
-                title: t!("Werte suchen, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise gelten", "Search values at which a goal becomes smallest or largest and all checks hold"),
-                onclick: move |_| auf.toggle(),
-                span { class: "klappzeichen", if offen { "▾" } else { "▸" } }
-                {t!("Bestes suchen", "Search best")}
+        div { class: "bestes-eingabe",
+            p { class: "leise klein-text",
+                {t!("Bestes sucht die Werte der optimierten Größen, bei denen das Ziel am kleinsten oder größten wird und alle Nachweise der Frage gelten. Der Vorschlag erscheint in der Mitte.", "Best searches the values of the optimised quantities at which the goal becomes smallest or largest and all checks of the question hold. The proposal appears in the middle.")}
             }
-            if offen {
-                Ziel { stand: stand.clone(), groessen: groessen.clone() }
-                if stand.vorgabe.ziel.is_some() {
-                    Optimierte { stand: stand.clone(), groessen: groessen.clone() }
-                    Auslegungsfaelle { stand: stand.clone(), punkte }
-                    Suchknopf { stand: stand.clone(), groessen }
-                }
+            Ziel { stand: stand.clone(), groessen: groessen.clone() }
+            if stand.vorgabe.ziel.is_some() {
+                Optimierte { stand: stand.clone(), groessen: groessen.clone() }
+                Auslegungsfaelle { stand: stand.clone(), punkte }
+                Suchknopf { stand: stand.clone(), groessen }
             }
         }
     }

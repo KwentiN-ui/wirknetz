@@ -50,8 +50,10 @@ pub fn WahlZeilen(stand: Fragestand, auswahlen: Vec<AuswahlInfo>) -> Element {
     }
     let lage = Fragelage::hole();
     rsx! {
-        details { class: "abschnitt", open: true,
-            summary { {t!("Diskrete Wahlen", "Discrete picks")} span { class: "anzahl", " ({auswahlen.len()})" } }
+        crate::fragen::abschnitt::Abschnitt {
+            art: crate::fragen::abschnitt::Art::Wahlen,
+            titel: t!("Diskrete Wahlen", "Discrete picks").to_owned(),
+            anzahl: Some(auswahlen.len()),
             div { class: "wahlen",
                 for a in auswahlen.iter() {
                     {

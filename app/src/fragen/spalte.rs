@@ -8,6 +8,7 @@ use protokoll::{
     Art, Befehl, GespeicherteFrage, GroesseInfo, GroesseName, Liste, PunktInfo, Rolle,
 };
 
+use super::abschnitt::Reiter;
 use super::daten::{self, Angaben};
 use super::lesen;
 use super::zustand::Rollenwahl;
@@ -53,20 +54,50 @@ fn FrageInhalt() -> Element {
         }
         Abfrage::Da(None) | Abfrage::Laeuft | Abfrage::Ausgefallen => None,
     };
+    let mut spalte = lage.zustand().spalte;
+    let reiter = spalte.read().reiter;
+    let sucht = stand.vorgabe.ziel.is_some();
     rsx! {
         div { class: "frage",
-            Gespeicherte {}
-            Rueckmeldung {}
-            Groessensuche {}
-            if let Some(a) = &angaben {
-                Groessentabelle { stand: stand.clone(), angaben: a.clone() }
-                Punkte { stand: stand.clone(), punkte: a.punkte.clone() }
-                super::diskret::WahlZeilen { stand: stand.clone(), auswahlen: a.auswahlen.clone() }
+            div { class: "spalten-reiter", role: "tablist",
+                for (r, name, titel) in [
+                    (Reiter::Frage, t!("Frage", "Question"), t!("Größen, Punkte, Nachweise und Zusätze der Frage", "Quantities, points, checks and extras of the question")),
+                    (Reiter::Bestes, t!("Bestes", "Best"), t!("Werte suchen, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise gelten", "Search values at which a goal becomes smallest or largest and all checks hold")),
+                ] {
+                    button {
+                        r#type: "button",
+                        role: "tab",
+                        class: if r == reiter { "aktiv" } else { "" },
+                        "aria-selected": r == reiter,
+                        title: titel,
+                        onclick: move |_| spalte.with_mut(|s| s.reiter = r),
+                        {name}
+                        if r == Reiter::Bestes && sucht {
+                            span { class: "reiter-marke", title: t!("Ein Ziel ist gesetzt", "A goal is set"), " •" }
+                        }
+                    }
+                }
             }
-            Nachweise { stand: stand.clone(), angaben: angaben.clone() }
-            super::zusatz::Zusaetze { stand: stand.clone() }
-            if let Some(a) = &angaben {
-                super::bestes::BestesEingabe { stand: stand.clone(), groessen: a.groessen.clone(), punkte: a.punkte.clone() }
+            Rueckmeldung {}
+            match reiter {
+                Reiter::Frage => rsx! {
+                    Gespeicherte {}
+                    Groessensuche {}
+                    if let Some(a) = &angaben {
+                        Groessentabelle { stand: stand.clone(), angaben: a.clone() }
+                        Punkte { stand: stand.clone(), punkte: a.punkte.clone() }
+                        super::diskret::WahlZeilen { stand: stand.clone(), auswahlen: a.auswahlen.clone() }
+                    }
+                    Nachweise { stand: stand.clone(), angaben: angaben.clone() }
+                    super::zusatz::Zusaetze { stand: stand.clone() }
+                },
+                Reiter::Bestes => rsx! {
+                    if let Some(a) = &angaben {
+                        super::bestes::BestesEingabe { stand: stand.clone(), groessen: a.groessen.clone(), punkte: a.punkte.clone() }
+                    } else {
+                        p { class: "leer", {t!("Lese die Frage …", "Reading the question …")} }
+                    }
+                },
             }
         }
     }
@@ -661,8 +692,10 @@ fn Punkte(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
         .collect();
     let rest_text = rest(&punkte);
     rsx! {
-        details { class: "abschnitt", open: true,
-            summary { {t!("Punkte", "Points")} span { class: "anzahl", " ({punkte.gesamt()})" } }
+        super::abschnitt::Abschnitt {
+            art: super::abschnitt::Art::Punkte,
+            titel: t!("Punkte", "Points").to_owned(),
+            anzahl: Some(punkte.gesamt()),
             div { class: "punkte",
                 for p in punkte.eintraege().iter().cloned() {
                     button {
@@ -782,8 +815,10 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
             .unwrap_or_default()
     };
     rsx! {
-        details { class: "abschnitt", open: true,
-            summary { {t!("Nachweise", "Checks")} span { class: "anzahl", " ({stand.frage.nachweise.len()})" } }
+        super::abschnitt::Abschnitt {
+            art: super::abschnitt::Art::Nachweise,
+            titel: t!("Nachweise", "Checks").to_owned(),
+            anzahl: Some(stand.frage.nachweise.len()),
             ul { class: "gewaehlt",
                 for n in stand.frage.nachweise.iter().cloned() {
                     li { key: "{n}",
