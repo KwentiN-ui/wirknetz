@@ -1,0 +1,77 @@
+//! wirknetz als Desktop-App (Dioxus Desktop, später Dioxus Native). Die Bibliothek trägt
+//! die ganze App; `main.rs` ruft nur [`starte`].
+//!
+//! Die Oberfläche läuft nativ und ruft `dienst` direkt auf, ohne HTTP. Gerechnet wird auf
+//! Arbeitsfäden, die Ansicht wartet nie. Regeln für den späteren Wechsel auf Dioxus Native
+//! (Blitz): kein `web-sys`, kein JavaScript außer im Modul der Codeansicht, Zeichnen und
+//! Ziehen rechnen in Rust, schlichtes CSS (flex, grid, Variablen).
+
+#![forbid(unsafe_code)]
+
+// Zuerst, damit das Makro `t!` in allen Modulen darunter gilt.
+#[macro_use]
+pub mod sprache;
+pub mod arbeit;
+pub mod auswahl;
+pub mod bauen;
+pub mod dateiwahl;
+pub mod einstellungen;
+pub mod fenster;
+pub mod fragen;
+pub mod projekt;
+pub mod start;
+pub mod struktur;
+pub mod werkbank;
+pub mod zeiger;
+
+use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
+
+/// Der Stil der App, in den Code eingebettet (kein Bündeln nötig, gleich für Webview und
+/// Blitz).
+const STIL: &str = include_str!("../stil/app.css");
+
+/// Das Symbol der App (aus `app/symbole/`, Quelle `wirknetz.svg`).
+const SYMBOL: &[u8] = include_bytes!("../symbole/256x256.png");
+
+/// Startet die App: Einstellungen lesen, erstes Fenster öffnen. Kehrt erst zurück, wenn
+/// das letzte Fenster zu ist.
+pub fn starte() {
+    let einstellungen = einstellungen::lies();
+    sprache::setze(einstellungen.sprache);
+    // `wirknetz <Ordner>` oder `wirknetz <Datei.wn>` (Doppelklick); sonst der zuletzt
+    // geöffnete Ordner, wenn es ihn noch gibt.
+    let start = match std::env::args_os().nth(1).map(std::path::PathBuf::from) {
+        Some(pfad) => {
+            let ist_datei = pfad.is_file();
+            Some(projekt::Startziel::aus_argument(pfad, ist_datei))
+        }
+        None => einstellungen
+            .zuletzt
+            .first()
+            .filter(|o| o.is_dir())
+            .map(|o| projekt::Startziel {
+                wurzel: o.clone(),
+                datei: None,
+            }),
+    };
+    let fenster = WindowBuilder::new()
+        .with_title("wirknetz")
+        .with_inner_size(LogicalSize::new(1400.0, 900.0))
+        .with_min_inner_size(LogicalSize::new(720.0, 480.0));
+    let mut konfiguration = Config::new()
+        .with_window(fenster)
+        // Kein Menü der Webview: Die App hat ihre eigene Kopfleiste.
+        .with_menu(None)
+        .with_disable_context_menu(true)
+        .with_background_color((255, 255, 255, 255));
+    // Das Symbol der App auch im Fenster und in der Taskleiste (unter Windows kommt es
+    // zusätzlich aus dem Installer). Lässt es sich nicht lesen, bleibt das Standardsymbol.
+    match dioxus::desktop::icon_from_memory::<dioxus::desktop::tao::window::Icon>(SYMBOL) {
+        Ok(symbol) => konfiguration = konfiguration.with_icon(symbol),
+        Err(fehler) => eprintln!("Fenstersymbol nicht lesbar: {fehler}"),
+    }
+    dioxus::LaunchBuilder::desktop()
+        .with_cfg(konfiguration)
+        .with_context(fenster::Start(start))
+        .launch(fenster::Fenster);
+}
