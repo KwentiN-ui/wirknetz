@@ -73,6 +73,7 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg .knoten.nah rect, .ebene-svg .knoten.nah polygon, .ebene-svg .knoten.nah ellipse { stroke: #f5b041; stroke-width: 2; }
 .ebene-svg .knoten.markiert rect, .ebene-svg .knoten.markiert polygon, .ebene-svg .knoten.markiert ellipse { stroke: #f29900; stroke-width: 2.5; stroke-dasharray: 5 2; }
 .ebene-svg .knoten.gewaehlt rect, .ebene-svg .knoten.gewaehlt polygon, .ebene-svg .knoten.gewaehlt ellipse { stroke: #f29900; stroke-width: 3; stroke-dasharray: none; }
+.ebene-svg .knoten.hervorgehoben rect, .ebene-svg .knoten.hervorgehoben polygon, .ebene-svg .knoten.hervorgehoben ellipse { stroke: #c0392b; stroke-width: 3; stroke-dasharray: none; }
 .ebene-svg .knoten.gewaehlt g.teil-oeffnen.mit-symbol rect.symbol-flaeche { stroke: #f39c12; stroke-dasharray: 4 3; stroke-width: 1.5; }
 
 .ebene-zoom { position: absolute; right: 0.4rem; top: 0.4rem; display: flex; gap: 0.2rem; }
