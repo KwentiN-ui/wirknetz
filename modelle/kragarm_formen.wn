@@ -74,9 +74,9 @@ cases Fläche:
     else:                A = area(Kreis)
 
 cases Flächenmoment:
-    if Form is Rechteck: I = inertia_y(Rechteck)
-    if Form is Rohr:     I = inertia_y(Rohr)
-    else:                I = inertia_y(Kreis)
+    if Form is Rechteck: I = inertia_x(Rechteck)
+    if Form is Rohr:     I = inertia_x(Rohr)
+    else:                I = inertia_x(Kreis)
 
 block Biegung: f = F*L^3/(3*E*I)
 
