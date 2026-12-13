@@ -305,6 +305,8 @@ fn Feldelement(
 /// Feld für einen Wert, der aus den Daten kommt und erst beim Verlassen oder mit Eingabe
 /// zurückgeht (etwa eine Zahl in einer Tabelle). Hält den getippten Text selbst; ändert sich
 /// `text` (neue Daten), zeigt das Feld ihn. `onwert` bekommt den Text bei `change`.
+/// Lehnen die Eltern den Wert ab und bleibt `text` gleich, zeigt das Feld weiter den getippten
+/// Text (der Fehler steht in der Rückmeldung); Esc oder neue Daten setzen es zurück.
 #[component]
 pub fn Wertfeld(
     text: String,
@@ -317,11 +319,15 @@ pub fn Wertfeld(
     onkeydown: Option<EventHandler<KeyboardEvent>>,
 ) -> Element {
     let mut wert = use_signal(|| text.clone());
+    let alt = text.clone();
     use_effect(use_reactive!(|text| wert.set(text)));
     rsx! {
         Eingabefeld { wert, class, platzhalter, titel, groesse, gesperrt,
             onchange: move |()| onwert.call(wert.peek().clone()),
             onkeydown: move |e: KeyboardEvent| {
+                if e.key() == Key::Escape {
+                    wert.set(alt.clone());
+                }
                 if let Some(h) = onkeydown {
                     h.call(e);
                 }
