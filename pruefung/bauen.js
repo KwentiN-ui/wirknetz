@@ -428,9 +428,7 @@ const FOLGEN = [
     if (!(await p.locator('[data-feld="mitte"] button.reiter-knopf.aktiv').innerText()).includes('Ebene')) throw new Error('Mitte nicht auf der Ebene');
     await p.waitForSelector('[data-feld="mitte"] .ebene-svg.mit-frage .knoten.gesucht', { timeout: 15000 });
     if (await p.locator('[data-feld="mitte"] .ebene-svg .knoten.abseits').count() < 1) throw new Error('Ebene: nichts außerhalb der Frage blass');
-    await p.click('[data-feld="mitte"] button[data-ansicht="frage"]');
-    await p.waitForSelector('[data-feld="mitte"] .frage-bild svg g.block', { timeout: 15000 });
-    if (await p.locator('[data-feld="mitte"] .frage-bild svg g.block').count() < 5) throw new Error('Rechenweg fehlt');
+    if (await p.locator('[data-feld="mitte"] button[data-ansicht="frage"]').count()) throw new Error('Reiter Rechenweg noch da');
     await bild(p, 'fragen_kran');
     const antwort = await antwortText(p);
     // Die alte Adresse aus frueh.js: dieselbe Antwort an denselben Plätzen.

@@ -54,10 +54,10 @@ mod endpunkte {
     use leptos::server_fn::codec::Json;
     use protokoll::{
         AbgleichAnfrage, AbgleichAntwort, Antwort, BestesAnfrage, BestesAntwort, BestesFehler,
-        BildAnfrage, BlockInfo, Blockbild, Frage, FrageFehler, GeisterAnfrage, Geisterantwort,
-        GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort, Stuetzpunkt,
-        StuetzpunktAnfrage, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage,
-        WahlverlaufAntwort, WirkungAnfrage, WirkungAntwort,
+        BlockInfo, Frage, FrageFehler, GeisterAnfrage, Geisterantwort, GroesseInfo, Liste,
+        ModellEintrag, RechengangAnfrage, RechengangAntwort, Stuetzpunkt, StuetzpunktAnfrage,
+        SuchAnfrage, VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage, WahlverlaufAntwort,
+        WirkungAnfrage, WirkungAntwort,
     };
     use protokoll::{
         Angelegt, AnlegeAnfrage, AnlegeFehler, DateiFehler, DateiText, Dateiliste, Gesetzt,
@@ -460,17 +460,6 @@ mod endpunkte {
         frage: Frage,
     ) -> Result<Result<Vec<BlockInfo>, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.passende_nachweise(&frage)).await
-    }
-
-    /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen.
-    ///
-    /// # Errors
-    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
-    #[server(input = Json)]
-    pub async fn bild_zeichnen(
-        anfrage: BildAnfrage,
-    ) -> Result<Result<Blockbild, FrageFehler>, ServerFnError> {
-        im_dienst(move |b| b.blockbild(&anfrage)).await
     }
 
     /// Geisterkurven (Scheibe 7 Teil B): Änderung der Verläufe für +10 % einer bekannten

@@ -273,7 +273,7 @@ fn block_liste(bloecke: &[Blockkennung], v: &Verzeichnis) -> AnyView {
     view! { {namen} {mehr.then_some(", …")} }.into_any()
 }
 
-/// Ein Blockname, der beim Darüberfahren oder Klicken den Block im Blockbild hervorhebt.
+/// Ein Blockname, der beim Darüberfahren oder Klicken den Block in der Ebene hervorhebt.
 fn block_knopf(b: &Blockkennung, v: &Verzeichnis) -> AnyView {
     let hervor = use_context::<Hervor>();
     let setze = {
@@ -295,7 +295,7 @@ fn block_knopf(b: &Blockkennung, v: &Verzeichnis) -> AnyView {
             class="blockknopf"
             role="button"
             tabindex="0"
-            title=t!("im Blockbild hervorheben", "highlight in the block picture")
+            title=t!("in der Ebene hervorheben", "highlight in the level picture")
             on:click=setze.clone()
             on:mouseenter=setze
             on:mouseleave=raus

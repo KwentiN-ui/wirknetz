@@ -7,14 +7,13 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Art, Auslegungsfall, Bereichsangabe, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag,
-    Frage, FrageFehler, GroesseInfo, GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage,
-    Suchvorgabe, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung,
+    Art, Auslegungsfall, Bereichsangabe, BlockInfo, BlockName, Blockkennung, Eintrag, Frage,
+    FrageFehler, GroesseInfo, GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage, Suchvorgabe,
+    TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung,
     zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::api::{self, Startdaten};
-use crate::bild::Blockbild;
 use crate::erkunden::{
     Erkunden, Gescheitert, STUFEN, Skala, TAKT_MS, TASTEN_PAUSE_MS, bekannter_wert, gleich,
     jetzt_ms,
@@ -196,12 +195,9 @@ impl ZusatzZeile {
     }
 }
 
-/// Block, auf den gerade gezeigt wird; Waage und Blockbild heben ihn hervor.
+/// Block, auf den gerade gezeigt wird; die Ebene hebt ihn hervor.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Hervor(pub(crate) RwSignal<Option<Blockkennung>>);
-
-type Bildressource =
-    Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>;
 
 /// Frage, Antwort, Verlauf und Bild der Frage für die Vorwahl Fragen der Werkbank (M18 B5).
 /// Die Werkbank legt ihn einmal an; die Ressourcen und Zusammenhänge liegen so an fester
@@ -212,8 +208,6 @@ pub(crate) struct Fragestand {
     modell: Memo<ModellName>,
     frage: Memo<Frage>,
     stand: Resource<Option<Result<Result<Startdaten, FrageFehler>, ServerFnError>>>,
-    bild: Bildressource,
-    bestes: crate::bestes::BestesStand,
     erkunden: Erkunden,
     letzter_fehler: Memo<Option<FrageFehler>>,
 }
@@ -320,7 +314,6 @@ impl Fragestand {
                 neu.adresse_geaendert();
             });
         }
-        let bild = bild_ressource(gefragt, abfrage);
         let erkunden = Erkunden::neu();
         provide_context(erkunden);
         crate::unschaerfe::Unschaerfestand::bereitstellen(erkunden);
@@ -380,8 +373,6 @@ impl Fragestand {
             modell,
             frage,
             stand,
-            bild,
-            bestes,
             erkunden,
             letzter_fehler,
         });
@@ -457,56 +448,6 @@ pub(crate) fn VerlaufZeile() -> impl IntoView {
     .into_any()
 }
 
-/// Mitte der Vorwahl Fragen, Reiter "Bild der Frage".
-#[component]
-pub(crate) fn FrageBild() -> impl IntoView {
-    let Some(stand) = use_context::<Fragestand>() else {
-        return ().into_any();
-    };
-    let Fragestand {
-        modell,
-        bild,
-        bestes,
-        ..
-    } = stand;
-    view! { <BildBereich modell bild bestes/> }.into_any()
-}
-
-/// Bereich 3: das Blockbild, mit den Marken eines Vorschlags.
-#[component]
-fn BildBereich(
-    modell: Memo<ModellName>,
-    bild: Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>,
-    bestes: crate::bestes::BestesStand,
-) -> impl IntoView {
-    // Scheitert die Frage, bleibt das letzte Bild blass stehen.
-    let letztes = StoredValue::new(None::<protokoll::Blockbild>);
-    view! {
-        <Transition fallback=|| view! { <p>{t!("Rechne …", "Computing …")}</p> }>
-            {move || Suspend::new(async move {
-                // Die Marken des Vorschlags gehören zur Gestalt des Bilds.
-                let _ = bestes.ergebnis.await;
-                match bild.await {
-                    Some(Ok(Ok(b))) => {
-                        letztes.set_value(Some(b.clone()));
-                        view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any()
-                    }
-                    None | Some(Err(_) | Ok(Err(_))) => match letztes.get_value() {
-                        Some(b) => view! {
-                            <div class="veraltet"><Blockbild modell=modell.get_untracked() bild=b/></div>
-                        }
-                        .into_any(),
-                        None => view! {
-                            <Meldung art=MeldungArt::Hinweis text=t!("Das Bild erscheint mit der Antwort.", "The picture appears with the answer.").to_owned()/>
-                        }
-                        .into_any(),
-                    },
-                }
-            })}
-        </Transition>
-    }
-}
-
 /// Was erst beim Aufklappen gerechnet wird: Rechengänge, Nachbarwahl, Verlauf über eine
 /// Auswahl, dazu die Suche nach dem Besten. Die Ressourcen liegen an fester Stelle der Seite, damit das Hydrieren sie
 /// wiederfindet.
@@ -521,21 +462,6 @@ fn aufklappbares_bereitstellen(
     let bestes = crate::bestes::BestesStand::neu(frage, abfrage);
     provide_context(bestes);
     bestes
-}
-
-/// Blockbild der Frage mit den aufgeklappten Teilen der Adresse; ändert sich nur das
-/// Aufklappen, wird nicht neu gerechnet, nur neu gezeichnet.
-fn bild_ressource(gefragt: Memo<Option<Frage>>, abfrage: Memo<ParamsMap>) -> Bildressource {
-    let offen = Memo::new(move |_| abfrage.with(crate::bild::offen_aus));
-    Resource::new(
-        move || (gefragt.get(), offen.get()),
-        |(f, offen)| async move {
-            match f {
-                Some(f) => Some(api::bild_zeichnen(BildAnfrage { frage: f, offen }).await),
-                None => None,
-            }
-        },
-    )
 }
 
 /// Bereich 1: Größen suchen und wählen, Punkte übernehmen, Nachweise wählen, fragen.

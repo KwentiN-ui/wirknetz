@@ -1315,6 +1315,30 @@ fn Lagebild(
             .collect_view();
         view! { <div class="ebene-rollen" data-ebene-rollen="">{knoepfe}</div> }
     });
+    // Mit Frage und Vorschlag von „Bestes“: was seine Marken im Bild bedeuten.
+    let vorschlag_legende = {
+        let marken = use_context::<crate::bestes::BestesStand>().filter(|_| mit_frage);
+        move || {
+            let m = marken?;
+            let frei = m.variiert.with(|v| !v.is_empty());
+            let bindend = m.bindend.with(|b| !b.is_empty());
+            (frei || bindend).then(|| {
+                view! {
+                    <p class="legende ebene-vorschlag" data-ebene-vorschlag="">
+                        {t!("Vorschlag: ", "Proposal: ")}
+                        {frei.then(|| view! {
+                            <svg width="26" height="14" class="variiert"><rect x="1" y="1" width="24" height="12" rx="3"/></svg>
+                            {t!(" optimiert (die Suche verändert sie) ", " optimised (the search changes them) ")}
+                        })}
+                        {bindend.then(|| view! {
+                            <svg width="26" height="14" class="bindend"><rect x="1" y="1" width="24" height="12"/></svg>
+                            {t!(" bindender Nachweis", " binding check")}
+                        })}
+                    </p>
+                }
+            })
+        }
+    };
     // In Fragen: Schnellwahl unter einer Größe, die nicht in der Frage ist.
     let schnell = (mit_frage && in_fragen).then(|| {
         let s = Schnellwahl(RwSignal::new(None));
@@ -1502,20 +1526,27 @@ fn Lagebild(
         })
     };
     // Ein gewähltes Element außerhalb der Sicht (etwa aus dem Finder): die Sicht fährt hin.
+    // Kommt das Bild nur neu (etwa weil ein Schieber der Frage einen Wert ändert) und
+    // bringt die Sicht des Nutzers mit, bleibt sie: Die Wahl ist dieselbe wie vorher.
     {
         let kaesten: Vec<Kasten> = lage.knoten.iter().map(|k| k.kasten).collect();
-        Effect::new(move |_| {
+        let mitgebracht = vorher.is_some();
+        Effect::new(move |vorige: Option<Option<usize>>| {
             // Auch nach dem Einhängen des Felds (ein neues Element kommt mit neuem Bild).
             let f = feld.get();
-            let Some(i) = gewaehlt_bei.get() else {
-                return;
+            let jetzt = gewaehlt_bei.get();
+            let Some(i) = jetzt else {
+                return jetzt;
             };
+            if mitgebracht && vorige.is_none_or(|v| v == jetzt) {
+                return jetzt;
+            }
             let (Some(k), Some(f)) = (kaesten.get(i).copied(), f) else {
-                return;
+                return jetzt;
             };
             let r = f.get_bounding_client_rect();
             if r.width() < 1.0 || r.height() < 1.0 {
-                return;
+                return jetzt;
             }
             // Ohne eigene Sicht erst einpassen (sonst prüfte das die vorläufige Sicht).
             if !angefasst.get_value() {
@@ -1526,7 +1557,7 @@ fn Lagebild(
             let (x1, y1) = (x0 + k.breite * s.massstab, y0 + k.hoehe * s.massstab);
             let oben = if bearbeiten.is_some() { 46.0 } else { 0.0 };
             if x0 >= 0.0 && y0 >= oben && x1 <= r.width() && y1 <= r.height() {
-                return;
+                return jetzt;
             }
             let m = s.massstab.max(LESBAR);
             let (cx, cy) = mitte(&k);
@@ -1536,6 +1567,7 @@ fn Lagebild(
                 y: r.height() / 2.0 - cy * m,
                 massstab: m,
             });
+            jetzt
         });
     }
     let nachbarn: std::sync::Arc<Vec<Vec<usize>>> = {
@@ -2406,6 +2438,7 @@ fn Lagebild(
     let schnell_abfrage = steuer.abfrage;
     view! {
         {leiste}
+        {vorschlag_legende}
         <div class="ebene-feld" class:bearbeitbar=bearbeiten.is_some() node_ref=feld on:pointerdown=fassen on:pointermove=zeiger_merken on:pointerleave=move |_| { zeiger.set_value(None); ueber.set(None); } on:wheel=rad on:dblclick=doppelklick>
             <svg
                 class="bild ebene-svg"
@@ -4028,6 +4061,54 @@ fn Knotenbild(
     });
     // Schnellwahl: über einer Größe, die nicht in der Frage ist, erscheint sie darunter.
     let schnell = use_context::<Schnellwahl>().filter(|_| rolle == Some(Fragerolle::Nicht));
+    // Mit Frage: die Marken eines Vorschlags von „Bestes“ (optimierte Größe, bindender
+    // Nachweis) und das Hervorheben eines Blocks, auf den Waage oder Stärke zeigen. Beides
+    // mit dem vollen Namen am Ort der Ebene.
+    let ort_voll = steuer
+        .abfrage
+        .with_untracked(|q| q.get_str("ort").map(str::to_owned));
+    let block_voll: Option<protokoll::Blockkennung> = match &knoten.element {
+        Ebenenelement::Block(b) => {
+            let voll = protokoll::BlockName::neu(in_frage_name(
+                ort_voll.as_deref(),
+                b.name.name().als_str(),
+            ));
+            Some(match &b.name {
+                protokoll::Blockkennung::Modell(_) => protokoll::Blockkennung::Modell(voll),
+                protokoll::Blockkennung::Zusatz(_) => protokoll::Blockkennung::Zusatz(voll),
+            })
+        }
+        _ => None,
+    };
+    let groesse_voll: Option<protokoll::GroesseName> = match &knoten.element {
+        Ebenenelement::Groesse(g) => Some(protokoll::GroesseName::neu(in_frage_name(
+            ort_voll.as_deref(),
+            g.name.als_str(),
+        ))),
+        _ => None,
+    };
+    let marken = use_context::<crate::bestes::BestesStand>().filter(|_| wert.is_some());
+    let variiert = {
+        let g = groesse_voll.clone();
+        move || {
+            marken
+                .zip(g.as_ref())
+                .is_some_and(|(m, g)| m.variiert.with(|v| v.contains(g)))
+        }
+    };
+    let bindend = {
+        let b = block_voll.clone();
+        move || {
+            marken
+                .zip(b.as_ref())
+                .is_some_and(|(m, b)| m.bindend.with(|v| v.contains(b)))
+        }
+    };
+    let hervor = use_context::<crate::arbeit::Hervor>().filter(|_| block_voll.is_some());
+    let ist_hervor = {
+        let b = block_voll.clone();
+        move || hervor.is_some_and(|h| h.0.with(|x| x.is_some() && x.as_ref() == b.as_ref()))
+    };
     let wert_view = wert_text.map(|t| {
         view! { <text class="wert" x=cx y=k.y - 3.0 text-anchor="middle">{t}<tspan>{bis}</tspan><tspan class="im-bereich">{bereich_bis}</tspan></text> }
     });
@@ -4078,6 +4159,9 @@ fn Knotenbild(
             class:ohne-verwendung=ohne_verwendung && greife.is_some()
             class:nur-am-wert=nur_am_wert
             class:bereich-verletzt=bereich_verletzt
+            class:variiert=variiert
+            class:bindend=bindend
+            class:hervor=ist_hervor
             data-ohne-verwendung=(ohne_verwendung && greife.is_some()).then_some("")
             data-element=meine.als_wert()
             data-nr=nr
@@ -4111,6 +4195,9 @@ fn Knotenbild(
                 if let Some(s) = schnell {
                     s.0.set(Some(nr));
                 }
+                if let Some(h) = hervor {
+                    h.0.set(block_voll.clone());
+                }
                 zeige(ev);
             }
             on:mouseleave=move |ev: leptos::ev::MouseEvent| {
@@ -4125,6 +4212,9 @@ fn Knotenbild(
                     .is_some();
                 if let Some(s) = schnell.filter(|_| !zur_wahl) {
                     s.0.set(None);
+                }
+                if let Some(h) = hervor {
+                    h.0.set(None);
                 }
                 weg_hinweis(ev);
             }
