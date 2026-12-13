@@ -263,6 +263,10 @@ fn listen_von_groessen_einheiten_und_merkmale() {
     let v = am_ende(KRAN, "quantity neu [m] ");
     assert_eq!(v.ort, Vorschlagsort::Merkmale);
     assert!(texte(&v).contains(&"design"));
+    // Hinter `=` die Formel der Kurzform: Größen und Funktionen.
+    let v = am_ende(KRAN, "quantity neu [m] demand = sq");
+    assert_eq!(v.ort, Vorschlagsort::Formel);
+    assert!(texte(&v).contains(&"sqrt"));
     // Im Namen, in der Beschreibung und im Kommentar schlägt der Kern nichts vor.
     for zeile in [
         "quantity ne",

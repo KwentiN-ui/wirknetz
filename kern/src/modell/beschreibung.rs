@@ -422,6 +422,11 @@ impl Modell {
                 .map(|(b, nr)| (BlockId::auf(b), nr))
                 .collect(),
             abgesenkt: self.abgesenkt.into_iter().map(BlockId::auf).collect(),
+            formelbloecke: self
+                .formelbloecke
+                .into_iter()
+                .map(|(b, g)| (BlockId::auf(b), GroesseId::auf(g)))
+                .collect(),
         })
     }
 }

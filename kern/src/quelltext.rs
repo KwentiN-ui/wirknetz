@@ -64,9 +64,9 @@ use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade_in};
 use crate::bild::{BILD, Bildart};
 use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::lesen::{
-    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_katalogzeile, ist_schluesselwort,
-    ist_stuetzpunkt, lies_groesse_teile, lies_modell_alles_gehalten, lies_modell_alles_in,
-    ohne_kommentar,
+    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, formel_der_groessenzeile,
+    ist_katalogzeile, ist_schluesselwort, ist_stuetzpunkt, lies_groesse_teile,
+    lies_modell_alles_gehalten, lies_modell_alles_in, ohne_kommentar,
 };
 use crate::modell::{pruefe_groessenname, pruefe_wertemenge};
 use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
@@ -74,6 +74,7 @@ use crate::textstelle::{Datei, Stelle};
 use crate::werkzeug::Werkzeugart;
 
 mod entwurf;
+mod formel;
 mod frage;
 mod katalog;
 mod lage;
@@ -404,6 +405,12 @@ pub enum Aenderungsfehler {
         /// Die Zeile.
         zeile: String,
     },
+    /// Größe oder Block lassen sich nicht zwischen der Kurzform `quantity A [m^2] =
+    /// Formel` und dem Block `block A: A = Formel` umwandeln.
+    NichtUmwandelbar {
+        /// Name der Größe oder des Blocks.
+        name: String,
+    },
     /// Mit dem neuen Bereich wäre die Zeile der Größe nicht mehr lesbar.
     BereichUngueltig {
         /// Name der Größe.
@@ -662,6 +669,17 @@ impl fmt::Display for Aenderungsfehler {
                     f,
                     "\"{auswahl}\" hat keine Zeile \"{zeile}\"",
                     "\"{auswahl}\" has no row \"{zeile}\""
+                )
+            }
+            Self::NichtUmwandelbar { name } => {
+                schreibe!(
+                    f,
+                    "\"{name}\" lässt sich nicht umwandeln: eine Größe mit Formel wird der Block \
+                     `block {name}: {name} = …`, ein solcher Block die Formel einer Größe \
+                     {name} ohne Formel",
+                    "\"{name}\" cannot be converted: a quantity with formula becomes the block \
+                     `block {name}: {name} = …`, such a block the formula of a quantity {name} \
+                     without formula"
                 )
             }
             Self::BereichUngueltig { groesse, grund } => {
@@ -1674,7 +1692,11 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
     }
     match wort {
         "quantity" | "port" => {
-            vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))]
+            let mut liste = vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))];
+            if let Some(formel) = formel_der_groessenzeile(rest) {
+                liste.push((formel, Bezug::Groessen));
+            }
+            liste
         }
         "block" | "cases" | "steps" | "curve" => vor_und_nach(Elementart::Block),
         "catalog" => vor_und_nach(Elementart::Katalog),

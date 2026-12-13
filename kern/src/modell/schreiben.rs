@@ -145,16 +145,10 @@ impl<E: Ebene> Modell<E> {
                 self.schreibe_groesse(id)
             }
             Element::Block(id) => {
-                if self
-                    .block_ursprung
-                    .get(id.nummer())
-                    .is_some_and(Option::is_some)
-                    || self.werkzeug_je_block.contains_key(&id)
-                    || self.abgesenkt.contains(&id)
-                {
-                    return None;
-                }
-                let block = self.bloecke.get(id)?;
+                let block = self
+                    .bloecke
+                    .get(id)
+                    .filter(|_| self.eigene_blockzeile(id))?;
                 self.schreibe_block(&block.name, &block.inhalt)
             }
             Element::Auswahl(id) => self.schreibe_auswahl(id),
@@ -233,12 +227,40 @@ impl<E: Ebene> Modell<E> {
         }
     }
 
+    /// Ob ein Block eine eigene Zeile hat: nicht aus einem Teil, kein Block eines
+    /// Werkzeugs, nicht abgesenkt und nicht die Formel einer Größe.
+    fn eigene_blockzeile(&self, id: crate::BlockId<E>) -> bool {
+        self.block_ursprung
+            .get(id.nummer())
+            .is_none_or(Option::is_none)
+            && !self.werkzeug_je_block.contains_key(&id)
+            && !self.abgesenkt.contains(&id)
+            && !self.formelbloecke.contains_key(&id)
+    }
+
     fn schreibe_groesse(&self, id: GroesseId<E>) -> Option<String> {
         let groesse = self.groessen.get(id)?;
-        Some(match self.laufangabe(id) {
+        let mut text = match self.laufangabe(id) {
             Some(angabe) => lauf_text(groesse, &angabe),
             None => groesse_text(groesse),
-        })
+        };
+        // Die Kurzform `= Formel` steht vor der Beschreibung.
+        if let Some(rechts) = self.formeltext(id) {
+            let ende = text.find(" \"").unwrap_or(text.len());
+            text.insert_str(ende, &format!(" = {rechts}"));
+        }
+        Some(text)
+    }
+
+    /// Die rechte Seite der Formel einer Größe mit der Kurzform `quantity A [m^2] = Formel`,
+    /// wie sie sich schreibt.
+    #[must_use]
+    pub fn formeltext(&self, id: GroesseId<E>) -> Option<String> {
+        let block = self.bloecke.get(self.formel_der_groesse(id)?)?;
+        match &block.inhalt {
+            Inhalt::Gleichung { rechts, .. } => Some(self.formel(rechts)),
+            _ => None,
+        }
     }
 
     /// Die Rolle einer Größe für Verläufe in Namen und Texten: Laufgröße mit den Grenzen,
