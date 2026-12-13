@@ -28,6 +28,7 @@ use protokoll::{
 };
 
 use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
+use crate::feld::Eingabefeld;
 use crate::fenster::{Felderinhalt, Fensterzustand};
 use crate::format::mit_einheit;
 use crate::projekt::OrdnerZeiger;
@@ -698,43 +699,30 @@ fn Kopf(art: Werkzeugart) -> Element {
 #[component]
 fn Namensfeld(name: String) -> Element {
     let fenster = use_context::<Fensterzustand>();
-    // Ungesteuert (`initial_value`), damit schnelles Tippen keine Zeichen verliert; Esc baut
-    // das Feld mit dem alten Namen neu (`fassung`).
     let mut wert = use_signal(|| name.clone());
-    let mut fassung = use_signal(|| 0u32);
-    let breite = name.chars().count().max(4);
+    // Neuer Name von außen (umbenannt, anderes Werkzeug): Das Feld zeigt ihn.
+    use_effect(use_reactive!(|name| wert.set(name)));
+    let breite = u32::try_from(name.chars().count().max(4)).unwrap_or(u32::MAX);
     rsx! {
-        {std::iter::once(fassung()).map(|f| {
-            let name = name.clone();
-            rsx! {
-                input {
-                    key: "{f}",
-                    r#type: "text",
-                    class: "werkzeug-name mono",
-                    size: "{breite}",
-                    title: t!("Umbenennen: auch überall, wo der Name vorkommt", "Rename: also everywhere the name occurs"),
-                    initial_value: "{name}",
-                    oninput: move |e| wert.set(e.value()),
-                    onchange: move |_| benenne(fenster, &wert.peek()),
-                    onkeydown: move |e: KeyboardEvent| {
-                        crate::tasten::im_feld(&e);
-                        match e.key() {
-                            Key::Enter => {
-                                e.prevent_default();
-                                benenne(fenster, &wert.peek());
-                                crate::tasten::fokus_zurueck();
-                            }
-                            Key::Escape => {
-                                wert.set(name.clone());
-                                fassung.with_mut(|f| *f = f.wrapping_add(1));
-                                crate::tasten::fokus_zurueck();
-                            }
-                            _ => {}
-                        }
-                    },
+        Eingabefeld {
+            wert,
+            class: "werkzeug-name mono",
+            groesse: breite,
+            titel: t!("Umbenennen: auch überall, wo der Name vorkommt", "Rename: also everywhere the name occurs"),
+            onchange: move |()| benenne(fenster, &wert.peek()),
+            onkeydown: move |e: KeyboardEvent| match e.key() {
+                Key::Enter => {
+                    e.prevent_default();
+                    benenne(fenster, &wert.peek());
+                    crate::tasten::fokus_zurueck();
                 }
-            }
-        })}
+                Key::Escape => {
+                    wert.set(name.clone());
+                    crate::tasten::fokus_zurueck();
+                }
+                _ => {}
+            },
+        }
     }
 }
 

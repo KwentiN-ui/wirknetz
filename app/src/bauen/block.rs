@@ -11,8 +11,8 @@ use super::stufen::{
     Stufe, Vorlage, blockname_im_kopf, exponenten, formel_vorschlag, textstueck, waage_aus,
 };
 use crate::arbeit::im_hintergrund;
+use crate::feld::{Eingabefeld, Feldart, Wertfeld};
 use crate::fenster::Fensterzustand;
-use crate::tasten::im_feld;
 
 /// Das Formular eines Blocks.
 #[component]
@@ -313,12 +313,11 @@ fn Stufeneditor(karte: Karte, name: String, stufe: Option<Blockstufe>) -> Elemen
             for (i, (g, e)) in v.clone().into_iter().enumerate() {
                 label { key: "{g}", class: "eigenschaft-feld",
                     span { class: "name", "{g}" }
-                    input { r#type: "text", class: "mono kurz", value: "{super::stufen::kurz(e)}",
-                        onkeydown: move |e: KeyboardEvent| im_feld(&e),
-                        onchange: {
+                    Wertfeld { text: super::stufen::kurz(e), class: "mono kurz",
+                        onwert: {
                             let (v, setze) = (v.clone(), setze.clone());
-                            move |ev: FormEvent| {
-                                if let Ok(x) = protokoll::dezimalpunkt(ev.value().trim()).parse::<f64>() {
+                            move |w: String| {
+                                if let Ok(x) = protokoll::dezimalpunkt(w.trim()).parse::<f64>() {
                                     let mut neu = v.clone();
                                     if let Some(p) = neu.get_mut(i) {
                                         p.1 = x;
@@ -457,13 +456,9 @@ pub fn Blocktext(
                 if veraltet() {
                     p { class: "rest", {t!("Das Bild ist älter als die Datei; das Element nach dem Speichern neu wählen.", "The picture is older than the file; pick the element again after saving.")} }
                 }
-                textarea { class: "mono", rows: "7", spellcheck: "false", value: "{text}",
-                    oninput: move |e| {
-                        angefasst.set(true);
-                        text.set(e.value());
-                    },
+                Eingabefeld { wert: text, art: Feldart::Mehrzeilig(7), class: "mono",
+                    oneingabe: move |_| angefasst.set(true),
                     onkeydown: move |e: KeyboardEvent| {
-                        im_feld(&e);
                         let m = e.modifiers();
                         if e.key() == Key::Enter && (m.ctrl() || m.meta()) {
                             e.prevent_default();

@@ -152,6 +152,8 @@ pub struct Ebenenstand {
     /// Der Punkt, an dem Teil-Formular und Bild die Werte der Teile zeigen; `None`: der
     /// erste Punkt der Datei.
     pub punkt: Option<PunktName>,
+    /// Die Symbol-Werkstatt, wenn sie offen ist (nur auf der Ebene eines Bausteins).
+    pub werkstatt: Option<super::werkstatt::formen::Werkstattstand>,
 }
 
 impl Ebenenstand {
@@ -166,6 +168,7 @@ impl Ebenenstand {
             self.kameras.insert(self.ort.clone(), kamera_jetzt);
         }
         self.ort = ort;
+        self.werkstatt = None;
         let gemerkt = self.kameras.get(&self.ort).copied();
         self.kamera_steht = gemerkt.is_some();
         gemerkt

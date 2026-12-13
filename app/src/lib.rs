@@ -21,6 +21,7 @@ pub mod diagramm;
 pub mod ebene;
 pub mod eingabe;
 pub mod einstellungen;
+pub mod feld;
 pub mod fenster;
 pub mod format;
 pub mod fragen;
