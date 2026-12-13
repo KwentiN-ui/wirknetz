@@ -169,6 +169,7 @@ pub fn VerlaufUnten() -> Element {
     };
     let bekannte = stand.bekannte();
     let wahl = stand.verlaufswahl().cloned();
+    let verzeichnis = lage.gute().map(|a| a.verzeichnis).unwrap_or_default();
     rsx! {
         div { class: "verlauf",
             div { class: "verlauf-kopf",
@@ -176,20 +177,26 @@ pub fn VerlaufUnten() -> Element {
                 if bekannte.is_empty() {
                     span { class: "leise", {t!(" – die Frage hat noch keine bekannte Größe.", " – the question has no known quantity yet.")} }
                 }
-                for g in bekannte {
-                    button {
-                        key: "{g}",
-                        r#type: "button",
-                        class: if wahl.as_ref().is_some_and(|w| w.ueber == g) { "klein gewaehlt" } else { "klein" },
-                        title: t!("Verlauf über diese Größe zeigen (noch einmal: schließen)", "Show the curve over this quantity (again: close)"),
-                        onclick: {
-                            let g = g.clone();
-                            move |_| {
-                                let g = g.clone();
-                                lage.aendere(move |s| s.waehle_verlauf(g));
+                if !bekannte.is_empty() {
+                    select {
+                        class: "verlauf-wahl",
+                        title: t!("Über welche bekannte Größe der Verlauf läuft", "Which known quantity the curve runs over"),
+                        onchange: {
+                            let bekannte = bekannte.clone();
+                            move |e: Event<FormData>| {
+                                let g = e.value().parse::<usize>().ok().and_then(|i| bekannte.get(i).cloned());
+                                lage.aendere(move |s| s.zeige_verlauf(g));
                             }
                         },
-                        "{g}"
+                        option { value: "-", selected: wahl.is_none(), {t!("– keiner –", "– none –")} }
+                        for (i, g) in bekannte.iter().enumerate() {
+                            option {
+                                key: "{g}",
+                                value: "{i}",
+                                selected: wahl.as_ref().is_some_and(|w| &w.ueber == g),
+                                {super::lesen::im_satz(g, &verzeichnis)}
+                            }
+                        }
                     }
                 }
                 if wahl.is_some() {
@@ -378,7 +385,7 @@ fn Streifen() -> Element {
             let Some(x) = lage0.as_ref().and_then(|l| l.x_bei(px)) else {
                 return;
             };
-            let text = format!("{}", super::schieber::gerundet(x));
+            let text = crate::sprache::dezimal(&format!("{}", super::schieber::gerundet(x)));
             let g = ueber_name.clone();
             lage.aendere(move |s| s.setze_wert(&g, text));
         }
@@ -577,10 +584,14 @@ fn Spannenfeld(antwort: VerlaufAntwort) -> Element {
     let ende = |p: Option<&protokoll::Verlaufspunkt>| {
         p.map_or_else(String::new, |p| match p.stelle {
             protokoll::Stelle::Faktor(_) if menge => {
-                format!("{}", super::schieber::gerundet(p.x))
+                crate::sprache::dezimal(&format!("{}", super::schieber::gerundet(p.x)))
             }
-            protokoll::Stelle::Faktor(f) => format!("{}", super::schieber::gerundet(f)),
-            protokoll::Stelle::Wert(x) => format!("{}", super::schieber::gerundet(x)),
+            protokoll::Stelle::Faktor(f) => {
+                crate::sprache::dezimal(&format!("{}", super::schieber::gerundet(f)))
+            }
+            protokoll::Stelle::Wert(x) => {
+                crate::sprache::dezimal(&format!("{}", super::schieber::gerundet(x)))
+            }
         })
     };
     let vorgabe = (ende(v.punkte.first()), ende(v.punkte.last()));
@@ -596,7 +607,10 @@ fn Spannenfeld(antwort: VerlaufAntwort) -> Element {
     let ort = v.punkte.get(v.ort).map_or(1.0, |p| p.x);
     let ueber = v.ueber.clone();
     let setzen = move |_| {
-        let (a, b) = (unten.peek().clone(), oben.peek().clone());
+        let (a, b) = (
+            protokoll::dezimalpunkt(unten.peek().trim()).into_owned(),
+            protokoll::dezimalpunkt(oben.peek().trim()).into_owned(),
+        );
         let zahl = |t: &str| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok();
         let spanne = match (menge, zahl(&a), zahl(&b)) {
             // Werte einer Menge gehen als Faktoren um den Ort; der Ort bleibt eingeschlossen.

@@ -2,6 +2,15 @@
 //! (Schritt 2); `fenster.rs` ruft nur [`felder`].
 
 pub mod baum;
+pub mod block;
+pub mod eigenschaften;
+pub mod formelfeld;
+pub mod groesse;
+pub mod katalog;
+pub mod potenz;
+pub mod saetze;
+pub mod stufen;
+pub mod teil;
 
 use dioxus::prelude::*;
 
@@ -19,7 +28,7 @@ pub fn felder() -> Felderinhalt {
         links: rsx! { Baum {} },
         mitte: rsx! { crate::code::BauenMitte {} },
         titel_rechts: t!("Eigenschaften", "Properties").to_owned(),
-        rechts: rsx! {},
+        rechts: rsx! { eigenschaften::Eigenschaften {} },
         titel_unten: t!("Meldungen", "Messages").to_owned(),
         unten: rsx! { Meldungszahl {} },
     }

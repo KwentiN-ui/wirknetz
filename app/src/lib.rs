@@ -37,6 +37,7 @@ use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 const STIL: &str = concat!(
     include_str!("../stil/app.css"),
     include_str!("../stil/ebene.css"),
+    include_str!("../stil/bauen.css"),
     include_str!("../stil/code.css")
 );
 

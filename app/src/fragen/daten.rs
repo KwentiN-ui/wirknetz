@@ -162,6 +162,34 @@ pub fn schlauch(k: SchlauchSchluessel) -> Option<Result<protokoll::Schlauchantwo
     )
 }
 
+/// Schlüssel der Geisterkurven: die Frage mit der überfahrenen bekannten Größe.
+pub type GeisterSchluessel = Option<(OrdnerZeiger, protokoll::GeisterAnfrage, Ordnerstand)>;
+
+/// Die Verläufe über x mit der bekannten Größe ±10 %.
+pub fn geister(k: GeisterSchluessel) -> Option<Result<protokoll::Geisterantwort, String>> {
+    let (ordner, anfrage, _) = k?;
+    Some(
+        ordner
+            .0
+            .bestand()
+            .geister(&anfrage)
+            .map_err(|f| f.to_string()),
+    )
+}
+
+/// Das Band um die Verläufe über x, mit der Frage, für die es gilt.
+pub fn band(k: NachSchluessel) -> Option<Result<(Frage, protokoll::Bandantwort), String>> {
+    let (ordner, frage, _) = k?;
+    let b = ordner
+        .0
+        .bestand()
+        .band(&protokoll::BandAnfrage {
+            frage: frage.clone(),
+        })
+        .map_err(|f| f.to_string());
+    Some(b.map(|b| (frage, b)))
+}
+
 /// Schlüssel einer Suche nach Größen oder Nachweisen.
 pub type SuchSchluessel = (OrdnerZeiger, SuchAnfrage, Ordnerstand);
 

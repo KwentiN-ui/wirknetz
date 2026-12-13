@@ -10,6 +10,7 @@
 mod antwort;
 mod band;
 mod daten;
+mod lauf;
 mod lesen;
 mod rechengang;
 mod schieber;
@@ -53,6 +54,8 @@ pub struct Fragenzustand {
     pub bereich: Rechnung<Option<Result<protokoll::Bereichsantwort, String>>>,
     /// Der Verlauf unten.
     pub verlauf: verlauf::Verlaufszustand,
+    /// Die Verläufe über x.
+    pub lauf: lauf::Laufzustand,
 }
 
 impl Fragenzustand {
@@ -70,6 +73,7 @@ impl Fragenzustand {
             unschaerfe: Rechnung::neu(),
             bereich: Rechnung::neu(),
             verlauf: verlauf::Verlaufszustand::neu(),
+            lauf: lauf::Laufzustand::neu(),
         }
     }
 }
