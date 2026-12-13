@@ -92,7 +92,7 @@ impl Zahlwerk for f64 {
     }
 }
 
-impl Zahlwerk for Ausdruck {
+impl<E: crate::id::Ebene> Zahlwerk for Ausdruck<E> {
     fn zahl(x: f64) -> Self {
         Ausdruck::Zahl(x)
     }

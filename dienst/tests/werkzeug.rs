@@ -355,3 +355,30 @@ fn umbenennen() {
         "{t}"
     );
 }
+
+/// Werte aus einem Punkt der Datei: Die gebundenen Maße nehmen die Werte des Punkts an;
+/// der Stand nennt die Punkte, aus denen Werte kommen können.
+#[test]
+fn oeffnen_mit_werten_eines_punkts() {
+    let text = format!("{ROHR}\npoint Gross: b = 100[mm], h = 60[mm], t = 5[mm]\n");
+    let ord = Ordner::neu(
+        [(p("rohr.wn"), Quelle::Text(text))],
+        Box::new(Speicher::default()),
+    );
+    let s = oeffne(&ord, Wertquelle::Zeichnung);
+    assert_eq!(s.punkte, ["Gross"]);
+    let s = oeffne(&ord, Wertquelle::Punkt("Gross".to_owned()));
+    assert_eq!(s.werte, Wertquelle::Punkt("Gross".to_owned()));
+    assert!(s.unerfuellbar.is_none(), "{:?}", s.unerfuellbar);
+    let flaeche = 100.0 * 60.0 - 90.0 * 50.0;
+    assert!(
+        (ergebnis(&s, "area") - flaeche).abs() < 1e-6,
+        "{:?}",
+        s.ergebnisse
+    );
+    let bindung = |n: &str| s.bindungen.iter().find(|b| b.name == n).unwrap();
+    assert_eq!(bindung("t").wert, Some(5.0));
+    // Ein unbekannter Punkt gilt als Zeichnung.
+    let s = oeffne(&ord, Wertquelle::Punkt("Fehlt".to_owned()));
+    assert_eq!(s.werte, Wertquelle::Zeichnung);
+}

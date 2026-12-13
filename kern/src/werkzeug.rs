@@ -921,25 +921,113 @@ pub(crate) fn lies_inhalt<'a>(
     (block, fehler, nummern)
 }
 
+/// Warum sich eine Ergebnisfunktion nicht auflösen lässt, siehe [`formelfunktion`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Funktionsfehler {
+    /// Eine Größe fehlt: das Werkzeug oder der Punkt. `name` ist, was fehlt, `argument` das
+    /// Argument, in dem es steht.
+    Fehlt {
+        /// Der gesuchte Name.
+        name: String,
+        /// Welches Argument (ab 0).
+        argument: usize,
+    },
+    /// Die Funktion nimmt keinen Bezugspunkt.
+    OhneBezugspunkt,
+}
+
+/// Die Ergebnisfunktionen mit Lagebezug: Sie nehmen als zweites Argument einen Punkt der
+/// Skizze und gelten dann um ihn statt um den Schwerpunkt (`inertia_y(S, P)`).
+pub const MIT_BEZUGSPUNKT: [&str; 7] = [
+    "centroid_y",
+    "centroid_z",
+    "inertia_y",
+    "inertia_z",
+    "inertia_yz",
+    "inertia_1",
+    "inertia_2",
+];
+
 /// Löst in einer Formel eine Funktion `f(Name)` eines Werkzeugs auf: die innere Größe
-/// `Name.f`. `None`, wenn `name` keine Ergebnisfunktion ist oder nicht genau ein Argument hat;
-/// `Some(Err(name))`, wenn die Größe fehlt (mit dem gesuchten Namen).
+/// `Name.f`. Mit einem Punkt als zweitem Argument (`inertia_y(Name, P)`) gilt sie um diesen
+/// Punkt statt um den Schwerpunkt ([`MIT_BEZUGSPUNKT`]). `None`, wenn `name` keine
+/// Ergebnisfunktion ist oder die Zahl der Argumente nicht passt; `Some(Err(…))`, wenn eine
+/// Größe fehlt oder die Funktion keinen Bezugspunkt nimmt.
 pub(crate) fn formelfunktion<E: Ebene>(
     name: &str,
     argumente: &[&str],
     finde: &dyn Fn(&str) -> Option<GroesseId<E>>,
-) -> Option<Result<Ausdruck<E>, String>> {
+) -> Option<Result<Ausdruck<E>, Funktionsfehler>> {
     if name == ABSTAND {
         return abstand(argumente, finde);
     }
     if !ergebnisfunktionen().any(|f| f == name) {
         return None;
     }
-    let [werkzeug] = argumente else {
-        return None;
+    let groesse = |voll: String, argument: usize| {
+        finde(&voll)
+            .map(Ausdruck::Groesse)
+            .ok_or(Funktionsfehler::Fehlt {
+                name: voll,
+                argument,
+            })
     };
-    let voll = format!("{werkzeug}.{name}");
-    Some(finde(&voll).map(Ausdruck::Groesse).ok_or(voll))
+    match argumente {
+        [werkzeug] => Some(groesse(format!("{werkzeug}.{name}"), 0)),
+        [_, _] if !MIT_BEZUGSPUNKT.contains(&name) => Some(Err(Funktionsfehler::OhneBezugspunkt)),
+        [werkzeug, punkt] => Some(um_punkt(name, werkzeug, punkt, &groesse)),
+        _ => None,
+    }
+}
+
+/// Eine Ergebnisfunktion mit Lagebezug um den Punkt `punkt` der Skizze `werkzeug` (Steiner):
+/// `inertia_y(S, P) = I_y + A (z_S − P.z)²`, `centroid_y(S, P) = y_S − P.y`, die Hauptmomente
+/// aus den verschobenen Momenten. Der Punkt steht mit oder ohne Namen der Skizze davor
+/// (`P` oder `S.P`).
+fn um_punkt<E: Ebene>(
+    name: &str,
+    werkzeug: &str,
+    punkt: &str,
+    groesse: &dyn Fn(String, usize) -> Result<Ausdruck<E>, Funktionsfehler>,
+) -> Result<Ausdruck<E>, Funktionsfehler> {
+    use flaeche::Zahlwerk as _;
+    let gefaltet_werkzeug = crate::ausdruck::gefaltet(werkzeug);
+    let punkt = punkt
+        .split_once('.')
+        .filter(|(vor, _)| crate::ausdruck::gefaltet(vor) == gefaltet_werkzeug)
+        .map_or(punkt, |(_, p)| p);
+    let koordinate = |achse: &str| {
+        groesse(format!("{werkzeug}.{punkt}.{achse}"), 1).map_err(|f| match f {
+            Funktionsfehler::Fehlt { argument, .. } => Funktionsfehler::Fehlt {
+                name: format!("{werkzeug}.{punkt}"),
+                argument,
+            },
+            Funktionsfehler::OhneBezugspunkt => Funktionsfehler::OhneBezugspunkt,
+        })
+    };
+    let ergebnis = |f: &str| groesse(format!("{werkzeug}.{f}"), 0);
+    let py = koordinate("y")?;
+    let pz = koordinate("z")?;
+    // Abstand des Schwerpunkts vom Punkt.
+    let dy = ergebnis("centroid_y")?.minus(py);
+    let dz = ergebnis("centroid_z")?.minus(pz);
+    if name == "centroid_y" {
+        return Ok(dy);
+    }
+    if name == "centroid_z" {
+        return Ok(dz);
+    }
+    let a = ergebnis("area")?;
+    let iy = ergebnis("inertia_y")?.plus(a.clone().mal(dz.clone().quadrat()));
+    let iz = ergebnis("inertia_z")?.plus(a.clone().mal(dy.clone().quadrat()));
+    let iyz = ergebnis("inertia_yz")?.plus(a.mal(dy).mal(dz));
+    Ok(match name {
+        "inertia_y" => iy,
+        "inertia_z" => iz,
+        "inertia_yz" => iyz,
+        "inertia_1" => flaeche::hauptmomente(iy, iz, iyz).0,
+        _ => flaeche::hauptmomente(iy, iz, iyz).1,
+    })
 }
 
 /// Ob ein Formelfehler von einer Ergebnisfunktion kommt, deren Werkzeug fehlt.
@@ -955,15 +1043,20 @@ pub const ABSTAND: &str = "distance";
 fn abstand<E: Ebene>(
     argumente: &[&str],
     finde: &dyn Fn(&str) -> Option<GroesseId<E>>,
-) -> Option<Result<Ausdruck<E>, String>> {
+) -> Option<Result<Ausdruck<E>, Funktionsfehler>> {
     let [a, b] = argumente else {
         return None;
     };
     let koordinate = |p: &str, achse: &str| {
         let voll = format!("{p}.{achse}");
-        finde(&voll).map(Ausdruck::Groesse).ok_or(voll)
+        finde(&voll)
+            .map(Ausdruck::Groesse)
+            .ok_or(Funktionsfehler::Fehlt {
+                name: voll,
+                argument: usize::from(p == *b),
+            })
     };
-    let quadrat = |achse: &str| -> Result<Ausdruck<E>, String> {
+    let quadrat = |achse: &str| -> Result<Ausdruck<E>, Funktionsfehler> {
         let d = Ausdruck::Sub(
             Box::new(koordinate(b, achse)?),
             Box::new(koordinate(a, achse)?),

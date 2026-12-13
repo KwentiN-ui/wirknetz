@@ -2570,6 +2570,7 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         crate::werkzeuge::WERKZEUG_SCHLUESSEL,
         crate::werkzeugrahmen::WERKZEUG_SCHLUESSEL,
         crate::werkzeugrahmen::WERTE_SCHLUESSEL,
+        crate::werkzeugrahmen::WERTPUNKT_SCHLUESSEL,
         crate::unschaerfe::SCHLAUCH_SCHLUESSEL,
         "vorwahl",
         "ansicht",

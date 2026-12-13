@@ -526,25 +526,52 @@ fn ist_namenszeichen(z: char) -> bool {
 }
 
 /// Die Namen und Pfade in einem Stück Formel: Wörter aus Buchstaben, Ziffern, `_` und `.`,
-/// die nicht mit einer Ziffer beginnen und nicht als Funktion aufgerufen werden.
+/// die nicht mit einer Ziffer beginnen und nicht als Funktion aufgerufen werden. Ein Punkt
+/// der Skizze ohne ihren Namen davor (`P` in `inertia_y(S, P)`) ist keine Größe des Modells
+/// und fehlt.
 pub(crate) fn namen_in(text: &str) -> Vec<&str> {
     let mut woerter = Vec::new();
     let mut anfang = None;
+    // Je offene Klammer: ob sie zu einer Funktion mit Bezugspunkt gehört, und das wievielte
+    // Argument gerade läuft.
+    let mut klammern: Vec<(bool, usize)> = Vec::new();
+    let mut bezug_folgt = false;
     for (i, z) in text
         .char_indices()
         .chain(std::iter::once((text.len(), ' ')))
     {
-        match (anfang, ist_namenszeichen(z) || z == '.') {
-            (None, true) => anfang = Some(i),
-            (Some(a), false) => {
-                anfang = None;
-                let wort = text.get(a..i).unwrap_or_default();
-                let aufruf = text
-                    .get(i..)
-                    .is_some_and(|danach| danach.trim_start().starts_with('('));
-                // `w(L)`: der Wert eines Verlaufs an einer Stelle nennt `w`.
-                if !(aufruf && ist_funktionsname(wort)) && wort.starts_with(char::is_alphabetic) {
-                    woerter.push(wort);
+        let namenszeichen = ist_namenszeichen(z) || z == '.';
+        if let (Some(a), false) = (anfang, namenszeichen) {
+            anfang = None;
+            let wort = text.get(a..i).unwrap_or_default();
+            let aufruf = text
+                .get(i..)
+                .is_some_and(|danach| danach.trim_start().starts_with('('));
+            bezug_folgt = aufruf && crate::werkzeug::MIT_BEZUGSPUNKT.contains(&wort);
+            let punkt_der_skizze = !wort.contains('.')
+                && klammern
+                    .last()
+                    .is_some_and(|&(bezug, argument)| bezug && argument == 1);
+            // `w(L)`: der Wert eines Verlaufs an einer Stelle nennt `w`.
+            if !(aufruf && ist_funktionsname(wort) || punkt_der_skizze)
+                && wort.starts_with(char::is_alphabetic)
+            {
+                woerter.push(wort);
+            }
+        }
+        match z {
+            _ if namenszeichen => {
+                if anfang.is_none() {
+                    anfang = Some(i);
+                }
+            }
+            '(' => klammern.push((std::mem::take(&mut bezug_folgt), 0)),
+            ')' => {
+                klammern.pop();
+            }
+            ',' => {
+                if let Some((_, argument)) = klammern.last_mut() {
+                    *argument += 1;
                 }
             }
             _ => {}

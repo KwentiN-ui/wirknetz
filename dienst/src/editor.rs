@@ -364,32 +364,32 @@ fn funktionstext(name: &str) -> Option<&'static str> {
             "perimeter(S): perimeter of the contours of sketch S"
         ),
         "centroid_y" => t!(
-            "centroid_y(S): Schwerpunkt der Fläche in y (nach rechts)",
-            "centroid_y(S): centroid of the area in y (to the right)"
+            "centroid_y(S): Schwerpunkt der Fläche in y (nach rechts); centroid_y(S, P): vom Punkt P der Skizze aus",
+            "centroid_y(S): centroid of the area in y (to the right); centroid_y(S, P): measured from point P of the sketch"
         ),
         "centroid_z" => t!(
-            "centroid_z(S): Schwerpunkt der Fläche in z (nach oben)",
-            "centroid_z(S): centroid of the area in z (upwards)"
+            "centroid_z(S): Schwerpunkt der Fläche in z (nach oben); centroid_z(S, P): vom Punkt P der Skizze aus",
+            "centroid_z(S): centroid of the area in z (upwards); centroid_z(S, P): measured from point P of the sketch"
         ),
         "inertia_y" => t!(
-            "inertia_y(S): Flächenmoment 2. Grades um die y-Achse durch den Schwerpunkt",
-            "inertia_y(S): second moment of area about the y axis through the centroid"
+            "inertia_y(S): Flächenmoment 2. Grades um die y-Achse durch den Schwerpunkt; inertia_y(S, P): durch den Punkt P der Skizze",
+            "inertia_y(S): second moment of area about the y axis through the centroid; inertia_y(S, P): through point P of the sketch"
         ),
         "inertia_z" => t!(
-            "inertia_z(S): Flächenmoment 2. Grades um die z-Achse durch den Schwerpunkt",
-            "inertia_z(S): second moment of area about the z axis through the centroid"
+            "inertia_z(S): Flächenmoment 2. Grades um die z-Achse durch den Schwerpunkt; inertia_z(S, P): durch den Punkt P der Skizze",
+            "inertia_z(S): second moment of area about the z axis through the centroid; inertia_z(S, P): through point P of the sketch"
         ),
         "inertia_yz" => t!(
-            "inertia_yz(S): Deviationsmoment im Schwerpunkt",
-            "inertia_yz(S): product of inertia at the centroid"
+            "inertia_yz(S): Deviationsmoment im Schwerpunkt; inertia_yz(S, P): im Punkt P der Skizze",
+            "inertia_yz(S): product of inertia at the centroid; inertia_yz(S, P): at point P of the sketch"
         ),
         "inertia_1" => t!(
-            "inertia_1(S): größtes Hauptträgheitsmoment",
-            "inertia_1(S): largest principal moment of area"
+            "inertia_1(S): größtes Hauptträgheitsmoment; inertia_1(S, P): um den Punkt P der Skizze",
+            "inertia_1(S): largest principal moment of area; inertia_1(S, P): about point P of the sketch"
         ),
         "inertia_2" => t!(
-            "inertia_2(S): kleinstes Hauptträgheitsmoment",
-            "inertia_2(S): smallest principal moment of area"
+            "inertia_2(S): kleinstes Hauptträgheitsmoment; inertia_2(S, P): um den Punkt P der Skizze",
+            "inertia_2(S): smallest principal moment of area; inertia_2(S, P): about point P of the sketch"
         ),
         "section_modulus_y" => t!(
             "section_modulus_y(S): Widerstandsmoment um y, zur äußersten Faser",

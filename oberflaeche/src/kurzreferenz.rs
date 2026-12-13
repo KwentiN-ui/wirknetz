@@ -309,6 +309,14 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "block Flächenmoment: I = inertia_y(Profil)",
             },
             Eintrag {
+                titel: zwei!("Um einen Punkt", "About a point"),
+                satz: zwei!(
+                    "Schwerpunkt und Flächenmomente nehmen als zweites Argument einen Punkt der Skizze: Dann gelten sie um diesen Punkt statt um den Schwerpunkt (Steiner).",
+                    "Centroid and second moments take a point of the sketch as second argument: then they hold about that point instead of the centroid (parallel axis)."
+                ),
+                text: "block Um die Kante: I_A = inertia_y(Profil, A)",
+            },
+            Eintrag {
                 titel: zwei!("Widerstandsmoment", "Section modulus"),
                 satz: zwei!(
                     "section_modulus_y(S), section_modulus_z(S): Flächenmoment durch den Abstand der äußersten Faser.",

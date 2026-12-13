@@ -33,6 +33,17 @@ use crate::zeichnen::Bearbeiten;
 pub(crate) const WERKZEUG_SCHLUESSEL: &str = "werkzeugname";
 /// Schlüssel der Adresse: die Wertquelle (Name einer gespeicherten Frage).
 pub(crate) const WERTE_SCHLUESSEL: &str = "werkzeugwerte";
+/// Schlüssel der Adresse: die Wertquelle, wenn sie ein Punkt ist (sein Name).
+pub(crate) const WERTPUNKT_SCHLUESSEL: &str = "werkzeugpunkt";
+
+/// Die Wahl der Wertquelle im Feld „Werte aus“: `frage:Name`, `punkt:Name` oder leer.
+fn wahlwert(quelle: &Wertquelle) -> String {
+    match quelle {
+        Wertquelle::Zeichnung => String::new(),
+        Wertquelle::Frage(f) => format!("frage:{f}"),
+        Wertquelle::Punkt(p) => format!("punkt:{p}"),
+    }
+}
 
 /// Wie ein Knopf der Werkzeugleiste wirkt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,9 +256,14 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
     let name = Memo::new(move |_| abfrage.with(|q| q.get(WERKZEUG_SCHLUESSEL).unwrap_or_default()));
     let werte = Memo::new(move |_| {
         abfrage.with(|q| {
-            q.get(WERTE_SCHLUESSEL)
-                .filter(|w| !w.is_empty())
-                .map_or(Wertquelle::Zeichnung, Wertquelle::Frage)
+            let nicht_leer = |k| q.get(k).filter(|w: &String| !w.is_empty());
+            nicht_leer(WERTE_SCHLUESSEL).map_or_else(
+                || {
+                    nicht_leer(WERTPUNKT_SCHLUESSEL)
+                        .map_or(Wertquelle::Zeichnung, Wertquelle::Punkt)
+                },
+                Wertquelle::Frage,
+            )
         })
     });
     let stand = RwSignal::new(None::<Werkzeugstand>);
@@ -423,8 +439,11 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
             let w = event_target_value(&ev);
             let mut q = abfrage.get_untracked();
             q.remove(WERTE_SCHLUESSEL);
-            if !w.is_empty() {
-                q.insert(WERTE_SCHLUESSEL, w);
+            q.remove(WERTPUNKT_SCHLUESSEL);
+            if let Some(f) = w.strip_prefix("frage:") {
+                q.insert(WERTE_SCHLUESSEL, f.to_owned());
+            } else if let Some(p) = w.strip_prefix("punkt:") {
+                q.insert(WERTPUNKT_SCHLUESSEL, p.to_owned());
             }
             let ziel = vorwahl.map_or_else(
                 || crate::werkbank::datei_adresse(&datei.get_untracked(), &q),
@@ -437,13 +456,10 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
     view! {
         <div class="werkzeug-ansicht" data-werkzeugansicht=move || name.get()>
             {move || fehler.get().map(|f| view! { <p class="meldung fehler">{f}</p> })}
-            {move || stand.with(|s| s.as_ref().map(|s| (s.kopf.clone(), s.fragen.clone(), s.werte.clone(), s.frei, s.inhalt.ueberbestimmt())))
-                .map(|(kopf, fragen, quelle, frei, ueber)| {
+            {move || stand.with(|s| s.as_ref().map(|s| (s.kopf.clone(), s.fragen.clone(), s.punkte.clone(), s.werte.clone(), s.frei, s.inhalt.ueberbestimmt())))
+                .map(|(kopf, fragen, punkte, quelle, frei, ueber)| {
                 let e = eintrag(kopf.art);
-                let gewaehlt_frage = match &quelle {
-                    Wertquelle::Frage(f) => f.clone(),
-                    Wertquelle::Zeichnung => String::new(),
-                };
+                let gewaehlt = wahlwert(&quelle);
                 let freiheit = match frei {
                     _ if ueber => view! { <span class="werkzeug-frei ueber" title=t!("Eine Bedingung folgt schon aus den anderen oder widerspricht ihnen; sie ist rot", "A constraint already follows from the others or contradicts them; it is red")>{t!("überbestimmt", "over-constrained")}</span> }.into_any(),
                     0 => view! { <span class="werkzeug-frei bestimmt" title=t!("Alle Freiheitsgrade sind durch Bedingungen festgelegt", "All degrees of freedom are fixed by constraints")>{t!("voll bestimmt", "fully constrained")}</span> }.into_any(),
@@ -461,14 +477,28 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
                         {kopf.einheit.clone().map(|u| view! { <span class="einheit">{format!("[{u}]")}</span> })}
                         {kopf.beschreibung.clone().map(|b| view! { <span class="werkzeug-beschreibung">{b}</span> })}
                         {freiheit}
-                        <label class="werkzeug-werte" title=t!("Werte der gebundenen Größen: aus einer gespeicherten Frage oder keine (dann zeigen die Maße, was gezeichnet ist)", "Values of the bound quantities: from a saved question or none (then the dimensions show what is drawn)")>
+                        <label class="werkzeug-werte" title=t!("Werte der gebundenen Größen: aus einer gespeicherten Frage, aus einem Punkt oder keine (dann zeigen die Maße, was gezeichnet ist)", "Values of the bound quantities: from a saved question, from a point or none (then the dimensions show what is drawn)")>
                             {t!("Werte aus ", "Values from ")}
                             <select data-werkzeug-werte="" on:change=wertwahl.clone()>
-                                <option value="" selected=gewaehlt_frage.is_empty()>{t!("der Zeichnung", "the drawing")}</option>
-                                {fragen.into_iter().map(|f| {
-                                    let sel = f == gewaehlt_frage;
-                                    view! { <option value=f.clone() selected=sel>{t!(format!("Frage „{f}“"), format!("question “{f}”"))}</option> }
-                                }).collect_view()}
+                                <option value="" selected=gewaehlt.is_empty()>{t!("der Zeichnung", "the drawing")}</option>
+                                {(!fragen.is_empty()).then(|| view! {
+                                    <optgroup label=t!("Fragen", "Questions")>
+                                        {fragen.into_iter().map(|f| {
+                                            let wert = wahlwert(&Wertquelle::Frage(f.clone()));
+                                            let sel = wert == gewaehlt;
+                                            view! { <option value=wert selected=sel>{t!(format!("Frage „{f}“"), format!("question “{f}”"))}</option> }
+                                        }).collect_view()}
+                                    </optgroup>
+                                })}
+                                {(!punkte.is_empty()).then(|| view! {
+                                    <optgroup label=t!("Punkte", "Points")>
+                                        {punkte.into_iter().map(|p| {
+                                            let wert = wahlwert(&Wertquelle::Punkt(p.clone()));
+                                            let sel = wert == gewaehlt;
+                                            view! { <option value=wert selected=sel>{t!(format!("Punkt „{p}“"), format!("point “{p}”"))}</option> }
+                                        }).collect_view()}
+                                    </optgroup>
+                                })}
                             </select>
                         </label>
                         <span class="werkzeug-luecke"></span>
