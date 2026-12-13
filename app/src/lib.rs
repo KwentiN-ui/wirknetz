@@ -15,12 +15,12 @@ pub mod arbeit;
 pub mod auswahl;
 pub mod bauen;
 pub mod dateiwahl;
+pub mod ebene;
 pub mod einstellungen;
 pub mod fenster;
 pub mod fragen;
 pub mod projekt;
 pub mod start;
-pub mod struktur;
 pub mod werkbank;
 pub mod zeiger;
 
@@ -28,7 +28,10 @@ use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 
 /// Der Stil der App, in den Code eingebettet (kein Bündeln nötig, gleich für Webview und
 /// Blitz).
-const STIL: &str = include_str!("../stil/app.css");
+const STIL: &str = concat!(
+    include_str!("../stil/app.css"),
+    include_str!("../stil/ebene.css")
+);
 
 /// Das Symbol der App (aus `app/symbole/`, Quelle `wirknetz.svg`).
 const SYMBOL: &[u8] = include_bytes!("../symbole/256x256.png");

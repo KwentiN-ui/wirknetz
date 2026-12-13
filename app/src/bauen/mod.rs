@@ -1,20 +1,27 @@
 //! Die Vorwahl Bauen: was in den vier Feldern der Werkbank steht. Gehört dem Bauen-Strang
 //! (Schritt 2); `fenster.rs` ruft nur [`felder`].
 
+pub mod baum;
+
 use dioxus::prelude::*;
 
 use crate::arbeit::Abfrage;
 use crate::dateiwahl::{Dateiwahl, fehlertext, use_dateiliste};
+use crate::ebene::Ebenenansicht;
 use crate::fenster::{Felderinhalt, Fensterzustand};
-use crate::struktur::Struktur;
+
+use baum::Baum;
 
 /// Die Felder der Vorwahl Bauen.
 #[must_use]
 pub fn felder() -> Felderinhalt {
     Felderinhalt {
         titel_links: t!("Dateien", "Files").to_owned(),
-        links: rsx! { Dateiwahl {} },
-        mitte: rsx! { Struktur {} },
+        links: rsx! {
+            Dateiwahl {}
+            Baum {}
+        },
+        mitte: rsx! { Ebenenansicht {} },
         titel_rechts: t!("Eigenschaften", "Properties").to_owned(),
         rechts: rsx! {},
         titel_unten: t!("Meldungen", "Messages").to_owned(),
