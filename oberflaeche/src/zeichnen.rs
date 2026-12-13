@@ -1184,6 +1184,7 @@ pub(crate) fn FormelMitVorschlag(
     };
     let uebernehmen2 = uebernehmen.clone();
     let mit_vorschlag = vorschlag.is_some();
+    let (datei, ebene) = formelort();
     let taste = move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
         "Tab" if mit_vorschlag && formel.with_untracked(|f| f.trim().is_empty()) => {
             ev.prevent_default();
@@ -1197,6 +1198,7 @@ pub(crate) fn FormelMitVorschlag(
     };
     view! {
         <input type="text" node_ref=feld data-feld=kennung data-neu=kennung placeholder=platzhalter
+            data-wn-formel="" data-datei=datei data-ebene=ebene data-block="" autocomplete="off" spellcheck="false"
             prop:value=move || formel.get()
             on:input=move |ev| formel.set(feldwert(&ev))
             on:keydown=taste/>
@@ -1278,4 +1280,33 @@ pub(crate) fn NeuerFormelblock(
             </div>
         </form>
     }
+}
+
+/// Datei und Ebene für ein Formelfeld mit Vorschlägen wie im Code-Editor (`data-datei`,
+/// `data-ebene`; siehe `oberflaeche/editor/src/formel.js`): die des gezeigten Bilds, ohne
+/// Bild die Datei der Werkbank auf oberster Ebene.
+pub(crate) fn formelort() -> (Signal<String>, Signal<String>) {
+    let bild = use_context::<Bildstand>();
+    let datei_werkbank = use_context::<crate::werkbank::Dateistand>();
+    let kopf = move || {
+        bild.and_then(|b| {
+            b.bild.with(|b| {
+                b.as_ref().map(|b| {
+                    let ebene = match &b.kopf.ebene {
+                        Ebenenwahl::Oberste => String::new(),
+                        Ebenenwahl::Baustein(n) => n.als_str().to_owned(),
+                    };
+                    (b.kopf.datei.als_str().to_owned(), ebene)
+                })
+            })
+        })
+    };
+    let datei = Signal::derive(move || {
+        kopf()
+            .map(|(d, _)| d)
+            .or_else(|| datei_werkbank.map(|d| d.0.get().als_str().to_owned()))
+            .unwrap_or_default()
+    });
+    let ebene = Signal::derive(move || kopf().map(|(_, e)| e).unwrap_or_default());
+    (datei, ebene)
 }

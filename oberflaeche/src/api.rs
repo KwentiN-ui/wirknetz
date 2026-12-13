@@ -246,6 +246,18 @@ mod endpunkte {
         im_dienst(move |b| b.editor_vorschlaege(&anfrage)).await
     }
 
+    /// Vorschläge in einem Formelfeld der Oberfläche (`/api/formel_vorschlaege`): dieselben
+    /// wie im Editor an der Stelle der Datei, an der das Feld steht.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "formel_vorschlaege")]
+    pub async fn formel_vorschlaege(
+        anfrage: protokoll::FormelOrt,
+    ) -> Result<protokoll::Editorvorschlaege, ServerFnError> {
+        im_dienst(move |b| b.formel_vorschlaege(&anfrage)).await
+    }
+
     /// Auskunft über den Namen an einem Ort des Editors (`/api/editor_auskunft`).
     ///
     /// # Errors
