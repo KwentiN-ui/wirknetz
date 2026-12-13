@@ -923,11 +923,16 @@ fn Lagebild(
             let Some(n) = treffer_bei(schirmpunkt(e.data().as_ref()), false).knoten() else {
                 return;
             };
-            if let Some(Ebenenelement::Teil { name, baustein, .. }) =
-                lage.0.lage.knoten.get(n).map(|k| &k.element)
-            {
-                let ziel = ebene.peek().ort.betreten(name.clone(), baustein.clone());
-                gehe_zu(fenster, ziel);
+            match lage.0.lage.knoten.get(n).map(|k| &k.element) {
+                Some(Ebenenelement::Teil { name, baustein, .. }) => {
+                    let ziel = ebene.peek().ort.betreten(name.clone(), baustein.clone());
+                    gehe_zu(fenster, ziel);
+                }
+                // Ein Werkzeug (Skizze …) öffnet sich in seiner eigenen Arbeitsfläche.
+                Some(Ebenenelement::Werkzeug(w)) => {
+                    crate::werkzeuge::oeffne(fenster, w.art, w.name.clone());
+                }
+                _ => {}
             }
         }
     };

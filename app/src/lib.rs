@@ -28,6 +28,7 @@ pub mod projekt;
 pub mod start;
 pub mod tasten;
 pub mod werkbank;
+pub mod werkzeuge;
 pub mod zeiger;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
@@ -37,6 +38,7 @@ use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 const STIL: &str = concat!(
     include_str!("../stil/app.css"),
     include_str!("../stil/ebene.css"),
+    include_str!("../stil/werkzeuge.css"),
     include_str!("../stil/bauen.css"),
     include_str!("../stil/code.css")
 );
