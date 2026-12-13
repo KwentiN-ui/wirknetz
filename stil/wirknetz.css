@@ -1396,19 +1396,23 @@ details.teil-angaben { margin-top: 0.75rem; }
 .teilform-knoepfe { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.4rem 0; }
 .teilform-hinweis { margin: 0.4rem 0; }
 .teilform-tabelle { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.teilform-tabelle td { padding: 0.15rem 0.25rem; border-bottom: 1px solid var(--linie-leise); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.teilform-tabelle td.beschreibung { width: 38%; }
-.teilform-tabelle td.beschreibung .name { color: var(--blass); font-family: var(--mono); font-size: 0.85em; }
-.teilform-tabelle td.wertfeld { width: 26%; }
-.teilform-tabelle td.einheit { width: 12%; color: var(--leise); font-size: 0.85em; }
-.teilform-tabelle td.art { width: 16%; color: var(--akzent); font-size: 0.8em; }
+.teilform-tabelle td { padding: 0.2rem 0.25rem; border-bottom: 1px solid var(--linie-leise); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teilform-tabelle td.beschreibung { width: 52%; line-height: 1.25; }
+.teilform-tabelle td.beschreibung .zeichen { font-family: var(--mono); font-weight: 600; }
+.teilform-tabelle td.beschreibung .klein { display: block; font-size: 0.75rem; color: var(--leise); overflow: hidden; text-overflow: ellipsis; }
+.teilform-tabelle .art-chip { display: inline-block; font-size: 0.68rem; line-height: 1.3; padding: 0 0.3rem; border-radius: 8px; margin-left: 0.25rem; vertical-align: 1px; background: var(--flaeche-2); color: var(--leise); }
+.teilform-tabelle .art-chip.art-waehlbar { background: #e8f0fc; color: var(--akzent); }
+.teilform-tabelle .art-chip.art-abzudecken { background: #fdf1e0; color: var(--warnung); }
+.teilform-tabelle .art-chip.art-unsicher { background: #f3e8fb; color: #7b3fa0; }
+.teilform-tabelle td.wertfeld { width: 30%; }
+.teilform-tabelle td.einheit { width: 10%; color: var(--leise); font-size: 0.8em; }
 .teilform-tabelle td:last-child { width: 8%; text-align: right; }
-.teilform-tabelle input.teilform-wert { width: 100%; text-align: right; font-family: var(--mono); height: 24px; }
+.teilform-tabelle input.teilform-wert { width: 100%; text-align: right; font-family: var(--mono); height: 24px; padding: 0 0.25rem; }
 .teilform-tabelle input.teilform-wert.folge { color: var(--blass); }
 .teilform-tabelle input.teilform-wert::placeholder { color: var(--blass); font-style: italic; }
 .teilform-tabelle select { width: 100%; }
-.teilform-tabelle.ergebnisse td.beschreibung { width: 56%; }
-.teilform-tabelle.ergebnisse td.wert { width: 25%; text-align: right; font-family: var(--mono); color: var(--leise); font-style: italic; }
+.teilform-tabelle.ergebnisse td.beschreibung { width: 52%; }
+.teilform-tabelle.ergebnisse td.wert { width: 30%; text-align: right; font-family: var(--mono); color: var(--leise); font-style: italic; }
 .teilform-tabelle.nachweise td.beschreibung { width: 50%; }
 .teilform-tabelle.nachweise td.balken { width: 28%; }
 .teilform-tabelle.nachweise td.wert { width: 22%; text-align: right; font-family: var(--mono); }

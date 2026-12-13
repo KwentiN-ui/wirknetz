@@ -411,11 +411,11 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                     return view! {
                         <div class="eigenschaft" data-eigenschaft=w.als_wert()>
                             {formular}
+                            {teil}
                             <details class="im-text teil-angaben">
-                                <summary>{t!("Anschlüsse und Baustein", "Ports and component")}</summary>
+                                <summary>{t!("Anschlüsse und Baustein im Einzelnen", "Ports and component in detail")}</summary>
                                 {info}
                             </details>
-                            {teil}
                         </div>
                     }
                     .into_any();

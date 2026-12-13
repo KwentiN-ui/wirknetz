@@ -401,7 +401,7 @@ pub(crate) fn TeilFormular(
                 let art = if a.auswahl.katalog.is_some() { t!("Katalog", "catalog") } else { t!("Auswahl", "choice") };
                 view! {
                     <tr data-teilform-auswahl=a.innen.clone()>
-                        <td class="beschreibung">{a.innen.clone()}</td>
+                        {namenszelle(&a.innen, "", a.auswahl.name.als_str(), Some(("art-auswahl", art)))}
                         <td colspan="2">
                             <select disabled=bearbeiten.is_none() on:change=move |ev| {
                                 let zeile = event_target_value(&ev);
@@ -412,7 +412,6 @@ pub(crate) fn TeilFormular(
                                 {optionen}
                             </select>
                         </td>
-                        <td class="art">{art}</td>
                         <td></td>
                     </tr>
                 }
@@ -431,10 +430,9 @@ pub(crate) fn TeilFormular(
                 let spaeter = i >= ERGEBNISSE_KURZ;
                 view! {
                     <tr class:verborgen=move || spaeter && !alle.get() data-teilform-ergebnis=e.innen.clone()>
-                        <td class="beschreibung" title=e.info.name.to_string()>{e.info.beschreibung.clone()} " " <span class="name">{e.innen.clone()}</span></td>
+                        {namenszelle(&e.innen, &e.info.beschreibung, e.info.name.als_str(), None)}
                         <td class="wert">{wert.unwrap_or_else(|| "—".to_owned())}</td>
                         <td class="einheit">{einheit}</td>
-                        <td></td>
                         <td>{stern(e.innen.clone())}</td>
                     </tr>
                 }
@@ -495,6 +493,29 @@ pub(crate) fn TeilFormular(
     }
 }
 
+/// Zelle mit Zeichen vorn (mono), Art als Chip und der Beschreibung klein darunter.
+fn namenszelle(
+    innen: &str,
+    beschreibung: &str,
+    voll: &str,
+    chip: Option<(&'static str, &'static str)>,
+) -> impl IntoView + use<> {
+    let chip = chip.map(|(klasse, text)| {
+        view! { <span class=format!("art-chip {klasse}")>{text}</span> }
+    });
+    let titel = if beschreibung.is_empty() {
+        voll.to_owned()
+    } else {
+        format!("{beschreibung} ({voll})")
+    };
+    view! {
+        <td class="beschreibung" title=titel>
+            <span class="zeichen">{innen.to_owned()}</span> {chip}
+            {(!beschreibung.is_empty()).then(|| view! { <span class="klein">{beschreibung.to_owned()}</span> })}
+        </td>
+    }
+}
+
 /// Die Einheit zum Zeigen: dimensionslos ohne.
 fn einheit_text(e: &str) -> String {
     if e.trim() == "1" {
@@ -518,9 +539,11 @@ where
     let stand = *stand;
     let alt = e.text.as_deref().map(anzeige).unwrap_or_default();
     let platzhalter = e.wert.map(zahl).unwrap_or_default();
-    let art = match e.info.art {
-        Art::Folgt => t!("vorzugeben", "to give"),
-        a => crate::teile::art(a),
+    let chip = match e.info.art {
+        Art::Waehlbar => ("art-waehlbar", t!("wählbar", "design")),
+        Art::Abzudecken => ("art-abzudecken", t!("Vorgabe", "demand")),
+        Art::Unsicher => ("art-unsicher", t!("unsicher", "uncertain")),
+        Art::Folgt => ("art-folgt", t!("vorgeben", "give")),
     };
     let groesse = e.info.name.to_string();
     let einheit = e.info.einheit.clone();
@@ -541,7 +564,7 @@ where
     };
     view! {
         <tr data-teilform-eingabe=e.innen.clone()>
-            <td class="beschreibung" title=e.info.name.to_string()>{e.info.beschreibung.clone()} " " <span class="name">{e.innen.clone()}</span></td>
+            {namenszelle(&e.innen, &e.info.beschreibung, e.info.name.als_str(), Some(chip))}
             <td class="wertfeld">
                 <input type="text" class="teilform-wert" class:folge=e.folge prop:value=alt placeholder=platzhalter title=titel
                     disabled=stand.bearbeiten.is_none()
@@ -572,7 +595,6 @@ where
                     }/>
             </td>
             <td class="einheit">{einheit_text(&e.info.einheit)}</td>
-            <td class="art">{art}</td>
             <td>{stern(e.innen.clone())}</td>
         </tr>
     }

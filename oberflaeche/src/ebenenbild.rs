@@ -3929,14 +3929,28 @@ fn Knotenbild(
                             == Some(a.name.as_str())
                     })
             };
+            // Am Symbol steht der Wert unter dem Namen des Platzes; liegt der nächste Platz
+            // derselben Seite zu nah, bliebe er über dessen Namen: dann nur im Tipp.
+            let lage_von = |i: usize| {
+                plaetze
+                    .get(i)
+                    .copied()
+                    .unwrap_or_else(|| protokoll::anschlussplatz(&k, i, n))
+            };
+            let zu_eng = |i: usize| {
+                let (_, y, links) = lage_von(i);
+                aussen
+                    && (0..n).any(|j| {
+                        let (_, yj, lj) = lage_von(j);
+                        j != i && lj == links && yj > y && yj - y < 26.0
+                    })
+            };
             let plaetze = anschluesse
                 .iter()
                 .enumerate()
                 .map(|(i, a)| {
-                    let (x, y, links) = plaetze
-                        .get(i)
-                        .copied()
-                        .unwrap_or_else(|| protokoll::anschlussplatz(&k, i, n));
+                    let (x, y, links) = lage_von(i);
+                    let eng = zu_eng(i);
                     let tipp = {
                         let mut t = if a.beschreibung.is_empty() {
                             a.name.clone()
@@ -3967,7 +3981,7 @@ fn Knotenbild(
                     // Namen stehen innen), mit Symbol darunter (die Namen stehen darüber).
                     // Übergeben: Die Größe der Ebene zeigt den Wert schon; hier stünde er doppelt
                     // (bleibt im Tipp).
-                    let wert_am_platz = im_teil.get(&a.name).filter(|_| a.aussen.is_none() && !am_punkt).map(|(k, w)| {
+                    let wert_am_platz = im_teil.get(&a.name).filter(|_| a.aussen.is_none() && !am_punkt && !eng).map(|(k, w)| {
                         let klasse = format!("platz-wert {k}");
                         let wx = if links { x - 8.0 } else { x + 8.0 };
                         let wy = if aussen { y + 13.0 } else { y - 5.0 };
