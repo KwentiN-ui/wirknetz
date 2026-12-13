@@ -193,6 +193,8 @@ pub enum Entwurfsfund {
     Wiederhergestellt,
     /// Die Datei hat sich seitdem geändert: Der Entwurf wird nur angeboten.
     Angeboten(String),
+    /// Ein Entwurf aus einem früheren Lauf der App (von der Platte): nur angeboten.
+    VonFrueher(String),
 }
 
 /// Was ein Entwurf beim Laden von `datei_text` bedeutet: `None`, wenn er nichts mehr

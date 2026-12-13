@@ -194,6 +194,9 @@ impl Gewaehlt {
 
 /// Führt `befehl` an `ziel` aus; `erledigt` ist die Rückmeldung bei Erfolg.
 pub fn fuehre(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: impl Into<String>) {
+    if gesperrt(&fenster) {
+        return;
+    }
     sende(
         &fenster,
         ziel,
@@ -207,6 +210,9 @@ pub fn fuehre(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: imp
 /// Fragt `dienst`, was `befehl` täte, ohne zu speichern, und legt es als Vorschau ab (Ja
 /// führt aus, Nein verwirft). Eine Ablehnung kommt als Rückmeldung.
 pub fn pruefe(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: impl Into<String>) {
+    if gesperrt(&fenster) {
+        return;
+    }
     let Some(ordner) = ordner(&fenster) else {
         return;
     };
@@ -264,6 +270,9 @@ pub fn pruefe(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: imp
 /// Führt den Befehl der Vorschau aus, mit `befehl` statt des gezeigten, wenn gegeben (etwa
 /// mit einem anderen Namen).
 pub fn vorschau_ausfuehren(fenster: Fensterzustand, befehl: Option<Befehl>) {
+    if gesperrt(&fenster) {
+        return;
+    }
     let mut aendern = fenster.aendern;
     let Some(v) = aendern.with_mut(|a| a.vorschau.take()) else {
         return;
@@ -280,6 +289,10 @@ pub fn vorschau_ausfuehren(fenster: Fensterzustand, befehl: Option<Befehl>) {
 
 /// Macht den letzten Befehl rückgängig.
 pub fn rueckgaengig(fenster: Fensterzustand) {
+    // Vor dem Herausnehmen aus der Geschichte: Gesperrt bleibt der Schritt drin.
+    if gesperrt(&fenster) {
+        return;
+    }
     let mut aendern = fenster.aendern;
     if let Some(befehl) = aendern.with_mut(|a| a.geschichte.nimm_zurueck()) {
         sende_zuruecksetzen(
@@ -293,10 +306,33 @@ pub fn rueckgaengig(fenster: Fensterzustand) {
 
 /// Wiederholt den zuletzt rückgängig gemachten Befehl.
 pub fn wiederholen(fenster: Fensterzustand) {
+    if gesperrt(&fenster) {
+        return;
+    }
     let mut aendern = fenster.aendern;
     if let Some(befehl) = aendern.with_mut(|a| a.geschichte.nimm_vor()) {
         sende_zuruecksetzen(&fenster, befehl, Richtung::Vor, t!("Wiederholt", "Redone"));
     }
+}
+
+/// Solange die Codeansicht ungespeicherte Fehler hat, ändert kein Befehl die Dateien: Er
+/// liefe auf dem gespeicherten Text und machte den Entwurf veraltet. Meldet das und gibt
+/// `true`.
+fn gesperrt(fenster: &Fensterzustand) -> bool {
+    if !fenster.code.sperrt() {
+        return false;
+    }
+    let mut aendern = fenster.aendern;
+    aendern.with_mut(|a| {
+        a.melde(
+            t!(
+                "Der Code hat ungespeicherte Fehler: erst dort beheben oder den Entwurf verwerfen, dann im Bild weiterbauen.",
+                "The code has unsaved errors: fix them there or discard the draft first, then keep building in the picture."
+            ),
+            true,
+        );
+    });
+    true
 }
 
 fn sende_zuruecksetzen(fenster: &Fensterzustand, befehl: Befehl, richtung: Richtung, text: &str) {
