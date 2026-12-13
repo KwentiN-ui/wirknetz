@@ -314,6 +314,18 @@ impl Fragestand {
         };
     }
 
+    /// Zeigt den Verlauf über `g` (bleibt er, bleibt seine Spanne) oder keinen.
+    pub fn zeige_verlauf(&mut self, g: Option<GroesseName>) {
+        self.verlauf = match (self.verlauf.take(), g) {
+            (Some(v), Some(g)) if v.ueber == g => Some(v),
+            (_, Some(g)) => Some(Verlaufswahl {
+                ueber: g,
+                spanne: None,
+            }),
+            (_, None) => None,
+        };
+    }
+
     /// Der gültige Verlauf: nur über eine Größe, die (noch) bekannt ist.
     #[must_use]
     pub fn verlaufswahl(&self) -> Option<&Verlaufswahl> {

@@ -316,3 +316,58 @@ input.spanne { width: 6rem; min-height: 24px; }
 .verlauf-zahlen tr.ort { background: var(--hervor); }
 td.eingang { cursor: pointer; }
 td.eingang:hover { text-decoration: underline; }
+
+/* Verläufe über x (über t): Streifen untereinander mit Fadenkreuz, Geistern und Band. */
+.laeufe { margin: 0.75rem 0; }
+.laeufe h3 { margin: 0.4rem 0 0.2rem; font-size: 0.95rem; }
+.lauf-bild { margin: 0 0 1rem; }
+.lauf-flaeche { cursor: crosshair; user-select: none; touch-action: none; }
+.lauf-flaeche * { pointer-events: none; }
+.lauf-svg { display: block; font-size: 13px; }
+.lauf-svg text { fill: var(--text); }
+.lauf-svg .streifen-grund { fill: #fbfbfc; stroke: var(--linie); stroke-width: 0.6; }
+.lauf-svg .streifen-titel { font-weight: 600; }
+.lauf-svg .gesucht .streifen-titel { fill: var(--akzent); }
+.lauf-svg .streifen-einheit, .lauf-svg .skala, .lauf-svg .achse-text, .lauf-svg .grenze-text { fill: var(--leise); font-size: 12px; }
+.lauf-svg .skala { font-size: 11px; }
+.lauf-svg .achse-titel { fill: var(--leise); }
+.lauf-svg .achse, .lauf-svg .teilstrich { stroke: var(--leise); }
+.lauf-svg .null { stroke: var(--leise); stroke-width: 0.8; }
+.lauf-svg .gitter { stroke: var(--linie); stroke-width: 0.5; stroke-opacity: 0.7; }
+.lauf-svg .kurve { fill: none; stroke: #5f6f86; stroke-width: 1.8; stroke-linejoin: round; }
+.lauf-svg .gesucht .kurve { stroke: var(--akzent); stroke-width: 2.2; }
+.lauf-svg .kurve-flaeche { fill: #5f6f86; fill-opacity: 0.08; stroke: none; }
+.lauf-svg .gesucht .kurve-flaeche { fill: var(--akzent); fill-opacity: 0.1; }
+.lauf-svg .kurve.blass { stroke: var(--leise); stroke-opacity: 0.35; stroke-width: 1.6; stroke-dasharray: 5 3; }
+.lauf-svg .kurve.geist { stroke: #c06a1b; stroke-width: 1.3; stroke-opacity: 0.85; }
+.lauf-svg .kurve.geist.plus { stroke-dasharray: 6 3; }
+.lauf-svg .kurve.geist.minus { stroke-dasharray: 1.5 2.5; }
+.lauf-svg .lauf-grenze { stroke: var(--senkt); stroke-width: 1.2; stroke-dasharray: 6 3; }
+.lauf-svg .lauf-bruch { stroke: var(--linie); stroke-width: 1; stroke-dasharray: 2 4; }
+.lauf-svg .lauf-marke circle { fill: #fff; stroke: var(--akzent); stroke-width: 2; }
+.lauf-svg .lauf-marke text { fill: var(--akzent); font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.lauf-svg .lauf-marke .marke-linie { stroke: var(--akzent); stroke-dasharray: 3 3; }
+.lauf-svg .lauf-marke.verletzt circle, .lauf-svg .lauf-marke.verletzt .marke-linie { stroke: var(--senkt); }
+.lauf-svg .lauf-marke.verletzt text { fill: var(--senkt); }
+.lauf-svg .schema-linie { stroke: var(--text); stroke-width: 4; stroke-linecap: round; }
+.lauf-svg .bedingung-strich { stroke: var(--text); stroke-width: 1.5; }
+.lauf-svg .bedingung-marke { fill: #fff; stroke: var(--text); stroke-width: 1.5; }
+.lauf-svg .wert-fest .bedingung-marke { fill: var(--text); }
+.lauf-svg .bedingung-text { fill: var(--leise); font-size: 12px; }
+.lauf-svg .kreuz { stroke: var(--text); stroke-opacity: 0.45; stroke-width: 1; }
+.lauf-svg .kreuz-punkt { fill: var(--text); }
+.lauf-svg .kreuz-wert, .lauf-svg .kreuz-stelle { font-size: 12.5px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.lauf-svg .lauf-band { fill: var(--akzent); fill-opacity: 0.18; stroke: var(--akzent); stroke-opacity: 0.45; stroke-width: 0.8; }
+.lauf-svg .lauf-band.jenseits { fill: var(--senkt); fill-opacity: 0.35; stroke: var(--senkt); stroke-opacity: 0.6; }
+.lauf-band-satz { margin: 0.3rem 0 0; font-size: 0.9rem; max-width: 60rem; }
+.lauf-band-satz .leise { color: var(--leise); }
+.lauf-band-satz .band-muster { display: inline-block; width: 1.4em; height: 0.8em; margin-right: 0.4em; vertical-align: -0.05em; background: var(--akzent); opacity: 0.3; border: 1px solid var(--akzent); }
+.geist-legende { font-size: 0.85rem; color: #c06a1b; margin: 0.2rem 0; }
+.geist-legende .muster { display: inline-block; width: 1.6em; margin: 0 0.35em 0 0.8em; vertical-align: middle; border-top: 2px dashed #c06a1b; }
+.geist-legende .muster.minus { border-top-style: dotted; }
+.geist-legende .muster:first-child { margin-left: 0; }
+
+/* Einfluss: breite Tabellen rollen quer statt die Spalte zu sprengen. */
+.einfluss-rahmen { overflow-x: auto; max-width: 100%; }
+table.einfluss th.anteil { white-space: normal; min-width: 7rem; }
+select.verlauf-wahl { margin-left: 0.4rem; max-width: 18rem; }
