@@ -2668,6 +2668,9 @@ fn ZusatzWahl(
     fehler: Memo<Option<FrageFehler>>,
 ) -> impl IntoView {
     let eingabe = RwSignal::new(String::new());
+    // Ein Zusatzblock steht wie ein Block oben im Modell: Vorschläge von dort.
+    let datei = use_context::<crate::werkbank::Dateistand>()
+        .map(|d| Signal::derive(move || d.0.get().als_str().to_owned()));
     let hinzu = move || {
         eingabe.with_untracked(|e| zusatz_hinzu(zusatz, e));
         eingabe.set(String::new());
@@ -2683,6 +2686,11 @@ fn ZusatzWahl(
             <textarea
                 class="zusatz"
                 rows="2"
+                data-wn-formel=""
+                data-datei=datei
+                data-ebene=""
+                autocomplete="off"
+                spellcheck="false"
                 placeholder=t!("Name: Formel, z. B. Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: steps oder curve Name: y over x, darunter die Zeilen …", "Name: formula, e.g. Ratio: h = 0.175*b; or several lines as in the file: steps or curve Name: y over x, with the rows below …")
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())

@@ -101,7 +101,7 @@ pub use ebene::{
 };
 pub use editor::{
     EditorOrt, Editorersetzung, Editorkorrektur, Editorschluessel, Editorvorschlaege,
-    Editorvorschlag,
+    Editorvorschlag, FormelOrt,
 };
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,

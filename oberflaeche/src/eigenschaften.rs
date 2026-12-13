@@ -1615,13 +1615,17 @@ fn BlockBearbeiten(blk: BlockInfo, zeilen: protokoll::Zeilen, b: Bearbeiten) -> 
     let formel_editor = {
         let setze = setze.clone();
         let setze2 = setze.clone();
+        let (datei, ebene) = crate::zeichnen::formelort();
+        let block = name.clone();
         move || {
+            let block = block.clone();
             let setze = setze.clone();
             let setze2 = setze2.clone();
             formel_offen.get().then(|| view! {
                 <label class="eigenschaft-feld formel">
                     <span>{t!("Formel", "Formula")}</span>
                     <input type="text" data-feld="formel" node_ref=formel_feld placeholder=t!("z. B. P = M*om oder tau <= tau_zul", "e.g. P = M*om or tau <= tau_zul")
+                        data-wn-formel="" data-datei=datei data-ebene=ebene data-block=block autocomplete="off" spellcheck="false"
                         prop:value=move || formel.get()
                         on:input=move |ev| formel.set(event_target_value(&ev))
                         on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); if let Some(f) = formel.try_get_untracked() { setze(Blockstufe::Text(f), t!("Formel gespeichert", "Formula saved")); } }

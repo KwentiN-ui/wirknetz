@@ -5,7 +5,7 @@
 )]
 
 use dienst::{Bestand, Quelle};
-use protokoll::{DateiPfad, EditorOrt, PruefAnfrage};
+use protokoll::{BausteinName, DateiPfad, Ebenenwahl, EditorOrt, FormelOrt, PruefAnfrage};
 
 const TEXT: &str = "quantity F [N] design \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nblock Druck: p = F/A * S_k\nqua";
 
@@ -173,4 +173,54 @@ fn formatieren_liefert_ersetzungen_zum_kanonischen_text() {
         })
         .is_empty()
     );
+}
+
+/// Ein Formelfeld der Oberfläche bekommt die Vorschläge seiner Ebene: in einem Baustein
+/// dessen Größen, oben die des Modells; die Spalte zählt im Feld.
+#[test]
+fn formelfeld_vorschlaege_der_ebene() {
+    const MIT_BAUSTEIN: &str = "quantity rho [kg/m^3] \"Dichte\"\nquantity m [kg]\nblock Masse: m = rho\n\ncomponent Rohr\n    quantity Laenge [m] \"Länge des Rohrs\"\n    quantity Lager [m]\n    block Halb: Laenge = 2*Lager\nend\n";
+    let p = DateiPfad::neu("rohr.wn").unwrap();
+    let b = Bestand::aus_dateien([(p.clone(), Quelle::Text(MIT_BAUSTEIN.into()))]);
+    let frage = |ebene: Ebenenwahl, block: Option<&str>, text: &str| {
+        b.formel_vorschlaege(&FormelOrt {
+            datei: p.clone(),
+            ebene,
+            block: block.map(str::to_owned),
+            text: text.into(),
+            spalte: text.chars().count() + 1,
+        })
+    };
+    let rohr = || Ebenenwahl::Baustein(BausteinName::neu("Rohr"));
+    // Im Block des Bausteins: „La“ ergänzt zu Laenge und Lager, nicht zu rho.
+    let v = frage(rohr(), Some("Halb"), "Laenge = 3*La");
+    let namen: Vec<_> = v.liste.iter().map(|x| x.text.as_str()).collect();
+    assert!(
+        namen.contains(&"Laenge") && namen.contains(&"Lager"),
+        "{v:?}"
+    );
+    assert!(!namen.contains(&"rho"), "{v:?}");
+    assert_eq!((v.spalte, v.laenge), (12, 2));
+    let l = v.liste.iter().find(|x| x.text == "Laenge").unwrap();
+    assert!(l.info.contains("Länge des Rohrs"), "{l:?}");
+    // Ein neuer Block oben (ohne Namen im Feld: Name und Formel).
+    let v = frage(Ebenenwahl::Oberste, None, "Neu: m = r");
+    assert!(v.liste.iter().any(|x| x.text == "rho"), "{v:?}");
+    assert!(!v.liste.iter().any(|x| x.text == "Lager"), "{v:?}");
+    assert_eq!(v.spalte, 10);
+    // Ein Block oben, der noch keine Formel hat (unbekannter Name: neuer Block).
+    let v = frage(Ebenenwahl::Oberste, Some("Masse"), "m = r");
+    assert!(v.liste.iter().any(|x| x.text == "rho"), "{v:?}");
+    let v = frage(rohr(), Some("Fehlt"), "Lag");
+    assert!(v.liste.iter().any(|x| x.text == "Lager"), "{v:?}");
+    // Ein Baustein, den die Datei nicht kennt: nichts (nicht die Größen von oben).
+    let v = frage(
+        Ebenenwahl::Baustein(BausteinName::neu("Gibtsnicht")),
+        None,
+        "X: m = r",
+    );
+    assert!(v.liste.is_empty(), "{v:?}");
+    // Ein Zusatzblock mit eigenem Wort bekommt kein zweites `block`.
+    let v = frage(Ebenenwahl::Oberste, None, "block Neu: m = r");
+    assert!(v.liste.iter().any(|x| x.text == "rho"), "{v:?}");
 }
