@@ -946,6 +946,7 @@ fn groesse_mit_formel() {
                 fenster: None,
                 frage: None,
                 um: None,
+                punkt: None,
             })
             .unwrap();
         let Ebeneninhalt::Lage(l) = e.inhalt else {

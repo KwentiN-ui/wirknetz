@@ -920,6 +920,8 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             );
         }
     };
+    // Vorschläge wie im Code-Editor: die rechte Seite wie die Formel eines neuen Blocks.
+    let (formel_datei, formel_ebene) = crate::zeichnen::formelort();
     let formel_zeile = view! {
         <div class="eigenschaft-feld groessen-formel" data-groessen-formel="" style:display=move || if ist_lauf() { "none" } else { "" }
             title=t!("Kurz für einen gleichnamigen Block: quantity A [m^2] = Formel. Leer: keine Formel.", "Short for a block of the same name: quantity A [m^2] = formula. Empty: no formula.")>
@@ -927,6 +929,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             <span class="formel-zeile">
                 <span class="name">{name.clone()}</span>" = "
                 <input type="text" data-feld="formel" placeholder=t!("z. B. pi*d^2/4", "e.g. pi*d^2/4")
+                    data-wn-formel="" data-datei=formel_datei data-ebene=formel_ebene data-block="" autocomplete="off" spellcheck="false"
                     prop:value=move || formel.get()
                     on:input=move |ev| formel.set(event_target_value(&ev))
                     on:change=move |_| formel_setzen()
