@@ -243,10 +243,7 @@ impl Fragestand {
                 Some(Rolle::Bekannt(w)) => zahl(w).is_none_or(|x| !nahe(x, pw.wert)),
                 Some(Rolle::Gesucht | Rolle::Frei) | None => false,
             }
-        }) || punkt
-            .wahlen
-            .iter()
-            .any(|w| !self.frage.wahlen.contains(w))
+        }) || punkt.wahlen.iter().any(|w| !self.frage.wahlen.contains(w))
     }
 }
 
@@ -300,14 +297,23 @@ mod tests {
         s.nimm_auf(g("b"), Rolle::Gesucht);
         // Aufnehmen einer schon bekannten Größe ohne Wert behält den Wert.
         s.nimm_auf(g("S"), Rolle::Bekannt(String::new()));
-        assert_eq!(s.eintrag(&g("S")).map(|e| &e.rolle), Some(&Rolle::Bekannt("50e3".into())));
+        assert_eq!(
+            s.eintrag(&g("S")).map(|e| &e.rolle),
+            Some(&Rolle::Bekannt("50e3".into()))
+        );
         s.setze_rolle(&g("S"), Rollenwahl::Gesucht, None);
         assert_eq!(s.eintrag(&g("S")).map(|e| &e.rolle), Some(&Rolle::Gesucht));
         // Gesucht → bekannt nimmt den Vorschlag (Wert der letzten Antwort).
         s.setze_rolle(&g("b"), Rollenwahl::Bekannt, Some("0.07".into()));
-        assert_eq!(s.eintrag(&g("b")).map(|e| &e.rolle), Some(&Rolle::Bekannt("0.07".into())));
+        assert_eq!(
+            s.eintrag(&g("b")).map(|e| &e.rolle),
+            Some(&Rolle::Bekannt("0.07".into()))
+        );
         s.setze_wert(&g("b"), "0,08".into());
-        assert_eq!(s.eintrag(&g("b")).map(|e| &e.rolle), Some(&Rolle::Bekannt("0,08".into())));
+        assert_eq!(
+            s.eintrag(&g("b")).map(|e| &e.rolle),
+            Some(&Rolle::Bekannt("0,08".into()))
+        );
         // Wert setzen trifft keine gesuchte Größe.
         s.setze_wert(&g("S"), "1".into());
         assert_eq!(s.eintrag(&g("S")).map(|e| &e.rolle), Some(&Rolle::Gesucht));
@@ -340,9 +346,15 @@ mod tests {
             &gespeichert.abfrage,
             Some("Betrieb".into()),
         );
-        assert_eq!(offen.geaendert(std::slice::from_ref(&gespeichert)), Some(false));
+        assert_eq!(
+            offen.geaendert(std::slice::from_ref(&gespeichert)),
+            Some(false)
+        );
         offen.setze_wert(&g("S"), "60e3".into());
-        assert_eq!(offen.geaendert(std::slice::from_ref(&gespeichert)), Some(true));
+        assert_eq!(
+            offen.geaendert(std::slice::from_ref(&gespeichert)),
+            Some(true)
+        );
         assert_eq!(stand().geaendert(&[gespeichert]), None);
     }
 
@@ -364,16 +376,31 @@ mod tests {
         let punkt = PunktInfo {
             name: PunktName::neu("Bezug"),
             werte: vec![
-                PunktWert { groesse: info("a"), wert: 2.0, folge: false },
-                PunktWert { groesse: info("b"), wert: 3.0, folge: false },
-                PunktWert { groesse: info("c"), wert: 5.0, folge: true },
+                PunktWert {
+                    groesse: info("a"),
+                    wert: 2.0,
+                    folge: false,
+                },
+                PunktWert {
+                    groesse: info("b"),
+                    wert: 3.0,
+                    folge: false,
+                },
+                PunktWert {
+                    groesse: info("c"),
+                    wert: 5.0,
+                    folge: true,
+                },
             ],
             wahlen: Vec::new(),
         };
         let mut s = stand();
         s.nimm_auf(g("b"), Rolle::Gesucht);
         s.uebernimm_punkt(&punkt);
-        assert_eq!(s.eintrag(&g("a")).map(|e| &e.rolle), Some(&Rolle::Bekannt("2".into())));
+        assert_eq!(
+            s.eintrag(&g("a")).map(|e| &e.rolle),
+            Some(&Rolle::Bekannt("2".into()))
+        );
         assert_eq!(s.eintrag(&g("b")).map(|e| &e.rolle), Some(&Rolle::Gesucht));
         assert!(s.eintrag(&g("c")).is_none());
         assert_eq!(s.frage.start, Some(PunktName::neu("Bezug")));

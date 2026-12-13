@@ -1,6 +1,6 @@
 //! Werte mit Einheit eintippen: `3 mm` in einem Feld einer Größe in `[m]` wird zu `0,003`.
 //! Die Felder speichern weiter nur Zahlen in der Einheit der Größe; die Umrechnung geschieht
-//! beim Verlassen des Feldes (Ereignis `change`).
+//! beim Verlassen des Feldes (Ereignis `change`); eine Meldung steht dann neben dem Feld.
 
 use wirknetz_einheit::{self as einheit, Einheit};
 
@@ -82,30 +82,6 @@ fn passt_nicht(einheit: &str, von: &Einheit, ziel: &str, nach: &Einheit) -> Stri
             dim(nach, ziel)
         )
     )
-}
-
-/// Für `on:change` eines Wertfelds: eine Zahl mit Einheit wird umgerechnet ins Feld
-/// geschrieben. Passt die Einheit nicht, sagt das Feld es selbst (die Meldung des Browsers
-/// am Feld) und der Text bleibt stehen.
-pub fn beim_verlassen(feld: &web_sys::HtmlInputElement, einheit: &str) -> Umgerechnet {
-    let aus = in_einheit(&feld.value(), einheit);
-    match &aus {
-        Umgerechnet::OhneEinheit => feld.set_custom_validity(""),
-        Umgerechnet::Zahl(t) => {
-            feld.set_custom_validity("");
-            feld.set_value(t);
-        }
-        Umgerechnet::Fehler(satz) => {
-            feld.set_custom_validity(satz);
-            let _ = feld.report_validity();
-        }
-    }
-    aus
-}
-
-/// Für `on:input`: eine alte Meldung zur Einheit gilt nicht mehr, sobald getippt wird.
-pub fn beim_tippen(feld: &web_sys::HtmlInputElement) {
-    feld.set_custom_validity("");
 }
 
 /// Teilt `3,5 mm`, `3.5mm`, `-2e3 N` oder `3[mm]` in Zahl und Einheit. `None` ohne Einheit

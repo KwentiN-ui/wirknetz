@@ -2,9 +2,10 @@
 //! unten der Verlauf.
 //!
 //! Die Frage ist ein typisierter Zustand im Fenster ([`Fragen`], je Datei ein
-//! [`Fragestand`]); alle Ansichten lesen sie über [`Fragelage`]. Gerechnet wird über
-//! `arbeit::use_rechnung` (höchstens eine Rechnung und eine wartende), damit Tippen und
-//! Ziehen die Oberfläche nie aufhalten.
+//! [`Fragestand`]); er liegt mit der Antwort im [`Fragenzustand`] des Fensters, damit er
+//! Sprach- und Vorwahlwechsel überlebt. Gerechnet wird in der Mitte (die nie zuklappt) über
+//! `arbeit::use_rechnung_in` (höchstens eine Rechnung und eine wartende), damit Tippen und
+//! Ziehen die Oberfläche nie aufhalten. `fenster.rs` ruft nur [`felder`].
 
 mod antwort;
 mod daten;
@@ -17,13 +18,53 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use protokoll::{Antwort, DateiPfad, FrageFehler};
 
-pub use zustand::{Fragen, Fragestand};
+pub use zustand::{Fragen, Fragestand, Rollenwahl};
 
-use crate::arbeit::{Abfrage, Rechnung, use_abfrage, use_rechnung};
-use crate::fenster::Fensterzustand;
+use crate::arbeit::{Abfrage, Rechnung};
+use crate::fenster::{Felderinhalt, Fensterzustand};
 use crate::projekt::OrdnerZeiger;
-use crate::werkbank::Werkbank;
-use daten::Angaben;
+
+/// Der linke Reiter der Vorwahl Fragen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Linksreiter {
+    /// Die Frage.
+    #[default]
+    Frage,
+    /// Die Dateien des Projekts.
+    Dateien,
+}
+
+/// Zustand der Vorwahl Fragen im Fenster: die Fragen je Datei und die Antwort auf die
+/// Frage an die offene Datei.
+#[derive(Clone, Copy)]
+pub struct Fragenzustand {
+    /// Die Fragen je Datei.
+    pub fragen: Signal<Fragen>,
+    /// Die Antwort auf die Frage an die offene Datei (`None`: die Frage sucht nichts).
+    pub antwort: Rechnung<Option<Result<Antwort, FrageFehler>>>,
+    /// Die letzte gültige Antwort mit ihrer Datei; scheitert eine neue, bleibt sie blass
+    /// stehen.
+    pub gute: Signal<Option<(DateiPfad, Antwort)>>,
+    /// Rückmeldung des letzten Befehls (Speichern, Punkt anlegen): `Ok` Erfolg, `Err` Grund.
+    pub rueckmeldung: Signal<Option<Result<String, String>>>,
+    /// Der linke Reiter.
+    pub links: Signal<Linksreiter>,
+}
+
+impl Fragenzustand {
+    /// Leer, für ein neues Fenster. Kein Hook: legt die Signale im Besitz des Aufrufers an
+    /// (`Fenster`).
+    #[must_use]
+    pub fn neu() -> Self {
+        Self {
+            fragen: Signal::new(Fragen::default()),
+            antwort: Rechnung::neu(),
+            gute: Signal::new(None),
+            rueckmeldung: Signal::new(None),
+            links: Signal::new(Linksreiter::default()),
+        }
+    }
+}
 
 /// Die offene Datei mit ihrem Ordner, falls eine offen ist.
 #[derive(Clone, PartialEq)]
@@ -34,55 +75,105 @@ pub struct Offen {
     pub datei: DateiPfad,
 }
 
-/// Was die Ansichten der Vorwahl Fragen teilen.
+/// Zugang der Ansichten zur Frage: liest und ändert den Zustand im Fenster.
 #[derive(Clone, Copy)]
 pub struct Fragelage {
-    /// Die offene Datei.
-    pub offen: Memo<Option<Offen>>,
-    /// Die Frage an die offene Datei.
-    pub stand: Memo<Option<Fragestand>>,
-    /// Die Antwort auf die Frage (`None`: die Frage sucht nichts).
-    pub antwort: Rechnung<Option<Result<Antwort, FrageFehler>>>,
-    /// Die letzte gültige Antwort; scheitert eine neue, bleibt sie blass stehen.
-    pub gute: Signal<Option<Antwort>>,
-    /// Angaben zu den Größen, Nachweisen und Punkten der Frage.
-    pub angaben: Signal<Abfrage<Option<Result<Angaben, FrageFehler>>>>,
-    /// Rückmeldung des letzten Befehls (Speichern, Punkt anlegen): `Ok` Erfolg, `Err` Grund.
-    pub rueckmeldung: Signal<Option<Result<String, String>>>,
-    /// Die Fragen des Fensters (gehören dem Fensterzustand).
-    fragen: Signal<Fragen>,
-    /// Stand des Ordners (gehört dem Fensterzustand).
-    ordnerstand: Signal<protokoll::Ordnerstand>,
+    fenster: Fensterzustand,
 }
 
 impl Fragelage {
+    /// Aus dem Kontext des Fensters (ein Hook: oben im Bauteil rufen).
+    #[must_use]
+    pub fn hole() -> Self {
+        Self {
+            fenster: use_context::<Fensterzustand>(),
+        }
+    }
+
+    /// Der Zustand der Vorwahl Fragen.
+    #[must_use]
+    pub fn zustand(self) -> Fragenzustand {
+        self.fenster.fragen
+    }
+
+    /// Stand des Ordners (liest das Signal: die Ansicht folgt ihm).
+    #[must_use]
+    pub fn ordnerstand(self) -> protokoll::Ordnerstand {
+        (self.fenster.stand)()
+    }
+
+    /// Die offene Datei (liest das Signal).
+    #[must_use]
+    pub fn offen(self) -> Option<Offen> {
+        let projekt = self.fenster.projekt.read();
+        let o = projekt.offen()?;
+        Some(Offen {
+            ordner: OrdnerZeiger(Arc::clone(&o.projekt.ordner)),
+            datei: o.datei.clone()?,
+        })
+    }
+
+    /// Die Frage an die offene Datei (liest die Signale).
+    #[must_use]
+    pub fn stand(self) -> Option<Fragestand> {
+        let o = self.offen()?;
+        Some(self.fenster.fragen.fragen.read().von(&o.datei))
+    }
+
     /// Ändert die Frage an die offene Datei.
     pub fn aendere(self, f: impl FnOnce(&mut Fragestand)) {
-        let Some(o) = self.offen.peek().clone() else {
+        let Some(datei) = self
+            .fenster
+            .projekt
+            .peek()
+            .offen()
+            .and_then(|o| o.datei.clone())
+        else {
             return;
         };
-        let mut fragen = self.fragen;
-        f(fragen.write().fuer(&o.datei));
+        let mut fragen = self.fenster.fragen.fragen;
+        f(fragen.write().fuer(&datei));
+    }
+
+    /// Die letzte gültige Antwort auf eine Frage an die offene Datei.
+    #[must_use]
+    pub fn gute(self) -> Option<Antwort> {
+        let o = self.offen()?;
+        self.fenster
+            .fragen
+            .gute
+            .read()
+            .as_ref()
+            .filter(|(d, _)| *d == o.datei)
+            .map(|(_, a)| a.clone())
     }
 
     /// Der Fehler der neuesten Antwort, falls sie scheiterte.
     #[must_use]
     pub fn fehler(self) -> Option<FrageFehler> {
-        match &*self.antwort.ergebnis.read() {
+        match &*self.fenster.fragen.antwort.ergebnis.read() {
             Abfrage::Da(Some(Err(f))) => Some(f.clone()),
             Abfrage::Da(Some(Ok(_)) | None) | Abfrage::Laeuft | Abfrage::Ausgefallen => None,
         }
     }
 
     /// Führt einen Befehl an der offenen Datei aus und meldet das Ergebnis; danach fragen
-    /// alle Ansichten neu (neuer Stand des Ordners).
-    pub fn befehl(self, befehl: protokoll::Befehl, erfolg: String, danach: impl FnOnce() + 'static) {
-        let Some(o) = self.offen.peek().clone() else {
+    /// alle Ansichten neu (neuer Stand des Ordners), und `danach` läuft.
+    pub fn befehl(
+        self,
+        befehl: protokoll::Befehl,
+        erfolg: String,
+        danach: impl FnOnce() + 'static,
+    ) {
+        let Some(o) = self.offen() else {
             return;
         };
-        let mut stand = self.ordnerstand;
-        let mut rueckmeldung = self.rueckmeldung;
-        spawn(async move {
+        let mut stand = self.fenster.stand;
+        let mut rueckmeldung = self.fenster.fragen.rueckmeldung;
+        rueckmeldung.set(None);
+        // Das Bauteil, das den Befehl gibt (etwa ein Formular), verschwindet oft gleich
+        // danach; der Befehl muss es überleben.
+        let _ = dioxus::dioxus_core::spawn_forever(async move {
             let ordner = o.ordner.clone();
             let ergebnis =
                 crate::arbeit::im_hintergrund(move || daten::befehl(&ordner, o.datei, befehl))
@@ -106,73 +197,20 @@ impl Fragelage {
     }
 }
 
-/// Die Arbeitsfläche der Vorwahl Fragen.
-#[component]
-pub fn FragenWerkbank() -> Element {
-    let fenster = use_context::<Fensterzustand>();
-    let offen = use_memo(move || {
-        let projekt = fenster.projekt.read();
-        let o = projekt.offen()?;
-        Some(Offen {
-            ordner: OrdnerZeiger(Arc::clone(&o.projekt.ordner)),
-            datei: o.datei.clone()?,
-        })
-    });
-    let stand = use_memo(move || {
-        let o = offen()?;
-        Some(fenster.fragen.read().von(&o.datei))
-    });
-    let antwort = use_rechnung(
-        move || {
-            let o = offen()?;
-            let s = stand()?;
-            Some((o.ordner, s.frage, (fenster.stand)()))
+/// Die Felder der Vorwahl Fragen (ohne Hooks; `fenster.rs` ruft das bedingt).
+#[must_use]
+pub fn felder() -> Felderinhalt {
+    Felderinhalt {
+        titel_links: t!("Frage", "Question").to_owned(),
+        links: rsx! { spalte::FrageSpalte {} },
+        mitte: rsx! { antwort::AntwortMitte {} },
+        titel_rechts: t!("Rechnung", "Computation").to_owned(),
+        rechts: rsx! { antwort::Rechnungsangaben {} },
+        titel_unten: t!("Verlauf", "Curve").to_owned(),
+        unten: rsx! {
+            p { class: "leise",
+                {t!("Ein Verlauf über eine bekannte Größe folgt mit dem nächsten Schritt.", "A curve over a known quantity follows in the next step.")}
+            }
         },
-        |k| k.and_then(daten::antwort),
-    );
-    let angaben = use_abfrage(
-        move || {
-            let o = offen()?;
-            let s = stand()?;
-            Some((o.ordner, daten::Gestalt::von(&s.frage), (fenster.stand)()))
-        },
-        |k| k.map(daten::angaben),
-    );
-    let mut gute = use_signal(|| None);
-    use_effect(move || {
-        if let Abfrage::Da(Some(Ok(a))) = &*antwort.ergebnis.read() {
-            gute.set(Some(a.clone()));
-        }
-    });
-    // Eine andere Datei: die alte Antwort gehört nicht mehr dazu.
-    use_effect(move || {
-        let _ = offen.read();
-        gute.set(None);
-    });
-    use_context_provider(|| Fragelage {
-        offen,
-        stand,
-        antwort,
-        gute,
-        angaben,
-        rueckmeldung: Signal::new(None),
-        fragen: fenster.fragen,
-        ordnerstand: fenster.stand,
-    });
-    rsx! {
-        Werkbank {
-            felder: fenster.felder,
-            titel_links: t!("Frage", "Question").to_owned(),
-            links: rsx! { spalte::FrageSpalte {} },
-            mitte: rsx! { antwort::AntwortMitte {} },
-            titel_rechts: t!("Rechnung", "Computation").to_owned(),
-            rechts: rsx! { antwort::Rechnungsangaben {} },
-            titel_unten: t!("Verlauf", "Curve").to_owned(),
-            unten: rsx! {
-                p { class: "leise",
-                    {t!("Ein Verlauf über eine bekannte Größe folgt mit dem nächsten Schritt.", "A curve over a known quantity follows in the next step.")}
-                }
-            },
-        }
     }
 }

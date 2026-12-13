@@ -2,8 +2,8 @@
 //! Bauteile in `antwort.rs` zeichnen nur, was hier entschieden wird.
 
 use protokoll::{
-    Antwort, Bewertung, BlockName, Fruehergebnis, GroesseInfo, GroesseName, Grenzen,
-    NachweisStand, Tendenz, Verzeichnis, Wertart, Widerspruchsstand, Zustand,
+    Antwort, Bewertung, BlockName, Fruehergebnis, Grenzen, GroesseInfo, GroesseName, NachweisStand,
+    Tendenz, Verzeichnis, Wertart, Widerspruchsstand, Zustand,
 };
 
 use crate::format;
@@ -187,7 +187,10 @@ impl Nachweiszeile {
         match &self.anzeige {
             Nachweisanzeige::Auslastung(x) => format::prozent(*x),
             Nachweisanzeige::Abstand(x) => {
-                t!(format!("Abstand {}", format::kurz(*x)), format!("margin {}", format::kurz(*x)))
+                t!(
+                    format!("Abstand {}", format::kurz(*x)),
+                    format!("margin {}", format::kurz(*x))
+                )
             }
             Nachweisanzeige::Offen(_) => t!("nicht bewertbar", "not assessable").to_owned(),
         }
@@ -307,14 +310,32 @@ mod tests {
             zeile("b", Nachweisanzeige::Abstand(0.5), true),
             zeile("c", Nachweisanzeige::Offen(String::new()), false),
         ];
-        v.sort_by(|x, y| y.rang().partial_cmp(&x.rang()).unwrap_or(std::cmp::Ordering::Equal));
+        v.sort_by(|x, y| {
+            y.rang()
+                .partial_cmp(&x.rang())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let namen: Vec<_> = v.iter().map(|z| z.name.to_string()).collect();
         assert_eq!(namen, ["b", "a", "c"]);
     }
 
     #[test]
     fn rundung_ist_kein_widerspruch() {
-        assert!(widerspruch(&Widerspruchsstand::Widerspricht { links: 1.0, rechts: 1.00001, relativ: 1e-5 }).is_none());
-        assert!(widerspruch(&Widerspruchsstand::Widerspricht { links: 1.0, rechts: 2.0, relativ: 0.5 }).is_some());
+        assert!(
+            widerspruch(&Widerspruchsstand::Widerspricht {
+                links: 1.0,
+                rechts: 1.00001,
+                relativ: 1e-5
+            })
+            .is_none()
+        );
+        assert!(
+            widerspruch(&Widerspruchsstand::Widerspricht {
+                links: 1.0,
+                rechts: 2.0,
+                relativ: 0.5
+            })
+            .is_some()
+        );
     }
 }

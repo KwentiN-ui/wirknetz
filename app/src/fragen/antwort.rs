@@ -7,14 +7,32 @@ use protokoll::{Antwort, Fehlt, FrageFehler, Modellgueltigkeit, Rolle};
 
 use super::lesen::{self, Ergebniswert, Nachweisanzeige};
 use super::{Fragelage, Fragestand, daten};
-use crate::arbeit::{Abfrage, use_abfrage};
-use crate::fenster::Fensterzustand;
+use crate::arbeit::{Abfrage, use_abfrage, use_rechnung_in};
 
 /// Die Antwort in der Mitte.
 #[component]
 pub fn AntwortMitte() -> Element {
-    let lage = use_context::<Fragelage>();
-    let Some(stand) = (lage.stand)() else {
+    let lage = Fragelage::hole();
+    let z = lage.zustand();
+    use_rechnung_in(
+        move || {
+            let o = lage.offen()?;
+            let s = lage.stand()?;
+            Some((o.ordner, s.frage, lage.ordnerstand()))
+        },
+        |k| k.and_then(daten::antwort),
+        z.antwort,
+    );
+    // Jede gültige Antwort merken: Scheitert die nächste, bleibt sie blass stehen.
+    use_effect(move || {
+        let mut gute = z.gute;
+        if let Abfrage::Da(Some(Ok(a))) = &*z.antwort.ergebnis.read()
+            && let Some(o) = lage.offen()
+        {
+            gute.set(Some((o.datei, a.clone())));
+        }
+    });
+    let Some(stand) = lage.stand() else {
         return rsx! { p { class: "leer", {t!("Links eine Datei wählen.", "Choose a file on the left.")} } };
     };
     if !stand.frage.sucht_etwas() {
@@ -30,9 +48,9 @@ pub fn AntwortMitte() -> Element {
             }
         };
     }
-    let ergebnis = lage.antwort.ergebnis.read();
-    let rechnet = (lage.antwort.rechnet)();
-    let gute = lage.gute.read();
+    let ergebnis = z.antwort.ergebnis.read();
+    let rechnet = (z.antwort.rechnet)();
+    let gute = lage.gute();
     let (fehler, gezeigt): (Option<&FrageFehler>, Option<&Antwort>) = match &*ergebnis {
         Abfrage::Da(Some(Ok(a))) => (None, Some(a)),
         Abfrage::Da(Some(Err(f))) => (Some(f), gute.as_ref()),
@@ -75,8 +93,14 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
     let altstand = match &a.rechenstand.modell {
         Modellgueltigkeit::Fehlerfrei => None,
         Modellgueltigkeit::LetzterGuterStand { meldungen, erste } => Some(t!(
-            format!("Der Text hat {meldungen} Fehler (zuerst: {}); gerechnet mit dem letzten fehlerfreien Stand.", erste.text),
-            format!("The text has {meldungen} errors (first: {}); computed with the last error-free state.", erste.text)
+            format!(
+                "Der Text hat {meldungen} Fehler (zuerst: {}); gerechnet mit dem letzten fehlerfreien Stand.",
+                erste.satz
+            ),
+            format!(
+                "The text has {meldungen} errors (first: {}); computed with the last error-free state.",
+                erste.satz
+            )
         )),
     };
     rsx! {
@@ -147,16 +171,14 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
 /// Was an der Frage fehlt oder zu viel ist, mit Knöpfen, die es beheben.
 #[component]
 fn Hinweise(antwort: Antwort) -> Element {
-    let lage = use_context::<Fragelage>();
+    let lage = Fragelage::hole();
     let a = &antwort;
     let v = &a.verzeichnis;
     let u = &a.ueberzaehlig;
     let widersprueche: Vec<(String, String)> = u
         .stellen
         .iter()
-        .filter_map(|s| {
-            lesen::widerspruch(&s.stand).map(|t| (s.block.name().to_string(), t))
-        })
+        .filter_map(|s| lesen::widerspruch(&s.stand).map(|t| (s.block.name().to_string(), t)))
         .collect();
     let passt = u.stellen.len() - widersprueche.len();
     let leer = a.unbestimmt.is_empty()
@@ -232,7 +254,13 @@ fn Hinweise(antwort: Antwort) -> Element {
 /// Was unbestimmten Größen fehlt, je Vorschlag ein Knopf, der die Größen bekannt aufnimmt.
 #[component]
 fn FehltListe(fehlt: Vec<Fehlt>) -> Element {
-    let lage = use_context::<Fragelage>();
+    let lage = Fragelage::hole();
+    // Werte der letzten Antwort: Wer eine eben berechnete Größe bekannt gibt, rechnet am
+    // selben Punkt weiter.
+    let werte: Vec<(protokoll::GroesseName, f64)> = lage
+        .gute()
+        .map(|a| a.mit_zahl().map(|e| (e.gesucht.clone(), e.wert)).collect())
+        .unwrap_or_default();
     rsx! {
         ul { class: "fehlt",
             for f in fehlt {
@@ -250,12 +278,18 @@ fn FehltListe(fehlt: Vec<Fehlt>) -> Element {
                             r#type: "button",
                             class: "klein",
                             onclick: {
-                                let namen: Vec<_> = vorschlag.iter().map(|g| g.name.clone()).collect();
+                                let namen: Vec<(protokoll::GroesseName, String)> = vorschlag
+                                    .iter()
+                                    .map(|g| {
+                                        let w = werte.iter().find(|(n, _)| *n == g.name).map(|(_, x)| format!("{x}")).unwrap_or_default();
+                                        (g.name.clone(), w)
+                                    })
+                                    .collect();
                                 move |_| {
                                     let namen = namen.clone();
                                     lage.aendere(move |s| {
-                                        for n in namen {
-                                            s.nimm_auf(n, Rolle::Bekannt(String::new()));
+                                        for (n, w) in namen {
+                                            s.nimm_auf(n, Rolle::Bekannt(w));
                                         }
                                     });
                                 }
@@ -272,13 +306,15 @@ fn FehltListe(fehlt: Vec<Fehlt>) -> Element {
 /// Der Fehler der neuesten Antwort mit dem Knopf, der ihn behebt, wo es einen gibt.
 #[component]
 fn Fehleranzeige(fehler: FrageFehler, stand: Fragestand) -> Element {
-    let lage = use_context::<Fragelage>();
+    let lage = Fragelage::hole();
     let text = fehler.to_string();
     let knopf = match &fehler {
         FrageFehler::Struktur { fehlt, .. } if !fehlt.is_empty() => {
+            // Die Liste sagt dasselbe wie der Satz des Kerns, nur mit Knöpfen; der Satz
+            // steht im Titel.
             return rsx! {
-                div { class: "meldung fehler",
-                    p { "{text}" }
+                div { class: "meldung fehler", title: "{text}",
+                    p { {t!("Die Frage ist noch nicht bestimmt.", "The question is not determined yet.")} }
                     FehltListe { fehlt: fehlt.clone() }
                 }
             };
@@ -287,7 +323,10 @@ fn Fehleranzeige(fehler: FrageFehler, stand: Fragestand) -> Element {
             passend: Some(p), ..
         } => {
             let punkt = p.clone();
-            let titel = t!(format!("Punkt {p} als Bezug nehmen"), format!("Use point {p} as reference"));
+            let titel = t!(
+                format!("Punkt {p} als Bezug nehmen"),
+                format!("Use point {p} as reference")
+            );
             Some(rsx! {
                 button {
                     r#type: "button",
@@ -334,12 +373,11 @@ fn Fehleranzeige(fehler: FrageFehler, stand: Fragestand) -> Element {
 /// Ohne Frage: gespeicherte Fragen und Vorschläge des Kerns als Einstieg.
 #[component]
 fn Einstieg() -> Element {
-    let lage = use_context::<Fragelage>();
-    let fenster = use_context::<Fensterzustand>();
+    let lage = Fragelage::hole();
     let einstieg = use_abfrage(
         move || {
-            let o = (lage.offen)()?;
-            Some((o.ordner, o.datei, (fenster.stand)()))
+            let o = lage.offen()?;
+            Some((o.ordner, o.datei, lage.ordnerstand()))
         },
         |k| k.map(daten::einstieg),
     );
@@ -394,8 +432,8 @@ fn Einstieg() -> Element {
 /// Rechts: was gerechnet wurde (Ausschnitt, Startwerte, Bezug, Wahlen).
 #[component]
 pub fn Rechnungsangaben() -> Element {
-    let lage = use_context::<Fragelage>();
-    let gute = lage.gute.read();
+    let lage = Fragelage::hole();
+    let gute = lage.gute();
     let Some(a) = gute.as_ref() else {
         return rsx! { p { class: "leise", {t!("Erscheint mit der ersten Antwort.", "Appears with the first answer.")} } };
     };

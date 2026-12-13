@@ -96,7 +96,6 @@ where
 /// Warteschlange einer Rechnung: höchstens eine läuft, und von den Anfragen, die währenddessen
 /// kommen, wartet nur die neueste (zusammenfassen statt stapeln). So erzeugt ein Schieberegler
 /// nie mehr als zwei Rechnungen auf einmal, egal wie schnell er gezogen wird.
-#[derive(Debug)]
 pub struct Schlange<K> {
     laeuft: Cell<bool>,
     wartet: Cell<Option<K>>,
@@ -156,22 +155,39 @@ impl<T> Clone for Rechnung<T> {
 
 impl<T> Copy for Rechnung<T> {}
 
+impl<T> Rechnung<T> {
+    /// Ohne Ergebnis, nichts läuft. Kein Hook: Die Signale gehören dem Aufrufer (etwa dem
+    /// Fenster, damit die Antwort einen Neuaufbau der Ansicht überlebt).
+    #[must_use]
+    pub fn neu() -> Self {
+        Self {
+            ergebnis: Signal::new(Abfrage::Laeuft),
+            rechnet: Signal::new(false),
+        }
+    }
+}
+
 /// Wie [`use_abfrage`], aber für teure Rechnungen, die schnell hintereinander angefragt
-/// werden (Tippen, Ziehen): Je Rechnung läuft höchstens ein Arbeitsfaden, dazu wartet die
+/// werden (Tippen, Ziehen), und mit dem Ergebnis in `ziel` (Signale, die länger leben
+/// dürfen als das Bauteil): Je Rechnung läuft höchstens ein Arbeitsfaden, dazu wartet die
 /// neueste Anfrage ([`Schlange`]). Jedes fertige Ergebnis wird gezeigt (beim Ziehen läuft
 /// die Antwort mit); das letzte gehört zur neuesten Anfrage.
-pub fn use_rechnung<K, T>(
+pub fn use_rechnung_in<K, T>(
     schluessel: impl FnMut() -> K + 'static,
     arbeit: fn(K) -> T,
-) -> Rechnung<T>
-where
+    ziel: Rechnung<T>,
+) where
     K: PartialEq + Clone + Send + 'static,
     T: Send + 'static,
 {
     let schluessel = use_memo(schluessel);
-    let mut ergebnis = use_signal(|| Abfrage::Laeuft);
-    let mut rechnet = use_signal(|| false);
+    let Rechnung {
+        mut ergebnis,
+        mut rechnet,
+    } = ziel;
     let schlange = use_hook(|| Rc::new(Schlange::<K>::default()));
+    // Verschwindet das Bauteil mitten in einer Rechnung, bricht sie mit ihm ab.
+    use_drop(move || rechnet.set(false));
     use_effect(move || {
         let k = schluessel();
         let Some(k) = schlange.anfrage(k) else {
@@ -192,7 +208,6 @@ where
             rechnet.set(false);
         });
     });
-    Rechnung { ergebnis, rechnet }
 }
 
 #[cfg(test)]

@@ -2,8 +2,8 @@
 //! (`fn` ohne Fangvariablen, siehe `arbeit::use_abfrage`).
 
 use protokoll::{
-    Antwort, Art, BefehlAnfrage, Befehl, Befehlsergebnis, BlockInfo, BlockName, DateiFehler,
-    DateiPfad, Ebenenwahl, EbenenFehler, Einstieg, Frage, FrageFehler, FragenAnfrage,
+    Antwort, Art, Befehl, BefehlAnfrage, Befehlsergebnis, BlockInfo, BlockName, DateiFehler,
+    DateiPfad, EbenenFehler, Ebenenwahl, Einstieg, Frage, FrageFehler, FragenAnfrage,
     GespeicherteFrage, GroesseInfo, GroesseName, Liste, ModellName, Ordnerstand, PunktInfo,
     SuchAnfrage,
 };
@@ -193,11 +193,9 @@ pub fn ergebnis_text(
         )
         .to_owned()),
         Ok(Befehlsergebnis::Abgelehnt { grund, .. }) => Err(grund),
-        Ok(Befehlsergebnis::NurLesen) => Err(t!(
-            "Das Projekt ist nur lesbar.",
-            "The project is read-only."
-        )
-        .to_owned()),
+        Ok(Befehlsergebnis::NurLesen) => {
+            Err(t!("Das Projekt ist nur lesbar.", "The project is read-only.").to_owned())
+        }
         Err(f) => Err(f.to_string()),
     }
 }
