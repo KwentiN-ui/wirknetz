@@ -22,10 +22,6 @@ pub struct Einstellungen {
     pub zuletzt: Vec<PathBuf>,
 }
 
-#[expect(
-    dead_code,
-    reason = "Projekt öffnen (nächster Schritt) merkt die Ordner"
-)]
 impl Einstellungen {
     /// Liest den Text der Datei.
     #[must_use]

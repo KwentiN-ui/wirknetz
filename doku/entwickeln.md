@@ -48,7 +48,19 @@ gleich:
 ```sh
 cargo run -p app --release                 # leeres Fenster, Ordner wählen
 cargo run -p app --release -- modelle      # mit diesem Ordner als Projekt
+cargo run -p app --release -- modelle/kran_zahlen.wn   # Ordner der Datei, Datei offen
 ```
+
+Ohne Argument öffnet die App den zuletzt geöffneten Ordner, sonst die Startseite. Sprache
+und zuletzt geöffnete Ordner stehen in `einstellungen.txt` im Konfigurationsverzeichnis
+(`~/.config/wirknetz/`, unter Windows `%APPDATA%\wirknetz\`).
+
+Aufbau der App: Der Zustand eines Fensters (`Fensterzustand` in `app/src/fenster.rs`:
+Projekt mit offener Datei, Stand des Ordners, Vorwahl, Felder) liegt oben im Fenster;
+Ansichten holen ihn aus dem Kontext. `dienst` wird direkt aufgerufen, immer auf einem
+Arbeitsfaden über `use_abfrage` (`app/src/arbeit.rs`): Der Schlüssel der Abfrage enthält den
+Stand des Ordners, Antworten auf ältere Schlüssel werden verworfen. Logik der Ansicht als
+reine Funktionen schreiben, damit sie ohne Fenster testbar ist.
 
 Installer (Windows-MSI, Linux-AppImage) baut der Workflow **Installer** (Actions →
 Installer → Run workflow, auf jedem Zweig; die Dateien liegen danach als Artefakte am Lauf).
