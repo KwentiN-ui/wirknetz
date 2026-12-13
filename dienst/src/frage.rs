@@ -476,8 +476,11 @@ impl Bestand {
             belegung.waehle(auswahl, zeile);
         }
 
-        // Der Startpunkt ist der Bezug der Stärke-Blöcke.
-        let kern_frage = kern_frage.mit_nachweisen(nachweise);
+        // Der Startpunkt ist der Bezug der Stärke-Blöcke. Die Wahlen stehen fest: Fälle
+        // anderer Zeilen gehören nicht zur Frage.
+        let kern_frage = kern_frage
+            .mit_nachweisen(nachweise)
+            .mit_festen_wahlen(belegung.wahlen());
         let kern_frage = match start {
             Some(punkt) => kern_frage.mit_bezug(punkt),
             None => kern_frage,
@@ -1498,6 +1501,20 @@ pub(crate) fn mit_passendem_punkt(f: FrageFehler, v: &Vorbereitet<'_>) -> FrageF
 }
 
 /// Fehler des Rechnens auf der Leitung.
+/// Ein Strukturfehler mit anderem Text (etwa mit der Zeile vorn, für die er gilt).
+fn mit_text(fehler: FrageFehler, text: String) -> FrageFehler {
+    match fehler {
+        FrageFehler::Struktur {
+            betroffen, fehlt, ..
+        } => FrageFehler::Struktur {
+            betroffen,
+            text,
+            fehlt,
+        },
+        andere => andere,
+    }
+}
+
 pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     let text = f.to_string();
     let rechnen = |groessen: &[&String], bloecke: &[&Blockname]| FrageFehler::Rechnen {
@@ -1593,6 +1610,9 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
         RechenFehler::WahlFehlt { auswahl } => FrageFehler::WahlFehlt {
             auswahl: protokoll::AuswahlName::neu(auswahl),
         },
+        // Mit einer anderen Zeile fehlt der Frage etwas: der Strukturfehler, mit der Zeile
+        // vorn im Text.
+        RechenFehler::ZeileUnbestimmt { grund, .. } => mit_text(struktur_fehler(grund, None), text),
         RechenFehler::Intern => FrageFehler::Intern { text },
     }
 }

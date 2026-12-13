@@ -1940,6 +1940,8 @@ fn lies_frage(
     for (auswahl, zeile) in &angaben.wahlen {
         belegung.waehle(*auswahl, *zeile);
     }
+    // Die Wahlen stehen fest: Fälle anderer Zeilen gehören nicht zur Frage.
+    frage = frage.mit_festen_wahlen(belegung.wahlen());
     if sammler.anzahl() > vorher {
         return Ok(None);
     }

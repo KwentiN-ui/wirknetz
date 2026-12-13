@@ -1908,6 +1908,12 @@ pub fn wahlverlauf(
             name: a.name().to_owned(),
         });
     }
+    // Wählt die Belegung anders als die Frage fest, gilt die Frage für ihre Wahlen.
+    let frage = &*frage
+        .fuer_wahlen(belegung.wahlen())
+        .map_err(|(a, z, grund)| {
+            VerlaufFehler::Ort(crate::wahl::zeile_unbestimmt(frage, a, z, grund))
+        })?;
     let loesung = Ort::neu(frage, belegung)
         .and_then(Ort::loese)
         .map_err(VerlaufFehler::Ort)?;
@@ -1937,9 +1943,21 @@ pub fn wahlverlauf(
             } else {
                 let mut b = start.clone();
                 b.waehle(auswahl, zeile);
-                Ort::neu(frage, &b)
-                    .and_then(Ort::loese)
-                    .and_then(|l| stand(&l))
+                if frage.gilt_mit_wahl(auswahl, zeile) {
+                    Ort::neu(frage, &b)
+                        .and_then(Ort::loese)
+                        .and_then(|l| stand(&l))
+                } else {
+                    // Die feste Wahl schließt Fälle aus: für diese Zeile neu geprüft.
+                    match frage.mit_wahl(auswahl, zeile) {
+                        Ok(neu) => Ort::neu(&neu, &b)
+                            .and_then(Ort::loese)
+                            .and_then(|l| stand(&l)),
+                        Err(grund) => {
+                            Err(crate::wahl::zeile_unbestimmt(frage, auswahl, zeile, grund))
+                        }
+                    }
+                }
             },
         })
         .collect();

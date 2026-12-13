@@ -262,6 +262,23 @@ catalog Gewinde: d, A_s
 Ein Zeilenname, der kein Bezeichner ist (`6204`, `M10x1,5`, `IPE 200`), steht in
 Anführungszeichen. Eine Frage kann eine Zeile fest wählen oder alle Zeilen durchrechnen.
 
+Ein Fallblock kann nach der Zeile einer Auswahl unterscheiden (`if Form is Rohr: …`). Wählt
+die Frage die Zeile fest (`pick` oder Punkt), gehören Fälle anderer Zeilen nicht zur Frage,
+ebenso alles, was nur sie brauchen. So schaltet eine Auswahl etwa zwischen Skizzen um, und
+die Frage braucht nur die Maße der gewählten:
+
+```text
+choice Form: Rohr, Kreis
+
+cases Flächenmoment:
+    if Form is Rohr: I = inertia_y(Rohr)
+    else:            I = inertia_y(Kreis)
+```
+
+Ohne feste Wahl kann jeder Fall gelten, und die Frage braucht alles, was die Fälle nennen.
+Der Vergleich mit anderen Zeilen prüft die Frage je Zeile neu und sagt, was einer Zeile
+fehlt. Ein Beispiel ist [`modelle/kragarm_formen.wn`](../modelle/kragarm_formen.wn).
+
 ## Punkte
 
 Ein Punkt ist ein benannter Arbeitspunkt: Startwerte für das Rechnen und Bezug für Fragen.

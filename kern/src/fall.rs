@@ -629,6 +629,58 @@ impl<E: Ebene> Faelle<E> {
         menge.into_iter().collect()
     }
 
+    /// Die Fälle, die bei festen Wahlen noch gelten können, in ihrer Reihenfolge; `None`,
+    /// wenn das alle sind. Ein Fall fällt weg, wenn eine seiner Wahlen fest auf eine andere
+    /// Zeile steht, und hinter einem Fall, der sicher gilt (`else` oder nur feste, passende
+    /// Wahlen). Eine Auswahl ohne feste Wahl kann jede Zeile haben. Auch `None`, wenn kein
+    /// Fall gelten kann.
+    pub(crate) fn moegliche<W>(&self, fest: &W) -> Option<Vec<usize>>
+    where
+        W: Fn(AuswahlId<E>) -> Option<usize>,
+    {
+        let mut moegliche = Vec::new();
+        for (nummer, fall) in self.faelle.iter().enumerate() {
+            let ist = fall.bedingung.ist();
+            if ist
+                .iter()
+                .any(|w| fest(w.auswahl).is_some_and(|z| z != w.zeile))
+            {
+                continue;
+            }
+            moegliche.push(nummer);
+            let sicher = fall.bedingung.vergleiche().is_empty()
+                && ist.iter().all(|w| fest(w.auswahl).is_some());
+            if sicher {
+                break;
+            }
+        }
+        // Kann kein Fall gelten, bleibt der Block, wie er ist: Das Rechnen sagt dann, dass
+        // kein Fall zutrifft.
+        (!moegliche.is_empty() && moegliche.len() < self.faelle.len()).then_some(moegliche)
+    }
+
+    /// Gleichungsgrößen und Größen nur in Bedingungen dieser Fälle, je aufsteigend.
+    pub(crate) fn groessen_der_faelle(
+        &self,
+        nummern: &[usize],
+    ) -> (Vec<GroesseId<E>>, Vec<GroesseId<E>>) {
+        let mut gleichung = BTreeSet::new();
+        let mut bedingung = BTreeSet::new();
+        for fall in nummern.iter().filter_map(|&n| self.faelle.get(n)) {
+            fall.links.sammle(&mut gleichung);
+            fall.rechts.sammle(&mut gleichung);
+            for v in fall.bedingung.vergleiche() {
+                v.links.sammle(&mut bedingung);
+                v.rechts.sammle(&mut bedingung);
+            }
+        }
+        let nur = bedingung
+            .into_iter()
+            .filter(|g| !gleichung.contains(g))
+            .collect();
+        (gleichung.into_iter().collect(), nur)
+    }
+
     /// Alle Paare von Seiten zum Prüfen und Umrechnen der Einheiten: je Fall seine Vergleiche
     /// und seine Gleichung, mit dem Namen des Falls. Die Stufentabelle bleibt, wie sie
     /// gelesen wurde; gerechnet wird mit den Fällen.
