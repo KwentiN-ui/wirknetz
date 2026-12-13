@@ -9,8 +9,9 @@
 use std::collections::HashMap;
 
 use protokoll::{
-    Bereichsangabe, BlockName, DateiPfad, Eintrag, Frage, GespeicherteFrage, Grenzen, GroesseName,
-    Kastenstelle, ModellName, PunktInfo, Rolle, Suchvorgabe,
+    Auslegungsfall, Bereichsangabe, BestesAnfrage, BlockName, DateiPfad, Eintrag, Frage,
+    GespeicherteFrage, Grenzen, GroesseName, Kastenstelle, ModellName, Optimiert, PunktInfo, Rolle,
+    Suchvorgabe, Zielrichtung,
 };
 
 /// Die Rolle einer Größe, wie sie die Tabelle wählt (ohne Wert).
@@ -375,6 +376,89 @@ impl Fragestand {
     /// Nimmt einen Nachweis aus der Frage.
     pub fn entferne_nachweis(&mut self, b: &BlockName) {
         self.frage.nachweise.retain(|n| n != b);
+    }
+
+    /// Setzt das Ziel der Suche nach dem Besten (die Richtung bleibt, sonst kleinstes);
+    /// `None` nimmt es weg.
+    pub fn setze_ziel(&mut self, g: Option<GroesseName>) {
+        let richtung = self
+            .vorgabe
+            .ziel
+            .as_ref()
+            .map_or(Zielrichtung::Kleinstes, |(_, r)| *r);
+        self.vorgabe.ziel = g.map(|g| (g, richtung));
+    }
+
+    /// Setzt die Richtung des Ziels, wenn es eins gibt.
+    pub fn setze_richtung(&mut self, r: Zielrichtung) {
+        if let Some((_, alt)) = &mut self.vorgabe.ziel {
+            *alt = r;
+        }
+    }
+
+    /// Ob `g` optimiert wird.
+    #[must_use]
+    pub fn optimiert(&self, g: &GroesseName) -> Option<&Optimiert> {
+        self.vorgabe.optimiert.iter().find(|o| &o.groesse == g)
+    }
+
+    /// Nimmt `g` in die Optimierung (mit `suchbereich` als Vorbelegung) oder heraus.
+    pub fn optimiere(
+        &mut self,
+        g: &GroesseName,
+        ja: bool,
+        suchbereich: Option<protokoll::Bereich>,
+    ) {
+        if ja {
+            if self.optimiert(g).is_none() {
+                self.vorgabe.optimiert.push(Optimiert {
+                    groesse: g.clone(),
+                    suchbereich,
+                });
+            }
+        } else {
+            self.vorgabe.optimiert.retain(|o| &o.groesse != g);
+        }
+    }
+
+    /// Setzt den Suchbereich einer optimierten Größe.
+    pub fn setze_suchbereich(&mut self, g: &GroesseName, b: Option<protokoll::Bereich>) {
+        if let Some(o) = self.vorgabe.optimiert.iter_mut().find(|o| &o.groesse == g) {
+            o.suchbereich = b;
+        }
+    }
+
+    /// Nimmt einen Auslegungsfall auf; einer gleichen Namens weicht.
+    pub fn nimm_auslegungsfall(&mut self, l: Auslegungsfall) {
+        self.vorgabe.auslegungsfaelle.retain(|x| x.name != l.name);
+        self.vorgabe.auslegungsfaelle.push(l);
+    }
+
+    /// Nimmt einen Auslegungsfall heraus.
+    pub fn entferne_auslegungsfall(&mut self, name: &str) {
+        self.vorgabe.auslegungsfaelle.retain(|x| x.name != name);
+    }
+
+    /// Die Anfrage nach dem Besten; `None` ohne Ziel.
+    #[must_use]
+    pub fn bestes_anfrage(&self) -> Option<BestesAnfrage> {
+        let (ziel, richtung) = self.vorgabe.ziel.clone()?;
+        Some(BestesAnfrage {
+            frage: self.frage.clone(),
+            ziel,
+            richtung,
+            optimiert: self.vorgabe.optimiert.clone(),
+            auslegungsfaelle: self.vorgabe.auslegungsfaelle.clone(),
+        })
+    }
+
+    /// Übernimmt einen Vorschlag: Die optimierten Größen bekommen ihren Wert dort (sechs
+    /// geltende Stellen).
+    pub fn uebernimm_vorschlag(&mut self, werte: &[(GroesseName, f64)]) {
+        // Ungerundet: am bindenden Nachweis kippt schon die sechste Stelle ins Verletzte.
+        for (g, x) in werte {
+            self.setze_wert(g, format!("{x}"));
+        }
     }
 
     /// Hängt einen Zusatzblock an (Text `Name: Formel`, oder ein Block aus mehreren Zeilen),
@@ -782,6 +866,47 @@ mod tests {
         s.entferne_zusatzgroesse("vol[m^3] 0..1 \"Volumen\"");
         assert!(s.frage.zusatzgroessen.is_empty());
         assert_eq!(s.eintrag(&g("vol")), None);
+    }
+
+    #[test]
+    fn vorgabe_der_suche() {
+        let mut s = stand();
+        assert_eq!(s.bestes_anfrage(), None);
+        s.nimm_auf(g("m"), Rolle::Gesucht);
+        s.nimm_auf(g("h"), Rolle::Bekannt("2".into()));
+        s.setze_ziel(Some(g("m")));
+        s.setze_richtung(Zielrichtung::Groesstes);
+        s.setze_ziel(Some(g("m")));
+        assert_eq!(s.vorgabe.ziel, Some((g("m"), Zielrichtung::Groesstes)));
+        let b = protokoll::Bereich {
+            unten: 1.0,
+            oben: 4.0,
+        };
+        s.optimiere(&g("h"), true, Some(b));
+        s.optimiere(&g("h"), true, None);
+        assert_eq!(s.vorgabe.optimiert.len(), 1);
+        assert_eq!(s.optimiert(&g("h")).and_then(|o| o.suchbereich), Some(b));
+        s.nimm_auslegungsfall(Auslegungsfall {
+            name: "schwer".into(),
+            werte: Vec::new(),
+        });
+        s.nimm_auslegungsfall(Auslegungsfall {
+            name: "schwer".into(),
+            werte: Vec::new(),
+        });
+        assert_eq!(s.vorgabe.auslegungsfaelle.len(), 1);
+        let a = s.bestes_anfrage();
+        assert_eq!(a.as_ref().map(|a| a.optimiert.len()), Some(1));
+        s.uebernimm_vorschlag(&[(g("h"), 1.234_567_89)]);
+        assert_eq!(
+            s.eintrag(&g("h")).map(|e| e.rolle.clone()),
+            Some(Rolle::Bekannt("1.23456789".into()))
+        );
+        // Entfernen nimmt die Größe auch aus Ziel und Optimierung.
+        s.entferne(&g("h"));
+        assert!(s.vorgabe.optimiert.is_empty());
+        s.entferne_auslegungsfall("schwer");
+        assert!(s.vorgabe.auslegungsfaelle.is_empty());
     }
 
     #[test]

@@ -24,6 +24,7 @@ pub fn AntwortMitte() -> Element {
         z.antwort,
     );
     super::band::use_nachladen(&lage);
+    super::bestes::use_suche(&lage);
     // Jede gültige Antwort merken: Scheitert die nächste, bleibt sie blass stehen.
     use_effect(move || {
         let mut gute = z.gute;
@@ -78,6 +79,7 @@ pub fn AntwortMitte() -> Element {
                     span { class: "veraltet", {t!("keine Lösung für die Eingabe; gezeigt ist der letzte gültige Stand", "no solution for the input; the last valid state is shown")} }
                 }
             }
+            super::bestes::VorschlagOben {}
             if let Some(f) = fehler {
                 Fehleranzeige { fehler: f.clone(), stand: stand.clone() }
             }

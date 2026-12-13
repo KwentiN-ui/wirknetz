@@ -9,6 +9,7 @@
 
 mod antwort;
 mod band;
+mod bestes;
 mod daten;
 mod diskret;
 mod faelle;
@@ -63,6 +64,8 @@ pub struct Fragenzustand {
     pub diskret: diskret::Wahlzustand,
     /// Die Fälle der Antwort (aufgeklappt, eben gewechselt).
     pub faelle: faelle::Fallzustand,
+    /// Die Suche nach dem Besten.
+    pub bestes: bestes::Bestesstand,
 }
 
 impl Fragenzustand {
@@ -83,6 +86,7 @@ impl Fragenzustand {
             lauf: lauf::Laufzustand::neu(),
             diskret: diskret::Wahlzustand::neu(),
             faelle: faelle::Fallzustand::neu(),
+            bestes: bestes::Bestesstand::neu(),
         }
     }
 }

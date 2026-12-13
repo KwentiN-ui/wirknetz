@@ -242,6 +242,20 @@ pub fn suche_nachweise(
     ordner.0.bestand().suche_nachweise(&anfrage)
 }
 
+/// Schlüssel der Suche nach dem Besten.
+pub type BestesSchluessel = (OrdnerZeiger, protokoll::BestesAnfrage, Ordnerstand);
+
+/// Die Suche nach dem Besten, mit der Anfrage, auf die sie antwortet.
+pub fn bestes(
+    (ordner, anfrage, _): BestesSchluessel,
+) -> (
+    protokoll::BestesAnfrage,
+    Result<protokoll::BestesAntwort, protokoll::BestesFehler>,
+) {
+    let e = ordner.0.bestand().bestes(&anfrage);
+    (anfrage, e)
+}
+
 /// Schlüssel der Stützpunkte einer Kennlinie.
 pub type StuetzSchluessel = (OrdnerZeiger, protokoll::StuetzpunktAnfrage, Ordnerstand);
 
