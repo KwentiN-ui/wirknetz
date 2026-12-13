@@ -1401,7 +1401,7 @@ fn Katalogtabelle(
             view! {
                 <tr data-katalog-zeile=zeile.clone() class:gewaehlt=move || gewaehlt.get().as_deref() == Some(z2.as_str())
                     class:haelt=move || erste_haltende.get().as_deref() == Some(z4.as_str())
-                    title=move || (erste_haltende.get().as_deref() == Some(z5.as_str())).then_some(t!("erste Zeile, die alle Nachweise hält", "first row that passes all checks"))>
+                    title=move || (erste_haltende.get().as_deref() == Some(z5.as_str())).then_some(t!("erste Zeile, die alle Nachweise erfüllt", "first row that passes all checks"))>
                     <th class="gitter-katalog-name">{namenszelle}</th>
                     {werte}
                     {ergebniszellen(ergebnis.0, zeile.clone())}

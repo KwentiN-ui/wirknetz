@@ -832,7 +832,7 @@ fn zeile_umbenennen_nimmt_punkt_frage_und_faelle_mit() {
     // Katalogzeile, Punkt, Wahl der Frage und Bedingung des Fallblocks.
     assert!(neu[0].starts_with("    S355J2: 355e6"));
     assert!(neu[1].starts_with("point Beispielkran: Werkstoff = S355J2,"));
-    assert!(neu[2].contains("pick      Werkstoff = S355J2"));
+    assert!(neu[2].contains("pick       Werkstoff = S355J2"));
     assert!(neu[3].contains("if Werkstoff is S355J2:"));
     let q = Quelltext::lies(&datei.text);
     let mut gelesen = q.modell();

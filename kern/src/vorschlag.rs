@@ -688,8 +688,8 @@ impl Verzeichnis {
                     )
                 })
             }
-            Fragewort::Lastfall => {
-                // `lastfall Name: Größe = Wert, …`
+            Fragewort::Auslegungsfall => {
+                // `auslegungsfall Name: Größe = Wert, …`
                 rest.split_once(':')
                     .filter(|(_, werte)| {
                         werte.rsplit(',').next().unwrap_or(werte).trim().is_empty()

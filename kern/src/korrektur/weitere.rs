@@ -44,7 +44,7 @@ const ALTE_WOERTER: [(&str, &str); 38] = [
     ("wahl", "pick"),
     ("ziel", "goal"),
     ("optimiere", "optimize"),
-    ("lastfall", "loadcase"),
+    ("auslegungsfall", "designcase"),
     ("rechteck", "rect"),
     ("linie", "line"),
     ("vieleck", "polygon"),

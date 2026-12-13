@@ -7,8 +7,8 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Art, Bereichsangabe, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler,
-    GroesseInfo, GroesseName, Lastfall, ModellName, PunktInfo, Rolle, SuchAnfrage, Suchvorgabe,
+    Art, Auslegungsfall, Bereichsangabe, BlockInfo, BlockName, Blockkennung, Eintrag, Frage,
+    FrageFehler, GroesseInfo, GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage, Suchvorgabe,
     TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung,
     zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
@@ -519,7 +519,7 @@ fn FrageBereich(
             })
             .collect::<Vec<_>>()
     }));
-    let lastfaelle = RwSignal::new(vorgabe.lastfaelle);
+    let auslegungsfaelle = RwSignal::new(vorgabe.auslegungsfaelle);
     let zusatzgroessen = RwSignal::new(frage.zusatzgroessen.clone());
     let wahlen = RwSignal::new(frage.wahlen.clone());
     // Wahlen des Startpunkts: Sie gelten, solange die Frage keine eigene setzt.
@@ -575,7 +575,7 @@ fn FrageBereich(
                     .collect()
             })
         }),
-        lastfaelle: lastfaelle.get_untracked(),
+        auslegungsfaelle: auslegungsfaelle.get_untracked(),
     };
     let erkunden = use_context::<Erkunden>();
     let navigate = use_navigate();
@@ -995,12 +995,12 @@ fn FrageBereich(
     };
     let gesuchte = infos_mit(Wahl::Gesucht);
     let bekannte = infos_mit(Wahl::Bekannt);
-    // Punkte als Lastfall: nur ihre bekannten, nicht optimierten Größen.
-    let als_lastfaelle = Signal::derive(move || {
+    // Punkte als Auslegungsfall: nur ihre bekannten, nicht optimierten Größen.
+    let als_auslegungsfaelle = Signal::derive(move || {
         punkte.with_value(|p| {
             p.eintraege()
                 .iter()
-                .map(|punkt| Lastfall {
+                .map(|punkt| Auslegungsfall {
                     name: punkt.name.to_string(),
                     werte: punkt
                         .werte
@@ -1148,7 +1148,7 @@ fn FrageBereich(
                             fehler
                             variiert
                             ziel
-                            lastfaelle
+                            auslegungsfaelle
                             punkte
                             entfernen=entferne
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
@@ -1166,7 +1166,7 @@ fn FrageBereich(
                             fehler
                             variiert
                             ziel
-                            lastfaelle
+                            auslegungsfaelle
                             punkte
                             entfernen=entferne
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
@@ -1266,8 +1266,8 @@ fn FrageBereich(
                     gesuchte
                     bekannte
                     variiert
-                    lastfaelle
-                    punkte=als_lastfaelle
+                    auslegungsfaelle
+                    punkte=als_auslegungsfaelle
                     suchen=Callback::new(suchen)
                     ueber_bereich=Signal::derive(move || {
                         zeilen.with(|z| z.iter().any(|zeile| zeile.wahl.get() == Wahl::Bereich))
@@ -1312,7 +1312,7 @@ fn live_abfrage(
         for k in [
             protokoll::ZIEL_SCHLUESSEL,
             protokoll::VARIIERT_SCHLUESSEL,
-            protokoll::LASTFALL_SCHLUESSEL,
+            protokoll::AUSLEGUNGSFALL_SCHLUESSEL,
         ] {
             q.remove(k);
         }
@@ -1367,7 +1367,7 @@ fn GroessenZeile(
     fehler: Memo<Option<FrageFehler>>,
     variiert: RwSignal<Vec<crate::bestes::OptZeile>>,
     ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
-    lastfaelle: RwSignal<Vec<Lastfall>>,
+    auslegungsfaelle: RwSignal<Vec<Auslegungsfall>>,
     punkte: StoredValue<protokoll::Liste<PunktInfo>>,
     entfernen: impl Fn(GroesseName) + 'static,
     uebernehmen: impl Fn(String) + Copy + Send + Sync + 'static,
@@ -1460,17 +1460,17 @@ fn GroessenZeile(
         let lesbar = crate::teile::bereich_lesbar(b, &zeile.info.einheit);
         view! { <span class="bereich-angabe" title=t!(format!("Bereich, im Modell: {}", bereich_text(Some(b))), format!("Range, in the model: {}", bereich_text(Some(b))))>{lesbar}</span> }
     });
-    // Über einem Bereich: nicht zusammen mit Lastfällen oder der Suche nach dem Besten.
+    // Über einem Bereich: nicht zusammen mit Auslegungsfällen oder der Suche nach dem Besten.
     let bereich_gesperrt = move || {
         if ziel.with(Option::is_some) {
             Some(t!(
                 "Über einem Bereich geht nicht zusammen mit der Suche nach dem Besten: die Suche braucht einen festen Wert jeder bekannten Größe.",
                 "Over a range does not go together with the search for the best: the search needs a fixed value of every known quantity."
             ))
-        } else if lastfaelle.with(|l| !l.is_empty()) {
+        } else if auslegungsfaelle.with(|l| !l.is_empty()) {
             Some(t!(
-                "Über einem Bereich geht nicht zusammen mit Lastfällen: ein Bereich deckt seine Werte schon selbst ab.",
-                "Over a range does not go together with load cases: a range already covers its values itself."
+                "Über einem Bereich geht nicht zusammen mit Auslegungsfällen: ein Bereich deckt seine Werte schon selbst ab.",
+                "Over a range does not go together with design cases: a range already covers its values itself."
             ))
         } else {
             None
@@ -2322,7 +2322,7 @@ fn ZusatzWahl(
             <textarea
                 class="zusatz"
                 rows="2"
-                placeholder=t!("Name: Formel, etwa Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: steps oder curve Name: y over x, darunter die Zeilen …", "Name: formula, e.g. Ratio: h = 0.175*b; or several lines as in the file: steps or curve Name: y over x, with the rows below …")
+                placeholder=t!("Name: Formel, z. B. Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: steps oder curve Name: y over x, darunter die Zeilen …", "Name: formula, e.g. Ratio: h = 0.175*b; or several lines as in the file: steps or curve Name: y over x, with the rows below …")
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| {
@@ -2490,7 +2490,7 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         crate::wahlverlauf::WAHLVERLAUF_SCHLUESSEL,
         protokoll::ZIEL_SCHLUESSEL,
         protokoll::VARIIERT_SCHLUESSEL,
-        protokoll::LASTFALL_SCHLUESSEL,
+        protokoll::AUSLEGUNGSFALL_SCHLUESSEL,
         // Arbeitsplatz der Werkbank: Auswahl, Ansicht, Ebene bleiben beim Rechnen stehen.
         crate::auswahl::AUSWAHL_SCHLUESSEL,
         crate::werkzeuge::WERKZEUG_SCHLUESSEL,

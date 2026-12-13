@@ -1,6 +1,6 @@
 //! Werte einer Größe im Text: `S = 20e3[N]`, `range Q = 1000..5000[kg/h]`.
 //!
-//! Ein Wert, den der Text einer Größe gibt (Punkt, `known`, `loadcase`, `range`,
+//! Ein Wert, den der Text einer Größe gibt (Punkt, `known`, `designcase`, `range`,
 //! `optimize` in einer Frage), trägt seine Einheit in eckigen Klammern direkt hinter der
 //! Zahl, so wie eine Zahl in einer Formel (`9.81[m/s^2]`). Die Einheit muss nicht die der
 //! Größe sein, nur dieselbe Dimension haben: `S = 20[kN]` bei `S [N]` ist `20000`.
@@ -67,7 +67,7 @@ impl fmt::Display for Wertfehler {
             ),
             Self::EinheitFehlt { groesse } => schreibe!(
                 f,
-                "der Wert braucht eine Einheit, etwa die der Größe: [{groesse}]",
+                "der Wert braucht eine Einheit, z. B. die der Größe: [{groesse}]",
                 "the value needs a unit, e.g. that of the quantity: [{groesse}]"
             ),
         }

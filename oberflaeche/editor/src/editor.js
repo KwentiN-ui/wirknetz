@@ -85,7 +85,7 @@ let zeilenanfang = new Set([
   "quantity", "port", "choice", "catalog", "block", "cases", "steps", "curve", "part",
   "point", "data", "uncertainty", "row", "use", "component", "question", "layout",
   "symbol", "end", "if", "per", "upto", "else", "known", "range", "find", "checks",
-  "start", "pick", "goal", "optimize", "loadcase",
+  "start", "pick", "goal", "optimize", "designcase",
 ]);
 let ueberall = new Set([
   "over", "per", "is", "and", "or", "from", "integer", "design", "demand", "uncertain",
@@ -367,7 +367,7 @@ function erzeuge(gast) {
         markClass: "wn-hinweis-leer",
         message: englisch()
           ? `Description missing: at the end of the line in quotes, e.g. "Width of the beam". It then appears next to ${m[2]} in lists and in the picture.`
-          : `Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, etwa "Breite des Balkens". Sie steht dann neben ${m[2]} in Listen und im Bild.`,
+          : `Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, z. B. "Breite des Balkens". Sie steht dann neben ${m[2]} in Listen und im Bild.`,
         actions: [],
       });
     }

@@ -1,5 +1,5 @@
 //! Abnahme M15: Frageart "Bestes", lokale Optimierung vom Arbeitspunkt aus; Teil 2 mit
-//! Lastfällen.
+//! Auslegungsfällen.
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
@@ -10,8 +10,8 @@
 use std::fmt::Write as _;
 
 use wirknetz_kern::{
-    Belegung, Bestes, BestesFehler, BestesFrage, Bindend, Blockkennung, Frage, GepruefteFrage,
-    GroesseId, Lastfall, Modell, Rand, Struktur, Suche, Ziel, Zielrichtung, lies_modell,
+    Auslegungsfall, Belegung, Bestes, BestesFehler, BestesFrage, Bindend, Blockkennung, Frage,
+    GepruefteFrage, GroesseId, Modell, Rand, Struktur, Suche, Ziel, Zielrichtung, lies_modell,
 };
 
 fn id(modell: &Modell, name: &str) -> GroesseId {
@@ -913,9 +913,9 @@ fn abnahme_12_lange_kette() {
     assert!(matches!(g.bindend.as_slice(), [Bindend::Nachweis { .. }]));
 }
 
-// ---------------------------------------------------------------- Teil 2: Lastfälle
+// ---------------------------------------------------------------- Teil 2: Auslegungsfälle
 
-fn kran_bestes(lastfaelle: Option<Vec<Lastfall>>) -> Bestes {
+fn kran_bestes(auslegungsfaelle: Option<Vec<Auslegungsfall>>) -> Bestes {
     let modell = lies_modell(KRAN).unwrap();
     let struktur = Struktur::neu(&modell);
     let geprueft = struktur.pruefe(&kran_frage(&modell)).unwrap();
@@ -930,21 +930,21 @@ fn kran_bestes(lastfaelle: Option<Vec<Lastfall>>) -> Bestes {
         start,
     )
     .unwrap();
-    if let Some(l) = lastfaelle {
-        frage = frage.mit_lastfaellen(l).unwrap();
+    if let Some(l) = auslegungsfaelle {
+        frage = frage.mit_auslegungsfaellen(l).unwrap();
     }
     Suche::neu(&frage).unwrap().loese()
 }
 
-fn kran_lastfall(modell: &Modell, name: &str, q: f64, l: f64) -> Lastfall {
-    Lastfall::neu(name, vec![(id(modell, "Q"), q), (id(modell, "L"), l)])
+fn kran_auslegungsfall(modell: &Modell, name: &str, q: f64, l: f64) -> Auslegungsfall {
+    Auslegungsfall::neu(name, vec![(id(modell, "Q"), q), (id(modell, "L"), l)])
 }
 
 #[test]
-fn abnahme_13_kran_mit_zwei_lastfaellen() {
+fn abnahme_13_kran_mit_zwei_auslegungsfaellen() {
     let modell = lies_modell(KRAN).unwrap();
-    let leicht = kran_lastfall(&modell, "leicht", 10_000.0, 22.0);
-    let schwer = kran_lastfall(&modell, "schwer", 16_000.0, 26.0);
+    let leicht = kran_auslegungsfall(&modell, "leicht", 10_000.0, 22.0);
+    let schwer = kran_auslegungsfall(&modell, "schwer", 16_000.0, 26.0);
     let beide = kran_bestes(Some(vec![leicht.clone(), schwer.clone()]));
     let nur_leicht = kran_bestes(Some(vec![leicht]));
     let nur_schwer = kran_bestes(Some(vec![schwer]));
@@ -961,31 +961,31 @@ fn abnahme_13_kran_mit_zwei_lastfaellen() {
     assert!(nur_leicht.ort().ziel() <= g.ort.ziel() * (1.0 + 1e-9));
     assert!(g.ort.ziel() <= nur_schwer.ort().ziel());
 
-    // Alle Nachweise in beiden Lastfällen, nachgerechnet mit der gewöhnlichen Frage.
+    // Alle Nachweise in beiden Auslegungsfällen, nachgerechnet mit der gewöhnlichen Frage.
     let struktur = Struktur::neu(&modell);
     let geprueft = struktur.pruefe(&kran_frage(&modell)).unwrap();
     let m_ges = id(&modell, "m_ges");
-    assert_eq!(g.ort.weitere_lastfaelle().len(), 1);
-    for belegung in std::iter::once(g.ort.belegung()).chain(g.ort.weitere_lastfaelle()) {
+    assert_eq!(g.ort.weitere_auslegungsfaelle().len(), 1);
+    for belegung in std::iter::once(g.ort.belegung()).chain(g.ort.weitere_auslegungsfaelle()) {
         assert!(zulaessiges_ziel(&geprueft, m_ges, belegung).is_some());
     }
-    // Bindende Nachweise nennen ihren Lastfall; der schwere bindet.
-    let lastfaelle: Vec<usize> = g
+    // Bindende Nachweise nennen ihren Auslegungsfall; der schwere bindet.
+    let auslegungsfaelle: Vec<usize> = g
         .bindend
         .iter()
         .filter_map(|b| match b {
-            Bindend::Nachweis { lastfall, .. } => Some(*lastfall),
+            Bindend::Nachweis { auslegungsfall, .. } => Some(*auslegungsfall),
             Bindend::Rand { .. } | Bindend::Fallgrenze { .. } | Bindend::Loesbarkeit { .. } => None,
         })
         .collect();
-    assert!(lastfaelle.contains(&1), "{:?}", g.bindend);
-    assert!(lastfaelle.iter().all(|&k| k < 2));
+    assert!(auslegungsfaelle.contains(&1), "{:?}", g.bindend);
+    assert!(auslegungsfaelle.iter().all(|&k| k < 2));
 }
 
 #[test]
-fn abnahme_14_ein_lastfall_wie_teil_1() {
+fn abnahme_14_ein_auslegungsfall_wie_teil_1() {
     let ohne = kran_bestes(None);
-    let einer = kran_bestes(Some(vec![Lastfall::neu("einzig", Vec::new())]));
+    let einer = kran_bestes(Some(vec![Auslegungsfall::neu("einzig", Vec::new())]));
     assert_eq!(ohne, einer);
     let bits = |b: &Bestes| -> Vec<u64> {
         std::iter::once(b.ort().ziel().to_bits())
@@ -996,7 +996,7 @@ fn abnahme_14_ein_lastfall_wie_teil_1() {
 }
 
 #[test]
-fn abnahme_15_fehler_der_lastfaelle() {
+fn abnahme_15_fehler_der_auslegungsfaelle() {
     let modell = lies_modell(KRAN).unwrap();
     let struktur = Struktur::neu(&modell);
     let geprueft = struktur.pruefe(&kran_frage(&modell)).unwrap();
@@ -1014,12 +1014,12 @@ fn abnahme_15_fehler_der_lastfaelle() {
     assert!(matches!(
         frage
             .clone()
-            .mit_lastfaellen(vec![Lastfall::neu("hoch", vec![(id(&modell, "h"), 2.0)])]),
-        Err(BestesFehler::LastfallBelegtFreie { lastfall, name }) if lastfall == "hoch" && name == "h"
+            .mit_auslegungsfaellen(vec![Auslegungsfall::neu("hoch", vec![(id(&modell, "h"), 2.0)])]),
+        Err(BestesFehler::AuslegungsfallBelegtFreie { auslegungsfall, name }) if auslegungsfall == "hoch" && name == "h"
     ));
     assert!(matches!(
-        frage.clone().mit_lastfaellen(Vec::new()),
-        Err(BestesFehler::KeinLastfall)
+        frage.clone().mit_auslegungsfaellen(Vec::new()),
+        Err(BestesFehler::KeinAuslegungsfall)
     ));
 
     // Getriebe: Bei a = 0.1 hat der Betriebseingriff keine Lösung.
@@ -1037,19 +1037,19 @@ fn abnahme_15_fehler_der_lastfaelle() {
         punkt(&modell),
     )
     .unwrap()
-    .mit_lastfaellen(vec![
-        Lastfall::neu("normal", Vec::new()),
-        Lastfall::neu("eng", vec![(id(&modell, "a"), 0.1)]),
+    .mit_auslegungsfaellen(vec![
+        Auslegungsfall::neu("normal", Vec::new()),
+        Auslegungsfall::neu("eng", vec![(id(&modell, "a"), 0.1)]),
     ])
     .unwrap();
     assert!(matches!(
         Suche::neu(&frage),
-        Err(BestesFehler::LastfallNichtLoesbar { lastfall, .. }) if lastfall == "eng"
+        Err(BestesFehler::AuslegungsfallNichtLoesbar { auslegungsfall, .. }) if auslegungsfall == "eng"
     ));
 }
 
 #[test]
-fn start_nennt_verletzte_nachweise_mit_lastfall() {
+fn start_nennt_verletzte_nachweise_mit_auslegungsfall() {
     let modell = lies_modell(KRAN).unwrap();
     let struktur = Struktur::neu(&modell);
     let geprueft = struktur.pruefe(&kran_frage(&modell)).unwrap();
@@ -1065,20 +1065,23 @@ fn start_nennt_verletzte_nachweise_mit_lastfall() {
     assert!(ohne.bester().zulaessig());
     assert!(ohne.start_verletzt().is_empty());
 
-    let lastfaelle = vec![
-        kran_lastfall(&modell, "leicht", 10_000.0, 22.0),
-        kran_lastfall(&modell, "schwer", 16_000.0, 26.0),
+    let auslegungsfaelle = vec![
+        kran_auslegungsfall(&modell, "leicht", 10_000.0, 22.0),
+        kran_auslegungsfall(&modell, "schwer", 16_000.0, 26.0),
     ];
-    let frage = frage.mit_lastfaellen(lastfaelle).unwrap();
+    let frage = frage.mit_auslegungsfaellen(auslegungsfaelle).unwrap();
     let suche = Suche::neu(&frage).unwrap();
-    // Keine zusätzliche Lösung: eine je Lastfall.
+    // Keine zusätzliche Lösung: eine je Auslegungsfall.
     assert_eq!(suche.loesungen(), 2);
     let verletzt = suche.start_verletzt().to_vec();
     assert!(!suche.bester().zulaessig());
     assert!(!verletzt.is_empty());
-    assert!(verletzt.iter().all(|v| v.lastfall == 1), "{verletzt:?}");
+    assert!(
+        verletzt.iter().all(|v| v.auslegungsfall == 1),
+        "{verletzt:?}"
+    );
 
-    // Dieselbe Bewertung wie die gewöhnliche Antwort im schweren Lastfall (bis auf die
+    // Dieselbe Bewertung wie die gewöhnliche Antwort im schweren Auslegungsfall (bis auf die
     // Rundung der freien Größen im Maß der Suche).
     let mut schwer = start;
     schwer.setze(id(&modell, "Q"), 16_000.0);
@@ -1107,8 +1110,8 @@ fn start_nennt_verletzte_nachweise_mit_lastfall() {
     assert_eq!(
         suche.loese(),
         kran_bestes(Some(vec![
-            kran_lastfall(&modell, "leicht", 10_000.0, 22.0),
-            kran_lastfall(&modell, "schwer", 16_000.0, 26.0),
+            kran_auslegungsfall(&modell, "leicht", 10_000.0, 22.0),
+            kran_auslegungsfall(&modell, "schwer", 16_000.0, 26.0),
         ]))
     );
 }

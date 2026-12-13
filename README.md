@@ -79,7 +79,7 @@ die im Editor geändert wird, erscheint sofort im Bild.
 | **Bauen im Bild**: Größen und Blöcke eines Brückenkrans als Netz | **Teile** aus Bausteinen, mit Symbol und Anschlüssen |
 | ![Punkte und Kataloge als Tabelle](doku/bilder/05_punkte_und_kataloge_im_gitter.png) | ![Einstieg ohne Frage mit Vorschlägen](doku/bilder/01_einstieg_vorschlaege.png) |
 | **Punkte und Kataloge** als Tabelle bearbeiten | **Einstieg**: Vorschläge, was man das Modell fragen kann |
-| ![Streubereich einer Antwort mit unsicheren Eingängen](doku/bilder/07_streubereich.png) | ![Frage über einen Bereich: wo hält ein Nachweis nicht](doku/bilder/08_frage_ueber_bereich.png) |
+| ![Streubereich einer Antwort mit unsicheren Eingängen](doku/bilder/07_streubereich.png) | ![Frage über einen Bereich: wo ist ein Nachweis nicht erfüllt](doku/bilder/08_frage_ueber_bereich.png) |
 | **Streuung**: Band der Antwort bei unsicherem Werkstoff | **Frage über einen Bereich**: die schlechteste Stelle eines Nachweises |
 
 ## Bauen und Starten

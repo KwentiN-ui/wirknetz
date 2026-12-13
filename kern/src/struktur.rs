@@ -1531,7 +1531,7 @@ impl fmt::Display for StrukturFehler {
             Self::NichtsGesucht => {
                 schreibe!(
                     f,
-                    "die Frage sucht keine Größe und nennt keinen Nachweis; etwa find a oder checks N ergänzen",
+                    "die Frage sucht keine Größe und nennt keinen Nachweis; z. B. find a oder checks N ergänzen",
                     "the question looks for no quantity and names no check; add e.g. find a or checks N"
                 )
             }

@@ -67,10 +67,10 @@ pub use befehl::{
     Groessenangaben, Nachsatz, Ortwunsch,
 };
 pub use bestes::{
-    ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,
-    Guete, LASTFALL_SCHLUESSEL, Lastfall, Loesbarkeitsgrenze, Optimiert, Randherkunft,
-    SUCHE_SCHLUESSEL, Suchrand, Suchvorgabe, VARIIERT_SCHLUESSEL, Verletzt, Vorschlag,
-    Vorschlagsnachweis, ZIEL_SCHLUESSEL, Zielrichtung,
+    ARBEITSPUNKT, AUSLEGUNGSFALL_SCHLUESSEL, Auslegungsfall, BestesAnfrage, BestesAntwort,
+    BestesErgebnis, BestesFehler, Bindend, Freiwert, Guete, Loesbarkeitsgrenze, Optimiert,
+    Randherkunft, SUCHE_SCHLUESSEL, Suchrand, Suchvorgabe, VARIIERT_SCHLUESSEL, Verletzt,
+    Vorschlag, Vorschlagsnachweis, ZIEL_SCHLUESSEL, Zielrichtung,
 };
 pub use bild::{
     BildAnfrage, BildRolle, Blockbild, KATALOG_ZEILEN_BILD, Kante, Kasten, Knoten, KnotenArt,

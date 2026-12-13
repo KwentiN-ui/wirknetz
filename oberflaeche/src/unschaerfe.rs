@@ -295,8 +295,8 @@ pub(crate) fn zur_stelle() -> impl Fn(&Kastenstelle) + Clone + 'static {
     }
 }
 
-/// Der Satz unter einem Nachweis: "hält nur am Wert: kippt, wenn …" mit Klick, der die
-/// Stelle als Arbeitspunkt setzt; "hält im ganzen Band" leise.
+/// Der Satz unter einem Nachweis: "nur am Wert erfüllt: kippt, wenn …" mit Klick, der die
+/// Stelle als Arbeitspunkt setzt; "erfüllt im ganzen Band" leise.
 #[component]
 pub(crate) fn NachweisSatz(name: BlockName) -> impl IntoView {
     let Some(st) = use_context::<Unschaerfestand>() else {
@@ -317,13 +317,13 @@ pub(crate) fn NachweisSatz(name: BlockName) -> impl IntoView {
             Some(match z {
                 protokoll::Bandzustand::HaeltImBand => view! {
                     <p class="nachweis-band haelt" data-bandzustand="haelt" title=titel>
-                        {t!(format!("hält im ganzen Streubereich (schlechtestens {})", schlecht.map(zahl).unwrap_or_default()), format!("holds over the whole scatter range (worst {})", schlecht.map(zahl).unwrap_or_default()))}
+                        {t!(format!("erfüllt im ganzen Streubereich (schlechtestens {})", schlecht.map(zahl).unwrap_or_default()), format!("holds over the whole scatter range (worst {})", schlecht.map(zahl).unwrap_or_default()))}
                     </p>
                 }
                 .into_any(),
                 protokoll::Bandzustand::HaeltNicht => view! {
                     <p class="nachweis-band" data-bandzustand="haelt-nicht" title=titel>
-                        {t!(format!("hält schon am Wert nicht; im Streubereich schlechtestens {}", schlecht.map(zahl).unwrap_or_default()), format!("fails already at the value; worst in the scatter range {}", schlecht.map(zahl).unwrap_or_default()))}
+                        {t!(format!("schon am Wert nicht erfüllt; im Streubereich schlechtestens {}", schlecht.map(zahl).unwrap_or_default()), format!("fails already at the value; worst in the scatter range {}", schlecht.map(zahl).unwrap_or_default()))}
                     </p>
                 }
                 .into_any(),
@@ -344,7 +344,7 @@ pub(crate) fn NachweisSatz(name: BlockName) -> impl IntoView {
                     };
                     view! {
                         <p class="nachweis-band nur-am-wert" data-bandzustand="nur-am-wert" title=titel>
-                            <b>{t!("hält am eingetragenen Wert, nicht im ganzen Streubereich: ", "holds at the entered value, not over the whole scatter range: ")}</b>
+                            <b>{t!("erfüllt am eingetragenen Wert, nicht im ganzen Streubereich: ", "holds at the entered value, not over the whole scatter range: ")}</b>
                             {teil}
                             {schlecht.map(|x| t!(format!(" (dort {})", zahl(x)), format!(" (there {})", zahl(x))))}
                         </p>

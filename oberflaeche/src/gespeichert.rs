@@ -27,7 +27,7 @@ fn fragepaar(k: &str) -> bool {
         || [
             protokoll::ZIEL_SCHLUESSEL,
             protokoll::VARIIERT_SCHLUESSEL,
-            protokoll::LASTFALL_SCHLUESSEL,
+            protokoll::AUSLEGUNGSFALL_SCHLUESSEL,
             protokoll::SUCHE_SCHLUESSEL,
             protokoll::VERLAUF_SCHLUESSEL,
         ]

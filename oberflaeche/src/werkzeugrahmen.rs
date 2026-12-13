@@ -729,7 +729,7 @@ fn Bindung(kontext: Werkzeugkontext) -> impl IntoView {
                 </datalist>
                 <Show when=move || neu.get()>
                     <label>{t!("Neue Größe: Beschreibung", "New quantity: description")}
-                        <input type="text" data-binden="beschreibung" placeholder=t!("etwa Wanddicke", "e.g. wall thickness")
+                        <input type="text" data-binden="beschreibung" placeholder=t!("z. B. Wanddicke", "e.g. wall thickness")
                             prop:value=move || beschreibung.get() on:input=move |ev| beschreibung.set(event_target_value(&ev))/>
                     </label>
                 </Show>

@@ -33,7 +33,7 @@ use crate::lesen::ist_schluesselwort;
 pub fn regel() -> &'static str {
     t!(
         "ohne Anführungszeichen ein Buchstabe, dann Buchstaben, Ziffern und Unterstrich; in \
-         Anführungszeichen jeder Text ohne Anführungszeichen und Zeilenumbruch, etwa \"6204\"",
+         Anführungszeichen jeder Text ohne Anführungszeichen und Zeilenumbruch, z. B. \"6204\"",
         "without quotes a letter, then letters, digits and underscore; in quotes any text \
          without quotes and line breaks, e.g. \"6204\""
     )

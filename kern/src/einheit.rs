@@ -110,7 +110,7 @@ impl fmt::Display for Unstimmigkeit {
                 if let Some(fehlt) = links_dim.durch(rechts_dim) {
                     schreibe!(
                         f,
-                        ". Ist es eine Näherungsformel, macht sie ein Beiwert mit Einheit {fehlt} {hinten} stimmig; eine Konstante schreibt sich mit Einheit, etwa 9.81[m/s^2]",
+                        ". Ist es eine Näherungsformel, macht sie ein Beiwert mit Einheit {fehlt} {hinten} stimmig; eine Konstante schreibt sich mit Einheit, z. B. 9.81[m/s^2]",
                         ". If it is an approximation formula, a coefficient with unit {fehlt} {hinten} makes it consistent; a constant is written with a unit, e.g. 9.81[m/s^2]"
                     )?;
                 }
@@ -136,7 +136,7 @@ impl fmt::Display for Unstimmigkeit {
                 exponent,
             } => schreibe!(
                 f,
-                "{basis} hat {dim}; ihr Exponent {exponent} muss dann eine feste Zahl sein (etwa 2, 0.5 oder 1/3)",
+                "{basis} hat {dim}; ihr Exponent {exponent} muss dann eine feste Zahl sein (z. B. 2, 0.5 oder 1/3)",
                 "{basis} has {dim}; its exponent {exponent} must then be a fixed number (e.g. 2, 0.5 or 1/3)"
             ),
             Self::ZuGross => schreibe!(

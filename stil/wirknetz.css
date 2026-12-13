@@ -299,8 +299,8 @@ ul.optimiert { margin: 0.2rem 0; padding-left: 1.2rem; }
 .groesse-name code { flex: none; }
 .beschreibung { font-family: system-ui, sans-serif; color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .vorschlag .starts-satz { margin: 0.15rem 0; }
-.lastfaelle ul { margin: 0.2rem 0; padding-left: 1.2rem; }
-.lastfaelle li.fehler { color: #a93226; }
+.auslegungsfaelle ul { margin: 0.2rem 0; padding-left: 1.2rem; }
+.auslegungsfaelle li.fehler { color: #a93226; }
 .zusatzgroessen li.fehler { color: #a93226; }
 .bestes-suchen { font-weight: bold; }
 .vorschlag { border: 2px solid #2471a3; border-radius: 6px; padding: 0.5rem 0.8rem; margin-bottom: 1rem; background: #f4f9fd; }
@@ -832,6 +832,10 @@ button.chip { cursor: pointer; }
 .teil-wahl-form .baustein-liste button:hover, .teil-wahl-form .baustein-liste li:first-child button { border-color: var(--linie); background: var(--flaeche); }
 .teil-wahl-form .baustein-liste .rest { font-size: 0.75rem; }
 .teil-wahl-form .gleichnamig { flex-direction: row !important; align-items: center; color: var(--text, #222) !important; }
+.teil-wahl-form button.aus-wahl { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 0.1rem; padding: 0.35rem 0.45rem; margin: 0.25rem 0; font-family: inherit; background: var(--akzent-leise); border: 1px solid var(--akzent); border-radius: 4px; cursor: pointer; }
+.teil-wahl-form button.aus-wahl:hover { background: #d6e4fa; }
+.teil-wahl-form button.aus-wahl .name { font-family: inherit; font-weight: 600; color: var(--akzent-dunkel); }
+.teil-wahl-form button.aus-wahl .rest { font-size: 0.75rem; }
 .ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz { cursor: crosshair; }
 .ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz:hover .platz-marke { stroke: #f29900; stroke-width: 2.5; }
 .eigenschaften button.trennen, .plaetze button.trennen { border: none; background: none; color: var(--fehler); cursor: pointer; padding: 0 0.2rem; font-size: 0.9rem; }
@@ -1014,7 +1018,11 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .bau-satz { color: var(--leise); font-size: 0.9em; margin: 0.3rem 0; }
 .bau-satz button { margin-left: 0.4rem; font-size: 0.9em; }
 .bau-satz p { margin: 0 0 0.3rem; }
-.bau-satz .formel-zeile { display: flex; gap: 0.3rem; }
+.bau-satz .formel-zeile { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.formel-zeile .formel-vorschlag { flex-basis: 100%; order: 3; }
+.formel-vorschlag { margin: 0.15rem 0 0; font-size: 0.85em; color: var(--leise); }
+.formel-vorschlag .vorschlag-knopf, .bau-satz .formel-vorschlag .vorschlag-knopf { margin: 0; padding: 0 0.3rem; border: 1px dashed var(--akzent); border-radius: 3px; background: transparent; color: var(--akzent); cursor: pointer; font-size: 1em; }
+.formel-vorschlag .vorschlag-knopf code { color: inherit; }
 .bau-satz .formel-zeile input { flex: 1; min-width: 0; font-family: var(--mono, monospace); }
 .bau-satz .formel-zeile button { margin-left: 0; }
 .neuer-formelblock { width: 290px; }
@@ -1374,3 +1382,4 @@ details.blocktext .blocktext-fuss { display: flex; justify-content: space-betwee
 .ebene-svg .knoten.block.hervor rect, .ebene-svg .knoten.block.hervor polygon, .ebene-svg .knoten.block.hervor ellipse { fill: var(--hervor); }
 .legende.ebene-vorschlag { font-size: 0.8em; color: var(--leise); margin: 0.2rem 0.5rem; display: flex; align-items: center; gap: 0.2rem; }
 .legende.ebene-vorschlag svg { vertical-align: middle; fill: #fff; }
+.skizze-ursprung circle { fill: #fff; stroke: #5f6368; stroke-width: 1.5; }

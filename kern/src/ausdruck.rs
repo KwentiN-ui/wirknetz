@@ -1157,26 +1157,26 @@ impl fmt::Display for FormelFehler {
             Self::UnerwartetesZeichen { .. } => {
                 schreibe!(
                     f,
-                    "unerwartetes Zeichen; eine Seite einer Formel besteht aus Zahlen, Namen, + - * / ^, runden Klammern, Kommas zwischen Argumenten und Einheiten in [ ], etwa 2*b^2 + max(c, 1[m])",
+                    "unerwartetes Zeichen; eine Seite einer Formel besteht aus Zahlen, Namen, + - * / ^, runden Klammern, Kommas zwischen Argumenten und Einheiten in [ ], z. B. 2*b^2 + max(c, 1[m])",
                     "unexpected character; one side of a formula consists of numbers, names, + - * / ^, round brackets, commas between arguments and units in [ ], e.g. 2*b^2 + max(c, 1[m])"
                 )
             }
             Self::KlammerFehlt { .. } => {
                 schreibe!(
                     f,
-                    "schließende Klammer fehlt; zu jeder ( gehört eine ) und zu jeder [ eine ], etwa a = (b + c)*2[mm]",
+                    "schließende Klammer fehlt; zu jeder ( gehört eine ) und zu jeder [ eine ], z. B. a = (b + c)*2[mm]",
                     "closing bracket is missing; every ( needs a ) and every [ a ], e.g. a = (b + c)*2[mm]"
                 )
             }
             Self::WertErwartet { .. } => schreibe!(
                 f,
-                "Zahl, Größe oder Klammer erwartet; zwischen zwei Rechenzeichen steht ein Wert, etwa a = 2*b",
+                "Zahl, Größe oder Klammer erwartet; zwischen zwei Rechenzeichen steht ein Wert, z. B. a = 2*b",
                 "number, quantity or bracket expected; a value stands between two operators, e.g. a = 2*b"
             ),
             Self::EndeZuFrueh { .. } => {
                 schreibe!(
                     f,
-                    "Formel endet zu früh; nach dem letzten Rechenzeichen fehlt ein Wert, etwa a = b + c",
+                    "Formel endet zu früh; nach dem letzten Rechenzeichen fehlt ein Wert, z. B. a = b + c",
                     "formula ends too early; a value is missing after the last operator, e.g. a = b + c"
                 )
             }
@@ -1204,7 +1204,7 @@ impl fmt::Display for FormelFehler {
             ),
             Self::UnbekannteFunktion { name, .. } => schreibe!(
                 f,
-                "unbekannte Funktion \"{name}\"; bekannt sind etwa sqrt, exp, ln, sin, cos, tan, abs, min, max",
+                "unbekannte Funktion \"{name}\"; bekannt sind z. B. sqrt, exp, ln, sin, cos, tan, abs, min, max",
                 "unknown function \"{name}\"; known are e.g. sqrt, exp, ln, sin, cos, tan, abs, min, max"
             ),
             Self::UnbekannteGroesse { name, .. } => {
@@ -1218,29 +1218,29 @@ impl fmt::Display for FormelFehler {
             Self::GroesseImWert { name, .. } => {
                 schreibe!(
                     f,
-                    "Wert darf keine Größe enthalten: {name}; hier steht eine Zahl mit Einheit, etwa 20[mm]",
+                    "Wert darf keine Größe enthalten: {name}; hier steht eine Zahl mit Einheit, z. B. 20[mm]",
                     "a value must not contain a quantity: {name}; a number with a unit goes here, e.g. 20[mm]"
                 )
             }
             Self::ZusammengesetztesZeichen { name, .. } => schreibe!(
                 f,
-                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)",
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (z. B. ü statt u mit Trema)",
                 "\"{name}\" contains a combining character; please use the precomposed character (e.g. ü instead of u with diaeresis)"
             ),
             Self::EinheitUnlesbar { fehler, .. } => write!(f, "{fehler}"),
             Self::VerlaufErwartet { .. } => schreibe!(
                 f,
-                "hier steht der Name eines Verlaufs, etwa der(w)",
+                "hier steht der Name eines Verlaufs, z. B. der(w)",
                 "the name of a field is expected here, e.g. der(w)"
             ),
             Self::OrdnungUngueltig { text, .. } => schreibe!(
                 f,
-                "\"{text}\" ist keine Ordnung von 1 bis {HOECHSTE_ORDNUNG}, etwa der(w, 2)",
+                "\"{text}\" ist keine Ordnung von 1 bis {HOECHSTE_ORDNUNG}, z. B. der(w, 2)",
                 "\"{text}\" is not an order from 1 to {HOECHSTE_ORDNUNG}, e.g. der(w, 2)"
             ),
             Self::VergleichFehlt { .. } => schreibe!(
                 f,
-                "first braucht einen Vergleich, etwa first(omega >= 0.95*omega_0)",
+                "first braucht einen Vergleich, z. B. first(omega >= 0.95*omega_0)",
                 "first needs a comparison, e.g. first(omega >= 0.95*omega_0)"
             ),
             Self::GrenzeFehlt { .. } => schreibe!(
@@ -2018,7 +2018,7 @@ mod tests {
         );
         assert_eq!(
             lies_zahl("+ 2*b").unwrap_err().to_string(),
-            "Zeichen 5: Wert darf keine Größe enthalten: b; hier steht eine Zahl mit Einheit, etwa 20[mm]"
+            "Zeichen 5: Wert darf keine Größe enthalten: b; hier steht eine Zahl mit Einheit, z. B. 20[mm]"
         );
         assert!(matches!(
             lies_zahl(""),

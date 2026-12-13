@@ -236,7 +236,7 @@ fn fehler_im_inhalt_sind_hinweise() {
         [Fragehindernis::BekanntUndBereich { .. }]
     ));
     assert!(matches!(
-        hindernis("    known b = 3\n    range a\n    loadcase schwer: b = 4\n")[..],
+        hindernis("    known b = 3\n    range a\n    designcase schwer: b = 4\n")[..],
         [Fragehindernis::BereichMitBestem { .. }, ..]
     ));
     // Eine unlesbare Spanne ist wie bei `optimiere` ein Lesefehler der Frage.

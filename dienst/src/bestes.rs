@@ -10,7 +10,7 @@ use protokoll::{
     Rolle, Suchrand, Verletzt, Vorschlag, Vorschlagsnachweis, Zielrichtung,
 };
 use wirknetz_kern::{
-    Belegung, BestesFrage, GepruefteFrage, GroesseId, Lastfall, Mehrstand, Mehrstart, Ort,
+    Auslegungsfall, Belegung, BestesFrage, GepruefteFrage, GroesseId, Mehrstand, Mehrstart, Ort,
     Startausgang, Suchbereich, Suchort, Variiert, Ziel, lies_zahl,
 };
 
@@ -83,9 +83,9 @@ impl Bestand {
         let am_arbeitspunkt: Vec<Option<f64>> =
             frei.iter().map(|v| belegung.wert(v.groesse)).collect();
         let mut frage = BestesFrage::neu(&geprueft, ziel, &frei, belegung).map_err(fehler)?;
-        let (namen, lastfaelle) = lastfaelle(anfrage, &id)?;
-        if !anfrage.lastfaelle.is_empty() {
-            frage = frage.mit_lastfaellen(lastfaelle).map_err(fehler)?;
+        let (namen, faelle) = auslegungsfaelle(anfrage, &id)?;
+        if !anfrage.auslegungsfaelle.is_empty() {
+            frage = frage.mit_auslegungsfaellen(faelle).map_err(fehler)?;
         }
         let mut mehr = Mehrstart::neu(&frage).map_err(fehler)?;
         let (m, abgebrochen) = loop {
@@ -141,7 +141,7 @@ impl Bestand {
             rechenstand: self.rechenstand(&anfrage.frage.modell),
             ziel: anfrage.ziel.clone(),
             richtung: anfrage.richtung,
-            lastfaelle: namen,
+            auslegungsfaelle: namen,
             ergebnis,
             verzeichnis: t.verzeichnis(),
         })
@@ -190,17 +190,17 @@ fn loesungen_aller(m: &wirknetz_kern::Mehrergebnis) -> u64 {
         .sum()
 }
 
-/// Namen der Lastfälle (der Arbeitspunkt zuerst) und die Lastfälle des Kerns.
-fn lastfaelle(
+/// Namen der Auslegungsfälle (der Arbeitspunkt zuerst) und die Auslegungsfälle des Kerns.
+fn auslegungsfaelle(
     anfrage: &BestesAnfrage,
     id: &dyn Fn(&GroesseName) -> Result<wirknetz_kern::GroesseId, BestesFehler>,
-) -> Result<(Vec<String>, Vec<Lastfall>), BestesFehler> {
+) -> Result<(Vec<String>, Vec<Auslegungsfall>), BestesFehler> {
     let mut namen = vec![ARBEITSPUNKT.to_owned()];
-    let mut lastfaelle = vec![Lastfall::neu(ARBEITSPUNKT, Vec::new())];
-    for l in &anfrage.lastfaelle {
+    let mut auslegungsfaelle = vec![Auslegungsfall::neu(ARBEITSPUNKT, Vec::new())];
+    for l in &anfrage.auslegungsfaelle {
         if namen.contains(&l.name) {
-            return Err(BestesFehler::LastfallDoppelt {
-                lastfall: l.name.clone(),
+            return Err(BestesFehler::AuslegungsfallDoppelt {
+                auslegungsfall: l.name.clone(),
             });
         }
         let werte = l
@@ -208,8 +208,8 @@ fn lastfaelle(
             .iter()
             .map(|(g, text)| {
                 let wert = lies_zahl(&protokoll::dezimalpunkt(text)).map_err(|_| {
-                    BestesFehler::LastfallUnlesbar {
-                        lastfall: l.name.clone(),
+                    BestesFehler::AuslegungsfallUnlesbar {
+                        auslegungsfall: l.name.clone(),
                         groesse: g.clone(),
                         eingabe: text.clone(),
                     }
@@ -218,9 +218,9 @@ fn lastfaelle(
             })
             .collect::<Result<Vec<_>, BestesFehler>>()?;
         namen.push(l.name.clone());
-        lastfaelle.push(Lastfall::neu(l.name.clone(), werte));
+        auslegungsfaelle.push(Auslegungsfall::neu(l.name.clone(), werte));
     }
-    Ok((namen, lastfaelle))
+    Ok((namen, auslegungsfaelle))
 }
 
 /// Auslastung oder Abstand einer Bewertung.
@@ -231,7 +231,7 @@ fn nachweiswert(b: &wirknetz_kern::Bewertung) -> Nachweiswert {
     }
 }
 
-/// Wie schlecht ein Nachweis steht, zum Vergleich der Lastfälle: größer ist maßgebend.
+/// Wie schlecht ein Nachweis steht, zum Vergleich der Auslegungsfälle: größer ist maßgebend.
 fn schaerfe(w: Nachweiswert) -> f64 {
     match w {
         Nachweiswert::Auslastung(a) => a,
@@ -355,14 +355,14 @@ impl Bau<'_, '_> {
             .map(|v| {
                 Ok(Verletzt {
                     block: self.t.b(v.block).map_err(frage_fehler)?,
-                    lastfall: self.lastfall(v.lastfall),
+                    auslegungsfall: self.auslegungsfall(v.auslegungsfall),
                     wert: nachweiswert(&v.bewertung),
                 })
             })
             .collect()
     }
 
-    fn lastfall(&self, k: usize) -> String {
+    fn auslegungsfall(&self, k: usize) -> String {
         self.namen.get(k).cloned().unwrap_or_default()
     }
 
@@ -417,11 +417,11 @@ impl Bau<'_, '_> {
         })
     }
 
-    /// Jeder Nachweis am Ort, im maßgebenden Lastfall.
+    /// Jeder Nachweis am Ort, im maßgebenden Auslegungsfall.
     fn nachweise(&mut self, ort: &Suchort) -> Result<Vec<Vorschlagsnachweis>, BestesFehler> {
         let mut je_block: Vec<(wirknetz_kern::Blockkennung, usize, Nachweiswert)> = Vec::new();
         let belegungen: Vec<&Belegung> = std::iter::once(ort.belegung())
-            .chain(ort.weitere_lastfaelle())
+            .chain(ort.weitere_auslegungsfaelle())
             .collect();
         for (k, belegung) in belegungen.into_iter().enumerate() {
             let Ok(loesung) = Ort::neu(self.geprueft, belegung).and_then(Ort::loese) else {
@@ -447,7 +447,7 @@ impl Bau<'_, '_> {
             .map(|(b, k, wert)| {
                 Ok(Vorschlagsnachweis {
                     block: self.t.b(b).map_err(frage_fehler)?,
-                    lastfall: self.lastfall(k),
+                    auslegungsfall: self.auslegungsfall(k),
                     wert,
                 })
             })
@@ -458,11 +458,11 @@ impl Bau<'_, '_> {
         Ok(match b {
             wirknetz_kern::Bindend::Nachweis {
                 block,
-                lastfall,
+                auslegungsfall,
                 preis,
             } => Bindend::Nachweis {
                 block: self.t.b(*block).map_err(frage_fehler)?,
-                lastfall: self.lastfall(*lastfall),
+                auslegungsfall: self.auslegungsfall(*auslegungsfall),
                 preis: einfluss(*preis),
             },
             wirknetz_kern::Bindend::Rand {
@@ -482,17 +482,20 @@ impl Bau<'_, '_> {
             }
             wirknetz_kern::Bindend::Fallgrenze {
                 block,
-                lastfall,
+                auslegungsfall,
                 fall,
                 nachbar,
             } => Bindend::Fallgrenze {
                 block: self.t.b(*block).map_err(frage_fehler)?,
-                lastfall: self.lastfall(*lastfall),
+                auslegungsfall: self.auslegungsfall(*auslegungsfall),
                 fall: self.t.fall(*block, *fall).map_err(frage_fehler)?,
                 nachbar: self.t.fall(*block, *nachbar).map_err(frage_fehler)?,
             },
-            wirknetz_kern::Bindend::Loesbarkeit { lastfall, grenze } => Bindend::Loesbarkeit {
-                lastfall: self.lastfall(*lastfall),
+            wirknetz_kern::Bindend::Loesbarkeit {
+                auslegungsfall,
+                grenze,
+            } => Bindend::Loesbarkeit {
+                auslegungsfall: self.auslegungsfall(*auslegungsfall),
                 grenze: match grenze {
                     wirknetz_kern::Loesbarkeitsgrenze::Bereich { groesse, rand: r } => {
                         Loesbarkeitsgrenze::Bereich {
@@ -549,19 +552,28 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
             starts,
             erster: Box::new(fehler(*erster)),
         },
-        K::KeinLastfall => BestesFehler::Intern {
-            text: t!("keine Lastfälle", "no load cases").to_owned(),
+        K::KeinAuslegungsfall => BestesFehler::Intern {
+            text: t!("keine Auslegungsfälle", "no design cases").to_owned(),
         },
-        K::LastfallBelegtFreie { lastfall, name } => BestesFehler::LastfallBelegtFreie {
-            lastfall,
+        K::AuslegungsfallBelegtFreie {
+            auslegungsfall,
+            name,
+        } => BestesFehler::AuslegungsfallBelegtFreie {
+            auslegungsfall,
             groesse: g(name),
         },
-        K::LastfallBelegtUnbekannte { lastfall, name } => BestesFehler::LastfallBelegtUnbekannte {
-            lastfall,
+        K::AuslegungsfallBelegtUnbekannte {
+            auslegungsfall,
+            name,
+        } => BestesFehler::AuslegungsfallBelegtUnbekannte {
+            auslegungsfall,
             groesse: g(name),
         },
-        K::LastfallNichtLoesbar { lastfall, fehler } => BestesFehler::LastfallNichtLoesbar {
-            lastfall,
+        K::AuslegungsfallNichtLoesbar {
+            auslegungsfall,
+            fehler,
+        } => BestesFehler::AuslegungsfallNichtLoesbar {
+            auslegungsfall,
             fehler: Box::new(rechen_fehler(&fehler)),
         },
         K::Intern => BestesFehler::Intern {

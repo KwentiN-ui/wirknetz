@@ -82,13 +82,13 @@ impl fmt::Display for Fehlend {
         if n == 1 {
             schreibe!(
                 f,
-                "es fehlt 1 Gleichung oder bekannte Größe, etwa: ",
+                "es fehlt 1 Gleichung oder bekannte Größe, z. B.: ",
                 "1 equation or known quantity is missing, e.g.: "
             )?;
         } else {
             schreibe!(
                 f,
-                "es fehlen {n} Gleichungen oder bekannte Größen, etwa: ",
+                "es fehlen {n} Gleichungen oder bekannte Größen, z. B.: ",
                 "{n} equations or known quantities are missing, e.g.: "
             )?;
         }

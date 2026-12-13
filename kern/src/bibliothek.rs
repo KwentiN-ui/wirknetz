@@ -131,7 +131,7 @@ impl fmt::Display for NutzeFehler {
         match self {
             Self::PfadFehlt => schreibe!(
                 f,
-                "nach `use` fehlt der Pfad in Anführungszeichen, etwa `use \"bibliothek/stufe.wn\"`",
+                "nach `use` fehlt der Pfad in Anführungszeichen, z. B. `use \"bibliothek/stufe.wn\"`",
                 "after `use` the path in quotes is missing, e.g. `use \"bibliothek/stufe.wn\"`"
             ),
             Self::UngueltigerPfad { pfad } => schreibe!(
@@ -146,7 +146,7 @@ impl fmt::Display for NutzeFehler {
             ),
             Self::DateiFehlt { pfad } => schreibe!(
                 f,
-                "Datei \"{pfad}\" gibt es nicht; der Pfad gilt relativ zur Datei mit der Zeile use, etwa use \"bibliothek/stufe.wn\"",
+                "Datei \"{pfad}\" gibt es nicht; der Pfad gilt relativ zur Datei mit der Zeile use, z. B. use \"bibliothek/stufe.wn\"",
                 "file \"{pfad}\" does not exist; the path is relative to the file with the use line, e.g. use \"bibliothek/stufe.wn\""
             ),
             Self::DateiNichtGeladen { pfad } => schreibe!(

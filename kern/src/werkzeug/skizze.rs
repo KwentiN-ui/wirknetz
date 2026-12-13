@@ -297,7 +297,7 @@ impl fmt::Display for SkizzenFehler {
             ),
             Self::LageUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\": die Zeichenlage ist y, z mit zwei Zahlen, etwa 10, 20",
+                "\"{text}\": die Zeichenlage ist y, z mit zwei Zahlen, z. B. 10, 20",
                 "\"{text}\": the drawing position is y, z with two numbers, such as 10, 20"
             ),
             Self::PunktUnbekannt { name } => schreibe!(

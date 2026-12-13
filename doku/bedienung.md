@@ -75,7 +75,7 @@ den Größen, an jedem Nachweis ein Balken mit seiner Auslastung. Rechts gibt es
 | **Einfluss** | Matrix der lokalen Exponenten: Um wie viel Prozent ändert sich jede gesuchte Größe, wenn ein Eingang um 1 % steigt? Das ist der Kern der Intuition: Was groß ist, treibt das Ergebnis. |
 | **Nachweise** | Auslastung jedes Nachweises; 100 % ist die Grenze. |
 | **Rechengang** | Wie die Zahl entsteht, Block für Block mit eingesetzten Werten und dem Potenzgesetz am Arbeitspunkt. |
-| **Bestes** | Vorschlag der Optimierung: Ziel und erlaubte Größen stehen in der Frage unter „Optimierung“, alle Nachweise werden eingehalten, auch über mehrere Lastfälle. |
+| **Bestes** | Vorschlag der Optimierung: Ziel und erlaubte Größen stehen in der Frage unter „Optimierung“, alle Nachweise werden eingehalten, auch über mehrere Auslegungsfälle. |
 | **Rechnung** | Was gerechnet wurde: Ausschnitt des Modells, Startwerte, gewählte Fälle, Hinweise. |
 
 Unten zeigt der **Verlauf** eine gesuchte Größe über einem Eingang, mit den Grenzen der
@@ -90,8 +90,8 @@ braucht: von den bekannten Größen links Schritt für Schritt zu den gesuchten.
 ![Streubereich](bilder/07_streubereich.png)
 
 Ist eine Größe im Modell `unsicher`, zeigt die Antwort zu jedem Wert, wie weit er streut, und
-in „Einfluss“, welcher Eingang wie viel zur Streuung beiträgt. Ein Nachweis hält dann
-entweder sicher, nur am Wert oder gar nicht.
+in „Einfluss“, welcher Eingang wie viel zur Streuung beiträgt. Ein Nachweis ist dann
+entweder sicher, nur am Wert oder gar nicht erfüllt.
 
 ![Frage über einen Bereich](bilder/08_frage_ueber_bereich.png)
 

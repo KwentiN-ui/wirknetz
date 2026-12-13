@@ -285,7 +285,7 @@ pub(crate) fn BereichKopf() -> impl IntoView {
                 ));
                 view! {
                     <span class="bereich-schlechteste" class:verletzt=!haelt>
-                        {t!(format!("Im ganzen Bereich: {n} {} {zahl} an der schlechtesten Stelle ({})", if haelt { t!("hält, mit", "holds, with") } else { t!("hält nicht:", "fails:") }, stelle_satz(&e.stelle, &a.verzeichnis)), format!("Over the whole range: {n} {} {zahl} at the worst point ({})", if haelt { t!("hält, mit", "holds, with") } else { t!("hält nicht:", "fails:") }, stelle_satz(&e.stelle, &a.verzeichnis)))}
+                        {t!(format!("Im ganzen Bereich: {n} {} {zahl} an der schlechtesten Stelle ({})", if haelt { t!("erfüllt, mit", "holds, with") } else { t!("nicht erfüllt:", "fails:") }, stelle_satz(&e.stelle, &a.verzeichnis)), format!("Over the whole range: {n} {} {zahl} at the worst point ({})", if haelt { t!("erfüllt, mit", "holds, with") } else { t!("nicht erfüllt:", "fails:") }, stelle_satz(&e.stelle, &a.verzeichnis)))}
                     </span>
                     " "
                     {sprung(&s, "kopf", titel, gehe)}
@@ -372,7 +372,7 @@ pub(crate) fn NachweisStelle(name: BlockName) -> impl IntoView {
             );
             let satz = if haelt {
                 t!(format!(
-                    "hält im ganzen Bereich; am schlechtesten {} ({})",
+                    "erfüllt im ganzen Bereich; am schlechtesten {} ({})",
                     nachweiszahl(band, e.wert),
                     stelle_satz(&e.stelle, &a.verzeichnis)
                 ), format!(
@@ -382,7 +382,7 @@ pub(crate) fn NachweisStelle(name: BlockName) -> impl IntoView {
                 ))
             } else {
                 t!(format!(
-                    "hält nicht im ganzen Bereich: am schlechtesten {} ({})",
+                    "nicht im ganzen Bereich erfüllt: am schlechtesten {} ({})",
                     nachweiszahl(band, e.wert),
                     stelle_satz(&e.stelle, &a.verzeichnis)
                 ), format!(
