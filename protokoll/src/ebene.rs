@@ -976,6 +976,7 @@ mod tests {
                 menge: crate::Wertemenge::Stetig,
                 anschluss: false,
                 lauf: crate::Laufrolle::Verlauf { lauf: "t".into() },
+                formel: None,
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -1200,6 +1201,7 @@ mod tests {
                 menge: crate::Wertemenge::Stetig,
                 anschluss: false,
                 lauf: crate::Laufrolle::Keine,
+                formel: None,
             }],
         });
     }

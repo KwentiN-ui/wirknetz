@@ -3696,6 +3696,18 @@ fn Knotenbild(
             // Verlauf `x(t)` und Laufgröße `t ∈ 0 … T`: das Zeichen mit seiner Rolle, davor
             // ein kleines Bild (Welle für den Verlauf, Pfeil für die Laufgröße).
             let zeichen = g.lauf.zeichen(g.name.als_str());
+            // Mit Formel (`quantity A [m^2] = Formel`): `A = Formel` statt eines eigenen
+            // Blocks.
+            let zeichen = match &g.formel {
+                Some(f) => format!("{zeichen} = {f}"),
+                None => zeichen,
+            };
+            let formel_titel = g.formel.as_ref().map(|_| {
+                view! { <title>{t!(
+                    format!("{zeichen}: Formel der Größe, in den Eigenschaften bearbeiten"),
+                    format!("{zeichen}: formula of the quantity, edit it in the properties")
+                )}</title> }
+            });
             let zeilen = if g.beschreibung.is_empty() {
                 view! { <text x=cx y=cy + 4.0 text-anchor="middle">{kurz_auf(&zeichen, platz)}</text> }.into_any()
             } else {
@@ -3721,6 +3733,7 @@ fn Knotenbild(
                 {rollenbild}
                 {zeilen}
                 {marke}
+                {formel_titel}
             }
             .into_any()
         }

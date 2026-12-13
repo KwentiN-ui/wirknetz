@@ -71,6 +71,17 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
         },
         anschluss: groesse.ist_anschluss(),
         lauf: protokoll::Laufrolle::Keine,
+        formel: None,
+    }
+}
+
+/// Die Formel der Kurzform `quantity A [m^2] = Formel` einer Größe (rechte Seite), wie
+/// sie sich schreibt; `None` ohne.
+pub(crate) fn groessenformel<E: Ebene>(modell: &Modell<E>, g: GroesseId<E>) -> Option<String> {
+    let block = modell.block(modell.formel_der_groesse(g)?)?;
+    match block.inhalt() {
+        Inhalt::Gleichung { rechts, .. } => Some(formel(modell, rechts)),
+        _ => None,
     }
 }
 
@@ -95,6 +106,7 @@ pub(crate) fn zusatzgroesse_info(groesse: &wirknetz_kern::Groesse) -> GroesseInf
         menge: protokoll::Wertemenge::Stetig,
         anschluss: false,
         lauf: protokoll::Laufrolle::Keine,
+        formel: None,
     }
 }
 

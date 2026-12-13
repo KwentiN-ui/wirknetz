@@ -60,14 +60,21 @@ fn nach_text(grund: (f64, f64), zeichen: usize, einzug: f64) -> (f64, f64) {
 
 /// Kasten einer Größe: Die Beschreibung steht darin über dem Zeichen; sehr lange kürzt der
 /// Browser (die ganze steht im Kärtchen).
-fn groesse_masse(g: &wirknetz_kern::Groesse, rolle: &protokoll::Laufrolle) -> (f64, f64) {
+fn groesse_masse(
+    g: &wirknetz_kern::Groesse,
+    rolle: &protokoll::Laufrolle,
+    formel: Option<&str>,
+) -> (f64, f64) {
     // Ein Verlauf und eine Laufgröße tragen vor dem Zeichen ein kleines Bild (zwei Zeichen).
     let bild = if *rolle == protokoll::Laufrolle::Keine {
         0
     } else {
         2
     };
-    let zeichen = (rolle.zeichen(g.name()).chars().count() + bild).max(
+    // Mit Formel steht `A = Formel` in der Zeile des Zeichens, gekürzt wie eine
+    // Beschreibung.
+    let formel = formel.map_or(0, |f| (f.chars().count() + 3).min(BESCHREIBUNG_ZEICHEN));
+    let zeichen = (rolle.zeichen(g.name()).chars().count() + bild + formel).max(
         g.beschreibung()
             .map_or(0, |b| b.chars().count().min(BESCHREIBUNG_ZEICHEN)),
     );
@@ -281,6 +288,9 @@ struct Elemente<E: Ebene> {
     teile: Vec<TeilId<E>>,
     /// Werkzeuge als je ein Knoten (nur auf der obersten Ebene).
     werkzeuge: Vec<Werkzeugknoten<E>>,
+    /// Blöcke der Kurzform `quantity A [m^2] = Formel` mit ihrer Größe: kein eigener
+    /// Knoten, ihre Linien gehen von der Größe aus.
+    formeln: Vec<(BlockId<E>, GroesseId<E>)>,
 }
 
 /// Ein Werkzeug der Ebene mit allem, was der Knoten braucht.
@@ -311,8 +321,15 @@ impl Elemente<Modellebene> {
                     !matches!(b.inhalt(), Inhalt::Katalogspalte { .. })
                         && m.block_herkunft(*id).is_some_and(|h| h.pfad().is_empty())
                         && !m.ist_innenblock(*id)
+                        && m.groesse_der_formel(*id).is_none()
                 })
                 .map(|(id, _)| id)
+                .collect(),
+            formeln: m
+                .bloecke()
+                .iter()
+                .filter_map(|(id, _)| Some((id, m.groesse_der_formel(id)?)))
+                .filter(|(id, _)| m.block_herkunft(*id).is_some_and(|h| h.pfad().is_empty()))
                 .collect(),
             // Auswahlen aus Teilen heißen nach ihrem Pfad (`s1.Werkstoff`).
             auswahlen: m
@@ -355,12 +372,20 @@ impl Elemente<Modellebene> {
 impl Elemente<wirknetz_kern::Bausteinebene> {
     /// Die eigene Ebene eines Bausteins.
     fn baustein(b: &Baustein) -> Self {
+        let netz = b.beschreibung();
         Self {
             groessen: b.groessen().map(|(id, _)| id).collect(),
             bloecke: b
                 .bloecke()
-                .filter(|(_, k)| !matches!(k.inhalt(), Inhalt::Katalogspalte { .. }))
+                .filter(|(id, k)| {
+                    !matches!(k.inhalt(), Inhalt::Katalogspalte { .. })
+                        && netz.groesse_der_formel(*id).is_none()
+                })
                 .map(|(id, _)| id)
+                .collect(),
+            formeln: b
+                .bloecke()
+                .filter_map(|(id, _)| Some((id, netz.groesse_der_formel(id)?)))
                 .collect(),
             auswahlen: b.auswahlen().map(|(id, _)| id).collect(),
             teile: b.teile().map(|(id, _)| id).collect(),
@@ -406,13 +431,15 @@ fn zeichne<E: Ebene>(
         };
         let z = stelle(Element::Groesse(g));
         let lauf = crate::text::laufrolle(netz, g);
-        let masse = groesse_masse(groesse, &lauf);
+        let formel = crate::text::groessenformel(netz, g);
+        let masse = groesse_masse(groesse, &lauf, formel.as_deref());
         roh.push((
             z.erste,
             0,
             Roh {
                 element: Ebenenelement::Groesse(protokoll::GroesseInfo {
                     lauf,
+                    formel,
                     ..groesse_angaben(groesse, Herkunft::direkt(groesse.name()))
                 }),
                 zeilen: z,
@@ -531,7 +558,7 @@ fn zeichne<E: Ebene>(
     // stabil.
     roh.sort_by_key(|(zeile, art, _)| (*zeile, *art));
     let roh: Vec<Roh<E>> = roh.into_iter().map(|(_, _, r)| r).collect();
-    let verbindungen = verbindungen(netz, &roh, &el.werkzeuge);
+    let verbindungen = verbindungen(netz, &roh, &el.werkzeuge, &el.formeln);
     Gezeichnet { roh, verbindungen }
 }
 
@@ -553,7 +580,7 @@ fn aussen_benutzt<E: Ebene>(
     el: &Elemente<E>,
 ) -> HashMap<TeilId<E>, BTreeSet<String>> {
     let mut benutzt: HashMap<TeilId<E>, BTreeSet<String>> = HashMap::new();
-    for &b in &el.bloecke {
+    for &b in el.bloecke.iter().chain(el.formeln.iter().map(|(b, _)| b)) {
         let Some(block) = netz.block(b) else {
             continue;
         };
@@ -577,6 +604,7 @@ fn verbindungen<E: Ebene>(
     netz: &Modell<E>,
     roh: &[Roh<E>],
     werkzeuge: &[Werkzeugknoten<E>],
+    formeln: &[(BlockId<E>, GroesseId<E>)],
 ) -> BTreeSet<(usize, usize, Verbindungsart)> {
     let mut werkzeug_nr: HashMap<wirknetz_kern::id::WerkzeugId<E>, usize> = HashMap::new();
     let mut groesse_nr: HashMap<GroesseId<E>, usize> = HashMap::new();
@@ -611,11 +639,21 @@ fn verbindungen<E: Ebene>(
         })
     };
     let mut verbindungen = BTreeSet::new();
-    for (&b, &i) in &block_nr {
+    // Die Blöcke mit eigenem Knoten und die Formeln von Größen: deren Linien gehen von der
+    // Größe aus, ohne die zu ihr selbst.
+    let quellen = block_nr.iter().map(|(&b, &i)| (b, i, None)).chain(
+        formeln
+            .iter()
+            .filter_map(|&(b, g)| Some((b, *groesse_nr.get(&g)?, Some(g)))),
+    );
+    for (b, i, selbst) in quellen {
         let Some(block) = netz.block(b) else {
             continue;
         };
         for g in block.ports() {
+            if Some(g) == selbst {
+                continue;
+            }
             let Some(j) = ziel(g) else {
                 continue;
             };
@@ -688,7 +726,12 @@ fn verbindungen<E: Ebene>(
             }
         }
         for b in &w.nutzer {
-            if let Some(&j) = block_nr.get(b) {
+            // Ein Block der Kurzform nutzt es über seine Größe.
+            let knoten = block_nr.get(b).copied().or_else(|| {
+                let (_, g) = formeln.iter().find(|(f, _)| f == b)?;
+                groesse_nr.get(g).copied()
+            });
+            if let Some(j) = knoten {
                 verbindungen.insert((j, i, Verbindungsart::Port));
             }
         }
@@ -2620,7 +2663,12 @@ fn rang(element: &Ebenenelement, nadel: &[String]) -> Option<u16> {
     let (name, rest) = match element {
         Ebenenelement::Groesse(g) => (
             g.name.to_string(),
-            format!("{} {}", g.beschreibung, g.einheit),
+            format!(
+                "{} {} {}",
+                g.beschreibung,
+                g.einheit,
+                g.formel.as_deref().unwrap_or_default()
+            ),
         ),
         Ebenenelement::Block(b) => (b.name.to_string(), b.formel.clone()),
         Ebenenelement::Auswahl(a) => (a.name.to_string(), String::new()),
@@ -2714,11 +2762,14 @@ impl Bestand {
                 matches!(oben.roh.get(j).map(|r| &r.element),
                     Some(Ebenenelement::Block(b)) if b.form != protokoll::BlockForm::Ungleichung)
             };
+            // Eine Größe mit Formel legt ihre Formel fest.
             let an_block = |i: usize| {
-                oben.verbindungen.iter().any(|(a, b, art)| {
-                    *art == Verbindungsart::Port
-                        && ((*a == i && legt_fest(*b)) || (*b == i && legt_fest(*a)))
-                })
+                matches!(oben.roh.get(i).map(|r| &r.element),
+                    Some(Ebenenelement::Groesse(g)) if g.formel.is_some())
+                    || oben.verbindungen.iter().any(|(a, b, art)| {
+                        *art == Verbindungsart::Port
+                            && ((*a == i && legt_fest(*b)) || (*b == i && legt_fest(*a)))
+                    })
             };
             for (i, r) in oben.roh.iter().enumerate() {
                 if let Ebenenelement::Groesse(g) = &r.element

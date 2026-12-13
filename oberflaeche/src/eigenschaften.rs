@@ -816,6 +816,59 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
         }
     };
     let nachweis2 = nachweis.clone();
+    // Die Formel der Kurzform `quantity A [m^2] = Formel`: setzen, ändern, leer wegnehmen.
+    let hat_formel = g.formel.is_some();
+    let formel = RwSignal::new(g.formel.clone().unwrap_or_default());
+    let formel_setzen = {
+        let name = name.clone();
+        move || {
+            let Some(f) = formel.try_get_untracked() else {
+                return;
+            };
+            b.fuehre(
+                Befehl::Groessenformel {
+                    name: name.clone(),
+                    formel: f.clone(),
+                },
+                if f.trim().is_empty() {
+                    t!("Formel entfernt", "Formula removed")
+                } else {
+                    t!("Formel gesetzt", "Formula set")
+                },
+            );
+        }
+    };
+    let formel_setzen2 = formel_setzen.clone();
+    let als_block = {
+        let name = name.clone();
+        move |_| {
+            b.fuehre(
+                Befehl::FormelAlsBlock {
+                    groesse: name.clone(),
+                },
+                t!(
+                    "Als eigener Block geschrieben, z. B. für Fälle oder einen Nachweis",
+                    "Written as a block of its own, e.g. for cases or a check"
+                ),
+            );
+        }
+    };
+    let formel_zeile = view! {
+        <div class="eigenschaft-feld groessen-formel" data-groessen-formel="" style:display=move || if ist_lauf() { "none" } else { "" }
+            title=t!("Kurz für einen gleichnamigen Block: quantity A [m^2] = Formel. Leer: keine Formel.", "Short for a block of the same name: quantity A [m^2] = formula. Empty: no formula.")>
+            <span>{t!("Formel", "Formula")}</span>
+            <span class="name">{name.clone()}</span>" = "
+            <input type="text" data-feld="formel" placeholder=t!("z. B. pi*d^2/4", "e.g. pi*d^2/4")
+                prop:value=move || formel.get()
+                on:input=move |ev| formel.set(event_target_value(&ev))
+                on:change=move |_| formel_setzen()
+                on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); formel_setzen2(); }
+            />
+            {hat_formel.then(|| view! {
+                <button type="button" data-knopf="formel-als-block" title=t!("Schreibt die Formel als eigenen Block block A: A = …; für Fälle, Stufen oder mehr", "Writes the formula as a block of its own block A: A = …; for cases, steps or more") on:click=als_block>{t!("als Block", "as block")}</button>
+            })}
+        </div>
+    };
     let entfernen = {
         let name = name.clone();
         move |_| {
@@ -850,6 +903,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             }
             // Ein Verlauf bekommt seinen Startwert gleich beim Bauen, nicht erst in der Frage.
             {startwert}
+            {formel_zeile}
             <label class="eigenschaft-feld" style:display=move || if ist_lauf() { "none" } else { "" }>
                 <span>{t!("Art", "Kind")}</span>
                 <select data-feld="art" on:change=move |ev| { art.try_set(art_aus(&event_target_value(&ev))); aendern_art(); }>
@@ -1520,9 +1574,35 @@ fn BlockBearbeiten(blk: BlockInfo, zeilen: protokoll::Zeilen, b: Bearbeiten) -> 
             );
         }
     };
+    // Ein Block `A: A = Formel` zu einer Größe A ohne Formel geht in ihre Zeile.
+    let in_groesse = (blk.form == BlockForm::Gleichung
+        && blk
+            .formel
+            .split_once('=')
+            .is_some_and(|(links, _)| links.trim() == name)
+        && bildstand.is_some_and(|s| {
+            s.groessen()
+                .iter()
+                .any(|g| g.name.als_str() == name && g.formel.is_none() && !matches!(g.lauf, protokoll::Laufrolle::Laufgroesse { .. }))
+        }))
+    .then(|| {
+        let name = name.clone();
+        view! {
+            <p class="in-groesse">
+                <button type="button" data-knopf="block-als-formel" title=t!(
+                    format!("Schreibt die Formel in die Zeile der Größe: quantity {name} [...] = …; der Block verschwindet aus dem Bild"),
+                    format!("Writes the formula into the quantity's line: quantity {name} [...] = …; the block disappears from the picture")
+                ) on:click=move |_| b.fuehre(
+                    Befehl::BlockAlsFormel { block: name.clone() },
+                    t!("Formel steht jetzt bei der Größe", "The formula is now on the quantity"),
+                )>{t!("In die Größe schreiben", "Write into the quantity")}</button>
+            </p>
+        }
+    });
     view! {
         <div class="bearbeiten" data-bearbeiten="block">
             <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="block" name=name.clone() b/></label>
+            {in_groesse}
             {jetzt.is_some().then(|| view! { <div class="leiter" role="group" aria-label=t!("Wissensform", "Form of knowledge")>{leiter}</div> })}
             // Offen ist nur der Editor des blauen Reiters.
             <div class="stufen-editor" style:display=move || (formel_offen.get() && jetzt != Some(3)).then_some("none")>{editor}</div>

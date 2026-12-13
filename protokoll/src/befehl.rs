@@ -168,6 +168,26 @@ pub enum Befehl {
         /// Neue Angaben; ihr Name wird nicht benutzt.
         angaben: Groessenangaben,
     },
+    /// Die Formel der Kurzform `quantity A [m^2] = Formel` setzen, ersetzen oder (leer)
+    /// wegnehmen.
+    Groessenformel {
+        /// Name der Größe.
+        name: String,
+        /// Die Formel (rechte Seite), wie der Nutzer sie schreibt; leer: keine.
+        formel: String,
+    },
+    /// Die Formel einer Größe in einen gleichnamigen Block `block A: A = Formel`
+    /// umwandeln. Gewählt ist danach der Block.
+    FormelAlsBlock {
+        /// Name der Größe.
+        groesse: String,
+    },
+    /// Einen Block `block A: A = Formel` in die Formel der Größe `A` umwandeln. Gewählt ist
+    /// danach die Größe.
+    BlockAlsFormel {
+        /// Name des Blocks.
+        block: String,
+    },
     /// Ein Element umbenennen, mit allen Verweisen in allen Dateien des Ordners.
     Umbenennen {
         /// Das Element.
