@@ -287,6 +287,7 @@ fn knoten_in_der_ebene() {
             fenster: None,
             frage: None,
             um: None,
+            punkt: None,
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {

@@ -418,6 +418,7 @@ fn bauzustand_im_ebenenbild() {
             fenster: None,
             frage: None,
             um: None,
+            punkt: None,
         })
         .unwrap();
     assert_eq!(bild.bau.ohne_verwendung, vec!["x".to_owned()]);

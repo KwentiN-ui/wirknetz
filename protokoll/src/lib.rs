@@ -48,6 +48,7 @@ mod kasten;
 mod kennung;
 mod lauf;
 mod rechengang;
+mod teilform;
 mod verlauf;
 mod werkzeug;
 
@@ -142,6 +143,7 @@ pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,
     RechengangAnfrage, RechengangAntwort, Schritt, Term,
 };
+pub use teilform::{Teilauswahl, Teilfeld, Teilform, TeilformAnfrage, Teilnachweis};
 pub use verlauf::{
     AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,
     Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL, VerlaufAnfrage,

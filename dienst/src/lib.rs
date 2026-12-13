@@ -32,6 +32,7 @@ mod lauf;
 mod lesen;
 mod ordner;
 mod rechengang;
+mod teilform;
 mod text;
 mod verlauf;
 mod weg;

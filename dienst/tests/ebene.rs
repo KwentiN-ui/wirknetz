@@ -41,6 +41,7 @@ fn anfrage(datei: &str, ebene: Ebenenwahl) -> EbenenAnfrage {
         fenster: None,
         frage: None,
         um: None,
+        punkt: None,
     }
 }
 

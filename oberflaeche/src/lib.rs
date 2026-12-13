@@ -48,6 +48,7 @@ mod skizze;
 mod sortierung;
 mod symbol;
 mod teile;
+mod teilform;
 mod unschaerfe;
 mod verlauf;
 mod wahlverlauf;

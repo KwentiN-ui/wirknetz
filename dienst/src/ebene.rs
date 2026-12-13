@@ -2087,6 +2087,16 @@ impl Bestand {
                         vec![v]
                     })
                 });
+                let am_punkt = match (&anfrage.frage, &anfrage.punkt) {
+                    (None, Some(p)) => self.kurzstatus(
+                        &anfrage.datei.modell(),
+                        modell,
+                        geladen.struktur(),
+                        p,
+                        &inhalt,
+                    ),
+                    _ => None,
+                };
                 Ok(Ebenenbild {
                     rechenstand,
                     kopf: Ebenenkopf {
@@ -2110,6 +2120,7 @@ impl Bestand {
                         werkzeuge: crate::werkzeug::anteile(modell),
                         ..bauzustand(datei.meldungen.jetzt(), None, bilanz(&modell.freiheiten()))
                     },
+                    am_punkt,
                 })
             }
             Ebenenwahl::Baustein(name) => {
@@ -2155,6 +2166,7 @@ impl Bestand {
                             .and_then(|id| modell.freiheiten_im_baustein(id))
                             .map(|f| bilanz(&f)),
                     ),
+                    am_punkt: None,
                 })
             }
         }
@@ -2836,5 +2848,114 @@ impl Bestand {
             .take(FUNDE_HOECHSTENS)
             .map(|(_, f)| f)
             .collect())
+    }
+}
+
+/// Größen, die Texte der Symbole der Teile einer Ebene nennen (`{x}`), mit vollem Namen.
+fn symbolgroessen(inhalt: &Ebeneninhalt) -> Vec<String> {
+    let Ebeneninhalt::Lage(l) = inhalt else {
+        return Vec::new();
+    };
+    let mut namen = Vec::new();
+    for k in &l.knoten {
+        let Ebenenelement::Teil {
+            name,
+            symbol: Some(symbol),
+            ..
+        } = &k.element
+        else {
+            continue;
+        };
+        for f in &symbol.formen {
+            let protokoll::Symbolform::Text { stuecke, .. } = f else {
+                continue;
+            };
+            for s in stuecke {
+                if let protokoll::Symboltextstueck::Groesse(g) = s {
+                    let voll = format!("{}{}{g}", name.als_str(), protokoll::PFAD_TRENNER);
+                    if !namen.contains(&voll) {
+                        namen.push(voll);
+                    }
+                }
+            }
+        }
+    }
+    namen
+}
+
+impl Bestand {
+    /// Ohne Frage auf der obersten Ebene: der Kurzstatus der Teile an einem Punkt, also ihre
+    /// Nachweise (größte Auslastung) und die Werte, die Texte ihrer Symbole nennen.
+    fn kurzstatus(
+        &self,
+        modell_name: &protokoll::ModellName,
+        modell: &Modell,
+        struktur: &wirknetz_kern::Struktur<'_>,
+        punkt: &protokoll::PunktName,
+        inhalt: &Ebeneninhalt,
+    ) -> Option<Verwendungswerte> {
+        // Ein leerer Name heißt: der erste Punkt der Datei.
+        let p = modell
+            .punkte()
+            .iter()
+            .find(|p| punkt.als_str().is_empty() || p.name() == punkt.als_str())?;
+        let im_symbol = symbolgroessen(inhalt);
+        let pfad = TeilPfad::neu("");
+        let mut in_teilen_alle = Vec::new();
+        let mut nachweise_alle = Vec::new();
+        // Je Teil eine eigene Frage: Ein Teil, das der Punkt nicht festlegt, nimmt den
+        // übrigen ihren Status nicht.
+        for t in modell.oberste_teile() {
+            let Some(name) = modell.teil(t).map(|k| k.name().to_owned()) else {
+                continue;
+            };
+            let vorne = format!("{name}{}", protokoll::PFAD_TRENNER);
+            let nachweise: Vec<protokoll::BlockName> =
+                crate::teilform::nachweise_im_teil(modell, t)
+                    .into_iter()
+                    .map(|b| b.name.name().clone())
+                    .collect();
+            let gesucht: Vec<GroesseName> = im_symbol
+                .iter()
+                .filter(|n| n.starts_with(&vorne) && modell.groesse_id(n).is_some())
+                .map(GroesseName::neu)
+                .collect();
+            if nachweise.is_empty() && gesucht.is_empty() {
+                continue;
+            }
+            let frage = crate::teilform::frage_am_punkt(
+                modell_name,
+                modell,
+                struktur,
+                p,
+                &gesucht,
+                nachweise,
+            );
+            let Ok(antwort) = self.frage(&frage) else {
+                continue;
+            };
+            let w = Werte::neu(&frage, Some(&antwort), HashMap::new());
+            in_teilen_alle.extend(
+                in_teilen(modell, inhalt, &pfad, &w)
+                    .into_iter()
+                    .filter(|(n, _, _)| n.als_str().starts_with(&vorne)),
+            );
+            nachweise_alle.extend(
+                nachweise_in_teilen(inhalt, &pfad, &w)
+                    .into_iter()
+                    .filter(|(n, _)| n.als_str() == name),
+            );
+        }
+        let in_teilen = in_teilen_alle
+            .into_iter()
+            .filter(|(n, _, _)| im_symbol.iter().any(|s| s == n.als_str()))
+            .collect();
+        let nachweise_in_teilen = nachweise_alle;
+        Some(Verwendungswerte {
+            pfad,
+            werte: Vec::new(),
+            in_teilen,
+            nachweise_in_teilen,
+        })
     }
 }
