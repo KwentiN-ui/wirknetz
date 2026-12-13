@@ -200,3 +200,32 @@ end
     assert_eq!(bloecke.len(), 1);
     assert_eq!(bloecke[0].name(), "V");
 }
+
+#[test]
+fn formel_setzen_ersetzen_und_wegnehmen() {
+    use wirknetz_kern::quelltext::Elementart;
+    let mut q = quelltext("quantity d [mm]\nquantity A [mm^2] demand  \"Fläche\"  # Kommentar\n");
+    let a = q.finde(Elementart::Groesse, "A", None).unwrap();
+    assert_eq!(q.groessenformel(a), None);
+    q.setze_groessenformel(a, Some("pi*d^2/4")).unwrap();
+    assert!(
+        q.schreibe()
+            .contains("demand = pi*d^2/4  \"Fläche\"  # Kommentar"),
+        "{}",
+        q.schreibe()
+    );
+    assert_eq!(q.groessenformel(a), Some("pi*d^2/4"));
+    q.setze_groessenformel(a, Some("d^2")).unwrap();
+    assert!(
+        q.schreibe().contains("demand = d^2  \"Fläche\""),
+        "{}",
+        q.schreibe()
+    );
+    // Eine unbekannte Größe in der Formel verhindert die Änderung.
+    assert!(q.setze_groessenformel(a, Some("q^2")).is_err());
+    q.setze_groessenformel(a, None).unwrap();
+    assert_eq!(
+        q.schreibe(),
+        "quantity d [mm]\nquantity A [mm^2] demand \"Fläche\"  # Kommentar\n"
+    );
+}

@@ -13,6 +13,75 @@ fn einzug(zeile: &str) -> &str {
 }
 
 impl Quelltext {
+    /// Die Formel der Kurzform in der Zeile der Größe an `platz`, wie sie dasteht (ohne
+    /// `=`); `None` ohne Formel oder wenn dort keine Größe steht.
+    #[must_use]
+    pub fn groessenformel(&self, platz: Platz) -> Option<&str> {
+        let stueck = self
+            .stuecke
+            .get(platz.0)
+            .filter(|s| s.schluessel().is_some_and(|k| k.art == Elementart::Groesse))?;
+        let (wort, rest) = erstes_wort(ohne_kommentar(stueck.text.lines().next()?));
+        (wort != "domain")
+            .then(|| formel_der_groessenzeile(rest))
+            .flatten()
+    }
+
+    /// Setzt die Formel der Kurzform in der Zeile der Größe an `platz`
+    /// (`quantity A [m^2] = Formel "…"`), ersetzt sie oder nimmt sie weg (`None` oder
+    /// leer). Alles andere in der Zeile bleibt zeichengenau; eine neue Formel steht vor
+    /// der Beschreibung, sonst am Ende des Inhalts.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::KeinPlatz`], wenn dort keine Größe steht (eine Laufgröße hat
+    /// keine Formel); sonst wie [`Quelltext::ersetze`]: etwa eine unlesbare Formel oder
+    /// ein Block gleichen Namens. Der Quelltext bleibt dann unverändert.
+    pub fn setze_groessenformel(
+        &mut self,
+        platz: Platz,
+        formel: Option<&str>,
+    ) -> Result<(), Aenderungsfehler> {
+        let stueck = self
+            .stuecke
+            .get(platz.0)
+            .filter(|s| s.schluessel().is_some_and(|k| k.art == Elementart::Groesse))
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        let zeile = stueck.text.lines().next().unwrap_or_default();
+        let inhalt = ohne_kommentar(zeile);
+        let (wort, rest) = erstes_wort(inhalt);
+        if wort == "domain" {
+            return Err(Aenderungsfehler::KeinPlatz { platz });
+        }
+        let ab = |s: &str| s.as_ptr().addr() - zeile.as_ptr().addr();
+        let formel = formel.map(str::trim).filter(|f| !f.is_empty());
+        let mut neu = zeile.to_owned();
+        if let Some(alt) = formel_der_groessenzeile(rest) {
+            // Von `=` (samt Leerraum davor) bis hinter die alte Formel.
+            let gleich = zeile.get(..ab(alt)).and_then(|t| t.rfind('=')).unwrap_or(0);
+            let von = zeile.get(..gleich).map_or(gleich, |t| t.trim_end().len());
+            let mut bis = ab(alt) + alt.len();
+            let ersatz = match formel {
+                Some(f) => format!(" = {f}"),
+                None => {
+                    // Ohne Formel trennt ein Leerzeichen vom Rest der Zeile.
+                    let danach = zeile.get(bis..).unwrap_or_default();
+                    bis += danach.len() - danach.trim_start().len();
+                    if danach.trim().is_empty() { "" } else { " " }.to_owned()
+                }
+            };
+            neu.replace_range(von..bis, &ersatz);
+        } else if let Some(f) = formel {
+            let stelle = inhalt.find('"').map_or_else(
+                || ab(inhalt) + inhalt.trim_end().len(),
+                |i| ab(inhalt) + inhalt.get(..i).map_or(i, |t| t.trim_end().len()),
+            );
+            neu.insert_str(stelle, &format!(" = {f}"));
+        } else {
+            return Ok(());
+        }
+        self.ersetze(platz, &neu)
+    }
+
     /// Macht aus der Größe an `platz` mit Formel (`quantity A [m^2] = pi*d^2/4`) die Größe
     /// ohne Formel und direkt dahinter den Block `block A: A = pi*d^2/4`.
     ///
@@ -26,40 +95,17 @@ impl Quelltext {
             .get(platz.0)
             .filter(|s| s.schluessel().is_some_and(|k| k.art == Elementart::Groesse))
             .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
-        let text = stueck.text.clone();
-        let zeile = text.lines().next().unwrap_or_default();
-        let inhalt = ohne_kommentar(zeile);
-        let (_, rest) = erstes_wort(inhalt);
+        let zeile = stueck.text.lines().next().unwrap_or_default();
+        let (_, rest) = erstes_wort(ohne_kommentar(zeile));
         let name = super::kopfname_stueck(Elementart::Groesse, rest);
         let formel =
-            formel_der_groessenzeile(rest).ok_or_else(|| Aenderungsfehler::NichtUmwandelbar {
-                name: name.to_owned(),
-            })?;
-        // Von `=` bis vor die Beschreibung (oder das Ende des Inhalts) samt Leerraum davor.
-        let ab = |s: &str| s.as_ptr().addr() - text.as_ptr().addr();
-        let ende = ab(formel) + formel.len();
-        let gleich = text
-            .get(..ab(formel))
-            .and_then(|t| t.rfind('='))
-            .unwrap_or(0);
-        let von = text.get(..gleich).map_or(gleich, |t| t.trim_end().len());
-        let hinten = text.get(ende..).unwrap_or_default();
-        let mut groesse = format!("{}{}", text.get(..von).unwrap_or_default(), {
-            if hinten.trim_start().starts_with('"') {
-                format!(" {}", hinten.trim_start())
-            } else {
-                hinten.to_owned()
-            }
-        });
-        if groesse.ends_with('\n') {
-            groesse.pop();
-            if groesse.ends_with('\r') {
-                groesse.pop();
-            }
-        }
+            self.groessenformel(platz)
+                .ok_or_else(|| Aenderungsfehler::NichtUmwandelbar {
+                    name: name.to_owned(),
+                })?;
         let block = format!("{}block {name}: {name} = {formel}", einzug(zeile));
         let mut neu = self.clone();
-        neu.ersetze(platz, &groesse)?;
+        neu.setze_groessenformel(platz, None)?;
         neu.fuege_ein(Einfuegeort::Nach(platz), &block)?;
         *self = neu;
         Ok(())
@@ -102,34 +148,21 @@ impl Quelltext {
         let groesse_platz = self
             .finde(Elementart::Groesse, &name, schluessel.baustein.as_deref())
             .ok_or_else(nicht)?;
-        let groesse = self.stuecke.get(groesse_platz.0).ok_or_else(nicht)?;
-        let gzeile = groesse.text.lines().next().unwrap_or_default();
-        let ginhalt = ohne_kommentar(gzeile);
-        let (gwort, grest) = erstes_wort(ginhalt);
-        if gwort == "domain" || formel_der_groessenzeile(grest).is_some() {
+        if self.groessenformel(groesse_platz).is_some()
+            || self
+                .stuecke
+                .get(groesse_platz.0)
+                .is_some_and(|g| erstes_wort(&g.text).0 == "domain")
+        {
             return Err(nicht());
         }
-        // ` = Formel` vor die Beschreibung, sonst ans Ende des Inhalts.
-        let ab = |s: &str| s.as_ptr().addr() - gzeile.as_ptr().addr();
-        let stelle = ginhalt
-            .find('"')
-            .map_or(ab(ginhalt) + ginhalt.trim_end().len(), |i| {
-                ab(ginhalt) + ginhalt.get(..i).map_or(i, |t| t.trim_end().len())
-            });
-        let mut neue_zeile = gzeile.to_owned();
-        let einschub = format!(" = {rechts}");
-        neue_zeile.insert_str(stelle, &einschub);
         let mut neu = self.clone();
         // Erst den Block entfernen, sonst gäbe es ihn zweimal.
-        let (erst, dann) = (platz, groesse_platz);
-        neu.entferne(erst)?;
-        let dann = if dann.0 > erst.0 {
-            neu.finde(Elementart::Groesse, &name, schluessel.baustein.as_deref())
-                .ok_or_else(nicht)?
-        } else {
-            dann
-        };
-        neu.ersetze(dann, neue_zeile.trim_end_matches(['\r', '\n']))?;
+        neu.entferne(platz)?;
+        let dann = neu
+            .finde(Elementart::Groesse, &name, schluessel.baustein.as_deref())
+            .ok_or_else(nicht)?;
+        neu.setze_groessenformel(dann, Some(rechts))?;
         *self = neu;
         Ok(())
     }
