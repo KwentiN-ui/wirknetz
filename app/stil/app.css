@@ -371,3 +371,36 @@ td.eingang:hover { text-decoration: underline; }
 .einfluss-rahmen { overflow-x: auto; max-width: 100%; }
 table.einfluss th.anteil { white-space: normal; min-width: 7rem; }
 select.verlauf-wahl { margin-left: 0.4rem; max-width: 18rem; }
+
+/* Diskrete Wahlen, Nachbarwahl, Verlauf über alle Zeilen einer Auswahl. */
+.wahlen { display: flex; flex-direction: column; gap: 0.35rem; }
+.wahl-zeile label { display: flex; align-items: center; gap: 0.4rem; }
+.wahl-zeile .name { font-family: var(--mono); font-size: 12px; }
+.wahl-zeile select { flex: 1; min-width: 0; }
+.wahl-zeile .katalog-werte { display: block; font-size: 11px; margin-top: 0.1rem; }
+.ergebnis-nachbarn { font-size: 11px; }
+.naechste button { margin-right: 0.3rem; }
+.nachbarwahl { margin: 0.25rem 0; }
+.nachbarwahl > button.aufklapper { background: none; border: none; padding: 0; text-align: left; cursor: pointer; font-size: 13px; color: var(--text); }
+table.nachbarn { font-size: 12px; }
+table.nachbarn td.verletzt { color: var(--senkt); font-weight: 600; }
+table.nachbarn td.erfuellt { color: var(--steigt); }
+.wahlverlauf.rechnet { opacity: 0.7; }
+.wahlverlauf-svg { display: block; font-size: 12px; user-select: none; }
+.wahlverlauf-svg text { fill: var(--text); }
+.wahlverlauf-svg .streifen-titel { font-weight: 600; }
+.wahlverlauf-svg .streifen-einheit, .wahlverlauf-svg .skala { fill: var(--leise); font-size: 11px; }
+.wahlverlauf-svg .gitter { stroke: var(--linie); stroke-width: 0.5; }
+.wahlverlauf-svg .null { stroke: var(--leise); stroke-width: 0.8; }
+.wahlverlauf-svg .saeule { fill: var(--akzent); fill-opacity: 0.4; pointer-events: none; }
+.wahlverlauf-svg .saeule.gewaehlt { fill-opacity: 1; }
+.wahlverlauf-svg .saeule.verletzt { fill: var(--senkt); }
+.wahlverlauf-svg .saeule.ohne { fill: var(--blass); }
+.wahlverlauf-svg .zeile { cursor: pointer; }
+.wahlverlauf-svg .zeile-flaeche { fill: transparent; }
+.wahlverlauf-svg .zeile:hover .zeile-flaeche { fill: var(--akzent-leise); fill-opacity: 0.5; }
+.wahlverlauf-svg .zeile.gewaehlt .zeile-name { font-weight: 700; }
+.wahlverlauf-svg .zeile-name { font-size: 11px; }
+.verlauf-zahlen td.verletzt { color: var(--senkt); font-weight: 600; }
+.wahlverlauf-svg line, .wahlverlauf-svg .streifen-titel, .wahlverlauf-svg .streifen-einheit, .wahlverlauf-svg .skala { pointer-events: none; }
+table.nachbarn td, table.nachbarn th { white-space: nowrap; }

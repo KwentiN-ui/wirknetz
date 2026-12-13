@@ -91,6 +91,9 @@ pub struct Ergebniszeile {
     pub beschreibung: String,
     /// Wert mit Einheit, oder ein Satz, warum es keine Zahl gibt.
     pub wert: Ergebniswert,
+    /// Bei einer Größe mit Wertemenge, die stetig gelöst ist: zwischen welchen erlaubten
+    /// Werten sie liegt.
+    pub nachbarn: Option<String>,
 }
 
 /// Wert einer gesuchten Größe.
@@ -129,10 +132,18 @@ pub fn ergebnisse(a: &Antwort) -> Vec<Ergebniszeile> {
                         .collect(),
                 ),
             };
+            let nachbarn = match e {
+                Fruehergebnis::MitZahl(z) => z
+                    .nachbarn
+                    .as_ref()
+                    .and_then(super::diskret::wahlbild::nachbarn_text),
+                Fruehergebnis::OhneZahl(_) => None,
+            };
             Ergebniszeile {
                 beschreibung: info.map(|i| i.beschreibung.clone()).unwrap_or_default(),
                 name,
                 wert,
+                nachbarn,
             }
         })
         .collect()

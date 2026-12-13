@@ -169,32 +169,56 @@ pub fn VerlaufUnten() -> Element {
     };
     let bekannte = stand.bekannte();
     let wahl = stand.verlaufswahl().cloned();
+    let wahlverlauf = stand.wahlverlaufwahl().cloned();
+    let auswahlen: Vec<protokoll::AuswahlName> = stand
+        .frage
+        .wahlen
+        .iter()
+        .map(|w| w.auswahl.clone())
+        .collect();
     let verzeichnis = lage.gute().map(|a| a.verzeichnis).unwrap_or_default();
     rsx! {
         div { class: "verlauf",
             div { class: "verlauf-kopf",
                 span { class: "leise", {t!("Verlauf über", "Curve over")} }
-                if bekannte.is_empty() {
+                if bekannte.is_empty() && auswahlen.is_empty() {
                     span { class: "leise", {t!(" – die Frage hat noch keine bekannte Größe.", " – the question has no known quantity yet.")} }
                 }
-                if !bekannte.is_empty() {
+                if !bekannte.is_empty() || !auswahlen.is_empty() {
                     select {
                         class: "verlauf-wahl",
-                        title: t!("Über welche bekannte Größe der Verlauf läuft", "Which known quantity the curve runs over"),
+                        title: t!("Worüber der Verlauf läuft: eine bekannte Größe oder alle Zeilen einer Auswahl", "What the plot runs over: a known quantity or all rows of a choice"),
                         onchange: {
                             let bekannte = bekannte.clone();
+                            let auswahlen = auswahlen.clone();
                             move |e: Event<FormData>| {
-                                let g = e.value().parse::<usize>().ok().and_then(|i| bekannte.get(i).cloned());
-                                lage.aendere(move |s| s.zeige_verlauf(g));
+                                let wert = e.value();
+                                if let Some(a) = wert.strip_prefix('a').and_then(|i| i.parse::<usize>().ok()).and_then(|i| auswahlen.get(i).cloned()) {
+                                    lage.aendere(move |s| s.zeige_wahlverlauf(Some(a)));
+                                } else {
+                                    let g = wert.parse::<usize>().ok().and_then(|i| bekannte.get(i).cloned());
+                                    lage.aendere(move |s| {
+                                        s.zeige_wahlverlauf(None);
+                                        s.zeige_verlauf(g);
+                                    });
+                                }
                             }
                         },
-                        option { value: "-", selected: wahl.is_none(), {t!("– keiner –", "– none –")} }
+                        option { value: "-", selected: wahl.is_none() && wahlverlauf.is_none(), {t!("– keiner –", "– none –")} }
                         for (i, g) in bekannte.iter().enumerate() {
                             option {
                                 key: "{g}",
                                 value: "{i}",
                                 selected: wahl.as_ref().is_some_and(|w| &w.ueber == g),
                                 {super::lesen::im_satz(g, &verzeichnis)}
+                            }
+                        }
+                        for (i, a) in auswahlen.iter().enumerate() {
+                            option {
+                                key: "a{a}",
+                                value: "a{i}",
+                                selected: wahlverlauf.as_ref() == Some(a),
+                                {t!(format!("alle Zeilen von {a}"), format!("all rows of {a}"))}
                             }
                         }
                     }
@@ -204,7 +228,9 @@ pub fn VerlaufUnten() -> Element {
                     Schlauchschalter {}
                 }
             }
-            if wahl.is_some() {
+            if let Some(a) = wahlverlauf.clone() {
+                super::diskret::WahlverlaufUnten { auswahl: a }
+            } else if wahl.is_some() {
                 Streifen {}
             } else if !stand.bekannte().is_empty() {
                 p { class: "leise",

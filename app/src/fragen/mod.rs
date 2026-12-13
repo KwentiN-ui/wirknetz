@@ -10,6 +10,7 @@
 mod antwort;
 mod band;
 mod daten;
+mod diskret;
 mod lauf;
 mod lesen;
 mod rechengang;
@@ -56,6 +57,8 @@ pub struct Fragenzustand {
     pub verlauf: verlauf::Verlaufszustand,
     /// Die Verläufe über x.
     pub lauf: lauf::Laufzustand,
+    /// Der Verlauf über eine Auswahl.
+    pub diskret: diskret::Wahlzustand,
 }
 
 impl Fragenzustand {
@@ -74,6 +77,7 @@ impl Fragenzustand {
             bereich: Rechnung::neu(),
             verlauf: verlauf::Verlaufszustand::neu(),
             lauf: lauf::Laufzustand::neu(),
+            diskret: diskret::Wahlzustand::neu(),
         }
     }
 }

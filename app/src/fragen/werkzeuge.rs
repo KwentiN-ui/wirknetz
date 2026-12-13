@@ -243,6 +243,7 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
             }
         }
         }
+        super::diskret::NachbarWirkung { antwort: antwort.clone() }
     }
 }
 
