@@ -20,8 +20,8 @@ use crate::zeiger::{Lagepunkt, Schirmpunkt};
 /// Ein offenes Formular am Bild.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Dialog {
-    /// Neue Größe: Name, Einheit, Beschreibung, Art.
-    NeueGroesse,
+    /// Neue Größe: Name, Einheit, Beschreibung, Art; vorbelegt aus einem Vorschlag.
+    NeueGroesse(Vorbelegt),
     /// Ein Teil eines Bausteins einsetzen: Liste der Bausteine.
     NeuesTeil,
     /// Ein Block zwischen Verläufen braucht eine Formel.
@@ -31,6 +31,33 @@ pub enum Dialog {
         /// Sein Ort.
         ort: (i32, i32),
     },
+}
+
+/// Was das Formular einer neuen Größe mitbringt, wenn ein Vorschlag es öffnet („Größe x
+/// anlegen“): das Zeichen und die Befehle, die nach dem Anlegen folgen.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Vorbelegt {
+    /// Das Zeichen.
+    pub name: String,
+    /// Befehle danach (im selben Schritt, ein Rückgängig nimmt alles zurück).
+    pub dann: Vec<Befehl>,
+}
+
+/// Ein Vorschlag „Größe x anlegen“ (zuerst `GroesseAnlegen` ohne Einheit und Beschreibung):
+/// das Formular, vorbelegt. Solche Vorschläge öffnen das Formular, statt eine Größe ohne
+/// Angaben anzulegen.
+#[must_use]
+pub fn anlegen_vorschlag(befehl: &Befehl) -> Option<Vorbelegt> {
+    let Befehl::Mehrere(v) = befehl else {
+        return None;
+    };
+    let (Befehl::GroesseAnlegen { angaben, .. }, rest) = v.split_first()? else {
+        return None;
+    };
+    (angaben.einheit.is_empty() && angaben.beschreibung.is_empty()).then(|| Vorbelegt {
+        name: angaben.name.clone(),
+        dann: rest.to_vec(),
+    })
 }
 
 /// Wohin Befehle an dieses Bild gehen.
@@ -67,7 +94,7 @@ fn gewaehlte(fenster: &Fensterzustand, b: &Bildlage) -> Vec<usize> {
 pub fn taste(fenster: Fensterzustand, k: Kuerzel) -> bool {
     match k {
         Kuerzel::Loeschen => loeschen(fenster),
-        Kuerzel::NeueGroesse => oeffne(fenster, Dialog::NeueGroesse),
+        Kuerzel::NeueGroesse => oeffne(fenster, Dialog::NeueGroesse(Vorbelegt::default())),
         Kuerzel::NeuesTeil => oeffne(fenster, Dialog::NeuesTeil),
         Kuerzel::NeuerBlock => block_aus_wahl(fenster),
         Kuerzel::ZuBaustein => zu_baustein(fenster),
@@ -272,8 +299,8 @@ fn neuer_ort(fenster: &Fensterzustand, b: &Bildlage) -> (i32, i32) {
     ort(&b.lage, m)
 }
 
-/// Legt eine Größe in der Mitte des Blickfelds an.
-pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben) {
+/// Legt eine Größe in der Mitte des Blickfelds an; `dann` folgt im selben Schritt.
+pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben, dann: Vec<Befehl>) {
     let Some(b) = gezeigt(&fenster) else {
         return;
     };
@@ -284,13 +311,17 @@ pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben) {
     aendern::fuehre(
         fenster,
         ziel(&b.0),
-        mit_festhalten(
-            &b.0.lage,
-            Befehl::GroesseAnlegen {
+        mit_festhalten(&b.0.lage, {
+            let anlegen = Befehl::GroesseAnlegen {
                 angaben,
                 ort: Some(o),
-            },
-        ),
+            };
+            if dann.is_empty() {
+                anlegen
+            } else {
+                Befehl::Mehrere(std::iter::once(anlegen).chain(dann).collect())
+            }
+        }),
         t!("Größe angelegt", "Quantity created"),
     );
 }
@@ -416,4 +447,35 @@ pub fn neu_anordnen(fenster: Fensterzustand) {
             ),
         );
     }
+}
+
+/// Aufräumen: Überschneidungen lösen und ferne Blöcke zu ihren Größen holen.
+pub fn aufraeumen(fenster: Fensterzustand) {
+    let Some(b) = gezeigt(&fenster) else {
+        return;
+    };
+    let v = super::aufraeumen::versaetze(&b.0.lage, &b.0.nachbarn);
+    if v.is_empty() {
+        let mut aendern = fenster.aendern;
+        aendern.with_mut(|a| {
+            a.melde(
+                t!(
+                    "Nichts zu tun: nichts überdeckt sich, jeder Block liegt bei seinen Größen.",
+                    "Nothing to do: nothing overlaps, every block lies near its quantities."
+                ),
+                false,
+            );
+        });
+        return;
+    }
+    let n = v.len();
+    aendern::fuehre(
+        fenster,
+        ziel(&b.0),
+        Befehl::Lage(super::bearbeiten::orte_versetzt(&b.0.lage, &v)),
+        t!(
+            format!("Aufgeräumt: {n} Knoten gerückt (Strg+Z holt die Lage zurück)"),
+            format!("Tidied up: {n} nodes moved (Ctrl+Z brings the layout back)")
+        ),
+    );
 }

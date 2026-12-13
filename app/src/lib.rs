@@ -35,7 +35,8 @@ use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 /// Blitz).
 const STIL: &str = concat!(
     include_str!("../stil/app.css"),
-    include_str!("../stil/ebene.css")
+    include_str!("../stil/ebene.css"),
+    include_str!("../stil/bauen.css")
 );
 
 /// Das Symbol der App (aus `app/symbole/`, Quelle `wirknetz.svg`).
