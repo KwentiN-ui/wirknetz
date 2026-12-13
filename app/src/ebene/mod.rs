@@ -55,6 +55,9 @@ const KARTE_BREITE: f64 = 150.0;
 /// Die Lage einer Ebene, vorbereitet zum Zeichnen (auf dem Arbeitsfaden gerechnet).
 #[derive(Debug)]
 pub struct Bildlage {
+    /// Die offene Datei, zu der das Bild gehört (die Ebene selbst kann in einer anderen
+    /// stehen, etwa ein Baustein aus einer Bibliothek).
+    pub offen: DateiPfad,
     /// Welche Ebene gezeichnet ist.
     pub ort: Ebenenort,
     /// Auf welchem Stand gezeichnet ist.
@@ -97,6 +100,7 @@ impl Bildlage {
     /// Bereitet die Lage vor.
     #[must_use]
     pub fn neu(
+        offen: DateiPfad,
         ort: Ebenenort,
         rechenstand: Rechenstand,
         kopf: Ebenenkopf,
@@ -122,6 +126,7 @@ impl Bildlage {
                 .collect(),
             innen,
             umfang,
+            offen,
             ort,
             rechenstand,
             kopf,
@@ -173,13 +178,18 @@ pub enum Bildantwort {
 
 /// Bereitet ein Bild der Ebene `ort` aus `dienst` vor.
 #[must_use]
-pub fn bildantwort(ort: Ebenenort, bild: Result<Ebenenbild, EbenenFehler>) -> Bildantwort {
+pub fn bildantwort(
+    offen: DateiPfad,
+    ort: Ebenenort,
+    bild: Result<Ebenenbild, EbenenFehler>,
+) -> Bildantwort {
     let bild = match bild {
         Ok(b) => b,
         Err(f) => return Bildantwort::Fehler(f),
     };
     match bild.inhalt {
         Ebeneninhalt::Lage(lage) => Bildantwort::Lage(Geteilt(Arc::new(Bildlage::neu(
+            offen,
             ort,
             bild.rechenstand,
             bild.kopf,
@@ -200,14 +210,14 @@ type Schluessel = (OrdnerZeiger, DateiPfad, Ordnerstand, Ebenenort);
 
 fn hole((ordner, datei, _, ort): Schluessel) -> Bildantwort {
     let bild = ordner.0.bestand().ebene_ganz(&EbenenAnfrage {
-        datei,
+        datei: datei.clone(),
         ebene: ort.wahl(),
         fenster: None,
         frage: None,
         um: None,
         punkt: None,
     });
-    bildantwort(ort, bild)
+    bildantwort(datei, ort, bild)
 }
 
 /// Wechselt die offene Ebene; die Kamera der alten wird gemerkt, die Auswahl geleert (sie
@@ -455,8 +465,15 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
     use_effect(use_reactive!(|lage| {
         let (w, h) = mass();
         let stand = ebene.read();
-        // Erst, wenn das Bild der offenen Ebene da ist (nicht das alte beim Wechsel).
-        if w < 1.0 || h < 1.0 || stand.kamera_steht || stand.ort != lage.0.ort {
+        let offen = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
+        // Erst, wenn das Bild der offenen Ebene da ist (nicht das alte beim Wechsel von
+        // Ebene oder Datei).
+        if w < 1.0
+            || h < 1.0
+            || stand.kamera_steht
+            || stand.ort != lage.0.ort
+            || offen.as_ref() != Some(&lage.0.offen)
+        {
             return;
         }
         drop(stand);
@@ -940,10 +957,9 @@ fn legende(b: &Bildlage) -> Option<Element> {
     if formen.is_empty() {
         return None;
     }
-    let mitte = |x: f64| Lagepunkt { x, y: 7.0 };
     Some(rsx! {
         span { class: "legende bild",
-            svg { width: 26, height: 14, class: "block", {zeichnung::blockform(BlockForm::Gleichung, mitte(13.0), 12.0)} }
+            svg { width: 26, height: 14, class: "block", rect { x: 1, y: 1, width: 24, height: 12 } }
             {t!(" Gleichung ", " Equation ")}
             if formen.contains(&1) {
                 svg { width: 26, height: 14, class: "block", g { class: "fall", polygon { points: "1,7 5,1 21,1 25,7 21,13 5,13" } } }
@@ -1042,7 +1058,7 @@ mod zeit {
             let t = std::time::Instant::now();
             let bild = b.ebene_ganz(&anfrage);
             let t1 = t.elapsed();
-            let a = bildantwort(Ebenenort::Oberste, bild);
+            let a = bildantwort(anfrage.datei.clone(), Ebenenort::Oberste, bild);
             let t2 = t.elapsed();
             let Bildantwort::Lage(l) = a else {
                 panic!("keine Lage")

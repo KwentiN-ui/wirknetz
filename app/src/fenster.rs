@@ -116,6 +116,9 @@ pub fn Fenster() -> Element {
         ebene: Signal::new(Ebenenstand::default()),
         fragen: crate::fragen::Fragenzustand::neu(),
     });
+    // Die Dateiliste unter dem Dateinamen in der Kopfleiste (Klick oder Strg+O). Liegt
+    // hier oben, damit Strg+O überall im Fenster wirkt.
+    let mut dateien_auf = use_signal(|| false);
     use_hook(move || {
         if let Some(ziel) = try_consume_context::<Start>().and_then(|s| s.0) {
             oeffne(zustand, ziel);
@@ -142,8 +145,25 @@ pub fn Fenster() -> Element {
     rsx! {
         for sprache in std::iter::once(sprache) {
         div { key: "{sprache.kuerzel()}", class: "app", lang: sprache.kuerzel(),
+            // Fokussierbar, damit Tasten wie Strg+O hier ankommen, wo im Fenster auch geklickt
+            // wurde.
+            tabindex: "-1",
+            onmounted: move |e| async move {
+                let _ = e.data().set_focus(true).await;
+            },
+            onkeydown: move |e| {
+                let strg = e.modifiers().ctrl() || e.modifiers().meta();
+                if strg && matches!(e.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("o")) {
+                    e.prevent_default();
+                    if offen {
+                        dateien_auf.toggle();
+                    }
+                } else if e.key() == Key::Escape && dateien_auf() {
+                    dateien_auf.set(false);
+                }
+            },
             style { {crate::STIL} }
-            Kopfleiste {}
+            Kopfleiste { dateien_auf }
             if offen {
                 {
                     // Jede Vorwahl liefert ihre Felder aus ihrem eigenen Modul.
@@ -172,9 +192,10 @@ pub fn Fenster() -> Element {
     }
 }
 
-/// Die Kopfleiste: Marke, Projekt, Vorwahl, rechts die Sprache.
+/// Die Kopfleiste: Marke, Projekt, offene Datei (mit der Dateiliste darunter), Vorwahl,
+/// rechts die Sprache.
 #[component]
-fn Kopfleiste() -> Element {
+fn Kopfleiste(dateien_auf: Signal<bool>) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let mut vorwahl = fenster.vorwahl;
     let mut projekt = fenster.projekt;
@@ -198,6 +219,7 @@ fn Kopfleiste() -> Element {
                     onclick: move |_| projekt.set(Projektzustand::Keins),
                     "✕"
                 }
+                Dateiknopf { auf: dateien_auf }
                 nav { class: "vorwahl",
                     for v in Vorwahl::ALLE {
                         button {
@@ -211,6 +233,48 @@ fn Kopfleiste() -> Element {
             }
             span { class: "kopf-rest" }
             Sprachwahl {}
+        }
+    }
+}
+
+/// Der Name der offenen Datei mit ihrer Fehlerzahl; ein Klick (oder Strg+O) klappt die
+/// Dateiliste mit Filter darunter auf. Der einzige Ort, an dem man die Datei wechselt.
+#[component]
+fn Dateiknopf(auf: Signal<bool>) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let liste = crate::dateiwahl::use_dateiliste();
+    let datei = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
+    let fehler = match (&*liste.read(), &datei) {
+        (crate::arbeit::Abfrage::Da(Some(l)), Some(d)) => l
+            .dateien
+            .iter()
+            .find(|e| &e.pfad == d)
+            .map(|e| (e.eigene_fehler, crate::dateiwahl::fehlertext(e))),
+        _ => None,
+    };
+    let name = datei.as_ref().map_or_else(
+        || t!("Datei wählen", "Choose file").to_owned(),
+        ToString::to_string,
+    );
+    rsx! {
+        div { class: "datei-wahl",
+            button {
+                r#type: "button",
+                class: if auf() { "datei-knopf auf" } else { "datei-knopf" },
+                title: t!("Datei wechseln (Strg+O)", "Switch file (Ctrl+O)"),
+                onclick: move |_| auf.toggle(),
+                span { class: "datei-name", "{name}" }
+                if let Some((eigene, text)) = fehler.filter(|(_, t)| !t.is_empty()) {
+                    span { class: if eigene > 0 { "fehlerzahl schlecht" } else { "fehlerzahl" }, "{text}" }
+                }
+                span { class: "datei-pfeil", "▾" }
+            }
+            if auf() {
+                div { class: "datei-decke", onclick: move |_| auf.set(false) }
+                div { class: "datei-liste",
+                    crate::dateiwahl::Dateiwahl { fang: true, gewaehlt: move |()| auf.set(false) }
+                }
+            }
         }
     }
 }

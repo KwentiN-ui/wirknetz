@@ -6,7 +6,7 @@ pub mod baum;
 use dioxus::prelude::*;
 
 use crate::arbeit::Abfrage;
-use crate::dateiwahl::{Dateiwahl, fehlertext, use_dateiliste};
+use crate::dateiwahl::{fehlertext, use_dateiliste};
 use crate::ebene::Ebenenansicht;
 use crate::fenster::{Felderinhalt, Fensterzustand};
 
@@ -16,11 +16,8 @@ use baum::Baum;
 #[must_use]
 pub fn felder() -> Felderinhalt {
     Felderinhalt {
-        titel_links: t!("Dateien", "Files").to_owned(),
-        links: rsx! {
-            Dateiwahl {}
-            Baum {}
-        },
+        titel_links: t!("Aufbau", "Structure").to_owned(),
+        links: rsx! { Baum {} },
         mitte: rsx! { Ebenenansicht {} },
         titel_rechts: t!("Eigenschaften", "Properties").to_owned(),
         rechts: rsx! {},
