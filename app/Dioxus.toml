@@ -7,7 +7,7 @@ out_dir = "../target/bundle"
 [bundle]
 identifier = "de.wirknetz.app"
 publisher = "wirknetz"
-icon = ["symbole/32x32.png", "symbole/128x128.png", "symbole/256x256.png", "symbole/symbol.ico"]
+icon = ["symbole/32x32.png", "symbole/128x128.png", "symbole/256x256.png", "symbole/512x512.png", "symbole/symbol.ico"]
 category = "Utility"
 short_description = "Wirkzusammenhänge technischer Modelle erkunden"
 copyright = "AGPL-3.0-only"

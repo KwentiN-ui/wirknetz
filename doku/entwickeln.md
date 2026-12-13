@@ -56,13 +56,14 @@ Der Release-Workflow hängt beide an jedes Release. Lokal geht es mit der Dioxus
 Version aus `.github/workflows/installer.yml`:
 
 ```sh
-cargo binstall dioxus-cli@0.7.12           # oder: cargo install dioxus-cli@0.7.12 --locked
+cargo binstall dioxus-cli@0.7.10           # oder: cargo install dioxus-cli@0.7.10 --locked
 cd app
 dx bundle --platform desktop --package-types appimage --release   # Linux
 dx bundle --platform desktop --package-types msi --release        # Windows
 ```
 
-Die Dateien landen in `target/bundle/`. Name, Symbol (`app/symbole/`) und die Zuordnung der
+Die CLI muss dieselbe Version wie Dioxus in `Cargo.toml` haben. Die Dateien landen in
+`target/bundle/`. Name, Symbol (`app/symbole/`, Quelle `wirknetz.svg`) und die Zuordnung der
 Endung `.wn` stehen in `app/Dioxus.toml` und `app/bundle/`. Die Installer sind nicht
 signiert: Windows warnt beim ersten Start (SmartScreen, „Weitere Informationen" →
 „Trotzdem ausführen"). Die AppImage ordnet `.wn` erst zu, wenn sie ins System eingebunden

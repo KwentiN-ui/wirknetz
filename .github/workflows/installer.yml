@@ -1,5 +1,5 @@
 # Installer der Desktop-App: Windows-MSI und Linux-AppImage, gebaut mit der Dioxus-CLI
-# (`dx bundle`, Version unten festgelegt). Läuft nicht bei jedem Push: von Hand
+# (`dx bundle`, Version unten festgelegt, gleich der Dioxus-Version der App; dx warnt sonst). Läuft nicht bei jedem Push: von Hand
 # (Actions → Installer → Run workflow, auf jedem Zweig), aus dem Release-Workflow (der
 # dann die Version vorher erhöht und beide Dateien ans GitHub Release hängt) und in PRs
 # nur, wenn sich die Bündelung selbst ändert.
@@ -28,7 +28,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  DX_VERSION: 0.7.12
+  DX_VERSION: 0.7.10
 
 jobs:
   bundeln:
