@@ -534,18 +534,6 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .feld.rechts .bereich { padding: 0.5rem 0.6rem; }
 .zum-abgleich { margin: 0 0 0.4rem; font-size: 0.9em; }
 .reiter-knopf.verborgen { display: none; }
-.reiter-inhalt.frage-bild { overflow: auto; }
-.reiter-inhalt.frage-bild .bild { max-height: none; }
-/* Bild der Frage auf die Breite der Spalte einpassen statt rechts abschneiden */
-/* Eingepasst auf die Breite, aber nie unlesbar klein: darunter rollt das Feld. */
-/* Eingepasst: große Bilder in lesbarer Größe (dann scrollen), kleine wachsen bis auf das
-   1,6-fache, so weit Breite und Höhe des Felds reichen, und stehen in der Mitte. */
-.feld-inhalt:has(> .bild-gezoomt) { container-type: size; }
-.bild-gezoomt.eingepasst svg.blockbild {
-  max-width: none; height: auto; display: block; margin: 0 auto;
-  width: clamp(calc(var(--eigen) * 0.95), min(100cqw - 1rem, (100cqh - 5rem) * var(--eigen-b, 1) / var(--eigen-h, 1)), calc(var(--eigen) * 1.6));
-}
-.bild-zoom { position: sticky; top: 0; z-index: 1; display: flex; gap: 0.2rem; justify-content: flex-end; }
 
 /* Einstieg: neues Modell, leere Datei, Entwurf, Kurzreferenz */
 .start-neu { margin: 0.5rem 0 1rem; }
@@ -739,9 +727,6 @@ ul.ueberzaehlig li.fehler { color: var(--fehler); }
 .frage-karte .karte-wert input { width: 7rem; }
 .frage-karte .karte-knoepfe { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
 .ebene-svg .knoten.teil.im-ausschnitt rect { stroke: var(--akzent); stroke-width: 2.5; }
-svg.blockbild g.groesse text.beschreibung { font-size: 9px; }
-svg.blockbild g.groesse text.zeichen { font-size: 8px; fill: var(--leise); font-family: ui-monospace, monospace; }
-svg.blockbild g.groesse text.wert { font-size: 9px; font-weight: 600; fill: var(--akzent); }
 /* Revision 5: Frage-Tabelle passt immer ins Feld; der Schieber nimmt den Rest der Wertspalte. */
 table.gewaehlt { table-layout: fixed; }
 table.gewaehlt thead th:nth-child(1) { width: 29%; }
@@ -1144,12 +1129,6 @@ input.wn-umbenennen { font: inherit; font-family: monospace; font-size: 0.9rem; 
 /* Wechselnde Beschriftung eines Knopfs (etwa „Bestes suchen“ / „Suche läuft …“): nur eine steht da. */
 button > span.verborgen { display: none; }
 
-/* Rechenweg mit der Kamera der Ebene: Rad zoomt, Ziehen verschiebt */
-.bild-gezoomt.frei { position: relative; overflow: hidden; height: calc(100% - 2rem); min-height: 12rem; touch-action: none; cursor: grab; }
-.bild-gezoomt.frei .bild-leinwand { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.bild-gezoomt.frei svg.blockbild { max-width: none; }
-.bild-gezoomt.eingepasst { cursor: grab; }
-
 /* Bekannte Größe auf ihren Wert in einem Punkt zurücksetzen */
 .wert-reihe .aus-punkt { flex: none; width: 1.1rem; min-width: 0; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: #2a62b8; font-size: 1em; text-align: center; text-align-last: center; cursor: pointer; appearance: none; -webkit-appearance: none; }
 .wert-reihe .aus-punkt:hover, .wert-reihe .aus-punkt:focus-visible { border-color: #b9c7dc; background: #eef3fb; }
@@ -1386,3 +1365,12 @@ details.blocktext .vorlagen { display: flex; gap: 0.3rem; align-items: center; f
 details.blocktext .vorlagen button { min-height: 24px; padding: 0 0.5rem; font-size: 12px; }
 details.blocktext textarea { display: block; width: calc(100% - 1.2rem); margin: 0.45rem 0.6rem; font-family: var(--mono); font-size: 12px; resize: vertical; }
 details.blocktext .blocktext-fuss { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0 0.6rem 0.5rem; }
+
+/* Ebene mit Frage: Marken eines Vorschlags von „Bestes“ und der Block, auf den Waage oder
+   Stärke zeigen (früher nur im Reiter Rechenweg). */
+.ebene-svg .knoten.groesse.variiert:not(.gewaehlt) rect { stroke: #2471a3; stroke-width: 3; stroke-dasharray: 4 2; }
+.ebene-svg .knoten.block.bindend rect, .ebene-svg .knoten.block.bindend polygon, .ebene-svg .knoten.block.bindend ellipse { fill: #fadbd8; }
+.ebene-svg .knoten.block.bindend:not(.gewaehlt) rect, .ebene-svg .knoten.block.bindend:not(.gewaehlt) polygon, .ebene-svg .knoten.block.bindend:not(.gewaehlt) ellipse { stroke: #c0392b; stroke-width: 3; }
+.ebene-svg .knoten.block.hervor rect, .ebene-svg .knoten.block.hervor polygon, .ebene-svg .knoten.block.hervor ellipse { fill: var(--hervor); }
+.legende.ebene-vorschlag { font-size: 0.8em; color: var(--leise); margin: 0.2rem 0.5rem; display: flex; align-items: center; gap: 0.2rem; }
+.legende.ebene-vorschlag svg { vertical-align: middle; fill: #fff; }
