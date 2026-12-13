@@ -190,7 +190,7 @@ impl Werkstatt {
         self.aendere(|w| w.zug.clear());
         if let Some(form) = formen::zug(&st.werkzeug, &st.zug) {
             let neu = self.mit(t!("Form gezeichnet", "Shape drawn"), |s| {
-                s.formen.push(form)
+                s.formen.push(form);
             });
             let nr = neu.formen.len().saturating_sub(1);
             self.aendere(|w| w.gewaehlt = vec![nr]);
@@ -236,7 +236,7 @@ impl Werkstatt {
                 }
                 if let Some(form) = formen::neue_form(&st.werkzeug, a, b, &st.text) {
                     let neu = self.mit(t!("Form gezeichnet", "Shape drawn"), |s| {
-                        s.formen.push(form)
+                        s.formen.push(form);
                     });
                     let nr = neu.formen.len().saturating_sub(1);
                     self.aendere(|w| w.gewaehlt = vec![nr]);
