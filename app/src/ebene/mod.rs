@@ -27,7 +27,8 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use protokoll::{
     Bauzustand, DateiPfad, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt,
-    Ebenenkopf, Ebenenlage, Ebenenwahl, Kasten, Modellgueltigkeit, Ordnerstand, Rechenstand,
+    Ebenenkopf, Ebenenlage, Ebenenwahl, Kasten, Modellgueltigkeit, Ordnerstand, PunktName,
+    Rechenstand,
 };
 
 use crate::arbeit::{Abfrage, use_abfrage};
@@ -87,6 +88,8 @@ pub struct Bildlage {
     pub namen: Vec<Gewaehlt>,
     /// Kasten um alle Knoten.
     pub umfang: Kasten,
+    /// Kurzstatus der Teile am Punkt (Bauen, oberste Ebene): Kennwerte im Symbol, Nachweise.
+    pub am_punkt: Option<zeichnung::Kurzstatus>,
 }
 
 /// Wie ein Element in der gemeinsamen Auswahl heißt (Namen relativ zur offenen Ebene).
@@ -135,6 +138,7 @@ impl Bildlage {
             ort,
             rechenstand,
             kopf,
+            am_punkt: None,
             bau,
             lage,
         }
@@ -192,15 +196,12 @@ pub fn bildantwort(
         Ok(b) => b,
         Err(f) => return Bildantwort::Fehler(f),
     };
+    let am_punkt = bild.am_punkt.as_ref().map(zeichnung::Kurzstatus::aus);
     match bild.inhalt {
-        Ebeneninhalt::Lage(lage) => Bildantwort::Lage(Geteilt(Arc::new(Bildlage::neu(
-            offen,
-            ort,
-            bild.rechenstand,
-            bild.kopf,
-            bild.bau,
-            lage,
-        )))),
+        Ebeneninhalt::Lage(lage) => Bildantwort::Lage(Geteilt(Arc::new(Bildlage {
+            am_punkt,
+            ..Bildlage::neu(offen, ort, bild.rechenstand, bild.kopf, bild.bau, lage)
+        }))),
         Ebeneninhalt::ZuGross {
             elemente, grenze, ..
         }
@@ -210,17 +211,36 @@ pub fn bildantwort(
     }
 }
 
-/// Schlüssel der Abfrage: Ordner, Datei, Stand, Ebene.
-type Schluessel = (OrdnerZeiger, DateiPfad, Ordnerstand, Ebenenort);
+/// Schlüssel der Abfrage: Ordner, Datei, Stand, Ebene, Punkt des Kurzstatus der Teile.
+type Schluessel = (
+    OrdnerZeiger,
+    DateiPfad,
+    Ordnerstand,
+    Ebenenort,
+    Option<PunktName>,
+);
 
-fn hole((ordner, datei, _, ort): Schluessel) -> Bildantwort {
+/// Der Punkt, an dem das Bild den Kurzstatus der Teile zeigt: nur beim Bauen auf der
+/// obersten Ebene (in einer Frage zeigt die Frage die Werte). Ein leerer Name ist der erste
+/// Punkt der Datei.
+#[must_use]
+pub fn kurzstatus_punkt(
+    bearbeiten: bool,
+    ort: &Ebenenort,
+    gewaehlt: Option<&PunktName>,
+) -> Option<PunktName> {
+    (bearbeiten && *ort == Ebenenort::Oberste)
+        .then(|| gewaehlt.cloned().unwrap_or_else(|| PunktName::neu("")))
+}
+
+fn hole((ordner, datei, _, ort, punkt): Schluessel) -> Bildantwort {
     let bild = ordner.0.bestand().ebene_ganz(&EbenenAnfrage {
         datei: datei.clone(),
         ebene: ort.wahl(),
         fenster: None,
         frage: None,
         um: None,
-        punkt: None,
+        punkt,
     });
     bildantwort(datei, ort, bild)
 }
@@ -313,11 +333,13 @@ pub fn Ebenenansicht(
         move || {
             let projekt = fenster.projekt.read();
             let offen = projekt.offen()?;
+            let ebene = fenster.ebene.read();
             Some((
                 OrdnerZeiger(Arc::clone(&offen.projekt.ordner)),
                 offen.datei.clone()?,
                 (fenster.stand)(),
-                fenster.ebene.read().ort.clone(),
+                ebene.ort.clone(),
+                kurzstatus_punkt(bearbeiten, &ebene.ort, ebene.punkt.as_ref()),
             ))
         },
         |k: Option<Schluessel>| k.map(hole),

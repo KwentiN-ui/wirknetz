@@ -54,6 +54,7 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg .knoten.teil rect { fill: var(--flaeche); stroke: var(--leise); stroke-width: 1.5; }
 .ebene-svg .knoten.teil text.baustein { fill: var(--leise); font-size: 10px; }
 .ebene-svg .knoten.teil .teil-nachweise { font-size: 9px; fill: #8a5a00; font-weight: 600; }
+.ebene-svg .knoten.teil .teil-nachweise.verletzt { fill: var(--senkt); }
 .ebene-svg .knoten.teil .platz .platz-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
 .ebene-svg .knoten.teil .platz.offen .platz-marke { fill: #fff; stroke: var(--akzent); stroke-width: 1.5; }
 .ebene-svg .knoten.teil .platz.gestrichelt .platz-marke { fill: #9aa0a6; stroke: var(--leise); stroke-width: 1.2; stroke-dasharray: 2 1.5; }

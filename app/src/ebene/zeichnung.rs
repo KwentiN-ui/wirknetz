@@ -4,13 +4,15 @@
 //! steht, rechnet das Bild. Ereignisse hängen nicht an den Formen: Treffer prüft
 //! [`super::treffer`].
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
 use protokoll::{
-    Art, AuswahlInfo, BlockForm, BlockInfo, Ebenenelement, GroesseInfo, Kasten, Laufrolle,
-    Symbolbild, Symbolform, Symboltextstueck, Teilanschluss, WerkzeugInfo, zeichen_in,
+    Art, AuswahlInfo, BlockForm, BlockInfo, Ebenenelement, Elementwert, GroesseInfo, Kasten,
+    Laufrolle, Symbolbild, Symbolform, Symboltextstueck, Teilanschluss, Teilnachweise,
+    Verwendungswerte, WerkzeugInfo, Zustand, zeichen_in,
 };
 
 use super::Bildlage;
@@ -101,6 +103,119 @@ pub struct Knotenwert {
 /// Werte einer Frage je Element der offenen Ebene.
 pub type Knotenwerte = std::collections::HashMap<crate::auswahl::Gewaehlt, Knotenwert>;
 
+/// Werte der Größen eines Teils als Text, nach ihrem Namen im Baustein: In Texten des
+/// Symbols steht `{x}` dann als Wert statt als Formelzeichen.
+pub type Symbolwerte = HashMap<String, String>;
+
+/// Kurzstatus der Teile an einem Punkt (Bauen, oberste Ebene, ohne Frage): die Werte der
+/// Kennwerte im Symbol und die Nachweise je Teil.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Kurzstatus {
+    /// Wert und Einheit je Größe, mit dem Namen wie auf der Ebene (`s1.T`).
+    werte: HashMap<String, (Elementwert, String)>,
+    /// Nachweise je Teil (Name auf der Ebene).
+    nachweise: HashMap<String, Teilnachweise>,
+}
+
+impl Kurzstatus {
+    /// Aus der Antwort von `dienst` ([`protokoll::Ebenenbild::am_punkt`]).
+    #[must_use]
+    pub fn aus(v: &Verwendungswerte) -> Self {
+        Self {
+            werte: v
+                .in_teilen
+                .iter()
+                .map(|(n, w, e)| (n.to_string(), (w.clone(), e.clone())))
+                .collect(),
+            nachweise: v
+                .nachweise_in_teilen
+                .iter()
+                .map(|(n, t)| (n.to_string(), t.clone()))
+                .collect(),
+        }
+    }
+
+    /// Die Werte der Größen im Teil `teil` als Text, nach dem Namen im Baustein.
+    #[must_use]
+    pub fn symbolwerte(&self, teil: &str) -> Symbolwerte {
+        self.werte
+            .iter()
+            .filter_map(|(voll, (w, e))| {
+                let innen = voll
+                    .strip_prefix(teil)?
+                    .strip_prefix(protokoll::PFAD_TRENNER)?;
+                Some((innen.to_owned(), werttext(w, e)?))
+            })
+            .collect()
+    }
+
+    /// Die Nachweise im Teil `teil` am Punkt.
+    #[must_use]
+    pub fn nachweise(&self, teil: &str) -> Option<&Teilnachweise> {
+        self.nachweise.get(teil)
+    }
+}
+
+/// Ein Wert zum Zeigen im Symbol, mit Einheit; `None`, wenn es keinen gibt.
+#[must_use]
+pub fn werttext(w: &Elementwert, einheit: &str) -> Option<String> {
+    let zahl = |x: f64| crate::sprache::dezimal(&crate::format::mit_einheit(x, einheit, 4));
+    match w {
+        Elementwert::Bekannt { wert } => Some(
+            protokoll::dezimalpunkt(wert)
+                .trim()
+                .parse::<f64>()
+                .map_or_else(|_| wert.clone(), zahl),
+        ),
+        Elementwert::Gesucht { wert: Some(x) } | Elementwert::Zwischen { wert: x } => {
+            Some(zahl(*x))
+        }
+        Elementwert::Nachweis {
+            zustand: Some(z),
+            auslastung,
+        } => {
+            let wort = match z {
+                Zustand::Erfuellt => t!("erfüllt", "holds"),
+                Zustand::Verletzt => t!("nicht erfüllt", "fails"),
+            };
+            Some(auslastung.map_or_else(
+                || wort.to_owned(),
+                |a| format!("{wort} · {}", crate::format::prozent(a)),
+            ))
+        }
+        Elementwert::Gesucht { wert: None }
+        | Elementwert::Nachweis { zustand: None, .. }
+        | Elementwert::ImAusschnitt => None,
+    }
+}
+
+/// Marke an einem Teil mit Nachweisen: am Punkt die größte Auslastung (`!` wenn einer
+/// verletzt ist), sonst wie viele es gibt. Zweiter Wert: ob einer verletzt ist.
+#[must_use]
+pub fn teilmarke(nachweise: usize, am_punkt: Option<&Teilnachweise>) -> Option<(String, bool)> {
+    if nachweise == 0 {
+        return None;
+    }
+    let verletzt = am_punkt.is_some_and(|t| t.verletzt > 0);
+    let zeichen = if verletzt { "!" } else { "✓" };
+    let text = match am_punkt {
+        Some(Teilnachweise {
+            hoechste: Some(h), ..
+        }) => format!("{zeichen} max. {}", crate::format::prozent(*h)),
+        Some(t) if t.verletzt > 0 => t!(
+            format!("! {} verletzt", t.verletzt),
+            format!("! {} failing", t.verletzt)
+        ),
+        Some(_) => t!("✓ erfüllt", "✓ passes").to_owned(),
+        None if nachweise == 1 => t!("1 Nachweis", "1 check").to_owned(),
+        None => t!(
+            format!("{nachweise} Nachweise"),
+            format!("{nachweise} checks")
+        ),
+    };
+    Some((text, verletzt))
+}
+
 /// Klasse eines Knotens nach Art.
 fn artklasse(element: &Ebenenelement) -> &'static str {
     match element {
@@ -183,6 +298,7 @@ pub fn Knotenbild(
             nachweise: *nachweise,
             kasten: k,
             plaetze: &knoten.plaetze,
+            am_punkt: lage.0.am_punkt.as_ref(),
         }),
     };
     let anfasser = (zustand.bearbeitbar
@@ -434,6 +550,8 @@ struct Teilbild<'a> {
     nachweise: usize,
     kasten: Kasten,
     plaetze: &'a [protokoll::Platzlage],
+    /// Kurzstatus am Punkt (Bauen, oberste Ebene).
+    am_punkt: Option<&'a Kurzstatus>,
 }
 
 impl Teilbild<'_> {
@@ -467,10 +585,13 @@ fn teil(t: &Teilbild<'_>) -> Element {
     let k = t.kasten;
     let m = mitte(&k);
     let aussen = t.symbol.is_some();
-    let marke = (t.nachweise > 0).then(|| match t.nachweise {
-        1 => t!("1 Nachweis", "1 check").to_owned(),
-        n => t!(format!("{n} Nachweise"), format!("{n} checks")),
-    });
+    let (marke, verletzt) = teilmarke(t.nachweise, t.am_punkt.and_then(|a| a.nachweise(t.name)))
+        .map_or((None, false), |(m, v)| (Some(m), v));
+    let marke_klasse = if verletzt {
+        "teil-nachweise verletzt"
+    } else {
+        "teil-nachweise"
+    };
     let plaetze = t.anschluesse.iter().enumerate().map(|(i, a)| {
         let (x, y, links) = t.platz(i);
         let mut klasse = "platz".to_owned();
@@ -502,17 +623,18 @@ fn teil(t: &Teilbild<'_>) -> Element {
         let massstab = k.breite / 200.0;
         let zeigt = zeigt_namen(symbol);
         let freie = t.anschluesse.iter().any(|a| a.symbolort.is_none());
+        let werte = t.am_punkt.map(|a| a.symbolwerte(t.name));
         return rsx! {
             g { class: "teil-oeffnen mit-symbol",
                 rect { class: if freie { "symbol-flaeche mit-freien" } else { "symbol-flaeche" }, x: k.x, y: k.y, width: k.breite, height: k.hoehe }
                 g { class: "symbol", transform: format!("translate({:.1} {:.1}) scale({massstab:.4})", m.x, m.y),
-                    {symbolformen(symbol, t.name, t.baustein)}
+                    {symbolformen(symbol, t.name, t.baustein, werte.as_ref())}
                 }
                 if !zeigt || marke.is_some() {
                     text { class: "symbol-name", x: m.x, y: k.y + k.hoehe + 12.0, text_anchor: "middle",
                         if !zeigt { {kurz_auf(t.name, zeichen_in(k.breite) + 4)} }
                         if let Some(text) = &marke {
-                            tspan { class: "teil-nachweise", if zeigt { "{text}" } else { " · {text}" } }
+                            tspan { class: marke_klasse, if zeigt { "{text}" } else { " · {text}" } }
                         }
                     }
                 }
@@ -537,7 +659,7 @@ fn teil(t: &Teilbild<'_>) -> Element {
             text { class: "baustein", x: m.x, y: y_baustein, text_anchor: "middle",
                 "{baustein} · {t.verwendungen}×"
                 if let Some(text) = &marke {
-                    tspan { class: "teil-nachweise", " · {text}" }
+                    tspan { class: marke_klasse, " · {text}" }
                 }
             }
             {plaetze}
@@ -554,13 +676,22 @@ pub fn zeigt_namen(symbol: &Symbolbild) -> bool {
     })
 }
 
-/// Der Text einer Form mit eingesetzten Platzhaltern (ohne Frage: Größen als Zeichen).
+/// Der Text einer Form mit eingesetzten Platzhaltern: Größen mit ihrem Wert aus `werte`,
+/// ohne Wert als Zeichen.
 #[must_use]
-pub fn symboltext(stuecke: &[Symboltextstueck], name: &str, baustein: &str) -> String {
+pub fn symboltext(
+    stuecke: &[Symboltextstueck],
+    name: &str,
+    baustein: &str,
+    werte: Option<&Symbolwerte>,
+) -> String {
     stuecke
         .iter()
         .map(|s| match s {
-            Symboltextstueck::Fest(t) | Symboltextstueck::Groesse(t) => t.as_str(),
+            Symboltextstueck::Fest(t) => t.as_str(),
+            Symboltextstueck::Groesse(g) => werte
+                .and_then(|w| w.get(g))
+                .map_or(g.as_str(), String::as_str),
             Symboltextstueck::Name => name,
             Symboltextstueck::Baustein => baustein,
         })
@@ -575,16 +706,26 @@ fn punkte(p: &[(i32, i32)]) -> String {
 }
 
 /// Die Formen eines Symbols in Feldkoordinaten (−100..100), in Zeichenreihenfolge.
-pub(crate) fn symbolformen(symbol: &Symbolbild, name: &str, baustein: &str) -> Element {
+pub(crate) fn symbolformen(
+    symbol: &Symbolbild,
+    name: &str,
+    baustein: &str,
+    werte: Option<&Symbolwerte>,
+) -> Element {
     rsx! {
         for form in symbol.formen.iter() {
-            {symbolform(form, name, baustein)}
+            {symbolform(form, name, baustein, werte)}
         }
     }
 }
 
 /// Eine Form des Symbols.
-pub(crate) fn symbolform(form: &Symbolform, name: &str, baustein: &str) -> Element {
+pub(crate) fn symbolform(
+    form: &Symbolform,
+    name: &str,
+    baustein: &str,
+    werte: Option<&Symbolwerte>,
+) -> Element {
     match form {
         Symbolform::Rechteck { von, bis, gefuellt } => rsx! {
             rect {
@@ -617,8 +758,55 @@ pub(crate) fn symbolform(form: &Symbolform, name: &str, baustein: &str) -> Eleme
             ..
         } => rsx! {
             text { class: "symbol-text", x: mitte.0, y: f64::from(mitte.1) + f64::from(*hoehe) * 0.35, font_size: *hoehe, text_anchor: "middle",
-                {symboltext(stuecke, name, baustein)}
+                {symboltext(stuecke, name, baustein, werte)}
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protokoll::{GroesseName, TeilName, TeilPfad};
+
+    #[test]
+    fn kennwerte_am_punkt_im_symboltext() {
+        let status = Kurzstatus::aus(&Verwendungswerte {
+            pfad: TeilPfad::neu(""),
+            werte: Vec::new(),
+            in_teilen: vec![
+                (
+                    GroesseName::neu("s1.T"),
+                    Elementwert::Gesucht { wert: Some(12.5) },
+                    String::new(),
+                ),
+                (
+                    GroesseName::neu("s10.T"),
+                    Elementwert::Gesucht { wert: Some(99.0) },
+                    String::new(),
+                ),
+            ],
+            nachweise_in_teilen: vec![(
+                TeilName::neu("s1"),
+                Teilnachweise {
+                    anzahl: 2,
+                    verletzt: 1,
+                    hoechste: Some(1.2),
+                    massgebend: "Grenze".into(),
+                },
+            )],
+        });
+        let werte = status.symbolwerte("s1");
+        assert_eq!(werte.len(), 1, "s10 gehört nicht zu s1");
+        let stuecke = [
+            Symboltextstueck::Fest("T = ".into()),
+            Symboltextstueck::Groesse("T".into()),
+        ];
+        let mit = symboltext(&stuecke, "s1", "Stufe", Some(&werte));
+        assert!(mit.starts_with("T = 12"), "{mit}");
+        assert_eq!(symboltext(&stuecke, "s1", "Stufe", None), "T = T");
+        let (marke, verletzt) = teilmarke(2, status.nachweise("s1")).unwrap_or_default();
+        assert!(verletzt && marke.starts_with('!'), "{marke}");
+        assert_eq!(teilmarke(0, status.nachweise("s1")), None);
     }
 }

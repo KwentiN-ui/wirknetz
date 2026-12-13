@@ -196,8 +196,6 @@ pub fn fuehre(fenster: Fensterzustand, karte: &Karte, befehl: Befehl, erledigt: 
 #[component]
 pub fn Eigenschaften() -> Element {
     let fenster = use_context::<Fensterzustand>();
-    // Der Punkt der Teil-Formulare bleibt über neue Bilder hinweg gewählt.
-    use_context_provider(|| super::teilform::Teilpunkt(Signal::new(None)));
     let gezeigt = {
         let e = fenster.ebene.read();
         e.gezeigt.clone().filter(|b| b.0.ort == e.ort)
