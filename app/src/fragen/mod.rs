@@ -11,6 +11,7 @@ mod antwort;
 mod band;
 mod daten;
 mod diskret;
+mod faelle;
 mod lauf;
 mod lesen;
 mod rechengang;
@@ -18,6 +19,7 @@ mod schieber;
 mod spalte;
 mod verlauf;
 mod werkzeuge;
+mod zusatz;
 mod zustand;
 
 use std::sync::Arc;
@@ -59,6 +61,8 @@ pub struct Fragenzustand {
     pub lauf: lauf::Laufzustand,
     /// Der Verlauf über eine Auswahl.
     pub diskret: diskret::Wahlzustand,
+    /// Die Fälle der Antwort (aufgeklappt, eben gewechselt).
+    pub faelle: faelle::Fallzustand,
 }
 
 impl Fragenzustand {
@@ -78,6 +82,7 @@ impl Fragenzustand {
             verlauf: verlauf::Verlaufszustand::neu(),
             lauf: lauf::Laufzustand::neu(),
             diskret: diskret::Wahlzustand::neu(),
+            faelle: faelle::Fallzustand::neu(),
         }
     }
 }

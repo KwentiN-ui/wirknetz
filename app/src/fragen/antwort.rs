@@ -30,6 +30,13 @@ pub fn AntwortMitte() -> Element {
         if let Abfrage::Da(Some(Ok(a))) = &*z.antwort.ergebnis.read()
             && let Some(o) = lage.offen()
         {
+            // Fallblöcke, die gegen die letzte gültige Antwort derselben Datei wechselten.
+            let vorher = gute
+                .peek()
+                .clone()
+                .filter(|(d, _)| *d == o.datei)
+                .map(|(_, v)| v);
+            super::faelle::merke_wechsel(z.faelle, vorher.as_ref(), a);
             gute.set(Some((o.datei, a.clone())));
         }
     });
@@ -181,6 +188,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                 }
             }
         }
+        super::faelle::Faelle { antwort: antwort.clone() }
         Hinweise { antwort: antwort.clone() }
         ul { class: "hinweise", super::band::OhneBereich {} }
     }

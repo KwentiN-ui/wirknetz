@@ -64,6 +64,7 @@ fn FrageInhalt() -> Element {
                 super::diskret::WahlZeilen { stand: stand.clone(), auswahlen: a.auswahlen.clone() }
             }
             Nachweise { stand: stand.clone(), angaben }
+            super::zusatz::Zusaetze { stand: stand.clone() }
         }
     }
 }

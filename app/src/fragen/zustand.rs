@@ -377,6 +377,79 @@ impl Fragestand {
         self.frage.nachweise.retain(|n| n != b);
     }
 
+    /// Hängt einen Zusatzblock an (Text `Name: Formel`, oder ein Block aus mehreren Zeilen),
+    /// wenn derselbe Text noch fehlt. `false` für eine leere Eingabe.
+    pub fn nimm_zusatz(&mut self, text: &str) -> bool {
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        if !self.frage.zusatz.iter().any(|z| z == text) {
+            self.frage.zusatz.push(text.to_owned());
+        }
+        true
+    }
+
+    /// Nimmt einen Zusatzblock aus der Frage, samt seinem Nachweis.
+    pub fn entferne_zusatz(&mut self, text: &str) {
+        if let Some(n) = protokoll::zusatz_name(text) {
+            self.frage.nachweise.retain(|b| b.als_str() != n);
+        }
+        self.frage.zusatz.retain(|z| z != text);
+    }
+
+    /// Ob ein Zusatzblock als Nachweis gewählt ist.
+    #[must_use]
+    pub fn zusatz_ist_nachweis(&self, text: &str) -> bool {
+        protokoll::zusatz_name(text)
+            .is_some_and(|n| self.frage.nachweise.iter().any(|b| b.als_str() == n))
+    }
+
+    /// Wählt eine Zusatz-Ungleichung als Nachweis oder nimmt sie heraus; andere Zusatzblöcke
+    /// bleiben unverändert.
+    pub fn zusatz_als_nachweis(&mut self, text: &str, ja: bool) {
+        if !protokoll::zusatz_ist_ungleichung(text) {
+            return;
+        }
+        let Some(n) = protokoll::zusatz_name(text) else {
+            return;
+        };
+        let b = BlockName::neu(n);
+        if ja {
+            self.nimm_nachweis(b);
+        } else {
+            self.entferne_nachweis(&b);
+        }
+    }
+
+    /// Legt eine Zusatzgröße an (Text wie eine `quantity`-Zeile ohne Schlüsselwort) und nimmt
+    /// sie gesucht in die Frage auf, damit sie Ziel werden kann. `None` ohne lesbaren Namen,
+    /// sonst ihr Name.
+    pub fn nimm_zusatzgroesse(&mut self, text: &str) -> Option<GroesseName> {
+        let text = text.trim();
+        let name = zusatzgroesse_name(text)?;
+        if !self
+            .frage
+            .zusatzgroessen
+            .iter()
+            .any(|t| zusatzgroesse_name(t).as_ref() == Some(&name))
+        {
+            self.frage.zusatzgroessen.push(text.to_owned());
+        }
+        if self.eintrag(&name).is_none() {
+            self.nimm_auf(name.clone(), Rolle::Gesucht);
+        }
+        Some(name)
+    }
+
+    /// Nimmt eine Zusatzgröße heraus, samt ihrer Zeile in der Frage.
+    pub fn entferne_zusatzgroesse(&mut self, text: &str) {
+        if let Some(n) = zusatzgroesse_name(text) {
+            self.entferne(&n);
+        }
+        self.frage.zusatzgroessen.retain(|t| t != text);
+    }
+
     /// Übernimmt einen Punkt: Seine Eingänge (nicht die Folgewerte) werden bekannt mit
     /// seinem Wert, außer wo eine Größe gesucht ist; seine Wahlen gelten; er wird
     /// Startpunkt.
@@ -436,6 +509,18 @@ pub fn spanne_vorschlag(grenzen: Option<Grenzen>, wert: Option<f64>) -> Option<(
         }
         (None, None) => None,
     }
+}
+
+/// Name einer Zusatzgröße aus ihrer Eingabe `Name [Einheit] von..bis "Beschreibung"`; `None`
+/// ohne Namen. Den Rest liest der Kern.
+#[must_use]
+pub fn zusatzgroesse_name(text: &str) -> Option<GroesseName> {
+    let name: String = text
+        .trim()
+        .chars()
+        .take_while(|c| !c.is_whitespace() && *c != '[')
+        .collect();
+    (!name.is_empty()).then(|| GroesseName::neu(name))
 }
 
 /// Ein Wert für die Frage: sechs geltende Stellen, Punkt als Dezimalzeichen.
@@ -667,6 +752,36 @@ mod tests {
         s.waehle_verlauf(g("F"));
         s.entferne(&g("F"));
         assert!(s.verlauf.is_none());
+    }
+
+    #[test]
+    fn zusatzbloecke_und_zusatzgroessen() {
+        let mut s = stand();
+        assert!(!s.nimm_zusatz("  "));
+        assert!(s.nimm_zusatz("Grenze: h <= 2*b "));
+        assert!(s.nimm_zusatz("Grenze: h <= 2*b"));
+        assert_eq!(s.frage.zusatz, vec!["Grenze: h <= 2*b".to_owned()]);
+        s.zusatz_als_nachweis("Grenze: h <= 2*b", true);
+        assert!(s.zusatz_ist_nachweis("Grenze: h <= 2*b"));
+        // Eine Gleichung wird kein Nachweis.
+        s.nimm_zusatz("Verh: h = 0.175*b");
+        s.zusatz_als_nachweis("Verh: h = 0.175*b", true);
+        assert!(!s.zusatz_ist_nachweis("Verh: h = 0.175*b"));
+        s.entferne_zusatz("Grenze: h <= 2*b");
+        assert!(s.frage.nachweise.is_empty());
+        assert_eq!(s.frage.zusatz.len(), 1);
+
+        assert_eq!(s.nimm_zusatzgroesse("  "), None);
+        assert_eq!(
+            s.nimm_zusatzgroesse("vol[m^3] 0..1 \"Volumen\""),
+            Some(g("vol"))
+        );
+        assert_eq!(s.wahl(&g("vol")), Some(Rollenwahl::Gesucht));
+        s.nimm_zusatzgroesse("vol [m^3]");
+        assert_eq!(s.frage.zusatzgroessen.len(), 1);
+        s.entferne_zusatzgroesse("vol[m^3] 0..1 \"Volumen\"");
+        assert!(s.frage.zusatzgroessen.is_empty());
+        assert_eq!(s.eintrag(&g("vol")), None);
     }
 
     #[test]
