@@ -111,10 +111,16 @@ pub fn Baum() -> Element {
             if !u.werkzeuge.is_empty() {
                 h3 { {t!("Werkzeuge", "Tools")} }
                 ul { class: "baum-liste",
-                    for w in u.werkzeuge.iter() {
-                        li { key: "{w.name}", class: "baum-eintrag leise",
-                            "⬠ "
-                            span { class: "name", "{w.name}" }
+                    for w in u.werkzeuge.iter().cloned() {
+                        li { key: "{w.name}",
+                            button {
+                                r#type: "button",
+                                class: "baum-eintrag",
+                                title: t!("Das Werkzeug öffnen", "Open the tool"),
+                                onclick: move |_| crate::werkzeuge::oeffne(fenster, w.art, w.name.clone()),
+                                "{crate::werkzeuge::eintrag(w.art).symbol} "
+                                span { class: "name", "{w.name}" }
+                            }
                         }
                     }
                 }
