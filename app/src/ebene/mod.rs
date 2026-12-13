@@ -12,6 +12,7 @@
 //! die Bauteile hier verdrahten nur.
 
 pub mod aktion;
+pub mod aufraeumen;
 pub mod bearbeiten;
 pub mod geometrie;
 pub mod kaertchen;
@@ -552,6 +553,16 @@ fn Lagebild(
 
     // Verschiebung beim Ziehen oder bis das neue Bild da ist.
     let abgelehnt = aendern.read().abgelehnt;
+    // Was die letzte Ablehnung nennt, leuchtet im Bild.
+    let zeige: BTreeSet<usize> = {
+        let a = aendern.read();
+        b.namen
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| a.zeige.contains(n))
+            .map(|(i, _)| i)
+            .collect()
+    };
     let geste = druck
         .read()
         .as_ref()
@@ -588,6 +599,7 @@ fn Lagebild(
                 gewaehlt: gewaehlt.contains(&i),
                 markiert: mehrere && gewaehlt.contains(&i),
                 nah: nah.contains(&i),
+                hervorgehoben: zeige.contains(&i),
                 bearbeitbar: bearbeiten,
                 einfach: ohne_schrift,
                 ohne_verwendung: matches!(&kn.element, Ebenenelement::Groesse(g) if ohne_verwendung.contains(g.name.als_str())),
@@ -911,11 +923,16 @@ fn Lagebild(
             let Some(n) = treffer_bei(schirmpunkt(e.data().as_ref()), false).knoten() else {
                 return;
             };
-            if let Some(Ebenenelement::Teil { name, baustein, .. }) =
-                lage.0.lage.knoten.get(n).map(|k| &k.element)
-            {
-                let ziel = ebene.peek().ort.betreten(name.clone(), baustein.clone());
-                gehe_zu(fenster, ziel);
+            match lage.0.lage.knoten.get(n).map(|k| &k.element) {
+                Some(Ebenenelement::Teil { name, baustein, .. }) => {
+                    let ziel = ebene.peek().ort.betreten(name.clone(), baustein.clone());
+                    gehe_zu(fenster, ziel);
+                }
+                // Ein Werkzeug (Skizze …) öffnet sich in seiner eigenen Arbeitsfläche.
+                Some(Ebenenelement::Werkzeug(w)) => {
+                    crate::werkzeuge::oeffne(fenster, w.art, w.name.clone());
+                }
+                _ => {}
             }
         }
     };

@@ -51,7 +51,7 @@ pub fn Bauleiste() -> Element {
     rsx! {
         div { class: "bauleiste", role: "toolbar",
             button { r#type: "button", title: t!("Neue Größe (N)", "New quantity (N)"),
-                onclick: move |_| { let _ = aktion::oeffne(fenster, Dialog::NeueGroesse); },
+                onclick: move |_| { let _ = aktion::oeffne(fenster, Dialog::NeueGroesse(aktion::Vorbelegt::default())); },
                 {t!("+ Größe", "+ Quantity")}
             }
             button { r#type: "button",
@@ -99,6 +99,11 @@ pub fn Bauleiste() -> Element {
                 disabled: !vor, onclick: move |_| aendern::wiederholen(fenster), "↷"
             }
             button { r#type: "button",
+                title: t!("Überschneidungen lösen und ferne Blöcke zu ihren Größen holen; die übrige Lage bleibt", "Resolve overlaps and bring distant blocks to their quantities; the rest of the layout stays"),
+                onclick: move |_| aktion::aufraeumen(fenster),
+                {t!("Aufräumen", "Tidy up")}
+            }
+            button { r#type: "button",
                 title: t!("Die Lage im Text löschen: wirknetz ordnet wieder selbst an (Strg+Z holt sie zurück)", "Delete the layout in the text: wirknetz arranges again by itself (Ctrl+Z brings it back)"),
                 onclick: move |_| aktion::neu_anordnen(fenster),
                 {t!("Neu anordnen", "Rearrange")}
@@ -115,7 +120,7 @@ pub fn Bilddialog() -> Element {
     let dialog = fenster.ebene.read().dialog.clone();
     match dialog {
         None => rsx! {},
-        Some(Dialog::NeueGroesse) => rsx! { NeueGroesse {} },
+        Some(Dialog::NeueGroesse(v)) => rsx! { NeueGroesse { vorbelegt: v } },
         Some(Dialog::NeuesTeil) => rsx! { NeuesTeil {} },
         Some(Dialog::Formel { groessen, ort }) => rsx! { Formel { groessen, ort } },
     }
@@ -129,13 +134,14 @@ fn schliessen(fenster: &Fensterzustand) {
 
 /// Formular einer neuen Größe.
 #[component]
-fn NeueGroesse() -> Element {
+fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let mut name = use_signal(String::new);
+    let mut name = use_signal(|| vorbelegt.name.clone());
+    let dann = vorbelegt.dann;
     let mut einheit = use_signal(String::new);
     let mut beschreibung = use_signal(String::new);
     let mut art = use_signal(|| Art::Folgt);
-    let anlegen = move || {
+    let anlegen = use_callback(move |()| {
         let n = name.peek().trim().to_owned();
         if n.is_empty() {
             return;
@@ -152,14 +158,15 @@ fn NeueGroesse() -> Element {
                 lauf: Laufrolle::Keine,
                 menge: None,
             },
+            dann.clone(),
         );
-    };
-    let taste = move |e: KeyboardEvent| {
+    });
+    let taste = use_callback(move |e: KeyboardEvent| {
         im_feld(&e);
         if e.key() == Key::Enter {
-            anlegen();
+            anlegen.call(());
         }
-    };
+    });
     rsx! {
         div { class: "bilddialog", role: "dialog",
             h4 { {t!("Neue Größe", "New quantity")} }
@@ -191,7 +198,7 @@ fn NeueGroesse() -> Element {
                 }
             }
             div { class: "knoepfe",
-                button { r#type: "button", class: "haupt", disabled: name().trim().is_empty(), onclick: move |_| anlegen(),
+                button { r#type: "button", class: "haupt", disabled: name().trim().is_empty(), onclick: move |_| anlegen.call(()),
                     {t!("Anlegen", "Create")}
                 }
                 button { r#type: "button", onclick: move |_| schliessen(&fenster), {t!("Abbrechen", "Cancel")} }
@@ -356,6 +363,12 @@ pub fn Rueckmeldung() -> Element {
                         let ziel = m.ziel.clone();
                         let text = v.text.clone();
                         move |_| {
+                            // „Größe x anlegen“ öffnet das Formular, vorbelegt.
+                            if let Some(v) = aktion::anlegen_vorschlag(&befehl) {
+                                aendern_s.with_mut(|a| a.meldung = None);
+                                let _ = aktion::oeffne(fenster, Dialog::NeueGroesse(v));
+                                return;
+                            }
                             if let Some(z) = ziel.clone() {
                                 aendern::fuehre(fenster, z, befehl.clone(), text.clone());
                             }

@@ -205,7 +205,7 @@ pub fn oeffne(fenster: Fensterzustand, ziel: Startziel) {
             .or_else(|| erste_modelldatei(&neu.ordner));
         stand.set(neu.ordner.stand());
         let schwach = Arc::downgrade(&neu);
-        fenster.datei_gewechselt();
+        fenster.projekt_gewechselt();
         projekt.set(Projektzustand::Offen(Offen {
             projekt: neu,
             datei,

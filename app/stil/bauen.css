@@ -1,0 +1,60 @@
+/* Vorwahl Bauen: Eigenschaften rechts */
+.eigenschaften-karte { display: flex; flex-direction: column; gap: 0.5rem; }
+.bearbeiten { display: flex; flex-direction: column; gap: 0.45rem; }
+.eigenschaft-titel { margin: 0.2rem 0 0.4rem; display: flex; gap: 0.4rem; align-items: baseline; min-width: 0; font-size: 14px; }
+.eigenschaft-titel .beschreibung { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.eigenschaft-titel .name, .name { font-family: var(--mono); }
+table.eigenschaften { font-size: 13px; }
+table.eigenschaften th { white-space: nowrap; }
+.eigenschaft-feld { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.5rem; align-items: center; font-size: 13px; }
+.eigenschaft-feld > span:first-child { color: var(--leise); font-size: 12px; }
+.eigenschaft-feld input, .eigenschaft-feld select { font-size: 13px; min-width: 0; width: 100%; }
+.eigenschaft-feld input[type=checkbox] { width: auto; }
+.eigenschaft-feld.kreuz { grid-template-columns: 6.5rem auto 1fr; }
+.formel-zeile { display: flex; align-items: center; gap: 0.3rem; min-width: 0; }
+.lauf-grenzen { display: flex; flex-direction: column; gap: 0.45rem; }
+.bearbeiten .entfernen { align-self: flex-start; font-size: 12px; color: var(--fehler); border-color: transparent; background: none; }
+.leiter { display: flex; padding: 2px; background: var(--flaeche-2); border-radius: var(--r); gap: 2px; }
+.leiter .stufe { flex: 1; font-size: 12px; padding: 0 0.2rem; min-height: 26px; border: 0; border-radius: var(--r-klein); background: none; color: var(--leise); }
+.leiter .stufe.erreicht { color: var(--text); }
+.leiter .stufe.aktiv { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.2rem; border: 1px solid var(--linie); border-radius: 10px; padding: 0 0.4rem; background: var(--flaeche); font-family: var(--mono); font-size: 12px; min-height: 22px; }
+.chip button { border: 0; background: none; padding: 0; min-height: 0; color: var(--leise); }
+.waage { display: grid; grid-template-columns: 1fr 2px 1fr; gap: 0.4rem; align-items: start; }
+.waage .seite { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.6rem; }
+.waage .strich { align-self: stretch; background: var(--leise); }
+input.kurz { width: 6rem; }
+pre.block-inhalt { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; background: var(--flaeche); border-radius: var(--r-klein); padding: 0.4rem; margin: 0.3rem 0; }
+details.im-text summary { font-size: 12px; color: var(--leise); }
+.bau-satz { color: var(--leise); font-size: 12px; margin: 0.2rem 0; }
+.bau-satz button { margin-left: 0.3rem; }
+.bilanz { font-size: 13px; }
+table.uebergaben { font-size: 13px; }
+tr.gestrichelt td { color: var(--leise); font-style: italic; }
+button.trennen { border: 0; background: none; color: var(--fehler); padding: 0 0.2rem; min-height: 0; }
+.blocktext { display: flex; flex-direction: column; gap: 0.3rem; }
+button.aufklapper { align-self: flex-start; border: 0; background: none; padding: 0; min-height: 0; font-size: 12px; color: var(--leise); }
+.blocktext textarea { width: 100%; box-sizing: border-box; font-size: 12px; }
+.vorlagen { display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
+.blocktext-fuss { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
+.startwert .zeile { flex-wrap: nowrap; }
+
+/* Formelfeld mit Vorschlägen */
+.formelfeld { position: relative; flex: 1; min-width: 0; display: flex; }
+.formelfeld input { flex: 1; min-width: 0; width: 100%; }
+ul.vorschlagsliste { position: absolute; left: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: 2px 0; list-style: none; background: #fff; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 2px 8px rgba(0,0,0,0.12); min-width: 100%; max-width: 22rem; font-size: 12px; }
+ul.vorschlagsliste li { padding: 0.15rem 0.45rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+ul.vorschlagsliste li.an { background: var(--akzent-leise); }
+.eigenschaft-feld.formel { grid-template-columns: 1fr; gap: 0.2rem; }
+
+/* Meldungen unten */
+ul.meldungen { list-style: none; margin: 0; padding: 0; }
+.meldungszeile { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; padding: 0.1rem 0; border-bottom: 1px solid var(--linie-leise); }
+.meldungszeile button.springe { border: 0; background: none; text-align: left; padding: 0.15rem 0; min-height: 0; flex: 1; min-width: 0; font-size: 13px; }
+.meldungszeile .ort { font-family: var(--mono); font-size: 12px; color: var(--leise); }
+.meldungszeile.eigen .art { color: var(--fehler); font-weight: 600; }
+.meldungszeile.folge .art, .meldungszeile.hinweis .art { color: var(--leise); }
+.meldungszeile.leise { opacity: 0.75; }
+button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
+.bauhinweise { margin-top: 0.4rem; }

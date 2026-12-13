@@ -1,0 +1,560 @@
+//! Das Bild der Skizze als SVG aus Rust, in Schirmkoordinaten (Striche bleiben beim Zoomen
+//! gleich dick). Farben wie im CAD: bestimmt schwarz, frei blau, überbestimmt rot, gewählt
+//! orange. Die Formen nehmen keine Zeigerereignisse ab; Treffer rechnet Rust.
+
+#![expect(
+    clippy::many_single_char_names,
+    reason = "Punkte und Koordinaten heißen wie in der Zeichnung"
+)]
+
+use std::collections::HashMap;
+use std::f64::consts::PI;
+
+use dioxus::prelude::*;
+use protokoll::{Bestimmtheit, Skizzenbezug, Skizzenbild};
+
+use super::geometrie::{
+    self, Raster, Skizzenlage, fusspunkt, ist_mass, laenge, masstext, mitte, pfadstueck, sub,
+};
+use crate::zeiger::{Kamera, Schirmpunkt};
+
+/// Farbe: bestimmt.
+pub const BESTIMMT: &str = "#1d1d1f";
+/// Farbe: frei.
+pub const FREI: &str = "#1565c0";
+/// Farbe: überbestimmt.
+pub const UEBER: &str = "#c62828";
+/// Farbe: gewählt.
+pub const GEWAEHLT: &str = "#e37400";
+/// Farbe: Maße und Zeichen ohne Besonderes.
+const BEDINGUNG: &str = "#3c4043";
+
+/// Was in der Skizze gewählt oder unter dem Zeiger sein kann (Platz im [`Skizzenbild`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Teil {
+    /// Ein Punkt.
+    Punkt(usize),
+    /// Ein Element (Linie, Bogen, Kreis).
+    Element(usize),
+    /// Eine Bedingung (Maß oder Zeichen).
+    Bedingung(usize),
+}
+
+impl Teil {
+    /// Die Zeile des Abschnitts zu diesem Teil.
+    #[must_use]
+    pub fn zeile(self, b: &Skizzenbild) -> Option<usize> {
+        match self {
+            Self::Punkt(i) => b.punkte.get(i).map(|p| p.zeile),
+            Self::Element(i) => b.elemente.get(i).map(|e| e.zeile),
+            Self::Bedingung(i) => b.bedingungen.get(i).map(|c| c.zeile),
+        }
+    }
+}
+
+/// Farbe eines Elements oder Punkts.
+#[must_use]
+pub const fn farbe(gewaehlt: bool, ueber: bool, frei: bool) -> &'static str {
+    if gewaehlt {
+        GEWAEHLT
+    } else if ueber {
+        UEBER
+    } else if frei {
+        FREI
+    } else {
+        BESTIMMT
+    }
+}
+
+/// Raster, Achsen `x` und `y` und der Ursprung.
+pub(crate) fn raster(r: &Raster, breite: f64, hoehe: f64) -> Element {
+    use std::fmt::Write as _;
+    let mut d = String::new();
+    for x in &r.senkrecht {
+        let _ = write!(d, "M{x:.1},0 V{hoehe:.1} ");
+    }
+    for y in &r.waagrecht {
+        let _ = write!(d, "M0,{y:.1} H{breite:.1} ");
+    }
+    let o = r.ursprung;
+    rsx! {
+        path { class: "skizze-raster", d }
+        line { class: "skizze-achse", x1: 0, x2: breite, y1: o.y, y2: o.y }
+        line { class: "skizze-achse", x1: o.x, x2: o.x, y1: 0, y2: hoehe }
+        text { class: "skizze-achsname", x: breite - 14.0, y: o.y - 4.0, "x" }
+        text { class: "skizze-achsname", x: o.x + 5.0, y: 12, "y" }
+        circle { class: "skizze-ursprung", cx: o.x, cy: o.y, r: 3.5 }
+    }
+}
+
+/// Die gefüllte Fläche der geschlossenen Konturen.
+pub(crate) fn flaeche(b: &Skizzenbild, s: &[Schirmpunkt]) -> Element {
+    if b.konturen.is_empty() {
+        return rsx! {};
+    }
+    let d = geometrie::flaechenpfad(b, s);
+    rsx! { path { class: "skizze-flaeche", d, fill_rule: "evenodd" } }
+}
+
+/// Linien, Bögen, Kreise.
+pub(crate) fn elemente(
+    b: &Skizzenbild,
+    s: &[Schirmpunkt],
+    gewaehlt: &[Teil],
+    ueber: Option<Teil>,
+) -> Element {
+    let rot = geometrie::ueberbestimmte_punkte(b);
+    let striche = b.elemente.iter().enumerate().filter_map(|(i, e)| {
+        let d = pfadstueck(e.form, s, false, true)?;
+        let f = farbe(
+            gewaehlt.contains(&Teil::Element(i)),
+            e.bestimmt == Bestimmtheit::Ueberbestimmt
+                || e.form.punkte().iter().all(|p| rot.contains(p)),
+            e.bestimmt == Bestimmtheit::Frei,
+        );
+        let dick = if ueber == Some(Teil::Element(i)) {
+            3.2
+        } else {
+            2.0
+        };
+        let strich = if e.konstruktion { "6 4" } else { "none" };
+        Some((i, d, f, dick, strich))
+    });
+    rsx! {
+        for (i, d, f, dick, strich) in striche {
+            path {
+                key: "{i}",
+                class: "skizze-element",
+                d,
+                fill: "none",
+                stroke: f,
+                stroke_width: dick,
+                stroke_dasharray: strich,
+                stroke_linecap: "round",
+            }
+        }
+    }
+}
+
+/// Die Punkte mit Namen.
+pub(crate) fn punkte(
+    b: &Skizzenbild,
+    s: &[Schirmpunkt],
+    gewaehlt: &[Teil],
+    ueber: Option<Teil>,
+) -> Element {
+    let rot = geometrie::ueberbestimmte_punkte(b);
+    let liste = b.punkte.iter().enumerate().filter_map(|(i, p)| {
+        let q = *s.get(i)?;
+        let f = farbe(gewaehlt.contains(&Teil::Punkt(i)), rot.contains(&i), p.frei);
+        let r = if ueber == Some(Teil::Punkt(i)) {
+            5.5
+        } else {
+            3.8
+        };
+        Some((i, q, f, r, p.name.clone()))
+    });
+    rsx! {
+        for (i, q, f, r, name) in liste {
+            g { key: "{i}", class: "skizze-punkt",
+                circle { cx: q.x, cy: q.y, r, fill: f, stroke: "#fff", stroke_width: 1.2 }
+                text { class: "skizze-punktname", x: q.x + 6.0, y: q.y - 6.0, "{name}" }
+            }
+        }
+    }
+}
+
+/// Schwerpunkt als Kreuz, Hauptachsen als Linien.
+pub(crate) fn schwerpunkt(b: &Skizzenbild, l: &[Skizzenlage], k: Kamera) -> Element {
+    let Some(c) = b.schwerpunkt else {
+        return rsx! {};
+    };
+    let m = geometrie::zum_schirm(k, c);
+    let ausdehnung = l.iter().map(|p| laenge(sub(*p, c))).fold(0.0_f64, f64::max) * k.zoom() * 1.15;
+    let achsen: Vec<(f64, f64, &str)> = b
+        .hauptachse
+        .map(|w| {
+            [(w, "1"), (w + PI / 2.0, "2")]
+                .into_iter()
+                // y nach oben: auf dem Schirm geht die Richtung (cos, −sin).
+                .map(|(w, n)| (w.cos() * ausdehnung, -w.sin() * ausdehnung, n))
+                .collect()
+        })
+        .unwrap_or_default();
+    rsx! {
+        g { class: "skizze-schwerpunkt",
+            for (dx, dy, n) in achsen {
+                line { class: "skizze-hauptachse", x1: m.x - dx, y1: m.y - dy, x2: m.x + dx, y2: m.y + dy }
+                text { class: "skizze-achsname", x: m.x + dx + 3.0, y: m.y + dy, "{n}" }
+            }
+            circle { cx: m.x, cy: m.y, r: 5, fill: "none", stroke: "#2e7d32", stroke_width: 1.5 }
+            line { x1: m.x - 9.0, x2: m.x + 9.0, y1: m.y, y2: m.y, stroke: "#2e7d32", stroke_width: 1.5 }
+            line { x1: m.x, x2: m.x, y1: m.y - 9.0, y2: m.y + 9.0, stroke: "#2e7d32", stroke_width: 1.5 }
+        }
+    }
+}
+
+/// Eine Maßlinie auf dem Schirm: von `a` nach `e`, Hilfslinien, Aufschrift in der Mitte.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Masslinie {
+    /// Die Bedingung (Platz).
+    pub nr: usize,
+    /// Anfang.
+    pub a: Schirmpunkt,
+    /// Ende.
+    pub e: Schirmpunkt,
+    /// Hilfslinien vom Punkt zur Maßlinie.
+    pub hilfen: Vec<(Schirmpunkt, Schirmpunkt)>,
+    /// Aufschrift.
+    pub text: String,
+}
+
+impl Masslinie {
+    /// Das Feld der Aufschrift (für Treffer): Mitte, halbe Breite, halbe Höhe.
+    #[must_use]
+    pub fn feld(&self) -> (Schirmpunkt, f64, f64) {
+        let m = Schirmpunkt {
+            x: f64::midpoint(self.a.x, self.e.x),
+            y: f64::midpoint(self.a.y, self.e.y),
+        };
+        (
+            m,
+            f64::midpoint(7.0 * zahl(self.text.chars().count()), 8.0),
+            8.0,
+        )
+    }
+}
+
+/// Ein Zeichen einer Bedingung ohne Maß auf dem Schirm (oben links des Kästchens).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Zeichenmarke {
+    /// Die Bedingung (Platz).
+    pub nr: usize,
+    /// Oben links.
+    pub ort: Schirmpunkt,
+    /// Das Zeichen.
+    pub zeichen: &'static str,
+    /// Das Wort der Bedingung.
+    pub wort: String,
+}
+
+/// Größe eines Zeichenkästchens in Pixeln.
+pub const ZEICHEN_GROESSE: f64 = 14.0;
+
+/// Eine Anzahl als Zahl (Anzahlen hier sind klein).
+fn zahl(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// Wo Maße und Zeichen der Bedingungen auf dem Schirm stehen. Rein, für Bild und Treffer.
+#[must_use]
+#[expect(clippy::too_many_lines, reason = "ein Zweig je Maßform")]
+pub fn bedingungsorte(
+    b: &Skizzenbild,
+    l: &[Skizzenlage],
+    k: Kamera,
+) -> (Vec<Masslinie>, Vec<Zeichenmarke>) {
+    let p = |i: usize| l.get(i).copied();
+    let bild = |q: Skizzenlage| geometrie::zum_schirm(k, q);
+    // Mitte der Skizze: Maße liegen außen.
+    let n = zahl(l.len().max(1));
+    let schwer = [
+        l.iter().map(|q| q[0]).sum::<f64>() / n,
+        l.iter().map(|q| q[1]).sum::<f64>() / n,
+    ];
+    let mut masse = Vec::new();
+    let mut marken = Vec::new();
+    let mut je_ort: HashMap<(i64, i64), usize> = HashMap::new();
+    for (nr, c) in b.bedingungen.iter().enumerate() {
+        if ist_mass(c) {
+            let text = masstext(c, l);
+            let linie = |a: Skizzenlage, e: Skizzenlage, hilfen| Masslinie {
+                nr,
+                a: bild(a),
+                e: bild(e),
+                hilfen,
+                text: text.clone(),
+            };
+            let m = match (c.wort.as_str(), c.bezuege.as_slice()) {
+                (
+                    "distance" | "distance_x" | "distance_y",
+                    [Skizzenbezug::Punkt(a), Skizzenbezug::Punkt(e)],
+                ) => (|| {
+                    let (pa, pe) = (p(*a)?, p(*e)?);
+                    let (qa, qe) = match c.wort.as_str() {
+                        "distance_x" => {
+                            let y = if mitte(pa, pe)[1] < schwer[1] {
+                                pa[1].min(pe[1])
+                            } else {
+                                pa[1].max(pe[1])
+                            };
+                            ([pa[0], y], [pe[0], y])
+                        }
+                        "distance_y" => {
+                            let x = if mitte(pa, pe)[0] < schwer[0] {
+                                pa[0].min(pe[0])
+                            } else {
+                                pa[0].max(pe[0])
+                            };
+                            ([x, pa[1]], [x, pe[1]])
+                        }
+                        _ => (pa, pe),
+                    };
+                    let (ba, be) = (bild(qa), bild(qe));
+                    let d = (be.x - ba.x, be.y - ba.y);
+                    let lg = d.0.hypot(d.1).max(1e-9);
+                    let mut nrm = (-d.1 / lg, d.0 / lg);
+                    let mb = bild(mitte(qa, qe));
+                    let sb = bild(schwer);
+                    if nrm.0 * (mb.x - sb.x) + nrm.1 * (mb.y - sb.y) < 0.0 {
+                        nrm = (-nrm.0, -nrm.1);
+                    }
+                    let abstand = 22.0;
+                    let oa = Schirmpunkt {
+                        x: ba.x + nrm.0 * abstand,
+                        y: ba.y + nrm.1 * abstand,
+                    };
+                    let oe = Schirmpunkt {
+                        x: be.x + nrm.0 * abstand,
+                        y: be.y + nrm.1 * abstand,
+                    };
+                    Some(Masslinie {
+                        nr,
+                        a: oa,
+                        e: oe,
+                        hilfen: vec![(bild(pa), oa), (bild(pe), oe)],
+                        text: text.clone(),
+                    })
+                })(),
+                ("distance", [Skizzenbezug::Punkt(q), Skizzenbezug::Gerade(a, e)]) => (|| {
+                    let q = p(*q)?;
+                    Some(linie(fusspunkt(q, p(*a)?, p(*e)?), q, Vec::new()))
+                })(
+                ),
+                ("distance", [Skizzenbezug::Gerade(a, e), Skizzenbezug::Gerade(g, h)]) => (|| {
+                    let m2 = mitte(p(*g)?, p(*h)?);
+                    Some(linie(fusspunkt(m2, p(*a)?, p(*e)?), m2, Vec::new()))
+                })(
+                ),
+                ("radius" | "diameter", [Skizzenbezug::Rund { mitte: m, rand }]) => (|| {
+                    let (pm, pr) = (p(*m)?, p(*rand)?);
+                    let r = laenge(sub(pr, pm));
+                    // Schräg nach rechts oben, damit es nicht auf einer Kante liegt.
+                    let w = PI / 4.0;
+                    let aussen = [pm[0] + r * w.cos(), pm[1] + r * w.sin()];
+                    let von = if c.wort == "diameter" {
+                        [pm[0] - r * w.cos(), pm[1] - r * w.sin()]
+                    } else {
+                        pm
+                    };
+                    Some(linie(von, aussen, Vec::new()))
+                })(
+                ),
+                ("angle", [Skizzenbezug::Gerade(a, e), Skizzenbezug::Gerade(g, h)]) => (|| {
+                    Some(linie(
+                        mitte(p(*a)?, p(*e)?),
+                        mitte(p(*g)?, p(*h)?),
+                        Vec::new(),
+                    ))
+                })(
+                ),
+                _ => None,
+            };
+            masse.extend(m);
+            continue;
+        }
+        // Zeichen ohne Maß: zwei Punkte (horizontal A B) in ihrer Mitte, an jeder Geraden
+        // ihre Mitte, sonst am Punkt oder an der Mitte des Kreises.
+        let orte: Vec<Skizzenlage> = match c.bezuege.as_slice() {
+            [Skizzenbezug::Punkt(a), Skizzenbezug::Punkt(e)] if c.wort != "coincident" => p(*a)
+                .zip(p(*e))
+                .map(|(a, e)| mitte(a, e))
+                .into_iter()
+                .collect(),
+            bezuege => bezuege
+                .iter()
+                .filter_map(|z| match *z {
+                    Skizzenbezug::Gerade(a, e) => Some(mitte(p(a)?, p(e)?)),
+                    Skizzenbezug::Punkt(q) => p(q),
+                    Skizzenbezug::Rund { mitte: m, .. } => p(m),
+                })
+                .take(if c.wort == "symmetric" { 1 } else { 2 })
+                .collect(),
+        };
+        for o in orte {
+            let q = bild(o);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "nur ein grobes Raster der Orte"
+            )]
+            let schluessel = ((q.x / 4.0).round() as i64, (q.y / 4.0).round() as i64);
+            let schon = je_ort.entry(schluessel).or_insert(0);
+            let versatz = 16.0 * zahl(*schon);
+            *schon += 1;
+            marken.push(Zeichenmarke {
+                nr,
+                ort: Schirmpunkt {
+                    x: q.x + 8.0 + versatz,
+                    y: q.y - 16.0,
+                },
+                zeichen: geometrie::zeichen(&c.wort),
+                wort: c.wort.clone(),
+            });
+        }
+    }
+    (masse, marken)
+}
+
+/// Farbe einer Bedingung.
+fn bedingungsfarbe(
+    b: &Skizzenbild,
+    nr: usize,
+    gewaehlt: &[Teil],
+    ueber: Option<Teil>,
+) -> &'static str {
+    if gewaehlt.contains(&Teil::Bedingung(nr)) {
+        GEWAEHLT
+    } else if b.bedingungen.get(nr).is_some_and(|c| c.ueberbestimmt) {
+        UEBER
+    } else if ueber == Some(Teil::Bedingung(nr)) {
+        FREI
+    } else {
+        BEDINGUNG
+    }
+}
+
+/// Pfeilspitze an `spitze`, aus Richtung `von` (als Pfad, ohne SVG-Marker).
+fn pfeil(spitze: Schirmpunkt, von: Schirmpunkt) -> String {
+    let (dx, dy) = (spitze.x - von.x, spitze.y - von.y);
+    let l = dx.hypot(dy).max(1e-9);
+    let (ux, uy) = (dx / l, dy / l);
+    let (lx, ly) = (
+        spitze.x - ux * 7.0 - uy * 3.0,
+        spitze.y - uy * 7.0 + ux * 3.0,
+    );
+    let (rx, ry) = (
+        spitze.x - ux * 7.0 + uy * 3.0,
+        spitze.y - uy * 7.0 - ux * 3.0,
+    );
+    format!(
+        "M{:.1},{:.1} L{lx:.1},{ly:.1} L{rx:.1},{ry:.1} Z",
+        spitze.x, spitze.y
+    )
+}
+
+/// Maße und Zeichen der Bedingungen.
+pub(crate) fn bedingungen(
+    b: &Skizzenbild,
+    masse: &[Masslinie],
+    marken: &[Zeichenmarke],
+    gewaehlt: &[Teil],
+    ueber: Option<Teil>,
+) -> Element {
+    let masse = masse.iter().map(|m| {
+        let f = bedingungsfarbe(b, m.nr, gewaehlt, ueber);
+        let (mitte, hb, hh) = m.feld();
+        let pfeile = format!("{} {}", pfeil(m.a, m.e), pfeil(m.e, m.a));
+        (m.clone(), f, mitte, hb, hh, pfeile)
+    });
+    let marken = marken
+        .iter()
+        .map(|z| (z.clone(), bedingungsfarbe(b, z.nr, gewaehlt, ueber)));
+    rsx! {
+        for (i, (m, f, mitte, hb, hh, pfeile)) in masse.enumerate() {
+            g { key: "m{i}", class: "skizze-mass",
+                for (p, q) in m.hilfen.iter().copied() {
+                    line { class: "skizze-masshilfe", x1: p.x, y1: p.y, x2: q.x, y2: q.y }
+                }
+                line { class: "skizze-masslinie", x1: m.a.x, y1: m.a.y, x2: m.e.x, y2: m.e.y }
+                path { class: "skizze-pfeil", d: pfeile }
+                rect { class: "skizze-massfeld", x: mitte.x - hb, y: mitte.y - hh, width: 2.0 * hb, height: 2.0 * hh, rx: 3, stroke: f }
+                text { class: "skizze-masstext", x: mitte.x, y: mitte.y + 4.0, fill: f, "{m.text}" }
+            }
+        }
+        for (i, (z, f)) in marken.enumerate() {
+            g { key: "z{i}", class: "skizze-zeichen",
+                title { "{z.wort}" }
+                rect { x: z.ort.x, y: z.ort.y, width: ZEICHEN_GROESSE, height: ZEICHEN_GROESSE, rx: 3, stroke: f }
+                text { x: z.ort.x + ZEICHEN_GROESSE / 2.0, y: z.ort.y + 11.0, fill: f, "{z.zeichen}" }
+            }
+        }
+    }
+}
+
+/// Der Entwurf in Arbeit: gestrichelte Vorschau bis zum Zeiger, gefangene Punkte als Ring.
+pub(crate) fn entwurf(
+    entwurf: &[super::zeichnen::Anker],
+    zeiger: Option<super::zeichnen::Anker>,
+    art: Option<super::zeichnen::Zeichenart>,
+    l: &[Skizzenlage],
+    k: Kamera,
+) -> Element {
+    use super::zeichnen::{Anker, Zeichenart, bogenpunkte};
+    use std::fmt::Write as _;
+    let Some(art) = art else {
+        return rsx! {};
+    };
+    let mut anker: Vec<Skizzenlage> = entwurf.iter().filter_map(|a| a.lage(l)).collect();
+    if let Some(z) = zeiger.and_then(|z| z.lage(l)) {
+        anker.push(z);
+    }
+    let schirm = |p: Skizzenlage| geometrie::zum_schirm(k, p);
+    let zug = |punkte: &[Skizzenlage]| {
+        let mut d = String::new();
+        for (i, p) in punkte.iter().enumerate() {
+            let q = schirm(*p);
+            let _ = write!(
+                d,
+                "{}{:.1},{:.1} ",
+                if i == 0 { "M" } else { "L" },
+                q.x,
+                q.y
+            );
+        }
+        d
+    };
+    let d = match art {
+        Zeichenart::Punkt => String::new(),
+        Zeichenart::Linie => zug(&anker),
+        // Anfang und Ende als Strecke, mit dem dritten Punkt der Bogen durch ihn.
+        Zeichenart::Bogen => match anker.as_slice() {
+            [a, b] => zug(&[*a, *b]),
+            [a, b, c, ..] => zug(&bogenpunkte(*a, *b, *c)),
+            _ => String::new(),
+        },
+        Zeichenart::Kreis => match anker.as_slice() {
+            [m, r, ..] => {
+                let mm = schirm(*m);
+                let rad = laenge(sub(*r, *m)) * k.zoom();
+                format!(
+                    "M{:.1},{:.1} a{rad:.1},{rad:.1} 0 1,0 {:.1},0 a{rad:.1},{rad:.1} 0 1,0 {:.1},0",
+                    mm.x - rad,
+                    mm.y,
+                    2.0 * rad,
+                    -2.0 * rad
+                )
+            }
+            _ => String::new(),
+        },
+    };
+    let gesetzt: Vec<Schirmpunkt> = anker
+        .iter()
+        .take(entwurf.len())
+        .map(|p| schirm(*p))
+        .collect();
+    let fang = zeiger.and_then(|z| {
+        let auf_punkt = matches!(z, Anker::Alt(_) | Anker::Ursprung);
+        z.lage(l).map(|p| (schirm(p), auf_punkt))
+    });
+    rsx! {
+        g { class: "skizze-entwurf",
+            path { d }
+            for (i, q) in gesetzt.into_iter().enumerate() {
+                circle { key: "{i}", cx: q.x, cy: q.y, r: 3 }
+            }
+            if let Some((q, auf_punkt)) = fang {
+                circle { class: "skizze-fang", cx: q.x, cy: q.y, r: if auf_punkt { 7 } else { 4 } }
+            }
+        }
+    }
+}

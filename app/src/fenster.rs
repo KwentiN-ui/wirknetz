@@ -65,6 +65,13 @@ pub struct Fensterzustand {
     /// Befehle an das Projekt: Rückgängig/Wiederholen, Rückmeldung, Vorschau
     /// ([`crate::aendern`]). Gemeinsam für alle Vorwahlen.
     pub aendern: Signal<crate::aendern::Aenderungsstand>,
+    /// Codeansicht und Umschalter der Mitte von Bauen; ungespeicherter Text je Datei
+    /// ([`crate::code`]). Bleibt beim Wechsel der Datei (die Codeansicht prüft selbst, zu
+    /// welcher Datei und welchem Projekt ihr Text gehört).
+    pub code: crate::code::Codestand,
+    /// Das offene Werkzeug (Skizze …) mit seinem Stand; gehört zur offenen Datei. Ist eines
+    /// offen, zeigt Bauen das Werkzeug statt der Ebene ([`crate::werkzeuge`]).
+    pub werkzeug: crate::werkzeuge::Werkzeugzustand,
 }
 
 impl Fensterzustand {
@@ -76,8 +83,11 @@ impl Fensterzustand {
             mut kamera,
             mut ebene,
             mut aendern,
+            werkzeug,
             ..
         } = self;
+        let mut werkzeug_offen = werkzeug.offen;
+        werkzeug_offen.set(None);
         auswahl.set(Auswahl::default());
         kamera.set(Kamera::default());
         ebene.set(Ebenenstand::default());
@@ -86,6 +96,21 @@ impl Fensterzustand {
             a.meldung = None;
             a.vorschau = None;
             a.zeige.clear();
+        });
+    }
+}
+
+impl Fensterzustand {
+    /// Setzt zurück, was zum offenen Projekt gehört: alles von [`Self::datei_gewechselt`]
+    /// und dazu Rückgängig/Wiederholen (die Schritte nennen Dateien des alten Projekts).
+    /// `projekt.rs` ruft das beim Öffnen eines Projekts, die Kopfleiste beim Schließen.
+    pub fn projekt_gewechselt(self) {
+        self.datei_gewechselt();
+        let mut aendern = self.aendern;
+        aendern.with_mut(|a| {
+            a.geschichte = crate::aendern::Geschichte::default();
+            a.meldung = None;
+            a.laeuft = false;
         });
     }
 }
@@ -126,6 +151,8 @@ pub fn Fenster() -> Element {
         ebene: Signal::new(Ebenenstand::default()),
         fragen: crate::fragen::Fragenzustand::neu(),
         aendern: Signal::new(crate::aendern::Aenderungsstand::default()),
+        code: crate::code::Codestand::neu(),
+        werkzeug: crate::werkzeuge::Werkzeugzustand::neu(),
     });
     // Die Dateiliste unter dem Dateinamen in der Kopfleiste (Klick oder Strg+O). Liegt
     // hier oben, damit Strg+O überall im Fenster wirkt.
@@ -174,6 +201,7 @@ pub fn Fenster() -> Element {
                     m.shift(),
                     m.alt(),
                     *zustand.vorwahl.peek(),
+                    zustand.werkzeug.offene_art(),
                 ) else {
                     return;
                 };
@@ -196,6 +224,12 @@ pub fn Fenster() -> Element {
                         dateien_auf.set(false);
                         true
                     }
+                    // Ist die Dateiliste offen, schließt Esc sie, nicht das Werkzeug.
+                    crate::tasten::Kuerzel::Werkzeug(_) if dateien_auf() && e.key() == Key::Escape => {
+                        dateien_auf.set(false);
+                        true
+                    }
+                    crate::tasten::Kuerzel::Werkzeug(t) => crate::werkzeuge::taste(zustand, t),
                     andere => crate::ebene::aktion::taste(zustand, andere),
                 };
                 if getan {
@@ -208,6 +242,7 @@ pub fn Fenster() -> Element {
                 {
                     // Jede Vorwahl liefert ihre Felder aus ihrem eigenen Modul.
                     let f = match (zustand.vorwahl)() {
+                        Vorwahl::Bauen if zustand.werkzeug.ist_offen() => crate::werkzeuge::felder(),
                         Vorwahl::Bauen => crate::bauen::felder(),
                         Vorwahl::Fragen => crate::fragen::felder(),
                     };
@@ -256,7 +291,10 @@ fn Kopfleiste(dateien_auf: Signal<bool>) -> Element {
                     r#type: "button",
                     class: "klappe",
                     title: t!("Projekt schließen", "Close project"),
-                    onclick: move |_| projekt.set(Projektzustand::Keins),
+                    onclick: move |_| {
+                        fenster.projekt_gewechselt();
+                        projekt.set(Projektzustand::Keins);
+                    },
                     "✕"
                 }
                 Dateiknopf { auf: dateien_auf }
