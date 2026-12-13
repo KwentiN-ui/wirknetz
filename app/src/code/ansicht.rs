@@ -504,7 +504,7 @@ fn entwurf_pruefen(lage: &Lage, text: &str, abgelegt: Option<Entwurf>) {
             gilt
         });
         code.fund
-            .set(angeboten.map(|a| Entwurfsfund::Angeboten(a.text)));
+            .set(angeboten.map(|a| Entwurfsfund::VonFrueher(a.text)));
         return;
     };
     match entwurf_beim_laden(&e, text) {
