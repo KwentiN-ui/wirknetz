@@ -96,6 +96,10 @@ pub struct GroesseInfo {
     /// (`quantity x(t)`) oder keine.
     #[serde(default)]
     pub lauf: Laufrolle,
+    /// Die Formel der Kurzform `quantity A [m^2] = Formel` (rechte Seite), wenn die Zeile
+    /// der Größe eine trägt: Die Ebene zeigt sie im Knoten statt eines eigenen Blocks.
+    #[serde(default)]
+    pub formel: Option<String>,
 }
 
 /// Die Rolle einer Größe für Verläufe (Konzept `konzept_dgl.md`).

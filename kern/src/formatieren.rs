@@ -453,8 +453,9 @@ enum Form {
     Wie,
     /// Fertige Zeilen; die mit Zellen stehen untereinander in Spalten.
     Zeilen(Vec<Zeile>),
-    /// Eine `quantity`-Zeile: Schlüsselwort, Name, Einheit, Mitte, Beschreibung.
-    Groesse([String; 5], String),
+    /// Eine `quantity`-Zeile: Schlüsselwort, Name, Einheit, Mitte, `= Formel`,
+    /// Beschreibung.
+    Groesse([String; 6], String),
     /// Eine `block`-Zeile: Kopf mit Doppelpunkt und Inhalt.
     Block(Zeile),
     /// Eine Zeile `row` oder `uncertainty`: Kopf mit Doppelpunkt und Zellen.
@@ -464,8 +465,8 @@ enum Form {
 /// Breiten der Spalten einer Gruppe, in Zeichen.
 #[derive(Debug, Default)]
 struct Breiten {
-    /// Schlüsselwort, Name, Einheit, Mitte einer `quantity`-Zeile.
-    groesse: [usize; 4],
+    /// Schlüsselwort, Name, Einheit, Mitte und `= Formel` einer `quantity`-Zeile.
+    groesse: [usize; 5],
     kopf: usize,
     zellen: Vec<usize>,
 }
@@ -585,13 +586,16 @@ impl Form {
             Self::Groesse(spalten, kommentar) => {
                 let anfang = aus.len();
                 beginne(&mut aus, tiefe);
-                let [wort, name, einheit, mitte, beschreibung] = spalten;
-                let [b_wort, b_name, b_einheit, b_mitte] = breiten.groesse;
+                let [wort, name, einheit, mitte, formel, beschreibung] = spalten;
+                let [b_wort, b_name, b_einheit, b_mitte, b_formel] = breiten.groesse;
                 spalte(&mut aus, wort, b_wort, 1);
                 spalte(&mut aus, name, b_name, SPALTENABSTAND);
                 spalte(&mut aus, einheit, b_einheit, SPALTENABSTAND);
                 if b_mitte > 0 {
                     spalte(&mut aus, mitte, b_mitte, SPALTENABSTAND);
+                }
+                if b_formel > 0 {
+                    spalte(&mut aus, formel, b_formel, SPALTENABSTAND);
                 }
                 aus.push_str(beschreibung);
                 beende(&mut aus, anfang, tiefe, kommentar, zeilenende);
@@ -1053,18 +1057,24 @@ fn forme_tabelle<'a>(
 
 /// Die Spalten einer `quantity`-Zeile: Schlüsselwort, Name, Einheit, Mitte (Art, Bereich,
 /// Wertemenge), Beschreibung.
-fn groesse(wort: &str, rest: &str) -> Option<[String; 5]> {
+fn groesse(wort: &str, rest: &str) -> Option<[String; 6]> {
     let (name, rest) = erstes_wort(rest);
     if name.is_empty() {
         return None;
     }
     let (einheit, rest) = rest.strip_prefix('[')?.split_once(']')?;
     let (mitte, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
+    // Die Kurzform `= Formel` als eigene Spalte vor der Beschreibung.
+    let (mitte, rechts) = match mitte.split_once('=') {
+        Some((mitte, rechts)) => (mitte, format!("= {}", formel(rechts))),
+        None => (mitte, String::new()),
+    };
     Some([
         wort.to_owned(),
         name.to_owned(),
         format!("[{}]", einheit.trim()),
         eintraege(mitte).join(", "),
+        rechts,
         beschreibung.trim().to_owned(),
     ])
 }

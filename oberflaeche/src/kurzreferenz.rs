@@ -114,6 +114,14 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 ),
                 text: "quantity mu [1] uncertain 0.1..0.2 \"Reibwert\"",
             },
+            Eintrag {
+                titel: zwei!("Größe mit Formel", "Quantity with formula"),
+                satz: zwei!(
+                    "= Formel vor der Beschreibung: kurz für einen gleichnamigen Block A: A = …, auch rückwärts lösbar. Für Nachweise, Fälle oder Stufen einen Block schreiben.",
+                    "= formula before the description: short for a block of the same name A: A = …, also solvable backwards. For checks, cases or steps write a block."
+                ),
+                text: "quantity A [m^2] = pi*d^2/4 \"Querschnitt\"",
+            },
         ],
     ),
     (

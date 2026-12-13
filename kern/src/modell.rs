@@ -2482,6 +2482,14 @@ impl ModellBauer {
         self.modell.werkzeuge.iter().any(|w| w.kopf.name == name)
     }
 
+    /// Vermerkt den Block einer Größe mit Formel (`quantity A [m^2] = Formel`) mit der
+    /// Formel, wie sie dasteht.
+    pub(crate) fn formelblock(&mut self, block: BlockId, groesse: GroesseId, formel: &str) {
+        self.modell
+            .formelbloecke
+            .insert(block, (groesse, formel.to_owned()));
+    }
+
     /// Vermerkt ein abgesenktes Werkzeug.
     pub(crate) fn werkzeug(&mut self, eintrag: crate::werkzeug::Werkzeugeintrag) {
         let nr = self.modell.werkzeuge.len();
@@ -3019,6 +3027,9 @@ pub struct Modell<E: Ebene = Modellebene> {
     werkzeug_je_block: HashMap<BlockId<E>, usize>,
     /// Innere Blöcke abgesenkter Kennzahlen und laufender Integrale (`absenken`).
     abgesenkt: std::collections::HashSet<BlockId<E>>,
+    /// Die Blöcke der Kurzform `quantity A [m^2] = Formel` mit ihrer Größe und der Formel,
+    /// wie sie im Text steht.
+    formelbloecke: HashMap<BlockId<E>, (GroesseId<E>, String)>,
 }
 
 impl Modell {
@@ -3220,6 +3231,22 @@ impl Modell {
 }
 
 impl<E: Ebene> Modell<E> {
+    /// Die Größe, deren Formel dieser Block ist (Kurzform `quantity A [m^2] = Formel`):
+    /// Er steht in ihrer Zeile, trägt ihren Namen und ist kein eigener Knoten der Ebene.
+    #[must_use]
+    pub fn groesse_der_formel(&self, block: BlockId<E>) -> Option<GroesseId<E>> {
+        self.formelbloecke.get(&block).map(|(g, _)| *g)
+    }
+
+    /// Der Block der Formel einer Größe, wenn ihre Zeile eine trägt
+    /// (`quantity A [m^2] = Formel`).
+    #[must_use]
+    pub fn formel_der_groesse(&self, groesse: GroesseId<E>) -> Option<BlockId<E>> {
+        self.formelbloecke
+            .iter()
+            .find_map(|(b, (g, _))| (*g == groesse).then_some(*b))
+    }
+
     /// Woher ein Element im Text stammt; `None` für ein Element, das nicht aus einem Text
     /// gelesen wurde (etwa über den [`ModellBauer`] angelegt).
     #[must_use]

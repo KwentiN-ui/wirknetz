@@ -7,14 +7,13 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Art, Auslegungsfall, Bereichsangabe, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag,
-    Frage, FrageFehler, GroesseInfo, GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage,
-    Suchvorgabe, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung,
+    Art, Auslegungsfall, Bereichsangabe, BlockInfo, BlockName, Blockkennung, Eintrag, Frage,
+    FrageFehler, GroesseInfo, GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage, Suchvorgabe,
+    TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung,
     zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::api::{self, Startdaten};
-use crate::bild::Blockbild;
 use crate::erkunden::{
     Erkunden, Gescheitert, STUFEN, Skala, TAKT_MS, TASTEN_PAUSE_MS, bekannter_wert, gleich,
     jetzt_ms,
@@ -196,12 +195,9 @@ impl ZusatzZeile {
     }
 }
 
-/// Block, auf den gerade gezeigt wird; Waage und Blockbild heben ihn hervor.
+/// Block, auf den gerade gezeigt wird; die Ebene hebt ihn hervor.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Hervor(pub(crate) RwSignal<Option<Blockkennung>>);
-
-type Bildressource =
-    Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>;
 
 /// Frage, Antwort, Verlauf und Bild der Frage für die Vorwahl Fragen der Werkbank (M18 B5).
 /// Die Werkbank legt ihn einmal an; die Ressourcen und Zusammenhänge liegen so an fester
@@ -212,8 +208,6 @@ pub(crate) struct Fragestand {
     modell: Memo<ModellName>,
     frage: Memo<Frage>,
     stand: Resource<Option<Result<Result<Startdaten, FrageFehler>, ServerFnError>>>,
-    bild: Bildressource,
-    bestes: crate::bestes::BestesStand,
     erkunden: Erkunden,
     letzter_fehler: Memo<Option<FrageFehler>>,
 }
@@ -320,7 +314,6 @@ impl Fragestand {
                 neu.adresse_geaendert();
             });
         }
-        let bild = bild_ressource(gefragt, abfrage);
         let erkunden = Erkunden::neu();
         provide_context(erkunden);
         crate::unschaerfe::Unschaerfestand::bereitstellen(erkunden);
@@ -380,8 +373,6 @@ impl Fragestand {
             modell,
             frage,
             stand,
-            bild,
-            bestes,
             erkunden,
             letzter_fehler,
         });
@@ -457,56 +448,6 @@ pub(crate) fn VerlaufZeile() -> impl IntoView {
     .into_any()
 }
 
-/// Mitte der Vorwahl Fragen, Reiter "Bild der Frage".
-#[component]
-pub(crate) fn FrageBild() -> impl IntoView {
-    let Some(stand) = use_context::<Fragestand>() else {
-        return ().into_any();
-    };
-    let Fragestand {
-        modell,
-        bild,
-        bestes,
-        ..
-    } = stand;
-    view! { <BildBereich modell bild bestes/> }.into_any()
-}
-
-/// Bereich 3: das Blockbild, mit den Marken eines Vorschlags.
-#[component]
-fn BildBereich(
-    modell: Memo<ModellName>,
-    bild: Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>,
-    bestes: crate::bestes::BestesStand,
-) -> impl IntoView {
-    // Scheitert die Frage, bleibt das letzte Bild blass stehen.
-    let letztes = StoredValue::new(None::<protokoll::Blockbild>);
-    view! {
-        <Transition fallback=|| view! { <p>{t!("Rechne …", "Computing …")}</p> }>
-            {move || Suspend::new(async move {
-                // Die Marken des Vorschlags gehören zur Gestalt des Bilds.
-                let _ = bestes.ergebnis.await;
-                match bild.await {
-                    Some(Ok(Ok(b))) => {
-                        letztes.set_value(Some(b.clone()));
-                        view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any()
-                    }
-                    None | Some(Err(_) | Ok(Err(_))) => match letztes.get_value() {
-                        Some(b) => view! {
-                            <div class="veraltet"><Blockbild modell=modell.get_untracked() bild=b/></div>
-                        }
-                        .into_any(),
-                        None => view! {
-                            <Meldung art=MeldungArt::Hinweis text=t!("Das Bild erscheint mit der Antwort.", "The picture appears with the answer.").to_owned()/>
-                        }
-                        .into_any(),
-                    },
-                }
-            })}
-        </Transition>
-    }
-}
-
 /// Was erst beim Aufklappen gerechnet wird: Rechengänge, Nachbarwahl, Verlauf über eine
 /// Auswahl, dazu die Suche nach dem Besten. Die Ressourcen liegen an fester Stelle der Seite, damit das Hydrieren sie
 /// wiederfindet.
@@ -521,21 +462,6 @@ fn aufklappbares_bereitstellen(
     let bestes = crate::bestes::BestesStand::neu(frage, abfrage);
     provide_context(bestes);
     bestes
-}
-
-/// Blockbild der Frage mit den aufgeklappten Teilen der Adresse; ändert sich nur das
-/// Aufklappen, wird nicht neu gerechnet, nur neu gezeichnet.
-fn bild_ressource(gefragt: Memo<Option<Frage>>, abfrage: Memo<ParamsMap>) -> Bildressource {
-    let offen = Memo::new(move |_| abfrage.with(crate::bild::offen_aus));
-    Resource::new(
-        move || (gefragt.get(), offen.get()),
-        |(f, offen)| async move {
-            match f {
-                Some(f) => Some(api::bild_zeichnen(BildAnfrage { frage: f, offen }).await),
-                None => None,
-            }
-        },
-    )
 }
 
 /// Bereich 1: Größen suchen und wählen, Punkte übernehmen, Nachweise wählen, fragen.
@@ -1183,6 +1109,44 @@ fn FrageBereich(
             .filter(|z| z.wahl.get().ist_bekannt())
             .collect::<Vec<_>>()
     };
+    // Gruppen nach Teil wie im Punkte-Gitter (Teile als Bündel): erst die oberste Ebene,
+    // dann je Teil, zuklappbar, mit einer Rolle für das ganze Teil im Kopf.
+    let mit_teilen = !stand.teile.is_empty();
+    let teile_flach = StoredValue::new(teile_flach(&stand.teile));
+    let zu = RwSignal::new(Vec::<String>::new());
+    let gruppen = Memo::new(move |_| {
+        let mut liste = vec![String::new()];
+        teile_flach.with_value(|t| {
+            for (pfad, _) in t {
+                // Oberste Teile stehen immer da (zum Füllen mit „wie Punkt“), tiefere nur mit
+                // Zeilen.
+                let da =
+                    zeilen.with(|z| z.iter().any(|x| gruppe_von(x.info.name.als_str()) == *pfad));
+                if da || !pfad.contains(protokoll::PFAD_TRENNER) {
+                    liste.push(pfad.clone());
+                }
+            }
+        });
+        zeilen.with(|z| {
+            for x in z {
+                let g = gruppe_von(x.info.name.als_str());
+                if !liste.contains(&g) {
+                    liste.push(g);
+                }
+            }
+        });
+        liste
+    });
+    let gruppenstand = Gruppenstand {
+        modell: StoredValue::new(modell.clone()),
+        zeilen,
+        nachweise,
+        wahlen,
+        start,
+        punkte,
+        teile: teile_flach,
+        zu,
+    };
     view! {
         <form on:submit=fragen class="frage">
             <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen text=suchtext/>
@@ -1211,42 +1175,53 @@ fn FrageBereich(
                         <th></th>
                     </tr>
                 </thead>
-                <tbody class="gesuchte">
-                    <For
-                        each=gesuchte_zeilen
-                        key=|z| z.info.name.clone()
-                        let(zeile)
-                    >
-                        <GroessenZeile
-                            zeile=zeile.clone()
-                            fehler
-                            variiert
-                            ziel
-                            auslegungsfaelle
-                            punkte
-                            entfernen=entferne
-                            uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
-                        />
-                    </For>
-                </tbody>
-                <tbody class="bekannte">
-                    <For
-                        each=bekannte_zeilen
-                        key=|z| z.info.name.clone()
-                        let(zeile)
-                    >
-                        <GroessenZeile
-                            zeile=zeile.clone()
-                            fehler
-                            variiert
-                            ziel
-                            auslegungsfaelle
-                            punkte
-                            entfernen=entferne
-                            uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
-                        />
-                    </For>
-                </tbody>
+                <For each=move || gruppen.get() key=|g| g.clone() let(g)>
+                    {
+                        let g_kopf = g.clone();
+                        let g_zu = g.clone();
+                        let g_ges = g.clone();
+                        let g_bek = g.clone();
+                        let ges_hier = move || gesuchte_zeilen().into_iter().filter(|z| gruppe_von(z.info.name.als_str()) == g_ges).collect::<Vec<_>>();
+                        let bek_hier = move || bekannte_zeilen().into_iter().filter(|z| gruppe_von(z.info.name.als_str()) == g_bek).collect::<Vec<_>>();
+                        view! {
+                            <tbody class="teilgruppe" data-gruppe=g.clone() class:zu=move || zu.with(|z| z.contains(&g_zu))>
+                                {mit_teilen.then(|| teilgruppe_kopf(&g_kopf, gruppenstand))}
+                                <For
+                                    each=ges_hier
+                                    key=|z| z.info.name.clone()
+                                    let(zeile)
+                                >
+                                    <GroessenZeile
+                                        zeile=zeile.clone()
+                                        fehler
+                                        variiert
+                                        ziel
+                                        auslegungsfaelle
+                                        punkte
+                                        entfernen=entferne
+                                        uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
+                                    />
+                                </For>
+                                <For
+                                    each=bek_hier
+                                    key=|z| z.info.name.clone()
+                                    let(zeile)
+                                >
+                                    <GroessenZeile
+                                        zeile=zeile.clone()
+                                        fehler
+                                        variiert
+                                        ziel
+                                        auslegungsfaelle
+                                        punkte
+                                        entfernen=entferne
+                                        uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
+                                    />
+                                </For>
+                            </tbody>
+                        }
+                    }
+                </For>
             </table>
             {move || {
                 entfernt
@@ -1355,6 +1330,318 @@ fn FrageBereich(
             </p>
         </form>
     }
+}
+
+/// Die Gruppe einer Größe in der Frage: der Pfad des Teils davor, leer für die oberste Ebene.
+fn gruppe_von(name: &str) -> String {
+    name.rsplit_once(protokoll::PFAD_TRENNER)
+        .map_or_else(String::new, |(g, _)| g.to_owned())
+}
+
+/// Die Teile als Liste (Pfad, Baustein), Eltern vor Kindern.
+fn teile_flach(teile: &[TeilInfo]) -> Vec<(String, String)> {
+    let mut liste = Vec::new();
+    for t in teile {
+        liste.push((t.pfad.to_string(), t.baustein.clone()));
+        liste.extend(teile_flach(&t.kinder));
+    }
+    liste
+}
+
+/// Was der Kopf einer Teilgruppe der Frage braucht.
+#[derive(Clone, Copy)]
+struct Gruppenstand {
+    modell: StoredValue<ModellName>,
+    zeilen: RwSignal<Vec<Zeile>>,
+    nachweise: RwSignal<Vec<BlockInfo>>,
+    wahlen: RwSignal<Vec<protokoll::Wahl>>,
+    start: RwSignal<Option<protokoll::PunktName>>,
+    punkte: StoredValue<protokoll::Liste<PunktInfo>>,
+    teile: StoredValue<Vec<(String, String)>>,
+    zu: RwSignal<Vec<String>>,
+}
+
+impl Gruppenstand {
+    /// Setzt eine Größe in der Frage (aufnehmen, wenn sie fehlt).
+    fn setze(self, info: &GroesseInfo, wahl: Wahl, wert: Option<String>) {
+        let da = self.zeilen.with_untracked(|z| {
+            z.iter()
+                .find(|x| x.info.name == info.name)
+                .map(|x| (x.wahl.clone(), x.wert.clone()))
+        });
+        if let Some((w, v)) = da {
+            w.set(wahl);
+            if let Some(t) = wert {
+                v.set(t);
+            }
+        } else {
+            let rolle = match wahl {
+                Wahl::Gesucht => Rolle::Gesucht,
+                Wahl::Frei => Rolle::Frei,
+                Wahl::Bekannt | Wahl::Bereich => Rolle::Bekannt(wert.unwrap_or_default()),
+            };
+            self.zeilen
+                .update(|z| z.push(Zeile::neu(info.clone(), &rolle)));
+        }
+    }
+
+    /// „wie Punkt“: alle Eingänge des Teils bekannt mit den Werten des Punkts, dazu seine
+    /// Wahlen im Teil.
+    fn wie_punkt(self, gruppe: &str, punkt: &str) {
+        let Some(p) = self.punkte.with_value(|l| {
+            l.eintraege()
+                .iter()
+                .find(|x| x.name.als_str() == punkt)
+                .cloned()
+        }) else {
+            return;
+        };
+        for pw in p
+            .werte
+            .iter()
+            .filter(|pw| !pw.folge && gruppe_von(pw.groesse.name.als_str()) == gruppe)
+        {
+            self.setze(&pw.groesse, Wahl::Bekannt, Some(format!("{}", pw.wert)));
+        }
+        self.wahlen.update(|w| {
+            for x in p
+                .wahlen
+                .iter()
+                .filter(|x| gruppe_von(x.auswahl.als_str()) == gruppe)
+            {
+                crate::diskret::setze_wahl(w, x.clone());
+            }
+        });
+        if self.start.get_untracked().is_none() {
+            self.start.set(Some(p.name.clone()));
+        }
+    }
+
+    /// Das Formular des Teils am Startpunkt der Frage (Größen mit Art und Werten), dann `tu`.
+    fn mit_form(self, gruppe: String, tu: impl FnOnce(protokoll::Teilform) + 'static) {
+        let Ok(datei) =
+            protokoll::DateiPfad::neu(&format!("{}{}", self.modell.get_value(), protokoll::ENDUNG))
+        else {
+            return;
+        };
+        let punkt = self.start.get_untracked();
+        leptos::task::spawn_local(async move {
+            if let Ok(Ok(f)) = api::teilform_holen(protokoll::TeilformAnfrage {
+                datei,
+                teil: gruppe,
+                punkt,
+            })
+            .await
+            {
+                tu(f);
+            }
+        });
+    }
+
+    /// „wählbar gesucht“: alle `design`-Größen des Teils gesucht, die übrigen Eingaben
+    /// bekannt mit den Werten des Startpunkts.
+    fn waehlbar_gesucht(self, gruppe: String) {
+        self.mit_form(gruppe, move |f| {
+            for e in &f.eingaben {
+                if e.info.art == Art::Waehlbar {
+                    self.setze(&e.info, Wahl::Gesucht, None);
+                } else if let Some(t) = e.text.as_ref().filter(|_| !e.folge) {
+                    self.setze(&e.info, Wahl::Bekannt, Some(t.clone()));
+                }
+            }
+        });
+    }
+
+    /// „wie sN“: Rollen und Werte der Zeilen des anderen Teils, unter demselben Namen hier.
+    fn wie_teil(self, gruppe: String, von: &str) {
+        let vorne_von = format!("{von}{}", protokoll::PFAD_TRENNER);
+        let muster: Vec<(String, Wahl, String, String, String)> = self.zeilen.with_untracked(|z| {
+            z.iter()
+                .filter_map(|x| {
+                    let innen = x.info.name.als_str().strip_prefix(&vorne_von)?;
+                    (!innen.contains(protokoll::PFAD_TRENNER)).then(|| {
+                        (
+                            innen.to_owned(),
+                            x.wahl.get_untracked(),
+                            x.wert.get_untracked(),
+                            x.von.get_untracked(),
+                            x.bis.get_untracked(),
+                        )
+                    })
+                })
+                .collect()
+        });
+        if muster.is_empty() {
+            return;
+        }
+        self.mit_form(gruppe, move |f| {
+            for (innen, wahl, wert, von, bis) in muster {
+                let Some(info) = f
+                    .eingaben
+                    .iter()
+                    .chain(&f.ergebnisse)
+                    .find(|e| e.innen == innen)
+                    .map(|e| e.info.clone())
+                else {
+                    continue;
+                };
+                self.setze(&info, wahl, Some(wert));
+                if wahl == Wahl::Bereich
+                    && let Some(z) = self
+                        .zeilen
+                        .with_untracked(|z| z.iter().find(|x| x.info.name == info.name).cloned())
+                {
+                    z.von.set(von);
+                    z.bis.set(bis);
+                }
+            }
+        });
+    }
+}
+
+/// Der Kopf einer Gruppe der Frage: Titel, Zusammenfassung und (bei einem Teil) die Rolle
+/// für das ganze Teil.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Titel, Zusammenfassung und Rollenwahl teilen die Gruppe"
+)]
+fn teilgruppe_kopf(gruppe: &str, st: Gruppenstand) -> AnyView {
+    let gruppe = gruppe.to_owned();
+    let baustein = st
+        .teile
+        .with_value(|t| t.iter().find(|(p, _)| *p == gruppe).map(|(_, b)| b.clone()));
+    let titel = if gruppe.is_empty() {
+        t!("Oberste Ebene", "Top level").to_owned()
+    } else {
+        match &baustein {
+            Some(b) => t!(
+                format!("Teil {gruppe} : {b}"),
+                format!("Part {gruppe} : {b}")
+            ),
+            None => t!(format!("Teil {gruppe}"), format!("Part {gruppe}")),
+        }
+    };
+    let g_zahl = gruppe.clone();
+    let zusammenfassung = move || {
+        let (bekannt, gesucht) = st.zeilen.with(|z| {
+            z.iter()
+                .filter(|x| gruppe_von(x.info.name.als_str()) == g_zahl)
+                .fold((0, 0), |(b, g), x| match x.wahl.get() {
+                    Wahl::Bekannt | Wahl::Bereich => (b + 1, g),
+                    Wahl::Gesucht => (b, g + 1),
+                    Wahl::Frei => (b, g),
+                })
+        });
+        let vorne = format!("{g_zahl}{}", protokoll::PFAD_TRENNER);
+        let nachweise = st.nachweise.with(|n| {
+            n.iter()
+                .filter(|b| g_zahl.is_empty() || b.name.name().als_str().starts_with(&vorne))
+                .filter(|b| {
+                    !g_zahl.is_empty() || !b.name.name().als_str().contains(protokoll::PFAD_TRENNER)
+                })
+                .count()
+        });
+        let mut teile = Vec::new();
+        if bekannt > 0 {
+            teile.push(t!(format!("{bekannt} bekannt"), format!("{bekannt} known")));
+        }
+        if gesucht > 0 {
+            teile.push(t!(
+                format!("{gesucht} gesucht"),
+                format!("{gesucht} sought")
+            ));
+        }
+        if nachweise > 0 {
+            teile.push(if nachweise == 1 {
+                t!("1 Nachweis", "1 check").to_owned()
+            } else {
+                t!(
+                    format!("{nachweise} Nachweise"),
+                    format!("{nachweise} checks")
+                )
+            });
+        }
+        if teile.is_empty() {
+            t!("noch nicht in der Frage", "not in the question yet").to_owned()
+        } else {
+            teile.join(" · ")
+        }
+    };
+    let g_klick = gruppe.clone();
+    let umklappen = move |_| {
+        st.zu.update(|z| {
+            if let Some(i) = z.iter().position(|x| *x == g_klick) {
+                z.remove(i);
+            } else {
+                z.push(g_klick.clone());
+            }
+        });
+    };
+    let g_pfeil = gruppe.clone();
+    let rolle = {
+        let punkte: Vec<String> = st
+            .punkte
+            .with_value(|l| l.eintraege().iter().map(|p| p.name.to_string()).collect());
+        let geschwister: Vec<String> = st.teile.with_value(|t| {
+            t.iter()
+                .filter(|(p, b)| *p != gruppe && Some(b) == baustein.as_ref())
+                .map(|(p, _)| p.clone())
+                .collect()
+        });
+        let wie_punkt = punkte
+            .into_iter()
+            .map(|p| {
+                let wert = format!("punkt:{p}");
+                view! { <option value=wert>{t!(format!("wie Punkt {p}"), format!("as point {p}"))}</option> }
+            })
+            .collect_view();
+        let wie_teil = geschwister
+            .into_iter()
+            .map(|g| {
+                let wert = format!("teil:{g}");
+                view! { <option value=wert>{t!(format!("wie {g}"), format!("as {g}"))}</option> }
+            })
+            .collect_view();
+        let g = gruppe.clone();
+        view! {
+            <select class="teilrolle" data-teilrolle=gruppe.clone()
+                title=t!("Eine Rolle für das ganze Teil; gespeichert wird Größe für Größe.", "One role for the whole part; it is stored quantity by quantity.")
+                on:change=move |ev| {
+                    use web_sys::wasm_bindgen::JsCast as _;
+                    let wert = event_target_value(&ev);
+                    if let Some(p) = wert.strip_prefix("punkt:") {
+                        st.wie_punkt(&g, p);
+                    } else if wert == "waehlbar" {
+                        st.waehlbar_gesucht(g.clone());
+                    } else if let Some(v) = wert.strip_prefix("teil:") {
+                        st.wie_teil(g.clone(), v);
+                    }
+                    // Zurück auf „Rolle …“: Die Wahl ist eine Handlung, kein Zustand.
+                    if let Some(s) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                        s.set_value("");
+                    }
+                }>
+                <option value="" selected>{if gruppe.is_empty() { t!("Rolle für die Ebene …", "Role for the level …") } else { t!("Rolle für das Teil …", "Role for the part …") }}</option>
+                {wie_punkt}
+                {(!gruppe.is_empty()).then(|| view! { <option value="waehlbar">{t!("wählbar gesucht", "design sought")}</option> })}
+                {wie_teil}
+            </select>
+        }
+    };
+    view! {
+        <tr class="teilgruppe-kopf">
+            <th colspan="4">
+                <button type="button" class="teilgruppe-umklappen" data-gruppe-umklappen=gruppe.clone() on:click=umklappen
+                    title=t!("Gruppe zu- oder aufklappen", "Collapse or expand the group")>
+                    {move || if st.zu.with(|z| z.contains(&g_pfeil)) { "▸" } else { "▾" }}
+                    " " <span class="teilgruppe-titel">{titel}</span>
+                </button>
+                " " <span class="rest teilgruppe-summe">{zusammenfassung}</span>
+                {rolle}
+            </th>
+        </tr>
+    }
+    .into_any()
 }
 
 /// Pause nach der letzten Änderung an der Frage, bis neu gerechnet wird.
@@ -2381,6 +2668,9 @@ fn ZusatzWahl(
     fehler: Memo<Option<FrageFehler>>,
 ) -> impl IntoView {
     let eingabe = RwSignal::new(String::new());
+    // Ein Zusatzblock steht wie ein Block oben im Modell: Vorschläge von dort.
+    let datei = use_context::<crate::werkbank::Dateistand>()
+        .map(|d| Signal::derive(move || d.0.get().als_str().to_owned()));
     let hinzu = move || {
         eingabe.with_untracked(|e| zusatz_hinzu(zusatz, e));
         eingabe.set(String::new());
@@ -2396,6 +2686,11 @@ fn ZusatzWahl(
             <textarea
                 class="zusatz"
                 rows="2"
+                data-wn-formel=""
+                data-datei=datei
+                data-ebene=""
+                autocomplete="off"
+                spellcheck="false"
                 placeholder=t!("Name: Formel, z. B. Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: steps oder curve Name: y over x, darunter die Zeilen …", "Name: formula, e.g. Ratio: h = 0.175*b; or several lines as in the file: steps or curve Name: y over x, with the rows below …")
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())

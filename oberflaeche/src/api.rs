@@ -54,10 +54,10 @@ mod endpunkte {
     use leptos::server_fn::codec::Json;
     use protokoll::{
         AbgleichAnfrage, AbgleichAntwort, Antwort, BestesAnfrage, BestesAntwort, BestesFehler,
-        BildAnfrage, BlockInfo, Blockbild, Frage, FrageFehler, GeisterAnfrage, Geisterantwort,
-        GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort, Stuetzpunkt,
-        StuetzpunktAnfrage, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage,
-        WahlverlaufAntwort, WirkungAnfrage, WirkungAntwort,
+        BlockInfo, Frage, FrageFehler, GeisterAnfrage, Geisterantwort, GroesseInfo, Liste,
+        ModellEintrag, RechengangAnfrage, RechengangAntwort, Stuetzpunkt, StuetzpunktAnfrage,
+        SuchAnfrage, VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage, WahlverlaufAntwort,
+        WirkungAnfrage, WirkungAntwort,
     };
     use protokoll::{
         Angelegt, AnlegeAnfrage, AnlegeFehler, DateiFehler, DateiText, Dateiliste, Gesetzt,
@@ -154,6 +154,18 @@ mod endpunkte {
         im_dienst(move |b| b.punktgitter(&anfrage)).await
     }
 
+    /// Ein Teil als Formular: Eingaben mit den Werten eines Punkts, Ergebnisse und Nachweise
+    /// daraus (Teile als Bündel).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn teilform_holen(
+        anfrage: protokoll::TeilformAnfrage,
+    ) -> Result<Result<protokoll::Teilform, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.teilform(&anfrage)).await
+    }
+
     /// Die gespeicherten Fragen einer Datei (Scheibe 4, Teil C).
     ///
     /// # Errors
@@ -244,6 +256,18 @@ mod endpunkte {
         anfrage: protokoll::EditorOrt,
     ) -> Result<protokoll::Editorvorschlaege, ServerFnError> {
         im_dienst(move |b| b.editor_vorschlaege(&anfrage)).await
+    }
+
+    /// Vorschläge in einem Formelfeld der Oberfläche (`/api/formel_vorschlaege`): dieselben
+    /// wie im Editor an der Stelle der Datei, an der das Feld steht.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "formel_vorschlaege")]
+    pub async fn formel_vorschlaege(
+        anfrage: protokoll::FormelOrt,
+    ) -> Result<protokoll::Editorvorschlaege, ServerFnError> {
+        im_dienst(move |b| b.formel_vorschlaege(&anfrage)).await
     }
 
     /// Auskunft über den Namen an einem Ort des Editors (`/api/editor_auskunft`).
@@ -460,17 +484,6 @@ mod endpunkte {
         frage: Frage,
     ) -> Result<Result<Vec<BlockInfo>, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.passende_nachweise(&frage)).await
-    }
-
-    /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen.
-    ///
-    /// # Errors
-    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
-    #[server(input = Json)]
-    pub async fn bild_zeichnen(
-        anfrage: BildAnfrage,
-    ) -> Result<Result<Blockbild, FrageFehler>, ServerFnError> {
-        im_dienst(move |b| b.blockbild(&anfrage)).await
     }
 
     /// Geisterkurven (Scheibe 7 Teil B): Änderung der Verläufe für +10 % einer bekannten

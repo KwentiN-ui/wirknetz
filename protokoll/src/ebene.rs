@@ -40,6 +40,10 @@ pub struct EbenenAnfrage {
     /// `art:name`, etwa `groesse:f_80`), Größe des Fensters wie angefragt.
     #[serde(default)]
     pub um: Option<String>,
+    /// Ohne Frage, auf der obersten Ebene: der Punkt, an dem das Bild den Kurzstatus der
+    /// Teile zeigt (größte Auslastung ihrer Nachweise, Werte der Kennwerte im Symbol).
+    #[serde(default)]
+    pub punkt: Option<crate::PunktName>,
 }
 
 /// Erste und letzte Zeile eines Elements in seiner Datei, ab 1.
@@ -655,6 +659,10 @@ pub struct Ebenenbild {
     /// Hinweise vom Bauen auf dieser Ebene und ihre Bilanz (Scheibe 5, Teil C).
     #[serde(default)]
     pub bau: Bauzustand,
+    /// Ohne Frage, mit [`EbenenAnfrage::punkt`]: der Kurzstatus der Teile an diesem Punkt
+    /// (nur `in_teilen` und `nachweise_in_teilen` sind belegt).
+    #[serde(default)]
+    pub am_punkt: Option<Verwendungswerte>,
 }
 
 /// Hinweise vom Bauen für eine Ebene und die Bilanz ihrer Freiheiten.
@@ -783,6 +791,11 @@ pub enum EbenenFehler {
         /// Der Name.
         baustein: BausteinName,
     },
+    /// Die Datei hat kein Teil mit diesem Pfad.
+    UnbekanntesTeil {
+        /// Der Pfad.
+        teil: String,
+    },
 }
 
 impl std::fmt::Display for EbenenFehler {
@@ -805,6 +818,13 @@ impl std::fmt::Display for EbenenFehler {
                     f,
                     "Die Datei sieht keinen Baustein {baustein}",
                     "The file sees no component {baustein}"
+                )
+            }
+            Self::UnbekanntesTeil { teil } => {
+                schreibe!(
+                    f,
+                    "Die Datei hat kein Teil {teil}",
+                    "The file has no part {teil}"
                 )
             }
         }
@@ -958,6 +978,7 @@ mod tests {
                 fenster: Some(kasten),
                 frage: None,
                 um: None,
+                punkt: None,
             });
         }
         let zeilen = Zeilen {
@@ -976,6 +997,7 @@ mod tests {
                 menge: crate::Wertemenge::Stetig,
                 anschluss: false,
                 lauf: crate::Laufrolle::Verlauf { lauf: "t".into() },
+                formel: None,
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -1128,6 +1150,7 @@ mod tests {
                 kopf: kopf.clone(),
                 inhalt,
                 werte: Some(Ok(werte.clone())),
+                am_punkt: None,
                 bau: crate::Bauzustand {
                     ohne_verwendung: vec!["x".into()],
                     in_einem_block: vec![("m".into(), "Masse".into())],
@@ -1200,6 +1223,7 @@ mod tests {
                 menge: crate::Wertemenge::Stetig,
                 anschluss: false,
                 lauf: crate::Laufrolle::Keine,
+                formel: None,
             }],
         });
     }

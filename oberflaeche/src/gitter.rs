@@ -27,7 +27,7 @@ pub(crate) struct PunktStart(pub(crate) RwSignal<Option<PunktName>>);
 pub(crate) const UEBERNEHMEN_SCHLUESSEL: &str = "uebernehmen";
 
 /// Eine Zahl, wie sie im Text steht, mit Dezimalkomma wie überall in der Oberfläche.
-fn anzeige(text: &str) -> String {
+pub(crate) fn anzeige(text: &str) -> String {
     let zahl = !text.is_empty()
         && text
             .chars()

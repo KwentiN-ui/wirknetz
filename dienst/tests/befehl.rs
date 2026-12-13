@@ -117,6 +117,7 @@ fn lage_ziehen_und_bild_folgt() {
             fenster: None,
             frage: None,
             um: None,
+            punkt: None,
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
@@ -570,6 +571,7 @@ fn symbol_setzen_und_am_teil_sehen() {
             fenster: None,
             frage: None,
             um: None,
+            punkt: None,
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
@@ -700,6 +702,7 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
             fenster: None,
             frage: None,
             um: None,
+            punkt: None,
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
@@ -922,4 +925,101 @@ fn auswahl_im_blockeditor() {
         "{erg:?}"
     );
     assert!(text(&ord, "m.wn").contains("catalog Stahl: F, A"));
+}
+
+/// Kurzform `quantity A [m^2] = Formel`: im Bild ein Größenknoten mit Formel und Linien zu
+/// ihren Größen, kein eigener Block; Formel setzen, umwandeln, Angaben ändern behält sie.
+#[test]
+fn groesse_mit_formel() {
+    let modell = "quantity d [mm] \"Durchmesser\"\nquantity A [mm^2] = pi*d^2/4 \"Fläche\"\n";
+    let s = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("f.wn"), Quelle::Text(modell.to_owned()))],
+        Box::new(s.clone()),
+    );
+    let bild = |ord: &Ordner| {
+        let e = ord
+            .bestand()
+            .ebene(&EbenenAnfrage {
+                datei: p("f.wn"),
+                ebene: Ebenenwahl::Oberste,
+                fenster: None,
+                frage: None,
+                um: None,
+            })
+            .unwrap();
+        let Ebeneninhalt::Lage(l) = e.inhalt else {
+            panic!("keine Lage");
+        };
+        l
+    };
+    let l = bild(&ord);
+    assert_eq!(l.knoten.len(), 2, "kein eigener Blockknoten");
+    let formel = l.knoten.iter().find_map(|k| match &k.element {
+        Ebenenelement::Groesse(g) if g.name.als_str() == "A" => Some(g.formel.clone()),
+        _ => None,
+    });
+    assert_eq!(formel, Some(Some("pi*d^2/4".to_owned())));
+    assert_eq!(l.verbindungen.len(), 1, "A – d");
+
+    // Angaben ändern behält die Formel.
+    let mut a = angaben("A");
+    a.einheit = "mm^2".to_owned();
+    a.art = Art::Folgt;
+    a.beschreibung = "Querschnitt".to_owned();
+    befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAendern {
+            name: "A".to_owned(),
+            angaben: a,
+        },
+    );
+    let t = text(&ord, "f.wn");
+    assert!(t.contains("= pi*d^2/4 \"Querschnitt\""), "{t}");
+
+    // Formel ersetzen, in Block umwandeln und zurück.
+    befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Groessenformel {
+            name: "A".to_owned(),
+            formel: "= d^2".to_owned(),
+        },
+    );
+    assert!(text(&ord, "f.wn").contains("= d^2 \"Querschnitt\""));
+    befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::FormelAlsBlock {
+            groesse: "A".to_owned(),
+        },
+    );
+    let t = text(&ord, "f.wn");
+    assert!(t.contains("block A: A = d^2"), "{t}");
+    assert_eq!(bild(&ord).knoten.len(), 3);
+    befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::BlockAlsFormel {
+            block: "A".to_owned(),
+        },
+    );
+    let t = text(&ord, "f.wn");
+    assert!(!t.contains("block"), "{t}");
+    // Leer nimmt die Formel weg.
+    befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Groessenformel {
+            name: "A".to_owned(),
+            formel: String::new(),
+        },
+    );
+    assert!(!text(&ord, "f.wn").contains('='));
 }

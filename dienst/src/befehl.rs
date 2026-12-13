@@ -943,8 +943,53 @@ fn eins(
             }
             let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
             let text = format!("{}{}", einzug(&q, p), entwurf.text());
-            q.ersetze(p, &text).map_err(|f| aus_kern(&f))?;
+            // Die Formel der Kurzform bleibt stehen.
+            let formel = q.groessenformel(p).map(str::to_owned);
+            if formel.is_some() {
+                let mut neu = q.clone();
+                neu.ersetze(p, &text)
+                    .and_then(|()| neu.setze_groessenformel(p, formel.as_deref()))
+                    .map_err(|f| aus_kern(&f))?;
+                q = neu;
+            } else {
+                q.ersetze(p, &text).map_err(|f| aus_kern(&f))?;
+            }
             Ok(einzeln(q, Some(format!("groesse:{name}"))))
+        }
+        Befehl::Groessenformel { name, formel } => {
+            let p = q.finde(Elementart::Groesse, name, ebene).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Keine Größe „{name}“ auf dieser Ebene"),
+                    format!("No quantity “{name}” on this level")
+                ))
+            })?;
+            let formel = formel.trim();
+            let formel = formel.strip_prefix('=').unwrap_or(formel).trim();
+            q.setze_groessenformel(p, Some(formel).filter(|f| !f.is_empty()))
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("groesse:{name}"))))
+        }
+        Befehl::FormelAlsBlock { groesse } => {
+            let p = q
+                .finde(Elementart::Groesse, groesse, ebene)
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("Keine Größe „{groesse}“ auf dieser Ebene"),
+                        format!("No quantity “{groesse}” on this level")
+                    ))
+                })?;
+            q.formel_als_block(p).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{groesse}"))))
+        }
+        Befehl::BlockAlsFormel { block } => {
+            let p = q.finde(Elementart::Block, block, ebene).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Kein Block „{block}“ auf dieser Ebene"),
+                    format!("No block “{block}” on this level")
+                ))
+            })?;
+            q.block_als_formel(p).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("groesse:{block}"))))
         }
         Befehl::Umbenennen { element: e, neu } => {
             let (art, name) = element(e)

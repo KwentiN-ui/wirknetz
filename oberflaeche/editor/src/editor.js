@@ -44,6 +44,8 @@ import { autocompletion, completionKeymap, acceptCompletion, closeBrackets, clos
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
+// Vervollständigen in Formelfeldern der Oberfläche (ohne CodeMirror, im selben Bündel).
+import "./formel.js";
 
 const PAUSE_MS = 400;
 

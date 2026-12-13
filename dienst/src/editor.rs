@@ -2,11 +2,12 @@
 //! Schreibmarke, Auskunft über einen Namen, Korrekturen zu den eigenen Fehlern, Formatieren.
 
 use protokoll::{
-    EditorOrt, Editorersetzung, Editorkorrektur, Editorvorschlaege, Editorvorschlag, PruefAnfrage,
+    Ebenenwahl, EditorOrt, Editorersetzung, Editorkorrektur, Editorvorschlaege, Editorvorschlag,
+    FormelOrt, PruefAnfrage,
 };
 use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::korrektur::{Ersetzungsart, Korrektur};
-use wirknetz_kern::quelltext::Quelltext;
+use wirknetz_kern::quelltext::{Elementart, Quelltext, Stueckart};
 use wirknetz_kern::textstelle::{Stelle, Textort};
 use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
 use wirknetz_kern::vorschlag::Vorschlagsart;
@@ -100,6 +101,109 @@ impl Bestand {
                 })
                 .collect(),
         }
+    }
+
+    /// Vorschläge in einem Formelfeld der Oberfläche: dieselben wie im Code-Editor an der
+    /// Stelle der Datei, an der das Feld steht ([`FormelOrt`]). Die Spalte der Antwort zählt
+    /// im Feld.
+    #[must_use]
+    pub fn formel_vorschlaege(&self, ort: &FormelOrt) -> Editorvorschlaege {
+        let Some((text, zeile, kopf)) = self.formel_im_text(ort) else {
+            return Editorvorschlaege::default();
+        };
+        let vorne = kopf.chars().count();
+        let mut v = self.editor_vorschlaege(&EditorOrt {
+            datei: ort.datei.clone(),
+            text,
+            zeile,
+            spalte: vorne + ort.spalte.max(1),
+        });
+        v.spalte = v.spalte.saturating_sub(vorne).max(1);
+        v
+    }
+
+    /// Der Text der Datei mit dem Feld an seinem Platz, die Zeile des Felds (ab 1) und der
+    /// Text vor dem Feld in dieser Zeile.
+    fn formel_im_text(&self, ort: &FormelOrt) -> Option<(String, usize, String)> {
+        // Nur die Zeile der Schreibmarke; ein Zeilenende im Feld zählt nicht.
+        let feld = ort.text.lines().next().unwrap_or_default();
+        let texte = self.texte();
+        let text = texte.get(&ort.datei).copied()?;
+        let wurzel = Ordnerquelle {
+            ordner: "",
+            texte: &texte,
+        };
+        let q = Quelltext::lies_in(ort.datei.als_str(), text, &wurzel);
+        let ebene = match &ort.ebene {
+            Ebenenwahl::Oberste => None,
+            Ebenenwahl::Baustein(b) => Some(b.als_str()),
+        };
+        let stuecke = q.stuecke();
+        let nl = q.zeilenende();
+        let einzug = |t: &str| {
+            t.get(..t.len() - t.trim_start_matches([' ', '\t']).len())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        // Ein Baustein, den die Datei nicht enthält: keine Vorschläge (nicht die der obersten
+        // Ebene).
+        let kopf_baustein = match ebene {
+            Some(b) => Some(q.finde(Elementart::Baustein, b, None)?),
+            None => None,
+        };
+        // Das Feld hält eine Formel: Die Kopfzeile ist `block Name:`, auch wenn der Block
+        // heute `steps`, `curve` oder `cases` ist.
+        let block = ort.block.as_deref().and_then(|b| {
+            let p = q.finde(Elementart::Block, b, ebene)?;
+            let z = einzug(q.stueck(p)?.text());
+            Some((p.nummer(), format!("{z}block {}: ", b.trim())))
+        });
+        // Ersetzt das Stück `von..bis` durch die Zeile des Felds.
+        let (von, bis, kopf) = if let Some((i, kopf)) = block {
+            (i, i + 1, kopf)
+        } else {
+            // Ein neuer Block am Ende der Ebene: vor dem `end` des Bausteins oder am Ende
+            // der Datei. Ein Feld `Name: Formel` darf mit seinem Wort beginnen (`steps …`).
+            let mit_wort = ort.block.is_none()
+                && ["block", "steps", "curve", "cases"].iter().any(|w| {
+                    feld.trim_start()
+                        .strip_prefix(w)
+                        .is_some_and(|r| r.starts_with([' ', '\t']))
+                });
+            let wort = if mit_wort { "" } else { "block " };
+            let name = if ort.block.is_some() {
+                "wn_formel: "
+            } else {
+                ""
+            };
+            let ende = kopf_baustein.and_then(|p| {
+                stuecke.iter().enumerate().skip(p.nummer()).find(
+                    |(_, s)| matches!(s.art(), Stueckart::Element(k) if k.art == Elementart::Ende),
+                )
+            });
+            match ende {
+                Some((i, s)) => {
+                    let z = einzug(s.text());
+                    (i, i, format!("{z}    {wort}{name}"))
+                }
+                None => (stuecke.len(), stuecke.len(), format!("{wort}{name}")),
+            }
+        };
+        let mut neu = String::with_capacity(text.len() + feld.len() + kopf.len() + 2);
+        for s in stuecke.iter().take(von) {
+            neu.push_str(s.text());
+        }
+        if !neu.is_empty() && !neu.ends_with('\n') {
+            neu.push_str(nl);
+        }
+        let zeile = neu.matches('\n').count() + 1;
+        neu.push_str(&kopf);
+        neu.push_str(feld);
+        neu.push_str(nl);
+        for s in stuecke.iter().skip(bis) {
+            neu.push_str(s.text());
+        }
+        Some((neu, zeile, kopf))
     }
 
     /// Kurzer Text über den Namen an einem Ort (für das Kärtchen beim Überfahren); `None`,

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::DateiPfad;
+use crate::{DateiPfad, Ebenenwahl};
 
 /// Ein Ort im Text einer Datei, die gerade bearbeitet wird (der Text muss nicht
 /// gespeichert und nicht fehlerfrei sein).
@@ -16,6 +16,25 @@ pub struct EditorOrt {
     /// Zeile der Schreibmarke, ab 1.
     pub zeile: usize,
     /// Spalte der Schreibmarke, ab 1, in Zeichen.
+    pub spalte: usize,
+}
+
+/// Ein Formelfeld der Oberfläche (etwa die Formel eines Blocks in den Eigenschaften): Der
+/// Server setzt das Feld an seinen Platz im Text der Datei und fragt dort nach Vorschlägen,
+/// als stünde die Schreibmarke im Code-Editor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormelOrt {
+    /// Die Datei des Bilds.
+    pub datei: DateiPfad,
+    /// Die Ebene, auf der die Formel gilt.
+    pub ebene: Ebenenwahl,
+    /// Der Block, dessen Inhalt das Feld ist: Das Feld ersetzt den Text nach dem
+    /// Doppelpunkt seiner Kopfzeile. Ohne Block (oder wenn es ihn dort nicht gibt) ist das
+    /// Feld ein neuer Block `Name: Formel` am Ende der Ebene.
+    pub block: Option<String>,
+    /// Die Zeile des Felds, in der die Schreibmarke steht.
+    pub text: String,
+    /// Spalte der Schreibmarke in `text`, ab 1, in Zeichen.
     pub spalte: usize,
 }
 

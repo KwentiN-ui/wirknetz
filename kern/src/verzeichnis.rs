@@ -1534,6 +1534,12 @@ impl Verzeichnis {
                     let name = kopfname_stueck(Elementart::Groesse, z.rest);
                     let e = name_in(self, name);
                     fest(self, e, name);
+                    // Die Kurzform `quantity A [m^2] = Formel` nennt Größen.
+                    if wort != "domain"
+                        && let Some(formel) = crate::lesen::formel_der_groessenzeile(z.rest)
+                    {
+                        self.formel(bereich, &z, formel);
+                    }
                     // `quantity w(x)` nennt die Laufgröße, `domain x [m] 0..L` die Grenzen.
                     let kopf = erstes_wort(z.rest).0;
                     if let Some(lauf) = kopf
