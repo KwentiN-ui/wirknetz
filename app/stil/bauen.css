@@ -47,3 +47,14 @@ ul.vorschlagsliste { position: absolute; left: 0; top: 100%; z-index: 20; margin
 ul.vorschlagsliste li { padding: 0.15rem 0.45rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 ul.vorschlagsliste li.an { background: var(--akzent-leise); }
 .eigenschaft-feld.formel { grid-template-columns: 1fr; gap: 0.2rem; }
+
+/* Meldungen unten */
+ul.meldungen { list-style: none; margin: 0; padding: 0; }
+.meldungszeile { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; padding: 0.1rem 0; border-bottom: 1px solid var(--linie-leise); }
+.meldungszeile button.springe { border: 0; background: none; text-align: left; padding: 0.15rem 0; min-height: 0; flex: 1; min-width: 0; font-size: 13px; }
+.meldungszeile .ort { font-family: var(--mono); font-size: 12px; color: var(--leise); }
+.meldungszeile.eigen .art { color: var(--fehler); font-weight: 600; }
+.meldungszeile.folge .art, .meldungszeile.hinweis .art { color: var(--leise); }
+.meldungszeile.leise { opacity: 0.75; }
+button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
+.bauhinweise { margin-top: 0.4rem; }

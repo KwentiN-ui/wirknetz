@@ -81,6 +81,19 @@ impl Geschichte {
             Richtung::Vor => self.zurueck.push(aenderungen),
         }
     }
+
+    /// Ein Rückgängig- oder Wiederholen-Schritt kam nicht durch (abgelehnt, veraltet,
+    /// gescheitert): Er kommt dorthin zurück, woher er genommen wurde.
+    pub fn zuruecklegen(&mut self, richtung: Richtung, befehl: &Befehl) {
+        let Befehl::Zuruecksetzen(schritt) = befehl else {
+            return;
+        };
+        match richtung {
+            Richtung::Neu => {}
+            Richtung::Zurueck => self.zurueck.push(schritt.clone()),
+            Richtung::Vor => self.vor.push(schritt.clone()),
+        }
+    }
 }
 
 /// Rückmeldung nach einem Befehl.
@@ -412,6 +425,7 @@ fn sende(
                 stand.set(neu);
                 if nochmal {
                     aendern.with_mut(|a| {
+                        a.geschichte.zuruecklegen(richtung, &befehl);
                         a.melde(sonst_text(&Befehlsergebnis::Veraltet { stand: neu }), true);
                     });
                 } else {
@@ -425,17 +439,25 @@ fn sende(
                 zeige,
                 ..
             })) => aendern.with_mut(|a| {
+                a.geschichte.zuruecklegen(richtung, &befehl);
                 a.zeige = zeige.iter().filter_map(|w| Gewaehlt::aus_wahl(w)).collect();
                 a.melde_mit(grund, true, vorschlaege, Some(ziel));
             }),
             Some(Ok(anders)) => aendern.with_mut(|a| {
+                a.geschichte.zuruecklegen(richtung, &befehl);
                 a.melde(
                     sonst_text(&anders),
                     !matches!(anders, Befehlsergebnis::Unveraendert),
                 );
             }),
-            Some(Err(f)) => aendern.with_mut(|a| a.melde(f.to_string(), true)),
-            None => aendern.with_mut(|a| a.melde(ausgefallen(), true)),
+            Some(Err(f)) => aendern.with_mut(|a| {
+                a.geschichte.zuruecklegen(richtung, &befehl);
+                a.melde(f.to_string(), true);
+            }),
+            None => aendern.with_mut(|a| {
+                a.geschichte.zuruecklegen(richtung, &befehl);
+                a.melde(ausgefallen(), true);
+            }),
         }
     });
 }
@@ -473,6 +495,17 @@ mod tests {
         assert_eq!(g.nimm_zurueck(), Some(Befehl::Zuruecksetzen(schritt("3"))));
         assert_eq!(g.nimm_zurueck(), Some(Befehl::Zuruecksetzen(schritt("1"))));
         assert_eq!(g.nimm_zurueck(), None);
+    }
+
+    #[test]
+    fn abgelehntes_rueckgaengig_bleibt_in_der_geschichte() {
+        let mut g = Geschichte::default();
+        g.gespeichert(Richtung::Neu, schritt("1"));
+        let befehl = g.nimm_zurueck().unwrap();
+        g.zuruecklegen(Richtung::Zurueck, &befehl);
+        assert!(g.kann_zurueck());
+        assert!(!g.kann_vor());
+        assert_eq!(g.nimm_zurueck(), Some(befehl));
     }
 
     #[test]
