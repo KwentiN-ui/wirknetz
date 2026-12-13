@@ -1,7 +1,8 @@
 # Installer der Desktop-App: Windows-MSI und Linux-AppImage, gebaut mit der Dioxus-CLI
 # (`dx bundle`, Version unten festgelegt). Läuft nicht bei jedem Push: von Hand
-# (Actions → Installer → Run workflow, auf jedem Zweig) oder aus dem Release-Workflow,
-# der dann die Version vorher erhöht und beide Dateien ans GitHub Release hängt.
+# (Actions → Installer → Run workflow, auf jedem Zweig), aus dem Release-Workflow (der
+# dann die Version vorher erhöht und beide Dateien ans GitHub Release hängt) und in PRs
+# nur, wenn sich die Bündelung selbst ändert.
 #
 # Ohne Signatur: Windows zeigt beim ersten Start die SmartScreen-Warnung.
 # Bündel-Einstellungen (Name, Symbol, Dateizuordnung .wn) in app/Dioxus.toml.
@@ -9,6 +10,12 @@ name: Installer
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "app/Dioxus.toml"
+      - "app/bundle/**"
+      - "app/symbole/**"
+      - ".github/workflows/installer.yml"
   workflow_call:
     inputs:
       stufe:
