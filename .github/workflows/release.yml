@@ -1,6 +1,7 @@
 # Release von Hand auslösen (Actions → Release → Run workflow): erhöht die Version
 # (patch, minor oder major) und baut den Server (WASM, CSS und Editor sind eingebettet)
-# für Linux und Windows. Erst wenn beide Bauten gelingen, landen Versions-Commit und Tag
+# für Linux und Windows, dazu die Installer der Desktop-App (Windows-MSI, Linux-AppImage,
+# Workflow installer.yml). Erst wenn beide Bauten gelingen, landen Versions-Commit und Tag
 # auf main, und das GitHub Release mit beiden Archiven und automatischen Notes entsteht.
 # Schlägt ein Bau fehl, bleibt main unberührt.
 #
@@ -88,8 +89,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  installer:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/installer.yml
+    with:
+      stufe: ${{ inputs.stufe }}
+
   veroeffentlichen:
-    needs: bauen
+    needs: [bauen, installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write

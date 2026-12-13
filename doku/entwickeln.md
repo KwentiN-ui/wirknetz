@@ -30,6 +30,47 @@ cargo clippy --all-targets
 cargo fmt --all --check
 ```
 
+Seit es die Desktop-App (`app`) gibt, braucht der Bau des ganzen Arbeitsbereichs unter
+Linux die Bibliotheken der Webview:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev
+```
+
+Unter Windows ist nichts nötig (WebView2 gehört zu Windows 10 und 11).
+
+## Desktop-App bauen und starten
+
+Die neue Oberfläche ist eine Desktop-App in Dioxus (Crate `app`, Programm `wirknetz`). Sie
+rechnet selbst, ohne Server und ohne Browser. Bauen und starten, unter Linux und Windows
+gleich:
+
+```sh
+cargo run -p app --release                 # leeres Fenster, Ordner wählen
+cargo run -p app --release -- modelle      # mit diesem Ordner als Projekt
+```
+
+Installer (Windows-MSI, Linux-AppImage) baut der Workflow **Installer** (Actions →
+Installer → Run workflow, auf jedem Zweig; die Dateien liegen danach als Artefakte am Lauf).
+Der Release-Workflow hängt beide an jedes Release. Lokal geht es mit der Dioxus-CLI in der
+Version aus `.github/workflows/installer.yml`:
+
+```sh
+cargo binstall dioxus-cli@0.7.12           # oder: cargo install dioxus-cli@0.7.12 --locked
+cd app
+dx bundle --platform desktop --package-types appimage --release   # Linux
+dx bundle --platform desktop --package-types msi --release        # Windows
+```
+
+Die Dateien landen in `target/bundle/`. Name, Symbol (`app/symbole/`) und die Zuordnung der
+Endung `.wn` stehen in `app/Dioxus.toml` und `app/bundle/`. Die Installer sind nicht
+signiert: Windows warnt beim ersten Start (SmartScreen, „Weitere Informationen" →
+„Trotzdem ausführen"). Die AppImage ordnet `.wn` erst zu, wenn sie ins System eingebunden
+ist (etwa mit AppImageLauncher).
+
+Die Leptos-Oberfläche (`oberflaeche`, `browser`, `server`) bleibt bis zum Ende des Neubaus
+lauffähig und unverändert.
+
 ## Tests
 
 ```sh
