@@ -8,8 +8,8 @@ use protokoll::{Art, Groessenangaben, Laufrolle};
 use super::aktion::{self, Dialog};
 use crate::aendern;
 use crate::auswahl::Gewaehlt;
+use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
-use crate::tasten::im_feld;
 
 /// Die Arten zur Wahl im Formular einer neuen Größe.
 fn arten() -> [(Art, &'static str, &'static str); 4] {
@@ -147,10 +147,10 @@ fn schliessen(fenster: &Fensterzustand) {
 #[component]
 fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let mut name = use_signal(|| vorbelegt.name.clone());
+    let name = use_signal(|| vorbelegt.name.clone());
     let dann = vorbelegt.dann;
-    let mut einheit = use_signal(String::new);
-    let mut beschreibung = use_signal(String::new);
+    let einheit = use_signal(String::new);
+    let beschreibung = use_signal(String::new);
     let mut art = use_signal(|| Art::Folgt);
     let anlegen = use_callback(move |()| {
         let n = name.peek().trim().to_owned();
@@ -173,7 +173,6 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
         );
     });
     let taste = use_callback(move |e: KeyboardEvent| {
-        im_feld(&e);
         if e.key() == Key::Enter {
             anlegen.call(());
         }
@@ -182,18 +181,15 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
         div { class: "bilddialog", role: "dialog",
             h4 { {t!("Neue Größe", "New quantity")} }
             label { {t!("Beschreibung", "Description")}
-                input { r#type: "text", value: "{beschreibung}", placeholder: t!("etwa Biegemoment", "e.g. bending moment"),
-                    onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
-                    oninput: move |e| beschreibung.set(e.value()), onkeydown: taste }
+                Eingabefeld { wert: beschreibung, platzhalter: t!("etwa Biegemoment", "e.g. bending moment"),
+                    fokus: true, onkeydown: taste }
             }
             div { class: "zeile",
                 label { {t!("Zeichen", "Symbol")}
-                    input { r#type: "text", class: "mono", value: "{name}", placeholder: "M_b",
-                        oninput: move |e| name.set(e.value()), onkeydown: taste }
+                    Eingabefeld { wert: name, class: "mono", platzhalter: "M_b", onkeydown: taste }
                 }
                 label { {t!("Einheit", "Unit")}
-                    input { r#type: "text", class: "mono", value: "{einheit}", placeholder: "N*m",
-                        oninput: move |e| einheit.set(e.value()), onkeydown: taste }
+                    Eingabefeld { wert: einheit, class: "mono", platzhalter: "N*m", onkeydown: taste }
                 }
             }
             label { {t!("Art", "Kind")}
@@ -266,7 +262,7 @@ fn NeuesTeil() -> Element {
 #[component]
 fn Formel(groessen: Vec<String>, ort: (i32, i32)) -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let mut formel = use_signal(|| match groessen.as_slice() {
+    let formel = use_signal(|| match groessen.as_slice() {
         [a, b] => format!("{a} = der({b})"),
         _ => String::new(),
     });
@@ -283,11 +279,8 @@ fn Formel(groessen: Vec<String>, ort: (i32, i32)) -> Element {
                 {t!("Zwischen Verläufen gibt es keine Abhängigkeit ohne Formel. Größen: ", "Between fields there is no dependency without a formula. Quantities: ")}
                 span { class: "mono", {groessen.join(", ")} }
             }
-            input { r#type: "text", class: "mono", value: "{formel}",
-                onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
-                oninput: move |e| formel.set(e.value()),
-                onkeydown: move |e| {
-                    im_feld(&e);
+            Eingabefeld { wert: formel, class: "mono", fokus: true,
+                onkeydown: move |e: KeyboardEvent| {
                     if e.key() == Key::Enter {
                         setzen();
                     }
@@ -309,7 +302,7 @@ pub fn Vorschaukarte() -> Element {
     let Some(v) = fenster.aendern.read().vorschau.clone() else {
         return rsx! {};
     };
-    let mut name = use_signal(|| v.name.clone().unwrap_or_default());
+    let name = use_signal(|| v.name.clone().unwrap_or_default());
     let mit_name = matches!(v.befehl, protokoll::Befehl::Zusammenfassen { .. });
     let ja = {
         let befehl = v.befehl.clone();
@@ -340,12 +333,10 @@ pub fn Vorschaukarte() -> Element {
             }
             if mit_name {
                 label { {t!("Name des Bausteins", "Component name")}
-                    input { r#type: "text", class: "mono", value: "{name}",
-                        oninput: move |e| name.set(e.value()),
+                    Eingabefeld { wert: name, class: "mono",
                         onkeydown: {
                             let ja = ja.clone();
                             move |e: KeyboardEvent| {
-                                im_feld(&e);
                                 if e.key() == Key::Enter {
                                     ja();
                                 }

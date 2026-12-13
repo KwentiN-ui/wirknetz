@@ -15,9 +15,9 @@ use super::punkte::hilfe::anzeige;
 use crate::aendern::{self, Ziel};
 use crate::arbeit::{Abfrage, im_hintergrund, use_abfrage};
 use crate::eingabe::{Umgerechnet, in_einheit};
+use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 use crate::projekt::OrdnerZeiger;
-use crate::tasten::im_feld;
 
 /// So viele Ergebnisse stehen, bevor „alle“ aufklappt.
 const ERGEBNISSE_KURZ: usize = 5;
@@ -615,12 +615,10 @@ fn Eingabezeile(
         tr {
             Namenszelle { innen: e.innen.clone(), beschreibung: e.info.beschreibung.clone(), voll: e.info.name.to_string(), chip: Some(chip) }
             td { class: "wertfeld",
-                input { r#type: "text", class: if e.folge { "teilform-wert folge" } else { "teilform-wert" },
-                    value: "{wert}", placeholder: "{platzhalter}", title: "{titel}", disabled: !bearbeitbar,
-                    oninput: move |ev| wert.set(ev.value()),
-                    onchange: move |_| setze_wert.call(()),
+                Eingabefeld { wert, class: if e.folge { "teilform-wert folge" } else { "teilform-wert" },
+                    platzhalter, titel, gesperrt: !bearbeitbar,
+                    onchange: move |()| setze_wert.call(()),
                     onkeydown: move |ev: KeyboardEvent| {
-                        im_feld(&ev);
                         match ev.key() {
                             Key::Enter => setze_wert.call(()),
                             Key::Escape => wert.set(alt.clone()),

@@ -19,8 +19,8 @@ use crate::aendern::{self, Ziel};
 use crate::auswahl::Gewaehlt;
 use crate::ebene::Bildlage;
 use crate::ebene::Geteilt;
+use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
-use crate::tasten::im_feld;
 
 /// Das Bild, auf dem die Karte arbeitet, mit dem, was die Formulare daraus brauchen.
 #[derive(Clone, PartialEq)]
@@ -556,7 +556,7 @@ fn Platzzeile(karte: Karte, teil: String, a: protokoll::Teilanschluss) -> Elemen
 #[component]
 pub fn Namensfeld(karte: Karte, art: &'static str, name: String) -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let mut wert = use_signal(|| name.clone());
+    let wert = use_signal(|| name.clone());
     let los = move || {
         let neu = wert.peek().trim().to_owned();
         if neu.is_empty() || neu == name {
@@ -578,11 +578,9 @@ pub fn Namensfeld(karte: Karte, art: &'static str, name: String) -> Element {
     let los2 = los.clone();
     let los3 = los;
     rsx! {
-        input { r#type: "text", class: "name-feld mono", value: "{wert}",
-            oninput: move |e| wert.set(e.value()),
-            onchange: move |_| los2(),
+        Eingabefeld { wert, class: "name-feld mono",
+            onchange: move |()| los2(),
             onkeydown: move |e: KeyboardEvent| {
-                im_feld(&e);
                 if e.key() == Key::Enter {
                     e.prevent_default();
                     los3();
@@ -604,11 +602,9 @@ pub fn Feld(
     rsx! {
         label { class: "eigenschaft-feld",
             span { "{titel}" }
-            input { r#type: "text", class: if mono { "mono" }, value: "{wert}", placeholder: "{platzhalter}",
-                oninput: move |e| wert.set(e.value()),
-                onchange: move |_| los.call(()),
+            Eingabefeld { wert, class: if mono { "mono" } else { "" }, platzhalter,
+                onchange: move |()| los.call(()),
                 onkeydown: move |e: KeyboardEvent| {
-                    im_feld(&e);
                     if e.key() == Key::Enter {
                         e.prevent_default();
                         los.call(());

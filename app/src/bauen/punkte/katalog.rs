@@ -10,8 +10,8 @@ use protokoll::{
 use super::hilfe::{Sortierung, anzeige, ohne_nullen, reihenfolge, volle_zahl, weiter, zeichen};
 use super::{in_fragen, ziel, zum_code};
 use crate::aendern;
+use crate::feld::{Eingabefeld, Umbenennfeld};
 use crate::fenster::Fensterzustand;
-use crate::tasten::im_feld;
 
 /// Schickt eine Änderung am Katalog.
 fn aendere(fenster: &Fensterzustand, datei: &DateiPfad, a: Katalogaenderung, text: &str) {
@@ -176,28 +176,18 @@ pub fn Katalogtabelle(
                                     tr { key: "{zeile}", class: if gewaehlt.as_deref() == Some(zeile.as_str()) { "gewaehlt" } else { "" },
                                         th { class: "katalog-name",
                                             if umbenennen().is_some_and(|(z, _)| &z == zeile) {
-                                                input { r#type: "text", class: "punkte-umbenennen",
-                                                    value: "{umbenennen().map(|u| u.1).unwrap_or_default()}",
-                                                    onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
-                                                    oninput: { let z = zeile.clone(); move |e: FormEvent| umbenennen.set(Some((z.clone(), e.value()))) },
-                                                    onkeydown: {
+                                                Umbenennfeld { text: umbenennen().map(|u| u.1).unwrap_or_default(), class: "punkte-umbenennen",
+                                                    onfertig: {
                                                         let (datei, k, alt) = (datei.clone(), name.clone(), zeile.clone());
-                                                        move |e: KeyboardEvent| {
-                                                            im_feld(&e);
-                                                            match e.key() {
-                                                                Key::Enter => {
-                                                                    let neu = umbenennen.peek().as_ref().map(|u| u.1.trim().to_owned()).unwrap_or_default();
-                                                                    umbenennen.set(None);
-                                                                    if !neu.is_empty() && neu != alt {
-                                                                        aendere(&fenster, &datei, Katalogaenderung::ZeileUmbenennen { katalog: k.clone(), zeile: alt.clone(), neu }, t!("Zeile umbenannt, überall, wo sie genannt ist (Strg+Z holt es zurück)", "Row renamed, everywhere it is named (Ctrl+Z brings it back)"));
-                                                                    }
-                                                                }
-                                                                Key::Escape => umbenennen.set(None),
-                                                                _ => {}
+                                                        move |t: String| {
+                                                            let neu = t.trim().to_owned();
+                                                            umbenennen.set(None);
+                                                            if !neu.is_empty() && neu != alt {
+                                                                aendere(&fenster, &datei, Katalogaenderung::ZeileUmbenennen { katalog: k.clone(), zeile: alt.clone(), neu }, t!("Zeile umbenannt, überall, wo sie genannt ist (Strg+Z holt es zurück)", "Row renamed, everywhere it is named (Ctrl+Z brings it back)"));
                                                             }
                                                         }
                                                     },
-                                                    onblur: move |_| umbenennen.set(None),
+                                                    onabbruch: move |()| umbenennen.set(None),
                                                 }
                                             } else {
                                                 code {
@@ -277,14 +267,11 @@ pub fn Katalogtabelle(
                             {t!("+ Zeile", "+ Row")}
                         }
                         if ist_katalog {
-                            input { r#type: "text", class: "katalog-neue-spalte", list: "groessen-{name}",
-                                placeholder: t!("+ Spalte: Größe", "+ Column: quantity"),
-                                value: "{neue_spalte}",
-                                oninput: move |e| neue_spalte.set(e.value()),
+                            Eingabefeld { wert: neue_spalte, class: "katalog-neue-spalte", liste: format!("groessen-{name}"),
+                                platzhalter: t!("+ Spalte: Größe", "+ Column: quantity"),
                                 onkeydown: {
                                     let (datei, k) = (datei.clone(), name.clone());
                                     move |e: KeyboardEvent| {
-                                        im_feld(&e);
                                         if e.key() == Key::Enter {
                                             let g = neue_spalte.peek().trim().to_owned();
                                             if !g.is_empty() {
@@ -353,19 +340,17 @@ fn Katalogzelle(
     }
     rsx! {
         td { class: "katalog-wert",
-            input { r#type: "text", class: "punkte-wert", title: "{titel}", value: "{wert}",
-                oninput: move |e| wert.set(e.value()),
+            Eingabefeld { wert, class: "punkte-wert", titel,
                 onkeydown: {
                     let alt = text.clone();
                     move |e: KeyboardEvent| {
-                        im_feld(&e);
                         if e.key() == Key::Escape {
                             wert.set(alt.clone());
                         }
                     }
                 },
                 ondoubleclick: move |_| { if let Some(n) = sprung { zum_code(fenster, n); } },
-                onchange: move |_| {
+                onchange: move |()| {
                     let eingabe = wert.peek().trim().to_owned();
                     let neu = match crate::eingabe::in_einheit(&eingabe, &einheit) {
                         crate::eingabe::Umgerechnet::Zahl(t) => t,
@@ -439,14 +424,11 @@ pub fn KatalogNeu(datei: DateiPfad) -> Element {
     }
     rsx! {
         div { class: "katalog-neu",
-            input { r#type: "text", placeholder: t!("Name (leer: Katalog)", "Name (empty: catalog)"), value: "{name}",
-                onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
-                oninput: move |e| name.set(e.value()),
-                onkeydown: { let d = datei.clone(); move |e: KeyboardEvent| { im_feld(&e); if e.key() == Key::Enter { anlegen(&d); } } },
+            Eingabefeld { wert: name, platzhalter: t!("Name (leer: Katalog)", "Name (empty: catalog)"), fokus: true,
+                onkeydown: { let d = datei.clone(); move |e: KeyboardEvent| { if e.key() == Key::Enter { anlegen(&d); } } },
             }
-            input { r#type: "text", class: "breit", placeholder: t!("Spalten: Größen mit Komma; leer: einfache Auswahl", "Columns: quantities separated by commas; empty: simple choice"), value: "{spalten}",
-                oninput: move |e| spalten.set(e.value()),
-                onkeydown: { let d = datei.clone(); move |e: KeyboardEvent| { im_feld(&e); if e.key() == Key::Enter { anlegen(&d); } } },
+            Eingabefeld { wert: spalten, class: "breit", platzhalter: t!("Spalten: Größen mit Komma; leer: einfache Auswahl", "Columns: quantities separated by commas; empty: simple choice"),
+                onkeydown: { let d = datei.clone(); move |e: KeyboardEvent| { if e.key() == Key::Enter { anlegen(&d); } } },
             }
             button { r#type: "button", class: "haupt", onclick: { let d = datei.clone(); move |_| anlegen(&d) }, {t!("anlegen", "create")} }
             button { r#type: "button", onclick: move |_| offen.set(false), {t!("abbrechen", "cancel")} }

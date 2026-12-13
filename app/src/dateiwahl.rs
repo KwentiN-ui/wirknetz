@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use protokoll::{DateiEintrag, Dateiart, Dateiliste, Liste};
 
 use crate::arbeit::{Abfrage, use_abfrage};
+use crate::feld::{Eingabefeld, Feldart};
 use crate::fenster::Fensterzustand;
 use crate::projekt::{OrdnerZeiger, waehle_datei};
 
@@ -71,7 +72,7 @@ pub fn Dateiwahl(
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let liste_signal = use_dateiliste();
-    let mut filter = use_signal(String::new);
+    let filter = use_signal(String::new);
     let offen = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
     let liste = liste_signal.read();
     let dateien = match &*liste {
@@ -84,18 +85,13 @@ pub fn Dateiwahl(
     let gezeigt = gefiltert(dateien, &filter.read());
     rsx! {
         div { class: "dateiwahl",
-            input {
+            Eingabefeld {
+                wert: filter,
                 class: "dateiwahl-filter",
-                r#type: "search",
-                placeholder: t!("Dateien filtern", "Filter files"),
-                value: "{filter}",
-                oninput: move |e| filter.set(e.value()),
-                onmounted: move |e| async move {
-                    if fang {
-                        let _ = e.data().set_focus(true).await;
-                    }
-                },
-                onkeydown: move |e| {
+                art: Feldart::Suche,
+                platzhalter: t!("Dateien filtern", "Filter files"),
+                fokus: fang,
+                onkeydown: move |e: KeyboardEvent| {
                     // Enter öffnet die erste Datei, die der Filter übrig lässt.
                     if e.key() == Key::Enter {
                         let erste = match &*liste_signal.read() {

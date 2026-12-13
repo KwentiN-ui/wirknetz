@@ -6,8 +6,8 @@ use dioxus::prelude::*;
 use protokoll::{Befehl, Ebenenwahl, Groessenangaben, Laufrolle, Werkzeugbefehl};
 
 use crate::bauen::formelfeld::{Formelfeld, Formelstelle};
+use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
-use crate::tasten::im_feld;
 
 /// Ein Wert, der gesetzt werden soll: die Zeile im Werkzeug und was dort jetzt steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,7 +90,7 @@ fn Formular(
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let text = use_signal(|| wunsch.text.clone());
-    let mut beschreibung = use_signal(String::new);
+    let beschreibung = use_signal(String::new);
     let neu = ist_neu(&text(), &groessen);
     let einheit = fenster
         .werkzeug
@@ -164,13 +164,9 @@ fn Formular(
             }
             if neu {
                 label { {t!("Neue Größe: Beschreibung", "New quantity: description")}
-                    // Ohne `value`: Das Feld beginnt leer und gehört beim Tippen dem Browser
-                    // (ein gesteuertes Feld verliert bei schnellem Tippen Zeichen).
-                    input { r#type: "text",
-                        placeholder: t!("z. B. Wanddicke", "e.g. wall thickness"),
-                        oninput: move |e| beschreibung.set(e.value()),
+                    Eingabefeld { wert: beschreibung,
+                        platzhalter: t!("z. B. Wanddicke", "e.g. wall thickness"),
                         onkeydown: move |e: KeyboardEvent| {
-                            im_feld(&e);
                             if e.key() == Key::Enter {
                                 e.prevent_default();
                                 setzen.call(());

@@ -20,6 +20,7 @@ use crate::aendern::{self, Ziel};
 use crate::arbeit::{Abfrage, im_hintergrund, use_abfrage};
 use crate::auswahl::{Auswahl, Gewaehlt};
 use crate::eingabe::{Umgerechnet, in_einheit};
+use crate::feld::{Eingabefeld, Feldart, Umbenennfeld};
 use crate::fenster::{Fensterzustand, Vorwahl};
 use crate::projekt::OrdnerZeiger;
 use crate::tasten::im_feld;
@@ -153,7 +154,7 @@ pub fn Punkteansicht() -> Element {
         },
         hole,
     );
-    let mut filter = use_signal(String::new);
+    let filter = use_signal(String::new);
     let mut nur_unterschiede = use_signal(|| false);
     let felder = use_hook(Felder::default);
     let a = fenster.aendern.read();
@@ -180,11 +181,8 @@ pub fn Punkteansicht() -> Element {
     rsx! {
         div { class: "punkteansicht",
             div { class: "punkte-werkzeuge",
-                input { r#type: "search", class: "punkte-filter",
-                    placeholder: t!("Zeilen filtern: Beschreibung, Zeichen, Einheit, Teil", "Filter rows: description, symbol, unit, part"),
-                    value: "{filter}",
-                    oninput: move |e| filter.set(e.value()),
-                    onkeydown: move |e| im_feld(&e),
+                Eingabefeld { wert: filter, art: Feldart::Suche, class: "punkte-filter",
+                    platzhalter: t!("Zeilen filtern: Beschreibung, Zeichen, Einheit, Teil", "Filter rows: description, symbol, unit, part"),
                 }
                 label { class: "kreuz", title: t!("Nur Zeilen, in denen sich die Punkte unterscheiden", "Only rows in which the points differ"),
                     input { r#type: "checkbox", checked: nur_unterschiede(),
@@ -369,11 +367,8 @@ fn Gittertabelle(
             if gitter.weitere > 0 {
                 p { class: "leise punkte-rand",
                     {t!(format!("{} weitere Größen und Auswahlen nennt noch kein Punkt. ", gitter.weitere), format!("{} more quantities and choices are not named by any point yet. ", gitter.weitere))}
-                    input { r#type: "text", placeholder: t!("Name oder Pfad dazunehmen", "Add a name or path"),
-                        value: "{neu_zeile}",
-                        oninput: move |e| neu_zeile.set(e.value()),
+                    Eingabefeld { wert: neu_zeile, platzhalter: t!("Name oder Pfad dazunehmen", "Add a name or path"),
                         onkeydown: move |e: KeyboardEvent| {
-                            im_feld(&e);
                             if e.key() == Key::Enter {
                                 let name = neu_zeile.peek().trim().to_owned();
                                 if !name.is_empty() {
@@ -457,18 +452,9 @@ fn Punktkopf(datei: DateiPfad, gitter: Punktgitter, spalte: usize) -> Element {
     rsx! {
         th { class: "punkte-punkt",
             if let Some(w) = umbenennen() {
-                input { r#type: "text", class: "punkte-umbenennen", value: "{w}",
-                    onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
-                    oninput: move |e| umbenennen.set(Some(e.value())),
-                    onkeydown: move |e: KeyboardEvent| {
-                        im_feld(&e);
-                        match e.key() {
-                            Key::Enter => umbenannt.call(umbenennen.peek().clone().unwrap_or_default()),
-                            Key::Escape => umbenennen.set(None),
-                            _ => {}
-                        }
-                    },
-                    onblur: move |_| umbenennen.set(None),
+                Umbenennfeld { text: w, class: "punkte-umbenennen",
+                    onfertig: move |t: String| umbenannt.call(t),
+                    onabbruch: move |()| umbenennen.set(None),
                 }
             } else {
                 span { class: "punkte-punktname", title: t!("Doppelklick benennt um", "Double-click renames"),
@@ -733,10 +719,9 @@ fn Zelle(
             let schluessel = feldname(&zeile, spalte);
             let felder2 = felder.clone();
             rsx! {
-                input { r#type: "text", class: "{klasse}", value: "{wert}", placeholder: "{bestimmt_text}", title: "{titel}",
-                    onmounted: move |e| felder2.merke(schluessel.clone(), e.data()),
-                    oninput: move |e| wert.set(e.value()),
-                    onchange: move |_| setze.call(()),
+                Eingabefeld { wert, class: klasse, platzhalter: bestimmt_text, titel,
+                    onmounted: move |e: MountedEvent| felder2.merke(schluessel.clone(), e.data()),
+                    onchange: move |()| setze.call(()),
                     ondoubleclick: move |_| {
                         if let Some(z) = sprung {
                             zum_code(fenster, z);
@@ -745,7 +730,6 @@ fn Zelle(
                     onkeydown: {
                         let alt = alt.clone();
                         move |e: KeyboardEvent| {
-                            im_feld(&e);
                             let m = e.modifiers();
                             match e.key() {
                                 Key::Enter | Key::ArrowDown | Key::ArrowUp => {
