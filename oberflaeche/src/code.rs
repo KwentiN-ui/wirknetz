@@ -459,7 +459,7 @@ impl Editor {
 
     /// Ersetzt den leeren Text durch das Gerüst eines Modells.
     fn geruest(self) {
-        self.wiederherstellen(crate::sprache::text(crate::kurzreferenz::GERUEST).to_owned());
+        self.wiederherstellen(crate::sprache::text(protokoll::kurzreferenz::GERUEST).to_owned());
     }
 
     /// Setzt einen Entwurf in den Editor und prüft ihn wie getippten Text.

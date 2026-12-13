@@ -1,0 +1,521 @@
+//! Kurzreferenz des Textformats und das Gerüst für eine leere Datei: die Inhalte, die beide
+//! Oberflächen (Leptos und Desktop-App) neben dem Code zeigen. Jeder Eintrag lässt sich an
+//! der Schreibmarke einfügen.
+
+use wirknetz_sprache::Text;
+
+/// Gerüst einer neuen Modelldatei: winzig, ohne Meldung, rechnet sofort; alles Weitere
+/// steht in der Kurzreferenz.
+pub const GERUEST: Text = Text {
+    de: "\
+# Spannung in einem Stab.
+quantity F    [N]    demand  \"Kraft\"
+quantity A    [m^2]  design  \"Querschnitt\"
+quantity sig  [Pa]           \"Spannung\"
+
+block Spannung: sig = F/A
+block Nachweis: sig <= 200e6[Pa]
+
+point Beispiel: F = 1000[N], A = 1e-4[m^2]
+",
+    en: "\
+# Stress in a bar.
+quantity F    [N]    demand  \"Force\"
+quantity A    [m^2]  design  \"Cross section\"
+quantity sig  [Pa]           \"Stress\"
+
+block Stress: sig = F/A
+block Check:  sig <= 200e6[Pa]
+
+point Example: F = 1000[N], A = 1e-4[m^2]
+",
+};
+
+/// Ein Eintrag der Kurzreferenz: Überschrift, Erklärung und Text zum Einfügen.
+#[derive(Debug, Clone, Copy)]
+pub struct Eintrag {
+    /// Überschrift.
+    pub titel: Text,
+    /// Ein Satz dazu.
+    pub satz: Text,
+    /// Der Text, der an der Schreibmarke eingefügt wird.
+    pub text: &'static str,
+}
+
+/// Fester Text in beiden Sprachen.
+macro_rules! zwei {
+    ($de:expr, $en:expr $(,)?) => {
+        Text { de: $de, en: $en }
+    };
+}
+
+/// Abschnitte der Kurzreferenz: Überschrift und Einträge.
+pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
+    (
+        zwei!("Größen", "Quantities"),
+        &[
+            Eintrag {
+                titel: zwei!("Größe", "Quantity"),
+                satz: zwei!(
+                    "Zeichen, Einheit in eckigen Klammern, Beschreibung in Anführungszeichen.",
+                    "Symbol, unit in square brackets, description in quotes."
+                ),
+                text: "quantity x [m] \"Beschreibung\"",
+            },
+            Eintrag {
+                titel: zwei!("Vorgabe", "Requirement"),
+                satz: zwei!(
+                    "demand: liegt fest (Last, Bauraum); in Fragen meist bekannt.",
+                    "demand: fixed (load, installation space); usually known in questions."
+                ),
+                text: "quantity F [N] demand \"Last\"",
+            },
+            Eintrag {
+                titel: zwei!("Entwurfsgröße mit Bereich", "Design quantity with range"),
+                satz: zwei!(
+                    "design: darf der Entwurf verstellen; von..bis begrenzt Schieber und Suche.",
+                    "design: the design may adjust it; from..to limits slider and search."
+                ),
+                text: "quantity d [m] design 0.001..0.1 \"Durchmesser\"",
+            },
+            Eintrag {
+                titel: zwei!("Bereich und Vorzeichen", "Range and sign"),
+                satz: zwei!(
+                    "Ohne Bereich ist eine Größe positiv. von..bis (Zahlen in der Einheit der Größe) setzt Unter- und Obergrenze; eine Untergrenze ≤ 0 erlaubt null und Vorzeichen.",
+                    "Without a range a quantity is positive. from..to (numbers in the quantity's unit) sets lower and upper bound; a lower bound ≤ 0 allows zero and a sign."
+                ),
+                text: "quantity v0 [m/s] -50..50 \"Anfangsgeschwindigkeit\"",
+            },
+            Eintrag {
+                titel: zwei!("Offene Grenze", "Open bound"),
+                satz: zwei!(
+                    "Eine Seite darf fehlen: 0.. heißt ab null, nach oben offen (Startwert 0 erlaubt); ..50 heißt bis 50, nach unten offen (mit Vorzeichen). Die Suche nach dem Besten braucht dann einen Suchbereich.",
+                    "One side may be left out: 0.. means from zero, open upwards (start value 0 allowed); ..50 means up to 50, open downwards (with sign). The search for the best then needs a search range."
+                ),
+                text: "quantity v0 [m/s] 0.. \"Anfangsgeschwindigkeit\"",
+            },
+            Eintrag {
+                titel: zwei!("Ganze Zahl", "Integer"),
+                satz: zwei!(
+                    "integer nach dem Bereich: nur ganze Werte (Zahl der Räder, Zähne).",
+                    "integer after the range: whole values only (number of gears, teeth)."
+                ),
+                text: "quantity n [1] design 1..8 integer \"Anzahl\"",
+            },
+            Eintrag {
+                titel: zwei!("Werte aus einer Liste", "Values from a list"),
+                satz: zwei!(
+                    "from mit steigender Liste: nur diese Werte (Normreihe, Modul).",
+                    "from with a rising list: only these values (standard series, module)."
+                ),
+                text: "quantity m [mm] design from 1, 1.25, 1.5, 2 \"Modul\"",
+            },
+            Eintrag {
+                titel: zwei!("Unsichere Größe", "Uncertain quantity"),
+                satz: zwei!(
+                    "uncertain: streut (Reibwert, Werkstoffkennwert).",
+                    "uncertain: scatters (friction coefficient, material property)."
+                ),
+                text: "quantity mu [1] uncertain 0.1..0.2 \"Reibwert\"",
+            },
+            Eintrag {
+                titel: zwei!("Größe mit Formel", "Quantity with formula"),
+                satz: zwei!(
+                    "= Formel vor der Beschreibung: kurz für einen gleichnamigen Block A: A = …, auch rückwärts lösbar. Für Nachweise, Fälle oder Stufen einen Block schreiben.",
+                    "= formula before the description: short for a block of the same name A: A = …, also solvable backwards. For checks, cases or steps write a block."
+                ),
+                text: "quantity A [m^2] = pi*d^2/4 \"Querschnitt\"",
+            },
+        ],
+    ),
+    (
+        zwei!("Verläufe über Ort und Zeit", "Curves over space and time"),
+        &[
+            Eintrag {
+                titel: zwei!("Laufgröße", "Domain"),
+                satz: zwei!(
+                    "Ort oder Zeit, über die Verläufe laufen; Grenzen dürfen Größen sein.",
+                    "Space or time that curves run over; bounds may be quantities."
+                ),
+                text: "domain x [m] 0..L \"Ort längs des Balkens\"",
+            },
+            Eintrag {
+                titel: zwei!("Verlauf", "Curve"),
+                satz: zwei!(
+                    "Eine Größe über der Laufgröße: ein Block mit ihr gilt an jeder Stelle.",
+                    "A quantity over the domain: a block with it holds at every point."
+                ),
+                text: "quantity w(x) [m] \"Durchbiegung\"",
+            },
+            Eintrag {
+                titel: zwei!("Ableitung", "Derivative"),
+                satz: zwei!(
+                    "der(w) und der(w, 2) nach der Laufgröße; die Einheit teilt sich durch ihre.",
+                    "der(w) and der(w, 2) with respect to the domain; the unit is divided by its unit."
+                ),
+                text: "block Biegelinie: der(w) = phi",
+            },
+            Eintrag {
+                titel: zwei!("Randbedingung", "Boundary condition"),
+                satz: zwei!(
+                    "Der Verlauf an einer Stelle ist eine Zahl: w(0), der(w)(L).",
+                    "The curve at one point is a number: w(0), der(w)(L)."
+                ),
+                text: "block Lager: w(L) = 0[m]",
+            },
+            Eintrag {
+                titel: zwei!("Ableitung an einer Stelle", "Derivative at one point"),
+                satz: zwei!(
+                    "der(w)(L): die Ableitung an der Stelle L, z. B. für ein Gelenk oder eine Einspannung.",
+                    "der(w)(L): the derivative at position L, e.g. for a hinge or a clamped end."
+                ),
+                text: "block Einspannung Winkel: der(w)(0[m]) = 0",
+            },
+            Eintrag {
+                titel: zwei!("Größter und kleinster Wert", "Largest and smallest value"),
+                satz: zwei!(
+                    "max(w), min(w) mit einem Verlauf: sein größter oder kleinster Wert im Bereich.",
+                    "max(w), min(w) with one curve: its largest or smallest value in the domain."
+                ),
+                text: "block Größte Durchbiegung: f = max(abs(w))",
+            },
+            Eintrag {
+                titel: zwei!("Stelle des Größten", "Position of the largest"),
+                satz: zwei!(
+                    "argmax(w), argmin(w): die Stelle, an der der Verlauf am größten oder kleinsten ist.",
+                    "argmax(w), argmin(w): the position where the curve is largest or smallest."
+                ),
+                text: "block Ort des größten Moments: x_M = argmax(abs(M))",
+            },
+            Eintrag {
+                titel: zwei!("Integral", "Integral"),
+                satz: zwei!(
+                    "integral(q): über den ganzen Bereich; die Einheit wird mit der der Laufgröße malgenommen.",
+                    "integral(q): over the whole domain; the unit is multiplied by the domain's unit."
+                ),
+                text: "block Gesamtlast: Q = integral(q)",
+            },
+            Eintrag {
+                titel: zwei!("Integral in Grenzen", "Integral between bounds"),
+                satz: zwei!(
+                    "integral(q, a, b): von a bis b; die Grenzen dürfen Größen sein.",
+                    "integral(q, a, b): from a to b; the bounds may be quantities."
+                ),
+                text: "block Teillast: Q_1 = integral(q, 0[m], a)",
+            },
+            Eintrag {
+                titel: zwei!("Laufendes Integral", "Running integral"),
+                satz: zwei!(
+                    "integral(q, 0, x) mit der Laufgröße als oberer Grenze ist wieder ein Verlauf.",
+                    "integral(q, 0, x) with the domain as upper bound is a curve again."
+                ),
+                text: "block Querkraft aus Last: V = V_0 - integral(q, 0[m], x)",
+            },
+            Eintrag {
+                titel: zwei!("Erste Stelle", "First position"),
+                satz: zwei!(
+                    "first(Bedingung): die erste Stelle, an der die Bedingung gilt (Anschlag, Grenze).",
+                    "first(condition): the first position where the condition holds (stop, limit)."
+                ),
+                text: "block Anschlag: t_a = first(s >= s_max)",
+            },
+            Eintrag {
+                titel: zwei!("Sprung", "Step"),
+                satz: zwei!(
+                    "jump(V, a): Sprung des Verlaufs an der Stelle a, z. B. unter einer Einzellast.",
+                    "jump(V, a): step of the curve at position a, e.g. under a point load."
+                ),
+                text: "block Einzellast: jump(V, a) = -F",
+            },
+        ],
+    ),
+    (
+        zwei!("Skizzen", "Sketches"),
+        &[
+            Eintrag {
+                titel: zwei!("Skizze", "Sketch"),
+                satz: zwei!(
+                    "Ebene Geometrie mit Bedingungen, endet mit end: beliebige geometrische Beziehungen zwischen Größen des Modells (hier b und h). Die Zahlen hinter point sind nur die Zeichenlage.",
+                    "Planar geometry with constraints, ends with end: any geometric relations between quantities of the model (here b and h). The numbers after point are only the drawn position."
+                ),
+                text: "sketch Profil [mm] \"Rechteck\"\n    point A  0,  0\n    point B 60,  0\n    point C 60, 40\n    point D  0, 40\n    line A B\n    line B C\n    line C D\n    line D A\n    horizontal A B\n    vertical   B C\n    horizontal C D\n    vertical   D A\n    distance A B = b\n    distance B C = h\nend",
+            },
+            Eintrag {
+                titel: zwei!("Punkt", "Point"),
+                satz: zwei!(
+                    "point P x, y: x nach rechts, y nach oben, in der Einheit der Skizze.",
+                    "point P x, y: x to the right, y upwards, in the sketch's unit."
+                ),
+                text: "    point P 10, 20",
+            },
+            Eintrag {
+                titel: zwei!("Strecke", "Line"),
+                satz: zwei!(
+                    "line P Q: Strecke von P nach Q.",
+                    "line P Q: line from P to Q."
+                ),
+                text: "    line P Q",
+            },
+            Eintrag {
+                titel: zwei!("Bogen", "Arc"),
+                satz: zwei!(
+                    "arc M P Q: Bogen um M von P nach Q gegen den Uhrzeiger.",
+                    "arc M P Q: arc around M from P to Q counter-clockwise."
+                ),
+                text: "    arc M P Q",
+            },
+            Eintrag {
+                titel: zwei!("Kreis", "Circle"),
+                satz: zwei!(
+                    "circle M P: Kreis um M durch den Randpunkt P.",
+                    "circle M P: circle around M through the rim point P."
+                ),
+                text: "    circle M P",
+            },
+            Eintrag {
+                titel: zwei!("Hilfselement", "Construction element"),
+                satz: zwei!(
+                    "construction vor line, arc oder circle: zählt nicht zur Fläche.",
+                    "construction before line, arc or circle: does not count towards the area."
+                ),
+                text: "    construction line A C",
+            },
+            Eintrag {
+                titel: zwei!("Lagebedingungen", "Geometric constraints"),
+                satz: zwei!(
+                    "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; fix P = x, y.",
+                    "horizontal, vertical, coincident (two points); parallel, perpendicular, equal (two elements); on P, A B; tangent; symmetric P Q, A B; fix P = x, y."
+                ),
+                text: "    parallel A B, C D",
+            },
+            Eintrag {
+                titel: zwei!("Maße", "Dimensions"),
+                satz: zwei!(
+                    "distance (Punkte, Punkt zu Gerade, zwei Geraden), distance_x, distance_y, angle, radius, diameter; = Größe oder Zahl mit Einheit.",
+                    "distance (points, point to line, two lines), distance_x, distance_y, angle, radius, diameter; = quantity or number with unit."
+                ),
+                text: "    distance A B, C D = t",
+            },
+            Eintrag {
+                titel: zwei!("Fläche und Umfang", "Area and perimeter"),
+                satz: zwei!(
+                    "area(S), perimeter(S): aus den geschlossenen Konturen der Skizze S (offene Linien zählen nicht).",
+                    "area(S), perimeter(S): from the closed contours of sketch S (open lines do not count)."
+                ),
+                text: "block Fläche: A = area(Profil)",
+            },
+            Eintrag {
+                titel: zwei!("Schwerpunkt", "Centroid"),
+                satz: zwei!(
+                    "centroid_x(S), centroid_y(S): Lage des Flächenschwerpunkts.",
+                    "centroid_x(S), centroid_y(S): position of the centroid."
+                ),
+                text: "block Schwerpunkt: e = centroid_y(Profil)",
+            },
+            Eintrag {
+                titel: zwei!("Flächenmomente", "Second moments of area"),
+                satz: zwei!(
+                    "inertia_x(S), inertia_y(S), inertia_xy(S) um den Schwerpunkt; inertia_1(S), inertia_2(S): größtes und kleinstes Hauptmoment.",
+                    "inertia_x(S), inertia_y(S), inertia_xy(S) about the centroid; inertia_1(S), inertia_2(S): largest and smallest principal moment."
+                ),
+                text: "block Flächenmoment: I = inertia_x(Profil)",
+            },
+            Eintrag {
+                titel: zwei!("Um einen Punkt", "About a point"),
+                satz: zwei!(
+                    "Schwerpunkt und Flächenmomente nehmen als zweites Argument einen Punkt der Skizze: Dann gelten sie um diesen Punkt statt um den Schwerpunkt (Steiner).",
+                    "Centroid and second moments take a point of the sketch as second argument: then they hold about that point instead of the centroid (parallel axis)."
+                ),
+                text: "block Um die Kante: I_A = inertia_x(Profil, A)",
+            },
+            Eintrag {
+                titel: zwei!("Widerstandsmoment", "Section modulus"),
+                satz: zwei!(
+                    "section_modulus_x(S), section_modulus_y(S): Flächenmoment durch den Abstand der äußersten Faser.",
+                    "section_modulus_x(S), section_modulus_y(S): second moment of area divided by the distance of the outermost fibre."
+                ),
+                text: "block Widerstandsmoment: W = section_modulus_x(Profil)",
+            },
+            Eintrag {
+                titel: zwei!("Abstand und Koordinate", "Distance and coordinate"),
+                satz: zwei!(
+                    "distance(S.A, S.B): Abstand zweier Punkte; S.A.x, S.A.y: Koordinate eines Punkts.",
+                    "distance(S.A, S.B): distance between two points; S.A.x, S.A.y: coordinate of a point."
+                ),
+                text: "block Diagonale: d = distance(Profil.A, Profil.C)",
+            },
+        ],
+    ),
+    (
+        zwei!("Blöcke", "Blocks"),
+        &[
+            Eintrag {
+                titel: zwei!("Gleichung", "Equation"),
+                satz: zwei!(
+                    "Ungerichtet: jede Größe kann gesucht oder bekannt sein. + - * / ^, sqrt, sin, cos, tan, exp, ln, abs, min, max, pi.",
+                    "Undirected: every quantity can be sought or known. + - * / ^, sqrt, sin, cos, tan, exp, ln, abs, min, max, pi."
+                ),
+                text: "block Spannung: sig = F/A",
+            },
+            Eintrag {
+                titel: zwei!("Zahl mit Einheit", "Number with unit"),
+                satz: zwei!(
+                    "Formeln werden auf ihre Dimension geprüft; eine Konstante trägt ihre Einheit in eckigen Klammern.",
+                    "Formulas are checked for their dimension; a constant carries its unit in square brackets."
+                ),
+                text: "block Gewicht: G = m*9.81[m/s^2]",
+            },
+            Eintrag {
+                titel: zwei!("Nachweis", "Check"),
+                satz: zwei!(
+                    "Eine Ungleichung (<= oder >=) ist ein Nachweis; die Antwort zeigt seine Auslastung.",
+                    "An inequality (<= or >=) is a check; the answer shows its utilisation."
+                ),
+                text: "block Nachweis Spannung: sig <= sig_zul",
+            },
+            Eintrag {
+                titel: zwei!("Abhängigkeit", "Dependency"),
+                satz: zwei!(
+                    "Frühe Auslegung: nur dass die Größen zusammenhängen, ohne Formel.",
+                    "Early design: only that the quantities are related, without a formula."
+                ),
+                text: "block Ahnung: depends a, b",
+            },
+            Eintrag {
+                titel: zwei!("Waage", "Balance"),
+                satz: zwei!(
+                    "Richtung ohne Zahl: Größen links und rechts vom | bewegen sich gleich, auf derselben Seite gegenläufig.",
+                    "Direction without numbers: quantities left and right of | move alike, on the same side oppositely."
+                ),
+                text: "block Moment: balance M | F, L",
+            },
+            Eintrag {
+                titel: zwei!("Stärke", "Scaling"),
+                satz: zwei!(
+                    "Potenzgesetz um den Bezugspunkt der Frage: y wächst mit x hoch Exponent.",
+                    "Power law around the question's reference point: y grows with x to the exponent."
+                ),
+                text: "block Masse: scaling m * Q^0.75",
+            },
+        ],
+    ),
+    (
+        zwei!("Tabellen und Fälle", "Tables and cases"),
+        &[
+            Eintrag {
+                titel: zwei!("Stufen", "Steps"),
+                satz: zwei!(
+                    "Treppe: der Wert gilt bis zur genannten Grenze der Größe nach over.",
+                    "Staircase: the value holds up to the given limit of the quantity after over."
+                ),
+                text: "steps Faktor: f over q\n  upto 100: 3.2\n  upto 200: 1.7\n  upto 500: 0.7",
+            },
+            Eintrag {
+                titel: zwei!("Kennlinie", "Curve"),
+                satz: zwei!(
+                    "Stützstellen, dazwischen linear.",
+                    "Support points, linear in between."
+                ),
+                text: "curve Feder: F over s\n  0:    0\n  0.01: 120\n  0.02: 300",
+            },
+            Eintrag {
+                titel: zwei!("Fälle", "Cases"),
+                satz: zwei!(
+                    "Je Bedingung eine eigene Gleichung; else gilt, wenn keine passt.",
+                    "One equation per condition; else holds when none fits."
+                ),
+                text: "cases Anschlag:\n  if x < 1: y = 0\n  else: y = 10",
+            },
+            Eintrag {
+                titel: zwei!("Katalog", "Catalog"),
+                satz: zwei!(
+                    "Diskrete Wahl: je Zeile ein Satz Werte; die Frage wählt eine Zeile.",
+                    "Discrete pick: one set of values per row; the question picks a row."
+                ),
+                text: "catalog Werkstoff: sig_y, preis\n  S235: 235e6, 1.0\n  S355: 355e6, 1.15",
+            },
+            Eintrag {
+                titel: zwei!("Auswahl", "Choice"),
+                satz: zwei!(
+                    "Diskrete Wahl ohne Werte: nur Namen, z. B. für Fälle oder Kataloge.",
+                    "Discrete pick without values: names only, e.g. for cases or catalogs."
+                ),
+                text: "choice Qualitaet: Q8, Q10, Q12",
+            },
+        ],
+    ),
+    (
+        zwei!("Bausteine", "Components"),
+        &[
+            Eintrag {
+                titel: zwei!("Baustein", "Component"),
+                satz: zwei!(
+                    "Wiederverwendbare Einheit mit eigenen Größen und Blöcken, endet mit end.",
+                    "Reusable unit with its own quantities and blocks, ends with end."
+                ),
+                text: "component Stufe\n    quantity T [N*m] \"Drehmoment\"\n    block Moment: T = F*r\nend",
+            },
+            Eintrag {
+                titel: zwei!("Teil", "Part"),
+                satz: zwei!(
+                    "Verwendung eines Bausteins; in Klammern innen = außen gleichgesetzt.",
+                    "Use of a component; in brackets inner = outer are equated."
+                ),
+                text: "part s1: Stufe (T = T_an)",
+            },
+            Eintrag {
+                titel: zwei!("Andere Datei nutzen", "Use another file"),
+                satz: zwei!(
+                    "Bausteine aus einer Bibliotheksdatei des Ordners.",
+                    "Components from a library file of the folder."
+                ),
+                text: "use \"bibliothek/stufe.wn\"",
+            },
+            Eintrag {
+                titel: zwei!("Symbol", "Symbol"),
+                satz: zwei!(
+                    "Bild eines Bausteins im Blockbild: Formen, Texte mit {Größe}, Anschlüsse.",
+                    "Picture of a component in the block view: shapes, texts with {quantity}, ports."
+                ),
+                text: "    symbol\n        rect -100, -60, 100, 60\n        text 0, -80, 14 \"{name}\"\n        port T: -100, 0\n    end",
+            },
+        ],
+    ),
+    (
+        zwei!("Punkte und Daten", "Points and data"),
+        &[
+            Eintrag {
+                titel: zwei!("Punkt", "Point"),
+                satz: zwei!(
+                    "Benannter Arbeitspunkt: Startwerte und Bezug für Fragen.",
+                    "Named working point: start values and reference for questions."
+                ),
+                text: "point Beispiel: F = 1000[N], d = 0.01[m]",
+            },
+            Eintrag {
+                titel: zwei!("Frage", "Question"),
+                satz: zwei!(
+                    "Gespeicherte Frage: bekannt, gesucht, Nachweise; optional goal, optimize, range.",
+                    "Saved question: known, sought, checks; optionally goal, optimize, range."
+                ),
+                text: "question Spannung \"Hält der Stab?\"\n    known F = 1[kN], A = 20[mm^2]\n    find  sig\n    checks Nachweis Spannung\nend",
+            },
+            Eintrag {
+                titel: zwei!("Datenreihe", "Data series"),
+                satz: zwei!(
+                    "Messwerte für den Abgleich, je Zeile ein Messpunkt.",
+                    "Measurements for the fit, one measuring point per row."
+                ),
+                text: "data Versuch: F, s\nrow Versuch: 100, 0.002\nrow Versuch: 200, 0.0041",
+            },
+            Eintrag {
+                titel: zwei!("Kommentar", "Comment"),
+                satz: zwei!(
+                    "Alles hinter # bis zum Zeilenende.",
+                    "Everything after # up to the end of the line."
+                ),
+                text: "# Annahme: ",
+            },
+        ],
+    ),
+];
