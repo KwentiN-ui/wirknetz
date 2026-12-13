@@ -196,6 +196,7 @@ pub fn Fenster() -> Element {
                     m.shift(),
                     m.alt(),
                     *zustand.vorwahl.peek(),
+                    zustand.werkzeug.offene_art(),
                 ) else {
                     return;
                 };
@@ -218,6 +219,12 @@ pub fn Fenster() -> Element {
                         dateien_auf.set(false);
                         true
                     }
+                    // Ist die Dateiliste offen, schließt Esc sie, nicht das Werkzeug.
+                    crate::tasten::Kuerzel::Werkzeug(_) if dateien_auf() && e.key() == Key::Escape => {
+                        dateien_auf.set(false);
+                        true
+                    }
+                    crate::tasten::Kuerzel::Werkzeug(t) => crate::werkzeuge::taste(zustand, t),
                     andere => crate::ebene::aktion::taste(zustand, andere),
                 };
                 if getan {

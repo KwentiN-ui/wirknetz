@@ -2,21 +2,35 @@
 //! geometrische Zusammenhänge des Modells (Achsen `x` nach rechts, `y` nach oben).
 //!
 //! Gezeichnet wird als SVG aus Rust in Schirmkoordinaten ([`bild`]); die Rechnung zwischen
-//! Skizze und Schirm, Maße, Pfade und Raster sind reine Funktionen ([`geometrie`]). Die
-//! Kamera ist die aus `zeiger.rs` (mit dem Zoombereich der Skizze); was die Skizze im
-//! Fenster behält, steht in [`Skizzensicht`].
+//! Skizze und Schirm, Maße, Pfade und Raster ([`geometrie`]), Treffer ([`treffer`]) und
+//! die Zeilen, die eine Geste ergibt ([`zeichnen`]), sind reine Funktionen. Jede Geste wird
+//! ein [`protokoll::Werkzeugbefehl`] über `aendern::fuehre` (rückgängig mit Strg+Z);
+//! Ziehen löst live über `ZiehAnfrage`, beim Loslassen gehen nur geänderte Punkte in den
+//! Text. Was die Skizze im Fenster behält, steht in [`Skizzensicht`].
+
+#![expect(
+    clippy::many_single_char_names,
+    reason = "Bild, Lagen, Sicht heißen kurz wie in den reinen Modulen"
+)]
 
 pub mod bild;
 pub mod geometrie;
+pub mod treffer;
+pub mod zeichnen;
 
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use protokoll::{Werkzeugart, Werkzeugergebnis, Werkzeuginhalt};
+use protokoll::{
+    Skizzenbefehl, Skizzenbild, Werkzeugart, Werkzeugbefehl, Werkzeugeigen, Werkzeugergebnis,
+    Werkzeuggriff, Werkzeuginhalt, Werkzeuglage, ZiehAnfrage,
+};
 
-use super::{Eintrag, Sicht, Werkzeugzustand};
+use super::{Eintrag, Sicht, Werkzeugzustand, melde, sende};
 use crate::fenster::Fensterzustand;
 use crate::zeiger::{Kamera, Schirmpunkt, Ziehen, radfaktor, radschritte, schirmpunkt};
 use bild::Teil;
 use geometrie::Skizzenlage;
+use zeichnen::{Anker, Bedingungswahl, Wahl, Zeichenart};
 
 /// Die Anmeldung der Skizze.
 pub const EINTRAG: Eintrag = Eintrag {
@@ -25,7 +39,334 @@ pub const EINTRAG: Eintrag = Eintrag {
     symbol: "⬠",
     flaeche: || rsx! { Skizzenflaeche {} },
     leiste: || rsx! { Leiste {} },
+    taste: |taste, umschalt| taste_fuer(taste, umschalt).map(super::Taste::Skizze),
 };
+
+/// Was die Maus gerade tut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Modus {
+    /// Wählen, Punkte ziehen, schwenken.
+    #[default]
+    Waehlen,
+    /// Zeichnen.
+    Zeichnen(Zeichenart),
+}
+
+/// Eine Handlung an der Auswahl (oder an der ganzen Skizze).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handlung {
+    /// Gewählte Elemente zu Hilfslinien machen und zurück.
+    Konstruktion,
+    /// Eine Bedingung über die Auswahl setzen.
+    Bedingung(Bedingungswahl),
+    /// Gewähltes entfernen, mit allem, was daran hängt.
+    Entfernen,
+    /// Die ganze Skizze zeigen.
+    Einpassen,
+}
+
+impl Handlung {
+    /// Ob sie eine Auswahl braucht.
+    const fn braucht_auswahl(self) -> bool {
+        !matches!(self, Self::Einpassen)
+    }
+}
+
+/// Was ein Knopf oder eine Taste auslöst.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Taste {
+    /// Einen Modus wählen.
+    Modus(Modus),
+    /// Eine Handlung.
+    Handlung(Handlung),
+    /// Schwerpunkt und Hauptachsen ein- oder ausblenden.
+    Ergebnisse,
+    /// Entwurf abbrechen, Auswahl leeren, zurück zu Wählen (Esc).
+    Abbrechen,
+}
+
+/// Ein Knopf der Leiste: was er tut, Aufschrift, Erklärung, Taste.
+struct Knopf {
+    wirkung: Taste,
+    zeichen: &'static str,
+    name: fn() -> &'static str,
+    taste: Option<char>,
+    gruppe: bool,
+}
+
+/// Die Leiste der Skizze; zugleich die Tabelle ihrer Tasten.
+const KNOEPFE: &[Knopf] = &[
+    Knopf {
+        wirkung: Taste::Modus(Modus::Waehlen),
+        zeichen: "↖",
+        name: || {
+            t!(
+                "Wählen und ziehen: Punkte ziehen löst live, Umschalt+Ziehen wählt im Rahmen (Esc)",
+                "Select and drag: dragging points solves live, Shift+drag selects in a box (Esc)"
+            )
+        },
+        taste: None,
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Modus(Modus::Zeichnen(Zeichenart::Punkt)),
+        zeichen: "•",
+        name: || t!("Punkt setzen (P)", "Place a point (P)"),
+        taste: Some('p'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Modus(Modus::Zeichnen(Zeichenart::Linie)),
+        zeichen: "╱",
+        name: || {
+            t!(
+                "Linienzug: Punkt für Punkt klicken, auf den ersten Punkt schließt, Doppelklick oder Esc beendet (L)",
+                "Polyline: click point by point, clicking the first point closes, double-click or Esc finishes (L)"
+            )
+        },
+        taste: Some('l'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Modus(Modus::Zeichnen(Zeichenart::Bogen)),
+        zeichen: "◠",
+        name: || {
+            t!(
+                "Bogen durch drei Punkte: Anfang klicken, Ende klicken, dann mit der Maus die Wölbung legen und klicken (A)",
+                "Three-point arc: click the start, click the end, then move the mouse to shape the arc and click (A)"
+            )
+        },
+        taste: Some('a'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Modus(Modus::Zeichnen(Zeichenart::Kreis)),
+        zeichen: "○",
+        name: || {
+            t!(
+                "Kreis: Mitte, dann Randpunkt (C)",
+                "Circle: centre, then rim point (C)"
+            )
+        },
+        taste: Some('c'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Konstruktion),
+        zeichen: "┄",
+        name: || {
+            t!(
+                "Gewählte Elemente zu Hilfslinien machen und zurück (K)",
+                "Toggle construction geometry for the selected elements (K)"
+            )
+        },
+        taste: Some('k'),
+        gruppe: true,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Horizontal)),
+        zeichen: "━",
+        name: || {
+            t!(
+                "Waagrecht: Linien oder zwei Punkte (H)",
+                "Horizontal: lines or two points (H)"
+            )
+        },
+        taste: Some('h'),
+        gruppe: true,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Vertikal)),
+        zeichen: "┃",
+        name: || {
+            t!(
+                "Senkrecht: Linien oder zwei Punkte (V)",
+                "Vertical: lines or two points (V)"
+            )
+        },
+        taste: Some('v'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Parallel)),
+        zeichen: "∥",
+        name: || t!("Parallel: zwei Linien (U)", "Parallel: two lines (U)"),
+        taste: Some('u'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Senkrecht)),
+        zeichen: "⊥",
+        name: || {
+            t!(
+                "Rechtwinklig: zwei Linien (N)",
+                "Perpendicular: two lines (N)"
+            )
+        },
+        taste: Some('n'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Tangential)),
+        zeichen: "⌒",
+        name: || {
+            t!(
+                "Tangential: Linie und Kreis oder zwei Kreise (T)",
+                "Tangent: line and circle or two circles (T)"
+            )
+        },
+        taste: Some('t'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Gleich)),
+        zeichen: "=",
+        name: || {
+            t!(
+                "Gleich lang oder gleicher Radius (E)",
+                "Equal length or equal radius (E)"
+            )
+        },
+        taste: Some('e'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Symmetrisch)),
+        zeichen: "⇹",
+        name: || {
+            t!(
+                "Symmetrisch: zwei Punkte und die Spiegellinie (S)",
+                "Symmetric: two points and the mirror line (S)"
+            )
+        },
+        taste: Some('s'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Deckend)),
+        zeichen: "◉",
+        name: || {
+            t!(
+                "Deckungsgleich: zwei Punkte (O)",
+                "Coincident: two points (O)"
+            )
+        },
+        taste: Some('o'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Auf)),
+        zeichen: "⊙",
+        name: || {
+            t!(
+                "Punkt auf Linie oder Kreis (I)",
+                "Point on line or circle (I)"
+            )
+        },
+        taste: Some('i'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Fest)),
+        zeichen: "⚓",
+        name: || {
+            t!(
+                "Punkt an seiner Lage festhalten (X)",
+                "Fix a point at its position (X)"
+            )
+        },
+        taste: Some('x'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Abstand)),
+        zeichen: "↔",
+        name: || {
+            t!(
+                "Abstand bemaßen, mit dem gemessenen Wert (D)",
+                "Dimension a distance with the measured value (D)"
+            )
+        },
+        taste: Some('d'),
+        gruppe: true,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Winkel)),
+        zeichen: "∠",
+        name: || {
+            t!(
+                "Winkel zwischen zwei Linien bemaßen (W)",
+                "Dimension the angle between two lines (W)"
+            )
+        },
+        taste: Some('w'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Radius)),
+        zeichen: "R",
+        name: || {
+            t!(
+                "Radius eines Kreises oder Bogens bemaßen (R)",
+                "Dimension the radius of a circle or arc (R)"
+            )
+        },
+        taste: Some('r'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Entfernen),
+        zeichen: "🗑",
+        name: || {
+            t!(
+                "Gewähltes entfernen, mit allem, was daran hängt (Entf)",
+                "Delete the selection with everything attached to it (Del)"
+            )
+        },
+        taste: None,
+        gruppe: true,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Einpassen),
+        zeichen: "⤢",
+        name: || t!("Ganze Skizze zeigen (F)", "Fit the whole sketch (F)"),
+        taste: Some('f'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Ergebnisse,
+        zeichen: "⊕",
+        name: || {
+            t!(
+                "Schwerpunkt und Hauptachsen in der Skizze zeigen",
+                "Show centroid and principal axes in the sketch"
+            )
+        },
+        taste: None,
+        gruppe: false,
+    },
+];
+
+/// Die Taste der Skizze zu einer Taste der Tastatur (ohne Strg).
+#[must_use]
+pub fn taste_fuer(taste: &Key, umschalt: bool) -> Option<Taste> {
+    match taste {
+        Key::Escape => Some(Taste::Abbrechen),
+        Key::Delete | Key::Backspace => Some(Taste::Handlung(Handlung::Entfernen)),
+        Key::Character(c) if !umschalt => {
+            let mut zeichen = c.chars();
+            let (Some(z), None) = (zeichen.next(), zeichen.next()) else {
+                return None;
+            };
+            let z = z.to_ascii_lowercase();
+            KNOEPFE
+                .iter()
+                .find(|k| k.taste == Some(z))
+                .map(|k| k.wirkung)
+        }
+        _ => None,
+    }
+}
 
 /// Was die Skizze im Fenster behält (über den Wechsel der Sprache).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -36,11 +377,22 @@ pub struct Skizzensicht {
     pub ergebnisse_zeigen: bool,
     /// Gewählte Teile.
     pub gewaehlt: Vec<Teil>,
+    /// Wählen oder Zeichnen.
+    pub modus: Modus,
+    /// Die Punkte des Entwurfs, der gerade gezeichnet wird.
+    pub entwurf: Vec<Anker>,
 }
 
 /// Die Sicht der Skizze, falls die Skizze offen ist.
 fn sicht(z: Werkzeugzustand) -> Option<Skizzensicht> {
     z.offen.read().as_ref().map(|o| match &o.sicht {
+        Sicht::Skizze(s) => s.clone(),
+    })
+}
+
+/// Die Sicht der Skizze, ohne die Ansicht daran zu binden.
+fn sicht_jetzt(z: Werkzeugzustand) -> Option<Skizzensicht> {
+    z.offen.peek().as_ref().map(|o| match &o.sicht {
         Sicht::Skizze(s) => s.clone(),
     })
 }
@@ -52,10 +404,35 @@ fn sicht_aendern(z: Werkzeugzustand, f: impl FnOnce(&mut Skizzensicht)) {
     });
 }
 
+/// Das geladene Bild der Skizze, die Lagen, die gerade gelten (beim Ziehen die live
+/// gelösten), und die Einheit, ohne die Ansicht daran zu binden.
+fn bild_jetzt(z: Werkzeugzustand) -> Option<(Skizzenbild, Vec<Skizzenlage>, String)> {
+    let stand = z.stand.ergebnis.peek();
+    let crate::arbeit::Abfrage::Da(Some(super::Ladung::Da(s))) = &*stand else {
+        return None;
+    };
+    let Werkzeuginhalt::Skizze(b) = &s.inhalt;
+    let einheit = s.kopf.einheit.clone().unwrap_or_default();
+    let l = lagen(b, z.live.peek().as_ref());
+    Some((b.clone(), l, einheit))
+}
+
+/// Die Lagen: die live gelösten, wenn sie zum Bild passen, sonst die des Bilds.
+fn lagen(b: &Skizzenbild, live: Option<&protokoll::ZiehAntwort>) -> Vec<Skizzenlage> {
+    match live.and_then(|l| l.lage.as_ref()) {
+        Some(Werkzeuglage::Skizze(v)) if v.len() == b.punkte.len() => v.clone(),
+        _ => b.punkte.iter().map(|p| p.lage).collect(),
+    }
+}
+
 /// Ergebnisse an der Lage beim Ziehen (`None`: es wird nicht gezogen).
 #[must_use]
-pub fn live_ergebnisse(_z: Werkzeugzustand) -> Option<Vec<Werkzeugergebnis>> {
-    None
+pub fn live_ergebnisse(z: Werkzeugzustand) -> Option<Vec<Werkzeugergebnis>> {
+    z.live
+        .read()
+        .as_ref()
+        .filter(|l| l.lage.is_some())
+        .map(|l| l.ergebnisse.clone())
 }
 
 /// Die Zeilen des Abschnitts, die gewählt sind (für die Meldungen).
@@ -68,44 +445,230 @@ pub fn gewaehlte_zeilen(z: Werkzeugzustand) -> Vec<usize> {
     s.gewaehlt.iter().filter_map(|t| t.zeile(b)).collect()
 }
 
-/// Die Werkzeugleiste der Skizze.
+/// Der Satz nach einer Zeichnung.
+fn gezeichnet() -> &'static str {
+    t!(
+        "Gezeichnet (Strg+Z nimmt es zurück)",
+        "Drawn (Ctrl+Z takes it back)"
+    )
+}
+
+/// Schließt einen Entwurf ab: seine Zeilen gehen in den Text.
+fn fertig(fenster: &Fensterzustand, art: Zeichenart, anker: &[Anker], geschlossen: bool) {
+    let fenster = *fenster;
+    let z = fenster.werkzeug;
+    sicht_aendern(z, |s| s.entwurf.clear());
+    let Some((b, l, einheit)) = bild_jetzt(z) else {
+        return;
+    };
+    let zeilen = zeichnen::zeilen_fuer(art, anker, geschlossen, &b, &l, &einheit);
+    if !zeilen.is_empty() {
+        sende(
+            fenster,
+            Werkzeugbefehl::ZeilenEinfuegen(zeilen),
+            gezeichnet(),
+        );
+    }
+}
+
+/// Wechselt den Modus: Ein Linienzug mit mindestens zwei Punkten wird abgeschlossen,
+/// anderes Halbfertiges fällt weg.
+fn setze_modus(fenster: &Fensterzustand, modus: Modus) {
+    let fenster = *fenster;
+    let z = fenster.werkzeug;
+    let Some(s) = sicht_jetzt(z) else {
+        return;
+    };
+    if s.modus == Modus::Zeichnen(Zeichenart::Linie) && s.entwurf.len() >= 2 {
+        fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+    }
+    sicht_aendern(z, |s| {
+        s.entwurf.clear();
+        s.modus = modus;
+    });
+}
+
+/// Die Auswahl nach Art.
+fn wahl(gewaehlt: &[Teil]) -> Wahl {
+    Wahl {
+        punkte: gewaehlt
+            .iter()
+            .filter_map(|t| match *t {
+                Teil::Punkt(p) => Some(p),
+                Teil::Element(_) | Teil::Bedingung(_) => None,
+            })
+            .collect(),
+        elemente: gewaehlt
+            .iter()
+            .filter_map(|t| match *t {
+                Teil::Element(e) => Some(e),
+                Teil::Punkt(_) | Teil::Bedingung(_) => None,
+            })
+            .collect(),
+    }
+}
+
+/// Führt eine Handlung aus.
+fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
+    let fenster = *fenster;
+    let z = fenster.werkzeug;
+    let Some(s) = sicht_jetzt(z) else {
+        return false;
+    };
+    if h.braucht_auswahl() && s.gewaehlt.is_empty() {
+        return false;
+    }
+    let Some((b, l, einheit)) = bild_jetzt(z) else {
+        return false;
+    };
+    match h {
+        Handlung::Einpassen => sicht_aendern(z, |s| s.kamera = None),
+        Handlung::Entfernen => {
+            let zeilen: Vec<usize> = s.gewaehlt.iter().filter_map(|t| t.zeile(&b)).collect();
+            sende(
+                fenster,
+                Werkzeugbefehl::Entfernen(zeilen),
+                t!(
+                    "Entfernt (Strg+Z holt es zurück)",
+                    "Deleted (Ctrl+Z brings it back)"
+                ),
+            );
+            sicht_aendern(z, |s| s.gewaehlt.clear());
+        }
+        Handlung::Konstruktion => {
+            let ersatz: Vec<(usize, String)> = s
+                .gewaehlt
+                .iter()
+                .filter_map(|t| match *t {
+                    Teil::Element(e) => {
+                        Some((b.elemente.get(e)?.zeile, zeichnen::umgeschaltet(&b, e)?))
+                    }
+                    Teil::Punkt(_) | Teil::Bedingung(_) => None,
+                })
+                .collect();
+            if ersatz.is_empty() {
+                melde(
+                    fenster,
+                    t!(
+                        "Erst Linien, Bögen oder Kreise wählen.",
+                        "Select lines, arcs or circles first."
+                    ),
+                    true,
+                );
+            } else {
+                sende(
+                    fenster,
+                    Werkzeugbefehl::ZeilenErsetzen(ersatz),
+                    t!("Hilfslinie umgeschaltet", "Construction toggled"),
+                );
+                sicht_aendern(z, |s| s.gewaehlt.clear());
+            }
+        }
+        Handlung::Bedingung(w) => {
+            match zeichnen::bedingung(w, &wahl(&s.gewaehlt), &b, &l, &einheit) {
+                Ok(zeilen) => {
+                    sende(
+                        fenster,
+                        Werkzeugbefehl::ZeilenEinfuegen(zeilen),
+                        t!(
+                            "Bedingung gesetzt (Strg+Z nimmt sie zurück)",
+                            "Constraint added (Ctrl+Z takes it back)"
+                        ),
+                    );
+                    sicht_aendern(z, |s| s.gewaehlt.clear());
+                }
+                Err(text) => melde(fenster, text, true),
+            }
+        }
+    }
+    true
+}
+
+/// Führt eine Taste oder einen Knopf aus; `true`, wenn etwas geschah.
+#[must_use]
+pub fn taste(fenster: Fensterzustand, t: Taste) -> bool {
+    let z = fenster.werkzeug;
+    match t {
+        Taste::Modus(m) => {
+            setze_modus(&fenster, m);
+            true
+        }
+        Taste::Handlung(h) => handle(&fenster, h),
+        Taste::Ergebnisse => {
+            sicht_aendern(z, |s| s.ergebnisse_zeigen = !s.ergebnisse_zeigen);
+            true
+        }
+        Taste::Abbrechen => {
+            let Some(s) = sicht_jetzt(z) else {
+                return false;
+            };
+            match s.modus {
+                // Esc beendet den Linienzug (wie ein Doppelklick), sonst zurück zu Wählen.
+                Modus::Zeichnen(Zeichenart::Linie) if s.entwurf.len() >= 2 => {
+                    fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+                }
+                Modus::Zeichnen(_) if !s.entwurf.is_empty() => {
+                    sicht_aendern(z, |s| s.entwurf.clear());
+                }
+                Modus::Zeichnen(_) => setze_modus(&fenster, Modus::Waehlen),
+                Modus::Waehlen => sicht_aendern(z, |s| s.gewaehlt.clear()),
+            }
+            true
+        }
+    }
+}
+
+/// Die Werkzeugleiste der Skizze (aus derselben Tabelle wie die Tasten).
 #[component]
 fn Leiste() -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let z = fenster.werkzeug;
-    let Some(s) = sicht(z) else {
+    let Some(s) = sicht(fenster.werkzeug) else {
         return rsx! {};
     };
+    let knoepfe = KNOEPFE.iter().enumerate().map(|(i, k)| {
+        let aktiv = match k.wirkung {
+            Taste::Modus(m) => s.modus == m,
+            Taste::Ergebnisse => s.ergebnisse_zeigen,
+            Taste::Handlung(_) | Taste::Abbrechen => false,
+        };
+        let aus =
+            matches!(k.wirkung, Taste::Handlung(h) if h.braucht_auswahl() && s.gewaehlt.is_empty());
+        (i, k.gruppe, aktiv, aus, k.zeichen, (k.name)(), k.wirkung)
+    });
     rsx! {
         div { class: "werkzeug-leiste", role: "toolbar",
-            button {
-                r#type: "button",
-                class: "werkzeug-knopf",
-                title: t!("Ganze Skizze zeigen (F)", "Fit the whole sketch (F)"),
-                onclick: move |_| sicht_aendern(z, |s| s.kamera = None),
-                "⤢"
-            }
-            button {
-                r#type: "button",
-                class: if s.ergebnisse_zeigen { "werkzeug-knopf aktiv" } else { "werkzeug-knopf" },
-                title: t!(
-                    "Schwerpunkt und Hauptachsen in der Skizze zeigen",
-                    "Show centroid and principal axes in the sketch"
-                ),
-                onclick: move |_| sicht_aendern(z, |s| s.ergebnisse_zeigen = !s.ergebnisse_zeigen),
-                "⊕"
+            for (i, gruppe, aktiv, aus, zeichen, name, wirkung) in knoepfe {
+                button {
+                    key: "{i}",
+                    r#type: "button",
+                    class: match (aktiv, gruppe) {
+                        (true, true) => "werkzeug-knopf aktiv gruppe",
+                        (true, false) => "werkzeug-knopf aktiv",
+                        (false, true) => "werkzeug-knopf gruppe",
+                        (false, false) => "werkzeug-knopf",
+                    },
+                    disabled: aus,
+                    title: name,
+                    onclick: move |_| {
+                        let _ = taste(fenster, wirkung);
+                        crate::tasten::fokus_zurueck();
+                    },
+                    "{zeichen}"
+                }
             }
         }
     }
 }
 
-/// Ein laufender Druck auf der Fläche.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Druck {
-    /// Weg des Zeigers.
-    ziehen: Ziehen,
-    /// Kamera beim Drücken (zum Schwenken).
-    kamera: Kamera,
+/// Was der Zeiger gerade zieht.
+#[derive(Debug, Clone, PartialEq)]
+enum Zug {
+    /// Einen Punkt (sein Name).
+    Punkt { weg: Ziehen, name: String },
+    /// Einen Rahmen zum Wählen (Umschalt + Ziehen auf freier Fläche).
+    Rahmen { weg: Ziehen },
+    /// Den Ausschnitt.
+    Schwenk { weg: Ziehen, kamera: Kamera },
 }
 
 /// Die Arbeitsfläche der Skizze.
@@ -115,50 +678,268 @@ fn Skizzenflaeche() -> Element {
     let z = fenster.werkzeug;
     // Größe der Fläche, aus `onresize` (keine Browser-Messung).
     let mut mass = use_signal(|| (0.0_f64, 0.0_f64));
-    let mut druck = use_signal(|| None::<Druck>);
+    let mut zug = use_signal(|| None::<Zug>);
+    let mut ueber = use_signal(|| None::<Teil>);
+    // Wohin der Zeiger beim Zeichnen gefangen ist.
+    let mut zeiger = use_signal(|| None::<Anker>);
     let (Some(stand), Some(s)) = (z.geladen(), sicht(z)) else {
         return rsx! {};
     };
     let Werkzeuginhalt::Skizze(b) = &stand.inhalt;
-    let lagen: Vec<Skizzenlage> = b.punkte.iter().map(|p| p.lage).collect();
+    let b = b.clone();
+    let l = lagen(&b, z.live.read().as_ref());
     let (w, h) = mass();
     let k = s
         .kamera
-        .unwrap_or_else(|| geometrie::eingepasst(b, &lagen, w, h));
-    let schirm: Vec<Schirmpunkt> = lagen.iter().map(|p| geometrie::zum_schirm(k, *p)).collect();
+        .unwrap_or_else(|| geometrie::eingepasst(&b, &l, w, h));
+    let schirm: Vec<Schirmpunkt> = l.iter().map(|p| geometrie::zum_schirm(k, *p)).collect();
     let raster = geometrie::raster(k, w, h);
-    let (masse, marken) = bild::bedingungsorte(b, &lagen, k);
+    let (masse, marken) = bild::bedingungsorte(&b, &l, k);
     let gewaehlt = s.gewaehlt.clone();
+    let jetzt_ueber = ueber();
+    let zeichenart = match s.modus {
+        Modus::Zeichnen(a) => Some(a),
+        Modus::Waehlen => None,
+    };
+    let rahmen = match zug.read().as_ref() {
+        Some(Zug::Rahmen { weg }) => Some((weg.ab, weg.bis)),
+        _ => None,
+    };
+    let leer = b.punkte.is_empty();
 
-    let drueck = move |e: PointerEvent| {
-        if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
-            return;
+    // Fängt einen Schirmpunkt beim Zeichnen (Alt: ohne Raster).
+    let fange = {
+        let l = l.clone();
+        move |p: Schirmpunkt, ohne_raster: bool| {
+            let raster = (!ohne_raster).then(|| geometrie::rasterschritt(k.zoom()));
+            zeichnen::fange(
+                &l,
+                geometrie::zur_skizze(k, p),
+                treffer::PUNKT_PX / k.zoom(),
+                raster,
+            )
         }
-        druck.set(Some(Druck {
-            ziehen: Ziehen::ab(schirmpunkt(e.data().as_ref())),
-            kamera: k,
-        }));
+    };
+    let treffer_bei = {
+        let (b, l, masse, marken) = (b.clone(), l.clone(), masse.clone(), marken.clone());
+        move |p: Schirmpunkt| treffer::treffer(&b, &l, k, &masse, &marken, p)
+    };
+
+    let drueck = {
+        let (fange, treffer_bei, b, l) = (fange.clone(), treffer_bei.clone(), b.clone(), l.clone());
+        move |e: PointerEvent| {
+            let p = schirmpunkt(e.data().as_ref());
+            let knopf = e.trigger_button();
+            let m = e.modifiers();
+            if knopf == Some(MouseButton::Auxiliary) {
+                zug.set(Some(Zug::Schwenk {
+                    weg: Ziehen::ab(p),
+                    kamera: k,
+                }));
+                return;
+            }
+            if knopf != Some(MouseButton::Primary) {
+                return;
+            }
+            // Ab der ersten Handlung steht das Bild still: Neues verschiebt nichts unter der Maus.
+            sicht_aendern(z, |s| {
+                if s.kamera.is_none() {
+                    s.kamera = Some(k);
+                }
+            });
+            if let Some(art) = zeichenart {
+                let a = fange(p, m.alt());
+                let entwurf = sicht_jetzt(z).map(|s| s.entwurf).unwrap_or_default();
+                // Bogen: der dritte Klick muss mit Anfang und Ende einen Bogen ergeben.
+                if art == Zeichenart::Bogen
+                    && let [p0, p1] = entwurf.as_slice()
+                    && let (Some(p0), Some(p1), Some(c)) = (p0.lage(&l), p1.lage(&l), a.lage(&l))
+                    && zeichnen::dreipunktbogen(p0, p1, c).is_none()
+                {
+                    melde(
+                        fenster,
+                        t!(
+                            "Der dritte Punkt liegt auf der Geraden durch Anfang und Ende: Maus zur Seite bewegen, um den Bogen zu wölben.",
+                            "The third point lies on the line through start and end: move the mouse sideways to bend the arc."
+                        ),
+                        true,
+                    );
+                    return;
+                }
+                if entwurf.last() == Some(&a) {
+                    return;
+                }
+                if art == Zeichenart::Linie && entwurf.len() >= 3 && entwurf.first() == Some(&a) {
+                    fertig(&fenster, art, &entwurf, true);
+                    return;
+                }
+                let mut neu = entwurf;
+                neu.push(a);
+                if art.anker() == Some(neu.len()) {
+                    fertig(&fenster, art, &neu, false);
+                } else {
+                    sicht_aendern(z, |s| s.entwurf = neu);
+                }
+                return;
+            }
+            let dazu = m.shift() || m.ctrl() || m.meta();
+            match treffer_bei(p) {
+                None if m.shift() => zug.set(Some(Zug::Rahmen { weg: Ziehen::ab(p) })),
+                None => zug.set(Some(Zug::Schwenk {
+                    weg: Ziehen::ab(p),
+                    kamera: k,
+                })),
+                Some(t) => {
+                    sicht_aendern(z, |s| {
+                        if dazu {
+                            if let Some(i) = s.gewaehlt.iter().position(|x| *x == t) {
+                                s.gewaehlt.remove(i);
+                            } else {
+                                s.gewaehlt.push(t);
+                            }
+                        } else if !s.gewaehlt.contains(&t) {
+                            s.gewaehlt = vec![t];
+                        }
+                    });
+                    if let Teil::Punkt(nr) = t
+                        && let Some(punkt) = b.punkte.get(nr)
+                    {
+                        zug.set(Some(Zug::Punkt {
+                            weg: Ziehen::ab(p),
+                            name: punkt.name.clone(),
+                        }));
+                    }
+                }
+            }
+        }
     };
     let bewege = move |e: PointerEvent| {
-        let Some(d) = *druck.peek() else {
+        let p = schirmpunkt(e.data().as_ref());
+        let laufend = zug.peek().clone();
+        let Some(laufend) = laufend else {
+            if zeichenart.is_some() {
+                let a = Some(fange(p, e.modifiers().alt()));
+                if *zeiger.peek() != a {
+                    zeiger.set(a);
+                }
+            } else {
+                let t = treffer_bei(p);
+                if *ueber.peek() != t {
+                    ueber.set(t);
+                }
+            }
             return;
         };
-        let p = schirmpunkt(e.data().as_ref());
-        let zug = d.ziehen.nach(p);
-        if zug.ist_gezogen() {
-            let neu = d.kamera.geschwenkt(p.x - zug.ab.x, p.y - zug.ab.y);
-            sicht_aendern(z, |s| s.kamera = Some(neu));
+        match laufend {
+            Zug::Schwenk { weg, kamera } => {
+                let weg = weg.nach(p);
+                if weg.ist_gezogen() {
+                    let neu = kamera.geschwenkt(p.x - weg.ab.x, p.y - weg.ab.y);
+                    sicht_aendern(z, |s| s.kamera = Some(neu));
+                }
+                zug.set(Some(Zug::Schwenk { weg, kamera }));
+            }
+            Zug::Rahmen { weg } => zug.set(Some(Zug::Rahmen { weg: weg.nach(p) })),
+            Zug::Punkt { weg, name } => {
+                let weg = weg.nach(p);
+                if weg.ist_gezogen() {
+                    let Some((datei, werkzeug)) = z
+                        .offen
+                        .peek()
+                        .as_ref()
+                        .map(|o| (o.datei.clone(), o.name.clone()))
+                    else {
+                        return;
+                    };
+                    // Die Kamera bleibt beim Ziehen stehen, auch wenn sie eingepasst war.
+                    sicht_aendern(z, |s| s.kamera = Some(k));
+                    let mut ziel = z.zug;
+                    ziel.set(Some(ZiehAnfrage {
+                        datei,
+                        werkzeug,
+                        werte: z.werte(),
+                        griff: Werkzeuggriff::Skizzenpunkt(name.clone()),
+                        ziel: geometrie::zur_skizze(k, p),
+                    }));
+                }
+                zug.set(Some(Zug::Punkt { weg, name }));
+            }
         }
-        druck.set(Some(Druck { ziehen: zug, ..d }));
+    };
+    let lass_los = {
+        let (b, schirm) = (b.clone(), schirm.clone());
+        move |_e: PointerEvent| {
+            let Some(laufend) = zug.take() else {
+                return;
+            };
+            match laufend {
+                Zug::Schwenk { weg, .. } => {
+                    if !weg.ist_gezogen() {
+                        sicht_aendern(z, |s| s.gewaehlt.clear());
+                    }
+                }
+                Zug::Rahmen { weg } => {
+                    let neu = treffer::im_rahmen(&b, &schirm, weg.ab, weg.bis);
+                    sicht_aendern(z, |s| {
+                        for t in neu {
+                            if !s.gewaehlt.contains(&t) {
+                                s.gewaehlt.push(t);
+                            }
+                        }
+                    });
+                }
+                Zug::Punkt { weg, .. } => {
+                    if !weg.ist_gezogen() {
+                        return;
+                    }
+                    let mut ziel = z.zug;
+                    ziel.set(None);
+                    let neu = lagen(&b, z.live.peek().as_ref());
+                    let geaendert: Vec<(String, f64, f64)> = b
+                        .punkte
+                        .iter()
+                        .zip(neu)
+                        .filter(|(p, n)| geometrie::laenge(geometrie::sub(p.lage, *n)) > 1e-7)
+                        .map(|(p, n)| {
+                            (p.name.clone(), zeichnen::runde(n[0]), zeichnen::runde(n[1]))
+                        })
+                        .collect();
+                    if geaendert.is_empty() {
+                        let mut live = z.live;
+                        live.set(None);
+                    } else {
+                        sende(
+                            fenster,
+                            Werkzeugbefehl::Eigen(Werkzeugeigen::Skizze(Skizzenbefehl::Lagen(
+                                geaendert,
+                            ))),
+                            t!(
+                                "Gezogen (Strg+Z holt die Lage zurück)",
+                                "Dragged (Ctrl+Z restores the position)"
+                            ),
+                        );
+                    }
+                }
+            }
+        }
     };
     let rad = move |e: WheelEvent| {
         let p = schirmpunkt(e.data().as_ref());
         let neu = k.gezoomt(p, radfaktor(radschritte(e.delta())));
         sicht_aendern(z, |s| s.kamera = Some(neu));
     };
+    let doppelklick = move |_e: MouseEvent| {
+        if zeichenart == Some(Zeichenart::Linie)
+            && let Some(s) = sicht_jetzt(z)
+            && s.entwurf.len() >= 2
+        {
+            fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+        }
+    };
+    let entwurf = bild::entwurf(&s.entwurf, zeiger(), zeichenart, &l, k);
     rsx! {
         div {
-            class: "skizze-feld",
+            class: if zeichenart.is_some() { "skizze-feld zeichnen" } else { "skizze-feld" },
             onresize: move |e| {
                 if let Ok(g) = e.get_content_box_size() {
                     let neu = (g.width, g.height);
@@ -169,24 +950,85 @@ fn Skizzenflaeche() -> Element {
             },
             onpointerdown: drueck,
             onpointermove: bewege,
-            onpointerup: move |_| druck.set(None),
-            onpointerleave: move |_| druck.set(None),
+            onpointerup: lass_los,
+            onpointerleave: move |_| {
+                // Verlässt der Zeiger die Fläche, endet ein Ziehen, ohne zu speichern.
+                if zug.peek().is_some() {
+                    zug.set(None);
+                    let mut ziel = z.zug;
+                    ziel.set(None);
+                    let mut live = z.live;
+                    live.set(None);
+                }
+                if zeiger.peek().is_some() {
+                    zeiger.set(None);
+                }
+            },
+            ondoubleclick: doppelklick,
             onwheel: rad,
             if w > 0.0 {
                 svg { width: "100%", height: "100%",
                     {bild::raster(&raster, w, h)}
-                    {bild::flaeche(b, &schirm)}
-                    {bild::elemente(b, &schirm, &gewaehlt, None)}
-                    {bild::bedingungen(b, &masse, &marken, &gewaehlt, None)}
-                    {bild::punkte(b, &schirm, &gewaehlt, None)}
+                    {bild::flaeche(&b, &schirm)}
+                    {bild::elemente(&b, &schirm, &gewaehlt, jetzt_ueber)}
                     if s.ergebnisse_zeigen {
-                        {bild::schwerpunkt(b, &lagen, k)}
+                        {bild::schwerpunkt(&b, &l, k)}
+                    }
+                    {bild::bedingungen(&b, &masse, &marken, &gewaehlt, jetzt_ueber)}
+                    {bild::punkte(&b, &schirm, &gewaehlt, jetzt_ueber)}
+                    {entwurf}
+                    if let Some((a, e)) = rahmen {
+                        rect {
+                            class: "skizze-rahmen",
+                            x: a.x.min(e.x),
+                            y: a.y.min(e.y),
+                            width: (a.x - e.x).abs(),
+                            height: (a.y - e.y).abs(),
+                        }
                     }
                 }
             }
             if let Some(u) = b.umgeklappt.clone() {
                 p { class: "meldung fehler skizze-umgeklappt", "{u}" }
             }
+            if leer {
+                p { class: "leise skizze-leer",
+                    {t!(
+                        "Die Skizze ist leer: oben ein Zeichenwerkzeug wählen (P, L, A, C).",
+                        "The sketch is empty: choose a drawing tool above (P, L, A, C)."
+                    )}
+                }
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Jede Taste der Tabelle ist eindeutig, und Tasten finden ihren Knopf.
+    #[test]
+    fn tasten_eindeutig() {
+        let mut gesehen = Vec::new();
+        for k in KNOEPFE {
+            if let Some(t) = k.taste {
+                assert!(!gesehen.contains(&t), "Taste {t} doppelt");
+                gesehen.push(t);
+                assert_eq!(
+                    taste_fuer(&Key::Character(t.to_string()), false),
+                    Some(k.wirkung)
+                );
+            }
+        }
+        assert_eq!(taste_fuer(&Key::Escape, false), Some(Taste::Abbrechen));
+        assert_eq!(
+            taste_fuer(&Key::Delete, false),
+            Some(Taste::Handlung(Handlung::Entfernen))
+        );
+        assert_eq!(
+            taste_fuer(&Key::Character("L".to_owned()), false),
+            Some(Taste::Modus(Modus::Zeichnen(Zeichenart::Linie)))
+        );
     }
 }

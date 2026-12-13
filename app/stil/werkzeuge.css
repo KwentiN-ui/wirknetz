@@ -18,6 +18,7 @@
 .werkzeug-knopf.aktiv { background: var(--akzent); border-color: var(--akzent); color: #fff; }
 .werkzeug-knopf:disabled { opacity: 0.4; cursor: default; }
 .werkzeug-leiste { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--linie); background: var(--flaeche); flex-wrap: wrap; }
+.werkzeug-knopf.gruppe { margin-left: 0.7rem; }
 .werkzeug-trenner { width: 1px; align-self: stretch; background: var(--linie); margin: 0 0.3rem; }
 .werkzeug-flaeche { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .werkzeug-seite { padding: 0.4rem 0.6rem; overflow: auto; font-size: 0.85rem; }
@@ -57,3 +58,4 @@
 .skizze-entwurf path { fill: none; stroke: #e37400; stroke-width: 1.5; stroke-dasharray: 5 4; }
 .skizze-entwurf circle { fill: #e37400; }
 .skizze-entwurf .skizze-fang { fill: none; stroke: #e37400; stroke-width: 1.5; }
+.skizze-leer { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); }

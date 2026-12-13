@@ -355,17 +355,24 @@ pub struct Raster {
 /// Höchstens so viele Rasterlinien je Richtung.
 const RASTER_HOECHSTENS: usize = 400;
 
+/// Abstand des Rasters: 1, 2 oder 5 mal eine Zehnerpotenz, mindestens 24 Pixel beim Zoom
+/// `zoom` (Pixel je Einheit).
+#[must_use]
+pub fn rasterschritt(zoom: f64) -> f64 {
+    let roh = 24.0 / zoom;
+    let p = 10f64.powf(roh.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|f| f * p)
+        .find(|x| *x >= roh)
+        .unwrap_or(10.0 * p)
+}
+
 /// Das Raster für eine Fläche von `breite` × `hoehe`: Abstand 1, 2 oder 5 mal einer
 /// Zehnerpotenz, mindestens 24 Pixel.
 #[must_use]
 pub fn raster(k: Kamera, breite: f64, hoehe: f64) -> Raster {
-    let roh = 24.0 / k.zoom();
-    let p = 10f64.powf(roh.log10().floor());
-    let schritt = [1.0, 2.0, 5.0, 10.0]
-        .into_iter()
-        .map(|f| f * p)
-        .find(|x| *x >= roh)
-        .unwrap_or(10.0 * p);
+    let schritt = rasterschritt(k.zoom());
     let oben_links = zur_skizze(k, Schirmpunkt { x: 0.0, y: 0.0 });
     let unten_rechts = zur_skizze(
         k,
