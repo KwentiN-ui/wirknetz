@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use protokoll::{BausteinName, Ebenenwahl, PFAD_TRENNER, TeilName, TeilPfad};
+use protokoll::{BausteinName, Ebenenwahl, PFAD_TRENNER, PunktName, TeilName, TeilPfad};
 
 use crate::zeiger::Kamera;
 
@@ -149,6 +149,9 @@ pub struct Ebenenstand {
     pub flaeche: (f64, f64),
     /// Ein offenes Formular am Bild.
     pub dialog: Option<super::aktion::Dialog>,
+    /// Der Punkt, an dem Teil-Formular und Bild die Werte der Teile zeigen; `None`: der
+    /// erste Punkt der Datei.
+    pub punkt: Option<PunktName>,
 }
 
 impl Ebenenstand {

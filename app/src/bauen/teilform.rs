@@ -25,11 +25,6 @@ const ERGEBNISSE_KURZ: usize = 5;
 /// So viele Kennwerte (☆) passen in ein Symbol unter den Namen.
 const KENNWERTE_HOECHSTENS: usize = 3;
 
-/// Der Punkt, an dem die Formulare der Teile gelten (Kontext der Eigenschaften: Er bleibt
-/// über neue Bilder hinweg gewählt). `None`: der erste Punkt der Datei.
-#[derive(Clone, Copy)]
-pub struct Teilpunkt(pub Signal<Option<PunktName>>);
-
 /// Eine Zahl zum Zeigen, mit dem Dezimalzeichen der Sprache.
 fn zahl(w: f64) -> String {
     crate::sprache::dezimal(&crate::format::zahl(w))
@@ -239,7 +234,9 @@ pub fn TeilFormular(
     anschluesse: Vec<String>,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let Teilpunkt(mut punkt) = use_context::<Teilpunkt>();
+    // Der Punkt gehört zum Ebenenbild der Datei: Formular und Teil-Boxen zeigen denselben.
+    let mut ebene = fenster.ebene;
+    let punkt = move || ebene.read().punkt.clone();
     let mut alle = use_signal(|| false);
     let datei = karte.datei();
     let anfrage = {
@@ -307,7 +304,7 @@ pub fn TeilFormular(
                         select {
                             onchange: move |e: FormEvent| {
                                 let v = e.value();
-                                punkt.set((!v.is_empty()).then(|| PunktName::neu(&v)));
+                                ebene.with_mut(|e| e.punkt = (!v.is_empty()).then(|| PunktName::neu(&v)));
                             },
                             for p in f.punkte.iter() {
                                 option { key: "{p}", value: "{p}", selected: p.to_string() == gewaehlt, "{p}" }
