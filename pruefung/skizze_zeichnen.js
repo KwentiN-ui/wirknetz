@@ -105,7 +105,7 @@ async function warte(bed, ms = 8000) {
     pruefe(await warte(async () => (await seite.locator('.werkzeug-frei.bestimmt').count()) === 1), 'voll bestimmt');
     await seite.click('[data-knopf=ergebnisse]');
     pruefe(await seite.locator('[data-schwerpunkt]').count() === 1, 'Schwerpunkt sichtbar');
-    const iyz = await seite.locator('[data-ergebnis=inertia_yz] td.wert').innerText();
+    const iyz = await seite.locator('[data-ergebnis=inertia_xy] td.wert').innerText();
     pruefe(!/^0(\s|$)/.test(iyz), `I_yz ist nicht null (${iyz})`);
     await seite.waitForTimeout(400);
     await bild(seite, '2_bestimmt');

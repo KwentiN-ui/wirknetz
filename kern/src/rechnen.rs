@@ -34,7 +34,7 @@ use std::fmt;
 
 use crate::antwort::{Einfluss, Wirkform};
 use crate::ausdruck::{Ausdruck, Extrem, Funktion};
-use crate::fall::{Bedingung, Fallwahl, Vergleichsart};
+use crate::fall::{Bedingung, Faelle, Fallwahl, Vergleichsart};
 use crate::id::{AuswahlId, GroesseId, LaufId};
 use crate::kennlinie::{Kennlinie, Segmentwahl};
 use crate::modell::{Bereich, Groesse, Punkt, Rand, StaerkePort, Wertart};
@@ -326,6 +326,16 @@ pub enum RechenFehler {
     },
     /// Ein Verlauf über einer Laufgröße lässt sich nicht rechnen.
     Verlauf(crate::feld::Verlaufsgrund),
+    /// Mit einer anderen Zeile einer fest gewählten Auswahl ist die Frage nicht bestimmt,
+    /// etwa weil eine Skizze, die nur diese Zeile braucht, Maße ohne Wert hat.
+    ZeileUnbestimmt {
+        /// Name der Auswahl.
+        auswahl: String,
+        /// Name der Zeile.
+        zeile: String,
+        /// Was der Frage mit dieser Zeile fehlt.
+        grund: Box<crate::struktur::StrukturFehler>,
+    },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
 }
@@ -507,6 +517,15 @@ impl fmt::Display for RechenFehler {
                 f,
                 "Auswahl \"{auswahl}\" hat keine Wahl, z. B. {auswahl} = Zeilenname im Punkt",
                 "choice \"{auswahl}\" has no pick, e.g. {auswahl} = row name in the point"
+            ),
+            Self::ZeileUnbestimmt {
+                auswahl,
+                zeile,
+                grund,
+            } => schreibe!(
+                f,
+                "mit {auswahl} = {zeile}: {grund}",
+                "with {auswahl} = {zeile}: {grund}"
             ),
             Self::NichtEndlich { name } => schreibe!(
                 f,
@@ -1033,7 +1052,8 @@ struct Fallzeile {
 struct Fallprogramm {
     wahl_trifft: bool,
     vergleiche: Vec<(Programm, Vergleichsart, Programm)>,
-    zeile: Gleichungszeile,
+    /// Die Gleichung; `None`, wenn die Wahlen nicht zutreffen.
+    zeile: Option<Gleichungszeile>,
 }
 
 impl Fallzeile {
@@ -1084,7 +1104,8 @@ impl Zeile {
             Self::Faelle(faelle) => faelle
                 .faelle
                 .get(faelle.aktiv(werte, stapel)?)
-                .map(|f| Geltend::Gleichung(&f.zeile)),
+                .and_then(|f| f.zeile.as_ref())
+                .map(Geltend::Gleichung),
             Self::Kennlinie(zeile) => Some(Geltend::Kennlinie(zeile)),
         }
     }
@@ -1477,7 +1498,11 @@ impl<'f, 'm> Ort<'f, 'm> {
                         auswahl: modell.modell().auswahlname_oder_kennung(a),
                     })
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<(AuswahlId, usize)>, _>>()?;
+        // Schließt eine feste Wahl Fälle aus, ist die Frage nur für ihre Zeile gebaut.
+        if wahlen.iter().any(|&(a, z)| !frage.gilt_mit_wahl(a, z)) {
+            return Err(RechenFehler::Intern);
+        }
         Ok(Self {
             frage,
             groessen,
@@ -1607,6 +1632,70 @@ impl<'f, 'm> Ort<'f, 'm> {
         teil.bloecke().map(|b| self.frage.blockname(b)).collect()
     }
 
+    /// Übersetzt einen Fallblock; Fälle, die am Ort nie gelten, ohne ihre Gleichung.
+    fn fallzeile(&self, block: Blockkennung, faelle: &Faelle) -> Result<Zeile, RechenFehler> {
+        let frage = self.frage;
+        let index = |g: &GroesseId| self.index.get(g).copied().ok_or(RechenFehler::Intern);
+        let programm = |a: &Ausdruck| Programm::aus(a, &self.index);
+        let moeglich = frage.moegliche_faelle(block).map(|(_, nummern)| nummern);
+        let faelle_programme = faelle
+            .faelle()
+            .iter()
+            .enumerate()
+            .map(|(nummer, fall)| {
+                // Die Wahlen stehen am Ort fest; Ort::neu hat sie geprüft. Ein Fall,
+                // den die festen Wahlen ausschließen (auch hinter einem, der sicher
+                // gilt), gilt hier nie.
+                let wahl_trifft = fall
+                    .bedingung()
+                    .wahl_trifft(&|a| self.wahl(a))
+                    .ok_or(RechenFehler::Intern)?
+                    && moeglich.as_ref().is_none_or(|m| m.contains(&nummer));
+                if !wahl_trifft {
+                    // Seine Größen gehören bei fester Wahl nicht zur Frage.
+                    return Ok(Fallprogramm {
+                        wahl_trifft,
+                        vergleiche: Vec::new(),
+                        zeile: None,
+                    });
+                }
+                Ok(Fallprogramm {
+                    wahl_trifft,
+                    vergleiche: fall
+                        .bedingung()
+                        .vergleiche()
+                        .iter()
+                        .map(|v| Ok((programm(&v.links)?, v.art, programm(&v.rechts)?)))
+                        .collect::<Result<_, RechenFehler>>()?,
+                    zeile: Some(self.gleichungszeile(
+                        fall.links(),
+                        fall.rechts(),
+                        fall.gleichungsgroessen(),
+                    )?),
+                })
+            })
+            .collect::<Result<_, RechenFehler>>()?;
+        // Größen für Meldungen: die der Fälle, die hier gelten können.
+        let im_ort = |g: &GroesseId| self.index.get(g).copied();
+        let beschnitten = moeglich.is_some();
+        let dichte = |groessen: Vec<GroesseId>| -> Result<Vec<usize>, RechenFehler> {
+            if beschnitten {
+                Ok(groessen.iter().filter_map(im_ort).collect())
+            } else {
+                groessen.iter().map(index).collect()
+            }
+        };
+        Ok(Zeile::Faelle(Fallzeile {
+            faelle: faelle_programme,
+            groessen: dichte(faelle.groessen())?,
+            bedingung: dichte(faelle.bedingungsgroessen())?,
+            mit_sonst: faelle
+                .faelle()
+                .last()
+                .is_some_and(|f| matches!(f.bedingung(), Bedingung::Sonst)),
+        }))
+    }
+
     fn zeile(&self, block: Blockkennung) -> Result<Zeile, RechenFehler> {
         let frage = self.frage;
         match frage.seiten(block).ok_or(RechenFehler::Intern)? {
@@ -1615,51 +1704,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 rechts,
                 frage.ports(block),
             )?)),
-            Seiten::Faelle(faelle) => {
-                let index = |g: &GroesseId| self.index.get(g).copied().ok_or(RechenFehler::Intern);
-                let programm = |a: &Ausdruck| Programm::aus(a, &self.index);
-                let faelle_programme = faelle
-                    .faelle()
-                    .iter()
-                    .map(|fall| {
-                        Ok(Fallprogramm {
-                            // Die Wahlen stehen am Ort fest; Ort::neu hat sie geprüft.
-                            wahl_trifft: fall
-                                .bedingung()
-                                .wahl_trifft(&|a| self.wahl(a))
-                                .ok_or(RechenFehler::Intern)?,
-                            vergleiche: fall
-                                .bedingung()
-                                .vergleiche()
-                                .iter()
-                                .map(|v| Ok((programm(&v.links)?, v.art, programm(&v.rechts)?)))
-                                .collect::<Result<_, RechenFehler>>()?,
-                            zeile: self.gleichungszeile(
-                                fall.links(),
-                                fall.rechts(),
-                                fall.gleichungsgroessen(),
-                            )?,
-                        })
-                    })
-                    .collect::<Result<_, RechenFehler>>()?;
-                Ok(Zeile::Faelle(Fallzeile {
-                    faelle: faelle_programme,
-                    groessen: faelle
-                        .groessen()
-                        .iter()
-                        .map(index)
-                        .collect::<Result<_, _>>()?,
-                    bedingung: faelle
-                        .bedingungsgroessen()
-                        .iter()
-                        .map(index)
-                        .collect::<Result<_, _>>()?,
-                    mit_sonst: faelle
-                        .faelle()
-                        .last()
-                        .is_some_and(|f| matches!(f.bedingung(), Bedingung::Sonst)),
-                }))
-            }
+            Seiten::Faelle(faelle) => self.fallzeile(block, faelle),
             Seiten::Kennlinie(kennlinie) => {
                 let ort = |g: GroesseId| {
                     let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
@@ -3415,6 +3460,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }
+        | RechenFehler::ZeileUnbestimmt { .. }
         | RechenFehler::Verlauf(_)
         | RechenFehler::Umgeklappt { .. }
         | RechenFehler::Intern => false,

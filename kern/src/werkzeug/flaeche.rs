@@ -437,8 +437,8 @@ pub(crate) fn randkoordinate<T: Zahlwerk>(
     punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
 ) -> Option<T> {
     let wahl = |p: [T; 2]| match achse {
-        Achse::Y => p[0].clone(),
-        Achse::Z => p[1].clone(),
+        Achse::X => p[0].clone(),
+        Achse::Y => p[1].clone(),
     };
     match rand {
         Randpunkt::Punkt(p) => punkt(p).map(wahl),
@@ -473,23 +473,23 @@ pub(crate) struct Werte<T> {
 pub const ERGEBNISSE: [&str; 11] = [
     "area",
     "perimeter",
+    "centroid_x",
     "centroid_y",
-    "centroid_z",
+    "inertia_x",
     "inertia_y",
-    "inertia_z",
-    "inertia_yz",
+    "inertia_xy",
     "inertia_1",
     "inertia_2",
+    "section_modulus_x",
     "section_modulus_y",
-    "section_modulus_z",
 ];
 
 /// Potenz der Länge je Ergebnis (`area` ist Länge², …).
 pub(crate) fn potenz(ergebnis: &str) -> i32 {
     match ergebnis {
         "area" => 2,
-        "section_modulus_y" | "section_modulus_z" => 3,
-        "inertia_y" | "inertia_z" | "inertia_yz" | "inertia_1" | "inertia_2" => 4,
+        "section_modulus_x" | "section_modulus_y" => 3,
+        "inertia_x" | "inertia_y" | "inertia_xy" | "inertia_1" | "inertia_2" => 4,
         _ => 1,
     }
 }
@@ -734,10 +734,10 @@ pub(crate) fn konturen(skizze: &Skizze) -> Result<Konturen, (usize, Konturfehler
 fn randpunkte(skizze: &Skizze, konturen: &[Kontur]) -> Vec<Randpunkt> {
     let mut rand = Vec::new();
     let richtungen = [
-        (Achse::Y, 1.0, 0.0),
-        (Achse::Z, 1.0, 0.5),
-        (Achse::Y, -1.0, 1.0),
-        (Achse::Z, -1.0, 1.5),
+        (Achse::X, 1.0, 0.0),
+        (Achse::Y, 1.0, 0.5),
+        (Achse::X, -1.0, 1.0),
+        (Achse::Y, -1.0, 1.5),
     ];
     for kontur in konturen {
         for &(form, _) in &kontur.kanten {

@@ -2123,10 +2123,16 @@ fn Lagebild(
         };
         let (namen, mitte) = zeichnen.gewaehlte_groessen();
         if namen.len() < 2 {
-            b.melde(
-                t!("Für einen Block mindestens zwei Größen wählen (Umschalt+Klick), oder eine Linie vom Punkt am Rand einer Größe zur anderen ziehen.", "For a block select at least two quantities (Shift+click), or drag a line from the dot at a quantity's edge to another."),
-                false,
-            );
+            // Ohne Wahl (oder mit einer Größe) ein Block mit freier Formel, etwa
+            // `A = area(Profil)`: in der Mitte der Sicht oder neben der gewählten Größe.
+            let nahe = if namen.is_empty() {
+                mitte_der_sicht()
+            } else {
+                (mitte.0 + 90.0, mitte.1)
+            };
+            zeichnen
+                .formel_an
+                .set(Some((zeichnen.freier_platz(nahe), namen)));
             return;
         }
         // Neben die Größen, aber nicht auf andere Knoten.
@@ -2276,7 +2282,7 @@ fn Lagebild(
                 <button type="button" data-werkzeug="laufgroesse" title=t!("Neue Laufgröße (Domain): Zeit t, Ort x … mit Grenzen von..bis. Größen können dann als Verlauf über ihr angelegt werden.", "New domain: time t, position x … with bounds from..to. Quantities can then be created as a field over it.") on:click=move |_| { zeichnen.neu_lauf.set(true); zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht()))); }>{t!("+ Laufgröße", "+ Domain")}</button>
                 <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.neu_lauf.set(false); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
                 <button type="button" data-werkzeug="zu-baustein" title=t!("Die gewählten Größen und Blöcke wandern in einen neuen Baustein; an ihrer Stelle steht ein Teil, Verbindungen nach außen werden Anschlüsse. Erst kommt eine Vorschau (Strg+G).", "The selected quantities and blocks move into a new component; a part takes their place, connections to the outside become ports. A preview comes first (Ctrl+G).") prop:disabled=move || zeichnen.markiert.with(std::collections::BTreeSet::is_empty) on:click=move |_| baustein_aus_wahl()>{t!("Zu Baustein", "To component")}</button>
-                <button type="button" data-werkzeug="block" title=t!("Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "Block from the selected quantities (key B). Or: drag a line from the dot at a quantity's edge to another.") prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
+                <button type="button" data-werkzeug="block" title=t!("Neuer Block (Taste B): ohne Wahl mit einer Formel wie A = area(Profil); aus zwei oder mehr gewählten Größen eine Abhängigkeit. Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "New block (key B): without a selection with a formula like A = area(Profile); from two or more selected quantities a dependency. Or: drag a line from the dot at a quantity's edge to another.") on:click=move |_| block_aus_wahl()>"+ Block"</button>
                 <button type="button" data-werkzeug="auswahl"
                     title=move || { if groessen_gewaehlt() > 0 { t!("Katalog mit den gewählten Größen als Spalten: je Zeile ein Satz Werte, z. B. Normteile oder Werkstoffe. Rechts die Zeilen eintragen.", "Catalog with the selected quantities as columns: one set of values per row, e.g. standard parts or materials. Enter the rows on the right.") } else { t!("Neue Auswahl: eine Größe ohne Zahl, ihr Wert ist einer ihrer Zeilennamen. Mit gewählten Größen wird es ein Katalog.", "New choice: a quantity without a number, its value is one of its row names. With selected quantities it becomes a catalog.") } }
                     on:click=move |_| {
@@ -2496,7 +2502,9 @@ fn Lagebild(
                 let weitere: Vec<(f64, f64)> = dann
                     .iter()
                     .filter_map(|b| match b {
-                        Befehl::GroesseAnlegen { ort: Some((x, y)), .. } => Some((
+                        // Auch den Block meiden, der danach entsteht (etwa A = area(Profil)).
+                        Befehl::GroesseAnlegen { ort: Some((x, y)), .. }
+                        | Befehl::FormelblockAnlegen { ort: Some((x, y)), .. } => Some((
                             f64::from(*x) + zeichnen.ursprung.0,
                             f64::from(*y) + zeichnen.ursprung.1,
                         )),
@@ -2548,8 +2556,9 @@ fn Lagebild(
                     .groessen
                     .with_value(|alle| crate::zeichnen::formel_vorschlag(&infos, alle));
                 let zeichen = infos.iter().map(|g| g.lauf.zeichen(g.name.als_str())).collect();
+                let mit_verlaeufen = crate::zeichnen::braucht_formel(&infos);
                 Some(view! {
-                    <crate::zeichnen::NeuerFormelblock links oben zeichen vorschlag
+                    <crate::zeichnen::NeuerFormelblock links oben zeichen vorschlag mit_verlaeufen
                         anlegen=Callback::new(move |formel| {
                             b.fuehre(
                                 zeichnen.mit_festhalten(Befehl::FormelblockAnlegen { name: String::new(), formel, ort: Some(zeichnen.ort(p)) }),

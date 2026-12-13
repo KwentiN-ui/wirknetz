@@ -585,7 +585,7 @@ fn Seitenfeld(kontext: Werkzeugkontext) -> impl IntoView {
                 } else {
                     view! {
                         <table class="werkzeug-ergebnisse"><tbody>{liste.iter().map(zeile_von).collect_view()}</tbody></table>
-                        <p class="rest klein">{t!("In Formeln als Funktion: area(Name), inertia_y(Name) …", "In formulas as a function: area(Name), inertia_y(Name) …")}</p>
+                        <p class="rest klein">{t!("In Formeln als Funktion: area(Name), inertia_x(Name) …", "In formulas as a function: area(Name), inertia_x(Name) …")}</p>
                     }.into_any()
                 }
             }}

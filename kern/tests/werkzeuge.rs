@@ -45,7 +45,7 @@ fn skizze_wird_gelesen() {
     assert_eq!(skizze.punkte().len(), 4);
     assert_eq!(skizze.elemente().len(), 4);
     assert!(skizze.elemente()[2].konstruktion);
-    let y = modell.groesse_id("Profil.B.y").unwrap();
+    let y = modell.groesse_id("Profil.B.x").unwrap();
     assert_eq!(modell.groesse(y).unwrap().start(), Some(60.0));
     assert!(modell.block_id("Profil: arc M R B").is_some());
 }
@@ -129,11 +129,11 @@ fn ergebnisfunktionen_vorschlagen() {
     };
     let formel = vorschlag("block X: b = ");
     let woerter = texte(&formel);
-    for f in ["area", "inertia_y", "section_modulus_z", "distance", "sqrt"] {
+    for f in ["area", "inertia_x", "section_modulus_y", "distance", "sqrt"] {
         assert!(woerter.iter().any(|w| w == f), "{f} fehlt: {woerter:?}");
     }
     assert!(!woerter.iter().any(|w| w == "Profil"), "{woerter:?}");
-    let klammer = vorschlag("block X: b = 2*inertia_y(Pro");
+    let klammer = vorschlag("block X: b = 2*inertia_x(Pro");
     assert_eq!(texte(&klammer), ["Profil"]);
     assert_eq!(klammer.ersetzt.laenge, 3);
     assert_eq!(klammer.liste[0].art, Vorschlagsart::Werkzeug);
@@ -271,7 +271,7 @@ fn rechteckrohr_wird_geloest() {
     let werte = loese(
         &modell,
         &[("b", 80.0), ("h", 50.0), ("t", 4.0)],
-        &["Profil.F.y", "Profil.F.z", "Profil.G.z", "Profil.A.y"],
+        &["Profil.F.x", "Profil.F.y", "Profil.G.y", "Profil.A.x"],
     )
     .unwrap();
     for (w, soll) in werte.iter().zip([76.0, 4.0, 46.0, 0.0]) {
@@ -280,14 +280,14 @@ fn rechteckrohr_wird_geloest() {
     // Ungerichtet: aus der Lage der Innenecke die Wanddicke.
     let t = loese(
         &modell,
-        &[("b", 80.0), ("h", 50.0), ("Profil.F.y", 77.0)],
+        &[("b", 80.0), ("h", 50.0), ("Profil.F.x", 77.0)],
         &["t"],
     )
     .unwrap();
     assert!((t[0] - 3.0).abs() < 1e-9, "{t:?}");
 
     // Innere Größen und Blöcke gehören zum Werkzeug.
-    let f_y = modell.groesse_id("Profil.F.y").unwrap();
+    let f_y = modell.groesse_id("Profil.F.x").unwrap();
     assert!(modell.groesse(f_y).unwrap().ist_innen());
     assert_eq!(modell.werkzeug_von_groesse(f_y), Some(eintrag));
     let block = modell.block_id("Profil: distance A B").unwrap();
@@ -362,7 +362,7 @@ sketch Dreieck [mm]
     distance B C = 3[mm]
     distance C A = 4[mm]
 end
-block Spitze: x = Dreieck.C.z
+block Spitze: x = Dreieck.C.y
 ";
     let modell = lies_modell(text).unwrap();
     let fehler = loese(&modell, &[], &["x"]).unwrap_err();
@@ -442,8 +442,8 @@ quantity I [mm^4] \"Flächenmoment\"
 quantity Iz [mm^4] \"Flächenmoment z\"
 quantity e [mm] \"Diagonale\"
 block Flaeche: A = area(Profil)
-block Moment: I = inertia_y(Profil)
-block Moment_z: Iz = inertia_z(Profil)
+block Moment: I = inertia_x(Profil)
+block Moment_z: Iz = inertia_y(Profil)
 block Diagonale: e = distance(Profil.A, Profil.C)
 "
     )
@@ -471,8 +471,8 @@ fn querschnittswerte() {
             "I",
             "Iz",
             "e",
-            "Profil.centroid_z",
-            "Profil.section_modulus_y",
+            "Profil.centroid_y",
+            "Profil.section_modulus_x",
         ],
     )
     .unwrap();
@@ -506,7 +506,7 @@ end
     let w = loese(
         &modell,
         &[("D", gd), ("d", kd)],
-        &["R.area", "R.inertia_y", "R.inertia_1", "R.perimeter"],
+        &["R.area", "R.inertia_x", "R.inertia_1", "R.perimeter"],
     )
     .unwrap();
     let pi = std::f64::consts::PI;
@@ -557,11 +557,11 @@ end
         &[("b", b), ("h", h), ("t", t)],
         &[
             "L.area",
+            "L.centroid_x",
             "L.centroid_y",
-            "L.centroid_z",
+            "L.inertia_x",
             "L.inertia_y",
-            "L.inertia_z",
-            "L.inertia_yz",
+            "L.inertia_xy",
             "L.inertia_1",
             "L.inertia_2",
         ],
@@ -655,10 +655,10 @@ end
         &[("r", r)],
         &[
             "H.area",
-            "H.centroid_z",
-            "H.inertia_z",
+            "H.centroid_y",
+            "H.inertia_y",
             "H.perimeter",
-            "H.section_modulus_y",
+            "H.section_modulus_x",
         ],
     )
     .unwrap();
@@ -986,7 +986,7 @@ fn werkzeug_im_bild() {
     );
     let elemente: Vec<_> = modell.bildelemente().collect();
     assert!(elemente.contains(&knoten));
-    let innen = modell.groesse_id("Profil.C.y").unwrap();
+    let innen = modell.groesse_id("Profil.C.x").unwrap();
     assert!(!elemente.contains(&Bildelement::Groesse(innen)));
 
     let kanten = modell.werkzeugkanten(id).unwrap();
@@ -1040,7 +1040,7 @@ fn werkzeug_im_bild() {
 }
 
 /// Ein Werkzeug umbenennen: Kopfzeile, `f(Name)`, die Pfade seiner inneren Größen
-/// (`Name.P.y`) und seine Zeile im Abschnitt `layout`, gleich von welcher Stelle aus.
+/// (`Name.P.x`) und seine Zeile im Abschnitt `layout`, gleich von welcher Stelle aus.
 #[test]
 fn werkzeug_umbenennen() {
     use std::collections::BTreeMap;
@@ -1049,7 +1049,7 @@ fn werkzeug_umbenennen() {
     use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
 
     let text = format!(
-        "{}\nquantity zc [mm] \"Höhe der Ecke C\"\nblock Ecke: zc = Profil.C.z\n\nlayout\n    sketch Profil: 300, 200\nend\n",
+        "{}\nquantity zc [mm] \"Höhe der Ecke C\"\nblock Ecke: zc = Profil.C.y\n\nlayout\n    sketch Profil: 300, 200\nend\n",
         include_str!("../../modelle/rechteckrohr.wn")
     );
     let dateien: BTreeMap<String, String> = BTreeMap::from([("rohr.wn".to_owned(), text.clone())]);
@@ -1083,9 +1083,9 @@ fn werkzeug_umbenennen() {
         let neu = benenne_um(&dateien, &n.ziel, "Rohr").unwrap();
         let neu = &neu.dateien.first().unwrap().text;
         assert!(neu.contains("sketch Rohr [mm] \"Rechteckrohr\""), "{neu}");
-        assert!(neu.contains("I = inertia_y(Rohr)"), "{neu}");
+        assert!(neu.contains("I = inertia_x(Rohr)"), "{neu}");
         assert!(neu.contains("A = area(Rohr)"), "{neu}");
-        assert!(neu.contains("zc = Rohr.C.z"), "{neu}");
+        assert!(neu.contains("zc = Rohr.C.y"), "{neu}");
         assert!(neu.contains("    sketch Rohr: 300, 200"), "{neu}");
         assert_eq!(neu.matches("Profil").count(), 1, "{neu}"); // nur im Kommentar
         let gelesen = lies_modell_alles(neu);

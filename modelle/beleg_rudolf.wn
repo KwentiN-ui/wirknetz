@@ -16,7 +16,7 @@ quantity Profil_Höhe    [mm]      "Profilhöhe"
 block geschätzte_Steifigkeit: c = 2*E*I/L^3
 block Innenraumvolumen: V_innenraum = B*L*H - t_s^2*(4*L + 4*B + 4*H)
 block Querschnittsfläche:     A = area(Querschnitt)
-block Flächenträgheitsmoment: I = inertia_y(Querschnitt)
+block Flächenträgheitsmoment: I = inertia_x(Querschnitt)
 block Innenvolumen Querschnitt: V_i = A * (4*B+4*H+4*L)
 block Masse: m = rho * V_i
 block Berechnung Leichtbaugüte: LBG = m / (c * V_innenraum) * 1[m^3/s^2]
