@@ -9,6 +9,7 @@ use dioxus::prelude::*;
 use protokoll::Ordnerstand;
 
 use crate::auswahl::Auswahl;
+use crate::ebene::Ebenenstand;
 use crate::projekt::{Projektzustand, Startziel, oeffne, waehle_ordner};
 use crate::sprache::{SPRACHE, Sprachwahl};
 use crate::start::Startseite;
@@ -56,21 +57,26 @@ pub struct Fensterzustand {
     pub auswahl: Signal<Auswahl>,
     /// Kamera des Ebenenbilds; gehört zur offenen Datei (zurückgesetzt beim Wechsel).
     pub kamera: Signal<Kamera>,
+    /// Offene Ebene und was ihr Bild behält (gemerkte Kameras, Schalter, Baum); gehört
+    /// zur offenen Datei. Gehört dem Bauen-Strang, Fragen liest es nur.
+    pub ebene: Signal<Ebenenstand>,
     /// Die Fragen je Datei und die Antwort auf die offene (Vorwahl Fragen).
     pub fragen: crate::fragen::Fragenzustand,
 }
 
 impl Fensterzustand {
-    /// Setzt zurück, was zur offenen Datei gehört (Auswahl, Kamera). `projekt.rs` ruft das
+    /// Setzt zurück, was zur offenen Datei gehört (Auswahl, Kamera, Ebene). `projekt.rs` ruft das
     /// bei jedem Wechsel der Datei oder des Projekts.
     pub fn datei_gewechselt(self) {
         let Self {
             mut auswahl,
             mut kamera,
+            mut ebene,
             ..
         } = self;
         auswahl.set(Auswahl::default());
         kamera.set(Kamera::default());
+        ebene.set(Ebenenstand::default());
     }
 }
 
@@ -107,6 +113,7 @@ pub fn Fenster() -> Element {
         felder: Signal::new(Felder::default()),
         auswahl: Signal::new(Auswahl::default()),
         kamera: Signal::new(Kamera::default()),
+        ebene: Signal::new(Ebenenstand::default()),
         fragen: crate::fragen::Fragenzustand::neu(),
     });
     use_hook(move || {

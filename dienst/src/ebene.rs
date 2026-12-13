@@ -1593,6 +1593,7 @@ fn inhalt<E: Ebene>(
     um: Option<&str>,
     lagen: &Lagen,
     ebene: &Ebenenwahl,
+    grenze: usize,
 ) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
     let Gezeichnet { roh, verbindungen } = gezeichnet;
     let gelegt = lagen.hole(ebene, || lege_ebene(&roh, &verbindungen));
@@ -1622,7 +1623,7 @@ fn inhalt<E: Ebene>(
         .collect();
     let ist_drin = |i: usize| drin.get(i) == Some(&true);
     let zahl = drin.iter().filter(|d| **d).count();
-    if zahl > GRENZE_BILD {
+    if zahl > grenze {
         let kanten = verbindungen
             .iter()
             .filter(|(a, b, _)| ist_drin(*a) && ist_drin(*b))
@@ -1631,7 +1632,7 @@ fn inhalt<E: Ebene>(
             Ebeneninhalt::ZuGross {
                 elemente: zahl,
                 verbindungen: kanten,
-                grenze: GRENZE_BILD,
+                grenze,
                 breite: gelegt.breite,
                 hoehe: gelegt.hoehe,
             },
@@ -1723,6 +1724,7 @@ fn zeichne_ebene<E: Ebene>(
     ersatz: Zeilen,
     anfrage: &EbenenAnfrage,
     lagen: &Lagen,
+    grenze: usize,
 ) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
     let elemente = el.groessen.len()
         + el.bloecke.len()
@@ -1744,6 +1746,7 @@ fn zeichne_ebene<E: Ebene>(
         anfrage.um.as_deref(),
         lagen,
         &anfrage.ebene,
+        grenze,
     )
 }
 
@@ -2078,11 +2081,31 @@ impl Bestand {
     ///
     /// # Errors
     /// Unbekannte Datei, Datei ohne guten Stand, unbekannter Baustein.
+    pub fn ebene(&self, anfrage: &EbenenAnfrage) -> Result<Ebenenbild, EbenenFehler> {
+        self.ebene_bis(anfrage, GRENZE_BILD)
+    }
+
+    /// Wie [`Bestand::ebene`], aber ohne die Grenze [`GRENZE_BILD`] für Elemente im
+    /// Fenster (die gilt nur für die Übertragung zum Browser): bis [`GRENZE_EBENE`]
+    /// Elemente kommt die ganze Lage. Für Oberflächen im selben Prozess, die selbst nur
+    /// zeichnen, was im Blickfeld liegt.
+    ///
+    /// # Errors
+    /// Wie [`Bestand::ebene`].
+    pub fn ebene_ganz(&self, anfrage: &EbenenAnfrage) -> Result<Ebenenbild, EbenenFehler> {
+        self.ebene_bis(anfrage, GRENZE_EBENE)
+    }
+
+    /// Bild einer Ebene mit höchstens `grenze` Elementen im Fenster.
     #[expect(
         clippy::too_many_lines,
         reason = "zwei Fälle: oberste Ebene und Baustein"
     )]
-    pub fn ebene(&self, anfrage: &EbenenAnfrage) -> Result<Ebenenbild, EbenenFehler> {
+    fn ebene_bis(
+        &self,
+        anfrage: &EbenenAnfrage,
+        grenze: usize,
+    ) -> Result<Ebenenbild, EbenenFehler> {
         let datei =
             self.dateien
                 .get(&anfrage.datei)
@@ -2119,7 +2142,7 @@ impl Bestand {
                 };
                 let el = Elemente::oberste(modell).mit_zeilen(datei.text().map(AsRef::as_ref));
                 let (inhalt, bezuege) =
-                    zeichne_ebene(modell, &el, modell, ersatz, anfrage, &geladen.lagen);
+                    zeichne_ebene(modell, &el, modell, ersatz, anfrage, &geladen.lagen, grenze);
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
                         let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
@@ -2184,6 +2207,7 @@ impl Bestand {
                     kopfzeilen,
                     anfrage,
                     &geladen.lagen,
+                    grenze,
                 );
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
