@@ -1,0 +1,90 @@
+/* wirknetz als Desktop-App. Gestaltungswerte aus stil/wirknetz.css (Leptos-Oberfläche).
+   Schlicht halten, damit Dioxus Native (Blitz) es später kann: flex, grid, Variablen;
+   keine :has, keine Pseudo-Elemente als tragende Gestaltung. */
+:root {
+  /* Farben */
+  --text: #1f2328;
+  --leise: #59636e;
+  --blass: #8b949e;
+  --linie: #d0d7de;
+  --linie-leise: #e5e9ee;
+  --flaeche: #f6f8fa;
+  --flaeche-2: #eef1f4;
+  --akzent: #1f5fbf;
+  --akzent-dunkel: #174a96;
+  --akzent-leise: #e8f0fc;
+  --steigt: #2e7d32;
+  --senkt: #c62828;
+  --fehler: #b00020;
+  --warnung: #b26a00;
+  --hervor: #ffe08a;
+  /* Maße: ein Raster von 4 px, Bedienelemente 28 px hoch */
+  --r: 6px;
+  --r-klein: 4px;
+  --hoehe: 28px;
+  --abstand: 0.5rem;
+  --schatten: 0 1px 2px rgba(31,35,40,0.08), 0 4px 12px rgba(31,35,40,0.08);
+  --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+  background: #fff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+#main { height: 100%; }
+.app { height: 100vh; display: flex; flex-direction: column; }
+h1 { font-size: 1.4rem; font-weight: 650; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.1rem; font-weight: 650; margin: 0 0 0.75rem; }
+h3 { font-size: 1rem; font-weight: 650; margin: 1.25rem 0 0.4rem; }
+code, .name, .zahl { font-family: var(--mono); }
+.leise, .rest { color: var(--leise); }
+.rest { font-size: 0.9rem; margin: 0.25rem 0; }
+p.leer { color: var(--blass); margin: 1rem; }
+
+input, select, button, textarea { font: inherit; color: inherit; }
+input, select, textarea { border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0.2rem 0.45rem; background: #fff; min-height: var(--hoehe); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px rgba(31,95,191,0.18); }
+button { border: 1px solid var(--linie); border-radius: var(--r-klein); background: #fff; padding: 0.2rem 0.65rem; min-height: var(--hoehe); cursor: pointer; line-height: 1.25; color: var(--text); }
+button:hover { background: var(--flaeche); border-color: #b9c1ca; }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primaer { background: var(--akzent); border-color: var(--akzent); color: #fff; font-weight: 600; }
+button.primaer:hover { background: var(--akzent-dunkel); border-color: var(--akzent-dunkel); }
+
+.meldung { padding: 0.4rem 0.6rem; border-radius: 3px; margin: 0.5rem 0; }
+.meldung.hinweis { background: var(--flaeche); }
+.meldung.fehler { background: #fde7ea; color: var(--fehler); }
+
+/* Kopfleiste: Marke, Projekt, Datei, Vorwahl, Sprache in einer Zeile */
+.kopf { display: flex; align-items: center; gap: 0.75rem; height: 44px; padding: 0 0.75rem; border-bottom: 1px solid var(--linie); background: #fff; flex: none; }
+.kopf .marke { font-weight: 700; color: var(--text); padding: 0 0.25rem; font-size: 15px; display: flex; align-items: center; gap: 0.45rem; }
+.kopf .marke-zeichen { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--akzent); box-shadow: 4px 4px 0 -1px #7aa6e8; }
+.kopf-rest { flex: 1; }
+.sprachwahl, .vorwahl { display: inline-flex; padding: 2px; border-radius: var(--r); background: var(--flaeche-2); }
+.sprachwahl button { border: 0; border-radius: var(--r-klein); padding: 0 0.5rem; height: 22px; min-height: 0; font-size: 12px; font-weight: 600; background: transparent; color: var(--leise); }
+.sprachwahl button.gewaehlt { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); opacity: 1; }
+.vorwahl button { border: 0; display: inline-flex; align-items: center; height: 26px; min-height: 0; padding: 0 0.85rem; border-radius: var(--r-klein); background: transparent; color: var(--leise); font-weight: 600; font-size: 13px; }
+.vorwahl button:hover { color: var(--text); background: transparent; }
+.vorwahl button.aktiv { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
+
+/* Arbeitsfläche: vier Felder, Seitenfelder zuklappbar. Das Raster setzt Rust (style). */
+.werkbank { display: grid; flex: 1; min-height: 0; }
+.werkbank .feld { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: #fff; }
+.werkbank .feld.links { grid-column: 1; grid-row: 1 / span 3; }
+.werkbank .feld.mitte { grid-column: 3; grid-row: 1; overflow: auto; }
+.werkbank .feld.rechts { grid-column: 5; grid-row: 1 / span 3; }
+.werkbank .feld.unten { grid-column: 3; grid-row: 3; }
+.werkbank .trenner { background: var(--linie); }
+.werkbank .trenner.senkrecht { grid-row: 1 / span 3; }
+.werkbank .trenner.links { grid-column: 2; }
+.werkbank .trenner.rechts { grid-column: 4; }
+.werkbank .trenner.waagrecht { grid-column: 3; grid-row: 2; }
+.feld-kopf { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 34px; padding: 0 0.35rem 0 0.75rem; background: var(--flaeche); border-bottom: 1px solid var(--linie); flex: none; }
+.feld.rechts .feld-kopf { padding: 0 0.75rem 0 0.35rem; }
+.feld-titel { font-size: 12px; font-weight: 650; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feld-inhalt { overflow: auto; padding: 0.5rem 0.75rem; flex: 1; min-height: 0; }
+button.klappe { border: 0; background: none; min-height: 0; width: 24px; height: 24px; padding: 0; font-size: 10px; color: var(--leise); border-radius: var(--r-klein); }
+button.klappe:hover { background: var(--flaeche-2); color: var(--text); }
+.feld.zu .feld-inhalt, .feld.zu .feld-titel { display: none; }
+.feld.links.zu .feld-kopf, .feld.rechts.zu .feld-kopf { justify-content: center; padding: 0; }

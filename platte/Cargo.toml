@@ -1,0 +1,16 @@
+[package]
+name = "wirknetz-platte"
+description = "Der Ordner mit den .wn-Dateien auf der Platte: lesen, über eine Zwischendatei schreiben, beobachten"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dienst.workspace = true
+protokoll.workspace = true
+notify.workspace = true
+
+[lints]
+workspace = true

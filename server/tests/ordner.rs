@@ -180,7 +180,7 @@ async fn warte(bedingung: impl Fn() -> bool) -> bool {
 async fn beobachtung_hebt_den_stand_und_die_frage_rechnet_neu() {
     let platz = Ordnerplatz::neu(&[("klein.wn", KLEIN)]);
     let o = Arc::new(server::lade_ordner(&platz.0).unwrap());
-    let _beobachter = server::platte::beobachte(Arc::clone(&o), platz.0.clone()).unwrap();
+    let _beobachter = server::platte::beobachte(Arc::clone(&o), platz.0.clone(), || {}).unwrap();
     let vorher = o.stand();
     // Echo des eigenen Schreibens hebt den Stand nur einmal.
     let g = o

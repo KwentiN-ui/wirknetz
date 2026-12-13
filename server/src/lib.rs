@@ -29,7 +29,8 @@ mod eingebettet {
     include!(concat!(env!("OUT_DIR"), "/eingebettet.rs"));
 }
 
-pub mod platte;
+/// Der Modellordner auf der Platte; geteilt mit der Desktop-App.
+pub use wirknetz_platte as platte;
 pub mod seitenfaden;
 
 /// Liest den Modellordner (auch Unterordner) in einen [`Ordner`], der auf die Platte
@@ -38,10 +39,7 @@ pub mod seitenfaden;
 /// # Errors
 /// Nur wenn das Verzeichnis selbst nicht lesbar ist.
 pub fn lade_ordner(verzeichnis: &Path) -> std::io::Result<Ordner> {
-    Ok(Ordner::neu(
-        platte::lies_ordner(verzeichnis)?,
-        Box::new(platte::Platte::neu(verzeichnis.to_path_buf())),
-    ))
+    platte::lade_ordner(verzeichnis)
 }
 
 /// Liest den Modellordner nur zum Lesen, als [`Bestand`] am ersten Stand.
