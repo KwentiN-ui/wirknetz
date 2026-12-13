@@ -24,14 +24,12 @@ pub fn zahl(x: f64) -> String {
     format!("{}e{exponent}", mit_stellen(mantisse))
 }
 
-/// Exponent mit Vorzeichen, etwa `+0.9500` oder `-1.850`.
+/// Exponent mit Vorzeichen für die Anzeige, etwa `+0,9500` oder `-1,850` (Dezimalzeichen
+/// der Sprache).
 #[must_use]
 pub fn exponent(x: f64) -> String {
-    if x > 0.0 {
-        format!("+{}", zahl(x))
-    } else {
-        zahl(x)
-    }
+    let text = crate::sprache::dezimal(&zahl(x));
+    if x > 0.0 { format!("+{text}") } else { text }
 }
 
 /// Wert eines Einflusses: ohne Einfluss genau `0`, sonst wie [`exponent`]. Der Kern meldet
@@ -95,11 +93,11 @@ fn einheit_dahinter(einheit: &str) -> String {
     }
 }
 
-/// Runder Schritt als Text mit Punkt, etwa `0.05` oder `20`.
+/// Runder Schritt als Text mit dem Dezimalzeichen der Sprache, etwa `0,05` oder `20`.
 fn schritt_text(d: f64) -> String {
     let p = zehnerpotenz(d.abs());
     let nach = usize::try_from(-p).unwrap_or(0);
-    format!("{d:.nach$}")
+    crate::sprache::dezimal(&format!("{d:.nach$}"))
 }
 
 /// Was hinter der Zahl eines Einflusses im Maß seines Satzes steht: leer beim Exponenten,
@@ -728,7 +726,7 @@ mod tests {
         assert_eq!(zahl(1e5), "100.0e3");
         assert_eq!(zahl(99_999.9), "100000");
         assert_eq!(zahl(999.96e-6), "1.000e-3");
-        assert_eq!(exponent(0.95), "+0.9500");
+        assert_eq!(exponent(0.95), "+0,9500");
         let rauschen = protokoll::Einfluss {
             form: protokoll::Wirkform::Exponent,
             wert: -111.0e-18,
@@ -907,15 +905,15 @@ mod tests {
         );
         assert_eq!(
             einfluss_text(e(Wirkform::EinheitenJeRelativ, -10.42), pos, "1"),
-            "-0.1042 je 1 %"
+            "-0,1042 je 1 %"
         );
         assert_eq!(
             einfluss_text(e(Wirkform::RelativJeEinheit, 0.4), mit, "m"),
-            "+2.000 % je 0.05"
+            "+2,000 % je 0,05"
         );
         assert_eq!(
             einfluss_text(e(Wirkform::Steigung, -0.6), mit, "m"),
-            "-0.03000 m je 0.05"
+            "-0,03000 m je 0,05"
         );
         let n = BlockName::neu("Unterschnitt Rad");
         assert_eq!(

@@ -55,7 +55,7 @@ impl Rollenwahl {
             Self::Bekannt => t!("bekannt", "known"),
             Self::Gesucht => t!("gesucht", "sought"),
             Self::Frei => t!("frei", "free"),
-            Self::Bereich => t!("über Bereich", "over range"),
+            Self::Bereich => t!("Bereich", "range"),
         }
     }
 
@@ -86,6 +86,17 @@ pub struct Fragestand {
     pub vorgabe: Suchvorgabe,
     /// Die gespeicherte Frage, aus der diese hervorging (Name im Text), falls eine.
     pub gespeichert: Option<String>,
+    /// Der Verlauf unten: über welche bekannte Größe, mit welcher Spanne.
+    pub verlauf: Option<Verlaufswahl>,
+}
+
+/// Wahl des Verlaufs: über welche bekannte Größe, wahlweise mit eigener Spanne.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verlaufswahl {
+    /// Die bekannte Größe der x-Achse.
+    pub ueber: GroesseName,
+    /// Die Spanne; ohne Angabe die Vorgabe des Kerns.
+    pub spanne: Option<protokoll::Spanne>,
 }
 
 impl Fragestand {
@@ -96,6 +107,7 @@ impl Fragestand {
             frage: Frage::leer(modell),
             vorgabe: Suchvorgabe::default(),
             gespeichert: None,
+            verlauf: None,
         }
     }
 
@@ -111,6 +123,7 @@ impl Fragestand {
             frage: Frage::aus_abfrage(modell, roh()),
             vorgabe: Suchvorgabe::aus_abfrage(roh()),
             gespeichert,
+            verlauf: None,
         }
     }
 
@@ -269,9 +282,45 @@ impl Fragestand {
         self.frage.groessen.retain(|e| &e.groesse != g);
         self.frage.bereiche.retain(|b| &b.groesse != g);
         self.vorgabe.optimiert.retain(|o| &o.groesse != g);
+        if self.verlauf.as_ref().is_some_and(|v| &v.ueber == g) {
+            self.verlauf = None;
+        }
         if self.vorgabe.ziel.as_ref().is_some_and(|(z, _)| z == g) {
             self.vorgabe.ziel = None;
         }
+    }
+
+    /// Die bekannten Größen der Frage (auch über Bereich): Kandidaten für die x-Achse eines
+    /// Verlaufs.
+    #[must_use]
+    pub fn bekannte(&self) -> Vec<GroesseName> {
+        self.frage
+            .groessen
+            .iter()
+            .filter(|e| matches!(e.rolle, Rolle::Bekannt(_)))
+            .map(|e| e.groesse.clone())
+            .collect()
+    }
+
+    /// Wählt den Verlauf über `g` (eine neue Größe beginnt ohne eigene Spanne); dieselbe
+    /// noch einmal schließt ihn.
+    pub fn waehle_verlauf(&mut self, g: GroesseName) {
+        self.verlauf = match self.verlauf.take() {
+            Some(v) if v.ueber == g => None,
+            _ => Some(Verlaufswahl {
+                ueber: g,
+                spanne: None,
+            }),
+        };
+    }
+
+    /// Der gültige Verlauf: nur über eine Größe, die (noch) bekannt ist.
+    #[must_use]
+    pub fn verlaufswahl(&self) -> Option<&Verlaufswahl> {
+        self.verlauf.as_ref().filter(|v| {
+            self.eintrag(&v.ueber)
+                .is_some_and(|e| matches!(e.rolle, Rolle::Bekannt(_)))
+        })
     }
 
     /// Nimmt einen Nachweis auf (höchstens einmal).
@@ -555,6 +604,27 @@ mod tests {
         assert!(!s.weicht_ab_von(&punkt));
         s.setze_wert(&g("a"), "2,5".into());
         assert!(s.weicht_ab_von(&punkt));
+    }
+
+    #[test]
+    fn verlauf_nur_ueber_bekannte() {
+        let mut s = stand();
+        s.nimm_auf(g("F"), Rolle::Bekannt("10".into()));
+        s.nimm_auf(g("y"), Rolle::Gesucht);
+        assert_eq!(s.bekannte(), vec![g("F")]);
+        s.waehle_verlauf(g("F"));
+        assert_eq!(s.verlaufswahl().map(|v| &v.ueber), Some(&g("F")));
+        // Wird die Größe gesucht, gilt der Verlauf nicht mehr.
+        s.setze_rolle(&g("F"), Rollenwahl::Gesucht, None);
+        assert!(s.verlaufswahl().is_none());
+        s.setze_rolle(&g("F"), Rollenwahl::Bekannt, Some("10".into()));
+        assert!(s.verlaufswahl().is_some());
+        // Dieselbe Größe noch einmal schließt; Entfernen auch.
+        s.waehle_verlauf(g("F"));
+        assert!(s.verlauf.is_none());
+        s.waehle_verlauf(g("F"));
+        s.entferne(&g("F"));
+        assert!(s.verlauf.is_none());
     }
 
     #[test]
