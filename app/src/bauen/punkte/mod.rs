@@ -622,6 +622,8 @@ fn Zelle(
     let roh = zelle.as_ref().map(|c| c.text.clone()).unwrap_or_default();
     let alt = anzeige(&roh);
     let mut wert = use_signal(|| alt.clone());
+    // Enter und das folgende `change` schicken denselben Wert nur einmal.
+    let mut gesendet = use_signal(|| None::<String>);
     let ausserhalb = zelle.as_ref().is_some_and(|c| c.ausserhalb);
     let folge = zelle.as_ref().is_some_and(|c| c.folge);
     let modellwert = zelle.as_ref().and_then(|c| c.modellwert);
@@ -684,7 +686,7 @@ fn Zelle(
             let sprung = zelle.as_ref().map(|c| c.zeile);
             let groesse = g.name.to_string();
             let einheit = g.einheit.clone();
-            let setze = {
+            let mut setze = {
                 let (datei, punkt, roh) = (datei.clone(), punkt.clone(), roh.clone());
                 move || {
                     let eingabe = wert.peek().trim().to_owned();
@@ -697,9 +699,10 @@ fn Zelle(
                         }
                     };
                     let neu = protokoll::dezimalpunkt(&neu).into_owned();
-                    if neu == roh {
+                    if neu == roh || gesendet.peek().as_deref() == Some(neu.as_str()) {
                         return;
                     }
+                    gesendet.set(Some(neu.clone()));
                     let s = if neu.is_empty() {
                         Punktsetzung::OhneWert {
                             groesse: groesse.clone(),

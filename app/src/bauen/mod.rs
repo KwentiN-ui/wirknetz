@@ -13,6 +13,7 @@ pub mod punkte;
 pub mod saetze;
 pub mod stufen;
 pub mod teil;
+pub mod teilform;
 
 use dioxus::prelude::*;
 
