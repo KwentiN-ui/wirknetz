@@ -45,6 +45,7 @@ pub fn fehlertext(d: &DateiEintrag) -> String {
 }
 
 /// Die Dateiliste des offenen Projekts, neu bei jedem Stand.
+#[must_use]
 pub fn use_dateiliste() -> Signal<Abfrage<Option<Dateiliste>>> {
     let fenster = use_context::<Fensterzustand>();
     use_abfrage(
