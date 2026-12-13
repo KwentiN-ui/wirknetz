@@ -238,6 +238,8 @@ pub enum LeseUrsache {
         /// Der Wert, wie er dasteht.
         wert: String,
     },
+    /// Nach `=` in einer `quantity`-Zeile steht keine Formel.
+    FormelFehlt,
     /// Am Ende der Zeile steht noch Text, der nicht passt.
     UnerwarteterText {
         /// Der übrige Text.
@@ -490,6 +492,7 @@ impl LeseUrsache {
             | Self::BeschreibungOffen
             | Self::ZweiteArt { .. }
             | Self::WertInGroesse { .. }
+            | Self::FormelFehlt
             | Self::UnerwarteterText { .. }
             | Self::DoppelpunktFehlt
             | Self::UnbekannterInhalt { .. }
@@ -615,12 +618,17 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::WertInGroesse { wert } => schreibe!(
                 f,
-                "ein Wert ({wert}) steht nicht in der `quantity`-Zeile: fest als Block \
-                 (`block Name: Größe = {wert}`), als Arbeitspunkt in einer `point`-Zeile oder \
-                 in der Frage unter `known`",
-                "a value ({wert}) does not belong in the `quantity` line: fixed as a block \
-                 (`block Name: quantity = {wert}`), as working point in a `point` line or \
-                 in the question under `known`"
+                "ein Wert ({wert}) steht nicht so in der `quantity`-Zeile: fest mit `= {wert}` \
+                 (mit Einheit, z. B. `quantity s [Pa] = 320e6[Pa]`), als Arbeitspunkt in einer \
+                 `point`-Zeile oder in der Frage unter `known`",
+                "a value ({wert}) does not belong in the `quantity` line like this: fixed with \
+                 `= {wert}` (with unit, e.g. `quantity s [Pa] = 320e6[Pa]`), as working point in \
+                 a `point` line or in the question under `known`"
+            ),
+            Self::FormelFehlt => schreibe!(
+                f,
+                "nach `=` fehlt die Formel der Größe, z. B. quantity A [m^2] = pi*d^2/4",
+                "the formula of the quantity is missing after `=`, e.g. quantity A [m^2] = pi*d^2/4"
             ),
             Self::UnerwarteterText { text } => schreibe!(
                 f,
@@ -806,6 +814,7 @@ impl Error for LeseFehler {
             | LeseUrsache::BeschreibungOffen
             | LeseUrsache::ZweiteArt { .. }
             | LeseUrsache::WertInGroesse { .. }
+            | LeseUrsache::FormelFehlt
             | LeseUrsache::UnerwarteterText { .. }
             | LeseUrsache::DoppelpunktFehlt
             | LeseUrsache::UnbekannterInhalt { .. }
@@ -1431,6 +1440,41 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
 /// Ein gelesener Katalog vor dem Anlegen: Kopfzeile und seine Zeilen.
 type RohKatalog<'z, 'a> = (Zeile<'a>, &'z [Zeile<'a>]);
 
+/// Eine Größe mit der Kurzform `quantity A [m^2] = Formel`: Ihr Block entsteht mit den
+/// anderen Blöcken, wenn alle Größen angelegt sind.
+#[derive(Clone, Copy)]
+struct Groessenformel<'a> {
+    zeile: Zeile<'a>,
+    groesse: crate::id::GroesseId,
+    /// Der Name, wie er dasteht.
+    name: &'a str,
+    /// Die Formel ohne `=`.
+    formel: &'a str,
+}
+
+/// Legt den Block einer Größe mit Formel an: `A = Formel` unter dem Namen der Größe. Er
+/// ist ein gewöhnlicher ungerichteter Block; das Modell merkt sich nur, zu welcher Größe
+/// er gehört.
+fn lies_groessenformel<'a>(
+    eintrag: &Groessenformel<'a>,
+    bauer: &mut ModellBauer,
+) -> Result<BlockId, Roh<'a>> {
+    let finde = |name: &str| bauer.groesse_id(name);
+    let links = formel(&finde, eintrag.name, Seite::Links)?;
+    let rechts = formel(&finde, eintrag.formel, Seite::Rechts)?;
+    let id = bauer
+        .block(eintrag.name, Inhalt::Gleichung { links, rechts })
+        .map_err(|f| {
+            let stueck = match &f {
+                ModellFehler::DoppelterBlock { .. } => eintrag.name,
+                _ => eintrag.formel,
+            };
+            roh(stueck, f)
+        })?;
+    bauer.formelblock(id, eintrag.groesse, eintrag.formel);
+    Ok(id)
+}
+
 /// Erster Durchgang: Größen und Auswahlen, damit Blöcke sie unabhängig von der Reihenfolge
 /// finden. Die Zeilen eines Katalogs folgen direkt auf ihn; gibt je Katalog Kopf und Zeilen
 /// zurück.
@@ -1440,6 +1484,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
     bauer: &mut ModellBauer,
     sammler: &mut Sammler<'_, '_>,
     offen: &mut Vec<feld::Offen<'a>>,
+    formeln: &mut Vec<Groessenformel<'a>>,
 ) -> Result<Vec<RohKatalog<'z, 'a>>, Abbruch> {
     let mut kataloge = Vec::new();
     let mut naechste = 0;
@@ -1467,13 +1512,21 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                     bauer
                         .groesse(groesse.mit_anschluss(anschluss && im_baustein))
                         .map_err(|f| roh(teile.stueck_fuer(&f), f))
-                        .map(|id| (id, teile.name, teile.lauf))
+                        .map(|id| (id, teile.name, teile.lauf, teile.formel))
                 });
-                if let Some((id, name, lauf)) = sammler.element(zeile, ergebnis)? {
+                if let Some((id, name, lauf, formel)) = sammler.element(zeile, ergebnis)? {
                     let fundort = sammler.fundort(name, zeile.nummer, zeile.nummer);
                     bauer.fundort(Element::Groesse(id), fundort);
                     if let Some((lauf, stueck)) = lauf {
                         offen.push(feld::Offen::feld(id, lauf, stueck, *zeile));
+                    }
+                    if let Some(formel) = formel {
+                        formeln.push(Groessenformel {
+                            zeile: *zeile,
+                            groesse: id,
+                            name,
+                            formel,
+                        });
                     }
                 }
             }
@@ -1523,7 +1576,15 @@ fn lies_bereich(
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<(), Abbruch> {
     let mut offen = Vec::new();
-    let kataloge = lies_groessen_und_auswahlen(zeilen, im_baustein, bauer, sammler, &mut offen)?;
+    let mut formeln = Vec::new();
+    let kataloge = lies_groessen_und_auswahlen(
+        zeilen,
+        im_baustein,
+        bauer,
+        sammler,
+        &mut offen,
+        &mut formeln,
+    )?;
     // Laufgrößen und Verläufe: ihre Rollen vor den Blöcken.
     feld::setze_offene(offen, bauer, sammler)?;
     // Werkzeuge: ihre inneren Größen, damit Formeln `f(Name)` sie finden.
@@ -1589,7 +1650,18 @@ fn lies_bereich(
         crate::werkzeug::lies_gleichungen(gelesen, bauer, sammler)?;
     }
     // Dritter Durchgang: Blöcke, Punkte und Datenreihen. Ein Fallblock nimmt die direkt
-    // folgenden Fallzeilen mit.
+    // folgenden Fallzeilen mit. Zuerst die Blöcke der Größen mit Formel; ihr Fehler lässt
+    // die Größe bestehen.
+    for eintrag in &formeln {
+        match lies_groessenformel(eintrag, bauer) {
+            Ok(id) => {
+                let fundort =
+                    sammler.fundort(eintrag.name, eintrag.zeile.nummer, eintrag.zeile.nummer);
+                bauer.fundort(Element::Block(id), fundort);
+            }
+            Err(fehler) => sammler.melde(fehler)?,
+        }
+    }
     let mut naechste = 0;
     while let Some(zeile) = zeilen.get(naechste) {
         naechste += 1;
@@ -2629,6 +2701,8 @@ pub(crate) struct Groessenteile<'a> {
     bereich: Option<&'a str>,
     /// `integer` oder `from` mit der Liste.
     menge: Option<&'a str>,
+    /// Die Formel der Kurzform `quantity A [m^2] = pi*d^2/4` (ohne `=`).
+    pub(crate) formel: Option<&'a str>,
 }
 
 impl<'a> Groessenteile<'a> {
@@ -2649,6 +2723,17 @@ impl<'a> Groessenteile<'a> {
         };
         stueck.unwrap_or(self.name)
     }
+}
+
+/// Die Formel der Kurzform `quantity A [m^2] = Formel "…"` im Rest einer `quantity`-Zeile
+/// (ohne `=` und Leerraum am Rand), auch wenn die Zeile sonst Fehler hat. `None` ohne.
+pub(crate) fn formel_der_groessenzeile(rest: &str) -> Option<&str> {
+    let ende = rest.find('"').unwrap_or(rest.len());
+    let vorn = rest.get(..ende)?;
+    let nach_einheit = vorn.find(']')? + 1;
+    let (_, formel) = vorn.get(nach_einheit..)?.split_once('=')?;
+    let formel = formel.trim();
+    (!formel.is_empty()).then_some(formel)
 }
 
 /// Liest den Rest einer `quantity`-Zeile.
@@ -2735,6 +2820,7 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         lauf,
         bereich: None,
         menge: None,
+        formel: None,
     };
     let (mut groesse, rest) = groesse_mit_einheit(name, rest)?;
     let mut rest = rest.trim_start();
@@ -2763,7 +2849,7 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         teile.menge = Some(wort);
         rest = danach;
     } else if wort == "from" {
-        let ende = danach.find('"').unwrap_or(danach.len());
+        let ende = danach.find(['"', '=']).unwrap_or(danach.len());
         let (liste, danach) = danach.split_at(ende);
         let liste = liste.trim_end();
         let werte = liste
@@ -2781,6 +2867,18 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         groesse = groesse.mit_wertemenge(Wertemenge::Liste(werte.into()));
         teile.menge = Some(liste);
         rest = danach.trim_start();
+    }
+
+    // Die Kurzform `= Formel`: ein gleichnamiger Block `A: A = Formel`.
+    if let Some(nach) = rest.strip_prefix('=') {
+        let ende = nach.find('"').unwrap_or(nach.len());
+        let (formel, danach) = nach.split_at(ende);
+        let formel = formel.trim();
+        if formel.is_empty() {
+            return Err(roh(rest.get(..1).unwrap_or(rest), LeseUrsache::FormelFehlt));
+        }
+        teile.formel = Some(formel);
+        rest = danach;
     }
 
     if let Some(text) = rest.strip_prefix('"') {

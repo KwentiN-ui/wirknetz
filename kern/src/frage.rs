@@ -1865,6 +1865,15 @@ fn lies_frage(
             .map_or(zeile.rest, |(n, _)| n)
             .trim();
         match gelesen {
+            // Die Kurzform `quantity A [m^2] = Formel`: ein Zusatzblock gleichen Namens.
+            Fragezeile::Groesse(rest) => {
+                if let Ok((_, teile)) = lies_groesse_teile(rest)
+                    && let Some(formel) = teile.formel
+                {
+                    let text = format!("{0}: {0} = {formel}", teile.name);
+                    bau.zusatzblock(&text, zeile, teile.name)?;
+                }
+            }
             Fragezeile::Block(text) => bau.zusatzblock(text, zeile, name_im_kopf)?,
             Fragezeile::Tabelle(_) => {
                 let mut text = zeile.ganz.to_owned();

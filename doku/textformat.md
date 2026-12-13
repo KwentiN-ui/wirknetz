@@ -23,7 +23,7 @@ der Schreibmarke einfügen lässt.
 ## Größen
 
 ```text
-quantity <Name> [<Einheit>] <Art> <von>..<bis> <integer | from …> "<Beschreibung>"
+quantity <Name> [<Einheit>] <Art> <von>..<bis> <integer | from …> = <Formel> "<Beschreibung>"
 ```
 
 Nur Name und Einheit sind Pflicht. Die Einheit steht in eckigen Klammern, dimensionslos ist
@@ -119,6 +119,27 @@ mit drei Ausnahmen:
 Für Näherungs- und Zahlenwertgleichungen, deren Einheiten nicht aufgehen, hilft ein Beiwert
 mit passender Einheit oder eine dimensionslose Hilfsgröße: `quantity d_rel [1]` mit
 `block Bezug: d_rel = d/1[mm]`.
+
+### Größe mit Formel
+
+Oft hat eine Größe genau eine Formel, die sie festlegt. Dafür gibt es eine Kurzform: die
+Formel mit `=` hinter Einheit, Art, Bereich und Wertemenge, vor der Beschreibung.
+
+```text
+quantity A   [mm^2] = pi*d^2/4  "Querschnitt"
+quantity sig [MPa]  = F/A       "Spannung"
+```
+
+Das ist genau dasselbe wie die Größe ohne Formel und ein gleichnamiger Block
+`block A: A = pi*d^2/4`. Der Block ist ungerichtet wie jeder andere: Eine Frage darf `A`
+kennen und `d` suchen. Rechenweg und Meldungen nennen ihn mit dem Namen der Größe; in der
+Ebene steht die Formel im Knoten der Größe statt in einem eigenen Block.
+
+Die Kurzform ist bewusst einfach: nur eine Gleichung mit der Größe allein links. Für einen
+Nachweis (`<=`), Fälle, Stufen, eine Kennlinie oder eine Formel, die mehrere Größen
+verbindet, steht ein Block. Einen zweiten Block gleichen Namens gibt es daneben nicht. Der
+Editor wandelt per Klick zwischen beiden Schreibweisen um (Eigenschaften der Größe oder des
+Blocks). Auch eine Zusatzgröße in einer Frage darf eine Formel tragen.
 
 ## Blöcke
 

@@ -1121,6 +1121,13 @@ impl Verzeichnis {
             ("quantity" | "port", _) => {
                 // Die Zeile bis zur Schreibmarke, mit dem angefangenen Wort.
                 let bisher = vor.trim_start().get(wort.len()..).unwrap_or_default();
+                // Hinter `=` die Formel der Kurzform `quantity A [m^2] = Formel`.
+                if bisher
+                    .split_once(']')
+                    .is_some_and(|(_, hinten)| hinten.contains('='))
+                {
+                    return formel(Vorschlagsort::Formel);
+                }
                 match (bisher.rsplit_once('['), bisher.contains(']')) {
                     (Some((_, einheit)), false) => {
                         let zeichen = einheit.trim_start().chars().count();
