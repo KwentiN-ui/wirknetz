@@ -199,7 +199,7 @@ pub fn BauenMitte() -> Element {
                     Mittelansicht::Ebene => rsx! { Ebenenansicht { bearbeiten: true } },
                     Mittelansicht::Code => rsx! { ansicht::Codeansicht {} },
                     Mittelansicht::Punkte => rsx! {
-                        p { class: "leer", {t!("Die Punkte-Tabelle folgt.", "The points table follows.")} }
+                        crate::bauen::punkte::Punkteansicht {}
                     },
                 }
             }

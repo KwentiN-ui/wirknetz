@@ -1023,9 +1023,12 @@ fn Lagebild(
                 div { class: "bild-ueber",
                     leiste::Bilddialog {}
                     leiste::Vorschaukarte {}
-                    leiste::Rueckmeldung {}
                 }
             }
+        }
+        // Die Rückmeldung steht unter dem Bild, nicht darauf: Sie verdeckt so nichts.
+        if bearbeiten {
+            div { class: "bild-meldung", leiste::Rueckmeldung {} }
         }
         div { class: "ebene-schalter",
             label {
