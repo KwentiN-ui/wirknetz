@@ -76,15 +76,21 @@ impl Skala {
         }
     }
 
-    /// Stellung des Schiebers für einen Wert, zwischen 0 und [`STUFEN`].
+    /// Lage eines Werts auf der Bahn, ungekappt (0 links, 1 rechts); `None`, wenn er sich
+    /// nicht abbilden lässt (etwa null auf einer logarithmischen Bahn).
     #[must_use]
-    pub fn stellung(self, wert: f64) -> f64 {
+    pub fn lage(self, wert: f64) -> Option<f64> {
         let t = match self {
             Self::Log { anker, .. } => (wert / anker).ln() / SPANNE.ln(),
             Self::Linear { anker, breite, .. } => (wert - anker) / (SPANNE_LINEAR * breite),
         };
-        let t = if t.is_finite() { t } else { 0.0 };
-        ((0.5 + t / 2.0).clamp(0.0, 1.0) * STUFEN).round()
+        t.is_finite().then_some(0.5 + t / 2.0)
+    }
+
+    /// Stellung des Schiebers für einen Wert, zwischen 0 und [`STUFEN`].
+    #[must_use]
+    pub fn stellung(self, wert: f64) -> f64 {
+        (self.lage(wert).unwrap_or(0.5).clamp(0.0, 1.0) * STUFEN).round()
     }
 
     /// Wert zu einer Stellung, im Bereich der Größe.
@@ -165,7 +171,16 @@ pub fn Schieber(name: GroesseName, text: String, info: Option<GroesseInfo>) -> E
             bezug.set(werte);
         }
     };
+    // Nächster Fallwechsel über diese Größe als Marke über dem Schieber (aus der letzten
+    // gültigen Antwort; die Skala hält während der Geste ihren Anker).
+    let fallmarke = lage
+        .gute()
+        .and_then(|a| super::faelle::marke(&a, &name, jetzt, |x| skala.lage(x)));
     rsx! {
+        div { class: "schieber-bahn",
+        if let Some((p, satz)) = fallmarke {
+            span { class: "fallmarke", style: "left: {p * 100.0:.1}%", title: "{satz}" }
+        }
         input {
             r#type: "range",
             class: "schieber",
@@ -192,6 +207,7 @@ pub fn Schieber(name: GroesseName, text: String, info: Option<GroesseInfo>) -> E
                 anker.set(None);
                 bezug.set(None);
             },
+        }
         }
     }
 }
@@ -221,6 +237,9 @@ mod tests {
         };
         assert!((b.wert(STUFEN) - 4.0).abs() < 1e-9);
         assert!(Skala::neu(None, Wertart::Positiv, 0.0).is_none());
+        // Ein Wert jenseits der Bahn liegt außerhalb 0 … 1 (die Fallmarke fällt dann weg).
+        assert!(s.lage(30.0).is_some_and(|p| p > 1.0));
+        assert_eq!(s.lage(0.0), None);
     }
 
     #[test]

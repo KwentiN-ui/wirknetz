@@ -63,6 +63,8 @@ pub enum Handlung {
     Entfernen,
     /// Die ganze Skizze zeigen.
     Einpassen,
+    /// Das gewählte Maß setzen oder an eine Größe binden (Eingabe, Doppelklick).
+    Binden,
 }
 
 impl Handlung {
@@ -315,6 +317,18 @@ const KNOEPFE: &[Knopf] = &[
         gruppe: false,
     },
     Knopf {
+        wirkung: Taste::Handlung(Handlung::Binden),
+        zeichen: "≔",
+        name: || {
+            t!(
+                "Gewähltes Maß setzen oder an eine Größe binden (Eingabe oder Doppelklick aufs Maß)",
+                "Set the selected dimension or bind it to a quantity (Enter or double-click the dimension)"
+            )
+        },
+        taste: None,
+        gruppe: false,
+    },
+    Knopf {
         wirkung: Taste::Handlung(Handlung::Entfernen),
         zeichen: "🗑",
         name: || {
@@ -352,6 +366,7 @@ const KNOEPFE: &[Knopf] = &[
 pub fn taste_fuer(taste: &Key, umschalt: bool) -> Option<Taste> {
     match taste {
         Key::Escape => Some(Taste::Abbrechen),
+        Key::Enter => Some(Taste::Handlung(Handlung::Binden)),
         Key::Delete | Key::Backspace => Some(Taste::Handlung(Handlung::Entfernen)),
         Key::Character(c) if !umschalt => {
             let mut zeichen = c.chars();
@@ -435,6 +450,22 @@ pub fn live_ergebnisse(z: Werkzeugzustand) -> Option<Vec<Werkzeugergebnis>> {
         .map(|l| l.ergebnisse.clone())
 }
 
+/// Der Name des gewählten Punkts, wenn genau ein Punkt gewählt ist (Bezugspunkt für
+/// Trägheiten in Formeln: `inertia_x(Profil, A)`).
+#[must_use]
+pub fn gewaehlter_punkt(z: Werkzeugzustand) -> Option<String> {
+    let (s, stand) = (sicht(z)?, z.geladen()?);
+    let Werkzeuginhalt::Skizze(b) = &stand.inhalt;
+    let mut punkte = s.gewaehlt.iter().filter_map(|t| match *t {
+        Teil::Punkt(p) => b.punkte.get(p).map(|p| p.name.clone()),
+        Teil::Element(_) | Teil::Bedingung(_) => None,
+    });
+    match (punkte.next(), punkte.next()) {
+        (Some(p), None) => Some(p),
+        _ => None,
+    }
+}
+
 /// Die Zeilen des Abschnitts, die gewählt sind (für die Meldungen).
 #[must_use]
 pub fn gewaehlte_zeilen(z: Werkzeugzustand) -> Vec<usize> {
@@ -508,6 +539,13 @@ fn wahl(gewaehlt: &[Teil]) -> Wahl {
     }
 }
 
+/// Zeile und Text des Werts der Bedingung `nr`, wenn sie ein Maß ist.
+fn mass_von(b: &Skizzenbild, nr: usize) -> Option<(usize, String)> {
+    let c = b.bedingungen.get(nr)?;
+    let w = c.werte.first()?;
+    Some((c.zeile, w.text.clone()))
+}
+
 /// Führt eine Handlung aus.
 fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
     let fenster = *fenster;
@@ -523,6 +561,23 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
     };
     match h {
         Handlung::Einpassen => sicht_aendern(z, |s| s.kamera = None),
+        Handlung::Binden => {
+            let mass = s.gewaehlt.iter().find_map(|t| match *t {
+                Teil::Bedingung(nr) => mass_von(&b, nr),
+                Teil::Punkt(_) | Teil::Element(_) => None,
+            });
+            match mass {
+                Some((zeile, text)) => super::binden::oeffne(fenster, zeile, text),
+                None => melde(
+                    fenster,
+                    t!(
+                        "Erst ein Maß wählen (Klick auf seine Zahl).",
+                        "Select a dimension first (click its number)."
+                    ),
+                    true,
+                ),
+            }
+        }
         Handlung::Entfernen => {
             let zeilen: Vec<usize> = s.gewaehlt.iter().filter_map(|t| t.zeile(&b)).collect();
             sende(
@@ -599,6 +654,9 @@ pub fn taste(fenster: Fensterzustand, t: Taste) -> bool {
             true
         }
         Taste::Abbrechen => {
+            if super::binden::schliesse(fenster) {
+                return true;
+            }
             let Some(s) = sicht_jetzt(z) else {
                 return false;
             };
@@ -813,6 +871,7 @@ fn Skizzenflaeche() -> Element {
             }
         }
     };
+    let treffer_doppelt = treffer_bei.clone();
     let bewege = move |e: PointerEvent| {
         let p = schirmpunkt(e.data().as_ref());
         let laufend = zug.peek().clone();
@@ -928,12 +987,23 @@ fn Skizzenflaeche() -> Element {
         let neu = k.gezoomt(p, radfaktor(radschritte(e.delta())));
         sicht_aendern(z, |s| s.kamera = Some(neu));
     };
-    let doppelklick = move |_e: MouseEvent| {
-        if zeichenart == Some(Zeichenart::Linie)
-            && let Some(s) = sicht_jetzt(z)
-            && s.entwurf.len() >= 2
-        {
-            fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+    let doppelklick = {
+        let (treffer_bei, b) = (treffer_doppelt, b.clone());
+        move |e: MouseEvent| {
+            if zeichenart == Some(Zeichenart::Linie)
+                && let Some(s) = sicht_jetzt(z)
+                && s.entwurf.len() >= 2
+            {
+                fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+                return;
+            }
+            // Doppelklick auf ein Maß: setzen oder binden.
+            if zeichenart.is_none()
+                && let Some(Teil::Bedingung(nr)) = treffer_bei(schirmpunkt(e.data().as_ref()))
+                && let Some((zeile, text)) = mass_von(&b, nr)
+            {
+                super::binden::oeffne(fenster, zeile, text);
+            }
         }
     };
     let entwurf = bild::entwurf(&s.entwurf, zeiger(), zeichenart, &l, k);

@@ -63,7 +63,11 @@ fn FrageInhalt() -> Element {
                 Punkte { stand: stand.clone(), punkte: a.punkte.clone() }
                 super::diskret::WahlZeilen { stand: stand.clone(), auswahlen: a.auswahlen.clone() }
             }
-            Nachweise { stand: stand.clone(), angaben }
+            Nachweise { stand: stand.clone(), angaben: angaben.clone() }
+            super::zusatz::Zusaetze { stand: stand.clone() }
+            if let Some(a) = &angaben {
+                super::bestes::BestesEingabe { stand: stand.clone(), groessen: a.groessen.clone(), punkte: a.punkte.clone() }
+            }
         }
     }
 }

@@ -24,12 +24,20 @@ pub fn AntwortMitte() -> Element {
         z.antwort,
     );
     super::band::use_nachladen(&lage);
+    super::bestes::use_suche(&lage);
     // Jede gültige Antwort merken: Scheitert die nächste, bleibt sie blass stehen.
     use_effect(move || {
         let mut gute = z.gute;
         if let Abfrage::Da(Some(Ok(a))) = &*z.antwort.ergebnis.read()
             && let Some(o) = lage.offen()
         {
+            // Fallblöcke, die gegen die letzte gültige Antwort derselben Datei wechselten.
+            let vorher = gute
+                .peek()
+                .clone()
+                .filter(|(d, _)| *d == o.datei)
+                .map(|(_, v)| v);
+            super::faelle::merke_wechsel(z.faelle, vorher.as_ref(), a);
             gute.set(Some((o.datei, a.clone())));
         }
     });
@@ -71,6 +79,7 @@ pub fn AntwortMitte() -> Element {
                     span { class: "veraltet", {t!("keine Lösung für die Eingabe; gezeigt ist der letzte gültige Stand", "no solution for the input; the last valid state is shown")} }
                 }
             }
+            super::bestes::VorschlagOben {}
             if let Some(f) = fehler {
                 Fehleranzeige { fehler: f.clone(), stand: stand.clone() }
             }
@@ -181,6 +190,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                 }
             }
         }
+        super::faelle::Faelle { antwort: antwort.clone() }
         Hinweise { antwort: antwort.clone() }
         ul { class: "hinweise", super::band::OhneBereich {} }
     }

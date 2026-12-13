@@ -416,6 +416,22 @@ fn Streifen() -> Element {
             lage.aendere(move |s| s.setze_wert(&g, text));
         }
     };
+    // Gesuchte, deren Zahl in der Antwort eine Näherung um den Bezug ist: der Verlauf
+    // rechnet um denselben Bezug, also trägt ihr Streifen die Kennzeichnung.
+    let naeherung = |g: &GroesseName| -> Option<String> {
+        let a = lage.gute()?;
+        let e = a.mit_zahl().find(|e| &e.gesucht == g)?;
+        e.kennzeichnung.ist_naeherung().then(|| {
+            let um = a.bezug.as_ref().map_or_else(
+                || t!("den Bezug", "the reference").to_owned(),
+                |p| t!(format!("den Punkt {p}"), format!("point {p}")),
+            );
+            t!(
+                format!("Näherung um {um}: Die Kurve folgt dem Potenzgesetz der Stärke-Blöcke und wird mit dem Abstand vom Bezug ungenauer."),
+                format!("Approximation around {um}: the curve follows the power law of the scaling blocks and gets less accurate with distance from the reference.")
+            )
+        })
+    };
     let einheit_x = v
         .verzeichnis
         .groesse(&v.ueber)
@@ -454,6 +470,9 @@ fn Streifen() -> Element {
             onpointerleave: move |_| zeiger_signal.set(None),
             for (i, (g, bild)) in bilder.into_iter().enumerate() {
                 div { key: "{g}", class: "streifen",
+                    if let Some(t) = naeherung(&g) {
+                        span { class: "streifen-naeherung", title: "{t}", {t!("≈ Näherung", "≈ approximation")} }
+                    }
                     if let Some(b) = bild {
                         StreifenSvg { nr: i, bild: b, x: x_zeiger, einheit_x: einheit_x.clone(), einheit_y: v.verzeichnis.groesse(&g).map_or(String::new(), |i| i.einheit.clone()), zieht: zeiger.is_some_and(|z| z.zieht) }
                     } else {
