@@ -16,6 +16,7 @@ pub mod arbeit;
 pub mod auswahl;
 pub mod bauen;
 pub mod dateiwahl;
+pub mod diagramm;
 pub mod ebene;
 pub mod eingabe;
 pub mod einstellungen;
@@ -36,7 +37,8 @@ use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 const STIL: &str = concat!(
     include_str!("../stil/app.css"),
     include_str!("../stil/ebene.css"),
-    include_str!("../stil/werkzeuge.css")
+    include_str!("../stil/werkzeuge.css"),
+    include_str!("../stil/bauen.css")
 );
 
 /// Das Symbol der App (aus `app/symbole/`, Quelle `wirknetz.svg`).

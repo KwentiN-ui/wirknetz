@@ -10,10 +10,12 @@
 mod antwort;
 mod band;
 mod daten;
+mod lauf;
 mod lesen;
 mod rechengang;
 mod schieber;
 mod spalte;
+mod verlauf;
 mod werkzeuge;
 mod zustand;
 
@@ -50,6 +52,10 @@ pub struct Fragenzustand {
     pub unschaerfe: Rechnung<Option<Result<protokoll::Unschaerfeantwort, String>>>,
     /// Antwort über die Bereiche der Frage (`None`: keine Größe über einem Bereich).
     pub bereich: Rechnung<Option<Result<protokoll::Bereichsantwort, String>>>,
+    /// Der Verlauf unten.
+    pub verlauf: verlauf::Verlaufszustand,
+    /// Die Verläufe über x.
+    pub lauf: lauf::Laufzustand,
 }
 
 impl Fragenzustand {
@@ -66,6 +72,8 @@ impl Fragenzustand {
             bezug: Signal::new(None),
             unschaerfe: Rechnung::neu(),
             bereich: Rechnung::neu(),
+            verlauf: verlauf::Verlaufszustand::neu(),
+            lauf: lauf::Laufzustand::neu(),
         }
     }
 }
@@ -228,10 +236,6 @@ pub fn felder() -> Felderinhalt {
         titel_rechts: t!("Werkzeuge", "Tools").to_owned(),
         rechts: rsx! { werkzeuge::Werkzeuge {} },
         titel_unten: t!("Verlauf", "Curve").to_owned(),
-        unten: rsx! {
-            p { class: "leise",
-                {t!("Ein Verlauf über eine bekannte Größe folgt mit dem nächsten Schritt.", "A curve over a known quantity follows in the next step.")}
-            }
-        },
+        unten: rsx! { verlauf::VerlaufUnten {} },
     }
 }

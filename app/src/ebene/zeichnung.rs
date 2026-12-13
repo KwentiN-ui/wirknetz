@@ -60,6 +60,8 @@ pub struct Knotenzustand {
     pub versatz: Option<(f64, f64)>,
     /// Weit herausgezoomt: nur der Umriss, ohne Schrift (spart Knoten im Bild).
     pub einfach: bool,
+    /// Eine Ablehnung nennt das Element (`aendern.zeige`): hervorgehoben.
+    pub hervorgehoben: bool,
 }
 
 /// Ampel eines Nachweises (Klasse am Kasten).
@@ -133,6 +135,7 @@ pub fn Knotenbild(
         (zustand.gewaehlt, " gewaehlt"),
         (zustand.markiert, " markiert"),
         (zustand.nah, " nah"),
+        (zustand.hervorgehoben, " hervorgehoben"),
         (zustand.bearbeitbar, " bearbeitbar"),
         (
             zustand.ohne_verwendung && zustand.bearbeitbar,

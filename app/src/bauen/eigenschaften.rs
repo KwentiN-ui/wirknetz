@@ -1,0 +1,602 @@
+//! Die rechte Spalte der Vorwahl Bauen: was über das gewählte Element bekannt ist, und sein
+//! Formular. Eine Wahl zeigt das Formular ihrer Art (Größe, Block, Auswahl/Katalog, Teil,
+//! Werkzeug), mehrere eine Sammelkarte, keine die Bilanz der Ebene.
+//!
+//! Jede Änderung ist ein Befehl über [`crate::aendern`] an die Ebene des gezeigten Bilds.
+//! Die Karte liest das Bild aus [`crate::ebene::Ebenenstand::gezeigt`]; jedes neue Bild baut
+//! das Formular neu (mit den Werten aus der Datei).
+
+use std::sync::Arc;
+
+use dioxus::prelude::*;
+use protokoll::{Befehl, Blockinhalt, Ebenenelement, Ebenenknoten, Ebenenwahl, GroesseInfo};
+
+use super::saetze::{
+    art_wort, bereich_text, bilanz_satz, form_wort, menge_text, werkzeug_anteil, werkzeug_wort,
+    zeilen_text,
+};
+use crate::aendern::{self, Ziel};
+use crate::auswahl::Gewaehlt;
+use crate::ebene::Bildlage;
+use crate::ebene::Geteilt;
+use crate::fenster::Fensterzustand;
+use crate::tasten::im_feld;
+
+/// Das Bild, auf dem die Karte arbeitet, mit dem, was die Formulare daraus brauchen.
+#[derive(Clone, PartialEq)]
+pub struct Karte(pub Geteilt<Bildlage>);
+
+/// Kurz: Name, Spalten und Zeilen einer Auswahl oder eines Katalogs der Ebene.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Katalogkurz {
+    /// Name.
+    pub name: String,
+    /// Spalten (leer bei einer Auswahl ohne Zahlen).
+    pub spalten: Vec<String>,
+    /// Zeilennamen.
+    pub zeilen: Vec<String>,
+    /// Ob es ein Katalog ist.
+    pub katalog: bool,
+}
+
+impl Karte {
+    fn b(&self) -> &Bildlage {
+        &self.0.0
+    }
+
+    /// Wohin Befehle gehen.
+    #[must_use]
+    pub fn ziel(&self) -> Ziel {
+        crate::ebene::aktion::ziel(self.b())
+    }
+
+    /// Wohin Befehle an den Baustein `baustein` gehen (aus seiner Datei).
+    #[must_use]
+    pub fn ziel_im_baustein(&self, baustein: &str) -> Ziel {
+        let kopf = &self.b().kopf;
+        let datei = kopf
+            .einsetzbar
+            .iter()
+            .find(|w| w.name.als_str() == baustein)
+            .and_then(|w| w.aus.clone())
+            .unwrap_or_else(|| kopf.datei.clone());
+        Ziel {
+            datei,
+            ebene: Ebenenwahl::Baustein(protokoll::BausteinName::neu(baustein)),
+        }
+    }
+
+    /// Ob die Ebene ein Baustein ist.
+    #[must_use]
+    pub fn im_baustein(&self) -> bool {
+        matches!(self.b().kopf.ebene, Ebenenwahl::Baustein(_))
+    }
+
+    /// Ob die Ebene die oberste der offenen Datei ist.
+    #[must_use]
+    pub fn oberste(&self) -> bool {
+        self.b().kopf.ebene == Ebenenwahl::Oberste
+    }
+
+    /// Alle Größen der Ebene.
+    #[must_use]
+    pub fn groessen(&self) -> Vec<GroesseInfo> {
+        self.b()
+            .lage
+            .knoten
+            .iter()
+            .filter_map(|k| match &k.element {
+                Ebenenelement::Groesse(g) => Some(g.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Die Laufgrößen der Ebene.
+    #[must_use]
+    pub fn laufgroessen(&self) -> Vec<String> {
+        self.groessen()
+            .into_iter()
+            .filter(|g| matches!(g.lauf, protokoll::Laufrolle::Laufgroesse { .. }))
+            .map(|g| g.name.to_string())
+            .collect()
+    }
+
+    /// Die untere Grenze der Laufgröße `lauf`, wenn sie im Bild steht.
+    #[must_use]
+    pub fn untere_grenze(&self, lauf: &str) -> Option<String> {
+        self.groessen()
+            .into_iter()
+            .find(|g| g.name.als_str() == lauf)
+            .and_then(|g| match g.lauf {
+                protokoll::Laufrolle::Laufgroesse { von, .. } => Some(von),
+                _ => None,
+            })
+    }
+
+    /// Ob ein Element mit dieser Beschreibung (etwa „Startwert v“) im Bild steht.
+    #[must_use]
+    pub fn hat_beschreibung(&self, text: &str) -> bool {
+        self.groessen().iter().any(|g| g.beschreibung == text)
+    }
+
+    /// Auswahlen und Kataloge der Ebene.
+    #[must_use]
+    pub fn kataloge(&self) -> Vec<Katalogkurz> {
+        self.b()
+            .lage
+            .knoten
+            .iter()
+            .filter_map(|k| match &k.element {
+                Ebenenelement::Auswahl(a) => Some(Katalogkurz {
+                    name: a.name.to_string(),
+                    spalten: a.katalog.as_ref().map_or_else(Vec::new, |t| {
+                        t.spalten.iter().map(ToString::to_string).collect()
+                    }),
+                    zeilen: a
+                        .zeilen
+                        .eintraege()
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect(),
+                    katalog: a.katalog.is_some(),
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Ob die Größe `name` aus dem Modell folgt.
+    #[must_use]
+    pub fn folgt(&self, name: &str) -> bool {
+        self.groessen()
+            .iter()
+            .any(|g| g.name.als_str() == name && g.art == protokoll::Art::Folgt)
+    }
+
+    /// Der Knoten zu `g`.
+    #[must_use]
+    pub fn knoten(&self, g: &Gewaehlt) -> Option<&Ebenenknoten> {
+        let b = self.b();
+        let i = b.namen.iter().position(|n| n == g)?;
+        b.lage.knoten.get(i)
+    }
+
+    /// Der Bauzustand (Hinweise vom Bauen).
+    #[must_use]
+    pub fn bau(&self) -> &protokoll::Bauzustand {
+        &self.b().bau
+    }
+
+    /// Die Datei der Ebene.
+    #[must_use]
+    pub fn datei(&self) -> protokoll::DateiPfad {
+        self.b().kopf.datei.clone()
+    }
+
+    /// Die Ebene.
+    #[must_use]
+    pub fn ebene(&self) -> Ebenenwahl {
+        self.b().kopf.ebene.clone()
+    }
+
+    /// Eine Nummer, die sich mit jedem neuen Bild ändert (Schlüssel der Formulare).
+    #[must_use]
+    pub fn nummer(&self) -> usize {
+        Arc::as_ptr(&self.0.0) as usize
+    }
+}
+
+/// Führt `befehl` an der Ebene der Karte aus.
+pub fn fuehre(fenster: Fensterzustand, karte: &Karte, befehl: Befehl, erledigt: &str) {
+    aendern::fuehre(fenster, karte.ziel(), befehl, erledigt);
+}
+
+/// Die rechte Spalte.
+#[component]
+pub fn Eigenschaften() -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let gezeigt = {
+        let e = fenster.ebene.read();
+        e.gezeigt.clone().filter(|b| b.0.ort == e.ort)
+    };
+    let Some(bild) = gezeigt else {
+        return rsx! {
+            p { class: "rest", {t!("Die Eigenschaften zeigen sich zum Bild der Ebene (Reiter Ebene).", "Properties appear alongside the level picture (Level tab).")} }
+        };
+    };
+    let karte = Karte(bild);
+    let elemente = fenster.auswahl.read().elemente().to_vec();
+    match elemente.as_slice() {
+        [] => rsx! { Leer { karte } },
+        [eins] => {
+            let schluessel = format!("{eins:?}{}", karte.nummer());
+            let g = eins.clone();
+            rsx! {
+                for s in std::iter::once(schluessel) {
+                    div { key: "{s}", class: "eigenschaften-karte",
+                        Einzeln { karte: karte.clone(), gewaehlt: g.clone() }
+                    }
+                }
+            }
+        }
+        viele => rsx! { Mehrfach { karte, gewaehlt: viele.to_vec() } },
+    }
+}
+
+/// Nichts gewählt: ein Satz dazu und die Bilanz der Ebene.
+#[component]
+fn Leer(karte: Karte) -> Element {
+    let bau = karte.bau();
+    let bilanz = bau
+        .bilanz
+        .map(|z| bilanz_satz(z, karte.im_baustein()) + &werkzeug_anteil(&bau.werkzeuge));
+    rsx! {
+        p { class: "rest", {t!("Wähle ein Element im Bild der Ebene.", "Pick an element in the level picture.")} }
+        if let Some(t) = bilanz { p { class: "bilanz", "{t}" } }
+    }
+}
+
+/// Mehrere gewählt: anlegen als Anschlüsse, zu Baustein, entfernen.
+#[component]
+fn Mehrfach(karte: Karte, gewaehlt: Vec<Gewaehlt>) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let n = gewaehlt.len();
+    let wahl: Vec<String> = gewaehlt.iter().filter_map(Gewaehlt::als_wahl).collect();
+    let groessen: Vec<String> = gewaehlt
+        .iter()
+        .filter_map(|g| match g {
+            Gewaehlt::Groesse(n) => Some(n.to_string()),
+            _ => None,
+        })
+        .collect();
+    let k = groessen.len();
+    let anschluesse = karte.im_baustein() && k > 0;
+    let (an, ab) = (groessen.clone(), groessen);
+    let (k1, k2) = (karte.clone(), karte.clone());
+    let weg = wahl.clone();
+    rsx! {
+        div { class: "bearbeiten",
+            p { strong { {t!(format!("{n} Elemente gewählt"), format!("{n} elements chosen"))} } }
+            p { class: "rest", {t!("Ziehen verschiebt alle; Umschalt+Klick nimmt eines dazu oder heraus; Taste B macht aus den gewählten Größen einen Block.", "Dragging moves all; Shift+click adds or removes one; key B makes a block from the chosen quantities.")} }
+            if anschluesse {
+                p {
+                    button { r#type: "button",
+                        onclick: move |_| fuehre(fenster, &k1, Befehl::Anschluss { groessen: an.clone(), an: true }, t!("Zu Anschlüssen gemacht", "Made into ports")),
+                        {t!(format!("{k} Größen zu Anschlüssen machen"), format!("Make {k} quantities ports"))}
+                    }
+                    " "
+                    button { r#type: "button",
+                        onclick: move |_| fuehre(fenster, &k2, Befehl::Anschluss { groessen: ab.clone(), an: false }, t!("Keine Anschlüsse mehr", "No ports any more")),
+                        {t!("keine Anschlüsse", "no ports")}
+                    }
+                }
+            }
+            p {
+                button { r#type: "button",
+                    title: t!("Die gewählten Elemente wandern in einen neuen Baustein; an ihrer Stelle steht ein Teil. Erst kommt eine Vorschau.", "The chosen elements move into a new component; a part takes their place. A preview comes first."),
+                    onclick: move |_| { let _ = crate::ebene::aktion::zu_baustein(fenster); },
+                    {t!("Zu Baustein machen …", "Make component …")}
+                }
+            }
+            button { r#type: "button", class: "entfernen",
+                onclick: move |_| fuehre(fenster, &karte, Befehl::Entfernen(weg.clone()), t!("Entfernt (Strg+Z holt alles zurück)", "Removed (Ctrl+Z brings everything back)")),
+                {t!(format!("{n} entfernen"), format!("remove {n}"))}
+            }
+        }
+    }
+}
+
+/// Ein Element gewählt: sein Formular, darunter (eingeklappt, wo das Formular es schon zeigt)
+/// was im Text steht.
+#[component]
+fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
+    let Some(k) = karte.knoten(&gewaehlt).cloned() else {
+        let name = gewaehlt.als_wahl().unwrap_or_default();
+        return rsx! {
+            p { class: "rest", {t!(format!("{name} steht nicht im Bild dieser Ebene."), format!("{name} is not in the picture of this level."))} }
+        };
+    };
+    // Was das Formular schon zeigt, steht nur noch eingeklappt darunter.
+    let doppelt = match &k.element {
+        Ebenenelement::Groesse(_) | Ebenenelement::Auswahl(_) => true,
+        Ebenenelement::Block(b) => matches!(b.inhalt, Blockinhalt::Formel),
+        Ebenenelement::Teil { .. } | Ebenenelement::Werkzeug(_) => false,
+    };
+    let formular = match &k.element {
+        Ebenenelement::Groesse(g) => rsx! {
+            super::groesse::BauSatz { karte: karte.clone(), name: g.name.to_string() }
+            super::groesse::GroesseBearbeiten { karte: karte.clone(), g: g.clone() }
+        },
+        Ebenenelement::Block(b) => rsx! {
+            super::block::BlockBearbeiten { karte: karte.clone(), blk: b.clone(), zeilen: k.zeilen }
+        },
+        Ebenenelement::Auswahl(a) => rsx! {
+            super::katalog::AuswahlBearbeiten { karte: karte.clone(), a: a.clone(), zeilen: k.zeilen }
+        },
+        Ebenenelement::Teil {
+            name,
+            baustein,
+            anschluesse,
+            ..
+        } => rsx! {
+            super::teil::TeilBearbeiten {
+                karte: karte.clone(),
+                name: name.to_string(),
+                baustein: baustein.to_string(),
+                anschluesse: anschluesse.clone(),
+            }
+        },
+        Ebenenelement::Werkzeug(w) => rsx! {
+            div { class: "bearbeiten",
+                label { class: "eigenschaft-feld", span { {t!("Name", "Name")} }
+                    Namensfeld { karte: karte.clone(), art: "werkzeug", name: w.name.clone() }
+                }
+            }
+        },
+    };
+    let info = Angaben(AngabenProps {
+        karte: karte.clone(),
+        knoten: k.clone(),
+    });
+    rsx! {
+        {formular}
+        if doppelt {
+            details { class: "im-text",
+                summary { {t!("Wie es im Text steht", "As written in the text")} }
+                {info}
+            }
+        } else {
+            {info}
+        }
+    }
+}
+
+/// Eine Zeile der Angaben.
+fn zeile(name: &str, wert: impl std::fmt::Display) -> Element {
+    rsx! { tr { th { "{name}" } td { "{wert}" } } }
+}
+
+/// Was über ein Element im Text steht (nur lesend).
+#[component]
+fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
+    let zeilen = zeilen_text(knoten.zeilen);
+    let titel_zeilen = t!("Zeilen", "Lines");
+    match &knoten.element {
+        Ebenenelement::Werkzeug(w) => rsx! {
+            h3 { class: "eigenschaft-titel",
+                span { class: "beschreibung", {w.beschreibung.clone().unwrap_or_default()} }
+                " " span { class: "name", "{w.name}" }
+            }
+            table { class: "eigenschaften",
+                {zeile(werkzeug_wort(w.art), w.name.clone())}
+                {zeile(titel_zeilen, zeilen)}
+            }
+            p { class: "rest", {t!("Doppelklick auf den Knoten öffnet das Werkzeug.", "Double-click the node to open the tool.")} }
+        },
+        Ebenenelement::Groesse(g) => {
+            let art = match art_wort(g.art) {
+                "" => t!("folgt aus dem Modell", "follows from the model").to_owned(),
+                a => a.to_owned(),
+            };
+            let bereich = match bereich_text(g.bereich) {
+                b if b.is_empty() => t!("ohne", "none").to_owned(),
+                b => b,
+            };
+            rsx! {
+                h3 { class: "eigenschaft-titel",
+                    span { class: "beschreibung", "{g.beschreibung}" } " " span { class: "name", "{g.name}" }
+                }
+                table { class: "eigenschaften",
+                    {zeile(t!("Größe", "Quantity"), g.name.to_string())}
+                    {zeile(t!("Beschreibung", "Description"), g.beschreibung.clone())}
+                    {zeile(t!("Einheit", "Unit"), g.einheit.clone())}
+                    {zeile(t!("Art", "Kind"), art)}
+                    {zeile(t!("Bereich", "Range"), bereich)}
+                    {zeile(t!("Wertemenge", "Value set"), menge_text(&g.menge, g.wertart))}
+                    if g.anschluss { {zeile(t!("Anschluss", "Port"), t!("ja, am Rand jedes Teils", "yes, at the edge of every part").to_owned())} }
+                    {zeile(titel_zeilen, zeilen)}
+                }
+            }
+        }
+        Ebenenelement::Block(b) => {
+            let text = match &b.inhalt {
+                Blockinhalt::Formel => b.formel.clone(),
+                Blockinhalt::Faelle { faelle, .. } => faelle
+                    .eintraege()
+                    .iter()
+                    .map(|f| format!("{}: {}", f.name, f.gleichung))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                Blockinhalt::Kennlinie(k) => t!(
+                    format!("{} über {}", k.y, k.x),
+                    format!("{} over {}", k.y, k.x)
+                ),
+                Blockinhalt::Katalogspalte { katalog, spalte } => t!(
+                    format!("Spalte {spalte} aus Katalog {katalog}"),
+                    format!("Column {spalte} from catalog {katalog}")
+                ),
+            };
+            rsx! {
+                h3 { class: "eigenschaft-titel", span { class: "name", "{b.name}" } }
+                table { class: "eigenschaften",
+                    {zeile("Block", b.name.to_string())}
+                    {zeile(t!("Wissensform", "Form of knowledge"), form_wort(b.form).to_owned())}
+                    {zeile(titel_zeilen, zeilen)}
+                }
+                pre { class: "block-inhalt", "{text}" }
+            }
+        }
+        Ebenenelement::Auswahl(a) => {
+            let werte = a
+                .zeilen
+                .eintraege()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let art = if a.katalog.is_some() {
+                t!("Katalog", "Catalog")
+            } else {
+                t!("Auswahl", "Choice")
+            };
+            rsx! {
+                h3 { class: "eigenschaft-titel", span { class: "name", "{a.name}" } }
+                table { class: "eigenschaften",
+                    {zeile(art, a.name.to_string())}
+                    {zeile(t!("Zeilen der Wahl", "Rows of the pick"), werte)}
+                    {zeile(titel_zeilen, zeilen)}
+                }
+            }
+        }
+        Ebenenelement::Teil {
+            name,
+            baustein,
+            verwendungen,
+            gleichgesetzt,
+            aussen_benutzt,
+            anschluesse,
+            ..
+        } => {
+            let weitere: Vec<_> = gleichgesetzt
+                .iter()
+                .filter(|g| !anschluesse.iter().any(|a| a.name == g.innen))
+                .cloned()
+                .collect();
+            let benutzt: Vec<String> = aussen_benutzt.iter().map(ToString::to_string).collect();
+            let teil = name.to_string();
+            rsx! {
+                h3 { class: "eigenschaft-titel", span { class: "name", "{name}" } }
+                table { class: "eigenschaften",
+                    {zeile(t!("Teil", "Part"), name.to_string())}
+                    {zeile(t!("Baustein", "Component"), baustein.to_string())}
+                    {zeile(t!("Verwendungen", "Uses"), verwendungen.to_string())}
+                    {zeile(titel_zeilen, zeilen)}
+                }
+                if !anschluesse.is_empty() {
+                    h4 { {t!("Anschlüsse", "Ports")} }
+                    table { class: "uebergaben plaetze",
+                        for a in anschluesse.iter().cloned() {
+                            Platzzeile { key: "{a.name}", karte: karte.clone(), teil: teil.clone(), a }
+                        }
+                    }
+                }
+                if !weitere.is_empty() {
+                    h4 { {t!("Weitere Übergaben", "Further hand-overs")} }
+                    table { class: "uebergaben",
+                        for g in weitere {
+                            tr { key: "{g.innen}", td { class: "name", "{g.innen}" } td { "= " span { class: "name", "{g.aussen}" } } }
+                        }
+                    }
+                }
+                if anschluesse.is_empty() && gleichgesetzt.is_empty() {
+                    p { class: "rest", {t!("Der Baustein hat keine Anschlüsse, und nichts ist übergeben.", "The component has no ports, and nothing is handed over.")} }
+                }
+                if !benutzt.is_empty() {
+                    h4 { {t!("Von außen benutzt", "Used from outside")} }
+                    p { class: "name", {benutzt.join(", ")} }
+                }
+            }
+        }
+    }
+}
+
+/// Ein Platz am Rand eines Teils: offen oder mit der Größe außen, lösbar.
+#[component]
+fn Platzzeile(karte: Karte, teil: String, a: protokoll::Teilanschluss) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let art = if a.anschluss {
+        t!("Anschluss", "Port")
+    } else {
+        t!(
+            "kein Anschluss, von außen benutzt",
+            "no port, used from outside"
+        )
+    };
+    let innen = a.name.clone();
+    rsx! {
+        tr { class: if a.anschluss { "" } else { "gestrichelt" }, title: art,
+            td { class: "name", "{a.name}" }
+            td { "{a.beschreibung}" }
+            td {
+                match &a.aussen {
+                    None => rsx! { span { class: "rest", {t!("offen", "open")} } },
+                    Some(g) => rsx! {
+                        "= " span { class: "name", "{g}" } " "
+                        button { r#type: "button", class: "trennen", title: t!("Übergabe lösen", "Release the hand-over"),
+                            onclick: move |_| fuehre(fenster, &karte, Befehl::Trennen { teil: teil.clone(), innen: innen.clone() }, t!("Getrennt", "Separated")),
+                            "×"
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// Name eines Elements, änderbar: Eingabe oder Verlassen des Felds benennt um, überall.
+#[component]
+pub fn Namensfeld(karte: Karte, art: &'static str, name: String) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let mut wert = use_signal(|| name.clone());
+    let los = move || {
+        let neu = wert.peek().trim().to_owned();
+        if neu.is_empty() || neu == name {
+            return;
+        }
+        fuehre(
+            fenster,
+            &karte,
+            Befehl::Umbenennen {
+                element: format!("{art}:{name}"),
+                neu,
+            },
+            t!(
+                "Umbenannt, auch überall, wo der Name vorkommt",
+                "Renamed, also everywhere the name occurs"
+            ),
+        );
+    };
+    let los2 = los.clone();
+    let los3 = los;
+    rsx! {
+        input { r#type: "text", class: "name-feld mono", value: "{wert}",
+            oninput: move |e| wert.set(e.value()),
+            onchange: move |_| los2(),
+            onkeydown: move |e: KeyboardEvent| {
+                im_feld(&e);
+                if e.key() == Key::Enter {
+                    e.prevent_default();
+                    los3();
+                }
+            },
+        }
+    }
+}
+
+/// Ein Textfeld der Karte, das bei Änderung (Verlassen oder Eingabe) `los` ruft.
+#[component]
+pub fn Feld(
+    titel: String,
+    wert: Signal<String>,
+    #[props(default)] platzhalter: String,
+    los: EventHandler<()>,
+    #[props(default)] mono: bool,
+) -> Element {
+    rsx! {
+        label { class: "eigenschaft-feld",
+            span { "{titel}" }
+            input { r#type: "text", class: if mono { "mono" }, value: "{wert}", placeholder: "{platzhalter}",
+                oninput: move |e| wert.set(e.value()),
+                onchange: move |_| los.call(()),
+                onkeydown: move |e: KeyboardEvent| {
+                    im_feld(&e);
+                    if e.key() == Key::Enter {
+                        e.prevent_default();
+                        los.call(());
+                    }
+                },
+            }
+        }
+    }
+}
