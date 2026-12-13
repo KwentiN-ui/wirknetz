@@ -18,7 +18,7 @@ pub fn felder() -> Felderinhalt {
     Felderinhalt {
         titel_links: t!("Aufbau", "Structure").to_owned(),
         links: rsx! { Baum {} },
-        mitte: rsx! { Ebenenansicht {} },
+        mitte: rsx! { Ebenenansicht { bearbeiten: true } },
         titel_rechts: t!("Eigenschaften", "Properties").to_owned(),
         rechts: rsx! {},
         titel_unten: t!("Meldungen", "Messages").to_owned(),

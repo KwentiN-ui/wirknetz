@@ -143,6 +143,12 @@ pub struct Ebenenstand {
     pub innen_aus: bool,
     /// Aufgeklappte Teile im Baum.
     pub baum_auf: HashSet<TeilPfad>,
+    /// Das gezeigte Bild (für Knöpfe und Tasten, die darauf wirken).
+    pub gezeigt: Option<super::zeichnung::Geteilt<super::Bildlage>>,
+    /// Größe der Zeichenfläche in Bildpunkten (aus `onresize`).
+    pub flaeche: (f64, f64),
+    /// Ein offenes Formular am Bild.
+    pub dialog: Option<super::aktion::Dialog>,
 }
 
 impl Ebenenstand {

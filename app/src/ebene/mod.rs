@@ -11,8 +11,11 @@
 //! Reine Rechnung steht in eigenen Modulen mit Tests ([`geometrie`], [`treffer`], [`ort`]);
 //! die Bauteile hier verdrahten nur.
 
+pub mod aktion;
+pub mod bearbeiten;
 pub mod geometrie;
 pub mod kaertchen;
+pub mod leiste;
 pub mod ort;
 pub mod treffer;
 pub mod zeichnung;
@@ -35,9 +38,10 @@ use crate::zeiger::{Kamera, Lagepunkt, Schirmpunkt, Ziehen, radfaktor, radschrit
 pub use ort::{Ebenenort, Ebenenstand, Glied};
 pub use zeichnung::{Geteilt, Knotenzustand};
 
+use bearbeiten::{Ergebnis, Geste, Quelle};
 use geometrie::{Direkt, Linie, Stummelstrich, schneidet, umfang};
 use treffer::Treffer;
-use zeichnung::Knotenbild;
+use zeichnung::{Knotenbild, Knotenwerte};
 
 /// Kleinster Zoom beim Einpassen: Darunter wird die Schrift unlesbar. Passt die Ebene so
 /// nicht ins Feld, beginnt die Sicht links oben, und die Übersichtskarte zeigt, wo sie liegt.
@@ -296,8 +300,13 @@ pub fn blickfeld(kamera: Kamera, breite: f64, hoehe: f64) -> Kasten {
 }
 
 /// Das Bild der offenen Ebene der offenen Datei, mit Kopf (Pfad der Ebenen) und Schaltern.
+/// `bearbeiten`: Griffe, Ziehen, Verbinden und die Leiste zum Anlegen (Bauen). `werte`:
+/// was eine Frage an den Knoten zeigt (Fragen).
 #[component]
-pub fn Ebenenansicht() -> Element {
+pub fn Ebenenansicht(
+    #[props(default)] bearbeiten: bool,
+    #[props(default)] werte: Option<ReadSignal<Knotenwerte>>,
+) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let antwort = use_abfrage(
         move || {
@@ -343,7 +352,10 @@ pub fn Ebenenansicht() -> Element {
         Abfrage::Da(Some(Bildantwort::Lage(lage))) => rsx! {
             div { class: "ebene",
                 Ebenenpfad { kopf: Some(lage.clone()) }
-                Lagebild { lage: lage.clone() }
+                if bearbeiten {
+                    leiste::Bauleiste {}
+                }
+                Lagebild { lage: lage.clone(), bearbeiten, werte }
             }
         },
     }
@@ -443,18 +455,49 @@ struct Druck {
     treffer: Treffer,
     /// Kamera beim Drücken (zum Verschieben).
     kamera: Kamera,
+    /// Beim Bearbeiten: was das Ziehen tut (ohne: schwenken).
+    geste: Option<Geste>,
+}
+
+/// Eine Verschiebung, deren Befehl läuft: Das Bild zeigt sie, bis das neue Bild da ist
+/// oder der Befehl abgelehnt wurde.
+#[derive(Debug, Clone, PartialEq)]
+struct Vorlaeufig {
+    /// Auf welchem Bild (Zeiger der geteilten Lage).
+    bild: usize,
+    /// Stand der Ablehnungen beim Loslassen.
+    abgelehnt: u64,
+    gruppe: Vec<usize>,
+    weg: (f64, f64),
+}
+
+/// Ein Wert, der als Zahl für einen Vergleich der Identität taugt.
+fn bildnummer(b: &Geteilt<Bildlage>) -> usize {
+    Arc::as_ptr(&b.0) as usize
 }
 
 /// Das Bild einer vorbereiteten Lage: Kamera, Auswahl, Zeiger.
 #[component]
-fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
+fn Lagebild(
+    lage: Geteilt<Bildlage>,
+    bearbeiten: bool,
+    werte: Option<ReadSignal<Knotenwerte>>,
+) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let Fensterzustand {
         mut kamera,
         mut auswahl,
         mut ebene,
+        mut aendern,
         ..
     } = fenster;
+    let mut vorlaeufig = use_signal(|| None::<Vorlaeufig>);
+    // Das gezeigte Bild für Knöpfe und Tasten.
+    use_effect(use_reactive!(|lage| {
+        if ebene.peek().gezeigt.as_ref() != Some(&lage) {
+            ebene.with_mut(|e| e.gezeigt = Some(lage.clone()));
+        }
+    }));
     // Größe der Zeichenfläche, aus `onresize` (keine Browser-Messung).
     let mut mass = use_signal(|| (0.0_f64, 0.0_f64));
     // Der Knoten unter dem Zeiger: seine Linien leuchten, sein Kärtchen erscheint.
@@ -507,9 +550,34 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
     let ohne_verwendung: BTreeSet<&str> =
         b.bau.ohne_verwendung.iter().map(String::as_str).collect();
 
+    // Verschiebung beim Ziehen oder bis das neue Bild da ist.
+    let abgelehnt = aendern.read().abgelehnt;
+    let geste = druck
+        .read()
+        .as_ref()
+        .filter(|d| d.ziehen.ist_gezogen())
+        .and_then(|d| d.geste.clone());
+    let verschoben: Option<(Vec<usize>, (f64, f64))> = match &geste {
+        Some(Geste::Verschieben { gruppe, weg, .. }) => Some((gruppe.clone(), *weg)),
+        _ => vorlaeufig
+            .read()
+            .as_ref()
+            .filter(|v| v.bild == bildnummer(&lage) && v.abgelehnt == abgelehnt)
+            .map(|v| (v.gruppe.clone(), v.weg)),
+    };
+    let versatz = |i: usize| {
+        verschoben
+            .as_ref()
+            .and_then(|(g, w)| g.contains(&i).then_some(*w))
+    };
+    let werte_jetzt = werte.as_ref().map(|w| w.read());
+    let wert_von = |i: usize| {
+        let w = werte_jetzt.as_ref()?;
+        w.get(b.namen.get(i)?).cloned()
+    };
     let ohne_schrift = k.zoom() < OHNE_SCHRIFT;
     // Knoten im Blickfeld.
-    let knoten: Vec<(usize, Knotenzustand)> = b
+    let knoten: Vec<(usize, Knotenzustand, Option<zeichnung::Knotenwert>)> = b
         .lage
         .knoten
         .iter()
@@ -520,12 +588,12 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
                 gewaehlt: gewaehlt.contains(&i),
                 markiert: mehrere && gewaehlt.contains(&i),
                 nah: nah.contains(&i),
-                bearbeitbar: false,
+                bearbeitbar: bearbeiten,
                 einfach: ohne_schrift,
                 ohne_verwendung: matches!(&kn.element, Ebenenelement::Groesse(g) if ohne_verwendung.contains(g.name.als_str())),
-                versatz: None,
+                versatz: versatz(i),
             };
-            (i, zustand)
+            (i, zustand, wert_von(i))
         })
         .collect();
     let linienklasse = |a: usize, bb: usize, grund: &str| {
@@ -542,7 +610,12 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
         .linien
         .iter()
         .filter(|l| sichtbar(l.a) && sichtbar(l.b) && im_feld(&l.umfang))
-        .map(|l| (linienklasse(l.a, l.b, l.art.klasse()), l.zug(None, None)))
+        .map(|l| {
+            (
+                linienklasse(l.a, l.b, l.art.klasse()),
+                l.zug(versatz(l.a), versatz(l.b)),
+            )
+        })
         .collect();
     let direkte: Vec<(String, String, String)> = if bloecke_aus {
         b.direkte
@@ -621,29 +694,99 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
         "bild ebene-svg"
     };
 
+    // Gummilinie oder Rahmen während des Ziehens.
+    let vorschau = match &geste {
+        Some(Geste::Linie { von, bis }) => {
+            let start = match von {
+                Quelle::Knoten(n) => treffer::anfasser(&b.lage, *n),
+                Quelle::Platz { teil, innen } => b.lage.knoten.get(*teil).and_then(|kn| {
+                    let Ebenenelement::Teil { anschluesse, .. } = &kn.element else {
+                        return None;
+                    };
+                    kn.plaetze
+                        .iter()
+                        .zip(anschluesse)
+                        .find(|(_, a)| &a.name == innen)
+                        .map(|(p, _)| Lagepunkt { x: p.x, y: p.y })
+                }),
+            };
+            start.map(|a| {
+                rsx! { line { class: "gummi", x1: a.x, y1: a.y, x2: bis.x, y2: bis.y } }
+            })
+        }
+        Some(Geste::Rahmen { start, bis }) => Some(rsx! {
+            rect {
+                class: "rahmen",
+                x: start.x.min(bis.x),
+                y: start.y.min(bis.y),
+                width: (start.x - bis.x).abs(),
+                height: (start.y - bis.y).abs(),
+            }
+        }),
+        Some(Geste::Verschieben { .. }) | None => None,
+    };
+
     // Zeiger: eine Fläche nimmt alles ab; Treffer rechnet Rust.
     let treffer_bei = {
         let lage = lage.clone();
-        move |p: Schirmpunkt| {
+        move |p: Schirmpunkt, griffe: bool| {
             let k = *kamera.peek();
             let stand = ebene.peek();
             let (ba, ia) = (stand.bloecke_aus, stand.innen_aus);
-            treffer::treffer(&lage.0.lage, k.zur_lage(p), k.zoom(), false, |i| {
+            treffer::treffer(&lage.0.lage, k.zur_lage(p), k.zoom(), griffe, |i| {
                 lage.0.sichtbar(i, ba, ia)
             })
         }
     };
     let drueck = {
         let treffer_bei = treffer_bei.clone();
+        let lage = lage.clone();
         move |e: PointerEvent| {
             if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
                 return;
             }
             let p = schirmpunkt(e.data().as_ref());
+            let k = *kamera.peek();
+            let t = treffer_bei(p, bearbeiten);
+            let lp = k.zur_lage(p);
+            let geste = if bearbeiten {
+                match &t {
+                    Treffer::Anfasser(n) => Some(Geste::Linie {
+                        von: Quelle::Knoten(*n),
+                        bis: lp,
+                    }),
+                    Treffer::Platz { teil, innen } => Some(Geste::Linie {
+                        von: Quelle::Platz {
+                            teil: *teil,
+                            innen: innen.clone(),
+                        },
+                        bis: lp,
+                    }),
+                    Treffer::Knoten(n) => {
+                        let gewaehlt: Vec<usize> =
+                            lage.0.gewaehlte(&auswahl.peek()).into_iter().collect();
+                        Some(Geste::Verschieben {
+                            gruppe: bearbeiten::gruppe(*n, &gewaehlt),
+                            start: lp,
+                            weg: (0.0, 0.0),
+                        })
+                    }
+                    Treffer::Grund if e.modifiers().shift() => {
+                        Some(Geste::Rahmen { start: lp, bis: lp })
+                    }
+                    Treffer::Grund => None,
+                }
+            } else {
+                None
+            };
+            if ueber.peek().is_some() {
+                ueber.set(None);
+            }
             druck.set(Some(Druck {
                 ziehen: Ziehen::ab(p),
-                treffer: treffer_bei(p),
-                kamera: *kamera.peek(),
+                treffer: t,
+                kamera: k,
+                geste,
             }));
         }
     };
@@ -654,15 +797,33 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
             let laufend = druck.peek().clone();
             if let Some(d) = laufend {
                 let z = d.ziehen.nach(p);
-                if z.ist_gezogen() && d.treffer == Treffer::Grund {
-                    kamera.set(d.kamera.geschwenkt(p.x - z.ab.x, p.y - z.ab.y));
-                }
-                if z != d.ziehen {
-                    druck.set(Some(Druck { ziehen: z, ..d }));
+                let lp = kamera.peek().zur_lage(p);
+                let geste = match d.geste.clone() {
+                    Some(Geste::Verschieben { gruppe, start, .. }) => Some(Geste::Verschieben {
+                        gruppe,
+                        start,
+                        weg: (lp.x - start.x, lp.y - start.y),
+                    }),
+                    Some(Geste::Linie { von, .. }) => Some(Geste::Linie { von, bis: lp }),
+                    Some(Geste::Rahmen { start, .. }) => Some(Geste::Rahmen { start, bis: lp }),
+                    None => {
+                        if z.ist_gezogen() && d.treffer == Treffer::Grund {
+                            kamera.set(d.kamera.geschwenkt(p.x - z.ab.x, p.y - z.ab.y));
+                        }
+                        None
+                    }
+                };
+                let neu = Druck {
+                    ziehen: z,
+                    geste,
+                    ..d
+                };
+                if Some(&neu) != druck.peek().as_ref() {
+                    druck.set(Some(neu));
                 }
                 return;
             }
-            let n = treffer_bei(p).knoten();
+            let n = treffer_bei(p, false).knoten();
             if *ueber.peek() != n {
                 ueber.set(n);
             }
@@ -670,11 +831,60 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
     };
     let lass_los = {
         let lage = lage.clone();
+        let treffer_bei = treffer_bei.clone();
         move |e: PointerEvent| {
             let Some(d) = druck.take() else {
                 return;
             };
             if d.ziehen.ist_gezogen() {
+                let Some(geste) = d.geste else {
+                    return;
+                };
+                let b = &lage.0;
+                match geste {
+                    Geste::Verschieben { gruppe, weg, .. } => {
+                        vorlaeufig.set(Some(Vorlaeufig {
+                            bild: bildnummer(&lage),
+                            abgelehnt: aendern.peek().abgelehnt,
+                            gruppe: gruppe.clone(),
+                            weg,
+                        }));
+                        crate::aendern::fuehre(
+                            fenster,
+                            aktion::ziel(b),
+                            protokoll::Befehl::Lage(bearbeiten::orte(&b.lage, &gruppe, weg)),
+                            t!("Lage gespeichert", "Layout saved"),
+                        );
+                    }
+                    Geste::Linie { von, bis } => {
+                        let ziel = treffer_bei(schirmpunkt(e.data().as_ref()), true);
+                        match bearbeiten::linie_los(&b.lage, &von, &ziel, bis) {
+                            Ergebnis::Befehl { befehl, text } => {
+                                crate::aendern::fuehre(fenster, aktion::ziel(b), befehl, text);
+                            }
+                            Ergebnis::Formel { groessen, ort } => {
+                                let _ = aktion::oeffne(
+                                    fenster,
+                                    aktion::Dialog::Formel { groessen, ort },
+                                );
+                            }
+                            Ergebnis::Hinweis(text) => aendern.with_mut(|a| a.melde(text, false)),
+                            Ergebnis::Nichts => {}
+                        }
+                    }
+                    Geste::Rahmen { start, bis } => {
+                        let stand = ebene.peek();
+                        let (ba, ia) = (stand.bloecke_aus, stand.innen_aus);
+                        drop(stand);
+                        let drin =
+                            treffer::im_rahmen(&b.lage, start, bis, |i| b.sichtbar(i, ba, ia));
+                        let neu = auswahl
+                            .peek()
+                            .clone()
+                            .mit(drin.iter().filter_map(|n| b.namen.get(*n).cloned()));
+                        auswahl.set(neu);
+                    }
+                }
                 return;
             }
             let m = e.modifiers();
@@ -698,7 +908,7 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
         let lage = lage.clone();
         let treffer_bei = treffer_bei.clone();
         move |e: MouseEvent| {
-            let Some(n) = treffer_bei(schirmpunkt(e.data().as_ref())).knoten() else {
+            let Some(n) = treffer_bei(schirmpunkt(e.data().as_ref()), false).knoten() else {
                 return;
             };
             if let Some(Ebenenelement::Teil { name, baustein, .. }) =
@@ -745,6 +955,7 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
                         let neu = (s.width, s.height);
                         if *mass.peek() != neu {
                             mass.set(neu);
+                            ebene.with_mut(|e| e.flaeche = neu);
                         }
                     }
                 },
@@ -773,9 +984,10 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
                         for (c, s) in stummel {
                             line { class: c, x1: s.von.x, y1: s.von.y, x2: s.nach.x, y2: s.nach.y }
                         }
-                        for (nr, zustand) in knoten {
-                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand }
+                        for (nr, zustand, wert) in knoten {
+                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert }
                         }
+                        {vorschau}
                     }
                 }
             }
@@ -789,6 +1001,13 @@ fn Lagebild(lage: Geteilt<Bildlage>) -> Element {
             }
             if let Some(karte) = karte {
                 Uebersicht { karte }
+            }
+            if bearbeiten {
+                div { class: "bild-ueber",
+                    leiste::Bilddialog {}
+                    leiste::Vorschaukarte {}
+                    leiste::Rueckmeldung {}
+                }
             }
         }
         div { class: "ebene-schalter",

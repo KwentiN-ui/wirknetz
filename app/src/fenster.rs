@@ -62,6 +62,9 @@ pub struct Fensterzustand {
     pub ebene: Signal<Ebenenstand>,
     /// Die Fragen je Datei und die Antwort auf die offene (Vorwahl Fragen).
     pub fragen: crate::fragen::Fragenzustand,
+    /// Befehle an das Projekt: Rückgängig/Wiederholen, Rückmeldung, Vorschau
+    /// ([`crate::aendern`]). Gemeinsam für alle Vorwahlen.
+    pub aendern: Signal<crate::aendern::Aenderungsstand>,
 }
 
 impl Fensterzustand {
@@ -72,11 +75,18 @@ impl Fensterzustand {
             mut auswahl,
             mut kamera,
             mut ebene,
+            mut aendern,
             ..
         } = self;
         auswahl.set(Auswahl::default());
         kamera.set(Kamera::default());
         ebene.set(Ebenenstand::default());
+        // Die Geschichte bleibt: Rückgängig prüft den Text jeder Datei selbst.
+        aendern.with_mut(|a| {
+            a.meldung = None;
+            a.vorschau = None;
+            a.zeige.clear();
+        });
     }
 }
 
@@ -115,10 +125,13 @@ pub fn Fenster() -> Element {
         kamera: Signal::new(Kamera::default()),
         ebene: Signal::new(Ebenenstand::default()),
         fragen: crate::fragen::Fragenzustand::neu(),
+        aendern: Signal::new(crate::aendern::Aenderungsstand::default()),
     });
     // Die Dateiliste unter dem Dateinamen in der Kopfleiste (Klick oder Strg+O). Liegt
     // hier oben, damit Strg+O überall im Fenster wirkt.
     let mut dateien_auf = use_signal(|| false);
+    // Das Wurzel-Element, das die Tasten fängt (Fokus zurück nach einem Formular).
+    let mut wurzel = use_context_provider(|| crate::tasten::Wurzel(Signal::new(None)));
     use_hook(move || {
         if let Some(ziel) = try_consume_context::<Start>().and_then(|s| s.0) {
             oeffne(zustand, ziel);
@@ -149,17 +162,44 @@ pub fn Fenster() -> Element {
             // wurde.
             tabindex: "-1",
             onmounted: move |e| async move {
-                let _ = e.data().set_focus(true).await;
+                let daten = e.data();
+                wurzel.0.set(Some(std::rc::Rc::clone(&daten)));
+                let _ = daten.set_focus(true).await;
             },
             onkeydown: move |e| {
-                let strg = e.modifiers().ctrl() || e.modifiers().meta();
-                if strg && matches!(e.key(), Key::Character(ref c) if c.eq_ignore_ascii_case("o")) {
-                    e.prevent_default();
-                    if offen {
-                        dateien_auf.toggle();
+                let m = e.modifiers();
+                let Some(k) = crate::tasten::kuerzel(
+                    &e.key(),
+                    m.ctrl() || m.meta(),
+                    m.shift(),
+                    m.alt(),
+                    *zustand.vorwahl.peek(),
+                ) else {
+                    return;
+                };
+                let getan = match k {
+                    crate::tasten::Kuerzel::DateiWaehlen => {
+                        if offen {
+                            dateien_auf.toggle();
+                        }
+                        offen
                     }
-                } else if e.key() == Key::Escape && dateien_auf() {
-                    dateien_auf.set(false);
+                    crate::tasten::Kuerzel::Rueckgaengig => {
+                        crate::aendern::rueckgaengig(zustand);
+                        true
+                    }
+                    crate::tasten::Kuerzel::Wiederholen => {
+                        crate::aendern::wiederholen(zustand);
+                        true
+                    }
+                    crate::tasten::Kuerzel::Abbrechen if dateien_auf() => {
+                        dateien_auf.set(false);
+                        true
+                    }
+                    andere => crate::ebene::aktion::taste(zustand, andere),
+                };
+                if getan {
+                    e.prevent_default();
                 }
             },
             style { {crate::STIL} }

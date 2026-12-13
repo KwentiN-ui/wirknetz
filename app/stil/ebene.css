@@ -109,3 +109,43 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .ebene-svg .knoten rect.umriss { fill: #fff; stroke: #9aa0a6; stroke-width: 1.5; }
 .ebene-svg .knoten.teil rect.umriss { fill: var(--flaeche); }
 .ebene-svg .knoten.block rect.umriss { stroke: var(--text); }
+
+/* Werte einer Frage an den Knoten */
+.ebene-svg .knotenwert { font-size: 11px; fill: var(--akzent-dunkel); font-weight: 600; }
+.ebene-svg .rolle { font-size: 12px; font-weight: 700; }
+.ebene-svg .rolle.bekannt { fill: #2f7d3a; }
+.ebene-svg .rolle.gesucht { fill: #b35c00; }
+.ebene-svg .rolle.frei { fill: var(--leise); }
+.ebene-svg .ampel-gut rect { stroke: #2f7d3a; }
+.ebene-svg .ampel-knapp rect { stroke: #c48a00; }
+.ebene-svg .ampel-verletzt rect { stroke: #c0392b; stroke-width: 2; }
+
+/* Bearbeiten im Bild */
+.bauleiste { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--linie-leise); }
+.bauleiste button { min-height: 26px; padding: 0 0.55rem; font-size: 13px; }
+.bauleiste button.zeichen { width: 28px; padding: 0; font-size: 15px; }
+.bauleiste .trenner { width: 1px; height: 18px; background: var(--linie); margin: 0 0.2rem; }
+.ebene-svg .gummi { stroke: var(--akzent); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.ebene-svg .rahmen { fill: rgba(31, 95, 191, 0.08); stroke: var(--akzent); stroke-dasharray: 4 3; }
+.ebene-svg .knoten.bearbeitbar { cursor: move; }
+.bild-ueber { position: absolute; left: 0.5rem; bottom: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; max-width: 30rem; z-index: 5; pointer-events: none; }
+.bild-ueber > * { pointer-events: auto; }
+.bilddialog, .vorschaukarte { background: #fff; border: 1px solid var(--linie); border-radius: var(--r); box-shadow: var(--schatten); padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.bilddialog h4 { margin: 0; font-size: 13px; }
+.bilddialog label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 12px; color: var(--leise); }
+.bilddialog label.kreuz { flex-direction: row; align-items: center; }
+.bilddialog .zeile { display: flex; gap: 0.5rem; }
+.bilddialog .zeile label { flex: 1; }
+.bilddialog .mono, .vorschaukarte .mono { font-family: var(--mono); }
+.knoepfe { display: flex; gap: 0.4rem; }
+.bausteinliste { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow: auto; }
+.bausteinliste button { width: 100%; display: flex; gap: 0.5rem; align-items: center; border: 0; background: transparent; text-align: left; }
+.bausteinliste button:hover { background: var(--flaeche); }
+.bausteinliste .rechts { margin-left: auto; font-size: 11px; }
+.rueckmeldung { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; background: #fff; border: 1px solid var(--linie); border-left: 3px solid var(--steigt); border-radius: var(--r-klein); box-shadow: var(--schatten); padding: 0.35rem 0.5rem; font-size: 13px; }
+.rueckmeldung.fehler { border-left-color: var(--fehler); }
+.rueckmeldung button { min-height: 24px; font-size: 12px; }
+
+.ebene-feld, .ebene-feld svg { user-select: none; -webkit-user-select: none; }
+.bauleiste .laeuft { min-width: 6rem; font-size: 12px; }
+.vorschaukarte label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 12px; color: var(--leise); }

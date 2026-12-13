@@ -11,6 +11,7 @@
 // Zuerst, damit das Makro `t!` in allen Modulen darunter gilt.
 #[macro_use]
 pub mod sprache;
+pub mod aendern;
 pub mod arbeit;
 pub mod auswahl;
 pub mod bauen;
@@ -23,6 +24,7 @@ pub mod format;
 pub mod fragen;
 pub mod projekt;
 pub mod start;
+pub mod tasten;
 pub mod werkbank;
 pub mod zeiger;
 
