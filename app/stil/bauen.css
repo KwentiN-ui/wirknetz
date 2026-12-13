@@ -87,7 +87,7 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-beschreibung { color: var(--text); }
 .punkte-zeichen { font-family: var(--mono); font-size: 12px; color: var(--leise); }
 .punkte-einheit { color: var(--leise); font-size: 12px; }
-.punkte-wert { width: 7rem; min-height: 24px; font-family: var(--mono); font-size: 12px; text-align: right; }
+.punkte-wert { width: 9rem; min-height: 24px; font-family: var(--mono); font-size: 12px; text-align: right; }
 .punkte-wert.ausserhalb { border-color: var(--warnung); background: #fff8e6; }
 .punkte-wert.folge { color: var(--leise); font-style: italic; }
 .punkte-wert.widerspricht { border-color: var(--fehler); }
@@ -145,3 +145,6 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .teilform-tabelle button.stern { border: 0; background: transparent; min-height: 22px; padding: 0 0.2rem; color: var(--blass); }
 .teilform-tabelle button.stern.an { color: #e3a008; }
 .teilform-knoepfe button.klein { min-height: 22px; font-size: 12px; }
+.punkte-rueckmeldung { flex: 1 1 14rem; min-width: 0; }
+.punkte-rueckmeldung .rueckmeldung { box-shadow: none; flex-wrap: nowrap; padding: 0.1rem 0.4rem; }
+.punkte-rueckmeldung .rueckmeldung > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }

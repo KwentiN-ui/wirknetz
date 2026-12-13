@@ -72,6 +72,15 @@ pub fn Katalogtabelle(
         ),
     };
     let n_spalten = spalten.len();
+    let einheiten: Vec<String> = (0..n_spalten)
+        .map(|j| {
+            katalog
+                .spalten
+                .get(j)
+                .and_then(|i| i.as_ref().map(|i| i.einheit.clone()))
+                .unwrap_or_default()
+        })
+        .collect();
     let namen: Vec<String> = zeilen.iter().map(|z| z.0.clone()).collect();
     let werte: Vec<Vec<f64>> = zeilen.iter().map(|z| z.1.clone()).collect();
     let folge = reihenfolge(&namen, &werte, sortierung());
@@ -216,7 +225,12 @@ pub fn Katalogtabelle(
                                                 katalog: name.clone(),
                                                 zeile: zeile.clone(),
                                                 spalte: spalten.get(j).cloned().unwrap_or_default(),
-                                                text: spalten_text.get(j).and_then(|s| s.get(i)).map(|t| anzeige(&ohne_nullen(t))).unwrap_or_default(),
+                                                text: zw.get(j).copied().filter(|w| w.is_finite()).map_or_else(
+                                                    || spalten_text.get(j).and_then(|s| s.get(i)).map(|t| anzeige(&ohne_nullen(t))).unwrap_or_default(),
+                                                    |w| super::hilfe::mit_einheit(&w.to_string(), &einheiten.get(j).cloned().unwrap_or_default()),
+                                                ),
+                                                roh: zw.get(j).map(ToString::to_string).unwrap_or_default(),
+                                                einheit: einheiten.get(j).cloned().unwrap_or_default(),
                                                 sprung: katalog.stellen.get(i).and_then(|o| o.werte.get(j)).map(|w| w.0),
                                                 bearbeitbar,
                                             }
@@ -294,19 +308,14 @@ pub fn Katalogtabelle(
     }
 }
 
-/// Kopf einer Katalogspalte: Beschreibung, Zeichen, Einheit.
+/// Kopf einer Katalogspalte: Beschreibung und Zeichen (die Einheit steht an den Werten).
 #[component]
 fn Spaltenkopf(info: Option<protokoll::GroesseInfo>, name: String) -> Element {
-    let (beschreibung, einheit) = info.map_or((String::new(), String::new()), |i| {
-        (i.beschreibung, crate::format::einheit_schoen(&i.einheit))
-    });
+    let beschreibung = info.map(|i| i.beschreibung).unwrap_or_default();
     rsx! {
         span { class: "punkte-beschreibung", "{beschreibung}" }
         " "
         code { "{name}" }
-        if !einheit.is_empty() && einheit != "1" {
-            span { class: "punkte-einheit", " [{einheit}]" }
-        }
     }
 }
 
@@ -318,6 +327,9 @@ fn Katalogzelle(
     zeile: String,
     spalte: String,
     text: String,
+    /// Der Wert in der Einheit der Spalte, wie ihn der Kern liest.
+    roh: String,
+    einheit: String,
     sprung: Option<usize>,
     bearbeitbar: bool,
 ) -> Element {
@@ -354,8 +366,18 @@ fn Katalogzelle(
                 },
                 ondoubleclick: move |_| { if let Some(n) = sprung { zum_code(fenster, n); } },
                 onchange: move |_| {
-                    let neu = protokoll::dezimalpunkt(wert.peek().trim()).into_owned();
-                    if neu.is_empty() || neu == protokoll::dezimalpunkt(&text) {
+                    let eingabe = wert.peek().trim().to_owned();
+                    let neu = match crate::eingabe::in_einheit(&eingabe, &einheit) {
+                        crate::eingabe::Umgerechnet::Zahl(t) => t,
+                        crate::eingabe::Umgerechnet::OhneEinheit => eingabe,
+                        crate::eingabe::Umgerechnet::Fehler(f) => {
+                            fenster.aendern.clone().with_mut(|a| a.melde(f, true));
+                            return;
+                        }
+                    };
+                    let neu = protokoll::dezimalpunkt(&neu).into_owned();
+                    let gleich = neu.parse::<f64>().ok().zip(roh.parse::<f64>().ok()).is_some_and(|(a, b)| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()));
+                    if neu.is_empty() || neu == roh || gleich {
                         return;
                     }
                     aendere(&fenster, &datei, Katalogaenderung::Zelle { katalog: katalog.clone(), zeile: zeile.clone(), spalte: spalte.clone(), wert: neu }, t!("Wert gesetzt (Strg+Z holt ihn zurück)", "Value set (Ctrl+Z brings it back)"));

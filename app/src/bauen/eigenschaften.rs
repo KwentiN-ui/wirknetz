@@ -229,12 +229,18 @@ pub fn Eigenschaften() -> Element {
 /// Nichts gewählt: ein Satz dazu und die Bilanz der Ebene.
 #[component]
 fn Leer(karte: Karte) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let punkte = (fenster.code.ansicht)() == crate::code::Mittelansicht::Punkte;
     let bau = karte.bau();
     let bilanz = bau
         .bilanz
         .map(|z| bilanz_satz(z, karte.im_baustein()) + &werkzeug_anteil(&bau.werkzeuge));
     rsx! {
-        p { class: "rest", {t!("Wähle ein Element im Bild der Ebene.", "Pick an element in the level picture.")} }
+        if punkte {
+            p { class: "rest", {t!("Klick auf eine Zeile der Tabelle zeigt hier ihre Größe.", "Clicking a row of the table shows its quantity here.")} }
+        } else {
+            p { class: "rest", {t!("Wähle ein Element im Bild der Ebene.", "Pick an element in the level picture.")} }
+        }
         if let Some(t) = bilanz { p { class: "bilanz", "{t}" } }
     }
 }

@@ -162,12 +162,13 @@ pub fn uebertrag(von: &Teilform, nach: &str) -> Vec<Punktsetzung> {
 /// ersten an.
 #[must_use]
 pub fn setzbefehl(punkt: Option<&PunktName>, aenderungen: Vec<Punktsetzung>) -> Befehl {
-    match punkt {
-        Some(p) => Befehl::PunktWerte {
+    if let Some(p) = punkt {
+        Befehl::PunktWerte {
             punkt: p.to_string(),
             aenderungen,
-        },
-        None => {
+        }
+    } else {
+        {
             let mut werte = Vec::new();
             let mut wahlen = Vec::new();
             for a in aenderungen {
@@ -188,12 +189,18 @@ pub fn setzbefehl(punkt: Option<&PunktName>, aenderungen: Vec<Punktsetzung>) -> 
 }
 
 /// Schreibt `aenderungen` in den Punkt des Formulars.
-fn setze(fenster: Fensterzustand, form: &Teilform, datei: &DateiPfad, aenderungen: Vec<Punktsetzung>, erledigt: &str) {
+fn setze(
+    fenster: &Fensterzustand,
+    form: &Teilform,
+    datei: &DateiPfad,
+    aenderungen: Vec<Punktsetzung>,
+    erledigt: &str,
+) {
     if aenderungen.is_empty() {
         return;
     }
     aendern::fuehre(
-        fenster,
+        *fenster,
         Ziel {
             datei: datei.clone(),
             ebene: protokoll::Ebenenwahl::Oberste,
@@ -251,7 +258,9 @@ pub fn TeilFormular(
     };
     let form = use_abfrage(anfrage, hole);
     let f = match &*form.read() {
-        Abfrage::Laeuft => return rsx! { p { class: "rest", {t!("Lade das Teil …", "Loading the part …")} } },
+        Abfrage::Laeuft => {
+            return rsx! { p { class: "rest", {t!("Lade das Teil …", "Loading the part …")} } };
+        }
         Abfrage::Ausgefallen | Abfrage::Da(None) => {
             return rsx! { p { class: "fehler", {t!("Das Teil ließ sich nicht lesen.", "The part could not be read.")} } };
         }
@@ -267,15 +276,25 @@ pub fn TeilFormular(
                 ziel_baustein.clone(),
                 Befehl::Symbol(neu),
                 if an {
-                    t!("Kennwert im Symbol des Bausteins (gilt für jedes Teil; Strg+Z holt es zurück)", "Key value in the component's symbol (applies to every part; Ctrl+Z brings it back)")
+                    t!(
+                        "Kennwert im Symbol des Bausteins (gilt für jedes Teil; Strg+Z holt es zurück)",
+                        "Key value in the component's symbol (applies to every part; Ctrl+Z brings it back)"
+                    )
                 } else {
-                    t!("Kennwert aus dem Symbol genommen", "Key value removed from the symbol")
+                    t!(
+                        "Kennwert aus dem Symbol genommen",
+                        "Key value removed from the symbol"
+                    )
                 },
             ),
             Err(t) => fenster.aendern.clone().with_mut(|a| a.melde(t, true)),
         }
     });
-    let gewaehlt = f.punkt.as_ref().map(ToString::to_string).unwrap_or_default();
+    let gewaehlt = f
+        .punkt
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default();
     let n_ergebnisse = f.ergebnisse.len();
     let bearbeitbar = f.bearbeitbar;
     rsx! {
@@ -326,7 +345,7 @@ pub fn TeilFormular(
                                         move |e: FormEvent| {
                                             let zeile = e.value();
                                             let s = if zeile.is_empty() { Punktsetzung::OhneWahl { auswahl: name.clone() } } else { Punktsetzung::Wahl { auswahl: name.clone(), zeile } };
-                                            setze(fenster, &f2, &datei, vec![s], t!("Zeile gewählt (Strg+Z holt die alte zurück)", "Row picked (Ctrl+Z brings the old one back)"));
+                                            setze(&fenster, &f2, &datei, vec![s], t!("Zeile gewählt (Strg+Z holt die alte zurück)", "Row picked (Ctrl+Z brings the old one back)"));
                                         }
                                     },
                                     option { value: "", selected: a.gewaehlt.is_none(), "—" }
@@ -390,7 +409,12 @@ pub fn TeilFormular(
 /// Knöpfe „Werte von … holen“ und „Werte nach … geben“ für ein anderes Teil desselben
 /// Bausteins.
 #[component]
-fn Geschwister(form: Teilform, datei: DateiPfad, geschwister: String, bearbeitbar: bool) -> Element {
+fn Geschwister(
+    form: Teilform,
+    datei: DateiPfad,
+    geschwister: String,
+    bearbeitbar: bool,
+) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let g = geschwister;
     let holen = {
@@ -404,17 +428,24 @@ fn Geschwister(form: Teilform, datei: DateiPfad, geschwister: String, bearbeitba
             else {
                 return;
             };
-            let anfrage = TeilformAnfrage { datei: datei.clone(), teil: g.clone(), punkt: form.punkt.clone() };
+            let anfrage = TeilformAnfrage {
+                datei: datei.clone(),
+                teil: g.clone(),
+                punkt: form.punkt.clone(),
+            };
             let (form, datei, g) = (form.clone(), datei.clone(), g.clone());
             let _ = dioxus::dioxus_core::spawn_forever(async move {
                 let von = im_hintergrund(move || ordner.bestand().teilform(&anfrage)).await;
                 if let Some(Ok(von)) = von {
                     setze(
-                        fenster,
+                        &fenster,
                         &form,
                         &datei,
                         uebertrag(&von, &form.teil),
-                        &t!(format!("Werte von {g} geholt (Strg+Z holt die alten zurück)"), format!("Values taken from {g} (Ctrl+Z brings the old ones back)")),
+                        &t!(
+                            format!("Werte von {g} geholt (Strg+Z holt die alten zurück)"),
+                            format!("Values taken from {g} (Ctrl+Z brings the old ones back)")
+                        ),
                     );
                 }
             });
@@ -424,11 +455,14 @@ fn Geschwister(form: Teilform, datei: DateiPfad, geschwister: String, bearbeitba
         let (form, datei, g) = (form.clone(), datei.clone(), g.clone());
         move |_| {
             setze(
-                fenster,
+                &fenster,
                 &form,
                 &datei,
                 uebertrag(&form, &g),
-                &t!(format!("Werte nach {g} gegeben (Strg+Z holt die alten zurück)"), format!("Values given to {g} (Ctrl+Z brings the old ones back)")),
+                &t!(
+                    format!("Werte nach {g} gegeben (Strg+Z holt die alten zurück)"),
+                    format!("Values given to {g} (Ctrl+Z brings the old ones back)")
+                ),
             );
         }
     };
@@ -446,8 +480,17 @@ fn Geschwister(form: Teilform, datei: DateiPfad, geschwister: String, bearbeitba
 
 /// Zelle mit Zeichen vorn (mono), Art als Chip und der Beschreibung klein darunter.
 #[component]
-fn Namenszelle(innen: String, beschreibung: String, voll: String, chip: Option<(&'static str, &'static str)>) -> Element {
-    let titel = if beschreibung.is_empty() { voll.clone() } else { format!("{beschreibung} ({voll})") };
+fn Namenszelle(
+    innen: String,
+    beschreibung: String,
+    voll: String,
+    chip: Option<(&'static str, &'static str)>,
+) -> Element {
+    let titel = if beschreibung.is_empty() {
+        voll.clone()
+    } else {
+        format!("{beschreibung} ({voll})")
+    };
     rsx! {
         td { class: "beschreibung", title: "{titel}",
             span { class: "zeichen", "{innen}" }
@@ -466,7 +509,10 @@ fn Namenszelle(innen: String, beschreibung: String, voll: String, chip: Option<(
 #[component]
 fn Stern(innen: String, an: bool, los: Callback<(String, bool)>, bearbeitbar: bool) -> Element {
     let titel = if an {
-        t!("Kein Kennwert mehr in der Teil-Box", "No longer a key value in the part box")
+        t!(
+            "Kein Kennwert mehr in der Teil-Box",
+            "No longer a key value in the part box"
+        )
     } else {
         t!(
             "Als Kennwert in die Teil-Box (schreibt einen Text ins Symbol des Bausteins)",
@@ -546,11 +592,25 @@ fn Eingabezeile(
             }
             gesendet.set(Some(neu.clone()));
             let s = if neu.is_empty() {
-                Punktsetzung::OhneWert { groesse: groesse.clone() }
+                Punktsetzung::OhneWert {
+                    groesse: groesse.clone(),
+                }
             } else {
-                Punktsetzung::Wert { groesse: groesse.clone(), wert: neu }
+                Punktsetzung::Wert {
+                    groesse: groesse.clone(),
+                    wert: neu,
+                }
             };
-            setze(fenster, &form, &datei, vec![s], t!("Wert gesetzt (Strg+Z holt ihn zurück)", "Value set (Ctrl+Z brings it back)"));
+            setze(
+                &fenster,
+                &form,
+                &datei,
+                vec![s],
+                t!(
+                    "Wert gesetzt (Strg+Z holt ihn zurück)",
+                    "Value set (Ctrl+Z brings it back)"
+                ),
+            );
         }
     };
     let setze_wert = use_callback(move |()| setze_wert());
@@ -603,8 +663,13 @@ mod tests {
     #[test]
     fn ohne_punkt_legt_einen_an() {
         let s = vec![
-            Punktsetzung::Wert { groesse: "s1.T".into(), wert: "2".into() },
-            Punktsetzung::OhneWert { groesse: "s1.U".into() },
+            Punktsetzung::Wert {
+                groesse: "s1.T".into(),
+                wert: "2".into(),
+            },
+            Punktsetzung::OhneWert {
+                groesse: "s1.U".into(),
+            },
         ];
         match setzbefehl(None, s.clone()) {
             Befehl::PunktAnlegen { werte, wahlen, .. } => {
