@@ -3,7 +3,7 @@
 //!
 //! Die Oberfläche läuft nativ und ruft `dienst` direkt auf, ohne HTTP. Gerechnet wird auf
 //! Arbeitsfäden, die Ansicht wartet nie. Regeln für den späteren Wechsel auf Dioxus Native
-//! (Blitz): kein `web-sys`, kein JavaScript außer im Modul der Codeansicht, Zeichnen und
+//! (Blitz): kein `web-sys`, kein JavaScript außer im Modul der Codeansicht (`code::bruecke`), Zeichnen und
 //! Ziehen rechnen in Rust, schlichtes CSS (flex, grid, Variablen).
 
 #![forbid(unsafe_code)]
@@ -15,6 +15,7 @@ pub mod aendern;
 pub mod arbeit;
 pub mod auswahl;
 pub mod bauen;
+pub mod code;
 pub mod dateiwahl;
 pub mod ebene;
 pub mod eingabe;
@@ -34,7 +35,8 @@ use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 /// Blitz).
 const STIL: &str = concat!(
     include_str!("../stil/app.css"),
-    include_str!("../stil/ebene.css")
+    include_str!("../stil/ebene.css"),
+    include_str!("../stil/code.css")
 );
 
 /// Das Symbol der App (aus `app/symbole/`, Quelle `wirknetz.svg`).

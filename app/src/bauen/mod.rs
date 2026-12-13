@@ -7,7 +7,6 @@ use dioxus::prelude::*;
 
 use crate::arbeit::Abfrage;
 use crate::dateiwahl::{fehlertext, use_dateiliste};
-use crate::ebene::Ebenenansicht;
 use crate::fenster::{Felderinhalt, Fensterzustand};
 
 use baum::Baum;
@@ -18,7 +17,7 @@ pub fn felder() -> Felderinhalt {
     Felderinhalt {
         titel_links: t!("Aufbau", "Structure").to_owned(),
         links: rsx! { Baum {} },
-        mitte: rsx! { Ebenenansicht { bearbeiten: true } },
+        mitte: rsx! { crate::code::BauenMitte {} },
         titel_rechts: t!("Eigenschaften", "Properties").to_owned(),
         rechts: rsx! {},
         titel_unten: t!("Meldungen", "Messages").to_owned(),
