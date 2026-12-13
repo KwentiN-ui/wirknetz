@@ -110,6 +110,34 @@ pub fn antwort((ordner, frage, _): AntwortSchluessel) -> Option<Result<Antwort, 
         .then(|| ordner.0.bestand().frage(&frage))
 }
 
+/// Schlüssel der Rechnungen, die nach der Antwort nachgeladen werden (Unschärfe, Bereich):
+/// die Frage der letzten gültigen Antwort.
+pub type NachSchluessel = Option<(OrdnerZeiger, Frage, Ordnerstand)>;
+
+/// Die Unschärfe einer Antwort (unsichere bekannte Größen durchlaufen ihren Bereich).
+pub fn unschaerfe(k: NachSchluessel) -> Option<Result<protokoll::Unschaerfeantwort, String>> {
+    let (ordner, frage, _) = k?;
+    Some(
+        ordner
+            .0
+            .bestand()
+            .unschaerfe(&protokoll::UnschaerfeAnfrage { frage })
+            .map_err(|f| f.to_string()),
+    )
+}
+
+/// Die Antwort über die Bereiche der Frage.
+pub fn bereich(k: NachSchluessel) -> Option<Result<protokoll::Bereichsantwort, String>> {
+    let (ordner, frage, _) = k?;
+    Some(
+        ordner
+            .0
+            .bestand()
+            .bereich(&protokoll::BereichAnfrage { frage })
+            .map_err(|f| f.to_string()),
+    )
+}
+
 /// Schlüssel einer Suche nach Größen oder Nachweisen.
 pub type SuchSchluessel = (OrdnerZeiger, SuchAnfrage, Ordnerstand);
 

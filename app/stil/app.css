@@ -161,10 +161,10 @@ button.aktiv { background: var(--akzent-leise); border-color: var(--akzent); col
 .groesse.falsch { border-left-color: var(--fehler); background: #fde7ea; }
 .groesse-kopf { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.3rem; }
 .groesse-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.35rem; min-width: 0; }
-.groesse-zeile { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.2rem; }
-select.rolle { min-height: 26px; padding: 0 0.25rem; width: 6.5rem; flex: none; }
+.groesse-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.2rem; }
+select.rolle { min-height: 26px; padding: 0 0.25rem; width: 7.5rem; flex: none; }
 .beschreibung { line-height: 1.25; }
-.wertzeile { display: flex; align-items: center; gap: 0.3rem; flex: 1; min-width: 0; }
+.wertzeile { display: flex; align-items: center; gap: 0.3rem; flex: 1 1 9rem; min-width: 0; }
 input.wertfeld { flex: 1; width: 0; min-width: 3rem; font-family: var(--mono); }
 input.wertfeld.leer { border-color: var(--warnung); }
 .einheit { font-size: 12px; color: var(--leise); white-space: nowrap; }
@@ -216,6 +216,46 @@ dl.angaben { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.3
 dl.angaben dt { color: var(--leise); }
 dl.angaben dd { margin: 0; }
 
+/* Teil 2: Schieber, Änderung, Werkzeuge */
+input.schieber { width: 100%; margin: 0.25rem 0 0; min-height: 0; height: 16px; padding: 0; border: 0; box-shadow: none; accent-color: var(--akzent); }
+.ergebnis { display: flex; flex-direction: column; }
+.aenderung { order: 3; font-size: 12px; font-weight: 600; color: var(--akzent-dunkel); font-variant-numeric: tabular-nums; }
+.klein { font-size: 12px; }
+table.einfluss { width: 100%; font-size: 13px; }
+table.einfluss th { text-align: right; }
+table.einfluss th:first-child { text-align: left; }
+table.einfluss td.eingang { max-width: 10rem; }
+table.einfluss td.zelle { text-align: right; min-width: 4.5rem; }
+table.einfluss .zahl { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px; }
+.zellbahn { display: block; height: 4px; background: var(--flaeche-2); border-radius: 2px; margin-top: 2px; overflow: hidden; }
+.zellbahn .balken { display: block; height: 100%; background: var(--blass); }
+.zellbahn .balken.steigt { background: var(--steigt); }
+.zellbahn .balken.faellt { background: var(--senkt); }
+.reichweite ul { margin: 0.2rem 0 0.6rem; padding-left: 1.1rem; font-size: 13px; }
+.reichweite li { margin: 0.2rem 0; }
+.gang h3 { font-size: 13px; margin: 0.75rem 0 0.25rem; }
+.gang .formel { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.gang ol.schritte { padding-left: 1.2rem; font-size: 12px; }
+.gang ol.schritte li { margin: 0.25rem 0; overflow-wrap: anywhere; }
+.gang .wert { font-weight: 600; }
+
+/* Fragen Teil 2: Unschärfe und Bereich */
+.blass { opacity: 0.55; }
+.kopf-band, .kopf-von-bis { order: 4; font-size: 12px; color: var(--leise); display: flex; align-items: center; gap: 0.35rem; margin-top: 0.15rem; }
+.kopf-band.unsicher span { font-style: italic; }
+.kopf-band svg .strich { stroke: var(--leise); stroke-width: 2; }
+.kopf-band svg .marke { stroke: var(--akzent, #2b6cb0); stroke-width: 2; }
+.nachweis-satz { margin: 0.05rem 0 0.3rem 0.4rem; font-size: 12px; color: var(--leise); }
+.nachweis-satz.kippt { color: var(--warnung); }
+.nachweis-satz button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; }
+.bereich-kopf { border-left: 3px solid var(--linie); padding: 0.2rem 0.6rem; margin-bottom: 0.6rem; }
+.bereich-urteil { margin: 0 0 0.2rem 0; font-weight: 600; }
+.bereich-urteil.verletzt { color: var(--fehler, #b42318); }
+.bereich-urteil button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; }
+.spannenzeile { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.25rem; flex-wrap: wrap; }
+input.wertfeld.spanne { flex: 1 1 4rem; }
+.groesse.spannweite { border-left-style: dashed; }
+.balken.anteil { background: var(--warnung); } th.anteil select { min-height: 22px; max-width: 9rem; }
 /* Dateiwahl in der Kopfleiste */
 .datei-wahl { position: relative; }
 button.datei-knopf { display: flex; align-items: center; gap: 0.5rem; border: 1px solid transparent; background: transparent; font-family: var(--mono); font-size: 13px; max-width: 22rem; }

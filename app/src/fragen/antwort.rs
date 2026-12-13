@@ -23,6 +23,7 @@ pub fn AntwortMitte() -> Element {
         |k| k.and_then(daten::antwort),
         z.antwort,
     );
+    super::band::use_nachladen(&lage);
     // Jede gültige Antwort merken: Scheitert die nächste, bleibt sie blass stehen.
     use_effect(move || {
         let mut gute = z.gute;
@@ -87,7 +88,14 @@ pub fn AntwortMitte() -> Element {
 /// Ergebnisse, Nachweise und Hinweise einer Antwort.
 #[component]
 fn Antwortinhalt(antwort: Antwort) -> Element {
+    let lage = Fragelage::hole();
+    let bezug = (lage.zustand().bezug)();
     let a = &antwort;
+    let aenderung = |g: &protokoll::GroesseName| -> Option<String> {
+        let vorher = bezug.as_ref()?.iter().find(|(n, _)| n == g)?.1;
+        let jetzt = a.mit_zahl().find(|e| &e.gesucht == g)?.wert;
+        super::schieber::aenderung(vorher, jetzt)
+    };
     let ergebnisse = lesen::ergebnisse(a);
     let nachweise = lesen::nachweise(a);
     let altstand = match &a.rechenstand.modell {
@@ -105,9 +113,11 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
     };
     rsx! {
         if let Some(t) = altstand { p { class: "meldung hinweis", "{t}" } }
+        super::band::BereichKopf {}
         section { class: "ergebnisse",
             for e in ergebnisse {
                 div { key: "{e.name}", class: "ergebnis",
+                    if let Some(d) = aenderung(&e.name) { span { class: "aenderung", "{d}" } }
                     div { class: "ergebnis-name",
                         if !e.beschreibung.is_empty() { span { "{e.beschreibung} " } }
                         span { class: "zeichen", "{e.name}" }
@@ -127,6 +137,8 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                             }
                         },
                     }
+                    super::band::KopfBand { name: e.name.clone() }
+                    super::band::KopfVonBis { name: e.name.clone() }
                 }
             }
         }
@@ -134,8 +146,8 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
             section { class: "nachweise",
                 h3 { {t!("Nachweise", "Checks")} }
                 for n in nachweise {
+                    div { key: "{n.name}", class: "nachweis-block",
                     div {
-                        key: "{n.name}",
                         class: match (n.verletzt, n.massgebend) {
                             (true, _) => "nachweis verletzt",
                             (false, true) => "nachweis massgebend",
@@ -161,10 +173,14 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                             span { class: "nachweis-grund leise", "{grund}" }
                         }
                     }
+                    super::band::NachweisBand { name: n.name.clone() }
+                    super::band::NachweisStelle { name: n.name.clone() }
+                    }
                 }
             }
         }
         Hinweise { antwort: antwort.clone() }
+        ul { class: "hinweise", super::band::OhneBereich {} }
     }
 }
 
@@ -431,12 +447,8 @@ fn Einstieg() -> Element {
 
 /// Rechts: was gerechnet wurde (Ausschnitt, Startwerte, Bezug, Wahlen).
 #[component]
-pub fn Rechnungsangaben() -> Element {
-    let lage = Fragelage::hole();
-    let gute = lage.gute();
-    let Some(a) = gute.as_ref() else {
-        return rsx! { p { class: "leise", {t!("Erscheint mit der ersten Antwort.", "Appears with the first answer.")} } };
-    };
+pub fn Rechnungsangaben(antwort: Antwort) -> Element {
+    let a = &antwort;
     let s = &a.start_auskunft;
     rsx! {
         dl { class: "angaben",

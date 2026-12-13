@@ -8,9 +8,13 @@
 //! Ziehen die Oberfläche nie aufhalten. `fenster.rs` ruft nur [`felder`].
 
 mod antwort;
+mod band;
 mod daten;
 mod lesen;
+mod rechengang;
+mod schieber;
 mod spalte;
+mod werkzeuge;
 mod zustand;
 
 use std::sync::Arc;
@@ -23,16 +27,6 @@ pub use zustand::{Fragen, Fragestand, Rollenwahl};
 use crate::arbeit::{Abfrage, Rechnung};
 use crate::fenster::{Felderinhalt, Fensterzustand};
 use crate::projekt::OrdnerZeiger;
-
-/// Der linke Reiter der Vorwahl Fragen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Linksreiter {
-    /// Die Frage.
-    #[default]
-    Frage,
-    /// Die Dateien des Projekts.
-    Dateien,
-}
 
 /// Zustand der Vorwahl Fragen im Fenster: die Fragen je Datei und die Antwort auf die
 /// Frage an die offene Datei.
@@ -47,8 +41,15 @@ pub struct Fragenzustand {
     pub gute: Signal<Option<(DateiPfad, Antwort)>>,
     /// Rückmeldung des letzten Befehls (Speichern, Punkt anlegen): `Ok` Erfolg, `Err` Grund.
     pub rueckmeldung: Signal<Option<Result<String, String>>>,
-    /// Der linke Reiter.
-    pub links: Signal<Linksreiter>,
+    /// Der rechte Reiter (Werkzeug).
+    pub werkzeug: Signal<werkzeuge::Werkzeug>,
+    /// Werte der Gesuchten beim Beginn einer Geste am Schieber; die Antwort zeigt die
+    /// Änderung dagegen. `None` außerhalb einer Geste.
+    pub bezug: Signal<Option<Vec<(protokoll::GroesseName, f64)>>>,
+    /// Unschärfe der letzten gültigen Antwort (`None`: keine unsichere bekannte Größe).
+    pub unschaerfe: Rechnung<Option<Result<protokoll::Unschaerfeantwort, String>>>,
+    /// Antwort über die Bereiche der Frage (`None`: keine Größe über einem Bereich).
+    pub bereich: Rechnung<Option<Result<protokoll::Bereichsantwort, String>>>,
 }
 
 impl Fragenzustand {
@@ -61,7 +62,10 @@ impl Fragenzustand {
             antwort: Rechnung::neu(),
             gute: Signal::new(None),
             rueckmeldung: Signal::new(None),
-            links: Signal::new(Linksreiter::default()),
+            werkzeug: Signal::new(werkzeuge::Werkzeug::default()),
+            bezug: Signal::new(None),
+            unschaerfe: Rechnung::neu(),
+            bereich: Rechnung::neu(),
         }
     }
 }
@@ -100,6 +104,23 @@ impl Fragelage {
     #[must_use]
     pub fn ordnerstand(self) -> protokoll::Ordnerstand {
         (self.fenster.stand)()
+    }
+
+    /// Die Frage an die offene Datei, ohne die Ansicht an die Signale zu binden.
+    #[must_use]
+    pub fn stand_jetzt(self) -> Option<Fragestand> {
+        let datei = self.fenster.projekt.peek().offen()?.datei.clone()?;
+        Some(self.fenster.fragen.fragen.peek().von(&datei))
+    }
+
+    /// Wechselt nach Bauen mit `g` gewählt (etwa um dort den Bereich einer Größe
+    /// einzutragen).
+    pub fn zeige_in_bauen(self, g: protokoll::GroesseName) {
+        let mut f = self.fenster;
+        f.auswahl.set(crate::auswahl::Auswahl::nur(
+            crate::auswahl::Gewaehlt::Groesse(g),
+        ));
+        f.vorwahl.set(crate::fenster::Vorwahl::Bauen);
     }
 
     /// Die offene Datei (liest das Signal).
@@ -204,8 +225,8 @@ pub fn felder() -> Felderinhalt {
         titel_links: t!("Frage", "Question").to_owned(),
         links: rsx! { spalte::FrageSpalte {} },
         mitte: rsx! { antwort::AntwortMitte {} },
-        titel_rechts: t!("Rechnung", "Computation").to_owned(),
-        rechts: rsx! { antwort::Rechnungsangaben {} },
+        titel_rechts: t!("Werkzeuge", "Tools").to_owned(),
+        rechts: rsx! { werkzeuge::Werkzeuge {} },
         titel_unten: t!("Verlauf", "Curve").to_owned(),
         unten: rsx! {
             p { class: "leise",

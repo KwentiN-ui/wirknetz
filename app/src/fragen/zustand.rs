@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use protokoll::{
-    BlockName, DateiPfad, Eintrag, Frage, GespeicherteFrage, GroesseName, ModellName, PunktInfo,
-    Rolle, Suchvorgabe,
+    Bereichsangabe, BlockName, DateiPfad, Eintrag, Frage, GespeicherteFrage, Grenzen, GroesseName,
+    Kastenstelle, ModellName, PunktInfo, Rolle, Suchvorgabe,
 };
 
 /// Die Rolle einer Größe, wie sie die Tabelle wählt (ohne Wert).
@@ -22,13 +22,17 @@ pub enum Rollenwahl {
     Gesucht,
     /// Gewählt, aber nicht in der Frage.
     Frei,
+    /// Bekannt, durchläuft aber eine Spanne von … bis … (Frage über einen Bereich); die
+    /// übrigen Werkzeuge rechnen am Wert.
+    Bereich,
 }
 
 impl Rollenwahl {
     /// Alle in der Reihenfolge der Auswahl.
-    pub const ALLE: [Self; 3] = [Self::Bekannt, Self::Gesucht, Self::Frei];
+    pub const ALLE: [Self; 4] = [Self::Bekannt, Self::Bereich, Self::Gesucht, Self::Frei];
 
-    /// Die Wahl zu einer Rolle.
+    /// Die Wahl zu einer Rolle (ohne Bereich; den kennt nur die Frage, siehe
+    /// [`Fragestand::wahl`]).
     #[must_use]
     pub fn von(rolle: &Rolle) -> Self {
         match rolle {
@@ -38,6 +42,12 @@ impl Rollenwahl {
         }
     }
 
+    /// Ob die Größe einen Wert hat (bekannt, auch über Bereich).
+    #[must_use]
+    pub const fn mit_wert(self) -> bool {
+        matches!(self, Self::Bekannt | Self::Bereich)
+    }
+
     /// Name in der Auswahl.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -45,6 +55,7 @@ impl Rollenwahl {
             Self::Bekannt => t!("bekannt", "known"),
             Self::Gesucht => t!("gesucht", "sought"),
             Self::Frei => t!("frei", "free"),
+            Self::Bereich => t!("über Bereich", "over range"),
         }
     }
 
@@ -55,6 +66,7 @@ impl Rollenwahl {
             Self::Bekannt => "bekannt",
             Self::Gesucht => "gesucht",
             Self::Frei => "frei",
+            Self::Bereich => "bereich",
         }
     }
 
@@ -134,6 +146,24 @@ impl Fragestand {
         self.frage.groessen.iter().find(|e| &e.groesse == g)
     }
 
+    /// Die Rolle von `g` in der Tabelle, mit Bereich; `None`, wenn sie nicht in der Frage
+    /// steht.
+    #[must_use]
+    pub fn wahl(&self, g: &GroesseName) -> Option<Rollenwahl> {
+        let e = self.eintrag(g)?;
+        let bereich = self.frage.bereiche.iter().any(|b| &b.groesse == g);
+        Some(match Rollenwahl::von(&e.rolle) {
+            Rollenwahl::Bekannt if bereich => Rollenwahl::Bereich,
+            w => w,
+        })
+    }
+
+    /// Die Spanne von `g`, falls sie über einem Bereich steht.
+    #[must_use]
+    pub fn bereich(&self, g: &GroesseName) -> Option<&Bereichsangabe> {
+        self.frage.bereiche.iter().find(|b| &b.groesse == g)
+    }
+
     /// Nimmt `g` mit `rolle` auf; steht sie schon in der Frage, bekommt sie die Rolle (ein
     /// Wert bleibt, wenn die neue Rolle bekannt ohne Wert ist).
     pub fn nimm_auf(&mut self, g: GroesseName, rolle: Rolle) {
@@ -158,15 +188,67 @@ impl Fragestand {
             return;
         };
         e.rolle = match (wahl, &e.rolle) {
-            (Rollenwahl::Bekannt, Rolle::Bekannt(w)) => Rolle::Bekannt(w.clone()),
-            (Rollenwahl::Bekannt, Rolle::Gesucht | Rolle::Frei) => {
+            (Rollenwahl::Bekannt | Rollenwahl::Bereich, Rolle::Bekannt(w)) => {
+                Rolle::Bekannt(w.clone())
+            }
+            (Rollenwahl::Bekannt | Rollenwahl::Bereich, Rolle::Gesucht | Rolle::Frei) => {
                 Rolle::Bekannt(vorschlag.unwrap_or_default())
             }
             (Rollenwahl::Gesucht, _) => Rolle::Gesucht,
             (Rollenwahl::Frei, _) => Rolle::Frei,
         };
-        if wahl != Rollenwahl::Bekannt {
+        if wahl == Rollenwahl::Bereich {
+            if self.bereich(g).is_none() {
+                self.frage.bereiche.push(Bereichsangabe {
+                    groesse: g.clone(),
+                    von: String::new(),
+                    bis: String::new(),
+                });
+            }
+        } else {
             self.frage.bereiche.retain(|b| &b.groesse != g);
+        }
+    }
+
+    /// Füllt eine leere Spanne von `g` vor: mit dem Bereich im Modell (`grenzen`), bei
+    /// einer offenen Seite um den Wert herum, ohne Bereich ±20 % um den Wert.
+    pub fn belege_spanne(&mut self, g: &GroesseName, grenzen: Option<Grenzen>) {
+        let wert = match self.eintrag(g).map(|e| &e.rolle) {
+            Some(Rolle::Bekannt(w)) => protokoll::dezimalpunkt(w).trim().parse::<f64>().ok(),
+            _ => None,
+        };
+        let Some(b) = self.frage.bereiche.iter_mut().find(|b| &b.groesse == g) else {
+            return;
+        };
+        if !(b.von.trim().is_empty() && b.bis.trim().is_empty()) {
+            return;
+        }
+        if let Some((von, bis)) = spanne_vorschlag(grenzen, wert) {
+            b.von = format!("{von}");
+            b.bis = format!("{bis}");
+        }
+    }
+
+    /// Setzt eine Grenze der Spanne von `g` (Text wie eingegeben).
+    pub fn setze_grenze(&mut self, g: &GroesseName, oben: bool, text: String) {
+        if let Some(b) = self.frage.bereiche.iter_mut().find(|b| &b.groesse == g) {
+            if oben {
+                b.bis = text;
+            } else {
+                b.von = text;
+            }
+        }
+    }
+
+    /// Stellt die Frage an eine Stelle eines Bands: Die bekannten Größen der Stelle bekommen
+    /// ihren Wert dort (sechs geltende Stellen). Mit `ohne_bereiche` werden die Spannen
+    /// gewöhnliche bekannte Werte (dorthin aus der Frage über einen Bereich).
+    pub fn an_stelle(&mut self, stelle: &Kastenstelle, ohne_bereiche: bool) {
+        for (g, x) in &stelle.werte {
+            self.setze_wert(g, rund(*x));
+        }
+        if ohne_bereiche {
+            self.frage.bereiche.clear();
         }
     }
 
@@ -247,6 +329,31 @@ impl Fragestand {
     }
 }
 
+/// Vorschlag für eine leere Spanne: der Bereich im Modell, bei einer offenen Seite die
+/// Vorgabespanne um den Wert, ohne Bereich ±20 % um den Wert.
+#[must_use]
+pub fn spanne_vorschlag(grenzen: Option<Grenzen>, wert: Option<f64>) -> Option<(f64, f64)> {
+    match (grenzen, wert) {
+        (Some(m), x) => match (m.geschlossen(), x) {
+            (Some(b), _) => Some((b.unten, b.oben)),
+            (None, Some(x)) => Some(m.spanne_um(x)),
+            (None, None) => None,
+        },
+        (None, Some(x)) => {
+            let (a, b) = (0.8 * x, 1.2 * x);
+            Some((a.min(b), a.max(b)))
+        }
+        (None, None) => None,
+    }
+}
+
+/// Ein Wert für die Frage: sechs geltende Stellen, Punkt als Dezimalzeichen.
+#[must_use]
+pub fn rund(x: f64) -> String {
+    let r: f64 = format!("{x:.5e}").parse().unwrap_or(x);
+    format!("{r}")
+}
+
 /// Gleich bis auf Rundung der Textform.
 fn nahe(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(f64::MIN_POSITIVE)
@@ -320,6 +427,47 @@ mod tests {
         s.entferne(&g("S"));
         assert!(s.eintrag(&g("S")).is_none());
         assert_eq!(s.frage.groessen.len(), 1);
+    }
+
+    #[test]
+    fn bereich_als_rolle() {
+        let mut s = stand();
+        s.nimm_auf(g("Q"), Rolle::Bekannt("2000".into()));
+        s.setze_rolle(&g("Q"), Rollenwahl::Bereich, None);
+        assert_eq!(s.wahl(&g("Q")), Some(Rollenwahl::Bereich));
+        // Ohne Bereich im Modell ±20 % um den Wert.
+        s.belege_spanne(&g("Q"), None);
+        let b = s.bereich(&g("Q")).cloned();
+        assert_eq!(
+            b.map(|b| (b.von, b.bis)),
+            Some(("1600".into(), "2400".into()))
+        );
+        // Mit geschlossenem Bereich im Modell bleibt eine eingetragene Spanne stehen.
+        s.setze_grenze(&g("Q"), true, "5000".into());
+        s.belege_spanne(
+            &g("Q"),
+            Some(Grenzen {
+                unten: Some(0.0),
+                oben: Some(1.0),
+            }),
+        );
+        assert_eq!(s.bereich(&g("Q")).map(|b| b.bis.as_str()), Some("5000"));
+        // Wert an einer Stelle übernehmen, Bereiche fallen weg.
+        let stelle = Kastenstelle {
+            werte: vec![(g("Q"), 4_321.987_654)],
+            wirkende: vec![g("Q")],
+            katalogwerte: Vec::new(),
+        };
+        s.an_stelle(&stelle, true);
+        assert_eq!(s.wahl(&g("Q")), Some(Rollenwahl::Bekannt));
+        assert_eq!(
+            s.eintrag(&g("Q")).map(|e| &e.rolle),
+            Some(&Rolle::Bekannt("4321.99".into()))
+        );
+        // Zurück auf bekannt nimmt den Bereich.
+        s.setze_rolle(&g("Q"), Rollenwahl::Bereich, None);
+        s.setze_rolle(&g("Q"), Rollenwahl::Bekannt, None);
+        assert!(s.frage.bereiche.is_empty());
     }
 
     #[test]

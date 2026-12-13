@@ -1,5 +1,5 @@
 //! Die Spalte links: die Frage selbst. Oben die gespeicherten Fragen, dann die Größen mit
-//! Rolle und Wert, die Punkte und die Nachweise. Ein zweiter Reiter zeigt die Dateien.
+//! Rolle und Wert, die Punkte und die Nachweise.
 
 use std::collections::HashMap;
 
@@ -11,9 +11,8 @@ use protokoll::{
 use super::daten::{self, Angaben};
 use super::lesen;
 use super::zustand::Rollenwahl;
-use super::{Fragelage, Fragestand, Linksreiter};
+use super::{Fragelage, Fragestand};
 use crate::arbeit::{Abfrage, use_abfrage};
-use crate::dateiwahl::Dateiwahl;
 use crate::eingabe::{Umgerechnet, in_einheit};
 
 /// „12 von 340 gezeigt“, wenn etwas fehlt.
@@ -26,28 +25,10 @@ fn rest<T>(l: &Liste<T>) -> Option<String> {
     })
 }
 
-/// Die Spalte links mit ihren zwei Reitern.
+/// Die Spalte links: die Frage (die Datei wählt die Kopfleiste).
 #[component]
 pub fn FrageSpalte() -> Element {
-    let lage = Fragelage::hole();
-    let mut reiter = lage.zustand().links;
-    let jetzt = reiter();
-    rsx! {
-        div { class: "reiter klein",
-            for (r, name) in [(Linksreiter::Frage, t!("Frage", "Question")), (Linksreiter::Dateien, t!("Dateien", "Files"))] {
-                button {
-                    r#type: "button",
-                    class: if r == jetzt { "aktiv" },
-                    onclick: move |_| reiter.set(r),
-                    "{name}"
-                }
-            }
-        }
-        match jetzt {
-            Linksreiter::Dateien => rsx! { Dateiwahl {} },
-            Linksreiter::Frage => rsx! { FrageInhalt {} },
-        }
-    }
+    rsx! { FrageInhalt {} }
 }
 
 /// Die Frage: gespeicherte Fragen, Größen, Punkte, Nachweise.
@@ -63,7 +44,7 @@ fn FrageInhalt() -> Element {
         |k| k.map(daten::angaben),
     );
     let Some(stand) = lage.stand() else {
-        return rsx! { p { class: "leer", {t!("Unter „Dateien“ eine Datei wählen.", "Choose a file under “Files”.")} } };
+        return rsx! { p { class: "leer", {t!("Oben eine Datei wählen (Strg+O).", "Choose a file above (Ctrl+O).")} } };
     };
     let angaben = match &*angaben.read() {
         Abfrage::Da(Some(Ok(a))) => Some(a.clone()),
@@ -426,12 +407,13 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
             for e in stand.frage.groessen.iter().cloned() {
                 {
                     let info = angaben.groesse(&e.groesse).cloned();
-                    let wahl = Rollenwahl::von(&e.rolle);
+                    let wahl = stand.wahl(&e.groesse).unwrap_or_else(|| Rollenwahl::von(&e.rolle));
+                    let spanne = stand.bereich(&e.groesse).cloned();
                     let falsch = fehler.as_ref().is_some_and(|f| f.betrifft_groesse(&e.groesse));
                     let vorschlag = antwortwert(&e.groesse).map(|x| format!("{x}"));
                     let berechnet = match wahl {
                         Rollenwahl::Gesucht => antwortwert(&e.groesse).map(|x| lesen::wert_text(x, info.as_ref())),
-                        Rollenwahl::Bekannt | Rollenwahl::Frei => None,
+                        Rollenwahl::Bekannt | Rollenwahl::Bereich | Rollenwahl::Frei => None,
                     };
                     let g = e.groesse.clone();
                     let meldung = einheitfehler.read().get(&g).cloned();
@@ -440,7 +422,9 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                         (Rollenwahl::Gesucht, false) => "groesse gesucht",
                         (Rollenwahl::Bekannt, false) => "groesse bekannt",
                         (Rollenwahl::Frei, false) => "groesse frei",
+                        (Rollenwahl::Bereich, false) => "groesse bekannt spannweite",
                     };
+                    let grenzen = info.as_ref().and_then(|i| i.bereich);
                     rsx! {
                         div { key: "{g}", class: klasse,
                             div { class: "groesse-kopf",
@@ -471,7 +455,10 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                                         move |ev: Event<FormData>| {
                                             let Some(neu) = Rollenwahl::aus_kennwort(&ev.value()) else { return; };
                                             let (g, v) = (g.clone(), vorschlag.clone());
-                                            lage.aendere(move |s| s.setze_rolle(&g, neu, v));
+                                            lage.aendere(move |s| {
+                                                s.setze_rolle(&g, neu, v);
+                                                s.belege_spanne(&g, grenzen);
+                                            });
                                         }
                                     },
                                     for r in Rollenwahl::ALLE {
@@ -488,6 +475,12 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                                     Rolle::Frei => rsx! {},
                                 }
                             }
+                            if let Rolle::Bekannt(w) = &e.rolle {
+                                super::schieber::Schieber { name: g.clone(), text: w.clone(), info: info.clone() }
+                            }
+                            if let Some(b) = spanne {
+                                Spannenfeld { name: g.clone(), von: b.von, bis: b.bis, info: info.clone(), einheitfehler }
+                            }
                             if wahl == Rollenwahl::Bekannt {
                                 {
                                     let bereich = lesen::bereich_text(info.as_ref().and_then(|i| i.bereich), info.as_ref().map_or("", |i| i.einheit.as_str()));
@@ -499,6 +492,67 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Die Spanne einer Größe über einem Bereich: von … bis …, beim Verlassen in die Einheit
+/// der Größe umgerechnet. Leer heißt: der Bereich im Modell.
+#[component]
+fn Spannenfeld(
+    name: GroesseName,
+    von: String,
+    bis: String,
+    info: Option<GroesseInfo>,
+    einheitfehler: Signal<HashMap<GroesseName, String>>,
+) -> Element {
+    let lage = Fragelage::hole();
+    let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
+    // Außerhalb der Bearbeitung in handlicher Einheit, wie das Wertfeld.
+    let mut fokus = use_signal(|| None::<bool>);
+    let feld = |oben: bool, text: String| {
+        let (name, einheit) = (name.clone(), einheit.clone());
+        let name2 = name.clone();
+        let gezeigt = if fokus() == Some(oben) {
+            text.clone()
+        } else {
+            super::lesen::handlich(&text, &einheit).unwrap_or_else(|| text.clone())
+        };
+        rsx! {
+            input {
+                class: "wertfeld spanne",
+                value: "{gezeigt}",
+                title: "{text}",
+                onfocus: move |_| fokus.set(Some(oben)),
+                onblur: move |_| fokus.set(None),
+                placeholder: if oben { t!("bis", "to") } else { t!("von", "from") },
+                oninput: move |e: Event<FormData>| {
+                    let (g, t) = (name.clone(), e.value());
+                    lage.aendere(move |s| s.setze_grenze(&g, oben, t));
+                },
+                onchange: move |e: Event<FormData>| match in_einheit(&e.value(), &einheit) {
+                    Umgerechnet::OhneEinheit => {
+                        einheitfehler.write().remove(&name2);
+                    }
+                    Umgerechnet::Zahl(t) => {
+                        einheitfehler.write().remove(&name2);
+                        let g = name2.clone();
+                        lage.aendere(move |s| s.setze_grenze(&g, oben, t));
+                    }
+                    Umgerechnet::Fehler(satz) => {
+                        einheitfehler.write().insert(name2.clone(), satz);
+                    }
+                },
+            }
+        }
+    };
+    rsx! {
+        div { class: "spannenzeile",
+            title: t!("Die Frage läuft über diese Spanne; die übrigen Werkzeuge rechnen am Wert darüber.", "The question runs over this span; the other tools compute at the value above."),
+            span { class: "leise", {t!("über", "over")} }
+            {feld(false, von)}
+            span { "…" }
+            {feld(true, bis)}
         }
     }
 }
@@ -526,11 +580,20 @@ fn Wertfeld(
     let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
     let schoen = crate::format::einheit_schoen(&einheit);
     let leer = text.trim().is_empty();
+    // Außerhalb der Bearbeitung in handlicher Einheit (50 kN statt 50000 N).
+    let mut fokus = use_signal(|| false);
+    let handlich = (!fokus())
+        .then(|| super::lesen::handlich(&text, &einheit))
+        .flatten();
+    let gezeigt = handlich.clone().unwrap_or_else(|| text.clone());
     rsx! {
         div { class: "wertzeile",
             input {
                 class: if leer { "wertfeld leer" } else { "wertfeld" },
-                value: "{text}",
+                value: "{gezeigt}",
+                title: "{text}",
+                onfocus: move |_| fokus.set(true),
+                onblur: move |_| fokus.set(false),
                 placeholder: t!("Wert", "value"),
                 oninput: {
                     let name = name.clone();
@@ -558,7 +621,9 @@ fn Wertfeld(
                     }
                 },
             }
-            if !(einheit.is_empty() || einheit == "1") { span { class: "einheit", "{schoen}" } }
+            if handlich.is_none() && !(einheit.is_empty() || einheit == "1") {
+                span { class: "einheit", "{schoen}" }
+            }
         }
     }
 }
