@@ -215,3 +215,13 @@ button.vorschlag:hover { border-color: var(--akzent); background: var(--akzent-l
 dl.angaben { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.75rem; font-size: 13px; }
 dl.angaben dt { color: var(--leise); }
 dl.angaben dd { margin: 0; }
+
+/* Dateiwahl in der Kopfleiste */
+.datei-wahl { position: relative; }
+button.datei-knopf { display: flex; align-items: center; gap: 0.5rem; border: 1px solid transparent; background: transparent; font-family: var(--mono); font-size: 13px; max-width: 22rem; }
+button.datei-knopf:hover, button.datei-knopf.auf { background: var(--flaeche-2); border-color: var(--linie); }
+.datei-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.datei-pfeil { color: var(--leise); font-size: 10px; }
+.datei-decke { position: fixed; inset: 0; z-index: 20; }
+.datei-liste { position: absolute; top: calc(100% + 4px); left: 0; z-index: 21; width: 26rem; max-height: 70vh; overflow: auto; padding: 0.5rem; background: #fff; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12); }
+.app:focus { outline: none; }
