@@ -88,7 +88,19 @@ impl Quelltext {
             "" => "\n",
             ende => ende,
         };
-        let entwurf = &self.frage_mit_einheiten(entwurf);
+        let mut entwurf = self.frage_mit_einheiten(entwurf);
+        // Eine Beschreibung je Sprache bleibt; ein Text ändert nur die Sprache der
+        // Oberfläche.
+        if let Some(crate::mehrsprachig::Beschreibung::Einzeln(text)) = &entwurf.beschreibung
+            && let Some(alt @ crate::mehrsprachig::Beschreibung::Je(_)) = self
+                .finde(Elementart::Frage, &entwurf.name, None)
+                .and_then(|p| self.stueck(p))
+                .and_then(|s| s.text().lines().next())
+                .and_then(|kopf| crate::mehrsprachig::in_zeile(crate::lesen::ohne_kommentar(kopf)))
+        {
+            entwurf.beschreibung = Some(alt.mit(wirknetz_sprache::jetzt(), text));
+        }
+        let entwurf = &entwurf;
         let roh = Self::lies(&entwurf.text(zeilenende));
         let text = roh.formatiert_bei(&[]).text;
         let stuecke = gliedere(&rohzeilen(&text), None);

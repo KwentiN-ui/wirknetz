@@ -374,6 +374,9 @@ pub enum LeseUrsache {
     /// Ein Zeilenname ist nicht lesbar: Anführungszeichen offen, leer, oder ohne
     /// Anführungszeichen kein Bezeichner ([`crate::zeilenname`]).
     Zeilenname(Zeilennamenfehler),
+    /// Eine Beschreibung in mehreren Sprachen ist falsch geschrieben
+    /// ([`crate::mehrsprachig`]).
+    Beschreibung(crate::mehrsprachig::Beschreibungsfehler),
     /// Zeile, die die Auswahl nicht hat.
     UnbekannteAuswahlzeile {
         /// Name der Auswahl.
@@ -488,6 +491,7 @@ impl LeseUrsache {
             | Self::Frage(_)
             | Self::Kennlinie(_)
             | Self::Zeilenname(_)
+            | Self::Beschreibung(_)
             | Self::UnbekannteZeile { .. }
             | Self::StuetzpunktOhneKennlinie { .. }
             | Self::NameFehlt
@@ -745,6 +749,7 @@ impl fmt::Display for LeseUrsache {
                 "\"{text}\" is not a catalog row of the form Name: value, value, ..."
             ),
             Self::Zeilenname(fehler) => write!(f, "{fehler}"),
+            Self::Beschreibung(fehler) => write!(f, "{fehler}"),
             Self::UnbekannteAuswahlzeile { auswahl, zeile } => {
                 schreibe!(
                     f,
@@ -811,6 +816,7 @@ impl Error for LeseFehler {
             LeseUrsache::Frage(fehler) => Some(fehler),
             LeseUrsache::Kennlinie(fehler) => Some(fehler),
             LeseUrsache::Zeilenname(fehler) => Some(fehler),
+            LeseUrsache::Beschreibung(fehler) => Some(fehler),
             LeseUrsache::UnbekannteZeile { .. }
             | LeseUrsache::StuetzpunktOhneKennlinie { .. }
             | LeseUrsache::NameFehlt
@@ -2774,7 +2780,7 @@ impl<'a> Groessenteile<'a> {
 /// Die Formel der Kurzform `quantity A [m^2] = Formel "…"` im Rest einer `quantity`-Zeile
 /// (ohne `=` und Leerraum am Rand), auch wenn die Zeile sonst Fehler hat. `None` ohne.
 pub(crate) fn formel_der_groessenzeile(rest: &str) -> Option<&str> {
-    let ende = rest.find('"').unwrap_or(rest.len());
+    let ende = crate::mehrsprachig::anfang(rest).unwrap_or(rest.len());
     let vorn = rest.get(..ende)?;
     let nach_einheit = vorn.find(']')? + 1;
     let (_, formel) = vorn.get(nach_einheit..)?.split_once('=')?;
@@ -2863,7 +2869,12 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         teile.menge = Some(wort);
         rest = danach;
     } else if wort == "from" {
-        let ende = danach.find(['"', '=']).unwrap_or(danach.len());
+        let ende = danach
+            .find('=')
+            .into_iter()
+            .chain(crate::mehrsprachig::anfang(danach))
+            .min()
+            .unwrap_or(danach.len());
         let (liste, danach) = danach.split_at(ende);
         let liste = liste.trim_end();
         let werte = liste
@@ -2885,7 +2896,7 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
 
     // Die Kurzform `= Formel`: ein gleichnamiger Block `A: A = Formel`.
     if let Some(nach) = rest.strip_prefix('=') {
-        let ende = nach.find('"').unwrap_or(nach.len());
+        let ende = crate::mehrsprachig::anfang(nach).unwrap_or(nach.len());
         let (formel, danach) = nach.split_at(ende);
         let formel = formel.trim();
         if formel.is_empty() {
@@ -2895,12 +2906,9 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         rest = danach;
     }
 
-    if let Some(text) = rest.strip_prefix('"') {
-        let (beschreibung, danach) = text
-            .split_once('"')
-            .ok_or_else(|| roh(rest, LeseUrsache::BeschreibungOffen))?;
+    if let Some((beschreibung, danach)) = lies_beschreibung(rest)? {
         groesse = groesse.mit_beschreibung(beschreibung);
-        rest = danach.trim_start();
+        rest = danach;
     }
 
     // Ein Wert hinter Einheit oder Art: eigene Meldung mit dem Weg, wie es richtig geht.
@@ -2964,38 +2972,28 @@ fn lies_buendel<'a>(
 }
 
 /// Die Beschreibung am Ende einer Zeile: `"Text"`, auch mehrsprachig mit Sprachkennung
-/// (`de "Weg" en "position"`); gibt den ersten Text. Anderer Text ist ein Fehler.
-fn beschreibung_hinter(mut rest: &str) -> Result<Option<String>, Roh<'_>> {
-    let mut erste = None;
-    while !rest.is_empty() {
-        let (kennung, danach) = erstes_wort(rest);
-        let text = if kennung.starts_with('"') {
-            rest
-        } else if matches!(kennung, "de" | "en") {
-            danach.trim_start()
-        } else {
-            return Err(roh(
-                rest,
-                LeseUrsache::UnerwarteterText {
-                    text: rest.to_owned(),
-                },
-            ));
-        };
-        let Some(innen) = text.strip_prefix('"') else {
-            return Err(roh(
-                rest,
-                LeseUrsache::UnerwarteterText {
-                    text: rest.to_owned(),
-                },
-            ));
-        };
-        let (b, danach) = innen
-            .split_once('"')
-            .ok_or_else(|| roh(text, LeseUrsache::BeschreibungOffen))?;
-        erste.get_or_insert_with(|| b.to_owned());
-        rest = danach.trim_start();
+/// (`de "Weg" en "position"`). Anderer Text ist ein Fehler.
+fn beschreibung_hinter(rest: &str) -> Result<Option<crate::mehrsprachig::Beschreibung>, Roh<'_>> {
+    fn unerwartet(text: &str) -> Roh<'_> {
+        roh(
+            text,
+            LeseUrsache::UnerwarteterText {
+                text: text.to_owned(),
+            },
+        )
     }
-    Ok(erste)
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return Ok(None);
+    }
+    let Some((beschreibung, danach)) = lies_beschreibung(rest)? else {
+        return Err(unerwartet(rest));
+    };
+    let danach = danach.trim();
+    if !danach.is_empty() {
+        return Err(unerwartet(danach));
+    }
+    Ok(Some(beschreibung))
 }
 
 pub(crate) fn name_und_rest(rest: &str) -> Result<(&str, &str), LeseUrsache> {
@@ -3399,6 +3397,19 @@ fn lies_zeile<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(), Roh<'a>>
         .datenreihe_zeile(id, zellen)
         .map_err(|f| roh(datenstueck(&f, &werte, text), f))?;
     Ok(())
+}
+
+/// Liest eine Beschreibung (`"…"` oder `de "…" en "…"`) am Anfang von `rest`:
+/// `Ok(None)`, wenn dort keine beginnt, sonst sie und der Rest dahinter.
+pub(crate) fn lies_beschreibung(
+    rest: &str,
+) -> Result<Option<(crate::mehrsprachig::Beschreibung, &str)>, Roh<'_>> {
+    crate::mehrsprachig::lies(rest).map_err(|(stueck, fehler)| match fehler {
+        crate::mehrsprachig::Beschreibungsfehler::Offen => {
+            roh(stueck, LeseUrsache::BeschreibungOffen)
+        }
+        andere => roh(stueck, LeseUrsache::Beschreibung(andere)),
+    })
 }
 
 #[cfg(test)]

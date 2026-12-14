@@ -176,8 +176,8 @@ pub struct Werkzeugkopf {
     pub name: String,
     /// Die Einheit, wie sie dasteht (ohne Klammern), falls das Werkzeug eine hat.
     pub einheit: Option<String>,
-    /// Die Beschreibung ohne Anführungszeichen.
-    pub beschreibung: Option<String>,
+    /// Die Beschreibung ohne Anführungszeichen (auch je Sprache).
+    pub beschreibung: Option<crate::mehrsprachig::Beschreibung>,
 }
 
 impl Werkzeugkopf {
@@ -662,6 +662,8 @@ pub enum Rahmenfehler {
     },
     /// Die Beschreibung ist nicht mit `"` geschlossen.
     BeschreibungOffen,
+    /// Eine mehrsprachige Beschreibung ist falsch geschrieben.
+    Beschreibung(crate::mehrsprachig::Beschreibungsfehler),
     /// Text nach der Beschreibung.
     UnerwarteterText {
         /// Der Text.
@@ -720,6 +722,7 @@ impl fmt::Display for Rahmenfehler {
             Self::EinheitUnerwartet { wort } => {
                 schreibe!(f, "{wort} hat keine Einheit", "{wort} takes no unit")
             }
+            Self::Beschreibung(fehler) => write!(f, "{fehler}"),
             Self::BeschreibungOffen => schreibe!(
                 f,
                 "die Beschreibung ist nicht mit \" geschlossen",
@@ -864,12 +867,16 @@ pub(crate) fn lies_kopf<'a>(
         return Err(fehler(name, Rahmenfehler::LaengeFehlt { wort }));
     }
     let mut beschreibung = None;
-    if let Some(innen) = nach.strip_prefix('"') {
-        let Some((text, danach)) = innen.split_once('"') else {
-            return Err(fehler(nach, Rahmenfehler::BeschreibungOffen));
-        };
-        beschreibung = Some(text.to_owned());
-        nach = danach.trim_start();
+    match crate::mehrsprachig::lies(nach) {
+        Ok(Some((b, danach))) => {
+            beschreibung = Some(b);
+            nach = danach.trim_start();
+        }
+        Ok(None) => {}
+        Err((stueck, crate::mehrsprachig::Beschreibungsfehler::Offen)) => {
+            return Err(fehler(stueck, Rahmenfehler::BeschreibungOffen));
+        }
+        Err((stueck, andere)) => return Err(fehler(stueck, Rahmenfehler::Beschreibung(andere))),
     }
     if !nach.is_empty() {
         return Err(fehler(
@@ -1305,7 +1312,14 @@ block Ergebnis: y = double(P)
         };
         assert_eq!(eintrag.kopf.art, Werkzeugart::Probe);
         assert_eq!(eintrag.kopf.einheit.as_deref(), Some("mm"));
-        assert_eq!(eintrag.kopf.beschreibung.as_deref(), Some("Punkt"));
+        assert_eq!(
+            eintrag
+                .kopf
+                .beschreibung
+                .as_ref()
+                .map(crate::mehrsprachig::Beschreibung::jetzt),
+            Some("Punkt")
+        );
         let x = modell.groesse(modell.groesse_id("P.x").unwrap()).unwrap();
         assert_eq!(x.start(), Some(2000.0));
         assert!(x.ist_ast_treu());

@@ -434,7 +434,7 @@ pub struct Groesse {
     gelesen: Option<Einheit>,
     bereich: Option<Bereich>,
     wertemenge: Wertemenge,
-    beschreibung: Option<String>,
+    beschreibung: Option<crate::mehrsprachig::Beschreibung>,
     /// Ob der Baustein die Größe nach außen zeigt (`port` statt `quantity`).
     anschluss: bool,
     /// Startwert in der Einheit der Größe, wenn sie unbekannt ist und keinen Wert hat (die
@@ -536,7 +536,10 @@ impl Groesse {
 
     /// Setzt die Beschreibung.
     #[must_use]
-    pub fn mit_beschreibung(mut self, beschreibung: impl Into<String>) -> Self {
+    pub fn mit_beschreibung(
+        mut self,
+        beschreibung: impl Into<crate::mehrsprachig::Beschreibung>,
+    ) -> Self {
         self.beschreibung = Some(beschreibung.into());
         self
     }
@@ -603,7 +606,15 @@ impl Groesse {
     /// Beschreibung, falls angegeben.
     #[must_use]
     pub fn beschreibung(&self) -> Option<&str> {
-        self.beschreibung.as_deref()
+        self.beschreibung
+            .as_ref()
+            .map(crate::mehrsprachig::Beschreibung::jetzt)
+    }
+
+    /// Die Beschreibung mit allen Sprachen, wie sie im Text steht.
+    #[must_use]
+    pub fn beschreibungen(&self) -> Option<&crate::mehrsprachig::Beschreibung> {
+        self.beschreibung.as_ref()
     }
 }
 

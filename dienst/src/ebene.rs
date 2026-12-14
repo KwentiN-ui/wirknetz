@@ -1907,27 +1907,12 @@ fn einsetzbar(
 }
 
 /// Die Kommentarzeilen direkt über der Kopfzeile `component name` in `text`, ohne `#` und
-/// ohne Leerraum am Rand, mit Zeilenumbrüchen verbunden; leer, wenn keine darüber stehen.
+/// ohne Leerraum am Rand, mit Zeilenumbrüchen verbunden, in der Sprache der Oberfläche
+/// (`# de: …`, `# en: …`, [`wirknetz_kern::mehrsprachig`]); leer, wenn keine darüber stehen.
 fn kommentar_ueber(text: &str, name: &str) -> String {
-    let zeilen: Vec<&str> = text.lines().collect();
-    let kopf = zeilen.iter().position(|z| {
-        let mut w = z.split_whitespace();
-        w.next() == Some("component") && w.next() == Some(name)
-    });
-    let Some(kopf) = kopf else {
-        return String::new();
-    };
-    let mut oben: Vec<&str> = zeilen
-        .get(..kopf)
+    wirknetz_kern::mehrsprachig::ueber_baustein(text, name)
+        .map(|b| b.jetzt().trim().to_owned())
         .unwrap_or_default()
-        .iter()
-        .rev()
-        .map(|z| z.trim())
-        .take_while(|z| z.starts_with('#'))
-        .map(|z| z.trim_start_matches('#').trim())
-        .collect();
-    oben.reverse();
-    oben.join("\n").trim().to_owned()
 }
 
 /// Die Bausteine, die in der Datei `datei` selbst stehen (nicht in genutzten).
@@ -2488,5 +2473,9 @@ mod tests {
         );
         assert_eq!(kommentar_ueber(text, "Welle"), "");
         assert_eq!(kommentar_ueber(text, "Lager"), "");
+        let text = "# Feder\n# de: Druckfeder\n# en: compression spring\ncomponent F\nend\n";
+        let en =
+            wirknetz_sprache::mit(wirknetz_sprache::Sprache::En, || kommentar_ueber(text, "F"));
+        assert_eq!(en, "Feder\ncompression spring");
     }
 }

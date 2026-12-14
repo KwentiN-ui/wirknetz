@@ -730,7 +730,8 @@ fn forme_frage<'a>(
     zeilen: impl Iterator<Item = &'a str>,
 ) -> Form {
     // Name und Beschreibung; die Beschreibung bleibt zeichengenau.
-    let (name, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
+    let (name, beschreibung) =
+        rest.split_at(crate::mehrsprachig::anfang(rest).unwrap_or(rest.len()));
     let kopf = format!("{wort} {} {}", woerter(name), beschreibung.trim());
     let mut fertig = vec![Zeile::ganz(0, kopf.trim_end().to_owned(), kommentar)];
     // Je Zeile mit Wort: ihr Platz in `fertig`, das Wort und der Rest.
@@ -918,7 +919,8 @@ fn forme_werkzeug<'a>(
     kommentar: &str,
     zeilen: impl Iterator<Item = &'a str>,
 ) -> Form {
-    let (vorn, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
+    let (vorn, beschreibung) =
+        rest.split_at(crate::mehrsprachig::anfang(rest).unwrap_or(rest.len()));
     let kopf = format!("{wort} {} {}", woerter(vorn), beschreibung.trim());
     let mut fertig = vec![Zeile::ganz(0, kopf.trim_end().to_owned(), kommentar)];
     let mut davor_leer = false;
@@ -1003,7 +1005,8 @@ fn groesse(wort: &str, rest: &str) -> Option<[String; 6]> {
         return None;
     }
     let (einheit, rest) = rest.strip_prefix('[')?.split_once(']')?;
-    let (mitte, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
+    let (mitte, beschreibung) =
+        rest.split_at(crate::mehrsprachig::anfang(rest).unwrap_or(rest.len()));
     // Die Kurzform `= Formel` als eigene Spalte vor der Beschreibung.
     let (mitte, rechts) = match mitte.split_once('=') {
         Some((mitte, rechts)) => (mitte, format!("= {}", formel(rechts))),

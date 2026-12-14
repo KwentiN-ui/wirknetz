@@ -78,7 +78,7 @@ fn lauf_teile(rest: &str) -> Result<Laufteile<'_>, Roh<'_>> {
     }
     let (mut groesse, rest) = groesse_mit_einheit(name, rest)?;
     let rest = rest.trim_start();
-    let ende = rest.find('"').unwrap_or(rest.len());
+    let ende = crate::mehrsprachig::anfang(rest).unwrap_or(rest.len());
     let (bereich, danach) = rest.split_at(ende);
     let bereich = bereich.trim_end();
     let Some((von, bis)) = bereich.split_once("..") else {
@@ -90,10 +90,7 @@ fn lauf_teile(rest: &str) -> Result<Laufteile<'_>, Roh<'_>> {
         ));
     };
     let danach = danach.trim_start();
-    if let Some(text) = danach.strip_prefix('"') {
-        let (beschreibung, nach) = text
-            .split_once('"')
-            .ok_or_else(|| roh(danach, LeseUrsache::BeschreibungOffen))?;
+    if let Some((beschreibung, nach)) = super::lies_beschreibung(danach)? {
         groesse = groesse.mit_beschreibung(beschreibung);
         let nach = nach.trim();
         if !nach.is_empty() {
