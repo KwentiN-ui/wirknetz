@@ -775,9 +775,12 @@ impl<'g> Uebersetzer<'g> {
         let Some(u) = self.geladen.struktur().ueberschuss(voll) else {
             return Ok(protokoll::Ueberzaehlig::default());
         };
+        // Stationär wirken Anfangswerte auf nichts; das ist kein Hinweis wert (K9 C1).
+        let nur_mit_spanne = self.geladen.modell().nur_mit_spanne();
         let nicht_gebraucht = u
             .nicht_gebraucht()
             .iter()
+            .filter(|g| !nur_mit_spanne.contains(g))
             .map(|&g| self.g(g))
             .collect::<Result<Vec<_>, _>>()?;
         let mut stellen = Vec::new();

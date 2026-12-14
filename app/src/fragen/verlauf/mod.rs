@@ -751,6 +751,14 @@ fn StreifenSvg(
                 title { "{b.y_titel.voll}" }
                 "{b.y_titel.kurz}"
             }
+            for (i, h) in b.leer.iter().enumerate() {
+                text { key: "l{i}", class: "leer-grund", x: h.x, y: h.y, text_anchor: "middle",
+                    title { "{h.titel}" }
+                    for (j, z) in h.zeilen.iter().enumerate() {
+                        tspan { key: "{j}", x: h.x, dy: if j == 0 { 0.0 } else { 14.0 }, "{z}" }
+                    }
+                }
+            }
             for (i, m) in b.marken.iter().enumerate() {
                 g { key: "m{i}", class: m.art.klasse(),
                     title { "{m.titel}" }

@@ -301,6 +301,24 @@ impl Fragestand {
             .find(|b| &b.groesse == g)
     }
 
+    /// Stellt die Frage stationär (`None`) oder über die Spanne der geteilten Laufgröße
+    /// (`span Time = 0..t_end`).
+    pub fn setze_spanne(&mut self, spanne: Option<Bereichsangabe>) {
+        self.frage.spanne = spanne;
+    }
+
+    /// Setzt eine Grenze der Spanne der geteilten Laufgröße (oben: das Ende); ohne Spanne
+    /// nichts.
+    pub fn setze_spannengrenze(&mut self, oben: bool, text: String) {
+        if let Some(b) = &mut self.frage.spanne {
+            if oben {
+                b.bis = text;
+            } else {
+                b.von = text;
+            }
+        }
+    }
+
     /// Nimmt `g` mit `rolle` auf; steht sie schon in der Frage, bekommt sie die Rolle (ein
     /// Wert bleibt, wenn die neue Rolle bekannt ohne Wert ist).
     pub fn nimm_auf(&mut self, g: GroesseName, rolle: Rolle) {

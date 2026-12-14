@@ -3150,6 +3150,12 @@ pub struct Modell<E: Ebene = Modellebene> {
     ruhend: std::collections::HashSet<BlockId<E>>,
     /// Nur im stationären Modell: Größen, die nur ruhende Blöcke bestimmen.
     nur_mit_spanne: Vec<GroesseId<E>>,
+    /// Nur im stationären Modell: die Anfangswerte (`a.s(0) = s_0`), siehe
+    /// [`Modell::anfangswerte`].
+    anfangswerte: Vec<zeit::Anfangswert<E>>,
+    /// Nur im stationären Modell: ob ein Block eine Ableitung über eine geteilte Laufgröße
+    /// nennt (ein Speicher: Masse, Kondensator …), die stationär 0 ist.
+    speicher: bool,
     /// Die Werkzeuge dieser Ebene ([`crate::werkzeug`]), auch in der Beschreibung eines
     /// Bausteins.
     werkzeuge: Vec<crate::werkzeug::Werkzeugeintrag<E>>,
@@ -3589,6 +3595,21 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn nur_mit_spanne(&self) -> &[GroesseId<E>] {
         &self.nur_mit_spanne
+    }
+
+    /// Im stationären Modell die Anfangswerte: Größen aus [`Modell::nur_mit_spanne`], die
+    /// ein Block der Form `w(0) = w_0` oder `der(w, n)(0) = w_0` bestimmt. Stationär ist
+    /// `w_0` der Wert von `w` (Ordnung 0) oder 0 (Ableitung). Sonst leer.
+    #[must_use]
+    pub fn anfangswerte(&self) -> &[zeit::Anfangswert<E>] {
+        &self.anfangswerte
+    }
+
+    /// Im stationären Modell: ob ein Block eine Ableitung über eine geteilte Laufgröße
+    /// nennt, die stationär 0 ist (Speicher sind eingeschwungen). Sonst `false`.
+    #[must_use]
+    pub fn hat_speicher(&self) -> bool {
+        self.speicher
     }
 
     /// Die Feldsysteme der Laufgrößen mit ihren freien Werten (leer in der Beschreibung
