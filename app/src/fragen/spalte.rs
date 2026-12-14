@@ -86,6 +86,9 @@ fn FrageInhalt() -> Element {
             match reiter {
                 Reiter::Frage => rsx! {
                     Gespeicherte {}
+                    if let Some(z) = angaben.as_ref().and_then(|a| a.zeit.clone()) {
+                        super::zeit::Zeitzeile { stand: stand.clone(), zeit: z }
+                    }
                     super::groessenliste::Groessen { stand: stand.clone(), angaben: angaben.clone(), zug }
                     if let Some(a) = &angaben {
                         Punkte { stand: stand.clone(), punkte: a.punkte.clone() }

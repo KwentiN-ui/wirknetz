@@ -48,6 +48,9 @@ pub struct Angaben {
     pub auswahlen: Vec<protokoll::AuswahlInfo>,
     /// Die Pfade aller Teile des Modells (Gruppen der Größen je Teil).
     pub teile: super::gruppen::Teile,
+    /// Die geteilte Laufgröße ohne Spanne (`Time`), wenn das Modell eine hat: Zeile
+    /// „Zeit“, Größen nur mit Zeitspanne, Anfangswerte.
+    pub zeit: Option<protokoll::Zeitangaben>,
 }
 
 impl Angaben {
@@ -98,6 +101,7 @@ pub fn angaben((ordner, g, _): AngabenSchluessel) -> Result<Angaben, FrageFehler
         punkte: b.punkte(&g.modell)?,
         auswahlen: b.auswahlen(&g.modell).unwrap_or_default(),
         teile: super::gruppen::Teile::neu(alle_teile(&b.teile(&g.modell).unwrap_or_default())),
+        zeit: b.zeitangaben(&g.modell).unwrap_or_default(),
     })
 }
 

@@ -746,3 +746,24 @@ button.rollenzahl.an { border-color: var(--akzent); background: var(--grund); }
 th.spaltenkopf { vertical-align: bottom; }
 th.spaltenkopf .kopf-beschreibung { font-weight: normal; font-size: 11px; color: var(--leise); max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; }
 .gz.streut { border-left-style: dotted; }
+
+/* Zeile „Zeit“ der Frage (K9 C1) */
+.zeitzeile { background: var(--flaeche); border-radius: var(--r); padding: 0.3rem 0.5rem; margin-top: 0.3rem; }
+.zeitzeile .zeile { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.zeitzeile .zeit-name .beschreibung { font-weight: 600; margin-right: 0.3rem; }
+.zeitzeile .zeit-name .zeichen { color: var(--leise); }
+.zeitzeile .umschalter { display: inline-flex; gap: 0; }
+.zeitzeile .umschalter button + button { margin-left: -1px; }
+.zeitzeile .spannenzeile { display: inline-flex; align-items: center; gap: 0.25rem; }
+.zeitzeile .spannenzeile .wertfeld { width: 4.5rem; }
+.zeitzeile .zeit-hinweis { margin: 0.2rem 0 0; font-size: 0.9em; }
+.anfangswerte { margin-top: 0.3rem; border-top: 1px solid var(--linie-leise); padding-top: 0.25rem; }
+.anfangswerte-titel { font-weight: 600; flex: 1 1 auto; }
+.anfangswerte-liste { list-style: none; margin: 0.2rem 0 0; padding: 0; }
+.anfangswerte-liste li { display: flex; align-items: center; gap: 0.35rem; min-height: 22px; }
+.anfangswerte-liste .zeichen { color: var(--leise); }
+.anfangswerte-liste .wert { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.anfangswerte-liste button { margin-left: auto; }
+.gz.ohne-spanne { opacity: 0.5; border-left-color: var(--linie); }
+.gz .nur-spanne, li.nur-spanne { font-style: italic; }
+.gz .nur-spanne { margin-left: 0.4rem; font-size: 0.85em; }
