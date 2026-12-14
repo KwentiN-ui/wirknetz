@@ -187,7 +187,7 @@ impl Teilzeile {
 
     /// Der Text der Zeile ohne die Übergabe von `innen` (gefaltet); mit der letzten gehen
     /// die Klammern.
-    fn ohne(&self, text: &str, innen: &str) -> Option<String> {
+    pub(super) fn ohne(&self, text: &str, innen: &str) -> Option<String> {
         let k = self.paare.iter().position(|p| p.innen == innen)?;
         let paar = self.paare.get(k)?;
         let davor = k.checked_sub(1).and_then(|i| self.paare.get(i));

@@ -15,19 +15,43 @@ use super::{Fragelage, Fragestand};
 use crate::arbeit::{Abfrage, use_abfrage};
 use crate::projekt::OrdnerZeiger;
 
-/// Die Gruppe eines Namens: der Teilpfad davor (`s1` für `s1.T`, `p.s1` für `p.s1.T`),
-/// leer auf der obersten Ebene.
-#[must_use]
-pub fn gruppe_von(name: &str) -> &str {
-    name.rsplit_once(PFAD_TRENNER).map_or("", |(g, _)| g)
+/// Die Pfade aller Teile des Modells (`s1`, `p.s1`). Sie entscheiden, wozu ein Name
+/// gehört: `r1.n.v` ist der Anschluss `n` des Teils `r1`, kein Teil `r1.n`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Teile(Vec<String>);
+
+impl Teile {
+    /// Aus den Pfaden der Teile.
+    #[must_use]
+    pub fn neu(pfade: impl IntoIterator<Item = String>) -> Self {
+        Self(pfade.into_iter().collect())
+    }
+
+    /// Die Gruppe eines Namens: das innerste Teil, in dem er steht (`s1` für `s1.T` und
+    /// für den Anschluss `s1.a.F`, `p.s1` für `p.s1.T`), leer auf der obersten Ebene.
+    /// Kennt man die Teile (noch) nicht, gilt der Pfad vor dem letzten Punkt.
+    #[must_use]
+    pub fn gruppe<'a>(&self, name: &'a str) -> &'a str {
+        if self.0.is_empty() {
+            return name.rsplit_once(PFAD_TRENNER).map_or("", |(g, _)| g);
+        }
+        self.0
+            .iter()
+            .filter(|t| {
+                name.strip_prefix(t.as_str())
+                    .is_some_and(|rest| rest.starts_with(PFAD_TRENNER))
+            })
+            .max_by_key(|t| t.len())
+            .map_or("", |t| &name[..t.len()])
+    }
 }
 
 /// Die Gruppen der Frage in der Reihenfolge, in der ihre Größen zuerst vorkommen.
 #[must_use]
-pub fn gruppen(stand: &Fragestand) -> Vec<String> {
+pub fn gruppen(stand: &Fragestand, teile: &Teile) -> Vec<String> {
     let mut alle: Vec<String> = Vec::new();
     for e in &stand.frage.groessen {
-        let g = gruppe_von(e.groesse.als_str());
+        let g = teile.gruppe(e.groesse.als_str());
         if !alle.iter().any(|x| x == g) {
             alle.push(g.to_owned());
         }
@@ -43,12 +67,12 @@ pub fn gruppiert(gruppen: &[String]) -> bool {
 
 /// Bekannte (auch über Bereich) und gesuchte Größen der Gruppe.
 #[must_use]
-pub fn zaehle(stand: &Fragestand, gruppe: &str) -> (usize, usize) {
+pub fn zaehle(stand: &Fragestand, teile: &Teile, gruppe: &str) -> (usize, usize) {
     stand
         .frage
         .groessen
         .iter()
-        .filter(|e| gruppe_von(e.groesse.als_str()) == gruppe)
+        .filter(|e| teile.gruppe(e.groesse.als_str()) == gruppe)
         .fold((0, 0), |(b, g), e| match e.rolle {
             Rolle::Bekannt(_) => (b + 1, g),
             Rolle::Gesucht => (b, g + 1),
@@ -58,11 +82,11 @@ pub fn zaehle(stand: &Fragestand, gruppe: &str) -> (usize, usize) {
 
 /// „wie Punkt p“: Die Eingänge des Punkts in dieser Gruppe werden bekannt mit seinem Wert,
 /// seine Wahlen in der Gruppe gelten; ohne Startpunkt wird er Startpunkt.
-pub fn wie_punkt(stand: &mut Fragestand, gruppe: &str, punkt: &PunktInfo) {
+pub fn wie_punkt(stand: &mut Fragestand, teile: &Teile, gruppe: &str, punkt: &PunktInfo) {
     for pw in punkt
         .werte
         .iter()
-        .filter(|pw| !pw.folge && gruppe_von(pw.groesse.name.als_str()) == gruppe)
+        .filter(|pw| !pw.folge && teile.gruppe(pw.groesse.name.als_str()) == gruppe)
     {
         stand.nimm_auf(
             pw.groesse.name.clone(),
@@ -72,7 +96,7 @@ pub fn wie_punkt(stand: &mut Fragestand, gruppe: &str, punkt: &PunktInfo) {
     for w in punkt
         .wahlen
         .iter()
-        .filter(|w| gruppe_von(w.auswahl.als_str()) == gruppe)
+        .filter(|w| teile.gruppe(w.auswahl.als_str()) == gruppe)
     {
         stand.frage.waehle(w.clone());
     }
@@ -86,7 +110,7 @@ type Muster = (String, Rolle, Option<(String, String, bool)>);
 
 /// „wie Teil x“: Rollen, Werte und Spannen der Größen von `von` gelten unter demselben
 /// Namen im Teil des Formulars.
-pub fn wie_teil(stand: &mut Fragestand, von: &str, form: &Teilform) {
+pub fn wie_teil(stand: &mut Fragestand, teile: &Teile, von: &str, form: &Teilform) {
     let vorne = format!("{von}{PFAD_TRENNER}");
     let muster: Vec<Muster> = stand
         .frage
@@ -94,7 +118,8 @@ pub fn wie_teil(stand: &mut Fragestand, von: &str, form: &Teilform) {
         .iter()
         .filter_map(|e| {
             let innen = e.groesse.als_str().strip_prefix(&vorne)?;
-            if innen.contains(PFAD_TRENNER) {
+            // Nur die eigenen Größen (auch an Anschlüssen), nicht die innerer Teile.
+            if teile.gruppe(e.groesse.als_str()) != von {
                 return None;
             }
             let streut = stand.frage.streuung(&e.groesse).is_some();
@@ -152,6 +177,7 @@ fn hole_form((ordner, datei, teil, punkt, _): FormSchluessel) -> Option<Teilform
 /// Was die Rollenwahl einer Gruppe auslösen kann (Wert der Option).
 fn wahl_ausfuehren(
     stand: &mut Fragestand,
+    teile: &Teile,
     gruppe: &str,
     wert: &str,
     punkte: &Liste<PunktInfo>,
@@ -159,10 +185,10 @@ fn wahl_ausfuehren(
 ) {
     if let Some(p) = wert.strip_prefix("punkt:") {
         if let Some(punkt) = punkte.eintraege().iter().find(|x| x.name.als_str() == p) {
-            wie_punkt(stand, gruppe, punkt);
+            wie_punkt(stand, teile, gruppe, punkt);
         }
     } else if let (Some(v), Some(f)) = (wert.strip_prefix("teil:"), form) {
-        wie_teil(stand, v, f);
+        wie_teil(stand, teile, v, f);
     }
 }
 
@@ -172,6 +198,7 @@ pub fn Gruppenkopf(
     gruppe: String,
     stand: Fragestand,
     punkte: Liste<PunktInfo>,
+    teile: Teile,
     zu: bool,
     onumklappen: EventHandler<()>,
 ) -> Element {
@@ -201,18 +228,18 @@ pub fn Gruppenkopf(
         ),
         (false, None) => t!(format!("Teil {gruppe}"), format!("Part {gruppe}")),
     };
-    let (bekannt, gesucht) = zaehle(&stand, &gruppe);
-    let mut teile = Vec::new();
+    let (bekannt, gesucht) = zaehle(&stand, &teile, &gruppe);
+    let mut stuecke = Vec::new();
     if bekannt > 0 {
-        teile.push(t!(format!("{bekannt} bekannt"), format!("{bekannt} known")));
+        stuecke.push(t!(format!("{bekannt} bekannt"), format!("{bekannt} known")));
     }
     if gesucht > 0 {
-        teile.push(t!(
+        stuecke.push(t!(
             format!("{gesucht} gesucht"),
             format!("{gesucht} sought")
         ));
     }
-    let summe = teile.join(" · ");
+    let summe = stuecke.join(" · ");
     let geschwister: Vec<String> = form
         .as_ref()
         .map(|f| {
@@ -231,8 +258,9 @@ pub fn Gruppenkopf(
     let leer = punktnamen.is_empty() && geschwister.is_empty();
     let mut offen = use_signal(|| false);
     let waehle = use_callback(move |wert: String| {
-        let (gruppe, punkte, form) = (g_wahl.clone(), punkte.clone(), form.clone());
-        lage.aendere(move |s| wahl_ausfuehren(s, &gruppe, &wert, &punkte, form.as_ref()));
+        let (gruppe, punkte, form, teile) =
+            (g_wahl.clone(), punkte.clone(), form.clone(), teile.clone());
+        lage.aendere(move |s| wahl_ausfuehren(s, &teile, &gruppe, &wert, &punkte, form.as_ref()));
         offen.set(false);
     });
     let hinweis = if leer {
@@ -369,18 +397,39 @@ mod tests {
 
     #[test]
     fn gruppen_nach_teilpfad_in_reihenfolge() {
-        assert_eq!(gruppe_von("p.s1.T"), "p.s1");
-        assert_eq!(gruppe_von("S"), "");
+        let ohne = Teile::default();
+        assert_eq!(ohne.gruppe("p.s1.T"), "p.s1");
+        assert_eq!(ohne.gruppe("S"), "");
         let s = stand(&[
             ("s1.T", Rolle::Gesucht),
             ("L", Rolle::Bekannt("2".into())),
             ("s1.n", Rolle::Bekannt("3".into())),
             ("s2.T", Rolle::Frei),
         ]);
-        assert_eq!(gruppen(&s), vec!["s1", "", "s2"]);
-        assert!(gruppiert(&gruppen(&s)));
-        assert_eq!(zaehle(&s, "s1"), (1, 1));
-        assert!(!gruppiert(&gruppen(&stand(&[("L", Rolle::Gesucht)]))));
+        assert_eq!(gruppen(&s, &ohne), vec!["s1", "", "s2"]);
+        assert!(gruppiert(&gruppen(&s, &ohne)));
+        assert_eq!(zaehle(&s, &ohne, "s1"), (1, 1));
+        assert!(!gruppiert(&gruppen(
+            &stand(&[("L", Rolle::Gesucht)]),
+            &ohne
+        )));
+    }
+
+    #[test]
+    fn anschluss_gehoert_zu_seinem_teil() {
+        let teile = Teile::neu(["r1".into(), "p".into(), "p.s1".into()]);
+        assert_eq!(teile.gruppe("r1.n.v"), "r1");
+        assert_eq!(teile.gruppe("r1.R"), "r1");
+        assert_eq!(teile.gruppe("p.s1.a.F"), "p.s1");
+        assert_eq!(teile.gruppe("p.x"), "p");
+        assert_eq!(teile.gruppe("r10.R"), "");
+        assert_eq!(teile.gruppe("L"), "");
+        let s = stand(&[
+            ("r1.R", Rolle::Bekannt("1".into())),
+            ("r1.n.v", Rolle::Gesucht),
+        ]);
+        assert_eq!(gruppen(&s, &teile), vec!["r1"]);
+        assert_eq!(zaehle(&s, &teile, "r1"), (1, 1));
     }
 
     #[test]
@@ -402,7 +451,7 @@ mod tests {
             ],
             wahlen: Vec::new(),
         };
-        wie_punkt(&mut s, "s1", &punkt);
+        wie_punkt(&mut s, &Teile::default(), "s1", &punkt);
         assert_eq!(
             s.eintrag(&g("s1.n")).map(|e| &e.rolle),
             Some(&Rolle::Bekannt("50".into()))
@@ -423,7 +472,7 @@ mod tests {
             bis: "110".into(),
         });
         let f2 = form("s2", vec![feld("s2", "b", None), feld("s2", "T", None)]);
-        wie_teil(&mut s, "s1", &f2);
+        wie_teil(&mut s, &Teile::default(), "s1", &f2);
         assert_eq!(
             s.eintrag(&g("s2.b")).map(|e| &e.rolle),
             Some(&Rolle::Gesucht)

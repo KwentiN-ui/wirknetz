@@ -1169,3 +1169,102 @@ fn baustein_aus_einem_modell_einsetzen() {
     assert!(t.starts_with("import \"getriebe.wn\": Welle\n"), "{t}");
     assert!(t.contains("part ") && t.contains(": Welle\n"), "{t}");
 }
+
+const FEDERN: &str = "connector Flange
+    quantity s [mm] ..
+    flow     F [N]
+end
+component Fixed
+    port a: Flange
+    quantity s0 [mm] ..
+    block Position: a.s = s0
+end
+component Spring
+    port a: Flange
+    port b: Flange
+    quantity c [N/mm]
+    block Balance: a.F + b.F = 0
+    block Hooke:   b.F = c*(b.s - a.s)
+end
+component Force
+    port a: Flange
+    quantity F [N] ..
+    block Load: a.F = -F
+end
+part fixed: Fixed
+part spring: Spring (a = fixed.a)
+part force: Force (a = spring.b)
+point Beispiel: fixed.s0 = 0[mm], spring.c = 1[N/mm], force.F = 100[N]
+
+question Netz
+    known fixed.s0 = 0[mm], spring.c = 1[N/mm], force.F = 100[N]
+    find  spring.b.s
+end
+";
+
+fn federn() -> Ordner {
+    Ordner::neu(
+        [(p("f.wn"), Quelle::Text(FEDERN.to_owned()))],
+        Box::new(Speicher::default()),
+    )
+}
+
+#[test]
+fn teil_entfernen_nimmt_verweise_mit() {
+    let ord = federn();
+    let e = befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Entfernen(vec!["teil:force".into()]),
+    );
+    assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
+    let t = text(&ord, "f.wn");
+    assert!(!t.contains("part force"), "{t}");
+    assert!(
+        t.contains("point Beispiel: fixed.s0 = 0[mm], spring.c = 1[N/mm]\n"),
+        "{t}"
+    );
+    assert!(!t.contains("force.F"), "{t}");
+
+    // Die Feder: Die Übergabe des Teils dahinter geht mit, alles in einem Schritt.
+    let ord = federn();
+    let e = befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Entfernen(vec!["teil:spring".into(), "teil:fixed".into()]),
+    );
+    assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
+    let t = text(&ord, "f.wn");
+    assert!(t.contains("part force: Force\n"), "{t}");
+    assert!(t.contains("point Beispiel: force.F = 100[N]\n"), "{t}");
+    assert!(!t.contains("spring.b.s"), "{t}");
+}
+
+#[test]
+fn teil_in_einer_formel_wird_genannt() {
+    let text_mit_block = format!("{FEDERN}quantity G [N]\nblock Doppelt: G = 2 * force.F\n");
+    let ord = Ordner::neu(
+        [(p("f.wn"), Quelle::Text(text_mit_block))],
+        Box::new(Speicher::default()),
+    );
+    let e = befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Entfernen(vec!["teil:force".into()]),
+    );
+    let Befehlsergebnis::Abgelehnt {
+        grund,
+        vorschlaege,
+        zeige,
+        ..
+    } = e
+    else {
+        panic!("nicht abgelehnt: {e:?}");
+    };
+    assert!(grund.contains("Doppelt"), "{grund}");
+    assert_eq!(zeige, vec!["block:Doppelt".to_owned()]);
+    assert_eq!(vorschlaege.len(), 1);
+}
