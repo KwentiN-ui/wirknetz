@@ -334,6 +334,7 @@ enum Farbe {
 }
 
 /// Ein Baustein, wie er in der Datei steht, noch ungelesen.
+#[derive(Clone)]
 pub(crate) struct RohBaustein<'a> {
     /// Name, gefaltet.
     pub(crate) name: String,

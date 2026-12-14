@@ -287,3 +287,167 @@ fn weitergereicht_mit_namen() {
     let gelesen = lies_modell_alles_mit("import \"mitte.wn\": *\npart w: Welle\n", &q);
     assert!(!gelesen.fehler.is_empty());
 }
+
+#[test]
+fn alias_neben_eigenem_baustein_gleichen_namens() {
+    // Die gelesene Datei hat ihr eigenes Lager und holt das aus getriebe.wn als GLager.
+    let haupt = "import \"getriebe.wn\": Lager as GLager\ncomponent Lager\n    port G [N] \"eigen\"\nend\npart l: Lager\npart g: GLager\n";
+    let gelesen = lies(haupt);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    assert!(modell.groesse_id("l.G").is_some());
+    assert!(modell.groesse_id("g.F").is_some());
+    let mut namen: Vec<&str> = modell.bausteine().iter().map(|(_, b)| b.name()).collect();
+    namen.sort_unstable();
+    assert_eq!(namen, ["GLager", "Lager"]);
+    // Unter dem eigenen Namen kennt die Datei nur ihr eigenes Lager.
+    let gelesen = lies("import \"getriebe.wn\": Lager as GLager\npart g: Lager\n");
+    assert!(!gelesen.fehler.is_empty());
+
+    // Auskunft und Umbenennen: Der Alias ist ein Name der gelesenen Datei.
+    let haupt = "import \"getriebe.wn\": Lager as GLager\npart g: GLager\n";
+    let mut alle = dateien(haupt);
+    let sauber = GETRIEBE
+        .replace(
+            "component Fehlerhaft\n    block B: x = gibtsnicht\nend\n",
+            "",
+        )
+        .replace("block kaputt: M0 = unbekannt\n", "");
+    alle.insert("getriebe.wn".into(), sauber);
+    let v = Verzeichnis::neu("haupt.wn", haupt, &alle);
+    let Auskunft::Name(n) = v.auskunft(Textort {
+        zeile: 2,
+        spalte: 10,
+    }) else {
+        panic!("kein Name");
+    };
+    // Der Alias in der Zeile import ist seine Stelle, das Teil seine Verwendung.
+    assert_eq!(n.verwendungen.len(), 1, "{:?}", n.verwendungen);
+    let umbenannt = benenne_um(&alle, &n.ziel, "Lagerung").unwrap();
+    let neu: BTreeMap<&str, &str> = umbenannt
+        .dateien
+        .iter()
+        .map(|d| (d.pfad.as_str(), d.text.as_str()))
+        .collect();
+    assert_eq!(
+        neu["haupt.wn"],
+        "import \"getriebe.wn\": Lager as Lagerung\npart g: Lagerung\n"
+    );
+    assert!(!neu.contains_key("getriebe.wn") || neu["getriebe.wn"].contains("component Lager\n"));
+
+    // Vervollständigung hinter `part x:` nennt den Alias, nicht den Namen dort.
+    let haupt = "import \"getriebe.wn\": Lager as GLager\npart g: \n";
+    let v = Verzeichnis::neu("haupt.wn", haupt, &alle);
+    let vorschlaege = v.vorschlaege(
+        Textort {
+            zeile: 2,
+            spalte: 9,
+        },
+        &alle,
+    );
+    let namen: Vec<&str> = vorschlaege.liste.iter().map(|k| k.text.as_str()).collect();
+    assert_eq!(namen, ["GLager"]);
+}
+
+#[test]
+fn alias_fehler() {
+    // Zwei Bausteine unter einem Namen.
+    let gelesen = lies("import \"getriebe.wn\": Lager as L, Welle as L\n");
+    assert!(
+        gelesen
+            .fehler
+            .iter()
+            .any(|f| matches!(&f.ursache, LeseUrsache::Nutze(NutzeFehler::NameDoppelt { name }) if name == "L")),
+        "{:?}",
+        gelesen.fehler
+    );
+    // Kein Name hinter `as`.
+    let gelesen = lies("import \"getriebe.wn\": Lager as\n");
+    assert!(matches!(
+        gelesen.fehler[0].ursache,
+        LeseUrsache::Nutze(NutzeFehler::UngueltigerName { .. })
+    ));
+}
+
+#[test]
+fn standardbibliothek_pfade() {
+    use wirknetz_kern::entwurf::Entwurf;
+    let q: HashMap<String, String> = [
+        (
+            "@std/werkstoffe/stahl.wn".to_owned(),
+            "component Stahl\n    port E [GPa] \"E-Modul\"\nend\n".to_owned(),
+        ),
+        (
+            "@std/maschinenelemente/welle.wn".to_owned(),
+            "import \"../werkstoffe/stahl.wn\": Stahl\ncomponent Welle\n    port d [mm] \"d\"\n    part w: Stahl\nend\n".to_owned(),
+        ),
+    ]
+    .into();
+    // Aus einem Unterordner: `@std/` gilt nicht relativ.
+    let haupt = "import \"@std/maschinenelemente/welle.wn\": Welle\npart w: Welle\n";
+    let gelesen = wirknetz_kern::lies_modell_alles_mit(haupt, &q);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    assert!(
+        gelesen
+            .dateien
+            .iter()
+            .any(|d| d == "@std/werkstoffe/stahl.wn")
+    );
+    let v = Verzeichnis::neu("modelle/haupt.wn", haupt, &q);
+    assert!(
+        v.dateien()
+            .iter()
+            .any(|d| d == "@std/maschinenelemente/welle.wn")
+    );
+
+    // `..` aus @std heraus und @std mitten im Pfad.
+    for falsch in [
+        "import \"@std/../x.wn\": X\n",
+        "import \"a/@std/x.wn\": X\n",
+    ] {
+        let gelesen = wirknetz_kern::lies_modell_alles_mit(falsch, &q);
+        assert!(
+            matches!(
+                gelesen.fehler[0].ursache,
+                LeseUrsache::Nutze(NutzeFehler::Standardbibliothek { .. })
+            ),
+            "{falsch}: {:?}",
+            gelesen.fehler
+        );
+    }
+
+    // Unbekannte Datei: Korrektur auf die nächste bekannte.
+    let haupt = "import \"@std/werkstoffe/stal.wn\": Stahl\n";
+    let gelesen = wirknetz_kern::lies_modell_alles_mit(haupt, &q);
+    let v = Verzeichnis::neu("modelle/haupt.wn", haupt, &q);
+    let korrekturen = v.korrekturen(&gelesen.fehler[0], &q);
+    assert!(
+        korrekturen.iter().any(
+            |k| matches!(k, Korrektur::Ersetze { text, .. } if text == "@std/werkstoffe/stahl.wn")
+        ),
+        "{korrekturen:?}"
+    );
+
+    // Einsetzen schreibt den @std-Pfad, wie er ist.
+    let mut quelltext = Quelltext::lies_in("modelle/haupt.wn", "quantity x [1]\n", &q);
+    let e = quelltext
+        .fuege_teil_ein(
+            None,
+            &Entwurf::Teil {
+                name: "s".into(),
+                baustein: "Stahl".into(),
+                uebergaben: Vec::new(),
+            },
+            "@std/werkstoffe/stahl.wn",
+            &q,
+        )
+        .unwrap();
+    assert_eq!(e.nutze.as_deref(), Some("@std/werkstoffe/stahl.wn"));
+    assert!(
+        quelltext
+            .schreibe()
+            .contains("import \"@std/werkstoffe/stahl.wn\": Stahl"),
+        "{}",
+        quelltext.schreibe()
+    );
+}

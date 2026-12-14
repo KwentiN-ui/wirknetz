@@ -1319,11 +1319,22 @@ fn gliedere_alle<'a>(
             fragen = gliederung.fragen;
             werkzeuge = gliederung.werkzeuge;
         }
+        let mut gebraucht = Vec::new();
         for gelesen in gliederung.bausteine {
-            // Von einer importierten Datei nur, was das Modell braucht.
-            if nummer != Datei::HAUPT.nummer() && !ladung.braucht(nummer, &gelesen.name) {
+            if nummer == Datei::HAUPT.nummer() {
+                gebraucht.push(gelesen);
                 continue;
             }
+            // Von einer importierten Datei nur, was das Modell braucht, unter jedem Namen,
+            // unter dem es ihn braucht (eigener Name und Aliase).
+            let namen = ladung.gelesen_als(nummer, &gelesen.name);
+            for name in namen {
+                let mut kopie = gelesen.clone();
+                kopie.name = name;
+                gebraucht.push(kopie);
+            }
+        }
+        for gelesen in gebraucht {
             if let Some(&erste) = herkunft.get(&gelesen.name) {
                 let pfad = ladung
                     .dateien

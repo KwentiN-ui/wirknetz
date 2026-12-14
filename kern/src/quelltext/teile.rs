@@ -623,7 +623,9 @@ impl Quelltext {
             let inhalt = ohne_kommentar(stueck.text.trim_end_matches(['\n', '\r'])).trim();
             zerlege_import(erstes_wort(inhalt).1).is_ok_and(|z| match z.namen {
                 Ok(Namen::Alle) => true,
-                Ok(Namen::Liste(namen)) => namen.iter().any(|n| gefaltet(n) == gesucht),
+                Ok(Namen::Liste(namen)) => namen
+                    .iter()
+                    .any(|n| n.alias.is_none() && gefaltet(n.name) == gesucht),
                 Err(_) => false,
             })
         })

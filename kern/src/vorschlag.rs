@@ -1285,20 +1285,20 @@ impl Verzeichnis {
                     }
                     // Sichtbare Bausteine: die eigenen, die vor der Zeile stehen, ohne den,
                     // in dem die Zeile steht, und die der genutzten Dateien.
+                    let datei = self.bereiche.get(bereich).map_or(0, |b| b.datei);
                     let liste = self
                         .bausteinfolge
                         .iter()
-                        .filter_map(|e| self.eintraege.get(*e))
-                        .filter(|e| {
+                        .filter_map(|n| Some((*n, self.eintraege.get(*n)?)))
+                        .filter(|(n, e)| {
                             let Info::Baustein { bereich: innen } = e.info else {
                                 return false;
                             };
                             innen != bereich
-                                && self
-                                    .bereich_des_bausteins(bereich, gefaltet(&e.name).as_ref())
-                                    .is_some()
+                                && self.baustein_fuer(datei, gefaltet(&e.name).as_ref()) == Some(*n)
                                 && (e.stelle.datei != Datei::HAUPT || e.stelle.zeile < ort.zeile)
                         })
+                        .map(|(_, e)| e)
                         .map(|e| Vorschlag::wort(Vorschlagsart::Baustein, &e.name))
                         .collect();
                     return fertig(Vorschlagsort::Bausteine, liste);
