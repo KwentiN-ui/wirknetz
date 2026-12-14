@@ -36,6 +36,10 @@ pub enum Reiter {
 pub struct Spaltenzustand {
     /// Der offene Reiter.
     pub reiter: Reiter,
+    /// Welche Größen die Liste zeigt.
+    pub sicht: super::groessenliste::Sicht,
+    /// Gezogene Höhe der Größenliste in Pixeln; ohne Zug die Vorgabe im Stil.
+    pub liste_hoehe: Option<f64>,
     /// Was die Nutzerin je Abschnitt gewählt hat (`true` offen).
     gewaehlt: BTreeMap<Art, bool>,
 }

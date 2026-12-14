@@ -114,7 +114,15 @@ pub fn Werkzeuge() -> Element {
 #[component]
 fn Einflussmatrix(antwort: Antwort) -> Element {
     let v = &antwort.verzeichnis;
-    let m = lesen::einflussmatrix(&antwort);
+    let mut m = lesen::einflussmatrix(&antwort);
+    // Feste Größen (`fixed`) stehen nicht im Einfluss.
+    let konstanten = Fragelage::hole()
+        .stand()
+        .map(|s| s.frage.konstanten)
+        .unwrap_or_default();
+    let fest = m.zeilen.len();
+    m.zeilen.retain(|(g, _)| !konstanten.contains(g));
+    let fest = fest - m.zeilen.len();
     if m.zeilen.is_empty() {
         let text = antwort.einfluss_offen.clone().unwrap_or_else(|| {
             t!(
@@ -165,6 +173,11 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
     rsx! {
         p { class: "leise klein",
             {t!("Wie stark jede gesuchte Größe auf jeden Eingang reagiert, am Arbeitspunkt: +1 heißt, 1 % mehr Eingang gibt 1 % mehr Ergebnis. Oben steht, was am stärksten treibt.", "How strongly each sought quantity responds to each input at the working point: +1 means 1 % more input gives 1 % more result. The strongest drivers are on top.")}
+        }
+        if fest > 0 {
+            p { class: "leise klein",
+                {t!(format!("{fest} feste Größen (konstant) ausgeblendet."), format!("{fest} fixed quantities hidden."))}
+            }
         }
         div { class: "einfluss-rahmen",
         table { class: "einfluss",

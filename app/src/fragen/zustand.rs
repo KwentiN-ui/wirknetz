@@ -16,8 +16,10 @@ use protokoll::{
 /// Die Rolle einer Größe, wie sie die Tabelle wählt (ohne Wert).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rollenwahl {
-    /// Bekannt mit einem Wert.
+    /// Bekannt mit einem Wert, am Schieber verstellbar.
     Bekannt,
+    /// Bekannt mit einem festen Wert (`fixed`): ohne Schieber, nicht im Einfluss.
+    Konstant,
     /// Gesucht.
     Gesucht,
     /// Gewählt, aber nicht in der Frage.
@@ -32,15 +34,16 @@ pub enum Rollenwahl {
 
 impl Rollenwahl {
     /// Alle in der Reihenfolge der Auswahl.
-    pub const ALLE: [Self; 5] = [
+    pub const ALLE: [Self; 6] = [
         Self::Bekannt,
+        Self::Konstant,
         Self::Streut,
         Self::Bereich,
         Self::Gesucht,
         Self::Frei,
     ];
 
-    /// Die Wahl zu einer Rolle (ohne Bereich und Streuung; die kennt nur die Frage, siehe
+    /// Die Wahl zu einer Rolle (ohne Bereich, Streuung und Konstante; die kennt nur die Frage, siehe
     /// [`Fragestand::wahl`]).
     #[must_use]
     pub fn von(rolle: &Rolle) -> Self {
@@ -54,7 +57,10 @@ impl Rollenwahl {
     /// Ob die Größe einen Wert hat (bekannt, auch über Bereich oder streuend).
     #[must_use]
     pub const fn mit_wert(self) -> bool {
-        matches!(self, Self::Bekannt | Self::Bereich | Self::Streut)
+        matches!(
+            self,
+            Self::Bekannt | Self::Konstant | Self::Bereich | Self::Streut
+        )
     }
 
     /// Ob die Größe eine Spanne trägt (über Bereich oder streuend).
@@ -68,6 +74,7 @@ impl Rollenwahl {
     pub fn name(self) -> &'static str {
         match self {
             Self::Bekannt => t!("bekannt", "known"),
+            Self::Konstant => t!("konstant", "fixed"),
             Self::Gesucht => t!("gesucht", "sought"),
             Self::Frei => t!("frei", "free"),
             Self::Bereich => t!("Bereich", "range"),
@@ -80,6 +87,7 @@ impl Rollenwahl {
     pub const fn kennwort(self) -> &'static str {
         match self {
             Self::Bekannt => "bekannt",
+            Self::Konstant => "konstant",
             Self::Gesucht => "gesucht",
             Self::Frei => "frei",
             Self::Bereich => "bereich",
@@ -190,8 +198,15 @@ impl Fragestand {
         Some(match Rollenwahl::von(&e.rolle) {
             Rollenwahl::Bekannt if bereich => Rollenwahl::Bereich,
             Rollenwahl::Bekannt if streut => Rollenwahl::Streut,
+            Rollenwahl::Bekannt if self.ist_konstant(g) => Rollenwahl::Konstant,
             w => w,
         })
+    }
+
+    /// Ob `g` als feste Größe in der Frage steht (`fixed`).
+    #[must_use]
+    pub fn ist_konstant(&self, g: &GroesseName) -> bool {
+        self.frage.konstanten.contains(g)
     }
 
     /// Die Spanne von `g`, falls sie über einem Bereich steht oder streut.
@@ -237,11 +252,18 @@ impl Fragestand {
             return;
         };
         e.rolle = match (wahl, &e.rolle) {
-            (Rollenwahl::Bekannt | Rollenwahl::Bereich | Rollenwahl::Streut, Rolle::Bekannt(w)) => {
-                Rolle::Bekannt(w.clone())
-            }
             (
-                Rollenwahl::Bekannt | Rollenwahl::Bereich | Rollenwahl::Streut,
+                Rollenwahl::Bekannt
+                | Rollenwahl::Konstant
+                | Rollenwahl::Bereich
+                | Rollenwahl::Streut,
+                Rolle::Bekannt(w),
+            ) => Rolle::Bekannt(w.clone()),
+            (
+                Rollenwahl::Bekannt
+                | Rollenwahl::Konstant
+                | Rollenwahl::Bereich
+                | Rollenwahl::Streut,
                 Rolle::Gesucht | Rolle::Frei,
             ) => Rolle::Bekannt(vorschlag.unwrap_or_default()),
             (Rollenwahl::Gesucht, _) => Rolle::Gesucht,
@@ -251,6 +273,7 @@ impl Fragestand {
         let alt = self.bereich(g).cloned();
         self.frage.bereiche.retain(|b| &b.groesse != g);
         self.frage.streuungen.retain(|b| &b.groesse != g);
+        self.frage.konstanten.retain(|k| k != g);
         let spanne = || {
             alt.clone().unwrap_or_else(|| Bereichsangabe {
                 groesse: g.clone(),
@@ -261,6 +284,7 @@ impl Fragestand {
         match wahl {
             Rollenwahl::Bereich => self.frage.bereiche.push(spanne()),
             Rollenwahl::Streut => self.frage.streuungen.push(spanne()),
+            Rollenwahl::Konstant => self.frage.konstanten.push(g.clone()),
             Rollenwahl::Bekannt | Rollenwahl::Gesucht | Rollenwahl::Frei => {}
         }
     }
