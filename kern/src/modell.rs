@@ -3237,7 +3237,7 @@ impl<E: Ebene> Modell<E> {
 
     /// Die Pfade der Dateien, aus denen das Modell gelesen wurde, nach
     /// [`crate::textstelle::Datei::nummer`]: die gelesene Datei (leer), dann die über
-    /// `use` genutzten. Leer, wenn das Modell nicht aus einem Text stammt.
+    /// `import` genutzten. Leer, wenn das Modell nicht aus einem Text stammt.
     #[must_use]
     pub fn dateien(&self) -> &[String] {
         &self.fundorte.dateien

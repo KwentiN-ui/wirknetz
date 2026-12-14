@@ -179,18 +179,15 @@ fn unbekannter_name_in_der_formel() {
 
 #[test]
 fn unbekannter_name_im_pfad_und_in_listen() {
-    // Das Glied hinter dem Teil: die Größen seines Bausteins.
-    let text = format!("{KETTE}\nblock X: n2 = s1.sigH3\n");
+    // Das Glied hinter dem Teil: die Anschlüsse seines Bausteins.
+    let text = format!("{KETTE}\nblock X: n2 = s1.sigHzu\n");
     let liste = korrekturen(&text, &Dateien::new());
-    assert_eq!(
-        ersetzungen(&liste),
-        [(AEHNLICH, "sigH1"), (AEHNLICH, "sigH2")]
-    );
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "sigHzul")]);
     assert!(anlegen(&liste).is_none(), "ein Pfad wird nicht angelegt");
     let Korrektur::Ersetze { stelle, .. } = &liste.first().unwrap().0 else {
         panic!()
     };
-    assert_eq!((stelle.spalte, stelle.laenge), (18, 5), "nur das Glied");
+    assert_eq!((stelle.spalte, stelle.laenge), (18, 6), "nur das Glied");
     // Das Teil selbst.
     let text = format!("{KETTE}\nblock X: n2 = s3.n\n");
     let liste = korrekturen(&text, &Dateien::new());
@@ -406,7 +403,7 @@ fn korrekturen_aus_der_zeile() {
         Some((Korrektur::ZeileEntfernen { zeile: 2 }, _))
     ));
     // `\\` im Pfad.
-    let liste = korrekturen("use \"bibliothek\\stufe.wn\"\n", &bibliothek());
+    let liste = korrekturen("import \"bibliothek\\stufe.wn\": *\n", &bibliothek());
     assert_eq!(
         ersetzungen(&liste),
         [(Ersetzungsart::Schreibweise, "bibliothek/stufe.wn")]

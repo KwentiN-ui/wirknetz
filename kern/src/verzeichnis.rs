@@ -16,7 +16,9 @@
 use std::collections::HashMap;
 
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_funktionsname, ist_kombinierend};
-use crate::bibliothek::{Fehlend, Quelle, lade_in, loese_auf, ordner_von};
+use crate::bibliothek::{
+    Fehlend, IMPORT, Namen, Quelle, lade_in, loese_auf, ordner_von, zerlege_import,
+};
 use crate::bild::Bildart;
 use crate::frage::{FRAGE, Fragewort, Fragezeile, wahlpaare, zerlege_zeile};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
@@ -117,7 +119,7 @@ pub enum Ziel {
         /// Ihr Name.
         name: String,
     },
-    /// Eine mit `use` genannte Datei.
+    /// Eine mit `import` genannte Datei.
     Datei {
         /// Ihr Pfad, aufgelöst gegen den Ordner der nutzenden Datei.
         pfad: String,
@@ -372,8 +374,11 @@ pub(crate) struct Vorkommen {
 pub struct Verzeichnis {
     /// Pfade der Dateien nach [`Datei::nummer`].
     dateien: Vec<String>,
-    /// Je Datei die Dateien, die sie selbst nutzt.
-    nutzt: Vec<Vec<usize>>,
+    /// Je Datei die Bausteine, die sie importiert (gefaltet), mit der Datei, in der sie
+    /// stehen.
+    importiert: Vec<HashMap<String, usize>>,
+    /// Je Datei ihre Bausteine, die das Modell braucht (gefaltet).
+    gebraucht: Vec<std::collections::HashSet<String>>,
     pub(crate) eintraege: Vec<Eintrag>,
     pub(crate) bereiche: Vec<Bereich>,
     /// Bausteine nach gefaltetem Namen.
@@ -398,7 +403,7 @@ pub struct Verzeichnis {
     /// (fehlt es, die letzte Zeile des Abschnitts).
     pub(crate) fragenabschnitte: Vec<(usize, usize)>,
     /// Die Texte der Dateien nach [`Datei::nummer`].
-    texte: Vec<String>,
+    pub(crate) texte: Vec<String>,
     /// Byte, an dem jede Zeile der gelesenen Datei beginnt.
     anfaenge: Vec<usize>,
 }
@@ -584,7 +589,7 @@ impl Quelltext {
 impl Verzeichnis {
     /// Das Verzeichnis eines Texts. `pfad` ist der Pfad der Datei unter dem Ordner, auf
     /// den sich `quelle` bezieht (leer, wenn die Datei in diesem Ordner liegt und ihr Name
-    /// keine Rolle spielt); ihre `use`-Zeilen gelten relativ zu ihrem eigenen Ordner und
+    /// keine Rolle spielt); ihre `import`-Zeilen gelten relativ zu ihrem eigenen Ordner und
     /// dürfen mit `..` bis zur Wurzel der Quelle führen. Alle Pfade des Verzeichnisses
     /// zählen ab dieser Wurzel.
     #[must_use]
@@ -603,7 +608,12 @@ impl Verzeichnis {
                     }
                 })
                 .collect(),
-            nutzt: ladung.dateien.iter().map(|d| d.nutzt.clone()).collect(),
+            importiert: ladung
+                .dateien
+                .iter()
+                .map(|d| d.importiert.clone())
+                .collect(),
+            gebraucht: ladung.dateien.iter().map(|d| d.gebraucht.clone()).collect(),
             eintraege: Vec::new(),
             bereiche: Vec::new(),
             bausteine: HashMap::new(),
@@ -679,9 +689,14 @@ impl Verzeichnis {
         &self.dateien
     }
 
-    /// Ob die Datei `von` die Bausteine der Datei `zu` sieht.
-    fn sieht(&self, von: usize, zu: usize) -> bool {
-        von == zu || self.nutzt.get(von).is_some_and(|n| n.contains(&zu))
+    /// Ob die Datei `von` den Baustein `name` (gefaltet) der Datei `zu` sieht.
+    fn sieht(&self, von: usize, zu: usize, name: &str) -> bool {
+        von == zu
+            || self
+                .importiert
+                .get(von)
+                .and_then(|n| n.get(name))
+                .is_some_and(|d| *d == zu)
     }
 
     /// Der Sichtbereich des Bausteins `name` (gefaltet), wenn `von` ihn sieht.
@@ -692,7 +707,7 @@ impl Verzeichnis {
         };
         let von = self.bereiche.get(von)?.datei;
         let zu = self.bereiche.get(bereich)?.datei;
-        self.sieht(von, zu).then_some(bereich)
+        self.sieht(von, zu, name).then_some(bereich)
     }
 
     fn lege_an(&mut self, bereich: usize, name: &str, stelle: Stelle, info: Info) -> usize {
@@ -952,7 +967,8 @@ impl Verzeichnis {
                     b.zeilen.1 = z.nummer.saturating_sub(1);
                 }
                 aktuell = None;
-                if !name.is_empty() && !self.bausteine.contains_key(&g) {
+                let gebraucht = haupt || self.gebraucht.get(datei).is_some_and(|b| b.contains(&g));
+                if gebraucht && !name.is_empty() && !self.bausteine.contains_key(&g) {
                     let bereich = self.bereiche.len();
                     self.bereiche.push(Bereich {
                         sicht: Sichtbereich {
@@ -1454,7 +1470,22 @@ impl Verzeichnis {
                     aktuell = Some(0);
                     continue;
                 }
-                "use" => {
+                IMPORT => {
+                    // Die Namen hinter `:` meinen die importierten Bausteine.
+                    if let Ok(zeile) = zerlege_import(z.rest)
+                        && let Ok(Namen::Liste(namen)) = zeile.namen
+                    {
+                        for name in namen {
+                            let g = gefaltet(name);
+                            let herkunft = self.importiert.first().and_then(|i| i.get(g.as_ref()));
+                            if let Some(&e) = self.bausteine.get(g.as_ref())
+                                && let Some(eintrag) = self.eintraege.get(e)
+                                && herkunft == Some(&eintrag.stelle.datei.nummer())
+                            {
+                                self.vermerke(e, z.stelle(0, name));
+                            }
+                        }
+                    }
                     let geschrieben = kopfname_stueck(Elementart::Nutze, z.rest);
                     let Ok(pfad) = loese_auf(ordner, geschrieben) else {
                         continue;

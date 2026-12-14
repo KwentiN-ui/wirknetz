@@ -200,24 +200,29 @@ fn abnahme_3_baustein_aus_genutzter_datei() {
     assert!(stufe.verwendungen().is_empty());
     assert_eq!(stufe.groessen().count(), 35);
 
-    // Eine genutzte Datei, deren Baustein die gelesene Datei nicht nennt, sieht sie nicht.
+    // Ein Baustein, den ein importierter braucht, ist dabei; die gelesene Datei sieht ihn
+    // nicht, weil sie ihn nicht selbst importiert.
     let quelle: HashMap<String, String> = [
-        ("a.wn".to_owned(), "use \"b.wn\"\n".to_owned()),
+        (
+            "a.wn".to_owned(),
+            "import \"b.wn\": *\ncomponent A\npart b: B\nend\n".to_owned(),
+        ),
         (
             "b.wn".to_owned(),
             "component B\nquantity x [m]\nend\n".to_owned(),
         ),
     ]
     .into();
-    let gelesen = lies_modell_alles_mit("use \"a.wn\"\n", &quelle);
+    let gelesen = lies_modell_alles_mit("import \"a.wn\": *\n", &quelle);
     assert!(gelesen.fehler.is_empty());
     let modell = gelesen.modell.unwrap();
     assert!(!baustein(&modell, "B").sichtbar());
+    assert!(baustein(&modell, "A").sichtbar());
 }
 
 const GESCHACHTELT: &str = "component Innen\n\
-                            quantity x [m]\n\
-                            quantity y [m]\n\
+                            port x [m]\n\
+                            port y [m]\n\
                             block B: y = 2*x\n\
                             end\n\
                             component Aussen\n\

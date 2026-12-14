@@ -188,7 +188,7 @@ fn baustein_aus_genutzter_datei() {
     // Die Datei hinter `nutze`.
     let datei = name(v.auskunft(ort(
         KETTE_GETEILT,
-        zeile_mit(KETTE_GETEILT, "use"),
+        zeile_mit(KETTE_GETEILT, "import"),
         "bibliothek",
         0,
         0,

@@ -28,6 +28,8 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen drei Ansichten derselben D
   - Doppelklick auf die freie Fläche legt eine Größe an, `T` ein Teil.
   - Einen Punkt am Rand eines Kastens auf einen anderen ziehen verbindet die beiden.
   - Den Platz eines Anschlusses am Teil auf eine Größe ziehen übergibt sie an das Teil.
+    Rot gestrichelte Plätze sind Fehler: Größen ohne `port`, die trotzdem von außen
+    benutzt werden. „… Größen zu Anschlüssen machen“ in den Eigenschaften des Teils behebt das.
   - Die App ordnet das Bild immer selbst an; Ziehen auf der freien Fläche oder auf einem
     Kasten verschiebt die Ansicht. Mit Umschalt oder einem Rahmen wählt man mehrere Elemente, die sich
     dann zu einem Baustein zusammenfassen lassen.
@@ -96,8 +98,9 @@ Arbeitspunkt übernehmen“ setzt die Werte in die Frage.
 
 Unten zeigt der **Verlauf** alle gesuchten Größen über einem Eingang, mit den Grenzen der
 Nachweise. Das Fadenkreuz nennt die Werte, ein Klick setzt den Eingang dorthin. Hat das
-Modell Verläufe über einen Ort oder die Zeit (`domain`, `field`), zeigt die Antwort sie als
-Kurven, mit Band, wenn Eingänge unsicher sind oder über einem Bereich liegen.
+Modell Verläufe über einen Ort oder die Zeit (`domain`, `field`), zeigt die Antwort die
+gesuchten davon als Kurven, mit Band, wenn Eingänge unsicher sind oder über einem Bereich
+liegen. Weitere Verläufe nimmt ein Klick auf „+ …“ über dem Bild als gesucht in die Frage.
 
 ![Verläufe über x](bilder/07_verlauf_ueber_x.png)
 

@@ -594,7 +594,7 @@ fn abnahme_10_lesefehler() {
 fn abnahme_11_baustein_zusatzblock_und_abgleich() {
     // Fallblock in einem Baustein.
     let modell = lies_modell(
-        "component Stufe\n  quantity q [1]\n  quantity f [1]\n  steps F: f over q\n    upto 1: 2\n    else: 3\nend\n\
+        "component Stufe\n  port q [1]\n  port f [1]\n  steps F: f over q\n    upto 1: 2\n    else: 3\nend\n\
          quantity a [1]\nquantity b [1]\npart s1: Stufe (q = a, f = b)\n",
     )
     .unwrap();

@@ -716,7 +716,7 @@ fn abnahme_6_katalogspalte_bekannt_und_wahl_fehlt() {
 // Abnahme 8: Bausteine
 
 const TRAEGER: &str = "component Traeger\n\
-quantity M [N*m]\nquantity W [m^3]\nquantity sig_y [Pa]\nquantity eta [1]\n\
+port M [N*m]\nport W [m^3]\nquantity sig_y [Pa]\nquantity eta [1]\n\
 catalog Werkstoff: sig_y\n  S235: 235e6\n  S355: 355e6\n\
 block Auslastung: eta = M/(W*sig_y)\n\
 end\n";
@@ -1018,7 +1018,7 @@ fn abnahme_10_fall_ueber_auswahl() {
 #[test]
 fn fall_ueber_auswahl_im_baustein() {
     let text = "component Steg\nchoice Bauart: Kasten, Offen\n\
-                quantity h [m]\nquantity A [m]\n\
+                port h [m]\nquantity A [m]\n\
                 cases Form:\n  if Bauart is Kasten: A = 2*h\n  else: A = h\nend\n\
                 quantity h [m]\n\
                 part s1: Steg (h = h)\npart s2: Steg (h = h)\n\

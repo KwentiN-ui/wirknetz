@@ -2,21 +2,21 @@
 //! werden.
 //!
 //! Eine Größe, die im Baustein mit `port` statt `quantity` beginnt, ist ein Anschluss
-//! ([`super::Groesse::ist_anschluss`]). An der Rechnung ändert das nichts; Übergaben und
-//! Pfade auf andere Größen bleiben erlaubt. [`Modell::aussennutzung`] sagt je Teil und je
-//! Baustein, welche Größen von außen benutzt werden (durch eine Übergabe oder über einen
-//! Pfad in einem Block oder einem Nachweis), getrennt in Anschlüsse und andere; die anderen
-//! sind die "gestrichelten Anschlüsse" des Bilds. Ein Punkt zählt nicht: Er legt Werte
-//! eines Entwurfs fest, auch tief im Inneren, und geht nicht durch den Rand eines Teils. Hat ein Baustein
-//! Anschlüsse und greift eine Verwendung an ihnen vorbei, steht dazu ein Hinweis
-//! ([`crate::bild::Hinweisursache::VorbeiAmAnschluss`]).
+//! ([`super::Groesse::ist_anschluss`]). Von außen geht es nur über Anschlüsse: Eine
+//! Übergabe oder ein Pfad in einem Block oder Nachweis auf eine andere Größe eines Teils
+//! ist ein Lesefehler ([`crate::lesen::LeseUrsache::KeinAnschluss`]). [`Modell::aussennutzung`]
+//! sagt je Teil und je Baustein, welche Größen von außen benutzt werden, getrennt in
+//! Anschlüsse und andere; die anderen sind die "gestrichelten Anschlüsse" des Bilds, also
+//! genau die Fehler. Ein Pfad tiefer als ein Teil (`gruppe.s1.T`) ist immer ein Fehler:
+//! Was ein Teil innen hat, zeigt es nur über seine eigenen Anschlüsse. Ein Punkt zählt nicht: Er legt Werte eines Entwurfs fest, auch tief im
+//! Inneren, und geht nicht durch den Rand eines Teils. Gespeicherte Fragen ebenso nicht.
 
 use std::collections::{BTreeSet, HashMap};
 
 use super::{Baustein, Groesse, Modell};
-use crate::bild::{Hinweis, Hinweisursache};
 use crate::id::{BausteinId, Bausteinebene, BlockId, Ebene, GroesseId, Kennung, TeilId};
-use crate::textstelle::Element;
+use crate::lesen::LeseUrsache;
+use crate::textstelle::{Element, Stelle};
 
 /// Die Größen eines Bausteins, die von außen benutzt werden, in der Reihenfolge des Texts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -154,9 +154,13 @@ impl<E: Ebene> Modell<E> {
         }
     }
 
-    /// Die Hinweise dieses Netzes zu Zugriffen an Anschlüssen vorbei, je Nutzer der
-    /// eigenen Ebene, Teil und Größe einer.
-    fn vorbei(&self, bausteine: &super::TypVec<BausteinId, Baustein>, aus: &mut Vec<Hinweis>) {
+    /// Die Zugriffe dieses Netzes an Anschlüssen vorbei: je Nutzer der eigenen Ebene einer,
+    /// an der Stelle des Nutzers (der Block oder das Teil mit der Übergabe).
+    fn vorbei(
+        &self,
+        bausteine: &super::TypVec<BausteinId, Baustein>,
+        aus: &mut Vec<(Stelle, LeseUrsache)>,
+    ) {
         let mut gemeldet = BTreeSet::new();
         for (teil, baustein, groesse, nutzer) in self.zugriffe(bausteine) {
             let Some(b) = bausteine.get(baustein) else {
@@ -165,10 +169,14 @@ impl<E: Ebene> Modell<E> {
             let Some(g) = b.beschreibung().groesse(groesse) else {
                 continue;
             };
-            if g.ist_anschluss()
-                || b.anschluesse().next().is_none()
+            let Some(knoten) = self.teile.get(teil) else {
+                continue;
+            };
+            // Tiefer als ein Teil hinein ist immer vorbei: am Anschluss des äußersten Teils.
+            let tief = knoten.pfad.len() > 1;
+            if (g.ist_anschluss() && !tief)
                 || !self.eigener_nutzer(nutzer)
-                || !gemeldet.insert((nutzer, teil, groesse))
+                || !gemeldet.insert(nutzer)
             {
                 continue;
             }
@@ -176,23 +184,41 @@ impl<E: Ebene> Modell<E> {
                 Nutzer::Uebergabe(t) | Nutzer::UebergabeAn(t) => Element::Teil(t),
                 Nutzer::Block(id) => Element::Block(id),
             };
-            let (Some(fundort), Some(knoten)) = (self.stelle(element), self.teile.get(teil)) else {
+            let Some(fundort) = self.stelle(element) else {
                 continue;
             };
-            let pfad: Vec<&str> = knoten
+            let mut namen = knoten
                 .pfad
                 .iter()
                 .filter_map(|t| self.teile.get(*t))
-                .map(|t| t.name.as_str())
-                .collect();
-            aus.push(Hinweis {
-                stelle: fundort.name,
-                ursache: Hinweisursache::VorbeiAmAnschluss {
-                    baustein: b.name().to_owned(),
-                    teil: pfad.join("."),
-                    groesse: g.name().to_owned(),
+                .map(|t| t.name.as_str());
+            let Some(aussen) = knoten.pfad.first().and_then(|t| self.teile.get(*t)) else {
+                continue;
+            };
+            let aussen_name = namen.next().unwrap_or_default().to_owned();
+            let innen: Vec<&str> = namen.chain([g.name()]).collect();
+            let (baustein_name, angelegt) = if tief {
+                let name = bausteine
+                    .get(aussen.baustein_id)
+                    .map_or("", |a| a.name())
+                    .to_owned();
+                (name, None)
+            } else {
+                let angelegt = b
+                    .beschreibung()
+                    .stelle(Element::Groesse(groesse))
+                    .map(|f| (f.name.datei, f.name.zeile));
+                (b.name().to_owned(), angelegt)
+            };
+            aus.push((
+                fundort.name,
+                LeseUrsache::KeinAnschluss {
+                    baustein: baustein_name.into(),
+                    teil: aussen_name.into(),
+                    groesse: innen.join(".").into(),
+                    angelegt,
                 },
-            });
+            ));
         }
     }
 }
@@ -266,22 +292,14 @@ impl Modell {
         }
     }
 
-    /// Die Hinweise zu Verwendungen, die an den Anschlüssen eines Bausteins vorbei auf
-    /// eine andere seiner Größen zugreifen: auf der obersten Ebene und in jeder
-    /// Beschreibung. Leer, solange kein Baustein einen Anschluss hat.
-    pub(crate) fn hinweise_an_anschluessen(&self) -> Vec<Hinweis> {
-        let mut hinweise = Vec::new();
-        if !self
-            .bausteine
-            .iter()
-            .any(|(_, b)| b.anschluesse().next().is_some())
-        {
-            return hinweise;
-        }
-        self.vorbei(&self.bausteine, &mut hinweise);
+    /// Die Zugriffe von außen auf Größen, die kein Anschluss sind: auf der obersten Ebene
+    /// und in jeder Beschreibung, je Nutzer einer, mit der Stelle des Nutzers.
+    pub(crate) fn zugriffe_ohne_anschluss(&self) -> Vec<(Stelle, LeseUrsache)> {
+        let mut fehler = Vec::new();
+        self.vorbei(&self.bausteine, &mut fehler);
         for (_, b) in self.bausteine.iter() {
-            b.beschreibung().vorbei(&self.bausteine, &mut hinweise);
+            b.beschreibung().vorbei(&self.bausteine, &mut fehler);
         }
-        hinweise
+        fehler
     }
 }

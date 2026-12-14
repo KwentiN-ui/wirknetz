@@ -24,8 +24,7 @@ use super::{
     Aenderungsfehler, Elementart, Quelltext, Schluessel, Stueck, Stueckart, gliedere, rohzeilen,
 };
 use crate::ausdruck::gefaltet;
-use crate::bibliothek::{ordner_von, relativ};
-use crate::bild::{Bildart, Hinweis, Hinweisursache};
+use crate::bild::Bildart;
 use crate::formatieren::EINRUECKUNG;
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort};
 use crate::modell::{Bereich, Groesse, groesse_text};
@@ -156,9 +155,6 @@ pub enum Umbauhindernis {
         /// Sein Name.
         name: String,
     },
-    /// Der neue Stand hätte einen Hinweis am neuen Baustein, den der alte nicht hatte. Die
-    /// Stelle zählt im neuen Text.
-    Hinweis(Hinweis),
     /// Der neue Stand hätte einen Lesefehler, den der alte nicht hatte (etwa weil eine
     /// Schreibweise im Baustein nicht erlaubt ist). Die Stelle zählt im neuen Text.
     Ergebnis(LeseFehler),
@@ -222,13 +218,6 @@ impl fmt::Display for Umbauhindernis {
             Self::BausteinFehlt { name } => {
                 schreibe!(f, "kein Baustein \"{name}\"", "no component \"{name}\"")
             }
-            Self::Hinweis(hinweis) => schreibe!(
-                f,
-                "der neue Text hätte einen Hinweis: {}: {}",
-                "the new text would have a hint: {}: {}",
-                hinweis.stelle,
-                hinweis.ursache
-            ),
             Self::Ergebnis(fehler) => schreibe!(
                 f,
                 "der neue Text hätte einen Fehler: {fehler}",
@@ -493,12 +482,6 @@ impl<'q> Lage<'q> {
             zeile += stueck.text.matches('\n').count();
         }
         let gelesen = neu.modell();
-        let hinweise = gelesen.hinweise.into_iter().filter(|h| match &h.ursache {
-            Hinweisursache::VorbeiAmAnschluss { baustein: b, .. } => {
-                baustein.is_some_and(|neuer| gefaltet(b) == neuer)
-            }
-            _ => false,
-        });
         gelesen
             .fehler
             .into_iter()
@@ -525,7 +508,6 @@ impl<'q> Lage<'q> {
                         })
             })
             .map(Umbauhindernis::Ergebnis)
-            .chain(hinweise.map(Umbauhindernis::Hinweis))
             .collect()
     }
 }
@@ -603,9 +585,9 @@ impl Quelltext {
     ///   Baustein ein Anschluss `s2_n`, dem der Pfad übergeben wird.
     /// - Punkte, die in ein Teil der Menge zeigen (`s1.T`), führen danach durch das neue Teil
     ///   (`gruppe.s1.T`). Nennt ein Block oder eine Übergabe außerhalb eine Größe eines Teils
-    ///   der Menge, ist das ein Hindernis, sobald der Baustein Anschlüsse hat: Der Zugriff
-    ///   ginge an ihnen vorbei ([`crate::bild::Hinweisursache::VorbeiAmAnschluss`]), und ein
-    ///   Umbau erzeugt weder Lesefehler noch Hinweise. Dann gehört der Block mit in die Menge
+    ///   der Menge, ist das ein Hindernis: Der Zugriff
+    ///   ginge an den Anschlüssen vorbei ([`crate::lesen::LeseUrsache::KeinAnschluss`]), und
+    ///   ein Umbau erzeugt keine Lesefehler. Dann gehört der Block mit in die Menge
     ///   oder das Teil nicht.
     /// - Der Baustein steht vor der Ebene: auf der obersten Ebene vor ihrem ersten Element
     ///   (aber hinter den Bausteinen, die Teile der Menge verwenden), für eine Ebene in einem
@@ -1139,7 +1121,7 @@ impl Quelltext {
     /// Größe außen keine eigenen hat. Anschlüsse werden Größen. Verweise von außen
     /// (`s2.d1`) nennen den neuen Namen. Ein Baustein aus einer genutzten Datei wird als
     /// Kopie aufgelöst, seine Datei bleibt unberührt; verwendet er Bausteine aus Dateien, die
-    /// diese Datei nicht nutzt, kommen deren `use`-Zeilen dazu.
+    /// diese Datei nicht nutzt, kommen deren `import`-Zeilen dazu.
     ///
     /// # Errors
     /// [`Umbaufehler::Befehl`] für die Ebene und das Teil
@@ -1466,9 +1448,9 @@ impl Quelltext {
                 if let Some(pfad) = pfad
                     && !pfad.is_empty()
                     && *pfad != self.pfad
-                    && !neu.nutzt(pfad)
+                    && !neu.importiert(pfad, baustein)
                 {
-                    neu.fuege_nutze_ein(&relativ(&ordner_von(&self.pfad), pfad), &bibliothek)?;
+                    neu.importiere(pfad, baustein, &bibliothek)?;
                 }
             }
         }

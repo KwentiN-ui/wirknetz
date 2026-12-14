@@ -1,7 +1,7 @@
 # getriebe_kette.wn mit dem Baustein Stufe aus einer eigenen Datei (M16 Teil 3).
 # Dieselben Zahlen wie das ungeteilte Modell.
 
-use "bibliothek/stufe.wn"
+import "bibliothek/stufe.wn": Stufe
 
 quantity alpha    [1]    "Eingriffswinkel"
 quantity KA       [1]    "Anwendungsfaktor"

@@ -496,7 +496,8 @@ fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
                         unten: skaliert(&c.unten),
                         oben: skaliert(&c.oben),
                     }),
-                gesucht: k.gesucht,
+                // Das Bild zeigt nur gesuchte Verläufe.
+                gesucht: true,
                 grenze: None,
                 feld: Some(k.feld.clone()),
                 stelle: None,
@@ -954,7 +955,6 @@ mod tests {
             lauf: GroesseName::neu("x"),
             kurven: vec![Laufkurve {
                 feld: GroesseName::neu("w"),
-                gesucht: true,
                 stufe: Some(0),
                 werte: x.iter().map(|x| -x * (1.0 - x) * 1e-3).collect(),
             }],

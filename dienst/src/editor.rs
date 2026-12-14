@@ -35,7 +35,7 @@ const KORREKTUREN_JE_MELDUNG: usize = 4;
 impl Bestand {
     /// Die Ersetzungen, die den Text des Editors formatieren (Regeln in
     /// [`wirknetz_kern::formatieren`]); leer, wenn er schon formatiert ist. Stücke mit eigenem
-    /// Lesefehler bleiben, wie sie sind. `use` gilt wie beim Speichern ab dem Ordner der
+    /// Lesefehler bleiben, wie sie sind. `import` gilt wie beim Speichern ab dem Ordner der
     /// Datei.
     #[must_use]
     pub fn editor_formatieren(&self, anfrage: &PruefAnfrage) -> Vec<Editorersetzung> {
@@ -461,6 +461,10 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Add missing “{neu}”")
         ),
         Ersetzungsart::Doppelpunkt => t!("Doppelpunkt ergänzen", "Add colon").to_owned(),
+        Ersetzungsart::Importnamen => t!(
+            format!("„{}“ ergänzen", neu.trim()),
+            format!("Add “{}”", neu.trim())
+        ),
         Ersetzungsart::Entfernen => t!(
             format!("„{}“ entfernen", alt.trim()),
             format!("Remove “{}”", alt.trim())
