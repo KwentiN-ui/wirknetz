@@ -321,6 +321,11 @@ fn bauhinweis(
             baustein: None,
             art: Bauhinweisart::BausteinOhneVerwendung,
         }),
+        H::BeschreibungFehlt { groesse, baustein } => Some(Bauhinweis {
+            element: format!("groesse:{groesse}"),
+            baustein: baustein.clone(),
+            art: Bauhinweisart::BeschreibungFehlt,
+        }),
         _ => None,
     }
 }

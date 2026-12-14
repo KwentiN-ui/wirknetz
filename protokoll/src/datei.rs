@@ -285,13 +285,26 @@ pub enum Bauhinweisart {
     },
     /// Kein Teil setzt den Baustein ein.
     BausteinOhneVerwendung,
+    /// Die Größe hat keine Beschreibung in Anführungszeichen (leise).
+    BeschreibungFehlt,
 }
 
 impl Bauhinweisart {
     /// Ob der Hinweis leise ist (nie eine Marke im Bild).
     #[must_use]
     pub fn leise(&self) -> bool {
-        matches!(self, Self::GroesseInEinemBlock { .. })
+        matches!(
+            self,
+            Self::GroesseInEinemBlock { .. } | Self::BeschreibungFehlt
+        )
+    }
+
+    /// Ob der Editor den Hinweis unterstreicht. Was er unterstreicht, steht immer auch in
+    /// der Meldungsliste; nur die Größe in einem Block (oft gewollt, an fast jedem Eingang
+    /// und Ergebnis) steht allein dort.
+    #[must_use]
+    pub fn im_editor(&self) -> bool {
+        !matches!(self, Self::GroesseInEinemBlock { .. })
     }
 }
 

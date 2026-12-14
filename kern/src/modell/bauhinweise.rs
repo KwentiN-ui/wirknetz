@@ -1,7 +1,7 @@
 //! Hinweise beim Bauen: wo ein Modell noch nicht zusammenhängt, ohne dass eine Frage
 //! gestellt ist.
 //!
-//! Das Lesen gibt dazu drei Hinweise ([`crate::Gelesen::hinweise`]), nie Fehler:
+//! Das Lesen gibt dazu vier Hinweise ([`crate::Gelesen::hinweise`]), nie Fehler:
 //! - [`Hinweisursache::GroesseOhneVerwendung`]: Kein Block (auch kein Nachweis) und kein
 //!   Teil der Ebene nennt die Größe. Punkte, Fragen und die Lage zählen nicht. Ein Anschluss
 //!   zählt nur als verwendet, wenn der Baustein ihn innen verwendet.
@@ -13,6 +13,9 @@
 //!   weder ein Teil des Modells noch ein anderer Baustein einsetzt. Eine Datei, die nur
 //!   Bausteine trägt (eine Bibliothek), bekommt ihn nicht. Ob eine andere Datei den
 //!   Baustein nutzt, sieht das Lesen einer Datei nicht.
+//! - [`Hinweisursache::BeschreibungFehlt`]: Eine Größe oder ein Anschluss hat keine
+//!   Beschreibung in Anführungszeichen. Leise: Das Modell ist heil, nur Listen und Bild
+//!   zeigen dann allein das Formelzeichen.
 //!
 //! Die Hinweise gelten der gelesenen Datei: ihrer obersten Ebene und ihren Bausteinen, nicht
 //! den Bausteinen genutzter Dateien.
@@ -186,8 +189,8 @@ impl<E: Ebene> Modell<E> {
         bilanz
     }
 
-    /// Die Hinweise an den Größen, die diese Ebene selbst anlegt: ohne Verwendung oder in
-    /// nur einem Block. `component` ist der Name des Bausteins, dessen Beschreibung das
+    /// Die Hinweise an den Größen, die diese Ebene selbst anlegt: ohne Verwendung, in nur
+    /// einem Block oder ohne Beschreibung. `component` ist der Name des Bausteins, dessen Beschreibung das
     /// Netz ist.
     fn hinweise_an_groessen(&self, baustein: Option<&str>, hinweise: &mut Vec<Hinweis>) {
         let anzahl = self.groessen.len();
@@ -238,11 +241,21 @@ impl<E: Ebene> Modell<E> {
                 self.laeufe.rolle(id),
                 Some(crate::feld::Feldrolle::Laufgroesse(_))
             );
-            if !eigen
-                || laufgroesse
-                || groesse.ist_innen()
-                || uebergeben.get(g).copied().unwrap_or(true)
+            if !eigen || laufgroesse || groesse.ist_innen() {
+                continue;
+            }
+            if groesse.beschreibung().is_none_or(|b| b.trim().is_empty())
+                && let Some(fundort) = self.fundorte.von(Element::Groesse(id))
             {
+                hinweise.push(Hinweis {
+                    stelle: fundort.name,
+                    ursache: Hinweisursache::BeschreibungFehlt {
+                        groesse: groesse.name.clone(),
+                        baustein: baustein.map(str::to_owned),
+                    },
+                });
+            }
+            if uebergeben.get(g).copied().unwrap_or(true) {
                 continue;
             }
             let ursache = match zahl.get(g) {
@@ -354,13 +367,18 @@ mod tests {
         } else {
             100_000
         };
-        let mut flach = String::from("quantity y0 [1]\n");
+        // Mit Beschreibungen: Nur die beiden Enden der Kette bekommen einen Hinweis.
+        let mut flach = String::from("quantity y0 [1] \"y\"\n");
         for i in 1..=ANZAHL {
-            let _ = writeln!(flach, "quantity y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
+            let _ = writeln!(
+                flach,
+                "quantity y{i} [1] \"y\"\nblock R{i}: y{i}^2 = y{}",
+                i - 1
+            );
         }
         let mut teile = String::from(
-            "component Glied\nquantity x [1]\nquantity y [1]\nblock R: y^2 = x\nend\n\
-             quantity x0 [1]\npart g1: Glied (x = x0)\n",
+            "component Glied\nquantity x [1] \"x\"\nquantity y [1] \"y\"\nblock R: y^2 = x\nend\n\
+             quantity x0 [1] \"x\"\npart g1: Glied (x = x0)\n",
         );
         for i in 2..=ANZAHL {
             let _ = writeln!(teile, "part g{i}: Glied (x = g{}.y)", i - 1);

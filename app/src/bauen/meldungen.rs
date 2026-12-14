@@ -146,8 +146,10 @@ pub fn Meldungsfeld() -> Element {
     let entwurf = fenster.code.entwurfsmeldungen(&s.datei);
     let mut s = s;
     if let Some(m) = entwurf.clone() {
-        let (meldungen, _) = teile(m);
+        // Wie im Editor: alle Meldungen des Entwurfs, auch die vom Bauen.
+        let (meldungen, bau) = teile(m);
         s.meldungen = meldungen;
+        s.bau = bau;
         s.korrekturen = Vec::new();
     }
     if s.meldungen.is_empty() && s.bau.is_empty() {
@@ -248,40 +250,21 @@ fn Bauhinweise(liste: Vec<Meldung>) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let mut offen = use_signal(|| false);
     let gesamt = liste.len();
-    let leise = liste
-        .iter()
-        .filter(|m| m.bau.as_ref().is_some_and(|b| b.art.leise()))
-        .count();
+    let zaehle = |art: fn(&protokoll::Bauhinweisart) -> bool| {
+        liste
+            .iter()
+            .filter(|m| m.bau.as_ref().is_some_and(|b| art(&b.art)))
+            .count()
+    };
+    let leise = zaehle(protokoll::Bauhinweisart::leise);
+    let ohne_beschreibung = zaehle(|a| matches!(a, protokoll::Bauhinweisart::BeschreibungFehlt));
+    let einem_block = leise - ohne_beschreibung;
     let laut = gesamt - leise;
-    let mut teile_titel = Vec::new();
-    if laut > 0 {
-        teile_titel.push(if laut == 1 {
-            t!("1 Hinweis vom Bauen", "1 building hint").to_owned()
-        } else {
-            t!(
-                format!("{laut} Hinweise vom Bauen"),
-                format!("{laut} building hints")
-            )
-        });
-    }
-    if leise > 0 {
-        teile_titel.push(if laut == 0 {
-            t!(
-                format!("Hinweise vom Bauen: {leise} nur an einem Block, oft gewollt"),
-                format!("Building hints: {leise} only at one block, often intended")
-            )
-        } else {
-            t!(
-                format!("{leise} nur an einem Block"),
-                format!("{leise} only at one block")
-            )
-        });
-    }
-    let titel = teile_titel.join(" · ");
+    let titel = bautitel(laut, einem_block, ohne_beschreibung);
     rsx! {
         div { class: if laut == 0 { "bauhinweise nur-leise" } else { "bauhinweise" },
             button { r#type: "button", class: "aufklapper",
-                title: t!("Was beim Bauen auffällt, aber kein Fehler ist: Größen, die nichts nennt, Größen an nur einem Block, Bausteine ohne Teil.", "What stands out while building but is no error: quantities nothing names, quantities at only one block, components without a part."),
+                title: t!("Was beim Bauen auffällt, aber kein Fehler ist: Größen, die nichts nennt, Größen an nur einem Block, Größen ohne Beschreibung, Bausteine ohne Teil.", "What stands out while building but is no error: quantities nothing names, quantities at only one block, quantities without a description, components without a part."),
                 onclick: move |_| offen.toggle(),
                 if offen() { "▾ " } else { "▸ " }
                 "{titel}"
@@ -319,6 +302,43 @@ fn Bauhinweise(liste: Vec<Meldung>) -> Element {
                 }
             }
         }
+    }
+}
+
+/// Der Titel der eingeklappten Gruppe: laute Hinweise, dann die leisen nach Art.
+#[must_use]
+fn bautitel(laut: usize, einem_block: usize, ohne_beschreibung: usize) -> String {
+    let mut teile = Vec::new();
+    if laut > 0 {
+        teile.push(if laut == 1 {
+            t!("1 Hinweis vom Bauen", "1 building hint").to_owned()
+        } else {
+            t!(
+                format!("{laut} Hinweise vom Bauen"),
+                format!("{laut} building hints")
+            )
+        });
+    }
+    if einem_block > 0 {
+        teile.push(t!(
+            format!("{einem_block} nur an einem Block, oft gewollt"),
+            format!("{einem_block} only at one block, often intended")
+        ));
+    }
+    if ohne_beschreibung > 0 {
+        teile.push(t!(
+            format!("{ohne_beschreibung} ohne Beschreibung"),
+            format!("{ohne_beschreibung} without description")
+        ));
+    }
+    let titel = teile.join(" · ");
+    if laut == 0 {
+        t!(
+            format!("Hinweise vom Bauen: {titel}"),
+            format!("Building hints: {titel}")
+        )
+    } else {
+        titel
     }
 }
 

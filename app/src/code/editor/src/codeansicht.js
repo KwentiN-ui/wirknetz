@@ -318,7 +318,9 @@ export function erzeuge(gast, umgebung) {
     };
   };
 
-  // Korrekturen des Kerns zu den Meldungen: als Knöpfe an der Unterstreichung.
+  // Korrekturen des Kerns zu den Meldungen: als Knöpfe an der Unterstreichung. Die
+  // Unterstreichungen kommen allein aus den Meldungen der App (dieselben wie in der
+  // Meldungsliste); der Editor erfindet keine eigenen.
   let letzteMeldungen = [];
   let korrekturNr = 0;
   const zeigeMeldungen = (korrekturen) => {
@@ -356,28 +358,6 @@ export function erzeuge(gast, umgebung) {
           });
           v.focus();
         },
-      });
-    }
-    // Hinweis (kein Fehler): Größe ohne Beschreibung – Beschreibung vor Formelzeichen.
-    for (let n = 1; n <= doc.lines; n++) {
-      const z = doc.line(n);
-      // Nur Deklarationen: Zeilen der Lage (`quantity a: 0, 0` im Abschnitt `layout`) haben
-      // nach dem Namen einen Doppelpunkt und keine Beschreibung.
-      const m = /^([ \t]*(?:quantity|port)[ \t]+)([^\s\[:]+)(?![^\s\[:]|[^\S\n]*:)/.exec(z.text);
-      if (!m) continue;
-      const ohneKommentar = z.text.replace(/#.*$/, "");
-      if (/"[^"]*\S[^"]*"/.test(ohneKommentar)) continue;
-      const von = z.from + m[1].length;
-      if (liste.some((d) => d.from >= z.from && d.from <= z.to)) continue;
-      liste.push({
-        from: von,
-        to: von + m[2].length,
-        severity: "info",
-        markClass: "wn-hinweis-leer",
-        message: englisch()
-          ? `Description missing: at the end of the line in quotes, e.g. "Width of the beam". It then appears next to ${m[2]} in lists and in the picture.`
-          : `Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, z. B. "Breite des Balkens". Sie steht dann neben ${m[2]} in Listen und im Bild.`,
-        actions: [],
       });
     }
     view.dispatch(setDiagnostics(view.state, liste));
