@@ -1,0 +1,116 @@
+//! Grundbibliothek (drei Flussarten): Jedes Beispielmodell unter `bibliothek/` rechnet wie
+//! die Handrechnung mit Knoten- und Maschenregeln, ohne Fehler und ohne laute Hinweise.
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "Tests: Abbruch bei verletzter Annahme"
+)]
+
+use wirknetz_kern::quelltext::Quelltext;
+use wirknetz_kern::{Modell, Ort, Struktur};
+
+const TRANSLATION: &str = include_str!("../../bibliothek/mechanik/translation.wn");
+const GLEICHSTROM: &str = include_str!("../../bibliothek/elektrik/gleichstrom.wn");
+const WAERMELEITUNG: &str = include_str!("../../bibliothek/thermik/waermeleitung.wn");
+
+fn modell(text: &str) -> Modell {
+    let gelesen = Quelltext::lies(text).modell();
+    assert!(gelesen.fehler.is_empty(), "{:#?}", gelesen.fehler);
+    let laut: Vec<_> = gelesen
+        .hinweise
+        .iter()
+        .filter(|h| !h.ursache.ist_leise())
+        .collect();
+    assert!(laut.is_empty(), "{laut:#?}");
+    gelesen.modell.unwrap()
+}
+
+/// Die Werte einer gespeicherten Frage in der Einheit der Größen, in der Reihenfolge `namen`.
+fn antwort(m: &Modell, frage: &str, namen: &[&str]) -> Vec<f64> {
+    let gespeichert = m.frage(frage).unwrap();
+    let stellung = gespeichert
+        .stellung()
+        .unwrap_or_else(|| panic!("{frage}: {:?}", gespeichert.hindernisse()));
+    let struktur = Struktur::neu(m);
+    let geprueft = struktur.pruefe(stellung.frage()).unwrap();
+    let loesung = Ort::neu(&geprueft, stellung.belegung())
+        .and_then(Ort::loese)
+        .unwrap_or_else(|f| panic!("{frage}: {f:?}"));
+    namen
+        .iter()
+        .map(|n| {
+            loesung
+                .wert(m.groesse_id(n).unwrap_or_else(|| panic!("{n} fehlt")))
+                .unwrap_or_else(|| panic!("{frage}: {n} ohne Wert"))
+        })
+        .collect()
+}
+
+fn gleich(ist: f64, soll: f64, was: &str) {
+    assert!(
+        (ist - soll).abs() <= 1e-9 * soll.abs().max(1.0),
+        "{was}: {ist:.12e} statt {soll:.12e}"
+    );
+}
+
+/// Stab, Feder k1, dahinter k2 ∥ k3, Zug 100 N: Längungen F/c, Kraft teilt sich hälftig.
+#[test]
+fn federnetz() {
+    let m = modell(TRANSLATION);
+    let w = antwort(
+        &m,
+        "Network",
+        &[
+            "rod.b.s",
+            "rod.sig",
+            "k1.b.s",
+            "k2.b.s",
+            "k2.b.F",
+            "k3.b.F",
+            "ground.a.F",
+        ],
+    );
+    let stab = 100.0 / (210e3 * 100.0 / 1000.0);
+    gleich(w[0], stab, "rod.b.s");
+    gleich(w[1], 1.0, "rod.sig");
+    gleich(w[2], stab + 100.0, "k1.b.s");
+    gleich(w[3], stab + 100.0 + 50.0, "k2.b.s");
+    gleich(w[4], 50.0, "k2.b.F");
+    gleich(w[5], 50.0, "k3.b.F");
+    gleich(w[6], 100.0, "Lagerkraft");
+}
+
+/// Spannungsteiler 10 V, R1 = 1 kΩ, R2 ∥ RL = 1 kΩ ∥ 2 kΩ; mit 1 mA Einspeisung nach der
+/// Knotenregel (10 − v)/R1 + I = v/R2 + v/RL.
+#[test]
+fn spannungsteiler() {
+    let m = modell(GLEICHSTROM);
+    let w = antwort(&m, "Divider", &["r1.n.v", "r1.p.i", "rl.p.i", "rl.P"]);
+    let parallel = 1000.0 * 2000.0 / 3000.0;
+    let v = 10.0 * parallel / (1000.0 + parallel);
+    gleich(w[0], v, "v");
+    gleich(w[1], (10.0 - v) / 1000.0, "i1");
+    gleich(w[2], v / 2000.0, "iL");
+    gleich(w[3], v * v / 2000.0, "PL");
+    let w = antwort(&m, "Injection", &["r1.n.v"]);
+    gleich(
+        w[0],
+        (10.0 / 1000.0 + 1e-3) / (1.0 / 1000.0 + 1.0 / 1000.0 + 1.0 / 2000.0),
+        "v",
+    );
+}
+
+/// Wand als Reihe von Wärmewiderständen 1/(alpha A) + s/(lambda A) + 1/(alpha A); die Sonne
+/// außen teilt sich nach den Widerständen zu beiden Seiten.
+#[test]
+fn wand_mit_konvektion() {
+    let m = modell(WAERMELEITUNG);
+    let (r_i, r_w, r_a) = (1.0 / (8.0 * 10.0), 0.24 / (0.8 * 10.0), 1.0 / (25.0 * 10.0));
+    let q = 30.0 / (r_i + r_w + r_a);
+    let w = antwort(&m, "Loss", &["wall.a.Q", "wall.a.T", "wall.b.T"]);
+    gleich(w[0], q, "Q");
+    gleich(w[1], 273.15 + 20.0 - q * r_i, "T innen");
+    gleich(w[2], 273.15 - 10.0 + q * r_a, "T außen");
+    let w = antwort(&m, "Sun", &["wall.a.Q"]);
+    gleich(w[0], q - 200.0 * r_a / (r_i + r_w + r_a), "Q mit Sonne");
+}

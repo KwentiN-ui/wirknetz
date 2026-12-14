@@ -1,0 +1,123 @@
+# Elektrik, Gleichstrom, stationär: Potentiale und Ströme in Netzen.
+# en: Electrics, direct current, steady state: potentials and currents in networks.
+
+# de: Elektrischer Anschluss: Potential v und Strom i. Der Strom zählt positiv, wenn er in den
+# de: Baustein hineinfließt; an einem Knoten ist ihre Summe null (Kirchhoff).
+# en: Electrical connector: potential v and current i. The current counts positive when it flows
+# en: into the component; at a node the currents sum to zero (Kirchhoff).
+connector Pin
+    quantity v [V] .. de "Potential" en "potential"
+    flow     i [A]    de "Strom in den Baustein" en "current into the component"
+end
+
+# de: Masse: legt das Potential des Knotens auf null.
+# en: Ground: sets the potential of the node to zero.
+component Ground
+    port p: Pin de "Anschluss" en "connector"
+    block Zero: p.v = 0
+
+    symbol
+        line 0, -100, 0, -20
+        line -40, -20, 40, -20
+        line -25, 0, 25, 0
+        line -10, 20, 10, 20
+        text 0, 45, 12 "{name}"
+        port p: 0, -100
+    end
+end
+
+# de: Ohmscher Widerstand: Spannung p.v − n.v = R i, Verlustleistung P.
+# en: Ohmic resistor: voltage p.v − n.v = R i, power loss P.
+component Resistor
+    port p: Pin de "positiver Anschluss" en "positive pin"
+    port n: Pin de "negativer Anschluss" en "negative pin"
+    quantity R [Ohm]  de "Widerstand" en "resistance"
+    quantity P [W] .. de "Verlustleistung" en "power loss"
+    block Current: p.i + n.i = 0
+    block Ohm:     p.v - n.v = R*p.i
+    block Loss:    P = (p.v - n.v)*p.i
+
+    point Example: R = 1000[Ohm]
+
+    symbol
+        rect -50, -15, 50, 15
+        line -100, 0, -50, 0
+        line 50, 0, 100, 0
+        text 0, -35, 12 "{name}"
+        text 0, 38, 11 "R = {R}"
+        port p: -100, 0
+        port n: 100, 0
+    end
+end
+
+# de: Ideale Spannungsquelle: p liegt um U über n, gleich welcher Strom fließt.
+# en: Ideal voltage source: p lies U above n, whatever current flows.
+component VoltageSource
+    port p: Pin de "Pluspol" en "positive pin"
+    port n: Pin de "Minuspol" en "negative pin"
+    quantity U [V] .. de "Quellspannung" en "source voltage"
+    block Current: p.i + n.i = 0
+    block Voltage: p.v - n.v = U
+
+    point Example: U = 10[V]
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        line 35, 0, 100, 0
+        text 0, -55, 12 "{name}"
+        text 0, 55, 11 "U = {U}"
+        port p: -100, 0
+        port n: 100, 0
+    end
+end
+
+# de: Ideale Stromquelle: treibt den Strom I von n durch die Quelle nach p hinaus,
+# de: gleich welche Spannung dafür nötig ist.
+# en: Ideal current source: drives the current I from n through the source out of p,
+# en: whatever voltage that takes.
+component CurrentSource
+    port p: Pin de "Ausgang des Stroms" en "current outlet"
+    port n: Pin de "Eingang des Stroms" en "current inlet"
+    quantity I [A] .. de "Quellstrom" en "source current"
+    block Current: p.i + n.i = 0
+    block Source:  p.i = -I
+
+    point Example: I = 0.01[A]
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        line 35, 0, 100, 0
+        line 20, 0, -20, 0
+        polygon -20, -8, -32, 0, -20, 8 filled
+        text 0, -55, 12 "{name}"
+        text 0, 55, 11 "I = {I}"
+        port p: -100, 0
+        port n: 100, 0
+    end
+end
+
+# Beispiel: belasteter Spannungsteiler. 10 V über R1 = 1 kΩ an den Mittelpunkt, darunter
+# R2 = 1 kΩ und parallel die Last RL = 2 kΩ gegen Masse: Der Mittelpunkt liegt bei 4 V.
+# Speist eine Stromquelle zusätzlich 1 mA in den Mittelpunkt, steigt er auf 4,4 V.
+part gnd: Ground
+part src: VoltageSource (n = gnd.p)
+part r1:  Resistor      (p = src.p)
+part r2:  Resistor      (p = r1.n, n = gnd.p)
+part rl:  Resistor      (p = r1.n, n = gnd.p)
+part inj: CurrentSource (p = r1.n, n = gnd.p)
+
+point Example: src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
+
+question Divider de "Spannung und Leistung am belasteten Spannungsteiler" en "voltage and power at the loaded voltage divider"
+    known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
+    find  r1.n.v, r1.p.i, rl.p.i, rl.P
+    start Example
+end
+
+question Injection de "Mittelpunkt mit 1 mA Einspeisung" en "midpoint with 1 mA injection"
+    known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 1[mA]
+    find  r1.n.v, r1.p.i
+    start Example
+end
