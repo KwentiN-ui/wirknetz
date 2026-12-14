@@ -29,7 +29,7 @@ use dioxus::prelude::*;
 use protokoll::{
     Bauzustand, DateiPfad, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt,
     Ebenenkopf, Ebenenlage, Ebenenwahl, Kasten, Modellgueltigkeit, Ordnerstand, PunktName,
-    Rechenstand,
+    Rechenstand, Zeilen,
 };
 
 use crate::arbeit::{Abfrage, use_abfrage};
@@ -93,6 +93,17 @@ pub struct Bildlage {
     pub am_punkt: Option<zeichnung::Kurzstatus>,
 }
 
+/// Der Bereich aus `zeilen`, der `zeile` enthält; bei mehreren der kürzeste.
+#[must_use]
+pub fn engste(zeilen: &[Zeilen], zeile: usize) -> Option<usize> {
+    zeilen
+        .iter()
+        .enumerate()
+        .filter(|(_, z)| z.erste <= zeile && zeile <= z.letzte)
+        .min_by_key(|(_, z)| z.letzte - z.erste)
+        .map(|(i, _)| i)
+}
+
 /// Wie ein Element in der gemeinsamen Auswahl heißt (Namen relativ zur offenen Ebene).
 #[must_use]
 pub fn gewaehlt_von(element: &Ebenenelement) -> Gewaehlt {
@@ -143,6 +154,27 @@ impl Bildlage {
             bau,
             lage,
         }
+    }
+
+    /// Ob der Text dieser Ebene in der offenen Datei steht (nur dann passen ihre Zeilen
+    /// zur Codeansicht).
+    #[must_use]
+    pub fn im_offenen_text(&self) -> bool {
+        self.kopf.datei == self.offen
+    }
+
+    /// Die erste Zeile des Elements `g` im Text, wenn es auf dieser Ebene liegt.
+    #[must_use]
+    pub fn zeile_von(&self, g: &Gewaehlt) -> Option<usize> {
+        let i = self.namen.iter().position(|n| n == g)?;
+        self.lage.knoten.get(i).map(|k| k.zeilen.erste)
+    }
+
+    /// Das Element, in dessen Zeilen `zeile` liegt (das engste, wenn mehrere).
+    #[must_use]
+    pub fn an_zeile(&self, zeile: usize) -> Option<Gewaehlt> {
+        let zeilen: Vec<Zeilen> = self.lage.knoten.iter().map(|k| k.zeilen).collect();
+        engste(&zeilen, zeile).and_then(|i| self.namen.get(i).cloned())
     }
 
     /// Ob Knoten `i` gezeichnet wird (nicht ausgeblendet).
@@ -620,6 +652,42 @@ fn Lagebild(
             e.hinfahren = None;
             if kasten.is_some() {
                 e.kamera_steht = true;
+            }
+        });
+    }));
+    // Zurück aus dem Code: das Element an der Schreibmarke wählen, sobald das Bild der
+    // offenen Ebene da ist.
+    use_effect(use_reactive!(|lage| {
+        let stand = ebene.read();
+        let Some(zeile) = stand.aus_code else {
+            return;
+        };
+        let offen = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
+        if stand.ort != lage.0.ort || offen.as_ref() != Some(&lage.0.offen) {
+            return;
+        }
+        let (w, h) = stand.flaeche;
+        drop(stand);
+        let ziel = lage
+            .0
+            .im_offenen_text()
+            .then(|| lage.0.an_zeile(zeile))
+            .flatten();
+        // Liegt es außerhalb des Blickfelds, fährt die Sicht hin.
+        let ausserhalb = ziel.as_ref().is_some_and(|g| {
+            let i = lage.0.namen.iter().position(|n| n == g);
+            let kasten = i.and_then(|i| lage.0.lage.knoten.get(i)).map(|k| k.kasten);
+            w > 0.0 && kasten.is_some_and(|ka| !schneidet(&ka, &blickfeld(*kamera.peek(), w, h)))
+        });
+        if let Some(g) = &ziel
+            && !auswahl.peek().enthaelt(g)
+        {
+            auswahl.set(Auswahl::nur(g.clone()));
+        }
+        ebene.with_mut(|e| {
+            e.aus_code = None;
+            if ausserhalb {
+                e.hinfahren.clone_from(&ziel);
             }
         });
     }));
@@ -1338,6 +1406,16 @@ fn legende(b: &Bildlage) -> Option<Element> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn engste_zeilen_gewinnen() {
+        let z = |erste, letzte| Zeilen { erste, letzte };
+        let zeilen = [z(1, 1), z(3, 9), z(5, 6), z(10, 10)];
+        assert_eq!(engste(&zeilen, 1), Some(0));
+        assert_eq!(engste(&zeilen, 4), Some(1));
+        assert_eq!(engste(&zeilen, 5), Some(2));
+        assert_eq!(engste(&zeilen, 2), None);
+    }
 
     #[test]
     fn karte_nur_wenn_sie_wenig_verdeckt() {

@@ -13,7 +13,7 @@
 //   wn-text        {text, behalten}         ganzer Text; behalten: Schreibmarke halten
 //   wn-meldungen   [{von, bis, art, satz}]  Unterstreichungen (UTF-16 im Dokument)
 //   wn-woerter     {name: hinweis}          Hinweise beim Überfahren von Namen
-//   wn-springe     {zeile}                  zur Zeile springen und sie zeigen
+//   wn-springe     {zeile}                  zur Zeile springen, sie zeigen, Fokus
 //   wn-einfuegen   {text}                   Text an der Schreibmarke einfügen, auf eigener
 //                                           Zeile, wenn die Zeile nicht leer ist
 //   wn-formatieren ""                       den Text formatieren
@@ -729,6 +729,8 @@ export function erzeuge(gast, umgebung) {
       effects: EditorView.scrollIntoView(ort, { y: "start", yMargin: 24 }),
     });
     letzteZeile = n;
+    // Die Schreibmarke soll zu sehen sein: der Editor bekommt den Fokus.
+    view.focus();
   });
 
   gast.addEventListener("wn-einfuegen", (e) => {

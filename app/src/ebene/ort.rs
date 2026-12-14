@@ -157,6 +157,9 @@ pub struct Ebenenstand {
     /// Ein Element, zu dem die Sicht fahren soll, sobald das Bild seiner Ebene da ist
     /// (etwa ein Treffer des Finders); danach wieder `None`.
     pub hinfahren: Option<crate::auswahl::Gewaehlt>,
+    /// Zeile der Schreibmarke im Code beim Wechsel zurück zur Ebene: Das Element dieser
+    /// Zeile wird gewählt, sobald das Bild da ist; danach wieder `None`.
+    pub aus_code: Option<usize>,
 }
 
 impl Ebenenstand {
