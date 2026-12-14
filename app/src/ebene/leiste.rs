@@ -283,7 +283,14 @@ fn NeuesTeil() -> Element {
         .read()
         .gezeigt
         .as_ref()
-        .map(|b| b.0.kopf.einsetzbar.clone())
+        .map(|b| {
+            b.0.kopf
+                .einsetzbar
+                .iter()
+                .filter(|w| !w.ist_anschlussart())
+                .cloned()
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     rsx! {
         div { class: "bilddialog", role: "dialog",

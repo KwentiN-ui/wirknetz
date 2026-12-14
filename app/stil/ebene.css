@@ -270,6 +270,11 @@ button.bib-hinzufuegen:hover { color: inherit; background: var(--flaeche); }
 .werkbank:has(.bib-geist) { cursor: grabbing; }
 .ebene-rahmen.ablage::after { content: ""; position: absolute; inset: 2px; border: 2px dashed var(--akzent); border-radius: var(--r-klein); pointer-events: none; z-index: 4; }
 .ablage-hinweis { position: absolute; top: 0.5rem; left: 50%; transform: translateX(-50%); z-index: 5; pointer-events: none; background: var(--akzent); color: #fff; border-radius: var(--r-klein); padding: 2px 0.6rem; font-size: 12px; }
+.bib-glieder { border-collapse: collapse; font-size: 11px; }
+.bib-glieder td { padding: 0 0.35rem 0 0; vertical-align: top; }
+.artanschluss-zeile { display: flex; gap: 0.3rem; align-items: center; }
+.artanschluss-zeile select { flex: 1; min-width: 0; }
+.artanschluss-zeile .artanschluss-name { width: 5rem; }
 
 /* Gewählte Linie: Saum darunter, Linie in der Wahlfarbe; Linie unter dem Zeiger leuchtet. */
 .ebene-svg polyline.kante-saum { stroke: #f29900; stroke-opacity: 0.3; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }

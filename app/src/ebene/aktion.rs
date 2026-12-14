@@ -376,6 +376,10 @@ pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben, dann: 
 /// seines Beispielpunkts (wenn er einen hat) in den Punkt, an dem die Ebene ihre Werte
 /// zeigt (ohne Punkt in einen neuen); so rechnet das Teil sofort.
 pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: bool) {
+    if wahl.ist_anschlussart() {
+        anschluss_anlegen(fenster, wahl.name.als_str(), wahl.aus.clone(), "");
+        return;
+    }
     let Some(b) = gezeigt(&fenster) else {
         return;
     };
@@ -405,6 +409,32 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
             "Teil eingesetzt: Plätze am Rand mit Größen verbinden; Doppelklick öffnet es",
             "Part inserted: connect the places at its edge to quantities; double-click opens it"
         ),
+    );
+}
+
+/// Einen Anschluss der Art `art` (aus `datei`, `None`: die Datei der Ebene) in den Baustein
+/// der Ebene setzen; `name` leer: der Dienst wählt `a`, `b`, …
+pub fn anschluss_anlegen(
+    fenster: Fensterzustand,
+    art: &str,
+    datei: Option<protokoll::DateiPfad>,
+    name: &str,
+) {
+    let Some(b) = gezeigt(&fenster) else {
+        return;
+    };
+    let mut ebene = fenster.ebene;
+    ebene.with_mut(|e| e.dialog = None);
+    crate::tasten::fokus_zurueck();
+    aendern::fuehre(
+        fenster,
+        ziel(&b.0),
+        Befehl::AnschlussAnlegen {
+            art: art.to_owned(),
+            name: name.trim().to_owned(),
+            datei,
+        },
+        t!("Anschluss eingesetzt", "Connector inserted"),
     );
 }
 

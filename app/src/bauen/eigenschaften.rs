@@ -56,13 +56,25 @@ impl Karte {
         let datei = kopf
             .einsetzbar
             .iter()
-            .find(|w| w.name.als_str() == baustein)
+            .find(|w| !w.ist_anschlussart() && w.name.als_str() == baustein)
             .and_then(|w| w.aus.clone())
             .unwrap_or_else(|| kopf.datei.clone());
         Ziel {
             datei,
             ebene: Ebenenwahl::Baustein(protokoll::BausteinName::neu(baustein)),
         }
+    }
+
+    /// Die Anschlussarten, die sich in dieser Ebene als `port` einsetzen lassen.
+    #[must_use]
+    pub fn anschlussarten(&self) -> Vec<protokoll::Bausteinwahl> {
+        self.b()
+            .kopf
+            .einsetzbar
+            .iter()
+            .filter(|w| w.ist_anschlussart())
+            .cloned()
+            .collect()
     }
 
     /// Ob die Ebene ein Baustein ist.
@@ -254,6 +266,62 @@ fn Leer(karte: Karte) -> Element {
             p { class: "rest", {t!("Wähle ein Element im Bild der Ebene.", "Pick an element in the level picture.")} }
         }
         if let Some(t) = bilanz { p { class: "bilanz", "{t}" } }
+        if karte.im_baustein() && !punkte {
+            NeuerArtanschluss { karte: karte.clone() }
+        }
+    }
+}
+
+/// In der Ebene eines Bausteins: einen Anschluss mit Art (`port a: Flange`) anlegen, die
+/// Art aus allen, die das Projekt und die Bibliotheken kennen.
+#[component]
+fn NeuerArtanschluss(karte: Karte) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let arten = karte.anschlussarten();
+    let mut gewaehlt = use_signal(String::new);
+    let name = use_signal(String::new);
+    if arten.is_empty() {
+        return rsx! {};
+    }
+    let schluessel = |w: &protokoll::Bausteinwahl| {
+        format!(
+            "{}|{}",
+            w.aus.as_ref().map(ToString::to_string).unwrap_or_default(),
+            w.name
+        )
+    };
+    let jetzt = gewaehlt();
+    let wahl = arten
+        .iter()
+        .find(|w| schluessel(w) == jetzt)
+        .or_else(|| arten.first())
+        .cloned();
+    rsx! {
+        div { class: "eigenschaft-feld artanschluss-neu",
+            title: t!("Ein Anschluss mit Art bündelt Größen (etwa Weg und Kraft eines Flange): Teile verbinden ihn mit einer Linie, Flüsse summieren sich im Knoten zu null.", "A connector with a kind bundles quantities (e.g. position and force of a Flange): parts connect it with one line, flows sum to zero at the node."),
+            span { {t!("Anschluss mit Art", "Connector")} }
+            div { class: "artanschluss-zeile",
+                select {
+                    onchange: move |e| gewaehlt.set(e.value()),
+                    for w in arten.iter() {
+                        option { value: "{schluessel(w)}", selected: wahl.as_ref() == Some(w),
+                            title: w.aus.as_ref().map(ToString::to_string).unwrap_or_default(),
+                            "{w.name}"
+                        }
+                    }
+                }
+                crate::feld::Eingabefeld { wert: name, class: "mono artanschluss-name", platzhalter: t!("Name (a)", "name (a)") }
+                button { r#type: "button",
+                    disabled: wahl.is_none(),
+                    onclick: move |_| {
+                        if let Some(w) = &wahl {
+                            crate::ebene::aktion::anschluss_anlegen(fenster, w.name.als_str(), w.aus.clone(), &name.peek());
+                        }
+                    },
+                    {t!("Anlegen", "Add")}
+                }
+            }
+        }
     }
 }
 
