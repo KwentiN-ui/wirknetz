@@ -369,12 +369,15 @@ impl Sicht {
     /// Ob die Datei `von` den Baustein `name` (gefaltet) der Datei `zu` sieht: einen
     /// eigenen oder einen importierten.
     pub(crate) fn sieht(&self, von: Datei, zu: Datei, name: &str) -> bool {
-        von == zu
-            || self
-                .0
-                .get(von.nummer())
-                .and_then(|n| n.get(name))
-                .is_some_and(|d| *d == zu.nummer())
+        von == zu || self.ort(von, name) == Some(zu)
+    }
+
+    /// Die Datei, aus der `von` den Baustein `name` (gefaltet) importiert.
+    pub(crate) fn ort(&self, von: Datei, name: &str) -> Option<Datei> {
+        self.0
+            .get(von.nummer())
+            .and_then(|n| n.get(name))
+            .map(|d| Datei(*d))
     }
 }
 

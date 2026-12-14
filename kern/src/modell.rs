@@ -1117,6 +1117,20 @@ pub enum ModellFehler {
     },
     /// Mehr Einträge, als eine Kennung fassen kann.
     ZuVieleEintraege,
+    /// Ein Teil bringt eine geteilte Laufgröße mit, aber ihr Name ist hier schon eine andere
+    /// Größe.
+    LaufNameBelegt {
+        /// Der Name.
+        name: String,
+        /// Die Datei, die die geteilte Laufgröße anbietet.
+        datei: String,
+    },
+    /// Beim Einsetzen eines Teils ist die geteilte Laufgröße außen nicht angelegt (innerer
+    /// Fehler des Lesers).
+    LaufAussenFehlt {
+        /// Die Laufgröße.
+        name: String,
+    },
     /// Eine Datenreihe dieses Namens ist schon angelegt.
     DoppelteDatenreihe {
         /// Der Name.
@@ -1345,6 +1359,16 @@ impl fmt::Display for ModellFehler {
                     "point \"{punkt}\" names quantity \"{groesse}\" more than once; name each quantity only once"
                 )
             }
+            Self::LaufNameBelegt { name, datei } => schreibe!(
+                f,
+                "ein Teil bringt die geteilte Laufgröße \"{name}\" aus \"{datei}\" mit, aber \"{name}\" ist hier schon eine andere Größe; die eigene umbenennen oder die geteilte unter anderem Namen holen: import \"{datei}\": {name} as {name}2",
+                "a part brings the shared domain \"{name}\" from \"{datei}\", but \"{name}\" is already another quantity here; rename yours or import the shared one under another name: import \"{datei}\": {name} as {name}2"
+            ),
+            Self::LaufAussenFehlt { name } => schreibe!(
+                f,
+                "innerer Fehler: die geteilte Laufgröße \"{name}\" fehlt beim Einsetzen des Teils",
+                "internal error: the shared domain \"{name}\" is missing when inserting the part"
+            ),
             Self::ZuVieleEintraege => schreibe!(
                 f,
                 "zu viele Einträge für eine Kennung",
@@ -1548,6 +1572,8 @@ impl ModellFehler {
             | ModellFehler::NichtEndlich
             | ModellFehler::DoppelterPunktwert { .. }
             | ModellFehler::ZuVieleEintraege
+            | ModellFehler::LaufNameBelegt { .. }
+            | ModellFehler::LaufAussenFehlt { .. }
             | ModellFehler::DoppelteDatenreihe { .. }
             | ModellFehler::DatenreiheOhneSpalte { .. }
             | ModellFehler::DoppelteSpalte { .. }
@@ -1956,7 +1982,15 @@ impl ModellBauer {
         if let Some(id) = self.modell.laeufe.geteilt_von(lauf.herkunft()) {
             return Ok(id);
         }
-        let id = self.groesse(lauf.groesse().umbenannt(name.to_owned()))?;
+        let id = self
+            .groesse(lauf.groesse().umbenannt(name.to_owned()))
+            .map_err(|f| match f {
+                ModellFehler::DoppelteGroesse { name } => ModellFehler::LaufNameBelegt {
+                    name,
+                    datei: lauf.herkunft().datei().to_owned(),
+                },
+                andere => andere,
+            })?;
         self.modell
             .laeufe
             .lauf_anlegen(crate::feld::Lauf::neu_geteilt(id, Arc::clone(lauf)))
@@ -2181,7 +2215,11 @@ impl ModellBauer {
                 // Eine geteilte ist schon die Laufgröße außen (`lies_teil` hat sie gebunden).
                 let id = match (lauf.geteilt(), self.modell.laeufe.rolle(lauf.groesse())) {
                     (Some(_), Some(crate::feld::Feldrolle::Laufgroesse(aussen))) => aussen,
-                    (Some(_), _) => return Err(ModellFehler::ZuVieleEintraege),
+                    (Some(g), _) => {
+                        return Err(ModellFehler::LaufAussenFehlt {
+                            name: g.groesse().name().to_owned(),
+                        });
+                    }
                     (None, _) => self
                         .modell
                         .laeufe

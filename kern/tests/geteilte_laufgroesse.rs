@@ -25,11 +25,24 @@ component Speicher
 end
 "#;
 
+/// Eine zweite Datei, die ebenfalls `domain Time [s]` anbietet, und ein Baustein über ihr.
+const ANDERE: &str = r#"import "zeit2.wn": Time
+# Über der anderen Zeit.
+component Anders
+    port v(Time) [V] .. "v"
+end
+"#;
+
 fn dateien() -> HashMap<String, String> {
-    [("zeit.wn", ZEIT), ("speicher.wn", SPEICHER)]
-        .into_iter()
-        .map(|(p, t)| (p.to_owned(), t.to_owned()))
-        .collect()
+    [
+        ("zeit.wn", ZEIT),
+        ("zeit2.wn", ZEIT),
+        ("speicher.wn", SPEICHER),
+        ("anders.wn", ANDERE),
+    ]
+    .into_iter()
+    .map(|(p, t)| (p.to_owned(), t.to_owned()))
+    .collect()
 }
 
 fn gelesen(text: &str) -> Gelesen {
@@ -137,6 +150,57 @@ fn eigene_laufgroesse_bleibt_im_teil() {
         g.fehler.iter().any(|f| matches!(
             f.ursache,
             LeseUrsache::Baustein(BausteinFehler::LaufGleichgesetzt { .. })
+        )),
+        "{:#?}",
+        g.fehler
+    );
+}
+
+/// Zahl gegen Verlauf gleichsetzen ist ein Fehler.
+#[test]
+fn zahl_gegen_verlauf() {
+    let g = gelesen(
+        "import \"speicher.wn\": Speicher\nquantity z [V] .. \"z\"\npart a: Speicher (u = z)\n",
+    );
+    assert!(
+        g.fehler.iter().any(|f| matches!(
+            &f.ursache,
+            LeseUrsache::Baustein(BausteinFehler::VerlaufUngleich { laeufe, .. })
+                if laeufe.as_ref() == &[Some("Time".to_owned()), None]
+        )),
+        "{:#?}",
+        g.fehler
+    );
+}
+
+/// Zwei Dateien mit `domain Time [s]` bieten zwei verschiedene Laufgrößen an. Unter
+/// demselben Namen stoßen sie zusammen (die Meldung nennt `as`); mit `as` sind es zwei, und
+/// ein Block, der beide mischt, ist ein Fehler.
+#[test]
+fn zwei_dateien_zwei_zeiten() {
+    let g = gelesen(
+        "import \"speicher.wn\": Speicher\nimport \"anders.wn\": Anders\n\
+         part a: Speicher\npart b: Anders\n",
+    );
+    assert!(
+        g.fehler.iter().any(|f| matches!(
+            &f.ursache,
+            LeseUrsache::Modell(ModellFehler::LaufNameBelegt { datei, .. }) if datei == "zeit2.wn"
+        )),
+        "{:#?}",
+        g.fehler
+    );
+    let text = "import \"speicher.wn\": Speicher\nimport \"anders.wn\": Anders\n\
+                import \"zeit2.wn\": Time as Time2\npart a: Speicher\npart b: Anders\n";
+    let m = modell(text);
+    assert_eq!(m.laeufe().alle().len(), 2);
+    assert_eq!(felder(&m, "Time"), ["a.u"]);
+    assert_eq!(felder(&m, "Time2"), ["b.v"]);
+    let g = gelesen(&format!("{text}block Mix: a.u = b.v\n"));
+    assert!(
+        g.fehler.iter().any(|f| matches!(
+            &f.ursache,
+            LeseUrsache::Modell(ModellFehler::Feld(f)) if matches!(**f, FeldFehler::Typ { .. })
         )),
         "{:#?}",
         g.fehler

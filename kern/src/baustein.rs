@@ -1247,9 +1247,9 @@ pub(crate) struct Vorlagen {
     arten: HashMap<String, Arc<Anschlussart>>,
     /// Dieselben in der Reihenfolge des Lesens.
     arten_liste: Vec<Arc<Anschlussart>>,
-    /// Die fehlerfrei gelesenen geteilten Laufgrößen, nach Namen (gefaltet, wie das Modell
-    /// sie liest), mit ihrer Stelle.
-    laeufe: HashMap<String, (Arc<GeteilterLauf>, Fundort)>,
+    /// Die fehlerfrei gelesenen geteilten Laufgrößen nach Datei und Namen (gefaltet, wie das
+    /// Modell sie liest), mit ihrer Stelle.
+    laeufe: HashMap<(Datei, String), (Arc<GeteilterLauf>, Fundort)>,
 }
 
 impl Vorlagen {
@@ -1258,6 +1258,7 @@ impl Vorlagen {
         Self {
             bausteine: bausteine
                 .iter()
+                .filter(|b| b.art != Rohart::Laufgroesse)
                 .map(|b| (b.name.clone(), (b.datei, b.zeile, None)))
                 .collect(),
             liste: TypVec::neu(),
@@ -1268,22 +1269,29 @@ impl Vorlagen {
         }
     }
 
-    /// Legt eine fehlerfrei gelesene geteilte Laufgröße unter dem Namen `name` (gefaltet)
-    /// ab.
-    pub(crate) fn lauf_ablegen(&mut self, name: &str, lauf: GeteilterLauf, fundort: Fundort) {
+    /// Legt eine fehlerfrei gelesene geteilte Laufgröße der Datei `datei` unter dem Namen
+    /// `name` (gefaltet) ab.
+    pub(crate) fn lauf_ablegen(
+        &mut self,
+        datei: Datei,
+        name: &str,
+        lauf: GeteilterLauf,
+        fundort: Fundort,
+    ) {
         self.laeufe
-            .insert(name.to_owned(), (Arc::new(lauf), fundort));
+            .insert((datei, name.to_owned()), (Arc::new(lauf), fundort));
     }
 
     /// Die geteilte Laufgröße `name`, wie die Datei `datei` sie sieht: eine eigene oder eine
     /// importierte. Eine fehlerhafte gilt als unbekannt.
     pub(crate) fn finde_lauf(&self, name: &str, datei: Datei) -> Option<&Arc<GeteilterLauf>> {
-        let name = gefaltet(name.trim());
-        let (ort, _, _) = self.bausteine.get(name.as_ref())?;
-        if !self.sicht.sieht(datei, *ort, &name) {
-            return None;
-        }
-        self.laeufe.get(name.as_ref()).map(|(l, _)| l)
+        let name = gefaltet(name.trim()).into_owned();
+        let eigen = self.laeufe.get(&(datei, name.clone()));
+        let ort = || {
+            let ort = self.sicht.ort(datei, &name)?;
+            self.laeufe.get(&(ort, name.clone()))
+        };
+        eigen.or_else(ort).map(|(l, _)| l)
     }
 
     /// Die geteilten Laufgrößen, die die gelesene Datei selbst anbietet oder importiert,
@@ -1292,10 +1300,9 @@ impl Vorlagen {
         let mut liste: Vec<_> = self
             .laeufe
             .iter()
-            .filter_map(|(name, (lauf, fundort))| {
-                let (ort, _, _) = self.bausteine.get(name)?;
-                self.sicht.sieht(Datei::HAUPT, *ort, name).then(|| {
-                    let eigen = *ort == Datei::HAUPT;
+            .filter_map(|((datei, name), (lauf, fundort))| {
+                let eigen = *datei == Datei::HAUPT;
+                (eigen || self.sicht.ort(Datei::HAUPT, name) == Some(*datei)).then(|| {
                     (
                         name.clone(),
                         Arc::clone(lauf),

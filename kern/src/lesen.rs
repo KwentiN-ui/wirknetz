@@ -1353,6 +1353,12 @@ fn gliedere_alle<'a>(
             }
         }
         for gelesen in gebraucht {
+            // Geteilte Laufgrößen gelten je Datei (`Vorlagen::finde_lauf`); gleiche Namen
+            // aus verschiedenen Dateien sind verschiedene Laufgrößen.
+            if gelesen.art == Rohart::Laufgroesse {
+                bausteine.push(gelesen);
+                continue;
+            }
             if let Some(&erste) = herkunft.get(&gelesen.name) {
                 let pfad = ladung
                     .dateien
@@ -1398,7 +1404,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         match feld::lies_geteilten(roh, pfad, sammler)? {
             Some(lauf) => {
                 let fundort = sammler.fundort(roh.name_stueck, roh.zeile, roh.ende);
-                vorlagen.lauf_ablegen(&roh.name, lauf, fundort);
+                vorlagen.lauf_ablegen(roh.datei, &roh.name, lauf, fundort);
             }
             None => sammler.baustein_fehlt(&roh.name),
         }
