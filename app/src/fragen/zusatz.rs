@@ -1,5 +1,5 @@
 //! Zusätze der Frage in der Spalte links: Zusatzblöcke (Gleichungen, Ungleichungen als
-//! Nachweis, Blöcke aus mehreren Zeilen) und Zusatzgrößen, die nur für diese Frage gelten.
+//! Nachweis, Blöcke aus mehreren Zeilen), die nur für diese Frage gelten.
 //! Ein Zusatzblock aus einer Zeile lässt sich ins Modell übernehmen; dann ist er ein Block der
 //! Datei und verlässt die Frage.
 
@@ -44,16 +44,15 @@ pub fn ins_modell(text: &str) -> Option<Befehl> {
 /// Der Abschnitt „Zusätze der Frage“.
 #[component]
 pub fn Zusaetze(stand: Fragestand) -> Element {
-    let anzahl = stand.frage.zusatz.len() + stand.frage.zusatzgroessen.len();
+    let anzahl = stand.frage.zusatz.len();
     rsx! {
         super::abschnitt::Abschnitt {
             art: super::abschnitt::Art::Zusaetze,
             titel: t!("Zusätze der Frage", "Extras of the question").to_owned(),
             anzahl: Some(anzahl),
             standard: anzahl > 0,
-            hinweis: t!("Blöcke und Größen, die nur für diese Frage gelten", "Blocks and quantities that only apply to this question").to_owned(),
+            hinweis: t!("Blöcke, die nur für diese Frage gelten", "Blocks that only apply to this question").to_owned(),
             Zusatzbloecke { stand: stand.clone() }
-            Zusatzgroessen { stand: stand.clone() }
         }
     }
 }
@@ -185,68 +184,6 @@ fn Zusatzblock(text: String, nachweis: bool, fehler: Option<FrageFehler>) -> Ele
                     },
                     "✕"
                 }
-            }
-        }
-    }
-}
-
-/// Zusatzgrößen: Liste mit Entfernen, darunter die Eingabe `Name [Einheit] von..bis`. Eine neue
-/// steht gesucht in der Frage, damit ein zusammengesetztes Ziel wählbar wird.
-#[component]
-fn Zusatzgroessen(stand: Fragestand) -> Element {
-    let lage = Fragelage::hole();
-    let mut eingabe = use_signal(String::new);
-    let fehler = lage.fehler();
-    let mut hinzu = move || {
-        let text = eingabe.peek().clone();
-        let mut ok = false;
-        lage.aendere(|s| ok = s.nimm_zusatzgroesse(&text).is_some());
-        if ok {
-            eingabe.set(String::new());
-        }
-    };
-    rsx! {
-        p { class: "unterkopf", {t!("Zusatzgrößen", "Extra quantities")} }
-        ul { class: "zusatzgroessen",
-            for text in stand.frage.zusatzgroessen.iter().cloned() {
-                li {
-                    key: "{text}",
-                    class: if super::zustand::zusatzgroesse_name(&text).zip(fehler.as_ref()).is_some_and(|(n, f)| f.betrifft_groesse(&n)) { "fehler" },
-                    code { "{text}" }
-                    button {
-                        r#type: "button",
-                        class: "klappe",
-                        title: t!("aus der Frage nehmen", "remove from the question"),
-                        onclick: {
-                            let text = text.clone();
-                            move |_| {
-                                let text = text.clone();
-                                lage.aendere(move |s| s.entferne_zusatzgroesse(&text));
-                            }
-                        },
-                        "✕"
-                    }
-                }
-            }
-        }
-        div { class: "zeile",
-            Eingabefeld {
-                wert: eingabe,
-                class: "breit",
-                platzhalter: t!("Name [Einheit] von..bis, z. B. vol [m^3] 0..", "Name [unit] from..to, e.g. vol [m^3] 0.."),
-                onkeydown: move |e: KeyboardEvent| {
-                    if e.key() == Key::Enter {
-                        e.prevent_default();
-                        hinzu();
-                    }
-                },
-            }
-            button {
-                r#type: "button",
-                class: "klein",
-                disabled: eingabe().trim().is_empty(),
-                onclick: move |_| hinzu(),
-                {t!("anlegen", "create")}
             }
         }
     }

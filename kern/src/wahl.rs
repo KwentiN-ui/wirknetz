@@ -216,7 +216,7 @@ fn nachgerechnet_mit(
         Err(fehler) => return Ok(Err(fehler)),
     };
     let werte = frage
-        .gesucht()
+        .gesucht_einzeln()
         .iter()
         .map(|&g| Some((g, neu.wert(g)?)))
         .collect::<Option<Vec<_>>>()

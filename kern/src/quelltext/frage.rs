@@ -3,27 +3,20 @@
 use super::{
     Aenderungsfehler, Elementart, Platz, Quelltext, Stueck, Stueckart, gliedere, rohzeilen,
 };
-use crate::ausdruck::gefaltet;
 use crate::frage::Frageentwurf;
-use crate::lesen::lies_groesse_teile;
 use crate::wertangabe;
 
 impl Quelltext {
-    /// Die Einheit der Größe `name` für die Frage `entwurf`: eine Größe der Datei (auch als
-    /// Pfad `s1.n`) oder eine Zusatzgröße der Frage. `None`, wenn es keine solche gibt.
-    fn einheit_in_frage(&self, entwurf: &Frageentwurf, name: &str) -> Option<String> {
-        let gefaltet_name = gefaltet(name.trim());
-        let zusatz = entwurf.zusatzgroessen.iter().find_map(|z| {
-            let (g, _) = lies_groesse_teile(z.trim()).ok()?;
-            (gefaltet(g.name()) == gefaltet_name).then(|| g.einheit().to_owned())
-        });
-        zusatz.or_else(|| Some(self.loese(None, name)?.groesse()?.einheit().to_owned()))
+    /// Die Einheit der Größe `name` der Datei (auch als Pfad `s1.n`). `None`, wenn es
+    /// keine solche gibt.
+    fn einheit_in_frage(&self, name: &str) -> Option<String> {
+        Some(self.loese(None, name)?.groesse()?.einheit().to_owned())
     }
 
     /// Der Entwurf mit der Einheit der Größe an jedem Wert, der eine braucht und keine
     /// trägt ([`crate::wertangabe`]): `known`, `range`, `optimize`, `designcase`.
     fn frage_mit_einheiten(&self, entwurf: &Frageentwurf) -> Frageentwurf {
-        let einheit = |name: &str| self.einheit_in_frage(entwurf, name);
+        let einheit = |name: &str| self.einheit_in_frage(name);
         let wert = |(name, w): &(String, String)| {
             let w = einheit(name).map_or_else(|| w.clone(), |e| wertangabe::mit_einheit(w, &e));
             (name.clone(), w)
@@ -70,7 +63,7 @@ impl Quelltext {
     /// [`Aenderungsfehler::KeinElement`], wenn der Entwurf nicht genau einen Abschnitt
     /// ergibt (etwa `end` oder `question` in einem Zusatzblock), [`Aenderungsfehler::Lesen`]
     /// für einen Schreibfehler im Abschnitt (ungültiger Name der Frage, unlesbarer Wert,
-    /// unlesbare Zusatzgröße, …). Der Quelltext ist dann unverändert.
+    /// unlesbarer Zusatzblock, …). Der Quelltext ist dann unverändert.
     pub fn setze_frage(&mut self, entwurf: &Frageentwurf) -> Result<Platz, Aenderungsfehler> {
         if let Some(text) = entwurf
             .einzeilige()

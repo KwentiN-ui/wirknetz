@@ -139,7 +139,7 @@ Die Kurzform ist bewusst einfach: nur eine Gleichung mit der Größe allein link
 Nachweis (`<=`), Fälle, Stufen, eine Kennlinie oder eine Formel, die mehrere Größen
 verbindet, steht ein Block. Einen zweiten Block gleichen Namens gibt es daneben nicht. Der
 Editor wandelt per Klick zwischen beiden Schreibweisen um (Eigenschaften der Größe oder des
-Blocks). Auch eine Zusatzgröße in einer Frage darf eine Formel tragen.
+Blocks).
 
 ## Blöcke
 
@@ -401,7 +401,7 @@ end
 | `checks` | Ungleichungen, deren Auslastung die Antwort zeigt |
 | `start` | Punkt mit Startwerten |
 | `pick` | feste Zeile einer Auswahl oder eines Katalogs |
-| `quantity`, `block`, `cases`, `steps`, `curve` | Zusätze, die nur in dieser Frage gelten |
+| `block`, `cases`, `steps`, `curve` | Zusatzblöcke, die nur in dieser Frage gelten; Größen legt das Modell an |
 | `goal` | für die Suche nach dem Besten: `goal m min` oder `goal P max` |
 | `optimize` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimize b 0.03..0.1[m], h` |
 | `designcase` | weiterer Auslegungsfall mit abweichenden Werten: `designcase schwer: S = 80e3[N]` |
