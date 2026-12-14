@@ -377,12 +377,16 @@ pub struct Verzeichnis {
     /// Je Datei die Bausteine, die sie importiert (gefaltet), mit der Datei, in der sie
     /// stehen.
     importiert: Vec<HashMap<String, usize>>,
+    /// Je Datei die importierten Bausteine, die dort anders heißen: Name dort, Name in
+    /// ihrer Datei (beide gefaltet).
+    aliase: Vec<HashMap<String, String>>,
     /// Je Datei ihre Bausteine, die das Modell braucht (gefaltet).
     gebraucht: Vec<std::collections::HashSet<String>>,
     pub(crate) eintraege: Vec<Eintrag>,
     pub(crate) bereiche: Vec<Bereich>,
-    /// Bausteine nach gefaltetem Namen.
-    pub(crate) bausteine: HashMap<String, usize>,
+    /// Bausteine nach Datei und gefaltetem Namen dort; ein Alias der gelesenen Datei
+    /// steht unter ihr.
+    pub(crate) bausteine: HashMap<(usize, String), usize>,
     /// Bausteine in der Reihenfolge, in der sie gelesen werden.
     pub(crate) bausteinfolge: Vec<usize>,
     pub(crate) punkte: HashMap<String, usize>,
@@ -615,6 +619,7 @@ impl Verzeichnis {
                 .iter()
                 .map(|d| d.importiert.clone())
                 .collect(),
+            aliase: ladung.dateien.iter().map(|d| d.aliase.clone()).collect(),
             gebraucht: ladung.dateien.iter().map(|d| d.gebraucht.clone()).collect(),
             eintraege: Vec::new(),
             bereiche: Vec::new(),
@@ -652,6 +657,9 @@ impl Verzeichnis {
         // Wie der Leser: jede Datei nach denen, die sie nutzt, die gelesene zuletzt.
         for &nummer in &ladung.reihenfolge {
             if let Some(datei) = ladung.dateien.get(nummer) {
+                if nummer == 0 {
+                    v.aliase_anlegen(text);
+                }
                 v.sammle(nummer, &datei.text);
             }
         }
@@ -691,25 +699,74 @@ impl Verzeichnis {
         &self.dateien
     }
 
-    /// Ob die Datei `von` den Baustein `name` (gefaltet) der Datei `zu` sieht.
-    fn sieht(&self, von: usize, zu: usize, name: &str) -> bool {
-        von == zu
-            || self
-                .importiert
-                .get(von)
-                .and_then(|n| n.get(name))
-                .is_some_and(|d| *d == zu)
+    /// Der Eintrag des Bausteins `name` (gefaltet), wie ihn die Datei `von` sieht: ein
+    /// eigener, ein Alias der gelesenen Datei oder ein importierter.
+    pub(crate) fn baustein_fuer(&self, von: usize, name: &str) -> Option<usize> {
+        if let Some(e) = self.bausteine.get(&(von, name.to_owned())) {
+            return Some(*e);
+        }
+        let ort = *self.importiert.get(von)?.get(name)?;
+        let dort = self
+            .aliase
+            .get(von)
+            .and_then(|a| a.get(name))
+            .map_or(name, String::as_str);
+        self.bausteine.get(&(ort, dort.to_owned())).copied()
     }
 
-    /// Der Sichtbereich des Bausteins `name` (gefaltet), wenn `von` ihn sieht.
+    /// Der Sichtbereich des Bausteins `name` (gefaltet), wenn der Sichtbereich `von` ihn
+    /// sieht.
     pub(crate) fn bereich_des_bausteins(&self, von: usize, name: &str) -> Option<usize> {
-        let eintrag = self.eintraege.get(*self.bausteine.get(name)?)?;
+        let von = self.bereiche.get(von)?.datei;
+        let eintrag = self.eintraege.get(self.baustein_fuer(von, name)?)?;
         let Info::Baustein { bereich } = eintrag.info else {
             return None;
         };
-        let von = self.bereiche.get(von)?.datei;
-        let zu = self.bereiche.get(bereich)?.datei;
-        self.sieht(von, zu, name).then_some(bereich)
+        Some(bereich)
+    }
+
+    /// Legt für jeden Alias der gelesenen Datei (`import "…": Name as Anders`) einen
+    /// Eintrag an, der auf den Sichtbereich des Bausteins zeigt: Umbenennen trifft dann nur
+    /// den Alias.
+    fn aliase_anlegen(&mut self, text: &str) {
+        let mut im_baustein = false;
+        for (z, reihe) in gang(text) {
+            if reihe.is_some() {
+                continue;
+            }
+            match z.wort {
+                "component" => im_baustein = true,
+                "end" => im_baustein = false,
+                IMPORT if !im_baustein => {
+                    let Ok(zeile) = zerlege_import(z.rest) else {
+                        continue;
+                    };
+                    let Ok(Namen::Liste(namen)) = zeile.namen else {
+                        continue;
+                    };
+                    for n in namen {
+                        let Some(alias) = n.alias else { continue };
+                        let g = gefaltet(alias).into_owned();
+                        if self.bausteine.contains_key(&(0, g.clone())) {
+                            continue;
+                        }
+                        let Some(ziel) = self.baustein_fuer(0, &g) else {
+                            continue;
+                        };
+                        let Some(Info::Baustein { bereich }) =
+                            self.eintraege.get(ziel).map(|e| e.info.clone())
+                        else {
+                            continue;
+                        };
+                        let e =
+                            self.lege_an(0, alias, z.stelle(0, alias), Info::Baustein { bereich });
+                        self.bausteine.insert((0, g), e);
+                        self.bausteinfolge.push(e);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     fn lege_an(&mut self, bereich: usize, name: &str, stelle: Stelle, info: Info) -> usize {
@@ -970,7 +1027,10 @@ impl Verzeichnis {
                 }
                 aktuell = None;
                 let gebraucht = haupt || self.gebraucht.get(datei).is_some_and(|b| b.contains(&g));
-                if gebraucht && !name.is_empty() && !self.bausteine.contains_key(&g) {
+                if gebraucht
+                    && !name.is_empty()
+                    && !self.bausteine.contains_key(&(datei, g.clone()))
+                {
                     let bereich = self.bereiche.len();
                     self.bereiche.push(Bereich {
                         sicht: Sichtbereich {
@@ -989,7 +1049,7 @@ impl Verzeichnis {
                         z.stelle(datei, name),
                         Info::Baustein { bereich },
                     );
-                    self.bausteine.insert(g, e);
+                    self.bausteine.insert((datei, g), e);
                     self.bausteinfolge.push(e);
                     aktuell = Some(bereich);
                 }
@@ -1455,7 +1515,7 @@ impl Verzeichnis {
                     let name = erstes_wort(z.rest).0;
                     let stelle = z.stelle(0, name);
                     aktuell = None;
-                    if let Some(&e) = self.bausteine.get(gefaltet(name).as_ref())
+                    if let Some(&e) = self.bausteine.get(&(0, gefaltet(name).into_owned()))
                         && let Some(Eintrag {
                             info: Info::Baustein { bereich },
                             stelle: fest,
@@ -1477,14 +1537,25 @@ impl Verzeichnis {
                     if let Ok(zeile) = zerlege_import(z.rest)
                         && let Ok(Namen::Liste(namen)) = zeile.namen
                     {
-                        for name in namen {
-                            let g = gefaltet(name);
-                            let herkunft = self.importiert.first().and_then(|i| i.get(g.as_ref()));
-                            if let Some(&e) = self.bausteine.get(g.as_ref())
-                                && let Some(eintrag) = self.eintraege.get(e)
-                                && herkunft == Some(&eintrag.stelle.datei.nummer())
+                        for n in namen {
+                            let lokal = gefaltet(n.lokal()).into_owned();
+                            let Some(&herkunft) =
+                                self.importiert.first().and_then(|i| i.get(&lokal))
+                            else {
+                                continue;
+                            };
+                            // Der Name meint den Baustein in seiner Datei, der Alias den
+                            // Eintrag der gelesenen Datei.
+                            if let Some(&e) = self
+                                .bausteine
+                                .get(&(herkunft, gefaltet(n.name).into_owned()))
                             {
-                                self.vermerke(e, z.stelle(0, name));
+                                self.vermerke(e, z.stelle(0, n.name));
+                            }
+                            if let Some(alias) = n.alias
+                                && let Some(&e) = self.bausteine.get(&(0, lokal.clone()))
+                            {
+                                self.vermerke(e, z.stelle(0, alias));
                             }
                         }
                     }
@@ -1608,7 +1679,8 @@ impl Verzeichnis {
                     };
                     let innen = self.bereich_des_bausteins(bereich, gefaltet(baustein).as_ref());
                     if innen.is_some() {
-                        let e = self.bausteine.get(gefaltet(baustein).as_ref()).copied();
+                        let datei = self.bereiche.get(bereich).map_or(0, |b| b.datei);
+                        let e = self.baustein_fuer(datei, gefaltet(baustein).as_ref());
                         fest(self, e, baustein);
                     }
                     let Some(klammer) = klammer else { continue };

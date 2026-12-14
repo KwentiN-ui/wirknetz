@@ -530,10 +530,10 @@ fn groesse_am_pfad(v: &Verzeichnis, bereich: usize, pfad: &str) -> Option<Groess
         let Info::Teil { baustein, .. } = &eintrag.info else {
             return None;
         };
+        let datei = v.bereiche.get(bereich)?.datei;
         bereich = match v
-            .bausteine
-            .get(baustein)
-            .and_then(|e| v.eintraege.get(*e))?
+            .baustein_fuer(datei, baustein)
+            .and_then(|e| v.eintraege.get(e))?
             .info
         {
             Info::Baustein { bereich } => bereich,
@@ -1084,7 +1084,7 @@ impl Quelltext {
                 let gefaltet = gefaltet(wunsch);
                 let v = &lage.v;
                 let eintrag = match art {
-                    Elementart::Baustein => v.bausteine.get(gefaltet.as_ref()),
+                    Elementart::Baustein => v.bausteine.get(&(0, gefaltet.clone().into_owned())),
                     _ => v
                         .bereiche
                         .get(lage.bereich)
@@ -1155,16 +1155,22 @@ impl Quelltext {
                 name: zeile.baustein.clone(),
             }])
         };
+        let datei_hier = v.bereiche.get(lage.bereich).map_or(0, |b| b.datei);
         let bereich_hier = v
-            .bausteine
-            .get(&zeile.baustein)
-            .and_then(|e| v.eintraege.get(*e))
+            .baustein_fuer(datei_hier, &zeile.baustein)
+            .and_then(|e| v.eintraege.get(e))
             .and_then(|e| match e.info {
                 Info::Baustein { bereich } => Some(bereich),
                 _ => None,
             })
             .ok_or_else(fehlt)?;
         let datei = v.bereiche.get(bereich_hier).map_or(0, |b| b.datei);
+        // Der Name in seiner Datei (ein Alias heißt dort anders).
+        let urname = v
+            .bereiche
+            .get(bereich_hier)
+            .and_then(|b| b.sicht.baustein.clone())
+            .unwrap_or_else(|| zeile.baustein.clone());
         let eigener_text;
         let fremd;
         let (vb, text_b): (&Verzeichnis, &str) = if datei == 0 {
@@ -1179,7 +1185,7 @@ impl Quelltext {
         let bereich_b = vb
             .bereiche
             .iter()
-            .position(|b| b.datei == 0 && b.sicht.baustein.as_deref() == Some(&zeile.baustein))
+            .position(|b| b.datei == 0 && b.sicht.baustein.as_deref() == Some(urname.as_str()))
             .ok_or_else(fehlt)?;
         let Some(netz) = vb.bereiche.get(bereich_b) else {
             return Err(fehlt());
@@ -1437,9 +1443,8 @@ impl Quelltext {
                     continue;
                 };
                 let pfad = vb
-                    .bausteine
-                    .get(baustein)
-                    .and_then(|e| vb.eintraege.get(*e))
+                    .baustein_fuer(0, baustein)
+                    .and_then(|e| vb.eintraege.get(e))
                     .and_then(|e| match e.info {
                         Info::Baustein { bereich } => vb.bereiche.get(bereich),
                         _ => None,

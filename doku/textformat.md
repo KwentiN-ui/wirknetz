@@ -353,6 +353,18 @@ importierte Datei ihrerseits importiert, muss man mit Namen nochmal holen, wenn 
 als Teil einsetzen will. Mit Namen geht das auch über eine Datei, die den Baustein ihrerseits
 importiert; `*` holt nur die eigenen. Dateien, die sich im Kreis importieren, sind ein Fehler.
 
+`Name as Anders` holt einen Baustein unter einem anderen Namen. In der importierenden Datei heißt
+er nur so; ihr eigener Baustein `Name` bleibt daneben bestehen:
+
+```text
+import "@std/mechanik/translation.wn": Spring as StdSpring, Fixed
+```
+
+Ein Pfad, der mit `@name/` beginnt, meint eine Bibliothek; `@std/` ist die mitgelieferte
+Standardbibliothek (schreibgeschützt, Version = Version der App). Ein solcher Pfad gilt nicht
+relativ zur Datei, `@name/` steht nur am Anfang, und `..` führt nicht aus der Bibliothek heraus.
+Dateien einer Bibliothek importieren einander relativ (`import "../werkstoffe/stahl.wn"`).
+
 ### Anschlussarten mit Fluss
 
 Ein physikalischer Anschluss sind oft mehrere Größen (Weg und Kraft, Spannung und Strom, sieben
