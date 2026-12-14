@@ -99,7 +99,15 @@ pub struct Knotenwert {
     pub marken: Fragemarken,
     /// An einem Teil: die Größen darin mit Rolle in der Frage und die Werte für sein Symbol.
     pub teil: Option<Teilfrage>,
+    /// Ein Verlauf über der Zeit (Frage mit Spanne): kleine Kurve statt der Zahl, ein
+    /// SVG-Pfad im Feld [`KURVE_B`] × [`KURVE_H`].
+    pub kurve: Option<String>,
 }
+
+/// Breite und Höhe der kleinen Kurve am Knoten oder Platz (Pixel).
+pub const KURVE_B: f64 = 44.0;
+/// Höhe der kleinen Kurve.
+pub const KURVE_H: f64 = 12.0;
 
 /// Rolle einer Größe in einem Teil, wie die Frage sie nennt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -153,6 +161,8 @@ pub struct Innengroesse {
     pub wert: String,
     /// Hervorgehoben aus der Leiste oder der Antwort.
     pub betont: bool,
+    /// Kleine Kurve statt des Werts (Verlauf über der Zeit), wie [`Knotenwert::kurve`].
+    pub kurve: Option<String>,
 }
 
 /// Was die Frage an einem Teil zeigt: die Größen darin mit Rolle und die Werte im Symbol.
@@ -482,14 +492,37 @@ pub fn Knotenbild(
             if let Some((c, z)) = rolle {
                 text { class: c, x: k.x - 4.0, y: k.y + 4.0, text_anchor: "end", "{z}" }
             }
-            if !w.text.is_empty() {
+            if let Some(d) = &w.kurve {
+                path { class: "funkenkurve", transform: "translate({k.x + k.breite / 2.0 - KURVE_B / 2.0} {k.y + k.hoehe + 3.0})", d: "{d}" }
+            } else if !w.text.is_empty() {
                 text { class: "knotenwert", x: k.x + k.breite / 2.0, y: k.y + k.hoehe + 12.0, text_anchor: "middle", "{w.text}" }
+            }
+        }
+    });
+    let uhr = matches!(knoten.element, Ebenenelement::Teil { speicher: true, .. }).then(|| {
+        // Rechts oben am Gezeichneten des Symbols, sonst in der Ecke des Kastens.
+        let (x, y) = match &knoten.element {
+            Ebenenelement::Teil {
+                symbol: Some(s), ..
+            } => {
+                let m = mitte(&k);
+                let (rx, oy) = symbol_rechts_oben(s, knoten.drehung);
+                let massstab = k.breite / 200.0;
+                (m.x + rx * massstab + 9.0, m.y + oy * massstab - 1.0)
+            }
+            _ => (k.x + k.breite - 2.0, k.y + 13.0),
+        };
+        rsx! {
+            text { class: "uhrzeichen", x, y, text_anchor: "end",
+                title { {t!("Speicher: ändert sich über die Zeit; stationär eingeschwungen", "Storage: changes over time; settled in steady state")} }
+                "◷"
             }
         }
     });
     rsx! {
         g { class: klasse,
             {form}
+            {uhr}
             {anfasser}
             {wertbild}
             {innen}
@@ -516,7 +549,7 @@ fn innenrollen(
         .enumerate()
         .map(|(i, r)| {
             let im_symbol = t.symbolwerte.contains_key(&r.innen);
-            let text = if r.wert.is_empty() || im_symbol {
+            let text = if r.wert.is_empty() || im_symbol || r.kurve.is_some() {
                 format!("{} {}", r.rolle.zeichen(), r.innen)
             } else {
                 format!("{} {} = {}", r.rolle.zeichen(), r.innen, r.wert)
@@ -552,6 +585,14 @@ fn innenrollen(
                     },
                     title { "{titel}" }
                     "{text}"
+                }
+                if let Some(d) = &r.kurve {
+                    // Rechts neben dem Namen; die Breite des Texts grob aus seiner Länge.
+                    path {
+                        class: "funkenkurve",
+                        transform: "translate({x + 3.2 * crate::format::anzahl_f64(text.chars().count()) + 4.0} {yi - KURVE_H + 2.0})",
+                        d: "{d}",
+                    }
                 }
             }
         });
@@ -996,6 +1037,41 @@ pub fn symbol_unten(symbol: &Symbolbild) -> i32 {
         })
         .max()
         .unwrap_or(0)
+}
+
+/// Rechte und obere Kante des Körpers eines Symbols nach seiner Drehung (Feldeinheiten um
+/// die Mitte): ohne Texte und ohne Zuleitungen, die Linien zu einem Platz am Rand des Felds.
+fn symbol_rechts_oben(symbol: &Symbolbild, drehung: protokoll::Drehung) -> (f64, f64) {
+    let zuleitung = |f: &&Symbolform| match f {
+        Symbolform::Linie { punkte } => {
+            let plaetze: Vec<_> = symbol.plaetze.iter().map(|(_, o)| *o).collect();
+            punkte.iter().any(|p| plaetze.contains(p))
+        }
+        _ => false,
+    };
+    let koerper: Vec<&Symbolform> = symbol
+        .formen
+        .iter()
+        .filter(|f| !matches!(f, Symbolform::Text { .. }))
+        .collect();
+    let ohne_zuleitung: Vec<&Symbolform> =
+        koerper.iter().copied().filter(|f| !zuleitung(f)).collect();
+    let formen = if ohne_zuleitung.is_empty() {
+        koerper
+    } else {
+        ohne_zuleitung
+    };
+    formen
+        .into_iter()
+        .flat_map(|f| {
+            let ((x0, y0), (x1, y1)) = super::werkstatt::formen::umriss(f);
+            [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+        })
+        .map(|(x, y)| drehung.wende((f64::from(x), f64::from(y))))
+        .fold(None, |a: Option<(f64, f64)>, (x, y)| {
+            Some(a.map_or((x, y), |(r, o)| (r.max(x), o.min(y))))
+        })
+        .unwrap_or((0.0, 0.0))
 }
 
 /// Ob ein Text des Symbols den Namen des Teils zeigt.
