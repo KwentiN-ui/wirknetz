@@ -773,6 +773,8 @@ pub enum VerlaufFehler {
     },
     /// Der Ort selbst ist nicht lösbar.
     Ort(RechenFehler),
+    /// Der Aufrufer hat die Rechnung abgebrochen ([`wahlverlauf_mit`]).
+    Abgebrochen,
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
 }
@@ -824,6 +826,7 @@ impl fmt::Display for VerlaufFehler {
                 "am Ort nicht lösbar: {fehler}",
                 "not solvable at the location: {fehler}"
             ),
+            Self::Abgebrochen => schreibe!(f, "abgebrochen", "cancelled"),
             Self::Intern => schreibe!(
                 f,
                 "innerer Fehler des Verlaufs",
@@ -843,6 +846,7 @@ impl Error for VerlaufFehler {
             | Self::WerteUngueltig { .. }
             | Self::SpanneUnpassend { .. }
             | Self::Punktzahl { .. }
+            | Self::Abgebrochen
             | Self::Intern => None,
         }
     }
@@ -1901,6 +1905,20 @@ pub fn wahlverlauf(
     belegung: &Belegung,
     auswahl: AuswahlId,
 ) -> Result<Wahlverlauf, VerlaufFehler> {
+    wahlverlauf_mit(frage, belegung, auswahl, &mut |_, _| true)
+}
+
+/// Wie [`wahlverlauf`], vor jeder Zeile mit `weiter(fertig, alle)`: Fortschritt für lange
+/// Kataloge; `false` bricht ab.
+///
+/// # Errors
+/// Wie [`wahlverlauf`]; [`VerlaufFehler::Abgebrochen`], wenn `weiter` `false` gab.
+pub fn wahlverlauf_mit(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    auswahl: AuswahlId,
+    weiter: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<Wahlverlauf, VerlaufFehler> {
     let modell = frage.modell();
     let a = modell.auswahl(auswahl).ok_or(VerlaufFehler::Intern)?;
     if !frage.auswahlen_im_ausschnitt().contains(&auswahl) {
@@ -1935,8 +1953,13 @@ pub fn wahlverlauf(
             faelle: l.faelle().to_vec(),
         })
     };
-    let punkte = (0..a.zeilen().len())
-        .map(|zeile| Wahlpunkt {
+    let alle = a.zeilen().len();
+    let mut punkte = Vec::with_capacity(alle);
+    for zeile in 0..alle {
+        if !weiter(zeile, alle) {
+            return Err(VerlaufFehler::Abgebrochen);
+        }
+        punkte.push(Wahlpunkt {
             zeile,
             ergebnis: if zeile == ort {
                 stand(&loesung)
@@ -1959,8 +1982,9 @@ pub fn wahlverlauf(
                     }
                 }
             },
-        })
-        .collect();
+        });
+    }
+    weiter(alle, alle);
     Ok(Wahlverlauf {
         auswahl,
         ort,

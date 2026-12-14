@@ -176,7 +176,7 @@ pub use verlauf::{
     FAKTOR_UNTEN_VORGABE, Fallwechsel, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert,
     PUNKTE_HOECHSTENS, PUNKTE_VORGABE, Punktwert, Spanne, Stelle, Tragweite, Tragweitengrenze,
     Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, Wahlpunkt, Wahlstand,
-    Wahlverlauf, verlauf, wahlverlauf,
+    Wahlverlauf, verlauf, wahlverlauf, wahlverlauf_mit,
 };
 pub use verlaufsband::{
     GRENZE_BANDECKEN, Nachweisband, Verlaufsbaender, Verlaufsband, Verlaufsbandfehler,

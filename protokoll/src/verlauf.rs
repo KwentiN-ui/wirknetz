@@ -401,6 +401,11 @@ pub struct WahlverlaufAntwort {
     pub gesamt: usize,
     /// Nummer der gewählten Zeile in [`WahlverlaufAntwort::punkte`].
     pub ort: usize,
+    /// Die erste Zeile (in Katalogreihenfolge, über alle Zeilen, nicht nur
+    /// [`WahlverlaufAntwort::punkte`]), mit der alle Nachweise erfüllt sind; `None` ohne
+    /// Nachweise oder wenn keine es schafft.
+    #[serde(default)]
+    pub erste_haltende: Option<crate::ZeilenName>,
     /// Angaben zu allen genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
 }

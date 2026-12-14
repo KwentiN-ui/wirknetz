@@ -330,6 +330,7 @@ mod tests {
             ],
             gesamt: 3,
             ort: 1,
+            erste_haltende: None,
             verzeichnis: Verzeichnis::default(),
         }
     }

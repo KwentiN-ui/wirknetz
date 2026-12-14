@@ -288,7 +288,9 @@ fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
             text,
         },
         VerlaufFehler::Ort(r) => rechen_fehler(r),
-        VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Intern => FrageFehler::Intern { text },
+        VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Abgebrochen | VerlaufFehler::Intern => {
+            FrageFehler::Intern { text }
+        }
     }
 }
 
