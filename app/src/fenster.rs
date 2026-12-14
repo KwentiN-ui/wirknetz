@@ -189,6 +189,8 @@ pub fn Fenster() -> Element {
     crate::feld::use_vorauswahl();
     // Größe und Lage des Fensters: beim Start prüfen, beim Schließen merken.
     crate::fensterlage::use_fensterlage();
+    // Datei, Vorwahl, Ebene und Frage für den nächsten Start merken.
+    crate::sitzung::use_sitzung_merken(zustand);
     // Hell oder dunkel: Titelleiste und Thema des Systems.
     crate::thema::use_thema();
     let klasse = if crate::thema::dunkel() {
