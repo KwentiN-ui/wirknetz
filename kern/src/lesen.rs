@@ -1410,7 +1410,8 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         let fehlerhaft = roh.kaputt || sammler.anzahl() > vorher;
         let netz = bauer.fertig();
         let symbol = lies_symbol(&roh.symbol, &netz, !fehlerhaft, sammler)?;
-        if fehlerhaft || !vorlagen.ablegen(&roh.name, netz, fundort, symbol) {
+        let beispiele = baustein::beispielpunkte(&roh.zeilen);
+        if fehlerhaft || !vorlagen.ablegen(&roh.name, netz, fundort, symbol, beispiele) {
             sammler.baustein_fehlt(&roh.name);
         }
     }

@@ -279,11 +279,11 @@ fn zeilenanfang_dezimalkomma_und_ende() {
     let liste = korrekturen(text, &Dateien::new());
     assert_eq!(liste.first().unwrap().1, format!("{text}\nend"));
     // Ohne Einrückung vor der ersten Zeile, die im Baustein nicht stehen darf.
-    let text = "quantity a [m]\ncomponent B\nquantity x [1]\n\n# Punkt\npoint P: a = 1[m]\n";
+    let text = "quantity a [m]\ncomponent B\nquantity x [1]\n\n# Daten\ndata D: a\n";
     let liste = korrekturen(text, &Dateien::new());
     assert_eq!(
         liste.first().unwrap().1,
-        "quantity a [m]\ncomponent B\nquantity x [1]\nend\n\n# Punkt\npoint P: a = 1[m]\n"
+        "quantity a [m]\ncomponent B\nquantity x [1]\nend\n\n# Daten\ndata D: a\n"
     );
 }
 

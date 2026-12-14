@@ -36,6 +36,27 @@ pub struct Baustein {
     verwendungen: Vec<TeilId>,
     eingesetzt_in: Vec<(BausteinId, TeilId<Bausteinebene>)>,
     symbol: Arc<Symbol>,
+    beispiele: Arc<[Beispielpunkt]>,
+}
+
+/// Ein Beispielpunkt eines Bausteins (`point` im Baustein): eine Vorlage für Werte, kein
+/// Punkt des Modells. Die App übernimmt ihn beim Einsetzen mit dem Namen des Teils davor
+/// ([`crate::quelltext::Quelltext::uebernimm_beispiel`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Beispielpunkt {
+    /// Name des Punkts im Baustein.
+    pub name: String,
+    /// Die Paare in der Reihenfolge des Texts.
+    pub werte: Vec<Beispielwert>,
+}
+
+/// Ein Paar eines Beispielpunkts, beide Seiten so, wie sie im Baustein stehen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Beispielwert {
+    /// Name oder Pfad im Baustein (`c`, `w.d`), eine Größe, eine Auswahl oder ein Katalog.
+    pub name: String,
+    /// Der Wert mit Einheit (`12[N/mm]`) oder die gewählte Zeile (`S355`, `"6204"`).
+    pub wert: String,
 }
 
 impl Baustein {
@@ -44,6 +65,7 @@ impl Baustein {
         fundort: Fundort,
         sichtbar: bool,
         symbol: Symbol,
+        beispiele: Vec<Beispielpunkt>,
     ) -> Self {
         Self {
             vorlage,
@@ -52,7 +74,14 @@ impl Baustein {
             verwendungen: Vec::new(),
             eingesetzt_in: Vec::new(),
             symbol: Arc::new(symbol),
+            beispiele: beispiele.into(),
         }
+    }
+
+    /// Die Beispielpunkte des Bausteins in der Reihenfolge des Texts; leer ohne `point`.
+    #[must_use]
+    pub fn beispiele(&self) -> &[Beispielpunkt] {
+        &self.beispiele
     }
 
     /// Das Symbol des Bausteins aus seinem Abschnitt `symbol` ([`crate::symbol`]): die

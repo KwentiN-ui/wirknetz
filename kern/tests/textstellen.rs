@@ -479,9 +479,9 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
     );
     fall!("end\n", 1, "end", L::Baustein(B::EndeAllein));
     fall!(
-        "component S\npoint P: x = 1\nend\n",
+        "component S\nrow x\nend\n",
         2,
-        "point",
+        "row",
         L::Baustein(B::VerbotenImBaustein { .. })
     );
     fall!(

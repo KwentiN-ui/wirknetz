@@ -222,7 +222,81 @@ pub(super) fn geschriebener_wert(
     }
 }
 
+/// Was [`Quelltext::uebernimm_beispiel`] getan hat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Beispieluebernahme {
+    /// Der Platz des Punkts.
+    pub platz: Platz,
+    /// Ob der Punkt neu angelegt wurde.
+    pub angelegt: bool,
+    /// Die Pfade (`f1.c`), die der Punkt schon nannte: Ihr Wert blieb, wie er war.
+    pub uebersprungen: Vec<String>,
+}
+
 impl Quelltext {
+    /// Schreibt die Werte des Beispielpunkts `beispiel` eines Bausteins mit dem Namen des
+    /// Teils davor (`f1.c = 12[N/mm]`) in den Punkt `punkt` der obersten Ebene; gibt es ihn
+    /// nicht, wird er angelegt. Werte und Wahlen stehen danach so wie im Baustein (mit
+    /// ihrer Einheit). Nennt der Punkt einen Pfad schon, bleibt sein Wert, und der Pfad
+    /// steht in [`Beispieluebernahme::uebersprungen`]. Liest kein Modell; ob die Pfade
+    /// gelten, meldet das Lesen.
+    ///
+    /// # Errors
+    /// Was [`Quelltext::fuege_entwurf_ein`] für einen neuen Punkt meldet (ungültiger
+    /// Name); [`Aenderungsfehler::PunktUnlesbar`]. Der Quelltext ist dann unverändert.
+    pub fn uebernimm_beispiel(
+        &mut self,
+        punkt: &str,
+        teil: &str,
+        beispiel: &crate::Beispielpunkt,
+    ) -> Result<Beispieluebernahme, Aenderungsfehler> {
+        let mut neu = self.clone();
+        let angelegt = neu.finde(Elementart::Punkt, punkt, None).is_none();
+        if angelegt {
+            neu.fuege_entwurf_ein(
+                None,
+                &crate::entwurf::Entwurf::Punkt {
+                    name: punkt.trim().to_owned(),
+                    werte: Vec::new(),
+                    wahlen: Vec::new(),
+                },
+            )?;
+        }
+        let platz = neu.finde(Elementart::Punkt, punkt, None).ok_or_else(|| {
+            Aenderungsfehler::UnbekannterName {
+                name: punkt.trim().to_owned(),
+            }
+        })?;
+        let unlesbar = || Aenderungsfehler::PunktUnlesbar {
+            name: punkt.trim().to_owned(),
+        };
+        let mut text = neu
+            .stuecke
+            .get(platz.0)
+            .map(|s| s.text.clone())
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        let mut uebersprungen = Vec::new();
+        for wert in &beispiel.werte {
+            let pfad = format!("{}.{}", teil.trim(), wert.name);
+            let zeile = Punktzeile::lies(&text).ok_or_else(unlesbar)?;
+            let schon = gefaltet(&pfad);
+            if zeile.paare.iter().any(|p| p.name == schon.as_ref()) {
+                uebersprungen.push(pfad);
+                continue;
+            }
+            text = zeile.mit(&text, &pfad, &wert.wert);
+        }
+        if let Some(stueck) = neu.stuecke.get_mut(platz.0) {
+            stueck.text = text;
+        }
+        *self = neu;
+        Ok(Beispieluebernahme {
+            platz,
+            angelegt,
+            uebersprungen,
+        })
+    }
+
     /// Die Größen, Auswahlen und Kataloge der obersten Ebene mit diesen gefalteten Namen,
     /// in einem Durchgang.
     fn funde(&self, namen: &HashSet<String>) -> HashMap<String, Fund> {
