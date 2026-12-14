@@ -132,9 +132,16 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
             }
         }
     };
+    // Zuletzt übergeben (anfangs die Formel im Modell): Eingabe, Knopf und Verlassen senden
+    // dieselbe Formel nur einmal.
+    let mut formel_gesendet = use_signal(|| formel.peek().clone());
     let formel_los = use_callback({
         let setze = setze.clone();
         move |()| {
+            if formel.peek().trim() == formel_gesendet.peek().trim() {
+                return;
+            }
+            formel_gesendet.set(formel.peek().clone());
             setze(
                 Blockstufe::Text(formel.peek().clone()),
                 t!("Formel gespeichert", "Formula saved"),
@@ -228,7 +235,7 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
                 label { class: "eigenschaft-feld formel",
                     span { {t!("Formel", "Formula")} }
                     span { class: "formel-zeile",
-                        Formelfeld { wert: formel, stelle, los: formel_los, fokus: gewuenscht,
+                        Formelfeld { wert: formel, stelle, los: formel_los, fokus: gewuenscht, beim_verlassen: true,
                             platzhalter: t!("z. B. P = M*om oder tau <= tau_zul", "e.g. P = M*om or tau <= tau_zul").to_owned() }
                         button { r#type: "button", onclick: move |_| formel_los.call(()), {t!("übernehmen", "apply")} }
                     }

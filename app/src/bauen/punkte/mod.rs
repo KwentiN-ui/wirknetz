@@ -207,8 +207,6 @@ pub fn Punkteansicht() -> Element {
                 if laeuft {
                     span { class: "leise", {t!("speichert …", "saving …")} }
                 }
-                // Die Rückmeldung in der Kopfzeile: Sie verdeckt keine Zeile der Tabelle.
-                div { class: "punkte-rueckmeldung", crate::ebene::leiste::Rueckmeldung {} }
             }
             div { class: "punkte-meldung",
                 crate::ebene::leiste::Vorschaukarte {}

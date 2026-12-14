@@ -163,8 +163,8 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
     let lauf = vorbelegt.laufgroesse;
     let von = use_signal(|| if lauf { "0".to_owned() } else { String::new() });
     let bis = use_signal(String::new);
-    let einheit = use_signal(String::new);
-    let beschreibung = use_signal(String::new);
+    let einheit = use_signal(|| vorbelegt.einheit.clone());
+    let beschreibung = use_signal(|| vorbelegt.beschreibung.clone());
     let mut art = use_signal(|| Art::Folgt);
     let anlegen = use_callback(move |()| {
         let n = name.peek().trim().to_owned();

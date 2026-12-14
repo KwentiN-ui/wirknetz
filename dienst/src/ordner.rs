@@ -213,8 +213,9 @@ impl Ordner {
                 }) => {
                     if vorschlaege.is_empty() {
                         vorschlaege.extend(anlegen_vorschlag(
+                            &alt,
+                            anfrage,
                             fehlende_groesse.as_deref(),
-                            &anfrage.befehl,
                         ));
                     }
                     return Ok(Befehlsergebnis::Abgelehnt {
@@ -249,7 +250,7 @@ impl Ordner {
             let lesung = lies(pfad, text, &texte);
             if lesung.hat_eigene_fehler(pfad) {
                 let vorschlaege =
-                    anlegen_vorschlag(lesung.fehlende_groesse.as_deref(), &anfrage.befehl)
+                    anlegen_vorschlag(&alt, anfrage, lesung.fehlende_groesse.as_deref())
                         .into_iter()
                         .collect();
                 let erste = lesung
@@ -583,16 +584,24 @@ impl Bestand {
 
 /// Fehlt eine Größe (`fehlende_groesse`, aus der Art des Fehlers): der Vorschlag, sie
 /// anzulegen und `befehl` dann noch einmal auszuführen (in einem Schritt, also ein
-/// Rückgängig).
-fn anlegen_vorschlag(fehlende_groesse: Option<&str>, befehl: &Befehl) -> Option<Folgevorschlag> {
+/// Rückgängig). Einheit und Beschreibung trägt er schon, wo `befehl` sie eindeutig sagt
+/// (etwa die Einheit der Laufgröße für ihre Grenze, [`befehl::vorbelegung`]).
+fn anlegen_vorschlag(
+    bestand: &Bestand,
+    anfrage: &BefehlAnfrage,
+    fehlende_groesse: Option<&str>,
+) -> Option<Folgevorschlag> {
     let name = fehlende_groesse.filter(|n| !n.is_empty())?.to_owned();
+    let befehl = &anfrage.befehl;
+    let (einheit, beschreibung) =
+        befehl::vorbelegung(bestand, &anfrage.datei, &anfrage.ebene, befehl, &name);
     let mut befehle = vec![Befehl::GroesseAnlegen {
         angaben: Groessenangaben {
             name: name.clone(),
-            einheit: String::new(),
+            einheit,
             art: Art::Folgt,
             bereich: String::new(),
-            beschreibung: String::new(),
+            beschreibung,
             anschluss: false,
             lauf: protokoll::Laufrolle::Keine,
             menge: None,
