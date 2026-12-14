@@ -517,6 +517,11 @@ part f3: Spring (a = f1.b, b = f2.b)    # f3 parallel zu f2
   Größe der Frage (`known f2.b.F = 100[N]` ist dann die Last). Die Bauhinweise nennen ihn
   „offen“ und bieten an, den Fluss null zu setzen; das schreibt einen gewöhnlichen Block hinter
   die Zeile des Teils: `block f2_b_frei: f2.b.F = 0`.
+- Glieder dürfen über einer **geteilten Laufgröße** verlaufen (`quantity s(Time) [mm]`,
+  `flow F(Time) [N]`, siehe „Geteilte Laufgrößen“). Dann sind `a.s` und `a.F` in jedem Teil
+  Verläufe über derselben Zeit, und die Knotensummen gelten für alle Stellen. In Blöcken
+  stehen die Pfade wie jeder Verlauf: `m*der(a.s, 2) = a.F`, `a.s(0) = s_0`,
+  `der(a.s)(0) = v_0`, außen `max(k.b.s)`. Ein Glied über einer eigenen Laufgröße geht nicht.
 
 ### Symbol eines Bausteins
 

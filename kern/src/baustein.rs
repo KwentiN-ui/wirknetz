@@ -954,6 +954,7 @@ pub(crate) fn gliedere<'a>(
 /// (gemeldet).
 pub(crate) fn lies_art(
     roh: &RohBaustein<'_>,
+    vorlagen: &Vorlagen,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<Option<Anschlussart>, Abbruch> {
     if let Some(kopf) = roh.symbol.kopf {
@@ -983,17 +984,23 @@ pub(crate) fn lies_art(
     for zeile in &roh.zeilen {
         let fluss = zeile.wort == FLOW;
         let ergebnis = crate::lesen::lies_groesse_teile(zeile.rest).and_then(|(groesse, teile)| {
-            if let Some((lauf, stueck)) = teile.lauf {
-                return Err(crate::lesen::roh(
-                    stueck,
-                    crate::modell::ModellFehler::Feld(Box::new(
-                        crate::feld::FeldFehler::FeldAlsAnschluss {
-                            feld: teile.name.to_owned(),
-                            lauf: lauf.to_owned(),
-                        },
-                    )),
-                ));
-            }
+            // Ein Glied darf über einer geteilten Laufgröße verlaufen, die die Datei sieht.
+            let lauf = match teile.lauf {
+                None => None,
+                Some((lauf, stueck)) => Some(Arc::clone(
+                    vorlagen.finde_lauf(lauf, roh.datei).ok_or_else(|| {
+                        crate::lesen::roh(
+                            stueck,
+                            crate::modell::ModellFehler::Feld(Box::new(
+                                crate::feld::FeldFehler::KeineLaufgroesse {
+                                    feld: teile.name.to_owned(),
+                                    name: lauf.to_owned(),
+                                },
+                            )),
+                        )
+                    })?,
+                )),
+            };
             if let Some(formel) = teile.formel {
                 return Err(crate::lesen::roh(
                     formel,
@@ -1017,12 +1024,12 @@ pub(crate) fn lies_art(
             let id = pruefer
                 .groesse(groesse)
                 .map_err(|f| crate::lesen::roh(teile.stueck_fuer(&f), f))?;
-            Ok(id)
+            Ok((id, lauf))
         });
         match sammler.element(zeile, ergebnis)? {
-            Some(id) => {
+            Some((id, lauf)) => {
                 if let Some(g) = pruefer.groesse_von(id) {
-                    glieder.push(Glied::neu(g.clone(), fluss));
+                    glieder.push(Glied::neu(g.clone(), fluss, lauf));
                 }
             }
             None => heil = false,
