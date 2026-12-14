@@ -332,8 +332,8 @@ impl fmt::Display for Hinweisursache {
             ),
             Self::AnschlussOffen { anschluss, fluesse } => schreibe!(
                 f,
-                "Anschluss {anschluss} ist offen: {} hat keine Gleichung und ist eine Größe der Frage; null setzen, wenn nichts angreift",
-                "connector {anschluss} is open: {} has no equation and is a quantity of the question; set it to zero if nothing acts there",
+                "Anschluss {anschluss} ist offen: {} hat keine Gleichung; als Last in der Frage vorgeben oder null setzen, wenn nichts angreift",
+                "connector {anschluss} is open: {} has no equation; give it as a load in the question or set it to zero if nothing acts there",
                 fluesse.join(", ")
             ),
             Self::KonturOffen { werkzeug, von, bis } => schreibe!(

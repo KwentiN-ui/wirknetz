@@ -1458,6 +1458,11 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     // Die Fragen zuletzt: Sie lesen gegen das fertige Modell und ändern es nicht.
     let fragen = lies_fragen(&fragen, &modell, ganz, sammler)?;
     modell.setze_fragen(fragen);
+    if ganz {
+        for hinweis in modell.offene_anschluesse() {
+            sammler.hinweis(hinweis);
+        }
+    }
     Ok(modell)
 }
 
