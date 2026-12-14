@@ -386,6 +386,110 @@ fn grenzgroessen_anlegen(
     Ok(())
 }
 
+/// Was sich für eine fehlende Größe `fehlt` aus dem abgewiesenen `befehl` eindeutig ablesen
+/// lässt, damit das Formular „Größe anlegen“ es schon trägt: Einheit und Beschreibung (leer,
+/// wo nichts eindeutig ist).
+///
+/// - Grenze einer Laufgröße (`von`/`bis` ist genau dieser Name): die Einheit der Laufgröße.
+/// - Seite eines Nachweises (`a <= fehlt` oder `fehlt <= a`, `a` eine Größe): die Einheit
+///   von `a`.
+pub(crate) fn vorbelegung(
+    bestand: &Bestand,
+    datei: &DateiPfad,
+    ebene: &Ebenenwahl,
+    befehl: &Befehl,
+    fehlt: &str,
+) -> (String, String) {
+    let liste: Vec<&Befehl> = match befehl {
+        Befehl::Mehrere(v) => v.iter().collect(),
+        b => vec![b],
+    };
+    for b in liste {
+        match b {
+            Befehl::GroesseAendern { name, angaben } => {
+                if let Some(v) = grenzvorbelegung(name, angaben, fehlt) {
+                    return v;
+                }
+            }
+            Befehl::GroesseAnlegen { angaben, .. } => {
+                if let Some(v) = grenzvorbelegung(&angaben.name, angaben, fehlt) {
+                    return v;
+                }
+            }
+            Befehl::NachweisAnlegen { links, rechts, .. } => {
+                let (links, rechts) = (links.trim(), rechts.trim());
+                let (andere, ist_grenze) = if rechts == fehlt {
+                    (links, true)
+                } else if links == fehlt {
+                    (rechts, false)
+                } else {
+                    continue;
+                };
+                let texte = bestand.texte();
+                let Some(text) = texte.get(datei).copied() else {
+                    continue;
+                };
+                let wurzel = Ordnerquelle {
+                    ordner: "",
+                    texte: &texte,
+                };
+                let q = Quelltext::lies_in(datei.als_str(), text, &wurzel);
+                let ebene = match ebene {
+                    Ebenenwahl::Oberste => None,
+                    Ebenenwahl::Baustein(b) => Some(b.als_str()),
+                };
+                if let Some(e) = groessen_einheit(&q, ebene, andere) {
+                    let beschreibung = if ist_grenze {
+                        t!(
+                            format!("Grenze für {andere}"),
+                            format!("Limit for {andere}")
+                        )
+                    } else {
+                        String::new()
+                    };
+                    return (e, beschreibung);
+                }
+            }
+            _ => {}
+        }
+    }
+    (String::new(), String::new())
+}
+
+/// Ist `fehlt` genau eine Grenze der Laufgröße `lauf`: ihre Einheit und „Anfang/Ende von …“.
+fn grenzvorbelegung(
+    lauf: &str,
+    angaben: &Groessenangaben,
+    fehlt: &str,
+) -> Option<(String, String)> {
+    let protokoll::Laufrolle::Laufgroesse { von, bis } = &angaben.lauf else {
+        return None;
+    };
+    let beschreibung = if von.trim() == fehlt {
+        t!(format!("Anfang von {lauf}"), format!("Start of {lauf}"))
+    } else if bis.trim() == fehlt {
+        t!(format!("Ende von {lauf}"), format!("End of {lauf}"))
+    } else {
+        return None;
+    };
+    Some((angaben.einheit.trim().to_owned(), beschreibung))
+}
+
+/// Die Einheit der Größe `name` an der Ebene (leer heißt einheitenlos).
+fn groessen_einheit(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<String> {
+    let gelesen = q.modell();
+    let modell = gelesen.modell.as_ref()?;
+    let e = match ebene {
+        None => modell.groesse(modell.groesse_id(name)?)?.einheit(),
+        Some(b) => {
+            let baustein = modell.baustein(modell.baustein_id(b)?)?;
+            let netz = baustein.beschreibung();
+            netz.groesse(netz.groesse_id(name)?)?.einheit()
+        }
+    };
+    Some(e.to_owned())
+}
+
 /// Die Blöcke der obersten Ebene, die `groesse` nennen (ohne Katalogspalten).
 fn nutzer_der_groesse(q: &Quelltext, groesse: &str) -> Vec<String> {
     let Some(m) = q.modell().modell else {
