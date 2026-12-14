@@ -328,11 +328,13 @@ fn Schnellwahl() -> Element {
                     title: t!("Rolle der gewählten Größe in der Frage", "Role of the selected quantity in the question"),
                     span { class: "zeichen", "{g}" }
                     button { r#type: "button", class: klasse(gesucht), aria_pressed: gesucht,
+                        title: Rollenwahl::Gesucht.erklaerung(),
                         onclick: setze(Some(Rolle::Gesucht)), {t!("? gesucht", "? sought")} }
                     button { r#type: "button", class: klasse(bekannt), aria_pressed: bekannt,
+                        title: wahl.filter(|_| bekannt).unwrap_or(Rollenwahl::Bekannt).erklaerung(),
                         onclick: setze(Some(Rolle::Bekannt(zwischen.unwrap_or_default()))), "{bekannt_text}" }
                     if wahl == Some(Rollenwahl::Frei) {
-                        button { r#type: "button", class: "klein aktiv", aria_pressed: true, {Rollenwahl::Frei.name()} }
+                        button { r#type: "button", class: "klein aktiv", aria_pressed: true, title: Rollenwahl::Frei.erklaerung(), {Rollenwahl::Frei.name()} }
                     }
                     button { r#type: "button", class: klasse(wahl.is_none()), aria_pressed: wahl.is_none(),
                         title: t!("Aus der Frage nehmen", "Remove from the question"),

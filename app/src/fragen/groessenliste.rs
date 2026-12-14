@@ -494,8 +494,8 @@ fn Zeile(
     let bereich_text =
         lesen::bereich_text(grenzen, info.as_ref().map_or("", |i| i.einheit.as_str()));
     let rollentitel = t!(
-        format!("Rolle: {}. Klicken zum Ändern.", wahl.name()),
-        format!("Role: {}. Click to change.", wahl.name())
+        format!("{}\nKlicken zum Ändern.", wahl.erklaerung()),
+        format!("{}\nClick to change.", wahl.erklaerung())
     );
     rsx! {
         div { class: if gewaehlt { format!("{} gewaehlt", klasse(wahl, falsch)) } else { klasse(wahl, falsch).to_owned() },
@@ -542,6 +542,7 @@ fn Zeile(
                         button {
                             r#type: "button",
                             class: if r == wahl { "klein aktiv" } else { "klein" },
+                            title: r.erklaerung(),
                             onclick: {
                                 let (g, v) = (g.clone(), vorschlag.clone());
                                 let mut menue = menue;
@@ -560,7 +561,7 @@ fn Zeile(
                     button {
                         r#type: "button",
                         class: "klein entfernen",
-                        title: t!("aus der Frage nehmen", "remove from the question"),
+                        title: t!("Aus der Frage nehmen: Die Größe spielt in dieser Frage keine Rolle mehr.", "Remove from the question: the quantity plays no part in this question any more."),
                         onclick: {
                             let g = g.clone();
                             let mut menue = menue;
