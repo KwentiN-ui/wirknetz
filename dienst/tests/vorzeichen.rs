@@ -71,6 +71,8 @@ fn frage(ersetzt: &[(&str, &str)], ohne: &[&str], gesucht: &[&str], nachweise: &
         zusatz: vec![],
         wahlen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 

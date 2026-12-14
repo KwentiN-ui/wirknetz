@@ -11,8 +11,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use protokoll::{
-    Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag,
-    Groessenangaben,
+    Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag, Groessenangaben,
 };
 use wirknetz_kern::ausdruck::{KONSTANTEN, ist_funktionsname};
 use wirknetz_kern::bild::Bildart;
@@ -263,12 +262,6 @@ fn groesse(name: &str, a: &Groessenangaben, im_baustein: bool) -> Result<Groesse
         a.einheit.trim()
     };
     let mut g = Groesse::neu(name.trim(), einheit).mit_anschluss(a.anschluss && im_baustein);
-    match a.art {
-        Art::Waehlbar => g = g.mit_art(wirknetz_kern::Art::Waehlbar),
-        Art::Abzudecken => g = g.mit_art(wirknetz_kern::Art::Abzudecken),
-        Art::Unsicher => g = g.mit_art(wirknetz_kern::Art::Unsicher),
-        Art::Folgt => {}
-    }
     if let Some(b) = bereich(&a.bereich)? {
         g = g.mit_bereich(b);
     }
@@ -367,7 +360,6 @@ fn grenzgroessen_anlegen(
         let neu = Groessenangaben {
             name: grenze.to_owned(),
             einheit: angaben.einheit.clone(),
-            art: Art::Folgt,
             bereich: String::new(),
             beschreibung: if unten {
                 t!(format!("Anfang von {lauf}"), format!("Start of {lauf}"))
@@ -686,7 +678,7 @@ fn eins(
             format!("{datei} is not readable")
         ))
     })?;
-    // Ab der Wurzel des Ordners gelesen: `use` mit `..` und neue `use`-Zeilen gehen
+    // Ab der Wurzel des Ordners gelesen: `import` mit `..` und neue `import`-Zeilen gehen
     // dann über Unterordner hinweg, ein Kreis wird erkannt.
     let wurzel = Ordnerquelle { ordner: "", texte };
     let mut q = Quelltext::lies_in(datei.als_str(), text, &wurzel);
@@ -862,13 +854,16 @@ fn eins(
         } => {
             let feld = feld.trim();
             let stelle = stelle.trim();
-            let mut rechts = rechts.trim().to_owned();
+            let rechts = rechts.trim();
             if feld.is_empty() || stelle.is_empty() || rechts.is_empty() {
                 return Err(abgelehnt(t!(
                     "Die Bedingung braucht eine Stelle und eine rechte Seite",
                     "The condition needs a position and a right-hand side"
                 )));
             }
+            let links = randstelle(feld, *ordnung, stelle);
+            // Eine neue Größe rechts bekommt die Bedingung als Kurzform ihrer Zeile:
+            // `quantity x0 [m] = x(0)` statt eines eigenen Blocks.
             if let Some(angaben) = neu {
                 let wunsch = angaben.name.trim();
                 let name = q
@@ -879,14 +874,19 @@ fn eins(
                             format!("“{wunsch}” is not a valid name")
                         ))
                     })?;
-                if rechts == wunsch {
-                    rechts.clone_from(&name);
-                }
                 let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
                 q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g))
                     .map_err(|f| aus_kern(&f))?;
+                let p = q.finde(Elementart::Groesse, &name, ebene).ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("Die neue Größe „{name}“ fehlt"),
+                        format!("The new quantity “{name}” is missing")
+                    ))
+                })?;
+                q.setze_groessenformel(p, Some(&links))
+                    .map_err(|f| aus_kern(&f))?;
+                return Ok(einzeln(q, Some(format!("groesse:{feld}"))));
             }
-            let links = randstelle(feld, *ordnung, stelle);
             let block = [
                 t!(format!("Rand {links}"), format!("Boundary {links}")),
                 t!(format!("Rand {feld}"), format!("Boundary {feld}")),
@@ -1308,8 +1308,12 @@ fn eins(
             let mut a = einzeln(q, Some(format!("teil:{name}")));
             if let Some(n) = eingesetzt.nutze {
                 a.hinweis = t!(
-                    format!("Dazu die Zeile use \"{n}\" am Dateianfang."),
-                    format!("This needs the line use \"{n}\" at the start of the file.")
+                    format!(
+                        "Dazu holt die Zeile import \"{n}\" am Dateianfang den Baustein {baustein}."
+                    ),
+                    format!(
+                        "The line import \"{n}\" at the start of the file now gets component {baustein}."
+                    )
                 );
             }
             Ok(a)
@@ -2043,12 +2047,6 @@ fn teilgroesse_angaben(
     Some(Groessenangaben {
         name: g.name().to_owned(),
         einheit: g.einheit().to_owned(),
-        art: match g.art() {
-            Some(wirknetz_kern::Art::Waehlbar) => Art::Waehlbar,
-            Some(wirknetz_kern::Art::Abzudecken) => Art::Abzudecken,
-            Some(wirknetz_kern::Art::Unsicher) => Art::Unsicher,
-            None => Art::Folgt,
-        },
         bereich: g
             .bereich()
             .map(|b| b.text(|w| w.to_string()))
@@ -2558,25 +2556,11 @@ fn katalog_aendern(
         } => {
             let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
-            // K4: Setzen Punkte die Größe schon, oder ist sie abzudecken, sagt es der Hinweis.
+            // K4: Setzen Punkte die Größe schon, sagt es der Hinweis.
             let punkte = punkte_mit_wert(q, groesse);
-            let abzudecken = q.modell().modell.is_some_and(|m| {
-                m.groesse_id(groesse)
-                    .and_then(|g| m.groesse(g))
-                    .is_some_and(|g| g.art() == Some(wirknetz_kern::Art::Abzudecken))
-            });
             q.fuege_katalogspalte_ein(ebene, katalog, groesse, &werte)
                 .map_err(|f| aus_kern(&f))?;
-            if abzudecken {
-                hinweis = t!(
-                    format!(
-                        "{groesse} ist als demand eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
-                    ),
-                    format!(
-                        "{groesse} is a demand, a requirement from outside; a catalog does not fix it otherwise."
-                    )
-                );
-            } else if !punkte.is_empty() {
+            if !punkte.is_empty() {
                 hinweis = t!(
                     format!(
                         "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",

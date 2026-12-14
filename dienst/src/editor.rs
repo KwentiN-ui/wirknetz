@@ -12,7 +12,7 @@ use wirknetz_kern::signatur::{Signaturhilfe, funktionstext};
 use wirknetz_kern::textstelle::{Stelle, Textort};
 use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
 use wirknetz_kern::vorschlag::Vorschlagsart;
-use wirknetz_kern::{Art, Fehlerart, Werkzeugart, lies_modell_alles_mit};
+use wirknetz_kern::{Fehlerart, Werkzeugart, lies_modell_alles_mit};
 
 use crate::bestand::Bestand;
 use crate::lesen::Ordnerquelle;
@@ -35,7 +35,7 @@ const KORREKTUREN_JE_MELDUNG: usize = 4;
 impl Bestand {
     /// Die Ersetzungen, die den Text des Editors formatieren (Regeln in
     /// [`wirknetz_kern::formatieren`]); leer, wenn er schon formatiert ist. Stücke mit eigenem
-    /// Lesefehler bleiben, wie sie sind. `use` gilt wie beim Speichern ab dem Ordner der
+    /// Lesefehler bleiben, wie sie sind. `import` gilt wie beim Speichern ab dem Ordner der
     /// Datei.
     #[must_use]
     pub fn editor_formatieren(&self, anfrage: &PruefAnfrage) -> Vec<Editorersetzung> {
@@ -461,6 +461,10 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Add missing “{neu}”")
         ),
         Ersetzungsart::Doppelpunkt => t!("Doppelpunkt ergänzen", "Add colon").to_owned(),
+        Ersetzungsart::Importnamen => t!(
+            format!("„{}“ ergänzen", neu.trim()),
+            format!("Add “{}”", neu.trim())
+        ),
         Ersetzungsart::Entfernen => t!(
             format!("„{}“ entfernen", alt.trim()),
             format!("Remove “{}”", alt.trim())
@@ -698,12 +702,12 @@ mod zeilen_tests {
 
     #[test]
     fn alle_kommas_der_zeile_aber_nicht_im_text() {
-        let t = "a\nquantity b [m] design 0,04..0,2 \"Maß 1,5\" # 2,5\nc 1,2\n";
+        let t = "a\nquantity b [m] 0,04..0,2 \"Maß 1,5\" # 2,5\nc 1,2\n";
         assert_eq!(
             dezimalpunkte(t, 2),
             Some((
                 2,
-                "a\nquantity b [m] design 0.04..0.2 \"Maß 1,5\" # 2,5\nc 1,2\n".to_owned()
+                "a\nquantity b [m] 0.04..0.2 \"Maß 1,5\" # 2,5\nc 1,2\n".to_owned()
             ))
         );
         assert_eq!(dezimalpunkte(t, 1), None);
@@ -741,22 +745,16 @@ fn bedeutung_text(name: &impl std::fmt::Display, bedeutung: &Bedeutung) -> Strin
     let n = name;
     match bedeutung {
         Bedeutung::Groesse(Some(g)) => {
-            let art = match g.art() {
-                Some(Art::Waehlbar) => t!(", Entwurfsgröße (design)", ", design variable"),
-                Some(Art::Abzudecken) => t!(", Anforderung (demand)", ", requirement (demand)"),
-                Some(Art::Unsicher) => t!(", unsicher (uncertain)", ", uncertain"),
-                None => "",
-            };
             let b = g.beschreibung().unwrap_or("");
             if b.is_empty() {
                 t!(
-                    format!("Größe {} [{}]{art}", n, g.einheit()),
-                    format!("quantity {} [{}]{art}", n, g.einheit())
+                    format!("Größe {} [{}]", n, g.einheit()),
+                    format!("quantity {} [{}]", n, g.einheit())
                 )
             } else {
                 t!(
-                    format!("{b}: Größe {} [{}]{art}", n, g.einheit()),
-                    format!("{b}: quantity {} [{}]{art}", n, g.einheit())
+                    format!("{b}: Größe {} [{}]", n, g.einheit()),
+                    format!("{b}: quantity {} [{}]", n, g.einheit())
                 )
             }
         }

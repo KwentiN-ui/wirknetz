@@ -115,7 +115,6 @@ fn Formular(
                 let angaben = Groessenangaben {
                     name: wert,
                     einheit: einheit.clone(),
-                    art: protokoll::Art::Folgt,
                     bereich: String::new(),
                     beschreibung: beschreibung.peek().trim().to_owned(),
                     anschluss: false,

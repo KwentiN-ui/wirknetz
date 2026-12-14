@@ -1,12 +1,15 @@
-//! Die Randbedingungen eines Verlaufs: alle Blöcke der Ebene, die ihn an einzelnen Stellen
-//! lesen (`v(0) = v0`, `w(L) = 0[m]`, `der(w)(0) = 0`), als Liste zum Bearbeiten und
-//! Entfernen, und eine Zeile, die eine neue anlegt.
+//! Die Randbedingungen eines Verlaufs: die Größen, deren Kurzform ihn an einer Stelle liest
+//! (`quantity x0 [m] = x(0)`), und die Blöcke, die es tun (`w(L) = 0[m]`,
+//! `der(w)(0) = 0`), als Liste zum Bearbeiten und Entfernen, und eine Zeile, die eine neue
+//! anlegt.
 //!
 //! Die rechte Seite ist eine Formel, keine Zahl: Werte kommen aus Größen und Fragen. Steht
-//! dort ein neuer Name, legt derselbe Schritt die Größe mit der passenden Einheit an.
+//! dort ein neuer Name, legt derselbe Schritt die Größe mit der passenden Einheit an und
+//! schreibt die Bedingung als ihre Kurzform; eine vorhandene Größe ohne Formel bekommt sie
+//! ebenso. Sonst entsteht ein Block.
 
 use dioxus::prelude::*;
-use protokoll::{Art, Befehl, BlockInfo, Blockstufe, GroesseInfo, Groessenangaben, Laufrolle};
+use protokoll::{Befehl, BlockInfo, Blockstufe, GroesseInfo, Groessenangaben, Laufrolle};
 
 use super::eigenschaften::{Karte, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
@@ -185,6 +188,7 @@ pub fn Randbedingungen(karte: Karte, g: GroesseInfo) -> Element {
         })
         .unwrap_or_else(|| ("0".to_owned(), String::new(), String::new()));
     let liste: Vec<BlockInfo> = karte.randbedingungen(&feld);
+    let groessen: Vec<GroesseInfo> = karte.randgroessen(&feld);
     rsx! {
         div { class: "randbedingungen",
             h4 { {t!("Randbedingungen", "Boundary conditions")} }
@@ -192,8 +196,11 @@ pub fn Randbedingungen(karte: Karte, g: GroesseInfo) -> Element {
                 format!("Bedingungen an einzelnen Stellen von {lauf}: der Wert oder eine Ableitung am Rand oder dazwischen. Rechts steht eine Größe oder Formel, keine feste Zahl im Formular."),
                 format!("Conditions at single points of {lauf}: the value or a derivative at a bound or in between. The right side is a quantity or formula, not a fixed number in the form.")
             )} }
-            if liste.is_empty() {
+            if liste.is_empty() && groessen.is_empty() {
                 p { class: "rest leer", {t!("Noch keine Randbedingung.", "No boundary condition yet.")} }
+            }
+            for r in groessen {
+                Randgroesse { key: "{karte.nummer()}-g-{r.name}", karte: karte.clone(), feld: feld.clone(), g: r }
             }
             for b in liste {
                 Randzeile { key: "{karte.nummer()}-{b.name}", karte: karte.clone(), feld: feld.clone(), blk: b }
@@ -288,6 +295,96 @@ fn Randzeile(karte: Karte, feld: String, blk: BlockInfo) -> Element {
     }
 }
 
+/// Eine Randbedingung als Kurzform einer Größe (`quantity x0 [m] = x(0)`): die Formel zum
+/// Bearbeiten, die Größe zum Wählen; entfernen nimmt die Formel weg, die Größe bleibt.
+#[component]
+fn Randgroesse(karte: Karte, feld: String, g: GroesseInfo) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let name = g.name.to_string();
+    let alt = g.formel.clone().unwrap_or_default();
+    let formel = use_signal(|| alt.clone());
+    let geaendert = *formel.read() != alt;
+    let stelle = Formelstelle {
+        datei: karte.datei(),
+        ebene: karte.ebene(),
+        block: Some(String::new()),
+    };
+    let speichern = use_callback({
+        let (karte, name, feld) = (karte.clone(), name.clone(), feld.clone());
+        move |()| {
+            let text = formel.peek().trim().to_owned();
+            if text.is_empty() {
+                return;
+            }
+            fuehre_beim_verlauf(
+                &fenster,
+                &karte,
+                &feld,
+                Befehl::Groessenformel {
+                    name: name.clone(),
+                    formel: text,
+                },
+                t!("Randbedingung gespeichert", "Boundary condition saved"),
+            );
+        }
+    });
+    let entfernen = {
+        let (karte, name, feld) = (karte.clone(), name.clone(), feld.clone());
+        move |_| {
+            fuehre_beim_verlauf(
+                &fenster,
+                &karte,
+                &feld,
+                Befehl::Groessenformel {
+                    name: name.clone(),
+                    formel: String::new(),
+                },
+                &t!(
+                    format!(
+                        "Randbedingung entfernt, die Größe {name} bleibt (Strg+Z holt sie zurück)"
+                    ),
+                    format!(
+                        "Boundary condition removed, the quantity {name} stays (Ctrl+Z brings it back)"
+                    )
+                ),
+            );
+        }
+    };
+    let waehlen = {
+        let kennung = g.name.clone();
+        move |_| {
+            let mut auswahl = fenster.auswahl;
+            auswahl.set(Auswahl::nur(Gewaehlt::Groesse(kennung.clone())));
+        }
+    };
+    let beschreibung = if g.beschreibung.is_empty() {
+        name.clone()
+    } else {
+        format!("{name} · {}", g.beschreibung)
+    };
+    rsx! {
+        div { class: "randzeile",
+            button { r#type: "button", class: "blockname",
+                title: t!(format!("Größe {name} wählen"), format!("Select quantity {name}")),
+                onclick: waehlen, "{beschreibung}"
+            }
+            span { class: "formel-zeile",
+                span { class: "name", "{name}" } " = "
+                Formelfeld { wert: formel, stelle, los: speichern }
+                if geaendert {
+                    button { r#type: "button", title: t!("Formel übernehmen (Eingabe)", "Apply formula (Enter)"),
+                        onclick: move |_| speichern.call(()), {t!("übernehmen", "apply")}
+                    }
+                }
+                button { r#type: "button", class: "weg",
+                    title: t!(format!("Randbedingung entfernen (die Größe {name} bleibt)"), format!("Remove boundary condition (the quantity {name} stays)")),
+                    onclick: entfernen, "✕"
+                }
+            }
+        }
+    }
+}
+
 /// Die Zeile, die eine neue Randbedingung anlegt: was (Wert oder Ableitung), wo (Anfang,
 /// Ende oder eine Stelle als Formel), und die rechte Seite als Formel.
 #[component]
@@ -326,11 +423,31 @@ fn NeueRandbedingung(
     let r = rechts.read().trim().to_owned();
     let neue_einheit = ableitungseinheit(&einheit, &lauf_einheit, ordnung());
     let neu = (ist_name(&r) && !namen.contains(&r)).then(|| r.clone());
+    // Eine vorhandene Zahl-Größe ohne Formel nimmt die Bedingung als ihre Kurzform auf.
+    let vorhanden = karte
+        .groessen()
+        .into_iter()
+        .any(|g| g.name.als_str() == r && g.formel.is_none() && g.lauf == Laufrolle::Keine)
+        .then(|| r.clone());
     let links = randstelle(
         &feld,
         ordnung(),
         if stelle.is_empty() { "…" } else { &stelle },
     );
+    let ergebnis = match (&neu, &vorhanden) {
+        (Some(n), _) => t!(
+            format!("Legt die Größe {n} an: quantity {n} [{neue_einheit}] = {links}"),
+            format!("Creates the quantity {n}: quantity {n} [{neue_einheit}] = {links}")
+        ),
+        (None, Some(n)) => t!(
+            format!("Schreibt die Bedingung in die Zeile von {n}: quantity {n} = {links}"),
+            format!("Writes the condition into the line of {n}: quantity {n} = {links}")
+        ),
+        (None, None) => t!(
+            format!("Legt den Block {links} = {r} an"),
+            format!("Creates the block {links} = {r}")
+        ),
+    };
     let fehlt_stelle = stelle.is_empty();
     let formelstelle = Formelstelle {
         datei: karte.datei(),
@@ -344,16 +461,33 @@ fn NeueRandbedingung(
             links.clone(),
             neue_einheit.clone(),
         );
-        let (stelle, neu) = (stelle.clone(), neu.clone());
+        let (stelle, neu, vorhanden) = (stelle.clone(), neu.clone(), vorhanden.clone());
         move |()| {
             let rechts_text = rechts.peek().trim().to_owned();
             if stelle.is_empty() || rechts_text.is_empty() {
                 return;
             }
+            if neu.is_none()
+                && let Some(n) = &vorhanden
+            {
+                fuehre_beim_verlauf(
+                    &fenster,
+                    &karte,
+                    &feld,
+                    Befehl::Groessenformel {
+                        name: n.clone(),
+                        formel: links.clone(),
+                    },
+                    &t!(
+                        format!("Randbedingung angelegt: {n} = {links}"),
+                        format!("Boundary condition created: {n} = {links}")
+                    ),
+                );
+                return;
+            }
             let neu = neu.as_ref().map(|n| Groessenangaben {
                 name: n.clone(),
                 einheit: neue_einheit.clone(),
-                art: Art::Folgt,
                 bereich: String::new(),
                 beschreibung: t!(
                     format!("Randwert {links}"),
@@ -429,7 +563,7 @@ fn NeueRandbedingung(
                         platzhalter: t!("Größe oder Formel, z. B. v0", "quantity or formula, e.g. v0").to_owned(),
                     }
                     button { r#type: "button", disabled: fehlt_stelle || r.is_empty(),
-                        title: t!(format!("Legt den Block {links} = {r} an"), format!("Creates the block {links} = {r}")),
+                        title: "{ergebnis}",
                         onclick: move |_| anlegen.call(()),
                         {t!("anlegen", "create")}
                     }
@@ -437,8 +571,13 @@ fn NeueRandbedingung(
             }
             if let Some(n) = &neu {
                 p { class: "rest", {t!(
-                    format!("{n} ist neu und wird als Größe [{neue_einheit}] angelegt; ihren Wert gibt die Frage."),
-                    format!("{n} is new and is created as a quantity [{neue_einheit}]; the question gives its value.")
+                    format!("{n} ist neu: quantity {n} [{neue_einheit}] = {links}. Ihren Wert gibt die Frage."),
+                    format!("{n} is new: quantity {n} [{neue_einheit}] = {links}. The question gives its value.")
+                )} }
+            } else if let Some(n) = &vorhanden {
+                p { class: "rest", {t!(
+                    format!("Die Bedingung kommt in die Zeile von {n}: quantity {n} = {links}."),
+                    format!("The condition goes into the line of {n}: quantity {n} = {links}.")
                 )} }
             }
         }

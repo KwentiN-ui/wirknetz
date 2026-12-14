@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Art, DateiPfad, Ebenenwahl, Meldung, Neugelesen, Ordnerstand};
+use crate::{DateiPfad, Ebenenwahl, Meldung, Neugelesen, Ordnerstand};
 
 /// Ein Element einer Ebene in der Schreibweise der Adresse: `groesse:d1`, `block:Umfangskraft`,
 /// `auswahl:Werkstoff`, `teil:s1`.
@@ -22,8 +22,6 @@ pub struct Groessenangaben {
     pub name: String,
     /// Einheit; leer heißt `1`.
     pub einheit: String,
-    /// Art; [`Art::Folgt`] schreibt keine.
-    pub art: Art,
     /// Bereich als Text (`0.02..0.1`), leer ohne.
     pub bereich: String,
     /// Beschreibung.
@@ -32,7 +30,7 @@ pub struct Groessenangaben {
     #[serde(default)]
     pub anschluss: bool,
     /// Laufgröße mit Grenzen, Verlauf über einer Laufgröße oder (Vorgabe) eine Zahl.
-    /// Eine Laufgröße schreibt keine Art und keinen Bereich.
+    /// Eine Laufgröße schreibt keinen Bereich.
     #[serde(default)]
     pub lauf: crate::Laufrolle,
     /// Neue Wertemenge (stetig, ganzzahlig, aus einer Liste); `None` behält die alte.
@@ -92,11 +90,12 @@ pub enum Befehl {
         /// Die Formel, wie der Nutzer sie schreibt.
         formel: String,
     },
-    /// Eine Randbedingung eines Verlaufs anlegen: den Block `feld(stelle) = rechts`, mit
-    /// einer Ableitung `der(feld, ordnung)(stelle) = rechts`. Mit `neu` legt der Dienst im
-    /// selben Schritt die Größe der rechten Seite an (Wunschname in `neu`; ist er vergeben,
-    /// der nächste freie, und steht `rechts` genau auf dem Wunschnamen, auch dort).
-    /// Gewählt bleibt danach der Verlauf (`groesse:feld`).
+    /// Eine Randbedingung eines Verlaufs anlegen. Mit `neu` legt der Dienst die Größe der
+    /// rechten Seite an und schreibt die Bedingung als Kurzform ihrer Zeile:
+    /// `quantity x0 [m] = x(0)` (Wunschname in `neu`; ist er vergeben, der nächste freie;
+    /// `rechts` bleibt dann unbenutzt). Ohne `neu` den Block `feld(stelle) = rechts`, mit
+    /// einer Ableitung `der(feld, ordnung)(stelle) = rechts`. Gewählt bleibt danach der
+    /// Verlauf (`groesse:feld`).
     RandbedingungAnlegen {
         /// Der Verlauf.
         feld: String,
@@ -226,7 +225,7 @@ pub enum Befehl {
         /// gleichen Namens hat.
         gleichnamige: bool,
         /// Die Datei des Bausteins, wenn es nicht die Datei der Ebene ist
-        /// ([`crate::Bausteinwahl::aus`]): Die `use`-Zeile kommt dazu, wenn nötig.
+        /// ([`crate::Bausteinwahl::aus`]): Der Name kommt in die `import`-Zeile, wenn nötig.
         #[serde(default)]
         datei: Option<DateiPfad>,
     },

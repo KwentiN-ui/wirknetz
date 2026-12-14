@@ -273,7 +273,6 @@ mod tests {
             art: Gitterart::Groesse(GroesseInfo {
                 name: GroesseName::neu("b"),
                 einheit: "m".into(),
-                art: protokoll::Art::Waehlbar,
                 beschreibung: "Breite".into(),
                 bereich: None,
                 wertart: protokoll::Wertart::Positiv,
@@ -282,6 +281,7 @@ mod tests {
                 anschluss: false,
                 lauf: protokoll::Laufrolle::Keine,
                 formel: None,
+                randbedingung_fuer: Vec::new(),
             }),
             zellen: texte
                 .iter()

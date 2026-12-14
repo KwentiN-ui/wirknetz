@@ -196,7 +196,7 @@ impl Bestand {
                             .collect()
                     })
                     .unwrap_or_default();
-                // Stellen nur aus der Datei selbst (nicht aus `use`).
+                // Stellen nur aus der Datei selbst (nicht aus `import`).
                 let in_datei = m
                     .stelle(wirknetz_kern::textstelle::Element::Auswahl(id))
                     .is_some_and(|f| {

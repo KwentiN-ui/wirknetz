@@ -62,6 +62,17 @@ pub(crate) fn abfrage_aus(
         };
         paare.push((protokoll::BEREICH_SCHLUESSEL.to_owned(), b.als_wert()));
     }
+    for (g, (von, bis)) in &e.streuungen {
+        let b = protokoll::Bereichsangabe {
+            groesse: protokoll::GroesseName::neu(g),
+            von: von.clone(),
+            bis: bis.clone(),
+        };
+        paare.push((protokoll::STREUT.to_owned(), b.als_wert()));
+    }
+    for g in &e.konstanten {
+        paare.push((protokoll::KONSTANT.to_owned(), g.clone()));
+    }
     for g in &e.gesucht {
         paare.push(("gesucht".to_owned(), g.clone()));
     }
@@ -154,6 +165,12 @@ pub(crate) fn entwurf_aus(
             Rolle::Frei => {}
         }
     }
+    e.streuungen = frage
+        .streuungen
+        .iter()
+        .map(|b| (b.groesse.to_string(), (punkt(&b.von), punkt(&b.bis))))
+        .collect();
+    e.konstanten = frage.konstanten.iter().map(ToString::to_string).collect();
     e.nachweise = frage.nachweise.iter().map(ToString::to_string).collect();
     e.start = frage.start.as_ref().map(ToString::to_string);
     e.wahlen = frage
@@ -206,7 +223,9 @@ fn hindernisname(h: &wirknetz_kern::Fragehindernis) -> Option<String> {
         | H::BereichAusserhalb { name }
         | H::BekanntUndBereich { name }
         | H::VerlaufBekannt { name }
-        | H::LaufgroesseGesucht { name } => Some(name.clone()),
+        | H::LaufgroesseGesucht { name }
+        | H::KonstantOhneWert { name }
+        | H::StreuungWiderspruch { name, .. } => Some(name.clone()),
         H::UnbekannteZeile { auswahl, .. } => Some(auswahl.clone()),
         H::Doppelt { .. }
         | H::ZielNichtGesucht { .. }

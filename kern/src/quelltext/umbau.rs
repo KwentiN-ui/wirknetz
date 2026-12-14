@@ -24,7 +24,6 @@ use super::{
     Aenderungsfehler, Elementart, Quelltext, Schluessel, Stueck, Stueckart, gliedere, rohzeilen,
 };
 use crate::ausdruck::gefaltet;
-use crate::bibliothek::{ordner_von, relativ};
 use crate::bild::Bildart;
 use crate::formatieren::EINRUECKUNG;
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort};
@@ -321,49 +320,6 @@ fn mit_wort(zeile: &str, wort: &str) -> String {
     let (altes, _) = erstes_wort(inhalt);
     format!("{wort}{}", inhalt.get(altes.len()..).unwrap_or_default())
 }
-
-/// Die Zeile einer Größe ohne ihre Art (`design`, `demand`, `uncertain`). In einer
-/// Zeile mit Spalten bleibt die Spalte leer stehen, sonst fällt das Wort mit einem
-/// Leerzeichen weg.
-fn ohne_art(zeile: &str) -> String {
-    let kopf = zeile
-        .find(['"', '#'])
-        .and_then(|ende| zeile.get(..ende))
-        .unwrap_or(zeile);
-    let mut anfang: Option<usize> = None;
-    let mut wort: Option<(usize, usize)> = None;
-    for (i, zeichen) in kopf.char_indices().chain([(kopf.len(), ' ')]) {
-        if !zeichen.is_whitespace() {
-            anfang.get_or_insert(i);
-            continue;
-        }
-        if let Some(von) = anfang.take()
-            && kopf.get(von..i).is_some_and(|w| ARTEN.contains(&w))
-        {
-            wort = Some((von, i));
-            break;
-        }
-    }
-    let Some((von, bis)) = wort else {
-        return zeile.to_owned();
-    };
-    let (davor, rest) = (
-        zeile.get(..von).unwrap_or_default(),
-        zeile.get(bis..).unwrap_or_default(),
-    );
-    let danach = rest.trim_start_matches(' ');
-    if danach.trim().is_empty() {
-        davor.trim_end().to_owned()
-    } else if rest.len() - danach.len() > 1 {
-        let breite = zeile.get(von..bis).map_or(0, |w| w.chars().count());
-        format!("{davor}{}{rest}", " ".repeat(breite))
-    } else {
-        format!("{davor}{danach}")
-    }
-}
-
-/// Die Wörter für die Art einer Größe.
-const ARTEN: [&str; 3] = ["design", "demand", "uncertain"];
 
 /// Der erste Name aus `wunsch`, `wunsch2`, …, den `vergeben` (gefaltet) nicht enthält.
 fn frei(wunsch: &str, vergeben: &HashSet<String>) -> String {
@@ -870,12 +826,7 @@ impl Quelltext {
             let Some(vorlage) = v.eintraege.get(groesse).and_then(|e| v.groesse(e)) else {
                 continue;
             };
-            let zeile = groesse_text(
-                &vorlage
-                    .umbenannt(neuer.clone())
-                    .mit_anschluss(true)
-                    .ohne_art(),
-            );
+            let zeile = groesse_text(&vorlage.umbenannt(neuer.clone()).mit_anschluss(true));
             let _ = write!(kopfzeilen, "{EINRUECKUNG}{zeile}{zeilenende}");
             for (stelle, laenge) in stellen {
                 ersetzungen.setze(stelle, laenge, neuer.clone());
@@ -889,7 +840,7 @@ impl Quelltext {
             let text = stueck.text.trim_end_matches(['\n', '\r']);
             let zeile = match k.art {
                 // Die Art bleibt an der Größe der Ebene: Sie kommt von außen.
-                Elementart::Groesse => ohne_art(&mit_wort(text, "port")),
+                Elementart::Groesse => mit_wort(text, "port"),
                 _ => text.trim_start().to_owned(),
             };
             let eintrag = v
@@ -1170,7 +1121,7 @@ impl Quelltext {
     /// Größe außen keine eigenen hat. Anschlüsse werden Größen. Verweise von außen
     /// (`s2.d1`) nennen den neuen Namen. Ein Baustein aus einer genutzten Datei wird als
     /// Kopie aufgelöst, seine Datei bleibt unberührt; verwendet er Bausteine aus Dateien, die
-    /// diese Datei nicht nutzt, kommen deren `use`-Zeilen dazu.
+    /// diese Datei nicht nutzt, kommen deren `import`-Zeilen dazu.
     ///
     /// # Errors
     /// [`Umbaufehler::Befehl`] für die Ebene und das Teil
@@ -1497,9 +1448,9 @@ impl Quelltext {
                 if let Some(pfad) = pfad
                     && !pfad.is_empty()
                     && *pfad != self.pfad
-                    && !neu.nutzt(pfad)
+                    && !neu.importiert(pfad, baustein)
                 {
-                    neu.fuege_nutze_ein(&relativ(&ordner_von(&self.pfad), pfad), &bibliothek)?;
+                    neu.importiere(pfad, baustein, &bibliothek)?;
                 }
             }
         }

@@ -18,7 +18,7 @@ const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 
 /// Eine zweite Datei, die dieselbe Bibliothek nutzt, mit einer eigenen Größe `n`.
 const ZWEITE: &str = "\
-use \"bibliothek/stufe.wn\"
+import \"bibliothek/stufe.wn\": *
 # n bleibt, Stufe im Kommentar auch
 quantity n [1/s] \"Drehzahl am Eingang\"
 quantity m_ges [kg] \"Masse\"
@@ -28,7 +28,7 @@ block Masse: m_ges = 100[kg/m]*g.a + n*0
 
 /// Eine Bibliothek im Unterordner, die eine zweite nutzt, und ihr Nutzer: zwei Ebenen.
 const GETRIEBE: &str = "\
-use \"stufe.wn\"
+import \"stufe.wn\": *
 component Getriebe
     quantity i [1] \"Übersetzung\"
     port n [1/s] \"Drehzahl\"
@@ -37,7 +37,7 @@ component Getriebe
 end
 ";
 const DOPPELT: &str = "\
-use \"bibliothek/getriebe.wn\"
+import \"bibliothek/getriebe.wn\": *
 quantity x [1/s] \"Drehzahl\"
 part g: Getriebe
 block Drehzahl: x = g.n
@@ -161,7 +161,7 @@ fn baustein_einer_bibliothek() {
         [
             ("bibliothek/getriebe.wn", 1),
             ("bibliothek/stufe.wn", 1),
-            ("modell.wn", 2),
+            ("modell.wn", 3),
             ("zweite.wn", 1)
         ]
     );
@@ -313,7 +313,7 @@ fn datei_eines_nutze() {
         pfad: "bibliothek/stufe.wn".to_owned(),
     };
     assert_eq!(
-        ziel(&dateien, "modell.wn", "use \"", "bibliothek/stufe.wn", 0),
+        ziel(&dateien, "modell.wn", "import \"", "bibliothek/stufe.wn", 0),
         datei
     );
     let umbenannt = benenne_um(&dateien, &datei, "teile/zahnrad.wn").unwrap();
@@ -337,7 +337,7 @@ fn datei_eines_nutze() {
     assert!(
         neu.get("bibliothek/getriebe.wn")
             .unwrap()
-            .starts_with("use \"../teile/zahnrad.wn\"\n")
+            .starts_with("import \"../teile/zahnrad.wn\": *\n")
     );
 
     // Die Bibliothek im Unterordner nutzt die zweite jetzt mit `../`: Als gelesene Datei
@@ -348,7 +348,7 @@ fn datei_eines_nutze() {
         geaendert(&umbenannt),
         [
             ("bibliothek/getriebe.wn", 1),
-            ("modell.wn", 2),
+            ("modell.wn", 3),
             ("teile/zahnrad.wn", 1),
             ("zweite.wn", 1)
         ]
@@ -386,7 +386,7 @@ component Traeger
 end
 ";
     let nutzer = "\
-use \"traeger.wn\"
+import \"traeger.wn\": *
 part t: Traeger
 point P: t.Werkstoff = S235, t.Guete = fein
 ";

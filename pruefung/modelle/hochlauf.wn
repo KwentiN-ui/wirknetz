@@ -3,10 +3,10 @@
 
 domain t [s] 0..t_end "Zeit"
 
-quantity t_end   [s]      demand "betrachtete Dauer"
-quantity J       [kg*m^2] design "Trägheitsmoment"
-quantity T_k     [N*m]    demand "Kippmoment (vereinfacht)"
-quantity omega_0 [1/s]    demand "Leerlaufdrehzahl"
+quantity t_end   [s]             "betrachtete Dauer"
+quantity J       [kg*m^2]        "Trägheitsmoment"
+quantity T_k     [N*m]           "Kippmoment (vereinfacht)"
+quantity omega_0 [1/s]           "Leerlaufdrehzahl"
 quantity t_95    [s]             "Hochlaufzeit bis 95 %"
 quantity omega(t) [1/s]          "Winkelgeschwindigkeit"
 

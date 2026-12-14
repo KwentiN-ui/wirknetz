@@ -679,7 +679,15 @@ fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
             None => woerter(glied),
         })
         .join(", "),
-        Fragewort::Gesucht | Fragewort::Nachweise | Fragewort::Optimiere => {
+        Fragewort::Streuung => liste(|glied| match glied.split_once('=') {
+            Some((name, spanne)) => {
+                let spanne: String = spanne.split_whitespace().collect();
+                format!("{} = {spanne}", woerter(name))
+            }
+            None => woerter(glied),
+        })
+        .join(", "),
+        Fragewort::Gesucht | Fragewort::Nachweise | Fragewort::Optimiere | Fragewort::Konstant => {
             liste(woerter).join(", ")
         }
         Fragewort::Start => woerter(rest),
@@ -872,7 +880,20 @@ fn forme(text: &str) -> Form {
         "part" => benannt()
             .and_then(|(kopf, nach)| Some(mit(kopf, teil(nach)?)))
             .unwrap_or(Form::Wie),
-        "component" | "end" | "use" => mit(wort.to_owned(), woerter(rest)),
+        "component" | "end" => mit(wort.to_owned(), woerter(rest)),
+        crate::bibliothek::IMPORT => match crate::bibliothek::zerlege_import(rest) {
+            Ok(crate::bibliothek::Importzeile {
+                pfad,
+                namen: Ok(namen),
+            }) => {
+                let namen = match namen {
+                    crate::bibliothek::Namen::Alle => "*".to_owned(),
+                    crate::bibliothek::Namen::Liste(l) => l.join(", "),
+                };
+                mit(wort.to_owned(), format!("\"{pfad}\": {namen}"))
+            }
+            _ => Form::Wie,
+        },
         SYMBOL => forme_symbol(inhalt, kommentar, zeilen),
         FRAGE => forme_frage(wort, rest, kommentar, zeilen),
         w if crate::werkzeug::Werkzeugart::von(w).is_some() => {

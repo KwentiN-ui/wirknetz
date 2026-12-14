@@ -7,7 +7,7 @@
 //!
 //! - Ein unbekannter Name (Größe, Auswahl, Wert, Baustein, Datenreihe, Funktion, auch als
 //!   Glied eines Pfads `s1.n` und in den Klammern eines Teils), ein unbekannter
-//!   Zeilenanfang und eine unbekannte Datei hinter `use`: höchstens
+//!   Zeilenanfang und eine unbekannte Datei hinter `import`: höchstens
 //!   [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle gültig ist
 //!   ([`Verzeichnis::vorschlaege`]), die ähnlichsten zuerst.
 //! - Ein Komma zwischen zwei Ziffern, wo eine Zahl steht: der Dezimalpunkt.
@@ -26,7 +26,7 @@
 //!   `quantity`-Zeile auch als Beschreibung in Anführungszeichen); `end` außerhalb eines
 //!   Bausteins entfernen; Formelzeichen aus dem Formelsatz (`×`, `·`, `−`, `≤`, `²`, …)
 //!   umschreiben; Buchstabe und kombinierendes Zeichen zusammensetzen; die Grenzen eines
-//!   verkehrten Bereichs tauschen; `\` im Pfad hinter `use` als `/`; ein altes deutsches
+//!   verkehrten Bereichs tauschen; `\` im Pfad hinter `import` als `/`; ein altes deutsches
 //!   Schlüsselwort am Zeilenanfang durch das englische; das fehlende `end` eines
 //!   Abschnitts `symbol`, `question` oder eines Werkzeugs.
 //!
@@ -65,7 +65,7 @@ pub enum Ersetzungsart {
     AehnlicherName,
     /// Ein ähnliches Schlüsselwort am Anfang der Zeile.
     Zeilenanfang,
-    /// Eine ähnliche Datei hinter `use`.
+    /// Eine ähnliche Datei hinter `import`.
     Datei,
     /// Dezimalpunkt statt Komma.
     Dezimalpunkt,
@@ -96,6 +96,8 @@ pub enum Ersetzungsart {
     Zusammensetzen,
     /// Die Grenzen eines verkehrten Bereichs tauschen: `5..1` wird `1..5`.
     GrenzenTauschen,
+    /// Die fehlenden Namen hinter dem Pfad einer `import`-Zeile: `: *` oder `: Baustein`.
+    Importnamen,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -230,7 +232,9 @@ fn nennt_unbekanntes(ursache: &LeseUrsache) -> bool {
                     | BausteinFehler::GleichsetzenInnenUnbekannt { .. }
                     | BausteinFehler::GleichsetzenAussenUnbekannt { .. },
             )
-            | LeseUrsache::Nutze(NutzeFehler::DateiFehlt { .. })
+            | LeseUrsache::Nutze(
+                NutzeFehler::DateiFehlt { .. } | NutzeFehler::UnbekannterBaustein { .. }
+            )
             | LeseUrsache::Frage(FragenFehler::UnbekanntesWort { .. })
     )
 }
@@ -570,12 +574,8 @@ impl Verzeichnis {
         match &fehler.ursache {
             LeseUrsache::EinheitLeer => liste.extend(self.einheit_eins(s.zeile)),
             LeseUrsache::BeschreibungOffen => liste.push(Self::schliessen(s, "\"")),
-            LeseUrsache::ZweiteArt { .. } | LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {
-                if matches!(fehler.ursache, LeseUrsache::ZweiteArt { .. }) {
-                    liste.extend(self.entfernen(s));
-                } else {
-                    liste.push(Korrektur::ZeileEntfernen { zeile: s.zeile });
-                }
+            LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {
+                liste.push(Korrektur::ZeileEntfernen { zeile: s.zeile });
             }
             LeseUrsache::UnerwarteterText { .. } => {
                 liste.extend(self.als_beschreibung(s));
@@ -598,6 +598,9 @@ impl Verzeichnis {
             }
             LeseUrsache::Nutze(NutzeFehler::UngueltigerPfad { .. }) => {
                 liste.extend(self.schraegstriche(s));
+            }
+            LeseUrsache::Nutze(NutzeFehler::NamenFehlen { .. }) => {
+                liste.extend(self.importnamen(s));
             }
             LeseUrsache::UnbekannteZeile { wort } => {
                 liste.extend(self.englisch(s, wort, &ZEILENANFAENGE));
@@ -668,7 +671,7 @@ impl Verzeichnis {
         let ab_name: String = zeile.chars().skip(name.spalte - 1).collect();
         let bis_klammer = ab_name.find(']')?;
         let dahinter = ab_name.get(bis_klammer + 1..)?;
-        // Schon ein Bereich (etwa nach der Art): nichts anzubieten.
+        // Schon ein Bereich: nichts anzubieten.
         let vor_beschreibung = dahinter.split('"').next().unwrap_or_default();
         if vor_beschreibung
             .split_whitespace()
@@ -680,14 +683,6 @@ impl Verzeichnis {
         let unten = match wert.parse::<f64>() {
             Ok(w) if w < 0.0 => wert.to_owned(),
             _ => "0".to_owned(),
-        };
-        // Steht eine Art dahinter, kommt der Bereich nach ihr (Reihenfolge der Zeile).
-        let (naechstes, _) = erstes_wort(dahinter.trim_start());
-        let spalte = if crate::lesen::art_von(naechstes).is_some() {
-            let leer = dahinter.chars().count() - dahinter.trim_start().chars().count();
-            spalte + leer + naechstes.chars().count()
-        } else {
-            spalte
         };
         // Folgt gleich ein Zeichen (etwa `"` der Beschreibung), trennt ein Leerzeichen.
         let folgt = ab_name
@@ -731,7 +726,7 @@ impl Verzeichnis {
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe
     /// [`crate::korrektur`]: erst die Ersetzungen, die ähnlichste zuerst, dann das
     /// Anlegen. Leer, wenn der Kern nichts vorschlagen kann oder der Fehler in einer
-    /// genutzten Datei steht. `quelle` nennt die Dateien für `use`.
+    /// genutzten Datei steht. `quelle` nennt die Dateien für `import`.
     #[must_use]
     pub fn korrekturen(&self, fehler: &LeseFehler, quelle: &dyn Quelle) -> Vec<Korrektur> {
         if fehler.stelle.datei != Datei::HAUPT {

@@ -10,12 +10,12 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use wirknetz_kern::gliederung::{Eintrag, Eintragsart};
+use wirknetz_kern::lies_modell;
 use wirknetz_kern::quelltext::{Elementart, Quelltext};
 use wirknetz_kern::textstelle::{Datei, Element, Stelle, Textort};
 use wirknetz_kern::verzeichnis::{
     Auskunft, Bedeutung, Modellelement, Namensauskunft, Verzeichnis, Ziel,
 };
-use wirknetz_kern::{Art, lies_modell};
 
 const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
 const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
@@ -57,8 +57,8 @@ fn groesse_in_einer_formel_im_baustein() {
         panic!("{:?}", n.bedeutung)
     };
     assert_eq!(
-        (g.einheit(), g.art(), g.beschreibung()),
-        ("MPa", None, Some("Flankenpressung Ritzel"))
+        (g.einheit(), g.beschreibung()),
+        ("MPa", Some("Flankenpressung Ritzel"))
     );
     let fest = n.festlegung.unwrap();
     assert_eq!(fest.zeile, zeile_mit(KETTE, "quantity sigH1"));
@@ -118,7 +118,6 @@ fn teil_und_uebergabe() {
     let Bedeutung::Groesse(Some(g)) = &innen.bedeutung else {
         panic!()
     };
-    assert_eq!(g.art(), Some(Art::Abzudecken));
     assert_eq!(g.beschreibung(), Some("Drehzahl des Ritzels"));
     let aussen = name(v.auskunft(ort(KETTE, zeile, "n2", 0, 1)));
     assert!(matches!(&aussen.ziel, Ziel::Groesse { bereich, name }
@@ -189,7 +188,7 @@ fn baustein_aus_genutzter_datei() {
     // Die Datei hinter `nutze`.
     let datei = name(v.auskunft(ort(
         KETTE_GETEILT,
-        zeile_mit(KETTE_GETEILT, "use"),
+        zeile_mit(KETTE_GETEILT, "import"),
         "bibliothek",
         0,
         0,
@@ -224,7 +223,7 @@ fn baustein_aus_genutzter_datei() {
 const WAHL: &str = "\
 choice Werkstoff: S235, S355
 quantity sig [Pa] \"Spannung\"
-quantity x [1] design 0.1..10
+quantity x [1] 0.1..10
 catalog Profil: sig
     IPE100: 1e6
     IPE200: 2e6
@@ -288,7 +287,6 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
     assert_eq!(schluessel(7, "cases"), "cases");
     assert_eq!(schluessel(8, "if"), "if");
     assert_eq!(schluessel(8, "is"), "is");
-    assert_eq!(schluessel(3, "design"), "design");
     assert!(matches!(
         v.auskunft(ort(WAHL, 8, "sqrt", 0, 0)),
         Auskunft::Funktion { name, stelle: Stelle { laenge: 4, .. } } if name == "sqrt"

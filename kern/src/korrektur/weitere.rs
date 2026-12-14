@@ -28,7 +28,7 @@ const ALTE_WOERTER: [(&str, &str); 37] = [
     ("unschaerfe", "uncertainty"),
     ("unschärfe", "uncertainty"),
     ("zeile", "row"),
-    ("nutze", "use"),
+    ("nutze", "import"),
     ("baustein", "component"),
     ("frage", "question"),
     ("ende", "end"),
@@ -424,6 +424,43 @@ impl Verzeichnis {
             stelle: s,
             text: neu,
         })
+    }
+
+    /// Hinter dem Pfad einer `import`-Zeile ohne Namen: `: *` und je Baustein der Datei
+    /// (höchstens drei) `: Name`.
+    pub(super) fn importnamen(&self, s: Stelle) -> Vec<Korrektur> {
+        let Some((stueck, davor)) = self.stueck(s) else {
+            return Vec::new();
+        };
+        let Some(zeile) = self.zeile(s.zeile) else {
+            return Vec::new();
+        };
+        let nach = zeile
+            .get(davor.len() + stueck.len()..)
+            .map(|r| ohne_kommentar(r).trim_end());
+        if !davor.ends_with('"') || nach != Some("\"") {
+            return Vec::new();
+        }
+        let stelle = Stelle {
+            spalte: s.spalte + s.laenge + 1,
+            laenge: 0,
+            ..s
+        };
+        let eigene = self.dateien().first().cloned().unwrap_or_default();
+        let namen = crate::bibliothek::loese_auf(&crate::bibliothek::ordner_von(&eigene), stueck)
+            .ok()
+            .and_then(|ziel| self.dateien().iter().skip(1).position(|d| *d == ziel))
+            .and_then(|i| self.texte.get(i + 1))
+            .map(|text| crate::bibliothek::bausteine_in(text))
+            .unwrap_or_default();
+        std::iter::once("*".to_owned())
+            .chain(namen.into_iter().take(3))
+            .map(|n| Korrektur::Ersetze {
+                art: Ersetzungsart::Importnamen,
+                stelle,
+                text: format!(": {n}"),
+            })
+            .collect()
     }
 
     /// Das englische Schlüsselwort für ein altes deutsches an der Stelle, wenn es unter

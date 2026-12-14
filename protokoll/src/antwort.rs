@@ -55,19 +55,6 @@ impl<T> Liste<T> {
     }
 }
 
-/// Art einer Größe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Art {
-    /// Wir legen den Wert fest.
-    Waehlbar,
-    /// Muss für alle Werte des Bereichs gelten.
-    Abzudecken,
-    /// Ohne unseren Einfluss.
-    Unsicher,
-    /// Keine Art angegeben: folgt aus dem Modell.
-    Folgt,
-}
-
 /// Was die App über eine Größe zeigt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GroesseInfo {
@@ -75,8 +62,6 @@ pub struct GroesseInfo {
     pub name: GroesseName,
     /// Einheit als Text.
     pub einheit: String,
-    /// Art.
-    pub art: Art,
     /// Beschreibung, leer wenn keine angegeben ist.
     pub beschreibung: String,
     /// Bereich, falls im Modell angegeben; eine Seite darf offen sein.
@@ -100,6 +85,10 @@ pub struct GroesseInfo {
     /// der Größe eine trägt: Die Ebene zeigt sie im Knoten statt eines eigenen Blocks.
     #[serde(default)]
     pub formel: Option<String>,
+    /// Die Verläufe, die die Formel der Kurzform an einzelnen Stellen liest
+    /// (`quantity x0 [m] = x(0)`): Für sie ist die Größe eine Randbedingung.
+    #[serde(default)]
+    pub randbedingung_fuer: Vec<GroesseName>,
 }
 
 /// Die Rolle einer Größe für Verläufe (Konzept `konzept_dgl.md`).

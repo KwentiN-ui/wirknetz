@@ -14,7 +14,7 @@ use wirknetz_kern::quelltext::{
     Aenderungsfehler, Quelltext, Umbaufehler, Umbauhindernis, Umbaunamen,
 };
 use wirknetz_kern::{
-    Art, Belegung, Bildart, Frage, LeseUrsache, Modell, Ort, Punktrolle, Struktur, Wissensform,
+    Belegung, Bildart, Frage, LeseUrsache, Modell, Ort, Punktrolle, Struktur, Wissensform,
     lies_modell,
 };
 
@@ -65,10 +65,9 @@ fn gestalt(m: &Modell) -> Vec<String> {
     let mut zeilen = Vec::new();
     for (_, g) in m.groessen().iter() {
         zeilen.push(format!(
-            "{} [{}] {:?} {:?} {:?} {:?}",
+            "{} [{}] {:?} {:?} {:?}",
             g.name(),
             g.einheit(),
-            g.art(),
             g.bereich(),
             g.wertemenge(),
             g.beschreibung()
@@ -90,17 +89,6 @@ fn gestalt(m: &Modell) -> Vec<String> {
     }
     zeilen.sort();
     zeilen
-}
-
-/// Die Art jeder Größe unter ihrem Namen im Baustein (ohne Pfad), sortiert.
-fn arten(m: &Modell) -> Vec<(String, Option<Art>)> {
-    let mut arten: Vec<(String, Option<Art>)> = m
-        .groessen()
-        .iter()
-        .map(|(_, g)| (g.name().rsplit('.').next().unwrap().to_owned(), g.art()))
-        .collect();
-    arten.sort_by(|a, b| a.0.cmp(&b.0));
-    arten
 }
 
 /// Die Rolle jedes Werts des Punkts `punkt` unter dem Namen ohne Pfad, sortiert.
@@ -185,7 +173,7 @@ fn ruecken_des_messgeraets_wird_baustein() {
     assert_eq!(ergebnis.umgeschrieben.len(), 5);
     assert!(
         text.contains(
-            "E = 210e9[Pa]\n    known ruecken.rho = 7850[kg/m^3]\n    find  eps, N, ruecken.m\n"
+            "E = 210e9[Pa]\n    known     ruecken.rho = 7850[kg/m^3]\n    uncertain E = 200e9..215e9[Pa]\n    find      eps, N, ruecken.m\n"
         ),
         "{text}"
     );
@@ -193,23 +181,17 @@ fn ruecken_des_messgeraets_wird_baustein() {
         text.contains("E = 210e9[Pa], ruecken.rho = 7850[kg/m^3], sig_zul = 250e6[Pa]"),
         "{text}"
     );
-    // Die Anschlüsse tragen keine Art, sie bleibt an der Größe der Ebene; die Spalten
-    // bleiben stehen.
+    // Die Spalten bleiben stehen.
     assert!(text.contains(
-        "component Ruecken\n    port L      [m]                               \"Stützweite der äußeren Rollen\"\n"
+        "component Ruecken\n    port L      [m]                   \"Stützweite der äußeren Rollen\"\n"
     ), "{text}");
-    let innen = text.split("\nend\n").next().unwrap();
-    assert!(
-        !innen.contains("design") && !innen.contains("demand"),
-        "{innen}"
-    );
     assert!(
         text.contains(
-            "\nquantity L      [m]       design                  \"Stützweite der äußeren Rollen\"\n"
+            "\nquantity L      [m]                   \"Stützweite der äußeren Rollen\"\n"
         ),
         "{text}"
     );
-    assert!(text.contains("    port W      [m^3]                             \"Widerstandsmoment\"\n    quantity I      [m^4]                             \"Flächenmoment\"\n"), "{text}");
+    assert!(text.contains("    port W      [m^3]                 \"Widerstandsmoment\"\n    quantity I      [m^4]                 \"Flächenmoment\"\n"), "{text}");
     // Ohne Teilzeile auf der Ebene: hinter ihrer letzten Größe, nicht mitten in der Liste.
     assert!(
         text.contains(
@@ -219,14 +201,13 @@ fn ruecken_des_messgeraets_wird_baustein() {
     );
     assert!(
         text.contains(
-            "\nquantity W      [m^3]                             \"Widerstandsmoment\"\nquantity alpha"
+            "\nquantity W      [m^3]                 \"Widerstandsmoment\"\nquantity alpha"
         ),
         "{text}"
     );
     let nachher = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&nachher, "Bezug", "eps"), eps);
-    // Art und Rollen wie vorher: Die Art kommt von der Größe außen.
-    assert_eq!(arten(&nachher), arten(&vorher));
+    // Rollen wie vorher.
     assert_eq!(rollen(&nachher, "Bezug"), rollen(&vorher, "Bezug"));
     assert!(nachher.groesse_id("ruecken.I").is_some());
     assert!(nachher.groesse_id("I").is_none());
@@ -314,7 +295,7 @@ fn kette_teil_im_teil_und_aufloesen() {
     let text = aufgeloest.quelltext.schreibe();
     assert!(!text.contains("part s2"));
     assert!(
-        text.contains("\nquantity T        [N*m]  demand  \"Drehmoment am Ritzel\"\nquantity z1 "),
+        text.contains("\nquantity T        [N*m]          \"Drehmoment am Ritzel\"\nquantity z1 "),
         "{text}"
     );
     assert!(
@@ -437,7 +418,7 @@ fn baustein_aus_genutzter_datei_wird_als_kopie_aufgeloest() {
         text.contains("\nblock Geschwindigkeit:       v = d1*pi*n2\n"),
         "{text}"
     );
-    assert!(text.contains("use \"bibliothek/stufe.wn\""));
+    assert!(text.contains("import \"bibliothek/stufe.wn\": Stufe"));
     let m = modell(&aufgeloest.quelltext);
     assert_eq!(antwort(&m, "AP2_Stufe1", "s1.sigH1"), pressung);
     assert_eq!(m.groessen().len(), vorher.groessen().len());

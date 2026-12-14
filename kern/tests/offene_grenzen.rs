@@ -143,7 +143,7 @@ fn punktwert_null_ohne_bereich_bietet_offenen_bereich_an() {
             "quantity a [m] \"Abstand\"",
             "quantity a [m] 0.. \"Abstand\"",
         ),
-        ("quantity a [m] demand", "quantity a [m] demand 0.."),
+        ("quantity a [m]", "quantity a [m] 0.."),
         ("quantity a [m]\"dicht\"", "quantity a [m] 0.. \"dicht\""),
     ] {
         let text = format!(

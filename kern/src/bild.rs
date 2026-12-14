@@ -79,7 +79,7 @@ impl Bildart {
     }
 
     /// Die Art des Eintrags für ein Element des Quelltexts; `None` für Elemente, die nicht
-    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `use`), und für Werkzeuge: Deren
+    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `import`), und für Werkzeuge: Deren
     /// Art steht erst im Wort der Kopfzeile, siehe [`crate::quelltext::Stueck::bildart`].
     #[must_use]
     pub fn von_elementart(art: Elementart) -> Option<Self> {
@@ -199,7 +199,7 @@ pub enum Hinweisursache {
         baustein: Option<String>,
     },
     /// Genau ein Block nennt die Größe, und sie ist weder Anschluss noch einem Teil
-    /// übergeben noch hat sie eine Art (`design`, `demand`, `uncertain`): Sie hat
+    /// übergeben: Sie hat
     /// keine Gegenwirkung. Das ist oft richtig (ein Eingang wie die Last, ein Ergebnis wie
     /// die Masse) und darum ein leiser Hinweis, den die Oberfläche getrennt und
     /// zurückhaltend zeigt. Die Stelle ist der Name der Größe.

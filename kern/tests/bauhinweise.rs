@@ -65,9 +65,9 @@ fn gepflegte_modelle_werden_nicht_zugeschuettet() {
                 zahl[0], zahl[1], zahl[2]
             );
             // Die lauten Hinweise treffen kein gepflegtes Modell, die leisen bleiben eine
-            // Handvoll.
+            // Handvoll (jeder Eingang wie die Last zählt mit).
             assert_eq!((zahl[0], zahl[2]), (0, 0), "{pfad}");
-            assert!(zahl[1] <= 8, "{pfad}: {}", zahl[1]);
+            assert!(zahl[1] <= 12, "{pfad}: {}", zahl[1]);
         }
     }
 }
@@ -110,10 +110,10 @@ fn einer(groesse: &str, block: &str, baustein: Option<&str>) -> Hinweisursache {
 #[test]
 fn groesse_ohne_verwendung_und_in_einem_block() {
     let text = "\
-quantity F [N] demand
+quantity F [N]
 quantity A [m^2]
 quantity sig [Pa]
-quantity sig_zul [Pa] uncertain
+quantity sig_zul [Pa]
 quantity lose [1]
 quantity nur_punkt [1]
 quantity nur_nachweis [1]
@@ -129,8 +129,10 @@ end
     assert_eq!(
         hinweise(text, &BTreeMap::new()),
         [
-            // A steht nur in der Formel; F hat eine Art, sig steht auch im Nachweis.
+            // F und A stehen nur in der Formel, sig steht auch im Nachweis.
+            (1, einer("F", "Spannung", None)),
             (2, einer("A", "Spannung", None)),
+            (4, einer("sig_zul", "Nachweis", None)),
             // Punkt und Frage zählen nicht.
             (5, ohne("lose", None)),
             (6, ohne("nur_punkt", None)),
@@ -188,7 +190,7 @@ fn bibliothek_bekommt_keinen_hinweis_auf_unbenutzte_bausteine() {
 component Feder
     port F [N]
     port s [m]
-    quantity c [N/m] design
+    quantity c [N/m]
     quantity vergessen [1]
     block Gesetz: F = c*s
 end
@@ -196,13 +198,16 @@ end
     // Die Datei trägt nur Bausteine: kein Hinweis auf den Baustein, wohl auf die Größe.
     assert_eq!(
         hinweise(bibliothek, &BTreeMap::new()),
-        [(5, ohne("vergessen", Some("Feder")))]
+        [
+            (4, einer("c", "Gesetz", Some("Feder"))),
+            (5, ohne("vergessen", Some("Feder")))
+        ]
     );
     // Wer die Bibliothek nutzt, bekommt ihre Hinweise nicht.
     let quelle: BTreeMap<String, String> = [("federn.wn".to_owned(), bibliothek.to_owned())]
         .into_iter()
         .collect();
-    let text = "use \"federn.wn\"\nquantity Last [N] demand\npart f1: Feder (F = Last)\n";
+    let text = "import \"federn.wn\": *\nquantity Last [N]\npart f1: Feder (F = Last)\n";
     assert_eq!(hinweise(text, &quelle), []);
 }
 

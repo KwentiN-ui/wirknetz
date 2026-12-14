@@ -560,7 +560,6 @@ mod tests {
         Box::new(Ebenenelement::Groesse(GroesseInfo {
             name: GroesseName::neu(name),
             einheit: "N".into(),
-            art: protokoll::Art::Waehlbar,
             beschreibung: beschreibung.to_owned(),
             bereich: None,
             wertart: protokoll::Wertart::Positiv,
@@ -569,6 +568,7 @@ mod tests {
             anschluss: false,
             lauf: protokoll::Laufrolle::Keine,
             formel: None,
+            randbedingung_fuer: Vec::new(),
         }))
     }
 

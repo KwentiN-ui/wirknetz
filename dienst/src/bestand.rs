@@ -205,7 +205,7 @@ pub struct Bestand {
 
 impl Bestand {
     /// Baut einen Bestand aus Modellen ohne Ordner, etwa für Tests: Jeder Name wird zur
-    /// Datei `<name>.wn`; `use` findet die anderen Dateien unter ihrem Pfad. Ein Name,
+    /// Datei `<name>.wn`; `import` findet die anderen Dateien unter ihrem Pfad. Ein Name,
     /// der kein gültiger Pfad ist, fällt weg. Eine fehlerhafte Datei verhindert nichts, sie
     /// erscheint mit ihrer Meldung in der Modellliste.
     pub fn aus_quellen(quellen: impl IntoIterator<Item = (ModellName, Quelle)>) -> Self {
@@ -388,7 +388,6 @@ impl Bestand {
                 .zip(&geladen.suchtext_groessen)
                 .filter(|(_, text)| text.contains(&nadel))
                 .filter_map(|((id, _), _)| groesse_info(geladen.modell(), id))
-                .filter(|info| anfrage.art.is_none_or(|art| art == info.art))
                 .filter(|info| !anfrage.ohne.contains(&info.name)),
         ))
     }

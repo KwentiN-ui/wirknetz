@@ -1,6 +1,6 @@
 # Kein zulässiger Entwurf: x*y erreicht in den Bereichen höchstens 0.25 (M15, pruefung/bestes.js).
-quantity x  [1]  design 0.1..0.5  "Erste Seite"
-quantity y  [1]  design 0.1..0.5  "Zweite Seite"
+quantity x  [1]         0.1..0.5  "Erste Seite"
+quantity y  [1]         0.1..0.5  "Zweite Seite"
 quantity s  [1]                   "Summe"
 block Summe:   s = x + y
 block Produkt: 1 <= x*y

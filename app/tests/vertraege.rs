@@ -292,7 +292,10 @@ fn frage_stellen_rollen_und_speichern() {
         },
         nur_vorschau: false,
     });
-    assert!(matches!(ergebnis, Ok(Befehlsergebnis::Gespeichert { .. })));
+    assert!(
+        matches!(ergebnis, Ok(Befehlsergebnis::Gespeichert { .. })),
+        "{ergebnis:?}"
+    );
     let wieder = gespeicherte_frage(&o, pfad, "Rueckwaerts");
     // Der Text ordnet Bekannte vor Gesuchte; dieselbe Frage heißt dieselben Rollen.
     let rollen = |s: &Fragestand| {

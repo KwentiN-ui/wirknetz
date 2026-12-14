@@ -685,7 +685,6 @@ pub(super) mod tests {
         GroesseInfo {
             name: GroesseName::neu(n),
             einheit: "m".into(),
-            art: protokoll::Art::Waehlbar,
             beschreibung: String::new(),
             bereich: None,
             wertart,
@@ -694,6 +693,7 @@ pub(super) mod tests {
             anschluss: false,
             lauf: protokoll::Laufrolle::Keine,
             formel: None,
+            randbedingung_fuer: Vec::new(),
         }
     }
 

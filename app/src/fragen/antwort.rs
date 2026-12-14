@@ -216,7 +216,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
         }
         super::faelle::Faelle { antwort: antwort.clone() }
         Hinweise { antwort: antwort.clone() }
-        ul { class: "hinweise", super::band::OhneBereich {} }
+        ul { class: "hinweise", super::band::OhneWert {} }
     }
 }
 

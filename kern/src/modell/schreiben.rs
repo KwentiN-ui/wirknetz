@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 use std::fmt::Write;
 
-use super::{Art, Groesse, Inhalt, Modell, Wertemenge};
+use super::{Groesse, Inhalt, Modell, Wertemenge};
 use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
 use crate::id::{AuswahlId, Ebene, GroesseId, Kennung};
@@ -52,13 +52,6 @@ pub fn zahl_gekuerzt(x: f64, stellen: usize) -> Option<String> {
 pub(crate) fn groesse_text(g: &Groesse) -> String {
     let wort = if g.anschluss { "port" } else { "quantity" };
     let mut text = format!("{wort} {} [{}]", g.name, g.einheit);
-    if let Some(art) = g.art {
-        text.push_str(match art {
-            Art::Waehlbar => " design",
-            Art::Abzudecken => " demand",
-            Art::Unsicher => " uncertain",
-        });
-    }
     if let Some(b) = g.bereich {
         let _ = write!(text, " {}", b.text(zahl));
     }

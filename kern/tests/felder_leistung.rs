@@ -266,11 +266,11 @@ fn kasten_und_bestes_zeiten() {
     let text = BALKEN
         .replace(
             "quantity E       [Pa]                     \"Elastizitätsmodul\"",
-            "quantity E       [Pa]    uncertain 200e9..215e9 \"Elastizitätsmodul\"",
+            "quantity E       [Pa] 200e9..215e9 \"Elastizitätsmodul\"",
         )
         .replace(
-            "quantity q       [N/m]   demand 0..1e6    \"Streckenlast\"",
-            "quantity q       [N/m]   uncertain 9e3..11e3 \"Streckenlast\"",
+            "quantity q       [N/m] 0..1e6    \"Streckenlast\"",
+            "quantity q       [N/m] 9e3..11e3 \"Streckenlast\"",
         );
     let m = modell(&text);
     let frage = Frage::aus_namen(m, &["q", "F", "a", "L", "E", "b", "h", "sig_zul"], &["f"])

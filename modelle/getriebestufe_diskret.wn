@@ -11,13 +11,13 @@
 # Nicht enthalten: Schrägverzahnung, Fußnachweis, Werkstofftabellen.
 # Einheiten wie im alten Rechengang: Längen in m, Spannungen in MPa, ZE in sqrt(MPa)/1000.
 
-quantity T        [N*m]  demand                                                                                   "Drehmoment am Ritzel"
-quantity n        [1/s]  demand                                                                                   "Drehzahl des Ritzels"
-quantity z1       [1]    design 7..200 integer                                                                         "Zähnezahl Ritzel"
-quantity z2       [1]    design 7..1000 integer                                                                        "Zähnezahl Rad"
-quantity m        [m]    design from 0.001, 0.00125, 0.0015, 0.002, 0.0025, 0.003, 0.004, 0.005, 0.006, 0.008, 0.01  "Modul"
-quantity a        [m]    design                                                                                     "Achsabstand"
-quantity bw       [m]    design                                                                                     "Gemeinsame Zahnbreite"
+quantity T        [N*m]                                                                                           "Drehmoment am Ritzel"
+quantity n        [1/s]                                                                                           "Drehzahl des Ritzels"
+quantity z1       [1]           7..200 integer                                                                         "Zähnezahl Ritzel"
+quantity z2       [1]           7..1000 integer                                                                        "Zähnezahl Rad"
+quantity m        [m]           from 0.001, 0.00125, 0.0015, 0.002, 0.0025, 0.003, 0.004, 0.005, 0.006, 0.008, 0.01  "Modul"
+quantity a        [m]                                                                                               "Achsabstand"
+quantity bw       [m]                                                                                               "Gemeinsame Zahnbreite"
 quantity alpha    [1]                                                                                                 "Eingriffswinkel"
 quantity KA       [1]                                                                                                 "Anwendungsfaktor"
 quantity KHb      [1]                                                                                                 "Breitenfaktor Flanke (Katalog Qualitaet)"

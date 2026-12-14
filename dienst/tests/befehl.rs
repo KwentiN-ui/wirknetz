@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use dienst::{Ablage, Ordner, Quelle};
 use protokoll::{
-    Art, BausteinName, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, DateiPfad,
-    EbenenAnfrage, Ebenenelement, Ebeneninhalt, Ebenenwahl, Groessenangaben, Laufrolle,
+    BausteinName, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, DateiPfad, EbenenAnfrage,
+    Ebenenelement, Ebeneninhalt, Ebenenwahl, Groessenangaben, Laufrolle,
 };
 
 #[derive(Clone, Default)]
@@ -34,7 +34,7 @@ fn p(t: &str) -> DateiPfad {
 const MODELL: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
 
 const BIB: &str = "component Lager\n    port Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
-const NUTZER: &str = "use \"lager.wn\"\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
+const NUTZER: &str = "import \"lager.wn\": *\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
 
 fn ordner() -> (Ordner, Speicher) {
     let s = Speicher::default();
@@ -71,7 +71,6 @@ fn angaben(name: &str) -> Groessenangaben {
     Groessenangaben {
         name: name.to_owned(),
         einheit: "kW".to_owned(),
-        art: Art::Waehlbar,
         bereich: String::new(),
         beschreibung: "Leistung".to_owned(),
         anschluss: false,
@@ -97,10 +96,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
     };
     assert_eq!(waehle.as_deref(), Some("groesse:F2"));
     let t = text(&ord, "m.wn");
-    assert!(
-        t.contains("quantity F2") && t.contains("[kW]") && t.contains("design"),
-        "{t}"
-    );
+    assert!(t.contains("quantity F2") && t.contains("[kW]"), "{t}");
     let erg = befehl(
         &ord,
         "m.wn",
@@ -174,7 +170,6 @@ fn im_baustein_aendern_umbenennen_entfernen() {
     let mut a = angaben("C");
     a.einheit = "kN".to_owned();
     a.beschreibung = "Dynamische Tragzahl".to_owned();
-    a.art = Art::Folgt;
     let erg = befehl(
         &ord,
         "lager.wn",
@@ -540,7 +535,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     let (ord, _) = ordner();
     let mut lauf = angaben("t");
     lauf.einheit = "s".to_owned();
-    lauf.art = Art::Folgt;
     lauf.beschreibung = "Zeit".to_owned();
     lauf.lauf = Laufrolle::Laufgroesse {
         von: "0".to_owned(),
@@ -561,7 +555,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     for name in ["x", "v"] {
         let mut feld = angaben(name);
         feld.einheit = if name == "x" { "m" } else { "m/s" }.to_owned();
-        feld.art = Art::Folgt;
         feld.lauf = Laufrolle::Verlauf {
             lauf: "t".to_owned(),
         };
@@ -648,11 +641,10 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
         }
     );
     assert_eq!(rolle("F"), Laufrolle::Keine);
-    // Randbedingung eines Verlaufs: Größe v0 und Block `v(0) = v0` in einem Schritt; ist
-    // v0 vergeben, nimmt der Dienst den nächsten freien Namen und nennt ihn im Block.
+    // Randbedingung eines Verlaufs mit neuer Größe: die Kurzform `quantity v0 [m/s] = v(0)`
+    // in einem Schritt; ist v0 vergeben, nimmt der Dienst den nächsten freien Namen.
     let mut v0 = angaben("v0");
     v0.einheit = "m/s".to_owned();
-    v0.art = Art::Folgt;
     let rand = |ordnung: u8, rechts: &str, neu: Option<protokoll::Groessenangaben>| {
         Befehl::RandbedingungAnlegen {
             feld: "v".to_owned(),
@@ -675,11 +667,11 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     let t = text(&ord, "m.wn");
     assert!(
         t.lines()
-            .any(|z| z.starts_with("quantity v0") && z.contains("[m/s]")),
+            .any(|z| z.starts_with("quantity v0") && z.contains("[m/s]") && z.contains("= v(0)")),
         "{t}"
     );
-    assert!(t.contains("v(0) = v0"), "{t}");
-    // Das Bild nennt den Block als Randbedingung von v.
+    assert!(!t.contains("block Rand"), "{t}");
+    // Das Bild nennt die Größe als Randbedingung von v.
     let bild = ord
         .bestand()
         .ebene(&EbenenAnfrage {
@@ -698,13 +690,15 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
         .knoten
         .iter()
         .filter_map(|k| match &k.element {
-            Ebenenelement::Block(b) if b.randbedingung_fuer.iter().any(|g| g.als_str() == "v") => {
-                Some(b.formel.clone())
+            Ebenenelement::Groesse(g)
+                if g.randbedingung_fuer.iter().any(|f| f.als_str() == "v") =>
+            {
+                Some(g.name.to_string())
             }
             _ => None,
         })
         .collect();
-    assert_eq!(raender, vec!["v(0) = v0".to_owned()]);
+    assert_eq!(raender, vec!["v0".to_owned()]);
     let erg = befehl(
         &ord,
         "m.wn",
@@ -717,7 +711,8 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     );
     let t = text(&ord, "m.wn");
     assert!(
-        t.contains("quantity v02") && t.contains("v(0) = v02"),
+        t.lines()
+            .any(|z| z.starts_with("quantity v02") && z.contains("= v(0)")),
         "{t}"
     );
     // Eine Ableitung mit vorhandener Größe rechts: kein neuer Name.
@@ -760,7 +755,6 @@ fn blocktext_und_wertemenge() {
 
     let mut a = angaben("A");
     a.einheit = "mm^2".to_owned();
-    a.art = Art::Folgt;
     a.beschreibung = "Fläche".to_owned();
     a.menge = Some(protokoll::Wertemenge::Liste(vec![1.0, 2.0, 5.0]));
     let erg = befehl(
@@ -795,7 +789,6 @@ fn verlaeufe_aus_dem_bild() {
             angaben: Groessenangaben {
                 name: name.to_owned(),
                 einheit: einheit.to_owned(),
-                art: Art::Folgt,
                 bereich: String::new(),
                 beschreibung: beschreibung.to_owned(),
                 anschluss: false,
@@ -938,7 +931,6 @@ fn groesse_mit_formel() {
     // Angaben ändern behält die Formel.
     let mut a = angaben("A");
     a.einheit = "mm^2".to_owned();
-    a.art = Art::Folgt;
     a.beschreibung = "Querschnitt".to_owned();
     befehl(
         &ord,
@@ -1004,7 +996,6 @@ fn anlegen_vorschlag_mit_einheit() {
     let (ord, _) = ordner();
     let mut lauf = angaben("t");
     lauf.einheit = "s".to_owned();
-    lauf.art = Art::Folgt;
     lauf.beschreibung = "Zeit".to_owned();
     lauf.lauf = Laufrolle::Laufgroesse {
         von: "0".to_owned(),
@@ -1078,4 +1069,56 @@ fn anlegen_vorschlag_mit_einheit() {
         },
     ));
     assert_eq!((a.einheit.as_str(), a.beschreibung.as_str()), ("", ""));
+}
+
+/// Ein ganzes Modell mit eigenen Größen, Blöcken und einem Baustein.
+const GETRIEBE: &str = "component Welle\n    port M [N*m] \"Moment\"\nend\n\nquantity M0 [N*m] \"Antrieb\"\npart w: Welle (M = M0)\n";
+
+#[test]
+fn baustein_aus_einem_modell_einsetzen() {
+    let s = Speicher::default();
+    let ord = Ordner::neu(
+        [
+            (p("m.wn"), Quelle::Text(MODELL.to_owned())),
+            (p("getriebe.wn"), Quelle::Text(GETRIEBE.to_owned())),
+        ],
+        Box::new(s.clone()),
+    );
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+        })
+        .unwrap();
+    // Auch Bausteine aus Modellen sind einsetzbar.
+    let welle = bild
+        .kopf
+        .einsetzbar
+        .iter()
+        .find(|w| w.name.als_str() == "Welle")
+        .expect("Welle aus getriebe.wn");
+    assert_eq!(welle.aus, Some(p("getriebe.wn")));
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::TeilAnlegen {
+            baustein: "Welle".into(),
+            name: String::new(),
+            gleichnamige: false,
+            datei: welle.aus.clone(),
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    assert!(t.starts_with("import \"getriebe.wn\": Welle\n"), "{t}");
+    assert!(t.contains("part ") && t.contains(": Welle\n"), "{t}");
 }

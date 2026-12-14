@@ -114,7 +114,15 @@ pub fn Werkzeuge() -> Element {
 #[component]
 fn Einflussmatrix(antwort: Antwort) -> Element {
     let v = &antwort.verzeichnis;
-    let m = lesen::einflussmatrix(&antwort);
+    let mut m = lesen::einflussmatrix(&antwort);
+    // Feste Größen (`fixed`) stehen nicht im Einfluss.
+    let konstanten = Fragelage::hole()
+        .stand()
+        .map(|s| s.frage.konstanten)
+        .unwrap_or_default();
+    let fest = m.zeilen.len();
+    m.zeilen.retain(|(g, _)| !konstanten.contains(g));
+    let fest = fest - m.zeilen.len();
     if m.zeilen.is_empty() {
         let text = antwort.einfluss_offen.clone().unwrap_or_else(|| {
             t!(
@@ -166,6 +174,11 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
         p { class: "leise klein",
             {t!("Wie stark jede gesuchte Größe auf jeden Eingang reagiert, am Arbeitspunkt: +1 heißt, 1 % mehr Eingang gibt 1 % mehr Ergebnis. Oben steht, was am stärksten treibt.", "How strongly each sought quantity responds to each input at the working point: +1 means 1 % more input gives 1 % more result. The strongest drivers are on top.")}
         }
+        if fest > 0 {
+            p { class: "leise klein",
+                {t!(format!("{fest} feste Größen (konstant) ausgeblendet."), format!("{fest} fixed quantities hidden."))}
+            }
+        }
         div { class: "einfluss-rahmen",
         table { class: "einfluss",
             thead { tr {
@@ -186,7 +199,7 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                 }
                 if mit_anteil {
                     th { class: "anteil",
-                        title: t!("Wie breit der Streubereich wäre, wenn nur diese unsichere Größe ihren Bereich durchläuft, im Verhältnis zum ganzen: hier lohnt es, die Unsicherheit zu verkleinern.", "How wide the scatter range would be if only this uncertain quantity ran through its range, relative to the whole: here it pays to reduce the uncertainty."),
+                        title: t!("Wie breit der Streubereich wäre, wenn nur diese Größe in ihrer Spanne streut, im Verhältnis zum ganzen: hier lohnt es, die Unsicherheit zu verkleinern.", "How wide the scatter range would be if only this quantity scattered within its span, relative to the whole: here it pays to reduce the uncertainty."),
                         {t!("Anteil an der Streuung von ", "Share of the scatter of ")}
                         select {
                             onchange: {

@@ -584,6 +584,8 @@ fn Lagebild(
     // Der Knoten unter dem Zeiger: seine Linien leuchten, sein Kärtchen erscheint.
     let mut ueber = use_signal(|| None::<usize>);
     let mut druck = use_signal(|| None::<Druck>);
+    // Ob ein Baustein aus der Bibliothek gezogen wird: Das Bild zeigt sich als Ziel.
+    let ablage = use_memo(move || crate::bauen::bibliothek::zieht(&fenster));
     // Beim ersten Zeigen der Ebene: einpassen, sobald die Größe der Fläche bekannt ist.
     // `use_reactive`: Die Wirkung sieht die neue Lage, wenn das Bild eine andere bekommt.
     use_effect(use_reactive!(|lage| {
@@ -965,6 +967,11 @@ fn Lagebild(
         let lage = lage.clone();
         let treffer_bei = treffer_bei.clone();
         move |e: PointerEvent| {
+            // Ein Baustein aus der Bibliothek, über dem Bild losgelassen.
+            if crate::bauen::bibliothek::abgelegt(fenster) {
+                druck.set(None);
+                return;
+            }
             let Some(d) = druck.take() else {
                 return;
             };
@@ -1072,7 +1079,10 @@ fn Lagebild(
     let karte = (w > 0.0).then(|| Karte::neu(b, k, w, h)).flatten();
 
     rsx! {
-        div { class: "ebene-rahmen",
+        div { class: if ablage() { "ebene-rahmen ablage" } else { "ebene-rahmen" },
+            if ablage() {
+                div { class: "ablage-hinweis", {t!("Loslassen setzt hier ein Teil ein", "Release to insert a part here")} }
+            }
             div {
                 class: "ebene-feld",
                 onresize: move |e| {

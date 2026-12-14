@@ -34,7 +34,7 @@ pub enum Eintragsart {
 /// Der Name eines Eintrags, wie er im Text steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Benennung {
-    /// Der Name (bei `use` der Pfad ohne Anführungszeichen).
+    /// Der Name (bei `import` der Pfad ohne Anführungszeichen).
     pub text: String,
     /// Wo er steht.
     pub stelle: Stelle,

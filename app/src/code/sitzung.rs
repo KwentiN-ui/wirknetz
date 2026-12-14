@@ -282,20 +282,14 @@ pub fn editormeldungen(text: &str, datei: &DateiPfad, meldungen: &[Meldung]) -> 
         .collect()
 }
 
-/// Hinweis beim Überfahren eines Größennamens: Beschreibung, Einheit, Art.
+/// Hinweis beim Überfahren eines Größennamens: Beschreibung, Einheit.
 #[must_use]
 pub fn hinweis(g: &GroesseInfo) -> String {
-    let mut text = if g.beschreibung.is_empty() {
+    if g.beschreibung.is_empty() {
         format!("{} [{}]", g.name, g.einheit)
     } else {
         format!("{}: {} [{}]", g.name, g.beschreibung, g.einheit)
-    };
-    let art = crate::bauen::saetze::art_wort(g.art);
-    if !art.is_empty() {
-        text.push_str(", ");
-        text.push_str(art);
     }
-    text
 }
 
 /// Die Hinweise zu allen Größen der Übersicht.

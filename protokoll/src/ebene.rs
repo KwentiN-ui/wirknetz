@@ -119,6 +119,12 @@ pub struct Bausteinwahl {
     pub anschluesse: Vec<String>,
     /// Die Datei, in der er steht, wenn es nicht die Datei der Ebene ist.
     pub aus: Option<DateiPfad>,
+    /// Die Kommentarzeilen (`# …`) direkt über seiner Kopfzeile, ohne `#`; leer ohne.
+    #[serde(default)]
+    pub beschreibung: String,
+    /// Sein Symbol (ohne Abschnitt `symbol`: `None`), für die Vorschau.
+    #[serde(default)]
+    pub symbol: Option<Symbolbild>,
 }
 
 /// Ein Werkzeug (etwa eine Skizze) als ein Knoten der Ebene; seine inneren Größen und
@@ -934,7 +940,7 @@ mod tests_beschriftung {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::antwort::{Art, BlockForm, Wertart};
+    use crate::antwort::{BlockForm, Wertart};
     use crate::fall::Blockinhalt;
     use crate::herkunft::Herkunft;
     use crate::kennung::{BlockName, Blockkennung, GroesseName, TeilName};
@@ -982,7 +988,6 @@ mod tests {
             Ebenenelement::Groesse(GroesseInfo {
                 name: GroesseName::neu("Q"),
                 einheit: "N".into(),
-                art: Art::Unsicher,
                 beschreibung: "Nutzlast".into(),
                 bereich: None,
                 wertart: Wertart::Positiv,
@@ -991,6 +996,7 @@ mod tests {
                 anschluss: false,
                 lauf: crate::Laufrolle::Verlauf { lauf: "t".into() },
                 formel: None,
+                randbedingung_fuer: Vec::new(),
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -1207,7 +1213,6 @@ mod tests {
             groessen: vec![GroesseInfo {
                 name: GroesseName::neu("Q"),
                 einheit: "kg".into(),
-                art: Art::Unsicher,
                 beschreibung: "Nutzlast".into(),
                 bereich: None,
                 wertart: Wertart::Positiv,
@@ -1216,6 +1221,7 @@ mod tests {
                 anschluss: false,
                 lauf: crate::Laufrolle::Keine,
                 formel: None,
+                randbedingung_fuer: Vec::new(),
             }],
         });
     }

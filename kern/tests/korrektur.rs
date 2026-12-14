@@ -352,13 +352,9 @@ fn nichts_zu_folgefehlern_und_fremden_dateien() {
 #[test]
 fn korrekturen_aus_der_zeile() {
     const AB: &str = "quantity a [m] \"x\"\nquantity b [m] \"y\"\n";
-    let faelle: [(String, &str); 15] = [
+    let faelle: [(String, &str); 14] = [
         ("quantity a [] \"x\"".into(), "quantity a [1] \"x\""),
         ("quantity a [m] \"x".into(), "quantity a [m] \"x\""),
-        (
-            "quantity a [m] design demand \"x\"".into(),
-            "quantity a [m] design \"x\"",
-        ),
         (
             "quantity a [m] Kraft am Rad".into(),
             "quantity a [m] \"Kraft am Rad\"",
@@ -407,7 +403,7 @@ fn korrekturen_aus_der_zeile() {
         Some((Korrektur::ZeileEntfernen { zeile: 2 }, _))
     ));
     // `\\` im Pfad.
-    let liste = korrekturen("use \"bibliothek\\stufe.wn\"\n", &bibliothek());
+    let liste = korrekturen("import \"bibliothek\\stufe.wn\": *\n", &bibliothek());
     assert_eq!(
         ersetzungen(&liste),
         [(Ersetzungsart::Schreibweise, "bibliothek/stufe.wn")]

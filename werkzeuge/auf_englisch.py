@@ -18,7 +18,7 @@ KARTE = {
     "groesse": "quantity", "größe": "quantity", "anschluss": "port", "auswahl": "choice",
     "katalog": "catalog", "faelle": "cases", "fälle": "cases", "stufen": "steps",
     "kennlinie": "curve", "teil": "part", "punkt": "point", "daten": "data",
-    "unschaerfe": "uncertainty", "unschärfe": "uncertainty", "zeile": "row", "nutze": "use",
+    "unschaerfe": "uncertainty", "unschärfe": "uncertainty", "zeile": "row", "nutze": "import",
     "baustein": "component", "frage": "question", "bild": "layout", "ende": "end",
     "waehlbar": "design", "wählbar": "design", "abzudecken": "demand", "unsicher": "uncertain",
     "ganz": "integer", "aus": "from", "ueber": "over", "über": "over", "je": "per",
@@ -32,7 +32,7 @@ KARTE = {
 }
 
 ZEILENANFAENGE = {"quantity", "port", "choice", "catalog", "block", "cases", "steps", "curve",
-                  "part", "point", "data", "uncertainty", "row", "use", "component",
+                  "part", "point", "data", "uncertainty", "row", "import", "component",
                   "question", "layout", "symbol", "end"}
 FALLWOERTER = {"if", "per", "upto", "else"}
 UEBERALL = {"over", "per", "is", "and", "or", "from", "integer", "design", "demand",

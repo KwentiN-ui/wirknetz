@@ -38,17 +38,6 @@ pub(crate) use schreiben::{groesse_text, lauf_text};
 pub use schreiben::{zahl, zahl_gekuerzt};
 pub use uebergabe::{Anhang, Uebergabe, Uebergaben, Uebergeben};
 
-/// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Art {
-    /// Wir legen den Wert fest.
-    Waehlbar,
-    /// Muss für alle Werte des Bereichs gelten (Auslegungsfälle, Betriebsbereich).
-    Abzudecken,
-    /// Ohne unseren Einfluss (Verschleiß, Toleranz).
-    Unsicher,
-}
-
 /// Wertart einer Größe: ob sie nur positive Werte hat oder auch null und negative.
 ///
 /// Eine Größe ist [`Wertart::MitVorzeichen`] genau dann, wenn ihr Bereich eine untere
@@ -433,7 +422,6 @@ pub struct Groesse {
     /// Die gelesene Einheit; `None`, wenn der Text keine ist. Im Modell immer `Some`: Der
     /// [`ModellBauer`] nimmt keine Größe mit unlesbarer Einheit an.
     gelesen: Option<Einheit>,
-    art: Option<Art>,
     bereich: Option<Bereich>,
     wertemenge: Wertemenge,
     beschreibung: Option<String>,
@@ -450,7 +438,7 @@ pub struct Groesse {
 }
 
 impl Groesse {
-    /// Neue Größe mit Name und Einheit, ohne Art, Bereich und Beschreibung.
+    /// Neue Größe mit Name und Einheit, ohne Bereich und Beschreibung.
     #[must_use]
     pub fn neu(name: impl Into<String>, einheit: impl Into<String>) -> Self {
         let einheit = einheit.into();
@@ -458,7 +446,6 @@ impl Groesse {
             name: name.into(),
             gelesen: einheit::lies(&einheit).ok(),
             einheit,
-            art: None,
             bereich: None,
             wertemenge: Wertemenge::Stetig,
             beschreibung: None,
@@ -530,20 +517,6 @@ impl Groesse {
         self.wertemenge = wertemenge;
     }
 
-    /// Setzt die Art.
-    #[must_use]
-    pub fn mit_art(mut self, art: Art) -> Self {
-        self.art = Some(art);
-        self
-    }
-
-    /// Dieselbe Größe ohne Art.
-    #[must_use]
-    pub(crate) fn ohne_art(mut self) -> Self {
-        self.art = None;
-        self
-    }
-
     /// Setzt den Bereich.
     #[must_use]
     pub fn mit_bereich(mut self, bereich: Bereich) -> Self {
@@ -602,12 +575,6 @@ impl Groesse {
     #[must_use]
     pub fn gelesene_einheit(&self) -> Option<Einheit> {
         self.gelesen
-    }
-
-    /// Art, falls angegeben.
-    #[must_use]
-    pub fn art(&self) -> Option<Art> {
-        self.art
     }
 
     /// Bereich, falls angegeben.
@@ -3268,7 +3235,7 @@ impl<E: Ebene> Modell<E> {
 
     /// Die Pfade der Dateien, aus denen das Modell gelesen wurde, nach
     /// [`crate::textstelle::Datei::nummer`]: die gelesene Datei (leer), dann die über
-    /// `use` genutzten. Leer, wenn das Modell nicht aus einem Text stammt.
+    /// `import` genutzten. Leer, wenn das Modell nicht aus einem Text stammt.
     #[must_use]
     pub fn dateien(&self) -> &[String] {
         &self.fundorte.dateien

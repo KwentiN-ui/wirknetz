@@ -12,8 +12,7 @@ use dioxus::prelude::*;
 use protokoll::{Befehl, Blockinhalt, Ebenenelement, Ebenenknoten, Ebenenwahl, GroesseInfo};
 
 use super::saetze::{
-    art_schluessel, art_wort, bereich_text, bilanz_satz, form_wort, menge_text, werkzeug_anteil,
-    werkzeug_wort, zeilen_text,
+    bereich_text, bilanz_satz, form_wort, menge_text, werkzeug_anteil, werkzeug_wort, zeilen_text,
 };
 use crate::aendern::{self, Ziel};
 use crate::auswahl::Gewaehlt;
@@ -133,6 +132,16 @@ impl Karte {
             .collect()
     }
 
+    /// Die Größen der Ebene, deren Kurzform den Verlauf `feld` an einzelnen Stellen liest
+    /// (`quantity x0 [m] = x(0)`): Randbedingungen in einer Zeile.
+    #[must_use]
+    pub fn randgroessen(&self, feld: &str) -> Vec<GroesseInfo> {
+        self.groessen()
+            .into_iter()
+            .filter(|g| g.randbedingung_fuer.iter().any(|f| f.als_str() == feld))
+            .collect()
+    }
+
     /// Auswahlen und Kataloge der Ebene.
     #[must_use]
     pub fn kataloge(&self) -> Vec<Katalogkurz> {
@@ -157,14 +166,6 @@ impl Karte {
                 _ => None,
             })
             .collect()
-    }
-
-    /// Ob die Größe `name` aus dem Modell folgt.
-    #[must_use]
-    pub fn folgt(&self, name: &str) -> bool {
-        self.groessen()
-            .iter()
-            .any(|g| g.name.als_str() == name && g.art == protokoll::Art::Folgt)
     }
 
     /// Der Knoten zu `g`.
@@ -406,10 +407,6 @@ fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
             p { class: "rest", {t!("Doppelklick auf den Knoten öffnet das Werkzeug.", "Double-click the node to open the tool.")} }
         },
         Ebenenelement::Groesse(g) => {
-            let art = match art_wort(g.art) {
-                "" => t!("folgt aus dem Modell", "follows from the model").to_owned(),
-                a => format!("{a} ({})", art_schluessel(g.art)),
-            };
             let bereich = match bereich_text(g.bereich) {
                 b if b.is_empty() => t!("ohne", "none").to_owned(),
                 b => b,
@@ -422,7 +419,6 @@ fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
                     {zeile(t!("Größe", "Quantity"), g.name.to_string())}
                     {zeile(t!("Beschreibung", "Description"), g.beschreibung.clone())}
                     {zeile(t!("Einheit", "Unit"), g.einheit.clone())}
-                    {zeile(t!("Art", "Kind"), art)}
                     {zeile(t!("Bereich", "Range"), bereich)}
                     {zeile(t!("Wertemenge", "Value set"), menge_text(&g.menge, g.wertart))}
                     if g.anschluss { {zeile(t!("Anschluss", "Port"), t!("ja, am Rand jedes Teils", "yes, at the edge of every part").to_owned())} }

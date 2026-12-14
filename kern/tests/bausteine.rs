@@ -378,7 +378,7 @@ fn name_in(teil: &str, name: &str) -> String {
 
 /// Ein kleiner Baustein für die Fehlerfälle.
 const GLIED: &str = "component Glied
-  port x [m] design 1..10
+  port x [m] 1..10
   port y [m]
   block R: y = 2*x
 end
@@ -442,10 +442,6 @@ fn fall_6_lesefehler_mit_zeile() {
     assert!(matches!(
         baustein_fehler(&mit("quantity q [m] 20..30\npart g: Glied (x = q)")),
         (7, B::BereichLeer { .. })
-    ));
-    assert!(matches!(
-        baustein_fehler(&mit("quantity q [m] uncertain\npart g: Glied (x = q)")),
-        (7, B::ArtWiderspruch { .. })
     ));
     assert!(matches!(
         baustein_fehler(&mit("quantity q [m]\npart g: Glied (x = q, x = q)")),
@@ -516,22 +512,18 @@ fn fall_6_fehler_im_baustein_und_bei_der_verwendung() {
 }
 
 #[test]
-fn gleichsetzen_schneidet_bereiche_und_uebernimmt_die_art_von_aussen() {
+fn gleichsetzen_schneidet_bereiche() {
     let modell = lies_modell(&format!(
-        "{GLIED}quantity q [m] design 5..20\nquantity r [m]\npart g: Glied (x = q)\npart h: Glied (x = g.y, y = r)"
+        "{GLIED}quantity q [m] 5..20\nquantity r [m]\npart g: Glied (x = q)\npart h: Glied (x = g.y, y = r)"
     ))
     .unwrap();
     let q = modell.groesse(id(&modell, "g.x")).unwrap();
     assert_eq!(q.name(), "q");
     let bereich = q.bereich().unwrap();
     assert_eq!(bereich.geschlossen(), Some((5.0, 10.0)));
-    // h.x ist g.y: ohne Art außen bleibt sie ohne Art, obwohl x im Baustein waehlbar ist.
     assert_eq!(id(&modell, "h.x"), id(&modell, "g.y"));
     let gy = modell.groesse(id(&modell, "g.y")).unwrap();
-    assert_eq!(
-        (gy.art(), gy.bereich().and_then(|b| b.obere())),
-        (None, Some(10.0))
-    );
+    assert_eq!(gy.bereich().and_then(|b| b.obere()), Some(10.0));
     assert_eq!(id(&modell, "h.y"), id(&modell, "r"));
     assert_eq!(modell.groessen().len(), 3);
     assert_eq!(modell.bloecke().len(), 2);

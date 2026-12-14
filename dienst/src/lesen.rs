@@ -38,7 +38,7 @@ impl Lesung {
     }
 }
 
-/// Die Texte des Modellordners für `use`, aus Sicht der gelesenen Datei: Pfade relativ
+/// Die Texte des Modellordners für `import`, aus Sicht der gelesenen Datei: Pfade relativ
 /// zu ihrem Ordner.
 pub(crate) struct Ordnerquelle<'a> {
     pub(crate) ordner: &'a str,
@@ -51,7 +51,7 @@ impl Ordnerquelle<'_> {
     }
 }
 
-/// Die Datei, die `gelesen` mit `use "<relativ>"` meint, als Pfad im Modellordner.
+/// Die Datei, die `gelesen` mit `import "<relativ>": …` meint, als Pfad im Modellordner.
 pub(crate) fn im_ordner_von(gelesen: &DateiPfad, relativ: &str) -> Option<DateiPfad> {
     DateiPfad::neu(&format!("{}{relativ}", gelesen.ordner())).ok()
 }
@@ -63,7 +63,7 @@ impl wirknetz_kern::Quelle for Ordnerquelle<'_> {
     }
 }
 
-/// Liest die Datei `pfad` mit dem Text `text`; `use` findet die anderen Dateien in
+/// Liest die Datei `pfad` mit dem Text `text`; `import` findet die anderen Dateien in
 /// `texte` (der Text von `pfad` selbst darf dort fehlen oder veraltet sein).
 pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &str>) -> Lesung {
     let quelle = Ordnerquelle {
@@ -331,7 +331,7 @@ fn bauhinweis(
 }
 
 /// Bibliothek, wenn der Text mindestens einen Baustein und außerhalb von Bausteinen nur
-/// `use` hat; sonst Modell (auch leer).
+/// `import` hat; sonst Modell (auch leer).
 fn art(text: &str) -> Dateiart {
     let quelltext = Quelltext::lies(text);
     let mut bausteine = false;
@@ -375,7 +375,7 @@ mod komma_tests {
     #[test]
     fn komma_in_zahl_aber_nicht_in_beschreibung() {
         assert_eq!(
-            komma_hinweis("quantity b [m] design 0,04..0,2 \"Breite\"").as_deref(),
+            komma_hinweis("quantity b [m] 0,04..0,2 \"Breite\"").as_deref(),
             Some(" Zahlen mit Dezimalpunkt schreiben: „0.04“ statt „0,04“.")
         );
         assert_eq!(komma_hinweis("quantity b [m] \"Maß 1,5 fach\""), None);

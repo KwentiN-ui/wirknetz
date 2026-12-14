@@ -1,7 +1,7 @@
 //! Textformat `.wn` lesen.
 //!
 //! ```text
-//! quantity <name> [<einheit>] [design|demand|uncertain] [<von>..<bis>] [integer|from <wert>, ...] ["Beschreibung"]
+//! quantity <name> [<einheit>] [<von>..<bis>] [integer|from <wert>, ...] ["Beschreibung"]
 //! choice <Name>: <zeile>, <zeile>, ...
 //! catalog <Name>: <größe>, <größe>, ...
 //!   <zeile>: <wert>, <wert>, ...        (<zeile>: S235 oder "6204")
@@ -14,7 +14,7 @@
 //! data <Name>: a, b
 //! uncertainty <Name>: 0.25, -
 //! row <Name>: 21.5, 0.030±0.005
-//! use "<pfad>"
+//! import "<pfad>": <Baustein>, ...
 //! component <Name>
 //! part <name>: <Baustein> (innen = außen, ...)
 //! end
@@ -36,7 +36,7 @@
 //! einem Punkt.
 //! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht
 //! (dimensionslos: `[1]`),
-//! Art, Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
+//! Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
 //! `#` leitet einen Kommentar ein (außer in einer Beschreibung), Leerzeilen sind erlaubt.
 //! Größen dürfen in der Datei auch nach den Blöcken stehen, die sie benutzen:
 //! Zuerst werden alle `quantity`- und `choice`-Zeilen gelesen, dann die Kataloge, dann
@@ -66,7 +66,7 @@
 //! `part`. Ein Teil verwendet einen Baustein, der vor ihm steht; seine Größen und Blöcke
 //! heißen dann `teil.name`. Gleichgesetzte Größen in Klammern sind die Größen außen. Pfade
 //! wie `s1.z1` stehen überall, wo ein Größenname steht. Den Baum der Teile und die
-//! Herkunft jeder Größe gibt das [`Modell`] heraus. Mit `use "pfad"` kommen Bausteine
+//! Herkunft jeder Größe gibt das [`Modell`] heraus. Mit `import "pfad": …` kommen Bausteine
 //! aus anderen Dateien dazu ([`crate::bibliothek`], [`lies_modell_mit`]).
 //!
 //! Die Schlüsselwörter sind englisch ([`schluesselwoerter`]). Namen dürfen Umlaute und griechische
@@ -104,7 +104,7 @@ pub const ZEILENANFAENGE: [&str; 19] = [
     "data",
     "uncertainty",
     "row",
-    "use",
+    "import",
     "component",
     "question",
     "symbol",
@@ -178,8 +178,8 @@ use crate::frage::{FragenFehler, RohFrage, lies_fragen};
 use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId};
 use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
-    Art, Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
-    Wertemenge, Zeilenwahl, Zelle,
+    Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Wertemenge,
+    Zeilenwahl, Zelle,
 };
 use crate::symbol::{SymbolFehler, lies_symbol};
 use crate::textstelle::{
@@ -225,12 +225,6 @@ pub enum LeseUrsache {
     },
     /// Eine Beschreibung beginnt mit `"`, endet aber nicht damit.
     BeschreibungOffen,
-    /// Eine `quantity`-Zeile nennt eine zweite Art (`uncertain ... demand`): Eine Größe
-    /// hat genau eine.
-    ZweiteArt {
-        /// Das zweite Wort der Art, wie es dasteht.
-        wort: String,
-    },
     /// In einer `quantity`-Zeile steht ein Wert (`quantity s [Pa] 320e6`): Werte stehen in
     /// einem Block, einem Punkt oder der Frage, nicht bei der Größe.
     WertInGroesse {
@@ -414,7 +408,7 @@ pub enum LeseUrsache {
     Modell(ModellFehler),
     /// Fehler an Bausteinen und Teilen.
     Baustein(BausteinFehler),
-    /// Fehler an `use` und genutzten Dateien.
+    /// Fehler an `import` und genutzten Dateien.
     Nutze(NutzeFehler),
     /// Fehler am Abschnitt `symbol`.
     Symbol(SymbolFehler),
@@ -500,7 +494,6 @@ impl LeseUrsache {
             | Self::EinheitLeer
             | Self::BereichUnlesbar { .. }
             | Self::BeschreibungOffen
-            | Self::ZweiteArt { .. }
             | Self::WertInGroesse { .. }
             | Self::FormelFehlt
             | Self::UnerwarteterText { .. }
@@ -619,13 +612,6 @@ impl fmt::Display for LeseUrsache {
                 f,
                 "Beschreibung endet nicht mit `\"`, z. B. \"Kraft am Rad\"",
                 "description does not end with `\"`, e.g. \"force at the wheel\""
-            ),
-            Self::ZweiteArt { wort } => schreibe!(
-                f,
-                "zweite Art \"{wort}\": eine Größe hat eine Art; für eine streuende Vorgabe: \
-                 `uncertain` mit Bereich, oder `demand` und in der Frage die Zeile `range`",
-                "second kind \"{wort}\": a quantity has one kind; for a scattering input: \
-                 `uncertain` with a range, or `demand` and the line `range` in the question"
             ),
             Self::WertInGroesse { wert } => schreibe!(
                 f,
@@ -831,7 +817,6 @@ impl Error for LeseFehler {
             | LeseUrsache::EinheitLeer
             | LeseUrsache::BereichUnlesbar { .. }
             | LeseUrsache::BeschreibungOffen
-            | LeseUrsache::ZweiteArt { .. }
             | LeseUrsache::WertInGroesse { .. }
             | LeseUrsache::FormelFehlt
             | LeseUrsache::UnerwarteterText { .. }
@@ -1194,7 +1179,7 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
     }
 }
 
-/// Liest ein Modell aus dem Textformat. Eine `use`-Zeile ist hier ein Fehler (die Datei
+/// Liest ein Modell aus dem Textformat. Eine `import`-Zeile ist hier ein Fehler (die Datei
 /// fehlt), siehe [`lies_modell_mit`].
 ///
 /// # Errors
@@ -1205,11 +1190,11 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
     lies_modell_mit(text, &KeineQuelle)
 }
 
-/// Liest ein Modell, das mit `use` Bausteine aus anderen Dateien verwendet; deren Text
+/// Liest ein Modell, das mit `import` Bausteine aus anderen Dateien verwendet; deren Text
 /// kommt aus `quelle` ([`crate::bibliothek`]).
 ///
 /// # Errors
-/// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `use`-Zeilen zuerst. Den
+/// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `import`-Zeilen zuerst. Den
 /// Pfad zur Datei eines Fehlers nennt [`lies_modell_alles_mit`].
 pub fn lies_modell_mit(text: &str, quelle: &dyn Quelle) -> Result<Modell, LeseFehler> {
     let Gelesen { modell, fehler, .. } = lies(text, "", quelle, Modus::Erster, Fehlend::Fehlt);
@@ -1255,7 +1240,7 @@ pub(crate) fn lies_modell_alles_gehalten(text: &str, pfad: &str, quelle: &dyn Qu
 }
 
 /// Wie [`lies_modell_alles_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel von
-/// `quelle`: Ihre `use`-Zeilen gelten relativ zu ihrem Ordner, die Pfade in
+/// `quelle`: Ihre `import`-Zeilen gelten relativ zu ihrem Ordner, die Pfade in
 /// [`Gelesen::dateien`] zählen ab der Wurzel.
 pub(crate) fn lies_modell_alles_in(text: &str, pfad: &str, quelle: &dyn Quelle) -> Gelesen {
     lies_alles_in(text, pfad, quelle, Fehlend::Fehlt)
@@ -1308,7 +1293,7 @@ type Gegliedert<'a> = (
 
 /// Teilt jede Datei in Bausteine und Zeilen außerhalb. Gibt die Bausteine aller Dateien
 /// (jede Datei nach denen, die sie nutzt) und die Zeilen der gelesenen Datei außerhalb von
-/// Bausteinen. Eine genutzte Datei darf außerhalb von Bausteinen nur `use` enthalten; ein
+/// Bausteinen. Von einer importierten Datei zählen nur die gebrauchten Bausteine; ein
 /// Baustein, dessen Name schon in einer anderen Datei vorkommt, fällt weg.
 fn gliedere_alle<'a>(
     ladung: &'a Ladung<'_>,
@@ -1323,41 +1308,22 @@ fn gliedere_alle<'a>(
         let Some(datei) = ladung.dateien.get(nummer) else {
             continue;
         };
-        let zeilen = zerlege(&datei.text, Datei(nummer));
+        let mut zeilen = zerlege(&datei.text, Datei(nummer));
+        if nummer != Datei::HAUPT.nummer() {
+            // Von einer importierten Datei nur die Zeilen der gebrauchten Bausteine.
+            zeilen.retain(|z| datei.in_gebrauchtem(z.nummer));
+        }
         let gliederung = baustein::gliedere(&zeilen, sammler)?;
         if nummer == Datei::HAUPT.nummer() {
             wurzel = gliederung.wurzel;
             fragen = gliederung.fragen;
             werkzeuge = gliederung.werkzeuge;
-        } else {
-            for werkzeug in &gliederung.werkzeuge {
-                sammler.melde(roh(
-                    werkzeug.kopf.wort,
-                    NutzeFehler::NurBausteine {
-                        wort: werkzeug.kopf.wort.to_owned(),
-                    },
-                ))?;
-            }
-            for frage in &gliederung.fragen {
-                sammler.melde(roh(
-                    frage.kopf.wort,
-                    NutzeFehler::NurBausteine {
-                        wort: frage.kopf.wort.to_owned(),
-                    },
-                ))?;
-            }
-            for zeile in &gliederung.wurzel {
-                if zeile.wort != "use" {
-                    sammler.melde(roh(
-                        zeile.wort,
-                        NutzeFehler::NurBausteine {
-                            wort: zeile.wort.to_owned(),
-                        },
-                    ))?;
-                }
-            }
         }
         for gelesen in gliederung.bausteine {
+            // Von einer importierten Datei nur, was das Modell braucht.
+            if nummer != Datei::HAUPT.nummer() && !ladung.braucht(nummer, &gelesen.name) {
+                continue;
+            }
             if let Some(&erste) = herkunft.get(&gelesen.name) {
                 let pfad = ladung
                     .dateien
@@ -1569,7 +1535,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 kataloge.push((*zeile, zeilen.get(anfang..naechste).unwrap_or_default()));
             }
             "block" | "part" | "point" | "data" | "uncertainty" | "row" | "cases" | "steps"
-            | "curve" | "use" => {}
+            | "curve" | "import" => {}
             _ if Fallzeile::von(zeile.wort).is_some() || ist_stuetzpunkt(zeile.wort) => {}
             andere => sammler.melde(roh(
                 zeile.wort,
@@ -1837,7 +1803,7 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "symbol"
             | "question"
             | "end"
-            | "use"
+            | "import"
     ) || Fallzeile::von(wort).is_some()
         || ist_stuetzpunkt(wort)
         || crate::werkzeug::Werkzeugart::von(wort).is_some()
@@ -2758,31 +2724,6 @@ pub(crate) fn lies_groesse(rest: &str) -> Result<Groesse, Roh<'_>> {
     lies_groesse_teile(rest).map(|(groesse, _)| groesse)
 }
 
-/// Die Art, die ein Wort einer `quantity`-Zeile nennt.
-pub(crate) fn art_von(wort: &str) -> Option<Art> {
-    match wort {
-        "design" => Some(Art::Waehlbar),
-        "demand" => Some(Art::Abzudecken),
-        "uncertain" => Some(Art::Unsicher),
-        _ => None,
-    }
-}
-
-/// Eine Größe hat genau eine Art: Ein zweites Wort der Art vor der Beschreibung ist ein
-/// eigener Fehler, der den Weg nennt.
-fn zweite_art(rest: &str) -> Result<(), Roh<'_>> {
-    let wort = erstes_wort(rest).0;
-    match art_von(wort) {
-        Some(_) => Err(roh(
-            wort,
-            LeseUrsache::ZweiteArt {
-                wort: wort.to_owned(),
-            },
-        )),
-        None => Ok(()),
-    }
-}
-
 /// Name und `[Einheit]` einer Größenzeile: die Größe und der Text hinter der Klammer. Eine
 /// unlesbare Einheit wird an ihrer Stelle gemeldet.
 fn groesse_mit_einheit<'a>(name: &str, rest: &'a str) -> Result<(Groesse, &'a str), Roh<'a>> {
@@ -2843,21 +2784,10 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
     let mut rest = rest.trim_start();
 
     let (wort, danach) = erstes_wort(rest);
-    let art = art_von(wort);
-    if let Some(art) = art {
-        groesse = groesse.mit_art(art);
-        rest = danach;
-        zweite_art(rest)?;
-    }
-
-    let (wort, danach) = erstes_wort(rest);
     if let Some((von, bis)) = wort.split_once("..") {
         groesse = groesse.mit_bereich(lies_groessenbereich(wort, von, bis)?);
         teile.bereich = Some(wort);
         rest = danach;
-        if art.is_some() {
-            zweite_art(rest)?;
-        }
     }
 
     let (wort, danach) = erstes_wort(rest);
@@ -3337,7 +3267,6 @@ fn lies_zeile<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(), Roh<'a>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modell::Art;
 
     fn fehler(text: &str) -> LeseFehler {
         lies_modell(text).unwrap_err()
@@ -3348,17 +3277,16 @@ mod tests {
     #[test]
     fn liest_groesse_mit_allen_teilen() {
         let modell = lies_modell(
-            "# Kommentar\n\nquantity h_1 [mm] design 2..30 \"Höhe # mit Raute\" # Rest\n\
-             quantity S [N] demand\nquantity t [K] 1..2\nquantity u [N/mm^2] uncertain\n",
+            "# Kommentar\n\nquantity h_1 [mm] 2..30 \"Höhe # mit Raute\" # Rest\n\
+             quantity S [N]\nquantity t [K] 1..2\nquantity u [N/mm^2]\n",
         )
         .unwrap();
         let h = modell.groesse(modell.groesse_id("h_1").unwrap()).unwrap();
         assert_eq!(h.einheit(), "mm");
-        assert_eq!(h.art(), Some(Art::Waehlbar));
         assert_eq!(h.bereich().and_then(|b| b.geschlossen()), Some((2.0, 30.0)));
         assert_eq!(h.beschreibung(), Some("Höhe # mit Raute"));
         let s = modell.groesse(modell.groesse_id("S").unwrap()).unwrap();
-        assert_eq!((s.art(), s.bereich()), (Some(Art::Abzudecken), None));
+        assert_eq!(s.bereich(), None);
         let u = modell.groesse(modell.groesse_id("u").unwrap()).unwrap();
         assert_eq!(u.einheit(), "N/mm^2");
     }

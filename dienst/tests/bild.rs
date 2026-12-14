@@ -46,6 +46,8 @@ fn frage_a() -> Frage {
         zusatz: vec![],
         wahlen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 
@@ -183,6 +185,8 @@ fn kettenfrage(bekannt: usize, gesucht: usize) -> Frage {
         zusatz: vec![],
         wahlen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 
@@ -198,7 +202,6 @@ fn kette_mit_100_000_bloecken() {
         .suche_groessen(&SuchAnfrage {
             modell: ModellName::neu("kette"),
             text: "X1".into(),
-            art: None,
             ohne: Vec::new(),
             ohne_bloecke: Vec::new(),
         })

@@ -6,8 +6,7 @@
 //!   Teil der Ebene nennt die Größe. Punkte, Fragen und die Lage zählen nicht. Ein Anschluss
 //!   zählt nur als verwendet, wenn der Baustein ihn innen verwendet.
 //! - [`Hinweisursache::GroesseInEinemBlock`]: Genau ein Block nennt die Größe, sie ist
-//!   kein Anschluss, keinem Teil übergeben und hat keine Art (`design`, `demand`,
-//!   `uncertain`). Sie hat keine Gegenwirkung. Das ist oft richtig, für einen Eingang wie
+//!   kein Anschluss und keinem Teil übergeben. Sie hat keine Gegenwirkung. Das ist oft richtig, für einen Eingang wie
 //!   die Last oder ein Ergebnis wie die Masse; darum eine eigene, leise Ursache.
 //! - [`Hinweisursache::BausteinOhneVerwendung`]: Ein Baustein der gelesenen Datei, den
 //!   weder ein Teil des Modells noch ein anderer Baustein einsetzt. Eine Datei, die nur
@@ -263,7 +262,7 @@ impl<E: Ebene> Modell<E> {
                     groesse: groesse.name.clone(),
                     baustein: baustein.map(str::to_owned),
                 },
-                Some(1) if !groesse.anschluss && groesse.art.is_none() => {
+                Some(1) if !groesse.anschluss => {
                     let Some(block) = letzter
                         .get(g)
                         .and_then(|&b| self.bloecke.iter().nth(b))
