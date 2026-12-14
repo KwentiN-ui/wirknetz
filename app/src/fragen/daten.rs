@@ -48,6 +48,9 @@ pub struct Angaben {
     pub auswahlen: Vec<protokoll::AuswahlInfo>,
     /// Die Pfade aller Teile des Modells (Gruppen der Größen je Teil).
     pub teile: super::gruppen::Teile,
+    /// Die geteilte Laufgröße ohne Spanne (`Time`), wenn das Modell eine hat: Zeile
+    /// „Zeit“, Größen nur mit Zeitspanne, Anfangswerte.
+    pub zeit: Option<protokoll::Zeitangaben>,
 }
 
 impl Angaben {
@@ -98,6 +101,7 @@ pub fn angaben((ordner, g, _): AngabenSchluessel) -> Result<Angaben, FrageFehler
         punkte: b.punkte(&g.modell)?,
         auswahlen: b.auswahlen(&g.modell).unwrap_or_default(),
         teile: super::gruppen::Teile::neu(alle_teile(&b.teile(&g.modell).unwrap_or_default())),
+        zeit: b.zeitangaben(&g.modell).unwrap_or_default(),
     })
 }
 
@@ -206,6 +210,22 @@ pub fn band(k: NachSchluessel) -> Option<Result<(Frage, protokoll::Bandantwort),
         })
         .map_err(|f| f.to_string());
     Some(b.map(|b| (frage, b)))
+}
+
+/// Stationäre Werte je Verlauf mit der Frage, für die sie gerechnet sind.
+pub type Stationaer = (Frage, Vec<(GroesseName, f64)>);
+
+/// Die stationären Werte der gesuchten Verläufe über der Zeit (blasse Linie je Verlauf),
+/// mit der Frage, für die sie gerechnet sind.
+#[must_use]
+pub fn stationaer(k: NachSchluessel) -> Option<Result<Stationaer, String>> {
+    let (ordner, frage, _) = k?;
+    let w = ordner
+        .0
+        .bestand()
+        .stationaere_werte(&frage)
+        .map_err(|f| f.to_string());
+    Some(w.map(|w| (frage, w)))
 }
 
 /// Schlüssel der Nachbarwahl: die Frage mit der Größe oder Auswahl.

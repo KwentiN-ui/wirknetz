@@ -408,12 +408,9 @@ pub enum Ende {
 
 /// Eine unbekannte Größe am Rand ihres Bereichs, wo eine Seite endet: Am letzten
 /// erreichten Punkt liegt sie höchstens [`NAEHE_RAND`] (in `ln`, mit Vorzeichen in
-/// Bereichsbreiten) neben dem Rand, oder der
-/// gescheiterte Schritt hat sie an den Rand gedrückt.
-///
-/// Eine leere Liste kann auch heißen: Eine Größe läuft steil auf null zu und ist am letzten
-/// erreichten Punkt noch weit von ihrem Rand entfernt (in `ln` fällt sie dort sehr steil).
-/// Dahinter steht dann die Grenze „nur positive Werte“, nicht ihr Bereich.
+/// Bereichsbreiten) neben dem Rand, der gescheiterte Schritt hat sie an den Rand gedrückt,
+/// oder ihr Weg, gerade in `x` fortgesetzt, liefe bis zum nicht erreichten Punkt über den
+/// Rand. Letzteres fängt eine positive Größe (`0..`), die steil auf null zuläuft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AmRand {
     groesse: GroesseId,
@@ -1153,6 +1150,11 @@ impl Rechner<'_, '_> {
                     staende.extend(zwischen);
                     let letzter = staende.last().unwrap_or(ort);
                     let erreicht = self.achse.als_stelle(letzter.punkt.zahl());
+                    let vorletzter = match staende.len() {
+                        0 => None,
+                        1 => Some(ort),
+                        n => staende.get(n - 2),
+                    };
                     let mut am_rand = self.am_rand(&letzter.belegung);
                     let mut dazu = |neu: Vec<AmRand>| {
                         for r in neu {
@@ -1161,6 +1163,7 @@ impl Rechner<'_, '_> {
                             }
                         }
                     };
+                    dazu(self.ueber_rand(vorletzter, letzter, self.achse.t(faktor)));
                     let ende = match fehlschlag {
                         Fehlschlag::Anlauf(verworfen) | Fehlschlag::Ast(verworfen) => {
                             dazu(self.am_rand(&verworfen));
@@ -1215,6 +1218,45 @@ impl Rechner<'_, '_> {
                 let rand = if nahe(bereich.untere()) {
                     Rand::Unten
                 } else if nahe(bereich.obere()) {
+                    Rand::Oben
+                } else {
+                    return None;
+                };
+                Some(AmRand { groesse, rand })
+            })
+            .collect()
+    }
+
+    /// Unbekannte, die auf dem Weg zum nicht erreichten Punkt bei `ziel_t` über einen Rand
+    /// ihres Bereichs liefen: Gerade in `x` durch die letzten beiden Stände fortgesetzt (ohne
+    /// zweiten Stand für Ziele mit ihrer Ableitung), liegt die Größe dort auf oder jenseits
+    /// des Rands. So erscheint auch eine positive Größe (`0..`), die steil auf null zuläuft
+    /// und in `ln` noch weit von ihrem Rand ist, in der Liste.
+    fn ueber_rand(&self, vorletzter: Option<&Stand>, letzter: &Stand, ziel_t: f64) -> Vec<AmRand> {
+        let schritt = ziel_t - letzter.t;
+        self.frage
+            .unbekannte()
+            .filter_map(|groesse| {
+                let g = self.frage.groesse(groesse)?;
+                let bereich = g.bereich()?;
+                let z = letzter.belegung.wert(groesse)?;
+                let steigung = match vorletzter {
+                    Some(v) if (letzter.t - v.t).abs() > 0.0 => {
+                        (z - v.belegung.wert(groesse)?) / (letzter.t - v.t)
+                    }
+                    _ => {
+                        let i = self.frage.ziele().iter().position(|&z| z == groesse)?;
+                        let (_, e) = *letzter.ziele.get(i)?;
+                        match Mass::von(Some(g)) {
+                            Mass::Log => z * e,
+                            Mass::Linear { breite } => e * breite,
+                        }
+                    }
+                };
+                let dort = z + steigung * schritt;
+                let rand = if bereich.untere().is_some_and(|u| dort <= u) {
+                    Rand::Unten
+                } else if bereich.obere().is_some_and(|o| dort >= o) {
                     Rand::Oben
                 } else {
                     return None;
