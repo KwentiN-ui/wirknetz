@@ -101,20 +101,91 @@ component Rod
     end
 end
 
+# de: Wegmesser: misst den Weg s des Knotens. Ideal: nimmt keine Kraft auf.
+# en: Position sensor: measures the position s of the node. Ideal: takes up no force.
+component PositionSensor
+    port a: Flange de "Messpunkt" en "measuring point"
+    quantity s [mm] .. de "gemessener Weg" en "measured position"
+    block NoForce: a.F = 0
+    block Measure: s = a.s
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        text 0, 6, 22 "s"
+        text 0, -55, 16 "{name}"
+        text 0, 55, 14 "s = {s}"
+        port a: -100, 0
+    end
+end
+
+# de: Abstandsmesser: misst den Abstand d = b.s − a.s zwischen zwei Knoten, etwa die Längung
+# de: eines Bauteils. Ideal: nimmt keine Kraft auf.
+# en: Relative position sensor: measures the distance d = b.s − a.s between two nodes, such as
+# en: the elongation of a part. Ideal: takes up no force.
+component RelativePositionSensor
+    port a: Flange de "erster Messpunkt" en "first measuring point"
+    port b: Flange de "zweiter Messpunkt" en "second measuring point"
+    quantity d [mm] .. de "gemessener Abstand b.s − a.s" en "measured distance b.s − a.s"
+    block NoForceA: a.F = 0
+    block NoForceB: b.F = 0
+    block Measure:  d = b.s - a.s
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        line 35, 0, 100, 0
+        text 0, 6, 22 "Δs"
+        text 0, -55, 16 "{name}"
+        text 0, 55, 14 "d = {d}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
+# de: Kraftmesser: liegt in Reihe im Kraftfluss und misst die durchgeleitete Kraft F, Zug
+# de: positiv (wie beim Stab). Ideal: starr, a.s = b.s.
+# en: Force sensor: sits in series in the load path and measures the transmitted force F,
+# en: tension positive (as for the rod). Ideal: rigid, a.s = b.s.
+component ForceSensor
+    port a: Flange de "linkes Ende" en "left end"
+    port b: Flange de "rechtes Ende" en "right end"
+    quantity F [N] .. de "gemessene Kraft, Zug positiv" en "measured force, tension positive"
+    block Balance: a.F + b.F = 0
+    block Rigid:   a.s = b.s
+    block Measure: F = b.F
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        line 35, 0, 100, 0
+        text 0, 6, 22 "F"
+        text 0, -55, 16 "{name}"
+        text 0, 55, 14 "F = {F}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
 # Beispiel: Federnetz mit Parallelzweig. Ein Stahlstab hängt am festen Punkt, daran die Feder
 # k1, dahinter liegen k2 und k3 parallel; am Ende zieht eine Kraft von 100 N. Mit c = 1 N/mm
 # längt sich k1 um 100 mm, das Ende wandert um 150 mm (plus die kleine Längung des Stabs).
-part ground: Fixed
-part rod:    Rod    (a = ground.a)
-part k1:     Spring (a = rod.b)
-part k2:     Spring (a = k1.b)
-part k3:     Spring (a = k1.b, b = k2.b)
-part pull:   Force  (a = k2.b)
+# Der Kraftmesser load sitzt zwischen Stab und k1, der Abstandsmesser stretch misst die
+# Längung von k1, der Wegmesser tip den Weg des Endes.
+part ground:  Fixed
+part rod:     Rod    (a = ground.a)
+part load:    ForceSensor (a = rod.b)
+part k1:      Spring (a = load.b)
+part k2:      Spring (a = k1.b)
+part k3:      Spring (a = k1.b, b = k2.b)
+part pull:    Force  (a = k2.b)
+part stretch: RelativePositionSensor (a = k1.a, b = k1.b)
+part tip:     PositionSensor (a = k2.b)
 
 point Example: ground.s0 = 0[mm], rod.E = 210[GPa], rod.A = 100[mm^2], rod.L = 1000[mm], k1.c = 1[N/mm], k2.c = 1[N/mm], k3.c = 1[N/mm], pull.F = 100[N]
 
 question Network de "Wie weit wandert das Ende des Federnetzes?" en "how far does the end of the spring network move?"
     known ground.s0 = 0[mm], rod.E = 210[GPa], rod.A = 100[mm^2], rod.L = 1000[mm], k1.c = 1[N/mm], k2.c = 1[N/mm], k3.c = 1[N/mm], pull.F = 100[N]
-    find  rod.b.s, rod.sig, k1.b.s, k2.b.s, k2.b.F, k3.b.F, ground.a.F
+    find  rod.b.s, rod.sig, load.F, stretch.d, tip.s, k2.b.F, k3.b.F, ground.a.F
     start Example
 end
