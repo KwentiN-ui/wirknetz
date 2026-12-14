@@ -1,6 +1,7 @@
 # Kragarm mit wählbarer Form: Jede Form ist eine eigene Skizze, die Auswahl Form schaltet
 # um, welche Skizze Fläche und Flächenmoment liefert. Eine Frage mit fester Form braucht
-# nur die Maße dieser Skizze.
+# nur die Maße dieser Skizze. Der Werkstoff gibt die Dichte für die Masse; die Frage
+# Vergleich rechnet jede Form mit jedem Werkstoff.
 
 quantity F [N] 0..         "Last am Ende"
 quantity L [m] 0..         "Länge des Kragarms"
@@ -12,11 +13,18 @@ quantity d [mm] 0..        "Durchmesser"
 quantity A [mm^2] 0..      "Fläche"
 quantity I [mm^4] 0..      "Flächenmoment"
 quantity f [mm] 0..        "Durchbiegung am Ende"
+quantity rho [kg/m^3] 0..  "Dichte"
+quantity m [kg] 0..        "Masse"
 
 variants Form
     Rechteck
     Rohr
     Kreis
+
+variants Werkstoff: rho [kg/m^3]
+    Stahl:     7850
+    Aluminium: 2700
+    Titan:     4500
 
 sketch Rechteck [mm] "Vollrechteck"
     point A 0, 0
@@ -82,6 +90,7 @@ cases Flächenmoment:
     else:                I = inertia_x(Kreis)
 
 block Biegung: f = F*L^3/(3*E*I)
+block Masse:   m = rho*A*L
 
 question Rohr "Durchbiegung mit dem Rechteckrohr"
     known F = 1[kN], L = 1.5[m], E = 210[GPa], b = 80[mm], h = 50[mm], t = 4[mm]
@@ -93,4 +102,11 @@ question Kreis "Durchbiegung mit dem Vollkreis"
     known F = 1[kN], L = 1.5[m], E = 210[GPa], d = 40[mm]
     known Form = Kreis
     find  f, A, I
+end
+
+# Jede Form mit jedem Werkstoff: Die Maße des Kreises fehlen, seine drei Zeilen nennen das.
+question Vergleich "Alle Formen und Werkstoffe nebeneinander"
+    known F = 1[kN], L = 1.5[m], E = 210[GPa], b = 80[mm], h = 50[mm], t = 4[mm]
+    range Form, Werkstoff
+    find  f, m
 end

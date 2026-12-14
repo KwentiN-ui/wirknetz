@@ -629,15 +629,41 @@ end
 | `fixed` | bekannte Größen, die in dieser Frage fest bleiben: kein Schieber, nicht im Einfluss: `fixed g, rho` |
 | `uncertain` | bekannte Größe, die in einer Spanne streut (Werkstoffkennwert, Reibwert); die Antwort zeigt das Band: `uncertain E = 200e9..215e9[Pa], mu = 0.1..0.2` |
 | `find` | Größen, die die Antwort liefern soll |
-| `range` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `range Q = 1000..5000[kg/h]` |
+| `range` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `range Q = 1000..5000[kg/h]`; oder diskrete Achsen, deren Kombinationen alle gerechnet werden (siehe unten) |
 | `checks` | Ungleichungen, deren Auslastung die Antwort zeigt |
 | `start` | Punkt mit Startwerten |
 | `block`, `cases`, `steps`, `curve` | Zusatzblöcke, die nur in dieser Frage gelten; Größen legt das Modell an |
 | `goal` | für die Suche nach dem Besten: `goal m min` oder `goal P max` |
-| `optimize` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimize b 0.03..0.1[m], h` |
+| `optimize` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimize b 0.03..0.1[m], h`; dazu diskrete Achsen, die die Suche aufzählt (siehe unten) |
 | `designcase` | weiterer Auslegungsfall mit abweichenden Werten: `designcase schwer: S = 80e3[N]` |
 
 Ein Fehler in einer Frage macht nie das Modell unlesbar. Nur die Frage fällt weg.
+
+### Diskrete Achsen: Variantentabellen und ganze Zahlen
+
+Unter `range` und `optimize` dürfen auch Variantentabellen und Größen mit Wertemenge
+(`integer`, `from …`) stehen. Jede ist eine diskrete Achse:
+
+```text
+range    Form, Werkstoff = S235, S355      # alle Zeilen; nur diese Zeilen
+range    n_R = 2..6                        # die ganzen Zahlen der Spanne
+optimize Werkstoff, Radsatz = "DRS 250", "DRS 315", n_R = 2..8, h 0.8..1.5[m]
+```
+
+- Eine Tabelle ohne `=` läuft über alle Zeilen in Tabellenreihenfolge, mit `= Zeile, Zeile`
+  über diese. Glieder hinter einer Teilmenge ohne `=` und ohne `..` sind weitere Zeilen; eine
+  Achse nach einer Teilmenge beginnt darum mit `=` oder in einer neuen Zeile.
+- Eine Größe mit Wertemenge läuft über ihre Werte in der Spanne, ohne Spanne über alle.
+- Eine Achse steht unter höchstens einem der Wörter `known`, `range`, `optimize`.
+- `range` rechnet jede Kombination; die letzte Achse läuft am schnellsten. Höchstens
+  20 000 Kombinationen. Eine stetige Größe unter `range` zusammen mit diskreten Achsen ist
+  noch nicht unterstützt.
+- `optimize` zählt bis zu 2 000 Kombinationen auf und sucht in jeder das Beste über die
+  stetigen optimierten Größen. Die Antwort ist eine Rangliste. Ohne `goal` (nur mit
+  diskreten Achsen erlaubt) gilt die erste Kombination, deren Nachweise alle halten:
+  „das nächstgrößere Lager, das hält“.
+- Fehlt einer Kombination etwas (eine Zeile braucht eine Größe, die die Frage nicht kennt),
+  steht sie mit diesem Grund in der Antwort; die anderen rechnen.
 
 ## Werkzeuge und Skizzen
 

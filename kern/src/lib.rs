@@ -81,6 +81,7 @@ pub mod tendenz;
 pub mod textstelle;
 pub mod umbenennen;
 pub mod unschaerfe;
+pub mod varianten;
 pub mod verlauf;
 pub mod verlaufsband;
 pub mod verzeichnis;
@@ -178,6 +179,11 @@ pub use tendenz::{Fruehantwort, Fruehergebnis, Nachweisteilung, OhneZahl, Teilun
 pub use unschaerfe::{
     Bandzustand, Schlauchpunkt, Schlauchsuche, Unschaerfeantwort, Unschaerfesuche, Unsichere,
     unschaerfe,
+};
+pub use varianten::{
+    AchsenFehler, Achsenart, Achswert, DiskreteAchse, GRENZE_AUFZAEHLEN, GRENZE_VARIANTEN,
+    Nachweisstand, TOLERANZ_ZULAESSIG, Variante, VariantenFehler, Variantenauftrag, Variantengrund,
+    Variantenliste, Variantenschritt, Variantenstand, Variantensuche,
 };
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
