@@ -46,6 +46,7 @@ fn frage(bekannt: &[(&str, &str)], form: Option<&str>) -> Frage {
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     }
 }
 

@@ -81,6 +81,7 @@ fn frage() -> Frage {
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     }
 }
 

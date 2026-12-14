@@ -30,7 +30,7 @@ enum Senke {
 }
 
 /// Kinder eines Ausdrucks zum Ändern.
-fn kinder_mut(a: &mut Ausdruck) -> Vec<&mut Ausdruck> {
+pub(super) fn kinder_mut(a: &mut Ausdruck) -> Vec<&mut Ausdruck> {
     match a {
         Ausdruck::Zahl(_)
         | Ausdruck::Pi

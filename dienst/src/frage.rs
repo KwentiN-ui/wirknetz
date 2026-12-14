@@ -453,7 +453,8 @@ impl Bestand {
         &self,
         frage: &Frage,
     ) -> Result<(&Geladen, wirknetz_kern::Frage, Belegung), FrageFehler> {
-        let geladen = self.geladen(&frage.modell)?;
+        let gelesen = self.geladen(&frage.modell)?;
+        let geladen = gelesen.fuer_frage(frage.spanne.is_some());
         let modell = geladen.modell();
         let groesse = |name: &GroesseName| {
             modell
@@ -545,6 +546,7 @@ impl Bestand {
             let (auswahl, zeile) = zeilenwahl(modell, w)?;
             belegung.waehle(auswahl, zeile);
         }
+        let kern_frage = mit_spanne(gelesen.modell(), frage, kern_frage, &mut belegung)?;
 
         // Der Startpunkt ist der Bezug der Stärke-Blöcke. Die Wahlen stehen fest: Fälle
         // anderer Zeilen gehören nicht zur Frage.
@@ -557,6 +559,29 @@ impl Bestand {
         };
         Ok((geladen, kern_frage, belegung))
     }
+}
+
+/// Die Frage über der Spanne der geteilten Laufgröße, wenn sie eine nennt: Grenzen mit
+/// Zahl werden bekannt, mit Formel Zusatzblöcke. `gelesen` ist das Modell, wie es gelesen
+/// ist (nicht das zeitliche).
+fn mit_spanne(
+    gelesen: &Modell,
+    frage: &Frage,
+    kern_frage: wirknetz_kern::Frage,
+    belegung: &mut Belegung,
+) -> Result<wirknetz_kern::Frage, FrageFehler> {
+    let Some(b) = &frage.spanne else {
+        return Ok(kern_frage);
+    };
+    let spanne = wirknetz_kern::Zeitspanne::lies(gelesen, b.groesse.als_str(), &b.von, &b.bis)
+        .map_err(|f| FrageFehler::EingabeUnlesbar {
+            groesse: b.groesse.clone(),
+            eingabe: format!("{}..{}", b.von, b.bis),
+            text: f.to_string(),
+        })?;
+    kern_frage
+        .mit_spanne(&spanne, belegung)
+        .map_err(|f| zusatz_fehler(b.groesse.als_str(), &f))
 }
 
 /// Die Spanne einer Größe über einem Bereich: wie angegeben, ohne Angabe der Bereich der
@@ -1374,6 +1399,9 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler, modell: Option<&Modell>) -> Fr
                                     .collect::<Option<Vec<_>>>()
                             })
                             .collect(),
+                        nur_mit_spanne: m
+                            .groesse_id(x.name())
+                            .is_some_and(|id| m.nur_mit_spanne().contains(&id)),
                     })
                     .collect()
             });

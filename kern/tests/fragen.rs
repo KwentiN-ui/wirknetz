@@ -911,6 +911,7 @@ fn vorschlaege_im_abschnitt() {
             "fixed",
             "uncertain",
             "range",
+            "span",
             "find",
             "checks",
             "start",

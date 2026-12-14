@@ -73,6 +73,14 @@ pub(crate) fn abfrage_aus(
     for g in &e.konstanten {
         paare.push((protokoll::KONSTANT.to_owned(), g.clone()));
     }
+    if let Some((lauf, (von, bis))) = &e.spanne {
+        let b = protokoll::Bereichsangabe {
+            groesse: protokoll::GroesseName::neu(lauf),
+            von: von.clone(),
+            bis: bis.clone(),
+        };
+        paare.push((protokoll::SPANNE.to_owned(), b.als_wert()));
+    }
     for g in &e.gesucht {
         paare.push(("gesucht".to_owned(), g.clone()));
     }
@@ -173,6 +181,10 @@ pub(crate) fn entwurf_aus(
         .map(|b| (b.groesse.to_string(), (punkt(&b.von), punkt(&b.bis))))
         .collect();
     e.konstanten = frage.konstanten.iter().map(ToString::to_string).collect();
+    e.spanne = frage
+        .spanne
+        .as_ref()
+        .map(|b| (b.groesse.to_string(), (b.von.clone(), b.bis.clone())));
     e.nachweise = frage.nachweise.iter().map(ToString::to_string).collect();
     e.start = frage.start.as_ref().map(ToString::to_string);
     e.wahlen = frage

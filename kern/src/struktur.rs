@@ -138,6 +138,10 @@ impl<'m> Struktur<'m> {
             }
         };
         for (id, block) in modell.bloecke().iter() {
+            // Im stationären Modell ruhen Blöcke mit Stellen- und Kennwerten.
+            if modell.ruht(id) {
+                continue;
+            }
             match block.inhalt() {
                 Inhalt::Gleichung { .. }
                 | Inhalt::Kennlinie(_)
@@ -902,6 +906,38 @@ impl Frage {
         }
     }
 
+    /// Dieselbe Frage über eine Spanne der geteilten Laufgröße (`span Time = 0..t_end`,
+    /// K9 A3), zu stellen an [`Modell::zeitlich`]: Grenzen mit Zahl werden bekannt und
+    /// bekommen ihren Wert in `belegung`, Grenzen mit Formel kommen als Zusatzblöcke
+    /// hinter die vorhandenen.
+    ///
+    /// # Errors
+    /// [`ZusatzFehler::Doppelt`], wenn ein Zusatzblock schon so heißt,
+    /// [`ZusatzFehler::ZuViele`], wenn die Kennungen nicht reichen.
+    pub fn mit_spanne(
+        mut self,
+        spanne: &crate::Zeitspanne,
+        belegung: &mut crate::Belegung,
+    ) -> Result<Self, ZusatzFehler> {
+        for &(g, wert) in spanne.werte() {
+            if !self.bekannt.contains(&g) {
+                self.bekannt.push(g);
+            }
+            belegung.setze(g, wert);
+        }
+        for block in spanne.zusatzbloecke() {
+            if self.zusatz.iter().any(|(_, b)| b.name() == block.name()) {
+                return Err(ZusatzFehler::Doppelt {
+                    name: block.name().to_owned(),
+                });
+            }
+            self.zusatz
+                .anhaengen(block.clone())
+                .ok_or(ZusatzFehler::ZuViele)?;
+        }
+        Ok(self)
+    }
+
     /// Dieselbe Frage mit diesen streuenden Größen; ersetzt frühere. Je Größe gilt die
     /// erste Spanne. Die Antwort selbst rechnet am Wert der Frage; die Spannen nutzt
     /// [`crate::Unsichere::der_frage`] für das Unschärfe-Band.
@@ -1295,6 +1331,28 @@ impl<'m> GepruefteFrage<'m> {
         }
     }
 
+    /// Die Größen, von denen ein Block abhängt, für Wege durch die Struktur: seine Ports,
+    /// und liest er Verläufe (Stellen- oder Kennwert), dazu die freien Werte und die
+    /// gewöhnlichen Größen ihrer Feldsysteme. So führt der Weg von `s_max = max(s)` zu
+    /// den Größen der Feldblöcke, die `s` bestimmen.
+    #[must_use]
+    pub fn wegports(&self, block: Blockkennung) -> Vec<GroesseId> {
+        let mut ports = self.ports(block);
+        if let Blockkennung::Modell(b) = block
+            && let crate::feld::Blockart::Bezug(laeufe) = self.modell.feldsystem().blockart(b)
+        {
+            for l in laeufe {
+                if let Some(system) = self.modell.feldsystem().system(l) {
+                    ports.extend(system.freiheiten());
+                    ports.extend(system.skalare());
+                }
+            }
+            ports.sort_unstable();
+            ports.dedup();
+        }
+        ports
+    }
+
     /// Der Punkt, von dem die Frage ausgeht: Bezug der Stärke-Blöcke.
     #[must_use]
     pub fn bezug(&self) -> Option<&Punkt> {
@@ -1372,7 +1430,7 @@ impl<'m> GepruefteFrage<'m> {
         }
         while let Some(i) = offen.pop() {
             for block in self.teile.get(i).into_iter().flat_map(Teil::bloecke) {
-                for g in self.ports(block) {
+                for g in self.wegports(block) {
                     if let Some(&j) = teil_von.get(&g)
                         && let Some(b) = besucht.get_mut(j)
                         && !*b
