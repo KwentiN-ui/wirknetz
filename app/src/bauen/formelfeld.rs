@@ -150,6 +150,10 @@ fn setze_marke(id: &str, text: &str, marke: usize) {
 }
 
 /// Ein Formelfeld. `wert` hält den Text; `los` übernimmt (Eingabe ohne offene Liste).
+///
+/// `beim_verlassen`: `los` läuft auch, wenn das Feld geändert verlassen wird (wie die übrigen
+/// Felder der Eigenschaften); sonst ginge der Text beim Wegklicken still verloren. `los` muss
+/// dann selbst erkennen, ob der Text schon übernommen ist (Eingabe und danach Verlassen).
 #[component]
 pub fn Formelfeld(
     wert: Signal<String>,
@@ -157,6 +161,7 @@ pub fn Formelfeld(
     los: EventHandler<()>,
     #[props(default)] platzhalter: String,
     #[props(default)] fokus: bool,
+    #[props(default)] beim_verlassen: bool,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let id = use_hook(|| {
@@ -267,6 +272,11 @@ pub fn Formelfeld(
         }
     });
     let verlassen = use_callback(move |()| hilfe.set(Hilfe::default()));
+    let geaendert = use_callback(move |()| {
+        if beim_verlassen {
+            los.call(());
+        }
+    });
     let Hilfe {
         liste: gezeigt,
         signatur,
@@ -276,7 +286,7 @@ pub fn Formelfeld(
     rsx! {
         span { class: "formelfeld",
             Eingabefeld { wert, id: id.clone(), class: "mono", platzhalter, fokus,
-                oneingabe: eingabe, onkeydown: taste, onblur: verlassen }
+                oneingabe: eingabe, onkeydown: taste, onblur: verlassen, onchange: geaendert }
             if signatur.is_some() || !gezeigt.is_empty() {
                 div { class: "formelhilfe",
                     if let Some(s) = signatur {
