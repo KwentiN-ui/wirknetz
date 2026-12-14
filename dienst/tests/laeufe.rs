@@ -33,6 +33,7 @@ fn frage(bekannt: &[(&str, &str)], gesucht: &[&str], nachweise: &[&str]) -> Frag
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     }
 }
 

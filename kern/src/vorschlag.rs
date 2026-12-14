@@ -773,6 +773,7 @@ impl Verzeichnis {
                 return InFrage::WieImModell;
             }
             Fragewort::Bekannt
+            | Fragewort::Spanne
             | Fragewort::Bereich
             | Fragewort::Streuung
             | Fragewort::Konstant

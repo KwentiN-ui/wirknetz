@@ -679,7 +679,7 @@ fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
             None => woerter(glied),
         })
         .join(", "),
-        Fragewort::Streuung => liste(|glied| match glied.split_once('=') {
+        Fragewort::Streuung | Fragewort::Spanne => liste(|glied| match glied.split_once('=') {
             Some((name, spanne)) => {
                 let spanne: String = spanne.split_whitespace().collect();
                 format!("{} = {spanne}", woerter(name))

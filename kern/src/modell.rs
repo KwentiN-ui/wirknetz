@@ -32,6 +32,7 @@ mod bildelemente;
 mod knoten;
 mod schreiben;
 mod uebergabe;
+pub(crate) mod zeit;
 pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
 pub use bauhinweise::{Freiheiten, Gleichungszahl, Teilbilanz};
 pub use beschreibung::{Baustein, Beispielpunkt, Beispielwert};
@@ -2917,6 +2918,7 @@ impl ModellBauer {
             &self.modell.groessen,
             &self.modell.bloecke,
         );
+        self.modell.zeit = zeit::Zeitmodelle::baue(&self.modell).map(Arc::new);
         self.modell
     }
 
@@ -3099,6 +3101,15 @@ pub struct Modell<E: Ebene = Modellebene> {
     /// Die Feldsysteme der Laufgrößen; gebaut von [`ModellBauer::fertig`], leer in der
     /// Beschreibung eines Bausteins.
     feldsystem: crate::feld::Feldsystem,
+    /// Stationäres und zeitliches Modell zu den geteilten Laufgrößen ohne Spanne (K9 A3),
+    /// einmal gebaut von [`ModellBauer::fertig`]; `None` ohne solche Laufgrößen und in den
+    /// beiden abgeleiteten Modellen selbst.
+    zeit: Option<Arc<zeit::Zeitmodelle>>,
+    /// Nur im stationären Modell: die Blöcke, die ohne Spanne ruhen (Stellenwerte,
+    /// Kennwerte, Integrale über die geteilte Laufgröße).
+    ruhend: std::collections::HashSet<BlockId<E>>,
+    /// Nur im stationären Modell: Größen, die nur ruhende Blöcke bestimmen.
+    nur_mit_spanne: Vec<GroesseId<E>>,
     /// Die Werkzeuge dieser Ebene ([`crate::werkzeug`]), auch in der Beschreibung eines
     /// Bausteins.
     werkzeuge: Vec<crate::werkzeug::Werkzeugeintrag<E>>,
@@ -3126,6 +3137,33 @@ pub struct Modell<E: Ebene = Modellebene> {
 }
 
 impl Modell {
+    /// Das Modell für eine Frage ohne `span`: Verläufe über geteilten Laufgrößen ohne
+    /// Spanne sind einfache Größen, ihre Ableitungen 0, Blöcke mit Stellen- und Kennwerten
+    /// ruhen ([`Modell::ruht`]). Ohne solche Laufgrößen das Modell selbst.
+    #[must_use]
+    pub fn stationaer(&self) -> &Self {
+        self.zeit
+            .as_deref()
+            .map_or(self, zeit::Zeitmodelle::stationaer)
+    }
+
+    /// Das Modell für eine Frage mit `span`: Jede geteilte Laufgröße ohne Spanne läuft
+    /// von `Time.start` bis `Time.end`, zwei Größen, die die Frage belegt
+    /// ([`crate::Zeitspanne`]). Ohne solche Laufgrößen das Modell selbst.
+    #[must_use]
+    pub fn zeitlich(&self) -> &Self {
+        self.zeit
+            .as_deref()
+            .map_or(self, zeit::Zeitmodelle::zeitlich)
+    }
+
+    /// Ob das Modell geteilte Laufgrößen ohne Spanne hat, also stationär oder mit `span`
+    /// gefragt wird.
+    #[must_use]
+    pub fn hat_zeitmodelle(&self) -> bool {
+        self.zeit.is_some()
+    }
+
     /// Setzt jede Größe in jeder Formel in SI um, mit der Einheit, die sie jetzt hat. Nach
     /// dem Einsetzen der Teile hat eine gleichgesetzte Größe die Einheit von außen.
     fn formeln_in_si(&mut self) {
@@ -3494,6 +3532,20 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn feldrolle(&self, groesse: GroesseId<E>) -> Option<crate::feld::Feldrolle<E>> {
         self.laeufe.rolle(groesse)
+    }
+
+    /// Ob der Block im stationären Modell ruht: Er liest Stellen- oder Kennwerte eines
+    /// Verlaufs über einer Laufgröße ohne Spanne. Die Struktur lässt ihn aus.
+    #[must_use]
+    pub fn ruht(&self, block: BlockId<E>) -> bool {
+        self.ruhend.contains(&block)
+    }
+
+    /// Im stationären Modell die Größen, die nur ruhende Blöcke bestimmen (`s_0`,
+    /// `t_95`): Die Antwort zeigt sie als „nur mit Zeitspanne“. Sonst leer.
+    #[must_use]
+    pub fn nur_mit_spanne(&self) -> &[GroesseId<E>] {
+        &self.nur_mit_spanne
     }
 
     /// Die Feldsysteme der Laufgrößen mit ihren freien Werten (leer in der Beschreibung

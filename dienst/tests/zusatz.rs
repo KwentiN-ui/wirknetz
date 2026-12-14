@@ -54,6 +54,7 @@ fn frage(groessen: Vec<Eintrag>, zusatz: &[&str], nachweise: &[&str]) -> Frage {
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     }
 }
 

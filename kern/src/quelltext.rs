@@ -1666,7 +1666,10 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         };
         return match zerlege_zeile(fragewort, rest) {
             Ok(
-                Fragezeile::Bekannt(paare) | Fragezeile::Wahl(paare) | Fragezeile::Streuung(paare),
+                Fragezeile::Bekannt(paare)
+                | Fragezeile::Wahl(paare)
+                | Fragezeile::Streuung(paare)
+                | Fragezeile::Spanne(paare),
             ) => namen(paare),
             Ok(Fragezeile::Auslegungsfall { werte, .. }) => namen(werte),
             Ok(Fragezeile::Gesucht(liste) | Fragezeile::Konstant(liste)) => {

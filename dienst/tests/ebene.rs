@@ -339,6 +339,7 @@ fn frage() -> Frage {
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     }
 }
 
@@ -690,6 +691,7 @@ fn finder_vorschlaege_ohne_gesucht() {
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     };
     let v = b.vorschlage(&p("kran_frueh.wn"), &frage).unwrap();
     assert!(!v.is_empty());
@@ -752,6 +754,7 @@ fn punkt_mit_folgegroessen() {
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     };
     let antwort = bst.frage(&fr).unwrap();
     assert!(
@@ -788,6 +791,7 @@ fn nachweis_ohne_grenzwert_bleibt_weg() {
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     };
     let a = b.frage(&frage).unwrap();
     assert!(a.ergebnisse.iter().any(|e| e.gesucht().als_str() == "tau"));
@@ -836,6 +840,7 @@ fn unbestimmte_gesuchte_haelt_die_anderen_nicht_auf() {
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),
+        spanne: None,
     };
     let a = b.frage(&frage).unwrap();
     let gesucht: Vec<&str> = a.ergebnisse.iter().map(|e| e.gesucht().als_str()).collect();

@@ -1388,7 +1388,9 @@ impl Verzeichnis {
             Err(_) => return,
         };
         match zeile {
-            Fragezeile::Bekannt(paare) | Fragezeile::Streuung(paare) => {
+            Fragezeile::Bekannt(paare)
+            | Fragezeile::Streuung(paare)
+            | Fragezeile::Spanne(paare) => {
                 for paar in paare {
                     self.pfad(0, z, paar.name);
                 }

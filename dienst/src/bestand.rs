@@ -54,10 +54,25 @@ pub(crate) struct Geladen {
     /// Gelöste Verläufe der zuletzt gerechneten Frage als warmer Start der nächsten
     /// (Ziehen); der Schlüssel ist der Aufbau der Frage.
     pub(crate) vorlage: std::sync::Mutex<Option<(String, wirknetz_kern::Vorlage)>>,
+    /// Zu einem Modell mit geteilter Laufgröße ohne Spanne das stationäre und das
+    /// zeitliche Modell, je mit eigener Struktur, einmal gebaut (K9).
+    zeit: Option<Box<Zeitgeladen>>,
+}
+
+/// Das stationäre und das zeitliche Modell zu einem gelesenen ([`Geladen::fuer_frage`]).
+struct Zeitgeladen {
+    stationaer: Geladen,
+    zeitlich: Geladen,
 }
 
 impl Geladen {
     pub(crate) fn neu(modell: Modell) -> Self {
+        let zeit = modell.hat_zeitmodelle().then(|| {
+            Box::new(Zeitgeladen {
+                stationaer: Self::neu(modell.stationaer().clone()),
+                zeitlich: Self::neu(modell.zeitlich().clone()),
+            })
+        });
         let gebaut = ModellMitStruktur::new(modell, |m| Struktur::neu(m));
         let modell = gebaut.borrow_owner();
         // Gleichgesetzte Größen sind auch unter ihren Namen in den Teilen zu finden.
@@ -109,6 +124,18 @@ impl Geladen {
             lagen: crate::ebene::Lagen::default(),
             findliste: std::sync::OnceLock::new(),
             vorlage: std::sync::Mutex::new(None),
+            zeit,
+        }
+    }
+
+    /// Das Modell, an das eine Frage geht: mit Spanne (`span`) das zeitliche, sonst das
+    /// stationäre; ohne geteilte Laufgröße ohne Spanne dieses selbst. Kennungen von Größen
+    /// und Blöcken stimmen in allen drei überein.
+    pub(crate) fn fuer_frage(&self, mit_spanne: bool) -> &Self {
+        match &self.zeit {
+            Some(zeit) if mit_spanne => &zeit.zeitlich,
+            Some(zeit) => &zeit.stationaer,
+            None => self,
         }
     }
 

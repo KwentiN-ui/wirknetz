@@ -209,6 +209,25 @@ impl<E: Ebene> Lauf<E> {
         }
     }
 
+    /// Gibt einer geteilten Laufgröße ihre Spanne (das zeitliche Modell, K9 A3); `false`
+    /// für eine eigene.
+    pub(crate) fn setze_spanne(&mut self, neu: Laufspanne<E>) -> bool {
+        match &mut self.art {
+            Laufart::Eigen(_) => false,
+            Laufart::Geteilt { spanne, .. } => {
+                *spanne = Some(neu);
+                true
+            }
+        }
+    }
+
+    /// Ob dies eine geteilte Laufgröße ohne Spanne ist: Die Frage gibt sie mit `span`,
+    /// sonst ist das Modell stationär.
+    #[must_use]
+    pub fn ohne_spanne(&self) -> bool {
+        matches!(self.art, Laufart::Geteilt { spanne: None, .. })
+    }
+
     /// Die Grenzen zum Ändern (in SI umsetzen).
     pub(crate) fn grenzen_mut(&mut self) -> Vec<&mut Ausdruck<E>> {
         let spanne = match &mut self.art {
@@ -348,6 +367,17 @@ impl<E: Ebene> Laeufe<E> {
         }
         self.rollen.insert(feld, Feldrolle::Feld(lauf));
         true
+    }
+
+    /// Macht die Verläufe in `felder` wieder zu gewöhnlichen Größen (stationäres Modell).
+    pub(crate) fn felder_loesen(&mut self, felder: &std::collections::HashSet<GroesseId<E>>) {
+        self.rollen
+            .retain(|g, r| !(matches!(r, Feldrolle::Feld(_)) && felder.contains(g)));
+    }
+
+    /// Eine Laufgröße zum Ändern.
+    pub(crate) fn lauf_mut(&mut self, id: LaufId<E>) -> Option<&mut Lauf<E>> {
+        self.laeufe.get_mut(id)
     }
 
     pub(crate) fn laeufe_mut(&mut self) -> impl Iterator<Item = &mut Lauf<E>> {

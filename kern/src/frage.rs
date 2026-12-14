@@ -84,6 +84,9 @@ pub enum Fragewort {
     /// `uncertain`: bekannte Größen, die um ihren Wert streuen, mit ihrer Spanne
     /// (`uncertain E = 200..220[GPa]`); die Antwort zeigt das Unschärfe-Band.
     Streuung,
+    /// `span`: die Spanne einer geteilten Laufgröße (`span Time = 0..t_end`); ohne sie ist
+    /// das Modell stationär (K9 A3).
+    Spanne,
     /// `fixed`: bekannte Größen, die in dieser Frage fest bleiben (ohne Schieber, nicht im
     /// Einfluss); jede steht zugleich unter `known`.
     Konstant,
@@ -113,11 +116,12 @@ pub enum Fragewort {
 
 impl Fragewort {
     /// Alle Wörter in der Reihenfolge, in der Vorschläge und Entwürfe sie schreiben.
-    pub const ALLE: [Self; 15] = [
+    pub const ALLE: [Self; 16] = [
         Self::Bekannt,
         Self::Konstant,
         Self::Streuung,
         Self::Bereich,
+        Self::Spanne,
         Self::Gesucht,
         Self::Nachweise,
         Self::Start,
@@ -137,6 +141,7 @@ impl Fragewort {
         match self {
             Self::Bekannt => "known",
             Self::Bereich => "range",
+            Self::Spanne => "span",
             Self::Streuung => "uncertain",
             Self::Konstant => "fixed",
             Self::Gesucht => "find",
@@ -256,6 +261,13 @@ pub enum FragenFehler {
     },
     /// Ein Zusatzblock ist für sich fehlerhaft.
     Zusatz(Box<ZusatzFehler>),
+    /// Ein Eintrag nach `span` ist nicht `Laufgröße = von..bis`.
+    SpanneUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Eine Grenze nach `span` ist unlesbar.
+    Spanne(Box<crate::Spannenfehler>),
 }
 
 impl fmt::Display for FragenFehler {
@@ -338,6 +350,12 @@ impl fmt::Display for FragenFehler {
                 "\"{text}\" is not an optimized quantity; expected is `quantity` or `quantity from..to` \
                  with from less than to"
             ),
+            Self::SpanneUnlesbar { text } => schreibe!(
+                f,
+                "\"{text}\" ist keine Spanne; gemeint ist `span Time = 0..t_end`",
+                "\"{text}\" is no span; meant is `span Time = 0..t_end`"
+            ),
+            Self::Spanne(fehler) => write!(f, "{fehler}"),
             Self::BereichUnlesbar { text } => schreibe!(
                 f,
                 "\"{text}\" ist kein Bereich; erwartet ist `Größe` oder `Größe = von..bis` mit \
@@ -652,6 +670,8 @@ pub enum Frageinhalt {
         /// Der Wert als Zahl; wie er geschrieben ist, steht an [`Frageeintrag::wert`].
         wert: f64,
     },
+    /// Die Spanne einer geteilten Laufgröße (`span`).
+    Spanne(crate::Zeitspanne),
     /// Eine bekannte Größe, die statt eines Werts eine Spanne durchläuft.
     Bereich(Kastengroesse),
     /// Eine bekannte Größe, die um ihren Wert in dieser Spanne streut.
@@ -713,9 +733,29 @@ pub struct Fragestellung {
     auslegungsfaelle: Vec<Auslegungsfall>,
     bereiche: Vec<Kastengroesse>,
     konstanten: Vec<GroesseId>,
+    spanne: Option<crate::Zeitspanne>,
 }
 
 impl Fragestellung {
+    /// Die Spanne der geteilten Laufgröße (`span`); `None`: Die Frage ist stationär, oder
+    /// das Modell hat keine geteilte Laufgröße ohne Spanne.
+    #[must_use]
+    pub fn spanne(&self) -> Option<&crate::Zeitspanne> {
+        self.spanne.as_ref()
+    }
+
+    /// Das Modell, an das diese Frage geht: mit `span` das zeitliche des gelesenen Modells,
+    /// sonst das stationäre (ohne geteilte Laufgröße beide das Modell selbst). Kennungen
+    /// der Frage gelten dort.
+    #[must_use]
+    pub fn modell<'m>(&self, gelesen: &'m Modell) -> &'m Modell {
+        if self.spanne.is_some() {
+            gelesen.zeitlich()
+        } else {
+            gelesen.stationaer()
+        }
+    }
+
     /// Die bekannten Größen, die in dieser Frage fest bleiben (`fixed`), in der
     /// Reihenfolge des Texts: Die Oberfläche zeigt ihnen keinen Schieber und lässt sie im
     /// Einfluss aus. Gerechnet wird mit ihnen wie mit jeder bekannten Größe.
@@ -898,6 +938,8 @@ pub(crate) struct Frei<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fragezeile<'a> {
     Bekannt(Vec<Paar<'a>>),
+    /// Einträge `Laufgröße = von..bis`.
+    Spanne(Vec<Paar<'a>>),
     /// Einträge `Größe = von..bis` oder `Größe`.
     Bereich(Vec<Frei<'a>>),
     /// Einträge `Größe = von..bis`.
@@ -999,6 +1041,7 @@ pub(crate) fn richtungswort(richtung: Zielrichtung) -> &'static str {
 pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_>, Roh<'_>> {
     Ok(match wort {
         Fragewort::Bekannt => Fragezeile::Bekannt(paare(rest)?),
+        Fragewort::Spanne => Fragezeile::Spanne(paare(rest)?),
         Fragewort::Bereich => Fragezeile::Bereich(
             glieder(rest)
                 .into_iter()
@@ -1324,6 +1367,7 @@ struct Angaben<'a> {
     variiert: Vec<(Variiert, &'a str)>,
     auslegungsfaelle: Vec<Auslegungsfall>,
     bereiche: Vec<(Kastengroesse, &'a str)>,
+    spanne: Option<crate::Zeitspanne>,
     streuung: Vec<(Kastengroesse, &'a str)>,
     konstanten: Vec<(GroesseId, &'a str)>,
     /// Das Wort der ersten Zeile `range`.
@@ -1609,6 +1653,43 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         frei.ganz,
                         frei.name,
                         frei.bereich,
+                    );
+                }
+            }
+            Fragezeile::Spanne(paare) => {
+                for paar in paare {
+                    let Some((von, bis)) = paar.wert.split_once("..") else {
+                        self.sammler.melde(roh(
+                            paar.ganz,
+                            FragenFehler::SpanneUnlesbar {
+                                text: paar.ganz.to_owned(),
+                            },
+                        ))?;
+                        continue;
+                    };
+                    let spanne = match crate::Zeitspanne::lies(self.modell, paar.name, von, bis) {
+                        Ok(spanne) => spanne,
+                        Err(fehler) => {
+                            self.sammler
+                                .melde(roh(paar.ganz, FragenFehler::Spanne(Box::new(fehler))))?;
+                            continue;
+                        }
+                    };
+                    if a.spanne.is_some() {
+                        self.hindert(
+                            paar.name,
+                            Fragehindernis::Doppelt {
+                                name: paar.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    a.spanne = Some(spanne.clone());
+                    self.eintrag(
+                        Frageinhalt::Spanne(spanne),
+                        paar.ganz,
+                        paar.name,
+                        Some(paar.wert),
                     );
                 }
             }
@@ -2062,6 +2143,18 @@ fn lies_frage(
     }
     // Die Wahlen stehen fest: Fälle anderer Zeilen gehören nicht zur Frage.
     frage = frage.mit_festen_wahlen(belegung.wahlen());
+    if let Some(spanne) = &angaben.spanne {
+        frage = match frage.mit_spanne(spanne, &mut belegung) {
+            Ok(frage) => frage,
+            Err(fehler) => {
+                sammler.melde(roh(
+                    roh_frage.kopf.wort,
+                    FragenFehler::Zusatz(Box::new(fehler)),
+                ))?;
+                return Ok(None);
+            }
+        };
+    }
     if sammler.anzahl() > vorher {
         return Ok(None);
     }
@@ -2088,6 +2181,7 @@ fn lies_frage(
             auslegungsfaelle: angaben.auslegungsfaelle,
             bereiche: angaben.bereiche.iter().map(|(k, _)| *k).collect(),
             konstanten: angaben.konstanten.iter().map(|(g, _)| *g).collect(),
+            spanne: angaben.spanne,
         },
     }))
 }
@@ -2173,6 +2267,9 @@ pub struct Frageentwurf {
     /// Bekannte Größen (Name oder Pfad) mit ihrem Wert als Text, so wie er im Text stehen
     /// soll (`50e3` bleibt `50e3`).
     pub bekannt: Vec<(String, String)>,
+    /// Die Spanne der geteilten Laufgröße (`span Time = von..bis`): Laufgröße und Grenzen
+    /// als Text; ohne sie ist die Frage stationär.
+    pub spanne: Option<(String, (String, String))>,
     /// Bekannte Größen, die eine Spanne durchlaufen (`range`), wahlweise mit der Spanne
     /// als Text (von, bis); ohne Spanne gilt der Bereich der Größe im Modell.
     pub bereiche: Vec<(String, Option<(String, String)>)>,
@@ -2317,6 +2414,9 @@ impl Frageentwurf {
                 .iter()
                 .flat_map(|b| b.texte().map(|(_, t)| t)),
         );
+        if let Some((lauf, (von, bis))) = &self.spanne {
+            texte.extend([lauf.as_str(), von, bis]);
+        }
         texte.extend(paare(&self.bekannt));
         for (groesse, bereich) in &self.bereiche {
             texte.push(groesse);
@@ -2357,6 +2457,13 @@ impl Frageentwurf {
         let mut zeilen: Vec<Entwurfszeile> = Vec::new();
         let paar = |(name, wert): &(String, String)| format!("{} = {}", name.trim(), wert.trim());
         let namen = |liste: &[String]| liste.iter().map(|n| n.trim().to_owned()).collect();
+        if let Some((lauf, (von, bis))) = &self.spanne {
+            zeilen.push((
+                Fragewort::Spanne,
+                format!("{} = {}..{}", lauf.trim(), von.trim(), bis.trim()),
+                Vec::new(),
+            ));
+        }
         haenge_liste(
             &mut zeilen,
             Fragewort::Bekannt,
@@ -2523,6 +2630,15 @@ impl Frageentwurf {
             let wort = Fragewort::von(wort)?;
             match zerlege_zeile(wort, rest).ok()? {
                 Fragezeile::Bekannt(paare) => entwurf.bekannt.extend(text_paare(paare)),
+                Fragezeile::Spanne(paare) => {
+                    for p in paare {
+                        let (von, bis) = p.wert.split_once("..")?;
+                        entwurf.spanne = Some((
+                            p.name.to_owned(),
+                            (von.trim().to_owned(), bis.trim().to_owned()),
+                        ));
+                    }
+                }
                 Fragezeile::Wahl(paare) => entwurf.wahlen.extend(paare.into_iter().map(|p| {
                     (
                         p.name.to_owned(),

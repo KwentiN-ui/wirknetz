@@ -309,6 +309,37 @@ gleich (`part m: Speicher (Time = tau)`), ist das ein Fehler.
 Ein Verlauf über einer eigenen Laufgröße verlässt sein Teil nur als Zahl (`w(L)`,
 `max(abs(M))`); als Anschluss (`port`) ist das ein Fehler.
 
+**Spanne in der Frage.** Die Spanne einer geteilten Laufgröße gibt die Frage mit `span`:
+
+```text
+question Sprung
+    span  Time = 0[s]..2[s]       # Zahlen mit Einheit oder Formeln, auch über gesuchte Größen
+    known m1.m = 2[kg], ...
+    find  s_max
+end
+```
+
+Der Kern rechnet dann über `Time.start .. Time.end`, zwei Größen, die die Frage belegt (eine
+Zahl wird bekannt, eine Formel wie `0[s]..t_end` ein Zusatzblock `Time.end = t_end`).
+Anfangswerte stehen bei `Time = 0`; eine Spanne, die 0 nicht enthält, meldet der Kern wie
+jede Stelle außerhalb.
+
+**Ohne `span` ist die Frage stationär:**
+
+| Im Text | stationär |
+|---|---|
+| Verlauf `v(Time)` | einfache Größe `v` |
+| `der(v)`, `der(v, 2)` | 0 |
+| Block für alle Stellen | gewöhnlicher Block |
+| Block mit Stellen- oder Kennwert (`s(0) = s_0`, `max(s)`) | ruht |
+| Block, der `Time` selbst nennt (`F0*sin(w*Time)`) | ruht |
+
+Was nur ruhende Blöcke bestimmen (`s_0`, `s_max`), gibt es nur mit Zeitspanne; die Antwort
+sagt das statt eines Vorschlags für bekannte Größen. Ein Modell ohne geteilte Laufgröße merkt
+von alldem nichts. Ein Verlauf, den eine Gleichung für alle Stellen aus gewöhnlichen Größen
+festlegt (`a.s = s0` am Festpunkt), steht über die Zeit fest: Seine Ableitungen sind 0, so
+wird ein Festpunkt am Dämpfer kein Zustand ohne Anfangswert.
+
 ## Tabellen, Kennlinien und Fälle
 
 ```text

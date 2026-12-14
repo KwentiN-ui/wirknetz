@@ -69,6 +69,11 @@ pub struct Fehlt {
     pub beschreibung: String,
     /// Je Vorschlag die Größen, die zusammen bekannt sein müssten (mindestens eine).
     pub vorschlaege: Vec<Vec<GroesseInfo>>,
+    /// Die Größe gibt es nur mit Zeitspanne: Die Frage ist stationär, und nur Blöcke mit
+    /// Stellen- oder Kennwerten über der Zeit bestimmen sie (`s_0`, `s_max`). Abhilfe ist
+    /// `span Time = 0..t_end`, nicht ein bekannter Wert.
+    #[serde(default)]
+    pub nur_mit_spanne: bool,
 }
 
 /// Fehler einer Anfrage. Jede Variante trägt die betroffenen Kennungen und den deutschen
