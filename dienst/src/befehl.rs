@@ -1220,16 +1220,80 @@ fn eins(
                 }
                 .into());
             }
+            // Ein Teil, das eine Formel nennt, die bleibt: sagen, welche es sind.
+            let mut formeln: Vec<String> = Vec::new();
+            let mut genannte: Vec<&str> = Vec::new();
+            for e in liste {
+                if let Some((Elementart::Teil, name)) = element(e) {
+                    let bleiben: Vec<String> = q
+                        .nennende_formeln(ebene, name)
+                        .into_iter()
+                        .map(|(art, n)| match art {
+                            Elementart::Groesse => format!("groesse:{n}"),
+                            _ => format!("block:{n}"),
+                        })
+                        .filter(|w| !liste.contains(w))
+                        .collect();
+                    if !bleiben.is_empty() {
+                        genannte.push(name);
+                    }
+                    for b in bleiben {
+                        if !formeln.contains(&b) {
+                            formeln.push(b);
+                        }
+                    }
+                }
+            }
+            if !formeln.is_empty() {
+                let namen: Vec<&str> = formeln
+                    .iter()
+                    .map(|w| w.split_once(':').map_or(w.as_str(), |(_, n)| n))
+                    .collect();
+                let (f, t) = (aufzaehlung(&namen), aufzaehlung(&genannte));
+                let mut alle = liste.clone();
+                alle.extend(formeln.iter().cloned());
+                return Err(Befehlsergebnis::Abgelehnt {
+                    grund: t!(
+                        format!("Die Formel von {f} nennt {t}: erst die Formel ändern oder sie mit entfernen."),
+                        format!("The formula of {f} names {t}: change the formula first or remove it as well.")
+                    ),
+                    meldungen: Vec::new(),
+                    vorschlaege: vec![Folgevorschlag {
+                        text: t!("mit entfernen", "remove together").to_owned(),
+                        befehl: Befehl::Entfernen(alle),
+                    }],
+                    zeige: formeln,
+                }
+                .into());
+            }
+            let mut mit = wirknetz_kern::quelltext::Mitgenommen::default();
             for e in liste {
                 let Some((art, name)) = element(e) else {
                     continue;
                 };
+                if matches!(
+                    art,
+                    Elementart::Teil
+                        | Elementart::Groesse
+                        | Elementart::Auswahl
+                        | Elementart::Katalog
+                ) && platz(&q, art, name, ebene).is_some()
+                {
+                    let m = q.entferne_verweise(ebene, name);
+                    mit.uebergaben.extend(m.uebergaben);
+                    mit.punktwerte.extend(m.punktwerte);
+                    mit.frageeintraege.extend(m.frageeintraege);
+                }
                 let Some(p) = platz(&q, art, name, ebene) else {
                     continue;
                 };
                 q.entferne(p).map_err(|f| aus_kern(&f))?;
             }
-            Ok(einzeln(q, None))
+            let mut a = einzeln(q, None);
+            if !mit.ist_leer() {
+                a.hinweis = mitgenommen_satz(&mit);
+            }
+            Ok(a)
         }
         Befehl::Anschluss { groessen, an } => {
             if !im_baustein && *an {
@@ -2238,6 +2302,34 @@ fn entfernen_angebot(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<F
         text: format!("{name} entfernen"),
         befehl: Befehl::Entfernen(vec![format!("groesse:{name}")]),
     })
+}
+
+/// Was beim Entfernen mitging, als Satz.
+fn mitgenommen_satz(m: &wirknetz_kern::quelltext::Mitgenommen) -> String {
+    let mut teile: Vec<String> = Vec::new();
+    for (teil, innen) in &m.uebergaben {
+        teile.push(t!(
+            format!("die Übergabe {teil}.{innen}"),
+            format!("the binding {teil}.{innen}")
+        ));
+    }
+    for (punkt, name) in &m.punktwerte {
+        teile.push(t!(
+            format!("{name} im Punkt {punkt}"),
+            format!("{name} in point {punkt}")
+        ));
+    }
+    for (frage, name) in &m.frageeintraege {
+        teile.push(t!(
+            format!("{name} in der Frage {frage}"),
+            format!("{name} in question {frage}")
+        ));
+    }
+    let liste = aufzaehlung(&teile.iter().map(String::as_str).collect::<Vec<_>>());
+    t!(
+        format!("Mit entfernt: {liste}."),
+        format!("Also removed: {liste}.")
+    )
 }
 
 fn groessen_nutzer(q: &Quelltext, ebene: Option<&str>, name: &str) -> Vec<String> {
