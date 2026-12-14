@@ -2676,27 +2676,30 @@ fn wortguete(text: &str, wort: &str) -> Option<u16> {
 /// Güte eines Treffers über alle Suchwörter: jedes Wort muss im Namen oder im übrigen Text
 /// (Beschreibung, Formel, Einheit) vorkommen, im Namen zählt es besser. `None`: passt nicht.
 fn guete(name: &str, rest: &str, nadel: &[String]) -> Option<u16> {
-    let name = suchform(name);
-    let rest = suchform(rest);
+    guete_vor(&suchform(name), &suchform(rest), nadel)
+}
+
+/// Wie [`guete`], Name und Rest schon in [`suchform`].
+fn guete_vor(name: &str, rest: &str, nadel: &[String]) -> Option<u16> {
     let mut summe = 0u16;
     for wort in nadel {
-        let n = wortguete(&name, wort);
-        let r = wortguete(&rest, wort).map(|g| g + 2);
+        let n = wortguete(name, wort);
+        let r = wortguete(rest, wort).map(|g| g + 2);
         summe += match (n, r) {
             (Some(a), Some(b)) => a.min(b),
             (a, b) => a.or(b)?,
         };
     }
     // Genau der Name: ganz vorn.
-    if nadel.len() == 1 && nadel.first() == Some(&name) {
+    if nadel.len() == 1 && nadel.first().map(String::as_str) == Some(name) {
         return Some(0);
     }
     Some(summe + 1)
 }
 
-/// Güte eines Elements.
-fn rang(element: &Ebenenelement, nadel: &[String]) -> Option<u16> {
-    let (name, rest) = match element {
+/// Name und übriger Suchtext eines Elements.
+fn suchtexte(element: &Ebenenelement) -> (String, String) {
+    match element {
         Ebenenelement::Groesse(g) => (
             g.name.to_string(),
             format!(
@@ -2710,8 +2713,88 @@ fn rang(element: &Ebenenelement, nadel: &[String]) -> Option<u16> {
         Ebenenelement::Auswahl(a) => (a.name.to_string(), String::new()),
         Ebenenelement::Teil { name, baustein, .. } => (name.to_string(), baustein.to_string()),
         Ebenenelement::Werkzeug(w) => (w.name.clone(), w.beschreibung.clone().unwrap_or_default()),
+    }
+}
+
+/// Eine Zeile der Liste des Finders: Name und Rest schon in [`suchform`].
+pub(crate) struct Findzeile {
+    /// Der Baustein, in dem das Element steht, oder der Baustein selbst.
+    ebene: Option<BausteinName>,
+    name: String,
+    rest: String,
+    art: Findart,
+}
+
+enum Findart {
+    /// Ein Baustein mit der Zahl seiner Verwendungen.
+    Baustein(usize),
+    /// Ein Element mit den Orten, an denen es steht (`None`: ohne Teilpfad).
+    Element {
+        element: Box<Ebenenelement>,
+        zeilen: Zeilen,
+        orte: Vec<Option<TeilPfad>>,
+    },
+}
+
+/// Alles, was der Finder findet: die oberste Ebene, dann je sichtbaren Baustein er selbst
+/// und seine Elemente.
+fn findliste(modell: &Modell) -> Vec<Findzeile> {
+    let element = |ebene: Option<BausteinName>,
+                   (element, zeilen): (Ebenenelement, Zeilen),
+                   orte: Vec<Option<TeilPfad>>| {
+        let (name, rest) = suchtexte(&element);
+        Findzeile {
+            ebene,
+            name: suchform(&name),
+            rest: suchform(&rest),
+            art: Findart::Element {
+                element: Box::new(element),
+                zeilen,
+                orte,
+            },
+        }
     };
-    guete(&name, &rest, nadel)
+    let ersatz = Zeilen {
+        erste: 1,
+        letzte: 1,
+    };
+    let mut liste: Vec<Findzeile> = zeichne(modell, &Elemente::oberste(modell), modell, ersatz)
+        .roh
+        .into_iter()
+        .map(|r| element(None, (r.element, r.zeilen), vec![None]))
+        .collect();
+    for (_, b) in modell.bausteine().iter().filter(|(_, b)| b.sichtbar()) {
+        let name = BausteinName::neu(b.name());
+        liste.push(Findzeile {
+            ebene: Some(name.clone()),
+            name: suchform(b.name()),
+            rest: String::new(),
+            art: Findart::Baustein(b.verwendungen().len()),
+        });
+        let orte: Vec<Option<TeilPfad>> =
+            if (1..=VERWENDUNGEN_EINZELN).contains(&b.verwendungen().len()) {
+                b.verwendungen()
+                    .iter()
+                    .map(|t| Some(teil_pfad(modell, *t)))
+                    .collect()
+            } else {
+                vec![None]
+            };
+        let innen = zeichne(
+            b.beschreibung(),
+            &Elemente::baustein(b),
+            modell,
+            zeilen(b.stelle()),
+        );
+        for r in innen.roh {
+            liste.push(element(
+                Some(name.clone()),
+                (r.element, r.zeilen),
+                orte.clone(),
+            ));
+        }
+    }
+    liste
 }
 
 /// Höchstens so viele Verwendungen eines Bausteins bekommen je einen Treffer; darüber steht
@@ -2849,60 +2932,35 @@ impl Bestand {
         }
         let mut funde: Vec<(u16, Fund)> = Vec::new();
         if let Some(geladen) = datei.geladen.as_ref() {
-            let modell = geladen.modell();
-            let ersatz = Zeilen {
-                erste: 1,
-                letzte: 1,
-            };
-            let oben = zeichne(modell, &Elemente::oberste(modell), modell, ersatz);
-            for r in oben.roh {
-                if let Some(g) = rang(&r.element, &nadel) {
-                    funde.push((
-                        g,
-                        Fund::Element {
-                            ebene: None,
-                            element: Box::new(r.element),
-                            zeilen: r.zeilen,
-                            ort: None,
-                        },
-                    ));
-                }
-            }
-            for (_, b) in modell.bausteine().iter().filter(|(_, b)| b.sichtbar()) {
-                let name = BausteinName::neu(b.name());
-                if let Some(g) = guete(b.name(), "", &nadel) {
-                    funde.push((
+            // Die Liste hängt nur vom Modell ab: einmal gezeichnet, danach je Tastendruck
+            // nur verglichen (große Modelle).
+            let liste = geladen
+                .findliste
+                .get_or_init(|| findliste(geladen.modell()));
+            for z in liste {
+                let Some(g) = guete_vor(&z.name, &z.rest, &nadel) else {
+                    continue;
+                };
+                match &z.art {
+                    Findart::Baustein(verwendungen) => funde.push((
                         g,
                         Fund::Baustein {
-                            name: name.clone(),
-                            verwendungen: b.verwendungen().len(),
+                            name: z.ebene.clone().unwrap_or_else(|| BausteinName::neu("")),
+                            verwendungen: *verwendungen,
                         },
-                    ));
-                }
-                let innen = zeichne(
-                    b.beschreibung(),
-                    &Elemente::baustein(b),
-                    modell,
-                    zeilen(b.stelle()),
-                );
-                let orte: Vec<Option<TeilPfad>> =
-                    if (1..=VERWENDUNGEN_EINZELN).contains(&b.verwendungen().len()) {
-                        b.verwendungen()
-                            .iter()
-                            .map(|t| Some(teil_pfad(modell, *t)))
-                            .collect()
-                    } else {
-                        vec![None]
-                    };
-                for r in innen.roh {
-                    if let Some(g) = rang(&r.element, &nadel) {
-                        for ort in &orte {
+                    )),
+                    Findart::Element {
+                        element,
+                        zeilen,
+                        orte,
+                    } => {
+                        for ort in orte {
                             funde.push((
-                                g + 1,
+                                g + u16::from(z.ebene.is_some()),
                                 Fund::Element {
-                                    ebene: Some(name.clone()),
-                                    element: Box::new(r.element.clone()),
-                                    zeilen: r.zeilen,
+                                    ebene: z.ebene.clone(),
+                                    element: element.clone(),
+                                    zeilen: *zeilen,
                                     ort: ort.clone(),
                                 },
                             ));
