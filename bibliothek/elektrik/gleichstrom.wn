@@ -1,13 +1,15 @@
-# Elektrik, Gleichstrom, stationär: Potentiale und Ströme in Netzen.
-# en: Electrics, direct current, steady state: potentials and currents in networks.
+# Elektrik: Potentiale und Ströme in Netzen, stationär (Gleichstrom) oder über die Zeit.
+# en: Electrics: potentials and currents in networks, steady state (direct current) or over time.
+
+import "../time.wn": Time
 
 # de: Elektrischer Anschluss: Potential v und Strom i. Der Strom zählt positiv, wenn er in den
 # de: Baustein hineinfließt; an einem Knoten ist ihre Summe null (Kirchhoff).
 # en: Electrical connector: potential v and current i. The current counts positive when it flows
 # en: into the component; at a node the currents sum to zero (Kirchhoff).
 connector Pin
-    quantity v [V] .. de "Potential" en "potential"
-    flow     i [A]    de "Strom in den Baustein" en "current into the component"
+    quantity v(Time) [V] .. de "Potential" en "potential"
+    flow     i(Time) [A]    de "Strom in den Baustein" en "current into the component"
 end
 
 # de: Masse: legt das Potential des Knotens auf null.
@@ -32,7 +34,7 @@ component Resistor
     port p: Pin de "positiver Anschluss" en "positive pin"
     port n: Pin de "negativer Anschluss" en "negative pin"
     quantity R [Ohm]  de "Widerstand" en "resistance"
-    quantity P [W] .. de "Verlustleistung" en "power loss"
+    quantity P(Time) [W] .. de "Verlustleistung" en "power loss"
     block Current: p.i + n.i = 0
     block Ohm:     p.v - n.v = R*p.i
     block Loss:    P = (p.v - n.v)*p.i
@@ -98,6 +100,61 @@ component CurrentSource
     end
 end
 
+# de: Kondensator: Strom C u' mit der Spannung u = a.v − b.v als eigenem Zustand und dem
+# de: Anfangswert u_0 zu Beginn der Spanne. Ohne Spanne sperrt er (kein Strom).
+# en: Capacitor: current C u' with the voltage u = a.v − b.v as its own state and the initial
+# en: value u_0 at the start of the span. Without a span it blocks (no current).
+component Capacitor
+    port a: Pin de "positiver Anschluss" en "positive pin"
+    port b: Pin de "negativer Anschluss" en "negative pin"
+    quantity C [F] de "Kapazität" en "capacitance"
+    quantity u(Time) [V] .. de "Spannung a.v − b.v" en "voltage a.v − b.v"
+    quantity u_0 [V] .. de "Anfangsspannung" en "initial voltage"
+    block Current: a.i + b.i = 0
+    block Voltage: u = a.v - b.v
+    block Charge:  C*der(u) = a.i
+    block Start:   u(0) = u_0
+
+    point Example: C = 1[mF], u_0 = 0[V]
+
+    symbol
+        line -100, 0, -10, 0
+        line -10, -35, -10, 35
+        line 10, -35, 10, 35
+        line 10, 0, 100, 0
+        text 0, -50, 16 "{name}"
+        text 0, 55, 14 "C = {C}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
+# de: Spule: Spannung a.v − b.v = L i' mit dem Strom i = a.i und dem Anfangsstrom i_0 zu
+# de: Beginn der Spanne. Ohne Spanne leitet sie ohne Spannungsabfall.
+# en: Inductor: voltage a.v − b.v = L i' with the current i = a.i and the initial current i_0
+# en: at the start of the span. Without a span it conducts without a voltage drop.
+component Inductor
+    port a: Pin de "positiver Anschluss" en "positive pin"
+    port b: Pin de "negativer Anschluss" en "negative pin"
+    quantity L   [H]    de "Induktivität" en "inductance"
+    quantity i_0 [A] .. de "Anfangsstrom" en "initial current"
+    block Current: a.i + b.i = 0
+    block Flux:    L*der(a.i) = a.v - b.v
+    block Start:   a.i(0) = i_0
+
+    point Example: L = 1[H], i_0 = 0[A]
+
+    symbol
+        polygon -60, 0, -50, -20, -40, 0, -30, -20, -20, 0, -10, -20, 0, 0, 10, -20, 20, 0, 30, -20, 40, 0, 50, -20, 60, 0
+        line -100, 0, -60, 0
+        line 60, 0, 100, 0
+        text 0, -40, 16 "{name}"
+        text 0, 35, 14 "L = {L}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
 # de: Spannungsmesser: misst die Spannung U = p.v − n.v zwischen zwei Knoten. Ideal: es
 # de: fließt kein Strom durch das Messgerät, es ändert die Schaltung also nicht.
 # en: Voltmeter: measures the voltage U = p.v − n.v between two nodes. Ideal: no current
@@ -105,7 +162,7 @@ end
 component VoltageSensor
     port p: Pin de "positiver Anschluss" en "positive pin"
     port n: Pin de "negativer Anschluss" en "negative pin"
-    quantity U [V] .. de "gemessene Spannung p.v − n.v" en "measured voltage p.v − n.v"
+    quantity U(Time) [V] .. de "gemessene Spannung p.v − n.v" en "measured voltage p.v − n.v"
     block NoCurrentP: p.i = 0
     block NoCurrentN: n.i = 0
     block Measure:    U = p.v - n.v
@@ -129,7 +186,7 @@ end
 component CurrentSensor
     port p: Pin de "Eingang des Stroms" en "current inlet"
     port n: Pin de "Ausgang des Stroms" en "current outlet"
-    quantity I [A] .. de "gemessener Strom von p nach n" en "measured current from p to n"
+    quantity I(Time) [A] .. de "gemessener Strom von p nach n" en "measured current from p to n"
     block Current: p.i + n.i = 0
     block NoDrop:  p.v = n.v
     block Measure: I = p.i
@@ -159,7 +216,23 @@ part rl:  Resistor      (p = r1.n, n = gnd.p)
 part inj: CurrentSource (p = r1.n, n = gnd.p)
 part vm:  VoltageSensor (p = r1.n, n = gnd.p)
 
-point Example: src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
+# Zweites Beispiel, über die Zeit: An der Quelle step (10 V) liegen zwei Zweige. Der
+# Kondensator c1 (1 mF, leer) lädt über rc (1 kΩ), τ = R C = 1 s: nach 1 s liegen
+# 10 V · (1 − 1/e) = 6,3212 V an. Die Spule l1 (2 H, stromlos) liegt hinter rs (5 Ω),
+# τ = L/R = 0,4 s: nach 0,4 s fließen 10 V/5 Ω · (1 − 1/e) = 1,2642 A. Stationär sperrt c1
+# (volle 10 V) und l1 leitet (2 A).
+part gnd2: Ground
+part step: VoltageSource (n = gnd2.p)
+part rc:   Resistor  (p = step.p)
+part c1:   Capacitor (a = rc.n, b = gnd2.p)
+part rs:   Resistor  (p = step.p)
+part l1:   Inductor  (a = rs.n, b = gnd2.p)
+quantity u_max [V] .. de "größte Spannung am Kondensator" en "largest capacitor voltage"
+quantity i_max [A] .. de "größter Strom durch die Spule" en "largest inductor current"
+block ChargePeak: u_max = max(c1.a.v)
+block CoilPeak:   i_max = max(l1.a.i)
+
+point Example: src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A], step.U = 10[V], rc.R = 1000[Ohm], c1.C = 1[mF], c1.u_0 = 0[V], rs.R = 5[Ohm], l1.L = 2[H], l1.i_0 = 0[A]
 
 question Divider de "Spannung und Leistung am belasteten Spannungsteiler" en "voltage and power at the loaded voltage divider"
     known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
@@ -170,5 +243,25 @@ end
 question Injection de "Mittelpunkt mit 1 mA Einspeisung" en "midpoint with 1 mA injection"
     known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 1[mA]
     find  vm.U, am.I
+    start Example
+end
+
+question Steady de "Spannung am Kondensator und Strom durch die Spule nach langer Zeit" en "capacitor voltage and inductor current after a long time"
+    known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A], step.U = 10[V], rc.R = 1000[Ohm], c1.C = 1[mF], rs.R = 5[Ohm], l1.L = 2[H]
+    find  c1.u, l1.a.i, am.I
+    start Example
+end
+
+question Charge de "Wie weit lädt der Kondensator in 1 s?" en "how far does the capacitor charge in 1 s?"
+    span  Time = 0[s]..1[s]
+    known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A], step.U = 10[V], rc.R = 1000[Ohm], c1.C = 1[mF], c1.u_0 = 0[V], rs.R = 5[Ohm], l1.L = 2[H], l1.i_0 = 0[A]
+    find  u_max
+    start Example
+end
+
+question Coil de "Welcher Strom fließt nach 0,4 s durch die Spule?" en "what current flows through the inductor after 0.4 s?"
+    span  Time = 0[s]..0.4[s]
+    known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A], step.U = 10[V], rc.R = 1000[Ohm], c1.C = 1[mF], c1.u_0 = 0[V], rs.R = 5[Ohm], l1.L = 2[H], l1.i_0 = 0[A]
+    find  i_max
     start Example
 end
