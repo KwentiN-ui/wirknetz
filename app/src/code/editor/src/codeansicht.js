@@ -90,10 +90,10 @@ const tabTasten = [
 // Schlüsselwörter: die Liste kommt vom Kern (editor_schluessel); bis sie da ist, gilt diese Grundliste. Zeilenanfänge sind nur als
 // erstes Wort einer Zeile Schlüsselwort, sonst dürfen sie Namen sein.
 let zeilenanfang = new Set([
-  "quantity", "port", "choice", "catalog", "block", "cases", "steps", "curve", "part",
+  "quantity", "port", "variants", "block", "cases", "steps", "curve", "part",
   "point", "data", "uncertainty", "row", "use", "component", "question", "layout",
   "symbol", "end", "if", "per", "upto", "else", "known", "fixed", "uncertain", "range",
-  "find", "checks", "start", "pick", "goal", "optimize", "designcase",
+  "find", "checks", "start", "goal", "optimize", "designcase",
 ]);
 let ueberall = new Set([
   "over", "per", "is", "and", "or", "from", "integer",

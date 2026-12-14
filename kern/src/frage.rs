@@ -5,11 +5,10 @@
 //!
 //! ```text
 //! question Auslegung "Balken für gegebene Seilkraft auslegen"
-//!     known   S = 50e3, L = 0.2, c = 0.01
+//!     known   S = 50e3, L = 0.2, c = 0.01, Werkstoff = S235
 //!     find   b, h
 //!     checks Spannungsnachweis, Mindestbreite
 //!     start     Bezug
-//!     pick      Werkstoff = S235
 //!     block     Verhaeltnis: h <= 3*b
 //!     goal      vol min
 //!     optimize b 0.03..0.1, h
@@ -76,7 +75,8 @@ const ZEILENLAENGE: usize = 96;
 /// Das erste Wort einer Zeile im Abschnitt `question`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Fragewort {
-    /// `known`: Paare `Größe = Wert`.
+    /// `known`: Paare `Größe = Wert` und `Tabelle = Zeile` (die gewählte Zeile einer
+    /// Variantentabelle).
     Bekannt,
     /// `range`: bekannte Größen, die statt eines Werts eine Spanne durchlaufen
     /// (`range Q = 1000..5000`, ohne Spanne der Bereich der Größe im Modell).
@@ -96,8 +96,6 @@ pub enum Fragewort {
     Nachweise,
     /// `start`: ein Punkt des Modells.
     Start,
-    /// `pick`: Paare `Auswahl = Zeile`.
-    Wahl,
     /// `block`: ein Zusatzblock in einer Zeile.
     Block,
     /// `cases`: ein Zusatz-Fallblock mit seinen Zeilen.
@@ -116,7 +114,7 @@ pub enum Fragewort {
 
 impl Fragewort {
     /// Alle Wörter in der Reihenfolge, in der Vorschläge und Entwürfe sie schreiben.
-    pub const ALLE: [Self; 16] = [
+    pub const ALLE: [Self; 15] = [
         Self::Bekannt,
         Self::Konstant,
         Self::Streuung,
@@ -125,7 +123,6 @@ impl Fragewort {
         Self::Gesucht,
         Self::Nachweise,
         Self::Start,
-        Self::Wahl,
         Self::Block,
         Self::Faelle,
         Self::Stufen,
@@ -147,7 +144,6 @@ impl Fragewort {
             Self::Gesucht => "find",
             Self::Nachweise => "checks",
             Self::Start => "start",
-            Self::Wahl => "pick",
             Self::Block => "block",
             Self::Faelle => "cases",
             Self::Stufen => "steps",
@@ -399,7 +395,8 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// Wo eine Größe stehen soll, steht eine Auswahl (sie gehört unter `pick`).
+    /// Wo eine Größe stehen soll, steht eine Variantentabelle (ihre Zeile gehört unter
+    /// `known`).
     AuswahlStattGroesse {
         /// Der Name, wie er dasteht.
         name: String,
@@ -419,12 +416,12 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// `pick` nennt eine Auswahl, die es nicht gibt.
+    /// Eine Wahl nennt eine Variantentabelle, die es nicht gibt.
     UnbekannteAuswahl {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// `pick` nennt eine Zeile, die die Auswahl nicht hat.
+    /// `known Tabelle = Zeile` nennt eine Zeile, die die Tabelle nicht hat.
     UnbekannteZeile {
         /// Die Auswahl.
         auswahl: String,
@@ -539,8 +536,8 @@ impl fmt::Display for Fragehindernis {
             ),
             Self::AuswahlStattGroesse { name } => schreibe!(
                 f,
-                "\"{name}\" ist eine Auswahl; ihre Zeile steht unter `pick`",
-                "\"{name}\" is a choice; its row goes under `pick`"
+                "\"{name}\" ist eine Variantentabelle; ihre Zeile steht unter `known` ({name} = Zeile)",
+                "\"{name}\" is a variant table; its row goes under `known` ({name} = row)"
             ),
             Self::UnbekannterNachweis { name } => {
                 schreibe!(
@@ -562,8 +559,8 @@ impl fmt::Display for Fragehindernis {
             Self::UnbekannteAuswahl { name } => {
                 schreibe!(
                     f,
-                    "die Auswahl \"{name}\" gibt es nicht",
-                    "the choice \"{name}\" does not exist"
+                    "die Variantentabelle \"{name}\" gibt es nicht",
+                    "the variant table \"{name}\" does not exist"
                 )
             }
             Self::UnbekannteZeile { auswahl, zeile } => {
@@ -948,7 +945,6 @@ pub(crate) enum Fragezeile<'a> {
     Gesucht(Vec<&'a str>),
     Nachweise(Vec<&'a str>),
     Start(&'a str),
-    Wahl(Vec<Paar<'a>>),
     /// Der Rest der Zeile nach `block`: `Name: Formel`.
     Block(&'a str),
     /// Der Kopf eines Fallblocks, einer Stufentabelle oder einer Kennlinie; seine Zeilen
@@ -1012,10 +1008,17 @@ fn paare(text: &str) -> Result<Vec<Paar<'_>>, Roh<'_>> {
         .collect()
 }
 
-/// Die Paare einer Zeile `pick`, ohne ihre Zeilennamen zu prüfen: für das Verzeichnis,
-/// das auch eine unlesbare Nennung einer Zeile kennen soll.
-pub(crate) fn wahlpaare(rest: &str) -> Option<Vec<Paar<'_>>> {
-    paare(rest).ok()
+/// Ob der Wert eines Paars unter `known` ohne Modell als Zeile einer Variantentabelle
+/// gilt: Text in Anführungszeichen oder ein Bezeichner, der keine Konstante einer Formel
+/// ist (`S235`, `Rohr`). Zahlen beginnen mit einer Ziffer, einem Vorzeichen oder einem
+/// Punkt, Werte mit Einheit tragen Klammern.
+pub(crate) fn ist_wahlwert(wert: &str) -> bool {
+    let wert = wert.trim();
+    if wert.starts_with('"') {
+        return true;
+    }
+    crate::ausdruck::ist_groessenname(&gefaltet(wert))
+        && !crate::ausdruck::KONSTANTEN.contains(&wert)
 }
 
 /// Die Richtung eines Ziels nach ihrem Wort (`max` wird mitgelesen).
@@ -1059,14 +1062,6 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
                 })
                 .collect(),
         ),
-        Fragewort::Wahl => {
-            let paare = paare(rest)?;
-            for paar in &paare {
-                zeilenname::lies(paar.wert)
-                    .map_err(|f| roh(paar.wert, LeseUrsache::Zeilenname(f)))?;
-            }
-            Fragezeile::Wahl(paare)
-        }
         Fragewort::Streuung => Fragezeile::Streuung(paare(rest)?),
         Fragewort::Konstant => Fragezeile::Konstant(glieder(rest)),
         Fragewort::Gesucht => Fragezeile::Gesucht(glieder(rest)),
@@ -1378,6 +1373,60 @@ struct Angaben<'a> {
 }
 
 impl<'a> Bau<'_, '_, '_, '_> {
+    /// `known Tabelle = Zeile`: die gewählte Zeile einer Variantentabelle. Ein
+    /// unlesbarer Zeilenname ist ein Lesefehler, eine unbekannte Zeile oder eine zweite
+    /// Wahl derselben Tabelle ein Hindernis.
+    fn wahl(&mut self, a: &mut Angaben<'a>, paar: &Paar<'a>) -> Result<(), Abbruch> {
+        if let Err(f) = zeilenname::lies(paar.wert) {
+            return self
+                .sammler
+                .melde(roh(paar.wert, LeseUrsache::Zeilenname(f)));
+        }
+        let Some(auswahl) = self.modell.auswahl_id(paar.name) else {
+            self.hindert(
+                paar.name,
+                Fragehindernis::UnbekannteAuswahl {
+                    name: paar.name.to_owned(),
+                },
+            );
+            return Ok(());
+        };
+        let Some(nummer) = self
+            .modell
+            .auswahl(auswahl)
+            .and_then(|t| t.zeile(ohne_anfuehrungszeichen(paar.wert)))
+        else {
+            self.hindert(
+                paar.wert,
+                Fragehindernis::UnbekannteZeile {
+                    auswahl: paar.name.to_owned(),
+                    zeile: ohne_anfuehrungszeichen(paar.wert).to_owned(),
+                },
+            );
+            return Ok(());
+        };
+        if a.wahlen.iter().any(|(w, _)| *w == auswahl) {
+            self.hindert(
+                paar.name,
+                Fragehindernis::Doppelt {
+                    name: paar.name.to_owned(),
+                },
+            );
+            return Ok(());
+        }
+        a.wahlen.push((auswahl, nummer));
+        self.eintrag(
+            Frageinhalt::Wahl {
+                auswahl,
+                zeile: nummer,
+            },
+            paar.ganz,
+            paar.name,
+            Some(paar.wert),
+        );
+        Ok(())
+    }
+
     #[expect(clippy::too_many_lines, reason = "ein Zweig je Wort der Frage")]
     fn angabe(
         &mut self,
@@ -1389,6 +1438,14 @@ impl<'a> Bau<'_, '_, '_, '_> {
             Fragezeile::Block(_) | Fragezeile::Tabelle(_) => {}
             Fragezeile::Bekannt(paare) => {
                 for paar in paare {
+                    // `Tabelle = Zeile`: die gewählte Zeile einer Variantentabelle. Ein
+                    // Zeilenname rechts meint auch dann eine Tabelle, wenn sie fehlt.
+                    if self.modell.groesse_id(paar.name).is_none()
+                        && (self.modell.auswahl_id(paar.name).is_some() || ist_wahlwert(paar.wert))
+                    {
+                        self.wahl(a, &paar)?;
+                        continue;
+                    }
                     // Ein Verlauf ist keine Zahl: Er folgt aus seinen Blöcken.
                     if self
                         .modell
@@ -1514,52 +1571,6 @@ impl<'a> Bau<'_, '_, '_, '_> {
                             name: name.to_owned(),
                         },
                     ),
-                }
-            }
-            Fragezeile::Wahl(paare) => {
-                for paar in paare {
-                    let Some(auswahl) = self.modell.auswahl_id(paar.name) else {
-                        self.hindert(
-                            paar.name,
-                            Fragehindernis::UnbekannteAuswahl {
-                                name: paar.name.to_owned(),
-                            },
-                        );
-                        continue;
-                    };
-                    let Some(nummer) = self
-                        .modell
-                        .auswahl(auswahl)
-                        .and_then(|a| a.zeile(ohne_anfuehrungszeichen(paar.wert)))
-                    else {
-                        self.hindert(
-                            paar.wert,
-                            Fragehindernis::UnbekannteZeile {
-                                auswahl: paar.name.to_owned(),
-                                zeile: ohne_anfuehrungszeichen(paar.wert).to_owned(),
-                            },
-                        );
-                        continue;
-                    };
-                    if a.wahlen.iter().any(|(w, _)| *w == auswahl) {
-                        self.hindert(
-                            paar.name,
-                            Fragehindernis::Doppelt {
-                                name: paar.name.to_owned(),
-                            },
-                        );
-                        continue;
-                    }
-                    a.wahlen.push((auswahl, nummer));
-                    self.eintrag(
-                        Frageinhalt::Wahl {
-                            auswahl,
-                            zeile: nummer,
-                        },
-                        paar.ganz,
-                        paar.name,
-                        Some(paar.wert),
-                    );
                 }
             }
             Fragezeile::Ziel { groesse, richtung } => {
@@ -2464,11 +2475,20 @@ impl Frageentwurf {
                 Vec::new(),
             ));
         }
+        // Die gewählten Zeilen stehen hinter den Werten unter demselben `known`.
         haenge_liste(
             &mut zeilen,
             Fragewort::Bekannt,
             "",
-            self.bekannt.iter().map(paar).collect(),
+            self.bekannt
+                .iter()
+                .map(paar)
+                .chain(
+                    self.wahlen
+                        .iter()
+                        .map(|(name, zeile)| format!("{} = {}", name.trim(), geschrieben(zeile))),
+                )
+                .collect(),
         );
         haenge_liste(
             &mut zeilen,
@@ -2511,15 +2531,6 @@ impl Frageentwurf {
         if let Some(start) = &self.start {
             zeilen.push((Fragewort::Start, start.trim().to_owned(), Vec::new()));
         }
-        haenge_liste(
-            &mut zeilen,
-            Fragewort::Wahl,
-            "",
-            self.wahlen
-                .iter()
-                .map(|(name, zeile)| format!("{} = {}", name.trim(), geschrieben(zeile)))
-                .collect(),
-        );
         for block in &self.zusatzbloecke {
             match tabellenwort(block) {
                 Some(wort) => {
@@ -2629,7 +2640,20 @@ impl Frageentwurf {
             }
             let wort = Fragewort::von(wort)?;
             match zerlege_zeile(wort, rest).ok()? {
-                Fragezeile::Bekannt(paare) => entwurf.bekannt.extend(text_paare(paare)),
+                Fragezeile::Bekannt(paare) => {
+                    // Ohne Modell: Ein Wert, der ein Zeilenname ist (ein Bezeichner oder
+                    // Text in Anführungszeichen), wählt eine Zeile; Zahlen tragen Ziffern.
+                    for p in paare {
+                        if ist_wahlwert(p.wert) {
+                            entwurf.wahlen.push((
+                                p.name.to_owned(),
+                                ohne_anfuehrungszeichen(p.wert).to_owned(),
+                            ));
+                        } else {
+                            entwurf.bekannt.push((p.name.to_owned(), p.wert.to_owned()));
+                        }
+                    }
+                }
                 Fragezeile::Spanne(paare) => {
                     for p in paare {
                         let (von, bis) = p.wert.split_once("..")?;
@@ -2639,12 +2663,6 @@ impl Frageentwurf {
                         ));
                     }
                 }
-                Fragezeile::Wahl(paare) => entwurf.wahlen.extend(paare.into_iter().map(|p| {
-                    (
-                        p.name.to_owned(),
-                        ohne_anfuehrungszeichen(p.wert).to_owned(),
-                    )
-                })),
                 Fragezeile::Gesucht(namen) => {
                     entwurf.gesucht.extend(namen.into_iter().map(str::to_owned));
                 }

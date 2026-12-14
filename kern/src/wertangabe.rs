@@ -135,7 +135,7 @@ fn einheit_von(text: &str) -> Result<Einheit, Wertfehler> {
 }
 
 /// Rechnet `x` in `von` in die Einheit der Größe um.
-fn umgerechnet(x: f64, von: &str, groesse: &Groesse) -> Result<f64, Wertfehler> {
+pub(crate) fn umgerechnet(x: f64, von: &str, groesse: &Groesse) -> Result<f64, Wertfehler> {
     let von_e = einheit_von(von)?;
     let Some(ziel) = groesse.gelesene_einheit() else {
         // Ohne lesbare Einheit der Größe gilt nur dieselbe Schreibweise.

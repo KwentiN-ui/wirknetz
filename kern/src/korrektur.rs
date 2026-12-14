@@ -473,7 +473,7 @@ impl Verzeichnis {
 
     /// Anführungszeichen um den Zeilennamen an `stelle` und um jede weitere Nennung
     /// derselben Zeile ohne Anführungszeichen: die Katalogzeile (oder der Wert der
-    /// `choice`), Punkte, `pick` in Fragen, Bedingungen und Köpfe `per:`. `None`, wenn die
+    /// `variants`), Punkte, `known` in Fragen, Bedingungen und Köpfe `per:`. `None`, wenn die
     /// Zeile nur an `stelle` so steht.
     fn alle_nennungen(&self, stelle: Stelle, name: &str) -> Option<Korrektur> {
         let ort = Textort {
@@ -650,7 +650,10 @@ impl Verzeichnis {
                 liste.extend(self.importnamen(s));
             }
             LeseUrsache::UnbekannteZeile { wort } => {
-                liste.extend(self.englisch(s, wort, &ZEILENANFAENGE));
+                liste.extend(
+                    self.alte_auswahl(s, wort)
+                        .or_else(|| self.englisch(s, wort, &ZEILENANFAENGE)),
+                );
             }
             LeseUrsache::Frage(FragenFehler::UnbekanntesWort { wort }) => {
                 let erlaubt = Fragewort::ALLE.map(Fragewort::wort);

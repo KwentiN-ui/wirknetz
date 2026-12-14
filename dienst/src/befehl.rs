@@ -1012,15 +1012,20 @@ fn eins(
                 .find(|z| !z.is_empty() && !z.starts_with('#'))
                 .unwrap_or_default();
             let wort = kopf.split_whitespace().next().unwrap_or_default();
-            if wort != "choice" && wort != "catalog" {
+            if wort != "variants" {
                 return Err(abgelehnt(t!(
-                    "Der Text muss mit choice oder catalog beginnen, z. B.: choice Schmierung: Fett, Oel",
-                    "The text must start with choice or catalog, e.g.: choice Lubrication: Grease, Oil"
+                    "Der Text muss mit variants beginnen, z. B.: variants Werkstoff: Re [MPa]",
+                    "The text must start with variants, e.g.: variants Material: Re [MPa]"
                 )));
             }
             let neu = eingerueckt(text, &einzug(&q, p));
             q.ersetze(p, &neu).map_err(|f| aus_kern(&f))?;
-            let name = blockname_im_kopf(kopf).unwrap_or(auswahl);
+            // `variants Name: …` oder ohne Spalten `variants Name`.
+            let name = kopf
+                .split_once(char::is_whitespace)
+                .map(|(_, r)| r.split(':').next().unwrap_or_default().trim())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(auswahl);
             Ok(einzeln(q, Some(format!("auswahl:{name}"))))
         }
         Befehl::GroesseAendern { name, angaben } => {
@@ -2589,28 +2594,13 @@ fn zeilen_textort(q: &Quelltext, p: Platz, zeile: &str) -> Option<Textort> {
     let versatz = usize::from(zeile.starts_with('"'));
     for (i, z) in text.lines().enumerate() {
         if i == 0 {
-            // Einfache Auswahl: `choice W: A, B, C` in einer Zeile.
-            let Some(doppel) = z.find(':') else {
-                continue;
-            };
-            let mut ab = doppel + 1;
-            for teil in kommateile(z.get(doppel + 1..)?) {
-                let lead = teil.len() - teil.trim_start().len();
-                let wort = teil.split('#').next().unwrap_or_default().trim();
-                if wort == zeile {
-                    let byte = ab + lead;
-                    return Some(Textort {
-                        zeile: erste,
-                        spalte: z.get(..byte)?.chars().count() + 1 + versatz,
-                    });
-                }
-                ab += teil.len() + 1;
-            }
             continue;
         }
         let ohne = z.trim_start();
+        // `S235: …` mit Spalten, ohne Spalten nur der Name (vor einem Kommentar).
         if let Some(rest) = ohne.strip_prefix(zeile)
-            && rest.trim_start().starts_with(':')
+            && (rest.trim_start().starts_with(':')
+                || rest.split('#').next().is_some_and(|r| r.trim().is_empty()))
         {
             let byte = z.len() - ohne.len();
             return Some(Textort {
@@ -2620,25 +2610,6 @@ fn zeilen_textort(q: &Quelltext, p: Platz, zeile: &str) -> Option<Textort> {
         }
     }
     None
-}
-
-/// Teilt an Kommas außerhalb von Anführungszeichen (`A, "M10x1,5", B`).
-fn kommateile(text: &str) -> Vec<&str> {
-    let mut teile = Vec::new();
-    let mut in_zeichen = false;
-    let mut start = 0;
-    for (i, c) in text.char_indices() {
-        match c {
-            '"' => in_zeichen = !in_zeichen,
-            ',' if !in_zeichen => {
-                teile.push(text.get(start..i).unwrap_or_default());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    teile.push(text.get(start..).unwrap_or_default());
-    teile
 }
 
 /// Was das Entfernen einer Zeile nach sich zieht, als Sätze.

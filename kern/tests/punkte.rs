@@ -307,7 +307,9 @@ fn werte_in_teilen_ueber_pfade() {
     let text = "\
 component Feder
     port c [N/m] 0.. \"Steifigkeit\"
-    choice Draht: rund, flach
+    variants Draht
+        rund
+        flach
 end
 quantity F [N] 0.. \"Kraft\"
 part f1: Feder
@@ -446,7 +448,7 @@ fn entfernen_und_umbenennen_gehen_ueber_die_bestehenden_wege() {
     q.entferne(platz).unwrap();
     let text = q.schreibe();
     assert_eq!(KRAN.lines().count() - text.lines().count(), 3);
-    assert!(text.ends_with("S460: 460e6, 1.35\n\n"));
+    assert!(text.ends_with("S460: 460, 1.35\n\n"));
     assert!(modell(&q).punkte().is_empty());
 
     // Umbenennen über das Verzeichnis: nur der Name in der Kopfzeile ändert sich.

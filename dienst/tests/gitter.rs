@@ -16,7 +16,7 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const MODELL: &str = "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity sig [MPa] 0.. \"Spannung\"\nchoice W: S235, S355\n\nblock Spannung: sig = F/A\n\npoint Entwurf: F = 50e1[N], A = 10[mm^2], W = S235  # erster\npoint Grenze: F = 2000[N]\n";
+const MODELL: &str = "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity sig [MPa] 0.. \"Spannung\"\nvariants W\n    S235\n    S355\n\nblock Spannung: sig = F/A\n\npoint Entwurf: F = 50e1[N], A = 10[mm^2], W = S235  # erster\npoint Grenze: F = 2000[N]\n";
 
 #[derive(Clone, Default)]
 struct Speicher(std::sync::Arc<std::sync::Mutex<String>>);
@@ -257,7 +257,7 @@ fn einstieg_schlaegt_fragen_vor() {
     );
 }
 
-const KATALOG: &str = "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity d [mm] 0.. \"Durchmesser\"\nquantity sig [MPa] 0.. \"Spannung\"\n\nblock Spannung: sig = F/A\n\ncatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nchoice Farbe: rot, blau\n\npoint Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
+const KATALOG: &str = "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity d [mm] 0.. \"Durchmesser\"\nquantity sig [MPa] 0.. \"Spannung\"\n\nblock Spannung: sig = F/A\n\nvariants Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nvariants Farbe\n    rot\n    blau\n\npoint Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
 
 fn katalogbefehl(ord: &Ordner, a: protokoll::Katalogaenderung, vorschau: bool) -> Befehlsergebnis {
     ord.befehl(&BefehlAnfrage {
@@ -399,8 +399,8 @@ fn kataloge_im_gitter_bearbeiten() {
     );
     assert!(ok(&e), "{e:?}");
     let t = text(&ord);
-    assert!(t.contains("choice Farbe: rot, gruen"), "{t}");
-    assert!(t.contains("catalog Katalog: d"), "{t}");
+    assert!(t.contains("variants Farbe\n    rot\n    gruen"), "{t}");
+    assert!(t.contains("variants Katalog: d"), "{t}");
     assert_eq!(gitter(&ord).kataloge.len(), 3);
 }
 
@@ -482,7 +482,7 @@ fn zeilennamen_in_anfuehrungszeichen_umbenennen() {
     let e = um("Farbe", "rot", "rot, matt");
     assert!(ok(&e), "{e:?}");
     assert!(
-        text(&ord).contains("choice Farbe: \"rot, matt\", blau"),
+        text(&ord).contains("variants Farbe\n    \"rot, matt\"\n    blau"),
         "{}",
         text(&ord)
     );
@@ -491,7 +491,7 @@ fn zeilennamen_in_anfuehrungszeichen_umbenennen() {
     let e = um("Farbe", "rot, matt", "rot");
     assert!(ok(&e), "{e:?}");
     assert!(
-        text(&ord).contains("choice Farbe: rot, \"8.8\""),
+        text(&ord).contains("variants Farbe\n    rot\n    \"8.8\""),
         "{}",
         text(&ord)
     );

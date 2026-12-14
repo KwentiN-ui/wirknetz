@@ -22,9 +22,9 @@ pub enum Bildart {
     Block,
     /// `part`.
     Teil,
-    /// `choice`.
+    /// `variants` ohne Spalten.
     Auswahl,
-    /// `catalog`.
+    /// `variants` mit Spalten.
     Katalog,
     /// Ein Werkzeug mit seinem Wort (`sketch`).
     Werkzeug(Werkzeugart),
@@ -48,8 +48,7 @@ impl Bildart {
             Self::Groesse => "quantity",
             Self::Block => "block",
             Self::Teil => "part",
-            Self::Auswahl => "choice",
-            Self::Katalog => "catalog",
+            Self::Auswahl | Self::Katalog => crate::lesen::VARIANTEN,
             Self::Werkzeug(art) => art.wort(),
         }
     }

@@ -525,8 +525,8 @@ impl fmt::Display for RechenFehler {
             } => schreibe_nicht_in_menge(f, name, *wert, *darunter, *darueber),
             Self::WahlFehlt { auswahl } => schreibe!(
                 f,
-                "Auswahl \"{auswahl}\" hat keine Wahl, z. B. {auswahl} = Zeilenname im Punkt",
-                "choice \"{auswahl}\" has no pick, e.g. {auswahl} = row name in the point"
+                "Variantentabelle \"{auswahl}\" hat keine gewählte Zeile, z. B. known {auswahl} = Zeilenname in der Frage",
+                "variant table \"{auswahl}\" has no chosen row, e.g. known {auswahl} = row name in the question"
             ),
             Self::ZeileUnbestimmt {
                 auswahl,

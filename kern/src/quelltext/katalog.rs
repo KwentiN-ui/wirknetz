@@ -1,6 +1,6 @@
 //! Kataloge und Auswahlen bearbeiten: Zellen, Zeilen und Spalten.
 //!
-//! Im Gitter der Kataloge ist jede Zelle ein Wert einer Zeile unter `catalog Name: a, b`.
+//! Im Gitter der Kataloge ist jede Zelle ein Wert einer Zeile unter `variants Name: a, b`.
 //! Die Befehle ändern nur die Zeilen des Katalogs und in ihnen nur, was sie betrifft; alle
 //! anderen Werte, die Abstände und die Kommentare bleiben zeichengenau:
 //! - [`Quelltext::setze_katalogzelle`] ersetzt einen Wert, so wie er übergeben wird
@@ -11,7 +11,7 @@
 //! - [`Quelltext::fuege_katalogspalte_ein`] und [`Quelltext::entferne_katalogspalte`]
 //!   nehmen eine Größe als Spalte dazu oder heraus (die Größe selbst bleibt).
 //!
-//! Zeilen anlegen und entfernen geht auch für die einfache `choice Name: x, y`, deren
+//! Zeilen anlegen und entfernen geht auch für die Tabelle ohne Spalten `variants Name`, deren
 //! Zeilen die Einträge ihrer einen Zeile sind; Zellen und Spalten hat sie nicht
 //! ([`Aenderungsfehler::KeinKatalog`]). Ein neuer Katalog oder eine neue Auswahl ist ein
 //! Entwurf ([`crate::entwurf::Entwurf::Katalog`]), umbenannt wird mit
@@ -48,9 +48,7 @@ use crate::ausdruck::{gefaltet, lies_zahl};
 use crate::lesen::{erstes_wort, ohne_kommentar};
 use crate::textstelle::{Stelle, Textort};
 use crate::verzeichnis::{Auskunft, Ziel};
-use crate::zeilenname::{
-    geschrieben, ist_name, ist_zeilenname, ohne_anfuehrungszeichen, teile, teile_einmal,
-};
+use crate::zeilenname::{geschrieben, ist_name, ist_zeilenname, ohne_anfuehrungszeichen, teile};
 
 /// Wo eine neue Zeile eines Katalogs oder einer Auswahl hinkommt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +74,7 @@ pub struct Katalogzeile {
 pub enum Wahlort {
     /// Ein Punkt mit diesem Namen wählt sie (`Werkstoff = S235`).
     Punkt(String),
-    /// Eine gespeicherte Frage mit diesem Namen nennt sie (`pick Werkstoff = S235` oder
+    /// Eine gespeicherte Frage mit diesem Namen nennt sie (`known Werkstoff = S235` oder
     /// eine Bedingung in einem ihrer Fallblöcke).
     Frage(String),
     /// Ein Block mit diesem Namen nennt sie in der Bedingung eines Falls
@@ -125,16 +123,18 @@ struct Reihe {
     werte: Vec<Bytes>,
 }
 
-/// Der Text eines Katalogs oder einer Auswahl, zerlegt.
+/// Der Text einer Variantentabelle, zerlegt.
 struct Tabelle {
+    /// Ob der Kopf Spalten hat (`variants Name: a, b`); ohne (`variants Name`) ist die
+    /// Tabelle eine Auswahl, ihre Zeilen tragen nur ihren Namen.
     ist_katalog: bool,
     /// Der Name, wie er im Kopf steht.
     name: String,
-    /// Byte hinter dem Doppelpunkt des Kopfs.
+    /// Byte hinter dem Doppelpunkt des Kopfs; ohne Spalten hinter dem Namen.
     nach_doppelpunkt: usize,
-    /// Die Einträge des Kopfs: die Spalten eines Katalogs, die Zeilen einer Auswahl.
+    /// Die Spalten im Kopf, je mit einer Einheit, wenn eine dasteht.
     kopf: Vec<Bytes>,
-    /// Die Zeilen eines Katalogs; leer für eine Auswahl.
+    /// Die Zeilen unter dem Kopf.
     reihen: Vec<Reihe>,
     /// Je Zeile des Texts ihre Bytes mit Zeilenende und ob sie nur ein Kommentar ist.
     zeilen: Vec<(Bytes, bool)>,
@@ -161,9 +161,9 @@ fn liste(ganz: &str, text: &str) -> Option<Vec<Bytes>> {
 }
 
 impl Tabelle {
-    /// Zerlegt den Text eines Stücks `catalog` oder `choice`. `None`, wenn der Kopf
-    /// keinen Doppelpunkt hat, eine Zeile nicht `name: wert, ...` ist, ein Eintrag leer
-    /// ist oder eine Zeile nicht einen Wert je Spalte hat.
+    /// Zerlegt den Text eines Stücks `variants`. `None`, wenn eine Zeile nicht
+    /// `name: wert, ...` (ohne Spalten: `name`) ist, ein Eintrag leer ist oder eine Zeile
+    /// nicht einen Wert je Spalte hat.
     fn lies(text: &str) -> Option<Self> {
         let mut tabelle: Option<Self> = None;
         let mut zeilen = Vec::new();
@@ -178,20 +178,28 @@ impl Tabelle {
                 continue;
             }
             let Some(tabelle) = &mut tabelle else {
-                let (wort, rest) = erstes_wort(inhalt);
-                let (name, nach) = rest.split_once(':')?;
+                let (_, rest) = erstes_wort(inhalt);
+                let (name, nach) = crate::lesen::tabellenkopf(rest);
                 tabelle = Some(Self {
-                    ist_katalog: wort == "catalog",
-                    name: name.trim().to_owned(),
-                    nach_doppelpunkt: spanne(text, nach).0,
-                    kopf: liste(text, nach)?,
+                    ist_katalog: nach.is_some(),
+                    name: name.to_owned(),
+                    nach_doppelpunkt: match nach {
+                        Some(nach) => spanne(text, nach).0,
+                        None => spanne(text, name).1,
+                    },
+                    kopf: match nach {
+                        Some(nach) => liste(text, nach)?,
+                        None => Vec::new(),
+                    },
                     reihen: Vec::new(),
                     zeilen: Vec::new(),
                 });
                 continue;
             };
-            let (name, werte) = teile_einmal(inhalt, ':')?;
-            let werte = liste(text, werte)?;
+            let (name, werte) = match crate::lesen::tabellenzeile(inhalt) {
+                (name, Some(werte)) => (name, liste(text, werte)?),
+                (name, None) => (name, Vec::new()),
+            };
             if werte.len() != tabelle.kopf.len() {
                 return None;
             }
@@ -209,37 +217,25 @@ impl Tabelle {
 
     /// Nummer des Eintrags im Kopf mit diesem gefalteten Namen (ohne Anführungszeichen).
     fn im_kopf(&self, text: &str, name: &str) -> Option<usize> {
-        self.kopf
-            .iter()
-            .position(|&(von, bis)| text.get(von..bis).is_some_and(|e| ist_name(e, name)))
+        self.kopf.iter().position(|&(von, bis)| {
+            text.get(von..bis)
+                .is_some_and(|e| ist_name(crate::lesen::tabellenspalte(e).0, name))
+        })
     }
 
-    /// Nummer der Zeile mit diesem gefalteten Namen: unter einem Katalog seine Reihe, in
-    /// einer Auswahl der Eintrag des Kopfs.
-    fn zeile(&self, text: &str, name: &str) -> Option<usize> {
-        if self.ist_katalog {
-            self.reihen.iter().position(|r| r.gefaltet == name)
-        } else {
-            self.im_kopf(text, name)
-        }
+    /// Nummer der Zeile mit diesem gefalteten Namen.
+    fn zeile(&self, name: &str) -> Option<usize> {
+        self.reihen.iter().position(|r| r.gefaltet == name)
     }
 
     /// Zahl der Zeilen.
     fn zeilenzahl(&self) -> usize {
-        if self.ist_katalog {
-            self.reihen.len()
-        } else {
-            self.kopf.len()
-        }
+        self.reihen.len()
     }
 
     /// Die Bytes des Namens der Zeile mit dieser Nummer.
     fn zeilenname(&self, nummer: usize) -> Option<Bytes> {
-        if self.ist_katalog {
-            self.reihen.get(nummer).map(|r| r.name)
-        } else {
-            self.kopf.get(nummer).copied()
-        }
+        self.reihen.get(nummer).map(|r| r.name)
     }
 }
 
@@ -256,10 +252,12 @@ fn ohne_eintrag(text: &str, eintraege: &[Bytes], k: usize, leer_ab: usize) -> Op
     Some(ersetzt(text, von, bis, ""))
 }
 
-/// Ob der Leser `wert` in einem Katalog als endliche Zahl liest (auch `2*pi`).
+/// Ob der Leser `wert` in einer Tabelle als endliche Zahl liest (auch `2*pi`), wahlweise
+/// mit eigener Einheit (`235[MPa]`); ob die Einheit passt, prüft erst das Lesen.
 fn ist_wert(wert: &str) -> bool {
+    let zahl = crate::wertangabe::teile(wert).0;
     !wert.contains([',', '#', '\n', '\r'])
-        && (wert.parse::<f64>().is_ok_and(f64::is_finite) || lies_zahl(wert).is_ok())
+        && (zahl.parse::<f64>().is_ok_and(f64::is_finite) || lies_zahl(zahl).is_ok())
 }
 
 /// Zahl der Zeichen von `text` zwischen zwei Bytes.
@@ -499,7 +497,7 @@ impl Quelltext {
         let k = gefunden.spalte(spalte)?;
         let &(von, bis) = gefunden
             .tabelle
-            .zeile(&gefunden.text, &gefaltet(zeile.trim()))
+            .zeile(&gefaltet(zeile.trim()))
             .and_then(|z| gefunden.tabelle.reihen.get(z))
             .ok_or_else(|| gefunden.keine_zeile(zeile))?
             .werte
@@ -556,7 +554,7 @@ impl Quelltext {
         }
         // So steht der Name im Text: mit Anführungszeichen, wenn er sie braucht.
         let im_text = geschrieben(name);
-        if tabelle.zeile(text, &gefaltet(name)).is_some() {
+        if tabelle.zeile(&gefaltet(name)).is_some() {
             return Err(Aenderungsfehler::ZeileVergeben {
                 auswahl: tabelle.name.clone(),
                 zeile: name.to_owned(),
@@ -571,7 +569,7 @@ impl Quelltext {
         let davor = match ort {
             Zeilenort::Nach(zeile) => Some(
                 tabelle
-                    .zeile(text, &gefaltet(zeile.trim()))
+                    .zeile(&gefaltet(zeile.trim()))
                     .ok_or_else(|| gefunden.keine_zeile(zeile))?,
             ),
             Zeilenort::AmEnde => tabelle.zeilenzahl().checked_sub(1),
@@ -581,7 +579,7 @@ impl Quelltext {
         let vorlage = match vorlage {
             Some(zeile) => Some(
                 tabelle
-                    .zeile(text, &gefaltet(zeile.trim()))
+                    .zeile(&gefaltet(zeile.trim()))
                     .ok_or_else(|| gefunden.keine_zeile(zeile))?,
             ),
             None => davor,
@@ -599,15 +597,7 @@ impl Quelltext {
             });
         let werte = kopie.as_deref().unwrap_or(werte);
         gefunden.pruefe_werte(werte, erwartet)?;
-        let neu = if tabelle.ist_katalog {
-            self.mit_reihe(&gefunden, davor, &im_text, werte)
-        } else {
-            let (stelle, davor) = match davor.and_then(|k| tabelle.kopf.get(k)) {
-                Some(&(_, bis)) => (bis, ","),
-                None => (tabelle.nach_doppelpunkt, ""),
-            };
-            ersetzt(text, stelle, stelle, &format!("{davor} {im_text}"))
-        };
+        let neu = self.mit_reihe(&gefunden, davor, &im_text, werte);
         let vorlage = vorlage
             .and_then(|k| tabelle.zeilenname(k))
             .and_then(|(von, bis)| text.get(von..bis))
@@ -664,7 +654,9 @@ impl Quelltext {
             None => "  ".to_owned(),
         };
         zeile.push_str(name);
-        zeile.push(':');
+        if tabelle.ist_katalog {
+            zeile.push(':');
+        }
         for (k, wert) in werte.iter().enumerate() {
             if k > 0 {
                 zeile.push(',');
@@ -782,7 +774,7 @@ impl Quelltext {
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
         let gesucht = gefaltet(zeile.trim());
         let nummer = tabelle
-            .zeile(text, &gesucht)
+            .zeile(&gesucht)
             .ok_or_else(|| gefunden.keine_zeile(zeile))?;
         if tabelle.zeilenzahl() == 1 {
             return Err(Aenderungsfehler::LetzteZeile {
@@ -819,7 +811,7 @@ impl Quelltext {
             }
             _ => Vec::new(),
         };
-        let (katalog, entfernt) = if tabelle.ist_katalog {
+        let (katalog, entfernt) = {
             let reihe = tabelle
                 .reihen
                 .get(nummer)
@@ -844,10 +836,6 @@ impl Quelltext {
                 ersetzt(text, von, reihe.zeile.1, ""),
                 (erste + ab, k + 1 - ab),
             )
-        } else {
-            let neu = ohne_eintrag(text, &tabelle.kopf, nummer, tabelle.nach_doppelpunkt)
-                .ok_or_else(|| gefunden.unlesbar())?;
-            (neu, (erste, 0))
         };
         // Die Stufentabellen je Katalog verlieren ihre Spalte.
         let mut texte = Vec::new();
@@ -1012,7 +1000,6 @@ impl Quelltext {
         werte: &[&str],
     ) -> Result<Platz, Aenderungsfehler> {
         let gefunden = self.katalog(ebene, katalog)?;
-        gefunden.als_katalog()?;
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
         let groesse = groesse.trim();
         if self
@@ -1032,10 +1019,13 @@ impl Quelltext {
         gefunden.pruefe_werte(werte, tabelle.reihen.len())?;
         // Von hinten nach vorn, damit die Bytes davor gelten.
         let mut neu = text.clone();
+        // Ohne Spalten bekommen Kopf und Zeilen ihren Doppelpunkt.
+        let doppelpunkt = if tabelle.ist_katalog { "" } else { ":" };
         for (reihe, wert) in tabelle.reihen.iter().zip(werte).rev() {
             let (stelle, davor) = match reihe.werte.last() {
                 Some(&(_, bis)) => (bis, ", "),
-                None => (reihe.name.1 + 1, " "),
+                None if tabelle.ist_katalog => (reihe.name.1 + 1, " "),
+                None => (reihe.name.1, ": "),
             };
             neu.insert_str(stelle, &format!("{davor}{}", wert.trim()));
         }
@@ -1043,14 +1033,15 @@ impl Quelltext {
             Some(&(_, bis)) => (bis, ", "),
             None => (tabelle.nach_doppelpunkt, " "),
         };
+        let davor = format!("{doppelpunkt}{davor}");
         neu.insert_str(stelle, &format!("{davor}{groesse}"));
         self.setze_katalog(&gefunden, &neu)?;
         Ok(gefunden.platz)
     }
 
-    /// Nimmt die Spalte `quantity` mit ihren Werten aus dem Katalog; die Größe selbst
-    /// bleibt stehen. Die letzte Spalte bleibt, weil ein Katalog ohne Spalte nicht lesbar
-    /// ist. Kein Lesen des Modells, linear in der Länge des Texts.
+    /// Nimmt die Spalte `quantity` mit ihren Werten aus der Tabelle; die Größe selbst
+    /// bleibt stehen. Mit der letzten Spalte gehen auch die Doppelpunkte: Die Tabelle hat
+    /// dann nur noch Zeilennamen. Kein Lesen des Modells, linear in der Länge des Texts.
     ///
     /// # Errors
     /// [`Aenderungsfehler::UnbekannterName`] für den Katalog,
@@ -1067,13 +1058,26 @@ impl Quelltext {
         gefunden.als_katalog()?;
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
         let k = gefunden.spalte(groesse)?;
-        if tabelle.kopf.len() == 1 {
-            return Err(Aenderungsfehler::LetzteSpalte {
-                katalog: tabelle.name.clone(),
-            });
-        }
         // Von hinten nach vorn, damit die Bytes davor gelten.
         let mut neu = text.clone();
+        if tabelle.kopf.len() == 1 {
+            // Die letzte Spalte: Zeilen und Kopf verlieren alles ab dem Doppelpunkt.
+            for reihe in tabelle.reihen.iter().rev() {
+                let bis = reihe.werte.last().map_or(reihe.name.1, |w| w.1);
+                neu.replace_range(reihe.name.1..bis, "");
+            }
+            let kopf_bis = tabelle
+                .kopf
+                .last()
+                .map_or(tabelle.nach_doppelpunkt, |w| w.1);
+            let doppelpunkt = text
+                .get(..tabelle.nach_doppelpunkt)
+                .and_then(|t| t.rfind(':'))
+                .ok_or_else(|| gefunden.unlesbar())?;
+            neu.replace_range(doppelpunkt..kopf_bis, "");
+            self.setze_katalog(&gefunden, &neu)?;
+            return Ok(gefunden.platz);
+        }
         for reihe in tabelle.reihen.iter().rev() {
             neu = ohne_eintrag(&neu, &reihe.werte, k, reihe.name.1 + 1)
                 .ok_or_else(|| gefunden.unlesbar())?;

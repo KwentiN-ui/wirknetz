@@ -792,14 +792,14 @@ fn bedeutung_text(name: &impl std::fmt::Display, bedeutung: &Bedeutung) -> Strin
         }
         Bedeutung::Auswahl { werte } => {
             t!(
-                format!("Auswahl {}: {}", n, werte.join(", ")),
-                format!("choice {}: {}", n, werte.join(", "))
+                format!("Variantentabelle {}: {}", n, werte.join(", ")),
+                format!("variant table {}: {}", n, werte.join(", "))
             )
         }
         Bedeutung::Katalog { zeilen } => {
             t!(
-                format!("Katalog {} mit {} Zeilen", n, zeilen.len()),
-                format!("catalog {} with {} rows", n, zeilen.len())
+                format!("Variantentabelle {} mit {} Zeilen", n, zeilen.len()),
+                format!("variant table {} with {} rows", n, zeilen.len())
             )
         }
         Bedeutung::Wert { auswahl } => {

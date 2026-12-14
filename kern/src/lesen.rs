@@ -2,9 +2,10 @@
 //!
 //! ```text
 //! quantity <name> [<einheit>] [<von>..<bis>] [integer|from <wert>, ...] ["Beschreibung"]
-//! choice <Name>: <zeile>, <zeile>, ...
-//! catalog <Name>: <größe>, <größe>, ...
-//!   <zeile>: <wert>, <wert>, ...        (<zeile>: S235 oder "6204")
+//! variants <Name>
+//!   <zeile>                             (<zeile>: S235 oder "6204")
+//! variants <Name>: <größe> [<einheit>], <größe>, ...
+//!   <zeile>: <wert>, <wert>, ...
 //! block <Name>: <ausdruck> = <ausdruck>
 //! block <Name>: <ausdruck> <= <ausdruck>
 //! block <Name>: depends a, b, c
@@ -39,22 +40,24 @@
 //! Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
 //! `#` leitet einen Kommentar ein (außer in einer Beschreibung), Leerzeilen sind erlaubt.
 //! Größen dürfen in der Datei auch nach den Blöcken stehen, die sie benutzen:
-//! Zuerst werden alle `quantity`- und `choice`-Zeilen gelesen, dann die Kataloge, dann
+//! Zuerst werden alle `quantity`-Zeilen gelesen, dann die Variantentabellen, dann
 //! die Teile, danach Blöcke, Punkte und Datenreihen.
 //!
 //! Eine Größe nimmt mit `integer` nur ganze Zahlen ihres Bereichs an, mit `from` nur die Werte
-//! der Liste (streng steigend; ohne Bereich folgt er aus der Liste). Eine Auswahl ist eine
-//! Größe ohne Zahl: Ihr Wert ist einer ihrer Zeilennamen, ein Punkt setzt ihn mit
-//! `Werkstoff = S235`. Ein Katalog ist eine Auswahl, deren Zeilen (die direkt folgenden
-//! Zeilen `<zeile>: <wert>, ...`) je Spaltengröße einen Wert tragen; er legt je Spalte einen
+//! der Liste (streng steigend; ohne Bereich folgt er aus der Liste). Eine Variantentabelle
+//! (`variants`) ist eine Größe ohne Zahl: Ihr Wert ist einer ihrer Zeilennamen (die direkt
+//! folgenden Zeilen), ein Punkt setzt ihn mit `Werkstoff = S235`, eine Frage mit
+//! `known Werkstoff = S235`. Mit Spalten (ein Katalog) trägt jede Zeile
+//! (`<zeile>: <wert>, ...`) je Spaltengröße einen Wert; eine Einheit im Kopf
+//! (`Re [MPa]`) gilt für Zahlen ohne eigene Einheit; er legt je Spalte einen
 //! Block `Name (spalte)` an ([`crate::Inhalt::Katalogspalte`]). Spalten eines Katalogs sind
 //! Größen dieses Sichtbereichs, keine Pfade in Teile.
 //!
 //! Der Name einer Zeile ist ohne Anführungszeichen ein Bezeichner wie der Name einer Größe
 //! (`S235`) und in Anführungszeichen jeder Text ohne Anführungszeichen und Zeilenumbruch
 //! (`"6204"`, `"8.8"`, `"M10x1,5"`, `"IPE 200"`); `"M12"` und `M12` sind derselbe Name.
-//! Das gilt überall, wo eine Zeile genannt wird: unter `catalog`, nach `choice`, als Wahl
-//! in `point` und in `pick` einer Frage, nach `is` in einer Bedingung und in der Zeile
+//! Das gilt überall, wo eine Zeile genannt wird: unter `variants`, als Wahl
+//! in `point` und unter `known` einer Frage, nach `is` in einer Bedingung und in der Zeile
 //! `per:` einer Stufentabelle, siehe [`crate::zeilenname`].
 //!
 //! Eine Datenreihe beginnt mit `data` und ihren Spalten. Danach, unter ihrem Namen:
@@ -89,13 +92,12 @@ pub(crate) mod feld;
 /// Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser Liste: Die Meldung
 /// [`LeseUrsache::UnbekannteZeile`] und [`crate::vorschlag`] nehmen sie von hier. Zeilen
 /// unter `cases` und `steps` beginnen dazu mit `if`, `per`, `upto` oder `else`.
-pub const ZEILENANFAENGE: [&str; 21] = [
+pub const ZEILENANFAENGE: [&str; 20] = [
     "quantity",
     "domain",
     "port",
     "flow",
-    "choice",
-    "catalog",
+    "variants",
     "block",
     "cases",
     "steps",
@@ -112,6 +114,9 @@ pub const ZEILENANFAENGE: [&str; 21] = [
     "symbol",
     "end",
 ];
+
+/// Das Wort einer Variantentabelle (`variants Name: spalte, …` oder `variants Name`).
+pub const VARIANTEN: &str = "variants";
 
 /// Die Wörter der Zeilen unter `cases` und `steps`.
 pub(crate) const FALLWOERTER: [&str; 4] = ["if", "per", "upto", "else"];
@@ -759,28 +764,28 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::KatalogzeileUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\" ist keine Katalogzeile der Form Name: wert, wert, ...",
-                "\"{text}\" is not a catalog row of the form Name: value, value, ..."
+                "\"{text}\" ist keine Tabellenzeile der Form Name: wert, wert, ...",
+                "\"{text}\" is not a table row of the form Name: value, value, ..."
             ),
             Self::Zeilenname(fehler) => write!(f, "{fehler}"),
             Self::Beschreibung(fehler) => write!(f, "{fehler}"),
             Self::UnbekannteAuswahlzeile { auswahl, zeile } => {
                 schreibe!(
                     f,
-                    "Auswahl \"{auswahl}\" hat keine Zeile \"{zeile}\"",
-                    "choice \"{auswahl}\" has no row \"{zeile}\""
+                    "Variantentabelle \"{auswahl}\" hat keine Zeile \"{zeile}\"",
+                    "variant table \"{auswahl}\" has no row \"{zeile}\""
                 )
             }
             Self::KeineAuswahl { name } => schreibe!(
                 f,
-                "\"{name}\" ist keine Auswahl; `is` und `per` gehen nur mit einer Auswahl",
-                "\"{name}\" is not a choice; `is` and `per` only work with a choice"
+                "\"{name}\" ist keine Variantentabelle; `is` und `per` gehen nur mit einer",
+                "\"{name}\" is not a variant table; `is` and `per` only work with one"
             ),
             Self::SpaltenUngleichAuswahl { auswahl, spalten } => schreibe!(
                 f,
-                "die Spalten \"{spalten}\" sind nicht genau die Zeilen der Auswahl \"{auswahl}\", \
+                "die Spalten \"{spalten}\" sind nicht genau die Zeilen der Tabelle \"{auswahl}\", \
                  jede einmal",
-                "the columns \"{spalten}\" are not exactly the rows of the choice \"{auswahl}\", \
+                "the columns \"{spalten}\" are not exactly the rows of the table \"{auswahl}\", \
                  each once"
             ),
             Self::JeZeileFehlt { auswahl } => schreibe!(
@@ -970,7 +975,7 @@ enum Namensart {
     Groesse,
     Auswahl,
     Datenreihe,
-    /// Eine Zeile eines Katalogs, als `catalog/zeile`.
+    /// Eine Zeile einer Variantentabelle, als `tabelle/zeile`.
     Zeile,
 }
 
@@ -1098,7 +1103,7 @@ impl<'k, 'a> Sammler<'k, 'a> {
                     feld::name_und_lauf(wort).map_or(wort, |(name, _)| name),
                 )
             }
-            "choice" | "catalog" => (Namensart::Auswahl, nach_doppelpunkt()),
+            "variants" => (Namensart::Auswahl, tabellenkopf(zeile.rest).0),
             "data" => (Namensart::Datenreihe, nach_doppelpunkt()),
             "part" => {
                 let name = nach_doppelpunkt();
@@ -1610,14 +1615,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
             "domain" => {
                 feld::lies_lauf(zeile, bauer, sammler, offen)?;
             }
-            "choice" => {
-                let ergebnis = lies_auswahl(zeile.rest, bauer);
-                if let Some((id, name)) = sammler.element(zeile, ergebnis)? {
-                    let fundort = sammler.fundort(name, zeile.nummer, zeile.nummer);
-                    bauer.fundort(Element::Auswahl(id), fundort);
-                }
-            }
-            "catalog" => {
+            "variants" => {
                 let anfang = naechste;
                 while zeilen
                     .get(naechste)
@@ -1685,7 +1683,7 @@ fn lies_bereich(
     for (kopf, reihen) in kataloge {
         let mut zeilenfehler = Vec::new();
         let ergebnis = lies_katalog(kopf.rest, reihen, bauer, &mut zeilenfehler);
-        let katalog = kopf.rest.split_once(':').map_or("", |(n, _)| n.trim());
+        let katalog = tabellenkopf(kopf.rest).0;
         for (fehler, gemeint) in zeilenfehler {
             if let Some(zeile) = gemeint {
                 sammler.zeile_fehlt(katalog, &zeile);
@@ -1798,7 +1796,7 @@ fn lies_bereich(
             }
             continue;
         }
-        if zeile.wort == "catalog" {
+        if zeile.wort == "variants" {
             // Seine Zeilen sind gelesen; auch `6204: 1` ist hier keine Zeile ohne Kennlinie.
             while zeilen
                 .get(naechste)
@@ -1891,15 +1889,14 @@ fn lies_bereich(
 }
 
 /// Ob ein erstes Wort eine Zeile eigener Art beginnt (Schlüsselwort, Fallzeile oder
-/// Stützpunkt); alle anderen Zeilen nach `catalog` sind seine Zeilen.
+/// Stützpunkt); alle anderen Zeilen nach `variants` sind seine Zeilen.
 pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
     matches!(
         wort,
         "quantity"
             | "port"
             | "domain"
-            | "choice"
-            | "catalog"
+            | "variants"
             | "block"
             | "part"
             | "point"
@@ -1972,52 +1969,116 @@ fn eintrag_in<'a>(text: &'a str, name: &str, vorkommen: usize) -> Option<&'a str
         .nth(vorkommen)
 }
 
-/// Liest `choice Name: zeile, zeile, ...`; gibt Kennung und Namen.
-fn lies_auswahl<'a>(
-    rest: &'a str,
-    bauer: &mut ModellBauer,
-) -> Result<(AuswahlId, &'a str), Roh<'a>> {
-    let (name, text) = name_und_rest(rest).an(rest)?;
-    let zeilen = eintraege(text)
-        .map(|e| zeilenname(e).map(|z| z.name.to_owned()))
-        .collect::<Result<_, _>>()?;
-    let id = bauer.auswahl(name, zeilen).map_err(|f| {
-        let stueck = match &f {
-            ModellFehler::DoppelteZeile { zeile, .. } => eintrag_in(text, zeile, 1),
-            ModellFehler::UngueltigeZeile { zeile, .. } => eintrag_in(text, zeile, 0),
-            ModellFehler::AuswahlOhneZeile { .. } => Some(text),
-            _ => None,
-        };
-        roh(stueck.unwrap_or(name), f)
-    })?;
-    Ok((id, name))
+/// Der Kopf einer Tabelle `variants Name: spalte, …` ohne das Wort: der Name und der Text
+/// der Spalten; ohne Doppelpunkt (`variants Name`) hat sie keine Spalten.
+pub(crate) fn tabellenkopf(rest: &str) -> (&str, Option<&str>) {
+    match rest.split_once(':') {
+        Some((name, spalten)) => (name.trim(), Some(spalten.trim())),
+        None => (rest.trim(), None),
+    }
 }
 
-/// Eine Zeile eines Katalogs: ihr Name und ihre Werte, oder warum sie nicht zählt.
+/// Eine Spalte im Kopf einer Tabelle: der Name der Größe und, wenn dahinter eine steht,
+/// die Einheit in eckigen Klammern (`Re [MPa]`), beide ohne Leerraum am Rand.
+pub(crate) fn tabellenspalte(eintrag: &str) -> (&str, Option<&str>) {
+    let eintrag = eintrag.trim();
+    if let Some(ohne) = eintrag.strip_suffix(']')
+        && let Some((name, einheit)) = ohne.split_once('[')
+    {
+        return (name.trim(), Some(einheit.trim()));
+    }
+    (eintrag, None)
+}
+
+/// Eine Zeile einer Tabelle: ihr Name (vor dem ersten Doppelpunkt außerhalb von
+/// Anführungszeichen) und der Text ihrer Zellen. Ohne Doppelpunkt ist die ganze Zeile der
+/// Name und die Zeile hat keine Zellen.
+pub(crate) fn tabellenzeile(ganz: &str) -> (&str, Option<&str>) {
+    match teile_einmal(ganz, ':') {
+        Some((name, zellen)) => (name.trim(), Some(zellen.trim())),
+        None => (ganz.trim(), None),
+    }
+}
+
+/// Eine Spalte einer gelesenen Tabelle: ihre Größe und die Einheit im Kopf.
+struct Kopfspalte<'a> {
+    groesse: GroesseId,
+    /// Die Einheit im Kopf, wie sie dasteht.
+    einheit: Option<&'a str>,
+}
+
+/// Liest eine Zelle einer Spalte in der Einheit der Spaltengröße: eine Zahl (oder eine
+/// Rechnung mit Zahlen wie `2*pi`) in der Einheit des Kopfs oder, ohne sie, in der der
+/// Größe, oder eine Zahl mit eigener Einheit (`235[MPa]`).
+fn lies_zelle<'a>(
+    text: &'a str,
+    spalte: &Kopfspalte<'_>,
+    bauer: &ModellBauer,
+) -> Result<f64, Roh<'a>> {
+    let groesse = bauer.groesse_von(spalte.groesse).ok_or_else(|| {
+        roh(
+            text,
+            LeseUrsache::KatalogzeileUnlesbar {
+                text: text.to_owned(),
+            },
+        )
+    })?;
+    let wertfehler = |f| {
+        roh(
+            text,
+            LeseUrsache::Wert {
+                groesse: groesse.name().to_owned(),
+                fehler: Box::new(f),
+            },
+        )
+    };
+    match crate::wertangabe::teile(text) {
+        (zahl, Some(einheit)) => {
+            let x = stuetzwert(zahl, Seite::Rechts)?;
+            crate::wertangabe::umgerechnet(x, einheit, groesse).map_err(wertfehler)
+        }
+        (zahl, None) => {
+            let x = stuetzwert(zahl, Seite::Rechts)?;
+            match spalte.einheit {
+                Some(einheit) => {
+                    crate::wertangabe::umgerechnet(x, einheit, groesse).map_err(wertfehler)
+                }
+                None => Ok(x),
+            }
+        }
+    }
+}
+
+/// Eine Zeile einer Tabelle: ihr Name und ihre Werte, oder warum sie nicht zählt.
 fn lies_katalogzeile<'a>(
     reihe: &Zeile<'a>,
     katalog: &str,
-    spalten: usize,
+    spalten: &[Kopfspalte<'_>],
+    bauer: &ModellBauer,
 ) -> Result<(Geschrieben<'a>, Vec<f64>), Roh<'a>> {
     let ganz = reihe.ganz;
-    let (vorn, werte) = teile_einmal(ganz, ':').ok_or_else(|| {
-        // Ein offenes Anführungszeichen verschluckt den Doppelpunkt.
-        let ursache = if ganz.starts_with('"') && ganz.matches('"').count() == 1 {
-            LeseUrsache::Zeilenname(Zeilennamenfehler::Offen {
+    // Ein offenes Anführungszeichen verschluckt den Doppelpunkt.
+    if ganz.starts_with('"') && ganz.matches('"').count() % 2 == 1 {
+        let ursache = if ganz.matches('"').count() == 1 {
+            Zeilennamenfehler::Offen {
                 text: ganz.to_owned(),
-            })
-        } else if ganz.starts_with('"') {
-            // Ein Anführungszeichen im Namen: Die Paare gehen nicht auf.
-            LeseUrsache::Zeilenname(Zeilennamenfehler::Unlesbar {
-                text: ganz.to_owned(),
-            })
+            }
         } else {
-            LeseUrsache::KatalogzeileUnlesbar {
+            Zeilennamenfehler::Unlesbar {
                 text: ganz.to_owned(),
             }
         };
-        roh(ganz, ursache)
-    })?;
+        return Err(roh(ganz, LeseUrsache::Zeilenname(ursache)));
+    }
+    let (vorn, zellen) = tabellenzeile(ganz);
+    if zellen.is_none() && !spalten.is_empty() {
+        return Err(roh(
+            ganz,
+            LeseUrsache::KatalogzeileUnlesbar {
+                text: ganz.to_owned(),
+            },
+        ));
+    }
     // Erst der Name: Sein Fehler ist die Ursache, auch wenn danach noch etwas nicht passt.
     let zeile = zeilenname(vorn)?;
     if !zeilenname::ist_zeilenname(zeile.name) {
@@ -2029,31 +2090,58 @@ fn lies_katalogzeile<'a>(
             },
         ));
     }
-    let werte = eintraege(werte)
-        .map(|w| stuetzwert(w, Seite::Rechts))
-        .collect::<Result<Vec<f64>, _>>()?;
-    if werte.len() != spalten {
+    let texte: Vec<&str> = zellen.map(|z| zellen_von(z).collect()).unwrap_or_default();
+    if texte.len() != spalten.len() {
         return Err(roh(
             zeile.stueck,
             ModellFehler::KatalogzeileUnvollstaendig {
                 katalog: katalog.to_owned(),
                 zeile: zeile.name.to_owned(),
-                erwartet: spalten,
-                gefunden: werte.len(),
+                erwartet: spalten.len(),
+                gefunden: texte.len(),
             },
         ));
     }
+    let werte = texte
+        .iter()
+        .zip(spalten)
+        .map(|(text, spalte)| lies_zelle(text, spalte, bauer))
+        .collect::<Result<Vec<f64>, _>>()?;
     Ok((zeile, werte))
+}
+
+/// Die Zellen einer Zeile einer Tabelle als Stücke ohne Leerraum am Rand: Ein Komma
+/// trennt nur außerhalb von Anführungszeichen, runden und eckigen Klammern.
+pub(crate) fn zellen_von(text: &str) -> impl Iterator<Item = &str> {
+    let mut stuecke = Vec::new();
+    let mut tiefe = 0_usize;
+    let mut in_text = false;
+    let mut anfang = 0;
+    for (i, z) in text.char_indices() {
+        match z {
+            '"' => in_text = !in_text,
+            '(' | '[' if !in_text => tiefe += 1,
+            ')' | ']' if !in_text => tiefe = tiefe.saturating_sub(1),
+            ',' if !in_text && tiefe == 0 => {
+                stuecke.push(&text[anfang..i]);
+                anfang = i + 1;
+            }
+            _ => {}
+        }
+    }
+    stuecke.push(&text[anfang..]);
+    stuecke.into_iter().map(str::trim).filter(|e| !e.is_empty())
 }
 
 /// Ein gelesener Katalog: die Kennung seiner Auswahl, sein Name und seine guten Zeilen.
 type GelesenerKatalog<'a> = (AuswahlId, &'a str, Vec<Zeile<'a>>);
 
-/// Liest einen Katalog: den Kopf `Name: spalte, ...` und seine Zeilen `row: wert, ...`.
+/// Liest eine Tabelle: den Kopf `Name: spalte, ...` (oder nur `Name`) und ihre Zeilen
+/// `zeile: wert, ...` (ohne Spalten nur `zeile`).
 ///
 /// Eine Zeile, die nicht lesbar ist (Name, Werte, Zahl der Werte, doppelt), kommt mit
-/// genau einem Fehler nach `zeilenfehler` und zählt nicht; der Katalog besteht aus den
-/// übrigen. `Ok(None)`, wenn so keine Zeile bleibt: Dann fehlt der Katalog, ohne weiteren
+/// genau einem Fehler nach `zeilenfehler` und zählt nicht; die Tabelle besteht aus den
+/// übrigen. `Ok(None)`, wenn so keine Zeile bleibt: Dann fehlt die Tabelle, ohne weiteren
 /// Fehler.
 fn lies_katalog<'a>(
     kopf: &'a str,
@@ -2061,16 +2149,54 @@ fn lies_katalog<'a>(
     bauer: &mut ModellBauer,
     zeilenfehler: &mut Vec<(Roh<'a>, Option<String>)>,
 ) -> Result<Option<GelesenerKatalog<'a>>, Roh<'a>> {
-    let (name, text) = name_und_rest(kopf).an(kopf)?;
-    let spalten = liste(&|n| bauer.groesse_id(n), text)?;
+    let (name, text) = tabellenkopf(kopf);
+    let text = text.unwrap_or_default();
+    let mut spalten = Vec::new();
+    for eintrag in eintraege(text) {
+        let (groesse, einheit) = tabellenspalte(eintrag);
+        let id = bauer.groesse_id(groesse).ok_or_else(|| {
+            roh(
+                groesse,
+                LeseUrsache::UnbekannteGroesse {
+                    name: groesse.to_owned(),
+                },
+            )
+        })?;
+        if let Some(einheit) = einheit {
+            // Die Einheit im Kopf muss zur Größe passen.
+            let g = bauer.groesse_von(id).ok_or_else(|| {
+                roh(
+                    groesse,
+                    LeseUrsache::UnbekannteGroesse {
+                        name: groesse.to_owned(),
+                    },
+                )
+            })?;
+            crate::wertangabe::umgerechnet(1.0, einheit, g).map_err(|f| {
+                roh(
+                    einheit,
+                    LeseUrsache::Wert {
+                        groesse: g.name().to_owned(),
+                        fehler: Box::new(f),
+                    },
+                )
+            })?;
+        }
+        spalten.push(Kopfspalte {
+            groesse: id,
+            einheit,
+        });
+    }
     let katalog = gefaltet(name);
     let mut eintraege_: Vec<(String, Vec<f64>)> = Vec::with_capacity(reihen.len());
     let mut gute = Vec::with_capacity(reihen.len());
     for reihe in reihen {
         // Der Name, den die Zeile wohl tragen sollte: Wer ihn wählt, meldet eine Folge.
-        let gemeint = teile_einmal(reihe.ganz, ':')
-            .map(|(vorn, _)| gefaltet(zeilenname::ohne_anfuehrungszeichen(vorn)).into_owned());
-        let gelesen = lies_katalogzeile(reihe, &katalog, spalten.len()).and_then(|(z, werte)| {
+        let gemeint = gefaltet(zeilenname::ohne_anfuehrungszeichen(
+            tabellenzeile(reihe.ganz).0,
+        ))
+        .into_owned();
+        let gelesen = lies_katalogzeile(reihe, &katalog, &spalten, bauer).and_then(|(z, werte)| {
             let gefalteter = gefaltet(z.name);
             if eintraege_.iter().any(|(n, _)| *n == gefalteter) {
                 return Err(roh(
@@ -2088,42 +2214,57 @@ fn lies_katalog<'a>(
                 eintraege_.push(eintrag);
                 gute.push(*reihe);
             }
-            Err(fehler) => zeilenfehler.push((fehler, gemeint)),
+            Err(fehler) => zeilenfehler.push((fehler, Some(gemeint))),
         }
     }
     if eintraege_.is_empty() && !zeilenfehler.is_empty() {
         return Ok(None);
     }
-    // Was bleibt, gehört zum Kopf: keine Spalte, doppelte Spalte, keine Zeile.
+    // Was bleibt, gehört zum Kopf: doppelte Spalte, keine Zeile.
     let stueck = |fehler: &ModellFehler| -> &'a str {
         match fehler {
             ModellFehler::DoppelteKatalogspalte { groesse, .. } => {
                 eintrag_in(text, groesse, 1).unwrap_or(name)
             }
-            ModellFehler::KatalogOhneSpalte { .. } => kopf,
             _ => name,
         }
     };
-    let id = bauer
-        .katalog(name, &spalten, &eintraege_)
-        .map_err(|f| roh(stueck(&f), f))?;
+    let id = if spalten.is_empty() {
+        let namen = eintraege_.into_iter().map(|(n, _)| n).collect();
+        bauer.auswahl(name, namen).map_err(|f| roh(stueck(&f), f))?
+    } else {
+        let ids: Vec<GroesseId> = spalten.iter().map(|s| s.groesse).collect();
+        let einheiten = spalten
+            .iter()
+            .map(|s| s.einheit.map(std::sync::Arc::from))
+            .collect();
+        bauer
+            .katalog_mit_einheiten(name, &ids, einheiten, &eintraege_)
+            .map_err(|f| roh(stueck(&f), f))?
+    };
     Ok(Some((id, name, gute)))
 }
 
-/// Die Stellen eines gelesenen Katalogs: die Spalten des Kopfs und je Zeile Name und Werte.
+/// Die Stellen einer gelesenen Tabelle: die Spalten des Kopfs und je Zeile Name und Werte.
 fn katalogstellen(kopf: &str, reihen: &[Zeile<'_>], sammler: &Sammler<'_, '_>) -> Katalogstellen {
     let stelle = |stueck: &str| sammler.karten.stelle(stueck);
     Katalogstellen {
-        spalten: kopf
-            .split_once(':')
-            .map(|(_, spalten)| eintraege(spalten).map(stelle).collect())
+        spalten: tabellenkopf(kopf)
+            .1
+            .map(|spalten| {
+                eintraege(spalten)
+                    .map(|e| stelle(tabellenspalte(e).0))
+                    .collect()
+            })
             .unwrap_or_default(),
         zeilen: reihen
             .iter()
-            .filter_map(|reihe| teile_einmal(reihe.ganz, ':'))
+            .map(|reihe| tabellenzeile(reihe.ganz))
             .map(|(name, werte)| Katalogzeilenstellen {
-                name: stelle(name.trim()),
-                werte: eintraege(werte).map(stelle).collect(),
+                name: stelle(name),
+                werte: werte
+                    .map(|w| zellen_von(w).map(stelle).collect())
+                    .unwrap_or_default(),
             })
             .collect(),
     }

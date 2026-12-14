@@ -3,7 +3,7 @@
 //! [`Quelltext::formatiert`] gibt den formatierten Text der ganzen Datei, ohne den
 //! Quelltext zu ändern. Die Regeln sind fest:
 //! - Einrückung vier Leerzeichen je Ebene: in `component … ende` und für die Zeilen unter
-//!   `catalog`, `cases`, `steps` und `curve`.
+//!   `variants`, `cases`, `steps` und `curve`.
 //! - Ein Leerzeichen um `=`, die Vergleiche, zweistelliges `+` und `-` und `|`, eines nach
 //!   jedem Komma; keines um `*`, `/`, `^`, innen an Klammern und nach einem Vorzeichen.
 //! - Aufeinanderfolgende `quantity`- und `port`-Zeilen stehen gemeinsam in Spalten (Name, Einheit, Art mit Bereich
@@ -670,7 +670,7 @@ fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'
 fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
     let liste = |f: fn(&str) -> String| glieder(rest).into_iter().map(f).collect::<Vec<_>>();
     Some(match wort {
-        Fragewort::Bekannt | Fragewort::Wahl => liste(paar).join(", "),
+        Fragewort::Bekannt => liste(paar).join(", "),
         Fragewort::Bereich => liste(|glied| match glied.split_once('=') {
             Some((name, spanne)) => {
                 let spanne: String = spanne.split_whitespace().collect();
@@ -871,7 +871,7 @@ fn forme(text: &str) -> Form {
         "row" | "uncertainty" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             Form::Messung(einzeln(kopf, eintraege(nach)))
         }),
-        "choice" | "data" => benannt().map_or(Form::Wie, |(kopf, nach)| {
+        "data" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             mit(kopf, eintraege(nach).join(", "))
         }),
         "point" => benannt().map_or(Form::Wie, |(kopf, nach)| {
@@ -904,7 +904,19 @@ fn forme(text: &str) -> Form {
         w if crate::werkzeug::Werkzeugart::von(w).is_some() => {
             forme_werkzeug(wort, rest, kommentar, zeilen)
         }
-        "catalog" | "cases" | "steps" | "curve" => benannt()
+        crate::lesen::VARIANTEN => {
+            let (name, spalten) = crate::lesen::tabellenkopf(rest);
+            if name.is_empty() {
+                return Form::Wie;
+            }
+            let kopf = match spalten {
+                Some(_) => format!("{wort} {}:", woerter(name)),
+                None => format!("{wort} {}", woerter(name)),
+            };
+            forme_tabelle(art, kopf, spalten.unwrap_or_default(), kommentar, zeilen)
+                .unwrap_or(Form::Wie)
+        }
+        "cases" | "steps" | "curve" => benannt()
             .and_then(|(kopf, nach)| forme_tabelle(art, kopf, nach, kommentar, zeilen))
             .unwrap_or(Form::Wie),
         _ => Form::Wie,
@@ -951,7 +963,14 @@ fn forme_tabelle<'a>(
     zeilen: impl Iterator<Item = &'a str>,
 ) -> Option<Form> {
     let nach = match art {
-        "catalog" => eintraege(nach).join(", "),
+        crate::lesen::VARIANTEN => eintraege(nach)
+            .into_iter()
+            .map(|e| match crate::lesen::tabellenspalte(&e) {
+                (name, Some(einheit)) => format!("{name} [{einheit}]"),
+                (name, None) => name.to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
         _ => woerter(nach),
     };
     let mut fertig = vec![Zeile::ganz(
@@ -976,14 +995,30 @@ fn forme_tabelle<'a>(
             continue;
         }
         davor_leer = false;
+        if art == crate::lesen::VARIANTEN {
+            // Eine Zeile einer Tabelle: ohne Spalten nur ihr Name, sonst die Zellen in
+            // Spalten (ein Komma in Klammern trennt keine Zellen).
+            let (vor, nach) = crate::lesen::tabellenzeile(inhalt);
+            fertig.push(Zeile {
+                tiefe: 1,
+                kopf: match nach {
+                    Some(_) => format!("{}:", zeilenname_form(vor)),
+                    None => zeilenname_form(vor),
+                },
+                zellen: nach
+                    .map(|n| crate::lesen::zellen_von(n).map(formel).collect())
+                    .unwrap_or_default(),
+                kommentar: kommentar.to_owned(),
+            });
+            continue;
+        }
         let (vor, nach) = zeilenname::teile_einmal(inhalt, ':')?;
         let werte = match art {
             "steps" if vor.trim() == "per" => eintraege(nach),
-            "catalog" | "steps" => nach.split(',').map(formel).collect(),
+            "steps" => nach.split(',').map(formel).collect(),
             _ => vec![formel(nach)],
         };
         let kopf = match art {
-            "catalog" => zeilenname_form(vor),
             "steps" => woerter(vor),
             _ => formel(vor),
         };

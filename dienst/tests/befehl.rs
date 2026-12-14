@@ -913,7 +913,7 @@ fn auswahl_im_blockeditor() {
         Ebenenwahl::Oberste,
         Befehl::Auswahltext {
             auswahl: "Werkstoff".to_owned(),
-            text: "catalog Stahl: F\n    S235: 235\n    S355: 355".to_owned(),
+            text: "variants Stahl: F\n    S235: 235\n    S355: 355".to_owned(),
         },
     );
     let Befehlsergebnis::Gespeichert { waehle, .. } = &erg else {
@@ -921,8 +921,8 @@ fn auswahl_im_blockeditor() {
     };
     assert_eq!(waehle.as_deref(), Some("auswahl:Stahl"));
     let t = text(&ord, "m.wn");
-    assert!(t.contains("catalog Stahl: F\n    S235: 235\n"), "{t}");
-    assert!(!t.contains("choice Werkstoff"), "{t}");
+    assert!(t.contains("variants Stahl: F\n    S235: 235\n"), "{t}");
+    assert!(!t.contains("variants Werkstoff"), "{t}");
 
     let erg = befehl(
         &ord,
@@ -938,7 +938,7 @@ fn auswahl_im_blockeditor() {
         matches!(erg, Befehlsergebnis::Gespeichert { .. }),
         "{erg:?}"
     );
-    assert!(text(&ord, "m.wn").contains("catalog Stahl: F, A"));
+    assert!(text(&ord, "m.wn").contains("variants Stahl: F, A"));
 }
 
 /// Kurzform `quantity A [m^2] = Formel`: im Bild ein Größenknoten mit Formel und Linien zu

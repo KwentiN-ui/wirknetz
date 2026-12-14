@@ -915,7 +915,6 @@ fn vorschlaege_im_abschnitt() {
             "find",
             "checks",
             "start",
-            "pick",
             "block",
             "cases",
             "steps",
@@ -940,12 +939,10 @@ fn vorschlaege_im_abschnitt() {
         (v.ort, texte(&v)),
         (Vorschlagsort::Punkte, vec!["Beispielkran"])
     );
-    let v = vorschlaege(&mit("    pick "), "    pick ");
-    assert_eq!(
-        (v.ort, texte(&v)),
-        (Vorschlagsort::Auswahlen, vec!["Werkstoff"])
-    );
-    let v = vorschlaege(&mit("    pick Werkstoff = "), "    pick Werkstoff = ");
+    // Unter `known` stehen Größen und Variantentabellen.
+    let v = vorschlaege(&mit("    known "), "    known ");
+    assert!(texte(&v).contains(&"Werkstoff"), "{:?}", texte(&v));
+    let v = vorschlaege(&mit("    known Werkstoff = "), "    known Werkstoff = ");
     assert_eq!(
         (v.ort, texte(&v)),
         (Vorschlagsort::Werte, vec!["S235", "S355", "S460"])

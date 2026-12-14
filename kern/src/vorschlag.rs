@@ -300,7 +300,7 @@ impl Verzeichnis {
             .map_or(0, |(i, _)| i)
     }
 
-    /// Der Kopf (`catalog`, `cases`, `steps`, `curve`), unter dem die Zeile stehen
+    /// Der Kopf (`variants`, `cases`, `steps`, `curve`), unter dem die Zeile stehen
     /// kann, mit seiner Zeile: Zwischen ihm und der Zeile stehen nur seine Zeilen.
     fn kopf_ueber(&self, zeile: usize) -> Option<(Reihenart, Zeile<'_>)> {
         let mut dazwischen: Vec<&str> = Vec::new();
@@ -787,8 +787,21 @@ impl Verzeichnis {
             Fragewort::Block | Fragewort::Faelle | Fragewort::Stufen | Fragewort::Kennlinie => {
                 return InFrage::WieImModell;
             }
-            Fragewort::Bekannt
-            | Fragewort::Spanne
+            Fragewort::Bekannt => match eintrag.split_once('=') {
+                // `known Tabelle = ` bietet die Zeilen der Tabelle an.
+                Some((auswahl, gewaehlt)) => {
+                    let werte = self.werte(0, auswahl.trim());
+                    (gewaehlt.trim().is_empty() && ohne_pfad && !werte.is_empty())
+                        .then_some((Vorschlagsort::Werte, werte))
+                }
+                None => frei.then(|| {
+                    (
+                        Vorschlagsort::Groessen,
+                        self.namen(0, pfad, Namen::jede(true, true), &genannt),
+                    )
+                }),
+            },
+            Fragewort::Spanne
             | Fragewort::Bereich
             | Fragewort::Streuung
             | Fragewort::Konstant
@@ -807,23 +820,6 @@ impl Verzeichnis {
                     })
                     .map(|_| (Vorschlagsort::Groessen, self.namen(0, pfad, groessen, &[])))
             }
-            Fragewort::Wahl => match eintrag.split_once('=') {
-                Some((auswahl, gewaehlt)) => {
-                    let werte = self.werte(0, auswahl.trim());
-                    (gewaehlt.trim().is_empty() && ohne_pfad && !werte.is_empty())
-                        .then_some((Vorschlagsort::Werte, werte))
-                }
-                None => frei.then(|| {
-                    let alles = Namen::jede(true, true);
-                    (
-                        Vorschlagsort::Auswahlen,
-                        self.namen(0, pfad, alles, &genannt)
-                            .into_iter()
-                            .filter(|v| v.art != Vorschlagsart::Groesse)
-                            .collect(),
-                    )
-                }),
-            },
             Fragewort::Nachweise => Some({
                 let genannt: Vec<_> = glieder(liste).into_iter().map(gefaltet).collect();
                 let nachweise = self.nachweise_der_ebene();
@@ -1398,7 +1394,7 @@ impl Verzeichnis {
                     self.namen(bereich, pfad, jede, &gesetzt),
                 )
             }
-            ("catalog", Some(_)) => fertig(
+            (crate::lesen::VARIANTEN, Some(_)) => fertig(
                 Vorschlagsort::Groessen,
                 self.namen(
                     bereich,

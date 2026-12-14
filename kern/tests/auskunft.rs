@@ -221,10 +221,12 @@ fn baustein_aus_genutzter_datei() {
 }
 
 const WAHL: &str = "\
-choice Werkstoff: S235, S355
+variants Werkstoff
+    S235
+    S355
 quantity sig [Pa] 0.. \"Spannung\"
 quantity x [1] 0.1..10
-catalog Profil: sig
+variants Profil: sig
     IPE100: 1e6
     IPE200: 2e6
 cases Grenze:
@@ -236,7 +238,7 @@ point P: Werkstoff = S235, Profil = IPE200, x = 2
 #[test]
 fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
     let v = Quelltext::lies(WAHL).verzeichnis();
-    let wert = name(v.auskunft(ort(WAHL, 8, "S355", 0, 2)));
+    let wert = name(v.auskunft(ort(WAHL, 10, "S355", 0, 2)));
     assert_eq!(
         wert.bedeutung,
         Bedeutung::Wert {
@@ -245,9 +247,9 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
     );
     assert_eq!(
         (wert.festlegung.unwrap().zeile, wert.verwendungen.len()),
-        (1, 1)
+        (3, 1)
     );
-    let auswahl = name(v.auskunft(ort(WAHL, 8, "Werkstoff", 0, 0)));
+    let auswahl = name(v.auskunft(ort(WAHL, 10, "Werkstoff", 0, 0)));
     assert_eq!(
         auswahl.bedeutung,
         Bedeutung::Auswahl {
@@ -257,15 +259,15 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
     assert_eq!(auswahl.verwendungen.len(), 2);
     // Im Punkt: der Wert der Auswahl und die Zeile des Katalogs.
     assert_eq!(
-        name(v.auskunft(ort(WAHL, 10, "S235", 0, 0)))
+        name(v.auskunft(ort(WAHL, 12, "S235", 0, 0)))
             .festlegung
             .unwrap()
             .zeile,
-        1
+        2
     );
-    let zeile = name(v.auskunft(ort(WAHL, 10, "IPE200", 0, 0)));
-    assert_eq!(zeile.festlegung.unwrap().zeile, 6);
-    let katalog = name(v.auskunft(ort(WAHL, 10, "Profil", 0, 0)));
+    let zeile = name(v.auskunft(ort(WAHL, 12, "IPE200", 0, 0)));
+    assert_eq!(zeile.festlegung.unwrap().zeile, 8);
+    let katalog = name(v.auskunft(ort(WAHL, 12, "Profil", 0, 0)));
     assert_eq!(
         katalog.bedeutung,
         Bedeutung::Katalog {
@@ -274,30 +276,30 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
     );
     // Spalte des Katalogs ist die Größe.
     assert_eq!(
-        name(v.auskunft(ort(WAHL, 4, "sig", 0, 0)))
+        name(v.auskunft(ort(WAHL, 6, "sig", 0, 0)))
             .festlegung
             .unwrap()
             .zeile,
-        2
+        4
     );
     let schluessel = |zeile, wort: &str| match v.auskunft(ort(WAHL, zeile, wort, 0, 1)) {
         Auskunft::Schluesselwort { wort, .. } => wort,
         andere => panic!("{andere:?}"),
     };
-    assert_eq!(schluessel(7, "cases"), "cases");
-    assert_eq!(schluessel(8, "if"), "if");
-    assert_eq!(schluessel(8, "is"), "is");
+    assert_eq!(schluessel(9, "cases"), "cases");
+    assert_eq!(schluessel(10, "if"), "if");
+    assert_eq!(schluessel(10, "is"), "is");
     assert!(matches!(
-        v.auskunft(ort(WAHL, 8, "sqrt", 0, 0)),
+        v.auskunft(ort(WAHL, 10, "sqrt", 0, 0)),
         Auskunft::Funktion { name, stelle: Stelle { laenge: 4, .. } } if name == "sqrt"
     ));
     assert!(matches!(
-        v.auskunft(ort(WAHL, 8, "pi", 0, 0)),
+        v.auskunft(ort(WAHL, 10, "pi", 0, 0)),
         Auskunft::Konstante { .. }
     ));
     // Zahl, Beschreibung, Leerraum: nichts.
-    assert_eq!(v.auskunft(ort(WAHL, 9, "1", 0, 0)), Auskunft::Nichts);
-    assert_eq!(v.auskunft(ort(WAHL, 2, "Spannung", 0, 2)), Auskunft::Nichts);
+    assert_eq!(v.auskunft(ort(WAHL, 11, "1", 0, 0)), Auskunft::Nichts);
+    assert_eq!(v.auskunft(ort(WAHL, 4, "Spannung", 0, 2)), Auskunft::Nichts);
     assert_eq!(
         v.auskunft(Textort {
             zeile: 99,
@@ -449,7 +451,7 @@ fn gliederung_von_kran_und_kette() {
             "86-86 Punkt Beispielkran",
             "87-87 Leerzeilen ",
             "88-89 Kommentar ",
-            "90-101 Frage Kosten",
+            "90-100 Frage Kosten",
         ]
     );
     // Der Name steht an seiner Stelle.
@@ -458,7 +460,7 @@ fn gliederung_von_kran_und_kette() {
         .find(|e| e.art == Eintragsart::Element(Elementart::Katalog))
         .unwrap();
     let stelle = katalog.name.as_ref().unwrap().stelle;
-    assert_eq!((stelle.zeile, stelle.spalte, stelle.laenge), (79, 9, 9));
+    assert_eq!((stelle.zeile, stelle.spalte, stelle.laenge), (79, 10, 9));
 
     let g = Quelltext::lies(KETTE).gliederung();
     deckt(&g, 1, KETTE.lines().count());

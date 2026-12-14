@@ -200,7 +200,7 @@ fn unbekannter_name_im_pfad_und_in_listen() {
     // Waage, Katalogspalte und Punkt.
     for zeile in [
         "block X: balance eta_X | h",
-        "catalog Profil: eta_X\n  P1: 1",
+        "variants Profil: eta_X\n  P1: 1",
         "point P: eta_X = 1",
     ] {
         let text = format!("{KRAN}\n{zeile}\n");
@@ -408,4 +408,39 @@ fn korrekturen_aus_der_zeile() {
         ersetzungen(&liste),
         [(Ersetzungsart::Schreibweise, "bibliothek/stufe.wn")]
     );
+}
+
+/// Die alten Wörter `choice`, `catalog` und `pick` sind fort; ein Klick schreibt sie als
+/// Variantentabelle beziehungsweise `known` um, und danach liest sich der Text.
+#[test]
+fn alte_tabellenwoerter_werden_zu_variants() {
+    let leer = Dateien::new();
+    let text = "quantity a [1]\nchoice Lager: fest, \"6204\"\npoint P: Lager = fest, a = 1\n";
+    let liste = korrekturen(text, &leer);
+    let (_, neu) = liste.first().unwrap();
+    assert_eq!(
+        neu,
+        "quantity a [1]\nvariants Lager\n    fest\n    \"6204\"\npoint P: Lager = fest, a = 1\n"
+    );
+    assert!(fehler(neu, &leer).is_empty(), "{:?}", fehler(neu, &leer));
+
+    let text = "quantity a [1]\ncatalog W: a\n    x: 1\n    y: 2\npoint P: W = x\n";
+    let liste = korrekturen(text, &leer);
+    assert_eq!(
+        ersetzungen(&liste),
+        [(Ersetzungsart::Zeilenanfang, "variants")]
+    );
+    let (_, neu) = liste.first().unwrap();
+    assert!(fehler(neu, &leer).is_empty(), "{:?}", fehler(neu, &leer));
+
+    let text = "quantity a [1]\nquantity b [1]\nvariants W: a\n    x: 1\n    y: 2\nblock B: b = 2*a\n\
+                \nquestion F\n    pick W = y\n    find b\nend\n";
+    let liste = korrekturen(text, &leer);
+    assert_eq!(
+        ersetzungen(&liste),
+        [(Ersetzungsart::Zeilenanfang, "known")]
+    );
+    let (_, neu) = liste.first().unwrap();
+    assert!(neu.contains("    known W = y\n"), "{neu}");
+    assert!(fehler(neu, &leer).is_empty(), "{:?}", fehler(neu, &leer));
 }

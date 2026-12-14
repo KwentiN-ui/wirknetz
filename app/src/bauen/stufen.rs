@@ -237,7 +237,7 @@ impl Vorlage {
             Self::Kennlinie => {
                 format!("curve {name}: {y} over {x}\n    0: 0\n    1: 1\n    2: 4\n")
             }
-            Self::Auswahl => format!("choice {name}: A, B, C\n"),
+            Self::Auswahl => format!("variants {name}\n    A\n    B\n    C\n"),
             Self::Katalog => {
                 let spalten = if groessen.is_empty() {
                     "d, m".to_owned()
@@ -247,7 +247,7 @@ impl Vorlage {
                 let n = groessen.len().max(2);
                 let eins = vec!["1"; n].join(", ");
                 let zwei = vec!["2"; n].join(", ");
-                format!("catalog {name}: {spalten}\n    Z1: {eins}\n    Z2: {zwei}\n")
+                format!("variants {name}: {spalten}\n    Z1: {eins}\n    Z2: {zwei}\n")
             }
             Self::Faelle => {
                 format!("cases {name}:\n    if {x} < 1: {y} = 0\n    else:   {y} = 1\n")
@@ -455,7 +455,7 @@ pub fn zeilenname_im_text(z: &str) -> String {
 #[must_use]
 pub fn katalog_aus_auswahl(name: &str, zeilen: &[String], groesse: &str) -> String {
     use std::fmt::Write as _;
-    let mut text = format!("catalog {name}: {groesse}\n");
+    let mut text = format!("variants {name}: {groesse}\n");
     for z in zeilen {
         let _ = writeln!(text, "    {}: 1", zeilenname_im_text(z));
     }
@@ -592,7 +592,7 @@ mod tests {
         assert_eq!(freie_zeile(&["Z1".into(), "Z3".into()]), "Z2");
         assert_eq!(
             katalog_aus_auswahl("W", &["S235".into()], "R_e"),
-            "catalog W: R_e\n    S235: 1\n"
+            "variants W: R_e\n    S235: 1\n"
         );
     }
 

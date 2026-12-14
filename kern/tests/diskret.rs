@@ -70,8 +70,8 @@ fn abnahme_1_lesen() {
         "quantity n [1] 1..8 integer \"Zahl\"\n\
          quantity m [m] from 0.002, 0.0025, 0.003 \"Modul\"\n\
          quantity s [Pa] 0..\nquantity p [1] 0..\n\
-         choice Qualitaet: Q8, Q10, Q12\n\
-         catalog Werkstoff: s, p\n\
+         variants Qualitaet\n    Q8\n    Q10\n    Q12\n\
+         variants Werkstoff: s, p\n\
          \x20 S235: 235e6, 1.0\n\
          \x20 S355: 355e6, 2*0.575\n\
          point P: Qualitaet = Q10, Werkstoff = S355, n = 3\n",
@@ -148,13 +148,13 @@ fn abnahme_1_lesefehler() {
         LeseUrsache::ListeUnlesbar { .. }
     ));
     assert_eq!(
-        modell_fehler("choice Q: Q8, Q10, Q8\n"),
+        modell_fehler("variants Q\n    Q8\n    Q10\n    Q8\n"),
         ModellFehler::DoppelteZeile {
             auswahl: "Q".into(),
             zeile: "Q8".into()
         }
     );
-    let fehler = lies_modell("quantity s [1] 0..\ncatalog W: s\n  A: 1\n  A: 2\n").unwrap_err();
+    let fehler = lies_modell("quantity s [1] 0..\nvariants W: s\n  A: 1\n  A: 2\n").unwrap_err();
     assert_eq!(
         fehler.stelle.zeile, 4,
         "der Fehler gehört zur doppelten Zeile"
@@ -166,9 +166,10 @@ fn abnahme_1_lesefehler() {
             zeile: "A".into()
         })
     );
-    let fehler =
-        lies_modell("quantity s [1] 0..\nquantity p [1] 0..\ncatalog W: s, p\n  A: 1, 2\n  B: 3\n")
-            .unwrap_err();
+    let fehler = lies_modell(
+        "quantity s [1] 0..\nquantity p [1] 0..\nvariants W: s, p\n  A: 1, 2\n  B: 3\n",
+    )
+    .unwrap_err();
     assert_eq!(fehler.stelle.zeile, 5);
     assert_eq!(
         fehler.ursache,
@@ -180,15 +181,15 @@ fn abnahme_1_lesefehler() {
         })
     );
     assert_eq!(
-        modell_fehler("quantity s [1] 0..\ncatalog W: s\nblock X: s = 1\n"),
+        modell_fehler("quantity s [1] 0..\nvariants W: s\nblock X: s = 1\n"),
         ModellFehler::AuswahlOhneZeile { name: "W".into() }
     );
     assert_eq!(
-        modell_fehler("quantity W [1] 0..\nchoice W: A, B\n"),
+        modell_fehler("quantity W [1] 0..\nvariants W\n    A\n    B\n"),
         ModellFehler::DoppelteAuswahl { name: "W".into() }
     );
     assert_eq!(
-        lesefehler("choice Q: Q8, Q10\npoint P: Q = Q9\n"),
+        lesefehler("variants Q\n    Q8\n    Q10\npoint P: Q = Q9\n"),
         LeseUrsache::UnbekannteAuswahlzeile {
             auswahl: "Q".into(),
             zeile: "Q9".into()
@@ -529,7 +530,7 @@ fn abnahme_7_rechengang_fuer_die_wahl() {
 fn eingesetzte_formel_erbt_die_wahl() {
     let modell = lies_modell(
         "quantity x [1] 0..\nquantity k [1] 0..\nquantity y [1] 0..\nblock Y: y = k*x^2\n\
-         catalog Sorte: k\n  A: 2\n  B: 3\npoint P: Sorte = B\n",
+         variants Sorte: k\n  A: 2\n  B: 3\npoint P: Sorte = B\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -717,7 +718,7 @@ fn abnahme_6_katalogspalte_bekannt_und_wahl_fehlt() {
 
 const TRAEGER: &str = "component Traeger\n\
 port M [N*m] 0..\nport W [m^3] 0..\nquantity sig_y [Pa] 0..\nquantity eta [1] 0..\n\
-catalog Werkstoff: sig_y\n  S235: 235e6\n  S355: 355e6\n\
+variants Werkstoff: sig_y\n  S235: 235e6\n  S355: 355e6\n\
 block Auslastung: eta = M/(W*sig_y)\n\
 end\n";
 
@@ -767,7 +768,7 @@ fn abnahme_8_baustein_mit_katalog() {
 
     // Eine Auswahl wird übergeben, wenn die Zeilen gleich sind.
     let text = format!(
-        "{TRAEGER}quantity M [N*m] 0..\nquantity W [m^3] 0..\nchoice Stahl: S235, S355\n\
+        "{TRAEGER}quantity M [N*m] 0..\nquantity W [m^3] 0..\nvariants Stahl\n    S235\n    S355\n\
          part s1: Traeger (M = M, W = W, Werkstoff = Stahl)\n\
          point P: M = 1e5[N*m], W = 1e-3[m^3], Stahl = S355\n"
     );
@@ -787,9 +788,9 @@ fn abnahme_8_baustein_mit_katalog() {
     );
 
     // Andere Zeilen oder andere Reihenfolge: Fehler beim Bau.
-    for zeilen in ["S235, S460", "S355, S235"] {
+    for zeilen in ["S235\n    S460", "S355\n    S235"] {
         let text = format!(
-            "{TRAEGER}quantity M [N*m] 0..\nquantity W [m^3] 0..\nchoice Stahl: {zeilen}\n\
+            "{TRAEGER}quantity M [N*m] 0..\nquantity W [m^3] 0..\nvariants Stahl\n    {zeilen}\n\
              part s1: Traeger (M = M, W = W, Werkstoff = Stahl)\n"
         );
         assert_eq!(
@@ -920,7 +921,7 @@ fn antwort_loest_nicht_nach_wirkungen_schon() {
 // ---------------------------------------------------------------------------------------
 // Teil 2, Abnahme 10: Fall über eine Auswahl
 
-const STEG: &str = "choice Bauart: Kasten, Offen\n\
+const STEG: &str = "variants Bauart\n    Kasten\n    Offen\n\
 quantity h [m] 0..\nquantity t_w [m] 0..\nquantity b [m] 0..\nquantity t_f [m] 0..\nquantity A [m^2] 0..\n\
 cases Stegform:\n\
   if Bauart is Kasten: A = 2*h*t_w + 2*b*t_f\n\
@@ -1017,7 +1018,7 @@ fn abnahme_10_fall_ueber_auswahl() {
 
 #[test]
 fn fall_ueber_auswahl_im_baustein() {
-    let text = "component Steg\nchoice Bauart: Kasten, Offen\n\
+    let text = "component Steg\nvariants Bauart\n    Kasten\n    Offen\n\
                 port h [m] 0..\nquantity A [m] 0..\n\
                 cases Form:\n  if Bauart is Kasten: A = 2*h\n  else: A = h\nend\n\
                 quantity h [m] 0..\n\
@@ -1120,7 +1121,7 @@ fn abnahme_11_stufentabelle_je_qualitaet() {
 #[test]
 fn stufentabelle_je_auswahl_lesen() {
     // Lesefehler der Spalten.
-    let tabelle_text = "quantity q [1] 0..\nquantity f [1] 0..\nchoice Q: A, B\n";
+    let tabelle_text = "quantity q [1] 0..\nquantity f [1] 0..\nvariants Q\n    A\n    B\n";
     for (zeilen, erwartet) in [
         (
             "  per: A\n  upto 1: 2\n",

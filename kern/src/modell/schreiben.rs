@@ -401,17 +401,36 @@ impl<E: Ebene> Modell<E> {
             return None;
         }
         let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == id) else {
-            let zeilen: Vec<Cow<'_, str>> = auswahl.zeilen.iter().map(|z| geschrieben(z)).collect();
-            return Some(format!("choice {}: {}", auswahl.name, zeilen.join(", ")));
+            let mut text = format!("variants {}", auswahl.name);
+            for zeile in auswahl.zeilen.iter() {
+                let _ = write!(text, "\n  {}", geschrieben(zeile));
+            }
+            return Some(text);
         };
-        let spalten: Vec<GroesseId<E>> = katalog.spalten.iter().map(|(g, _)| *g).collect();
-        let mut text = format!("catalog {}: {}", auswahl.name, self.namen(&spalten));
+        // Der Kopf mit der Einheit je Spalte, wie sie dastand; die Werte stehen im Modell
+        // in der Einheit der Größe und werden in die des Kopfs zurückgerechnet.
+        let mut kopf = Vec::with_capacity(katalog.spalten.len());
+        let mut zurueck = Vec::with_capacity(katalog.spalten.len());
+        for (k, (g, _)) in katalog.spalten.iter().enumerate() {
+            let name = self.groessen.get(*g)?.name.as_str();
+            let einheit = katalog.spalteneinheit(k);
+            kopf.push(einheit.map_or_else(|| name.to_owned(), |e| format!("{name} [{e}]")));
+            let umrechnung = einheit.and_then(|e| {
+                let von = crate::einheit::lies(e).ok()?;
+                self.groessen.get(*g)?.gelesene_einheit()?.nach(&von)
+            });
+            zurueck.push(umrechnung);
+        }
+        let mut text = format!("variants {}: {}", auswahl.name, kopf.join(", "));
         for (nummer, zeile) in auswahl.zeilen.iter().enumerate() {
             let werte: Vec<String> = katalog
                 .spalten
                 .iter()
-                .filter_map(|(_, b)| match &self.bloecke.get(*b)?.inhalt {
-                    Inhalt::Katalogspalte { werte, .. } => werte.get(nummer).map(|w| zahl(*w)),
+                .zip(&zurueck)
+                .filter_map(|((_, b), umrechnung)| match &self.bloecke.get(*b)?.inhalt {
+                    Inhalt::Katalogspalte { werte, .. } => werte
+                        .get(nummer)
+                        .map(|w| zahl(umrechnung.map_or(*w, |u| u.wert(*w)))),
                     _ => None,
                 })
                 .collect();

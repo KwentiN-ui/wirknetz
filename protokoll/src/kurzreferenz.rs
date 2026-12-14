@@ -402,20 +402,23 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "cases Anschlag:\n  if x < 1: y = 0\n  else: y = 10",
             },
             Eintrag {
-                titel: zwei!("Katalog", "Catalog"),
+                titel: zwei!("Variantentabelle", "Variant table"),
                 satz: zwei!(
-                    "Diskrete Wahl: je Zeile ein Satz Werte; die Frage wählt eine Zeile.",
-                    "Discrete pick: one set of values per row; the question picks a row."
+                    "Je Zeile ein Satz Werte; die Einheit im Kopf gilt für die Spalte. Die Frage wählt eine Zeile mit known Werkstoff = S355.",
+                    "One set of values per row; the unit in the head applies to the column. The question picks a row with known Material = S355."
                 ),
-                text: "catalog Werkstoff: sig_y, preis\n  S235: 235e6, 1.0\n  S355: 355e6, 1.15",
+                text: "variants Werkstoff: Re [MPa], preis\n  S235: 235, 1.0\n  S355: 355, 1.15",
             },
             Eintrag {
-                titel: zwei!("Auswahl", "Choice"),
-                satz: zwei!(
-                    "Diskrete Wahl ohne Werte: nur Namen, z. B. für Fälle oder Kataloge.",
-                    "Discrete pick without values: names only, e.g. for cases or catalogs."
+                titel: zwei!(
+                    "Variantentabelle ohne Spalten",
+                    "Variant table without columns"
                 ),
-                text: "choice Qualitaet: Q8, Q10, Q12",
+                satz: zwei!(
+                    "Nur Namen, z. B. für Fälle (if Qualitaet is Q8).",
+                    "Names only, e.g. for cases (if Quality is Q8)."
+                ),
+                text: "variants Qualitaet\n  Q8\n  Q10\n  Q12",
             },
         ],
     ),

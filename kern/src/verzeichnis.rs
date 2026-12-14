@@ -20,7 +20,7 @@ use crate::bibliothek::{
     Fehlend, IMPORT, Namen, Quelle, lade_in, loese_auf, ordner_von, zerlege_import,
 };
 use crate::bild::Bildart;
-use crate::frage::{FRAGE, Fragewort, Fragezeile, wahlpaare, zerlege_zeile};
+use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
     Blockart, Fallzeile, erstes_wort, ist_katalogzeile, ist_stuetzpunkt, lies_groesse,
@@ -475,7 +475,7 @@ pub(crate) enum Reihenart {
 impl Reihenart {
     pub(crate) fn von(kopf: &str) -> Option<Self> {
         match kopf {
-            "catalog" => Some(Self::Katalog),
+            crate::lesen::VARIANTEN => Some(Self::Katalog),
             "cases" => Some(Self::Faelle),
             "steps" => Some(Self::Stufen),
             "curve" => Some(Self::Kennlinie),
@@ -813,7 +813,7 @@ impl Verzeichnis {
         Some(e)
     }
 
-    /// Legt einen Wert der Auswahl `choice` an: `name` ohne Anführungszeichen, `stelle`
+    /// Legt eine Zeile der Variantentabelle `choice` an: `name` ohne Anführungszeichen, `stelle`
     /// ist die des Namens, wie er dasteht (mit ihnen).
     fn wert(&mut self, auswahl: usize, name: &str, stelle: Stelle) {
         let Some(bereich) = self.eintraege.get(auswahl).map(|a| a.bereich) else {
@@ -974,12 +974,9 @@ impl Verzeichnis {
         for (z, reihe) in gang(text) {
             match reihe {
                 Some(Reihenart::Katalog) => {
-                    if let (Some(k), Some((name, _))) = (katalog, teile_einmal(z.inhalt, ':')) {
-                        self.wert(
-                            k,
-                            ohne_anfuehrungszeichen(name),
-                            z.stelle(datei, name.trim()),
-                        );
+                    if let Some(k) = katalog {
+                        let name = crate::lesen::tabellenzeile(z.inhalt).0;
+                        self.wert(k, ohne_anfuehrungszeichen(name), z.stelle(datei, name));
                     }
                     continue;
                 }
@@ -1080,24 +1077,16 @@ impl Verzeichnis {
                     let name = kopfname_stueck(Elementart::Groesse, z.rest);
                     self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
                 }
-                "choice" | "catalog" => {
-                    let Some((name, nach)) = z.benannt() else {
-                        continue;
-                    };
+                crate::lesen::VARIANTEN => {
+                    let (name, spalten) = crate::lesen::tabellenkopf(z.rest);
                     let info = Info::Auswahl {
                         werte: Vec::new(),
-                        katalog: wort == "catalog",
+                        katalog: spalten.is_some(),
                     };
                     let Some(e) = self.benenne(bereich, name, z.stelle(datei, name), info) else {
                         continue;
                     };
-                    if wort == "catalog" {
-                        katalog = Some(e);
-                    } else {
-                        for w in teile(nach, ',').map(str::trim) {
-                            self.wert(e, ohne_anfuehrungszeichen(w), z.stelle(datei, w));
-                        }
-                    }
+                    katalog = Some(e);
                 }
                 "part" => {
                     let Some((name, nach)) = z.benannt() else {
@@ -1397,31 +1386,24 @@ impl Verzeichnis {
             return;
         };
         *tabelle = None;
-        let zeile = match zerlege_zeile(wort, z.rest) {
-            Ok(zeile) => zeile,
-            // Eine Wahl mit unlesbarem Zeilennamen nennt die Zeile trotzdem: Die Korrektur
-            // findet sie so (`6204` ohne Anführungszeichen).
-            Err(_) if wort == Fragewort::Wahl => match wahlpaare(z.rest) {
-                Some(paare) => Fragezeile::Wahl(paare),
-                None => return,
-            },
-            Err(_) => return,
+        let Ok(zeile) = zerlege_zeile(wort, z.rest) else {
+            return;
         };
         match zeile {
-            Fragezeile::Bekannt(paare)
-            | Fragezeile::Streuung(paare)
-            | Fragezeile::Spanne(paare) => {
-                for paar in paare {
-                    self.pfad(0, z, paar.name);
-                }
-            }
-            Fragezeile::Wahl(paare) => {
+            // `known Tabelle = Zeile` nennt auch die Zeile, selbst wenn ihr Name unlesbar
+            // ist: Die Korrektur findet sie so (`6204` ohne Anführungszeichen).
+            Fragezeile::Bekannt(paare) => {
                 for paar in paare {
                     if let Some(e) = self.pfad(0, z, paar.name)
                         && let Some(w) = self.wert_im_text(e, paar.wert)
                     {
                         self.vermerke(w, z.stelle(0, paar.wert));
                     }
+                }
+            }
+            Fragezeile::Streuung(paare) | Fragezeile::Spanne(paare) => {
+                for paar in paare {
+                    self.pfad(0, z, paar.name);
                 }
             }
             Fragezeile::Gesucht(namen) | Fragezeile::Konstant(namen) => {
@@ -1479,10 +1461,11 @@ impl Verzeichnis {
         for (z, reihe) in gang(text) {
             match reihe {
                 Some(Reihenart::Katalog) => {
-                    if let (Some(k), Some((name, _))) = (auswahl, teile_einmal(z.inhalt, ':'))
+                    let name = crate::lesen::tabellenzeile(z.inhalt).0;
+                    if let Some(k) = auswahl
                         && let Some(w) = self.wert_im_text(k, name)
                     {
-                        self.vermerke(w, z.stelle(0, name.trim()));
+                        self.vermerke(w, z.stelle(0, name));
                     }
                     continue;
                 }
@@ -1665,25 +1648,14 @@ impl Verzeichnis {
                     let e = name_in(self, name);
                     fest(self, e, name);
                 }
-                "choice" => {
-                    let Some((name, nach)) = z.benannt() else {
-                        continue;
-                    };
-                    let e = name_in(self, name);
-                    fest(self, e, name);
-                    for w in teile(nach, ',').map(str::trim) {
-                        let eintrag = e.and_then(|e| self.wert_im_text(e, w));
-                        fest(self, eintrag, w);
-                    }
-                }
-                "catalog" => {
-                    let Some((name, nach)) = z.benannt() else {
-                        continue;
-                    };
+                crate::lesen::VARIANTEN => {
+                    let (name, spalten) = crate::lesen::tabellenkopf(z.rest);
                     let e = name_in(self, name);
                     fest(self, e, name);
                     auswahl = e;
-                    self.formel(bereich, &z, nach);
+                    if let Some(spalten) = spalten {
+                        self.formel(bereich, &z, spalten);
+                    }
                 }
                 "block" | "cases" | "steps" | "curve" => {
                     let Some((name, nach)) = z.benannt() else {

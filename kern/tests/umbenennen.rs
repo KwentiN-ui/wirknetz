@@ -376,8 +376,10 @@ fn auswahl_wert_und_katalog_eines_bausteins() {
 component Traeger
     quantity sig_y [Pa] 0.. \"Streckgrenze\"
     quantity k [1] 0.. \"Zuschlag\"
-    choice Guete: fein, grob
-    catalog Werkstoff: sig_y
+    variants Guete
+        fein
+        grob
+    variants Werkstoff: sig_y
         S235: 235e6
         S355: 355e6
     cases Zuschlag:
@@ -409,12 +411,12 @@ point P: t.Werkstoff = S235, t.Guete = fein
     assert!(
         neu.get("traeger.wn")
             .unwrap()
-            .contains("catalog Stahl: sig_y")
+            .contains("variants Stahl: sig_y")
     );
     assert!(neu.get("kran.wn").unwrap().contains("t.Stahl = S235"));
     gleich(&neu, &dateien, "Stahl", "Werkstoff");
 
-    let auswahl = ziel(&dateien, "traeger.wn", "choice Guete", "Guete", 0);
+    let auswahl = ziel(&dateien, "traeger.wn", "variants Guete", "Guete", 0);
     let neu = danach(&dateien, &benenne_um(&dateien, &auswahl, "Klasse").unwrap());
     assert!(neu.get("traeger.wn").unwrap().contains("if Klasse is fein"));
     assert!(neu.get("kran.wn").unwrap().contains("t.Klasse = fein"));
@@ -423,7 +425,7 @@ point P: t.Werkstoff = S235, t.Guete = fein
     assert!(
         neu.get("traeger.wn")
             .unwrap()
-            .contains("choice Guete: glatt, grob")
+            .contains("variants Guete\n        glatt\n        grob")
     );
     assert!(neu.get("traeger.wn").unwrap().contains("is glatt: k = 1"));
     assert!(neu.get("kran.wn").unwrap().contains("t.Guete = glatt"));

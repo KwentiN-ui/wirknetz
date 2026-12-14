@@ -73,7 +73,7 @@ block Beiwert Dynamikfaktor: fK = fF*K
 block Dynamikfaktor:         KV = 1 + fK*z1*v*sqrt(u^2/(1 + u^2))*1e-5
 
 # Verzahnungsqualität: Faktor K (K_V) und Breitenfaktor (KHBeta) des alten Rechengangs.
-catalog Qualitaet: K, KHb
+variants Qualitaet: K, KHb
     Q8:  90,  1.5
     Q10: 174, 1.7
     Q12: 400, 2

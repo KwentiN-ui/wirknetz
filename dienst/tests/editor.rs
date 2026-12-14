@@ -72,7 +72,7 @@ fn zeilenname_in_anfuehrungszeichen_als_korrektur() {
     let k = b.editor_korrekturen(&PruefAnfrage {
         datei,
         text:
-            "quantity C [N] 0.. \"Tragzahl\"\n\ncatalog Lager: C\n    6204: 12700\n    L6206: 20300\n"
+            "quantity C [N] 0.. \"Tragzahl\"\n\nvariants Lager: C\n    6204: 12700\n    L6206: 20300\n"
                 .into(),
     });
     let titel: Vec<&str> = k.iter().map(|k| k.titel.as_str()).collect();
@@ -87,7 +87,7 @@ fn zeilenname_in_anfuehrungszeichen_als_korrektur() {
 /// als Klick an, an der Katalogzeile wie an einer Stelle, die die Zeile nennt.
 #[test]
 fn zeilenname_in_anfuehrungszeichen_auch_wo_er_genannt_ist() {
-    let text = "quantity C [N] 0.. \"Tragzahl\"\ncatalog Lager: C\n    6204: 13500\n    \"6205\": 14800\npoint E: Lager = 6205\n";
+    let text = "quantity C [N] 0.. \"Tragzahl\"\nvariants Lager: C\n    6204: 13500\n    \"6205\": 14800\npoint E: Lager = 6205\n";
     let datei = DateiPfad::neu("lager.wn").unwrap();
     let b = Bestand::aus_dateien([(datei.clone(), Quelle::Text(text.into()))]);
     let k = b.editor_korrekturen(&PruefAnfrage {
@@ -111,7 +111,7 @@ fn zeilenname_in_anfuehrungszeichen_auch_wo_er_genannt_ist() {
 /// Korrektur ihn überall zugleich.
 #[test]
 fn zeilenname_an_allen_stellen_in_anfuehrungszeichen() {
-    let text = "quantity d [mm] 0.. \"Durchmesser\"\ncatalog Lager: d\n    6204: 20\n    6205: 25\npoint A: Lager = 6204\npoint B: Lager = 6204\n";
+    let text = "quantity d [mm] 0.. \"Durchmesser\"\nvariants Lager: d\n    6204: 20\n    6205: 25\npoint A: Lager = 6204\npoint B: Lager = 6204\n";
     let datei = DateiPfad::neu("lager.wn").unwrap();
     let b = Bestand::aus_dateien([(datei.clone(), Quelle::Text(text.into()))]);
     let k = b.editor_korrekturen(&PruefAnfrage {
