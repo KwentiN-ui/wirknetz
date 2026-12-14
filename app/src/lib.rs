@@ -23,6 +23,7 @@ pub mod eingabe;
 pub mod einstellungen;
 pub mod feld;
 pub mod fenster;
+pub mod fensterlage;
 pub mod finder;
 pub mod format;
 pub mod fragen;
@@ -33,7 +34,7 @@ pub mod werkbank;
 pub mod werkzeuge;
 pub mod zeiger;
 
-use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::{Config, WindowBuilder};
 
 /// Der Stil der App, in den Code eingebettet (kein Bündeln nötig, gleich für Webview und
 /// Blitz).
@@ -69,10 +70,10 @@ pub fn starte() {
                 datei: None,
             }),
     };
-    let fenster = WindowBuilder::new()
-        .with_title("wirknetz")
-        .with_inner_size(LogicalSize::new(1400.0, 900.0))
-        .with_min_inner_size(LogicalSize::new(720.0, 480.0));
+    let fenster = fensterlage::beim_start(
+        WindowBuilder::new().with_title("wirknetz"),
+        einstellungen.fenster,
+    );
     let mut konfiguration = Config::new()
         .with_window(fenster)
         // Kein Menü der Webview: Die App hat ihre eigene Kopfleiste.

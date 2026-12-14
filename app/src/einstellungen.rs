@@ -1,4 +1,5 @@
-//! Einstellungen, die einen Neustart überleben: Sprache und zuletzt geöffnete Ordner.
+//! Einstellungen, die einen Neustart überleben: Sprache, zuletzt geöffnete Ordner, Größe
+//! und Lage des Fensters.
 //!
 //! Sie stehen als schlichter Text in `<Konfiguration>/wirknetz/einstellungen.txt`
 //! (`dirs::config_dir`): je Zeile `schluessel=wert`. Unbekannte oder kaputte Zeilen werden
@@ -8,18 +9,21 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use crate::fensterlage::Fensterlage;
 use crate::sprache::Sprache;
 
 /// Höchstens so viele zuletzt geöffnete Ordner werden gemerkt.
 pub const ZULETZT_HOECHSTENS: usize = 8;
 
 /// Die Einstellungen.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Einstellungen {
     /// Sprache der App.
     pub sprache: Sprache,
     /// Zuletzt geöffnete Ordner, der jüngste zuerst, ohne Doppelte.
     pub zuletzt: Vec<PathBuf>,
+    /// Größe und Lage des Fensters beim letzten Schließen.
+    pub fenster: Option<Fensterlage>,
 }
 
 impl Einstellungen {
@@ -39,6 +43,7 @@ impl Einstellungen {
                 }
                 // Der Wert bleibt roh: Pfade dürfen mit Leerzeichen enden.
                 "ordner" if !wert.is_empty() => e.merke_hinten(PathBuf::from(wert)),
+                "fenster" => e.fenster = Fensterlage::aus_text(wert),
                 _ => {}
             }
         }
@@ -49,6 +54,11 @@ impl Einstellungen {
     #[must_use]
     pub fn als_text(&self) -> String {
         let mut text = format!("sprache={}\n", self.sprache.kuerzel());
+        if let Some(lage) = &self.fenster {
+            text.push_str("fenster=");
+            text.push_str(&lage.als_text());
+            text.push('\n');
+        }
         for ordner in &self.zuletzt {
             // Ein Pfad mit Zeilenumbruch ließe sich nicht zurücklesen; er wird nicht gemerkt.
             if let Some(p) = ordner.to_str().filter(|p| !p.contains(['\n', '\r'])) {
@@ -132,6 +142,7 @@ mod tests {
         let mut e = Einstellungen {
             sprache: Sprache::En,
             zuletzt: Vec::new(),
+            fenster: Fensterlage::aus_text("10,20,1000,700,0"),
         };
         e.merke(PathBuf::from("/a/b"));
         e.merke(PathBuf::from("C:\\Modelle mit Leerzeichen "));

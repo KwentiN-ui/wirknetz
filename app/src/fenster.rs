@@ -178,6 +178,8 @@ pub fn Fenster() -> Element {
             oeffne(zustand, ziel);
         }
     });
+    // Größe und Lage des Fensters: beim Start prüfen, beim Schließen merken.
+    crate::fensterlage::use_fensterlage();
     // Fenstertitel: Datei und Projekt.
     use_effect(move || {
         let titel = match &*zustand.projekt.read() {
