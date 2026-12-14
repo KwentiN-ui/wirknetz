@@ -1,4 +1,4 @@
-/* wirknetz als Desktop-App. Gestaltungswerte aus stil/wirknetz.css (Leptos-Oberfläche).
+/* wirknetz als Desktop-App.
    Schlicht halten, damit Dioxus Native (Blitz) es später kann: flex, grid, Variablen;
    keine :has, keine Pseudo-Elemente als tragende Gestaltung. */
 :root {

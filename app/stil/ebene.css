@@ -1,6 +1,5 @@
 
-/* Ebenenbild (app/src/ebene). Aus stil/wirknetz.css der Leptos-Oberfläche übernommen,
-   damit das Blockbild aussieht wie dort (OMEdit als Vorbild). Zeigerereignisse nimmt
+/* Ebenenbild (app/src/ebene), OMEdit als Vorbild. Zeigerereignisse nimmt
    EINE Fläche ab: Formen sind für den Zeiger durchsichtig, Treffer rechnet Rust. */
 .ebene { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; padding: 0.4rem 0.5rem 0.3rem; }
 .ebene-kopf { font-size: 0.9rem; margin-bottom: 0.25rem; }

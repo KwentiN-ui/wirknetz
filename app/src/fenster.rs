@@ -1,7 +1,7 @@
 //! Ein Fenster der App: sein Zustand und sein Aufbau (Kopfleiste über der Arbeitsfläche).
 //!
-//! Was in der Leptos-Oberfläche in der Adresse stand (Vorwahl, offene Datei, Auswahl), ist
-//! hier ein typisierter Zustand je Fenster ([`Fensterzustand`]). Er liegt über dem Wechsel
+//! Vorwahl, offene Datei, Auswahl und alles Weitere, was die Ansicht zeigt, ist ein
+//! typisierter Zustand je Fenster ([`Fensterzustand`]). Er liegt über dem Wechsel
 //! der Sprache, der alles darunter neu zeichnet: Was einen Sprachwechsel überleben soll,
 //! gehört hierher, nicht in lokale Signale einer Ansicht.
 

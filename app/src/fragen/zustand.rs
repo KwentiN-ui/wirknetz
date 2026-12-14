@@ -1,7 +1,6 @@
 //! Die Frage als typisierter Zustand des Fensters, je Datei eine.
 //!
-//! In der Leptos-Oberfläche stand die Frage in der Adresse; hier ist sie ein Wert
-//! ([`Fragestand`]): die `protokoll::Frage`, die Vorgabe der Suche und der Name der geöffneten
+//! Die Frage ist ein Wert ([`Fragestand`]): die `protokoll::Frage`, die Vorgabe der Suche und der Name der geöffneten
 //! gespeicherten Frage. Alle Änderungen sind reine Funktionen darauf, damit sie ohne Fenster
 //! testbar sind. Die Paare der Adresse gibt es nur noch als Format der gespeicherten Fragen
 //! (`question` im Text) und der Vorschläge.
