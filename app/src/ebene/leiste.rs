@@ -65,6 +65,14 @@ pub fn Bauleiste() -> Element {
                 {t!("+ Größe", "+ Quantity")}
             }
             button { r#type: "button",
+                title: t!("Neue Laufgröße: Zeit t, Ort x … mit Grenzen von..bis; Größen können dann als Verlauf über ihr angelegt werden", "New domain: time t, position x … with bounds from..to; quantities can then be created as a field over it"),
+                onclick: move |_| {
+                    let v = aktion::Vorbelegt { laufgroesse: true, ..aktion::Vorbelegt::default() };
+                    let _ = aktion::oeffne(fenster, Dialog::NeueGroesse(v));
+                },
+                {t!("+ Laufgröße", "+ Domain")}
+            }
+            button { r#type: "button",
                 title: t!("Block aus den gewählten Größen (B); auch: Linie vom Anfasser einer Größe zu einer anderen ziehen", "Block from the selected quantities (B); also: drag a line from one quantity's handle to another"),
                 disabled: groessen == 0,
                 onclick: move |_| { let _ = aktion::block_aus_wahl(fenster); },
@@ -165,12 +173,16 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let name = use_signal(|| vorbelegt.name.clone());
     let dann = vorbelegt.dann;
+    let lauf = vorbelegt.laufgroesse;
+    let von = use_signal(|| if lauf { "0".to_owned() } else { String::new() });
+    let bis = use_signal(String::new);
     let einheit = use_signal(String::new);
     let beschreibung = use_signal(String::new);
     let mut art = use_signal(|| Art::Folgt);
     let anlegen = use_callback(move |()| {
         let n = name.peek().trim().to_owned();
-        if n.is_empty() {
+        if n.is_empty() || (lauf && (von.peek().trim().is_empty() || bis.peek().trim().is_empty()))
+        {
             return;
         }
         aktion::groesse_anlegen(
@@ -182,7 +194,14 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
                 bereich: String::new(),
                 beschreibung: beschreibung.peek().trim().to_owned(),
                 anschluss: false,
-                lauf: Laufrolle::Keine,
+                lauf: if lauf {
+                    Laufrolle::Laufgroesse {
+                        von: von.peek().trim().to_owned(),
+                        bis: bis.peek().trim().to_owned(),
+                    }
+                } else {
+                    Laufrolle::Keine
+                },
                 menge: None,
             },
             dann.clone(),
@@ -195,9 +214,14 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
     });
     rsx! {
         div { class: "bilddialog", role: "dialog",
-            h4 { {t!("Neue Größe", "New quantity")} }
+            if lauf {
+                h4 { {t!("Neue Laufgröße", "New domain")} }
+            } else {
+                h4 { {t!("Neue Größe", "New quantity")} }
+            }
             label { {t!("Beschreibung", "Description")}
-                Eingabefeld { wert: beschreibung, platzhalter: t!("etwa Biegemoment", "e.g. bending moment"),
+                Eingabefeld { wert: beschreibung,
+                    platzhalter: if lauf { t!("etwa Zeit", "e.g. time") } else { t!("etwa Biegemoment", "e.g. bending moment") },
                     fokus: true, onkeydown: taste }
             }
             div { class: "zeile",
@@ -208,20 +232,33 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
                     Eingabefeld { wert: einheit, class: "mono", platzhalter: "N*m", onkeydown: taste }
                 }
             }
-            label { {t!("Art", "Kind")}
-                select {
-                    onchange: move |e| {
-                        if let Some((a, _, _)) = arten().into_iter().find(|(_, w, _)| *w == e.value()) {
-                            art.set(a);
+            if lauf {
+                div { class: "zeile",
+                    label { {t!("von", "from")}
+                        Eingabefeld { wert: von, class: "mono", platzhalter: "0", onkeydown: taste }
+                    }
+                    label { {t!("bis", "to")}
+                        Eingabefeld { wert: bis, class: "mono", platzhalter: "T", onkeydown: taste }
+                    }
+                }
+            } else {
+                label { {t!("Art", "Kind")}
+                    select {
+                        onchange: move |e| {
+                            if let Some((a, _, _)) = arten().into_iter().find(|(_, w, _)| *w == e.value()) {
+                                art.set(a);
+                            }
+                        },
+                        for (a, w, text) in arten() {
+                            option { value: w, selected: a == art(), "{text}" }
                         }
-                    },
-                    for (a, w, text) in arten() {
-                        option { value: w, selected: a == art(), "{text}" }
                     }
                 }
             }
             div { class: "knoepfe",
-                button { r#type: "button", class: "haupt", disabled: name().trim().is_empty(), onclick: move |_| anlegen.call(()),
+                button { r#type: "button", class: "haupt",
+                    disabled: name().trim().is_empty() || (lauf && (von().trim().is_empty() || bis().trim().is_empty())),
+                    onclick: move |_| anlegen.call(()),
                     {t!("Anlegen", "Create")}
                 }
                 button { r#type: "button", onclick: move |_| schliessen(&fenster), {t!("Abbrechen", "Cancel")} }
