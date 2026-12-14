@@ -21,8 +21,8 @@ use super::sitzung::Editormeldung;
 use crate::arbeit::im_hintergrund;
 use crate::fenster::Fensterzustand;
 
-/// `CodeMirror` und der Kern der Codeansicht, gebündelt aus `oberflaeche/editor`
-/// (`npm run bauen` schreibt diese Datei).
+/// `CodeMirror` und der Kern der Codeansicht, gebündelt aus `editor/`
+/// (`npm run bauen` dort schreibt diese Datei).
 const CODEMIRROR: &str = include_str!("codemirror.js");
 
 /// Die Brücke zwischen Editor und dem Kanal von Dioxus.

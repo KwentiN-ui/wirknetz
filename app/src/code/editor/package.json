@@ -1,7 +1,7 @@
 {
   "name": "wirknetz-editor",
   "private": true,
-  "description": "CodeMirror 6 für die Codeansicht von wirknetz, gebündelt zu ../../server/editor.js",
+  "description": "CodeMirror 6 für die Codeansicht der Desktop-App, gebündelt zu ../codemirror.js",
   "scripts": {
     "bauen": "node bauen.mjs"
   },

@@ -183,9 +183,9 @@ neben dem Aufruf, liefert der Server WASM und CSS von dort statt aus der eingebe
 
 ## Codeansicht (CodeMirror)
 
-Der Editor der Codeansicht ist JavaScript und liegt gebündelt als `server/editor.js` im Repo.
-Bauen und Server brauchen deshalb kein Node. Wie man ihn nach einer Änderung neu bündelt,
-steht in [`oberflaeche/editor/README.md`](../oberflaeche/editor/README.md).
+Der Editor der Codeansicht ist JavaScript und liegt gebündelt als `app/src/code/codemirror.js`
+im Repo. Bauen braucht deshalb kein Node. Wie man ihn nach einer Änderung neu bündelt, steht
+in [`app/src/code/editor/README.md`](../app/src/code/editor/README.md).
 
 ## Klickfolgen im Browser (alte Oberfläche)
 

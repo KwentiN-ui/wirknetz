@@ -1,7 +1,6 @@
 // Codeansicht von wirknetz: CodeMirror 6 an einem Element, angesprochen nur über
-// DOM-Ereignisse, damit die Oberfläche ohne eigene JS-Bindung auskommt. Gemeinsamer Kern
-// für die Leptos-Oberfläche (editor.js, fragt den Server über fetch) und die Desktop-App
-// (app.js, fragt Rust über den Kanal von Dioxus): `erzeuge(gast, umgebung)` mit
+// DOM-Ereignisse, damit die App ohne eigene JS-Bindung auskommt. Die Desktop-App ruft ihn
+// über app.js (fragt Rust über den Kanal von Dioxus): `erzeuge(gast, umgebung)` mit
 // umgebung = { frage(endpunkt, anfrage) → Promise<Antwort|null>, englisch() → bool }.
 //
 // Ereignisse vom Editor an das Gastelement (detail):
@@ -25,7 +24,7 @@
 //
 // Vorschläge beim Tippen, Kärtchen beim Überfahren, Korrekturen an den Meldungen und das
 // Formatieren holt der Editor selbst über umgebung.frage (editor_vorschlaege,
-// editor_auskunft, editor_korrekturen, editor_formatieren; Leptos: /api/…, App: Rust), für
+// editor_auskunft, editor_korrekturen, editor_formatieren; in Rust beantwortet), für
 // die Datei in data-datei des Gastelements. Der Kern
 // zählt Spalten in Zeichen, CodeMirror in UTF-16: umgerechnet wird hier.
 //

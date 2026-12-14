@@ -114,8 +114,9 @@ async fn unbekanntes_modell(bestand: &Bestand, anfrage: Request, weiter: Next) -
     antwort
 }
 
-/// `CodeMirror` 6 für die Codeansicht, gebündelt aus `oberflaeche/editor` (feste Versionen in
-/// dessen `package-lock.json`) und in die Binary eingebettet.
+/// `CodeMirror` 6 für die Codeansicht, zuletzt gebündelt aus
+/// `oberflaeche/editor`, das jetzt nur noch die App baut (`app/src/code/editor`); bleibt so,
+/// bis die alte Oberfläche entfernt ist.
 const EDITOR: &str = include_str!("../editor.js");
 
 async fn editor() -> impl IntoResponse {
