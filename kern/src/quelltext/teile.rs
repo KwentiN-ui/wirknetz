@@ -187,7 +187,7 @@ impl Teilzeile {
 
     /// Der Text der Zeile ohne die Übergabe von `innen` (gefaltet); mit der letzten gehen
     /// die Klammern.
-    fn ohne(&self, text: &str, innen: &str) -> Option<String> {
+    pub(super) fn ohne(&self, text: &str, innen: &str) -> Option<String> {
         let k = self.paare.iter().position(|p| p.innen == innen)?;
         let paar = self.paare.get(k)?;
         let davor = k.checked_sub(1).and_then(|i| self.paare.get(i));
@@ -713,7 +713,8 @@ impl Quelltext {
     /// keine, am Dateianfang hinter dem Kopfkommentar (Kommentarzeilen, denen eine
     /// Leerzeile folgt), von beidem durch eine Leerzeile getrennt. Beides ist eine
     /// Änderung, ein Stand. Liegt der Baustein in dieser Datei selbst, ist es
-    /// [`Quelltext::fuege_entwurf_ein`].
+    /// [`Quelltext::fuege_entwurf_ein`]. Ebenso für einen Anschluss mit Art
+    /// ([`Entwurf::Anschluss`]): Dann holt die Zeile die Anschlussart.
     ///
     /// # Errors
     /// Wie [`Quelltext::fuege_entwurf_ein`]; dazu [`Aenderungsfehler::Lesen`] mit
@@ -729,7 +730,12 @@ impl Quelltext {
     ) -> Result<Eingesetzt, Aenderungsfehler> {
         let mut neu = self.clone();
         let mut nutze = None;
-        if let Entwurf::Teil { baustein, .. } = entwurf
+        let geholt = match entwurf {
+            Entwurf::Teil { baustein, .. } => Some(baustein),
+            Entwurf::Anschluss { art, .. } => Some(art),
+            _ => None,
+        };
+        if let Some(baustein) = geholt
             && !datei.is_empty()
             && datei != self.pfad
             && !self.importiert(datei, baustein)

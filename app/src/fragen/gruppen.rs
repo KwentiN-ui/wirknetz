@@ -177,6 +177,7 @@ pub fn Gruppenkopf(
 ) -> Element {
     let lage = Fragelage::hole();
     let g_form = gruppe.clone();
+    let g_wahl = gruppe.clone();
     let form = use_abfrage(
         move || {
             if g_form.is_empty() {
@@ -227,7 +228,29 @@ pub fn Gruppenkopf(
         .iter()
         .map(|p| p.name.to_string())
         .collect();
-    let mut auswahl = use_signal(String::new);
+    let leer = punktnamen.is_empty() && geschwister.is_empty();
+    let mut offen = use_signal(|| false);
+    let waehle = use_callback(move |wert: String| {
+        let (gruppe, punkte, form) = (g_wahl.clone(), punkte.clone(), form.clone());
+        lage.aendere(move |s| wahl_ausfuehren(s, &gruppe, &wert, &punkte, form.as_ref()));
+        offen.set(false);
+    });
+    let hinweis = if leer {
+        t!(
+            "Kein Punkt und kein gleiches Teil da, von dem die Rollen kommen könnten.",
+            "No point and no part of the same kind to take the roles from."
+        )
+    } else if gruppe.is_empty() {
+        t!(
+            "Rollen aller Größen dieser Ebene auf einmal setzen; gespeichert wird Größe für Größe.",
+            "Set the roles of all quantities of this level at once; they are stored quantity by quantity."
+        )
+    } else {
+        t!(
+            "Rollen aller Größen dieses Teils auf einmal setzen; gespeichert wird Größe für Größe.",
+            "Set the roles of all quantities of this part at once; they are stored quantity by quantity."
+        )
+    };
     rsx! {
         div { class: "teilgruppe-kopf",
             button {
@@ -239,28 +262,37 @@ pub fn Gruppenkopf(
                 span { class: "teilgruppe-titel", "{titel}" }
             }
             span { class: "leise teilgruppe-summe", "{summe}" }
-            select {
-                class: "teilrolle",
-                title: t!("Eine Rolle für das ganze Teil; gespeichert wird Größe für Größe.", "One role for the whole part; it is stored quantity by quantity."),
-                value: "{auswahl}",
-                onchange: {
-                    let gruppe = gruppe.clone();
-                    move |e: Event<FormData>| {
-                        let wert = e.value();
-                        let (gruppe, punkte, form) = (gruppe.clone(), punkte.clone(), form.clone());
-                        lage.aendere(move |s| wahl_ausfuehren(s, &gruppe, &wert, &punkte, form.as_ref()));
-                        // Zurück auf „Rolle …“: Die Wahl ist eine Handlung, kein Zustand.
-                        auswahl.set(String::new());
+            div { class: "menue teilrolle",
+                onmouseleave: move |_| offen.set(false),
+                button {
+                    r#type: "button",
+                    class: "teilrolle-knopf",
+                    disabled: leer,
+                    title: hinweis,
+                    onclick: move |_| offen.toggle(),
+                    {t!("setze ▾", "set ▾")}
+                }
+                if offen() {
+                    div { class: "menue-liste",
+                        for p in punktnamen {
+                            button { key: "punkt-{p}", r#type: "button",
+                                onclick: {
+                                    let w = format!("punkt:{p}");
+                                    move |_| waehle.call(w.clone())
+                                },
+                                {t!(format!("wie Punkt {p}"), format!("as point {p}"))}
+                            }
+                        }
+                        for x in geschwister {
+                            button { key: "teil-{x}", r#type: "button",
+                                onclick: {
+                                    let w = format!("teil:{x}");
+                                    move |_| waehle.call(w.clone())
+                                },
+                                {t!(format!("wie {x}"), format!("as {x}"))}
+                            }
+                        }
                     }
-                },
-                option { value: "", selected: true,
-                    if gruppe.is_empty() { {t!("Rolle für die Ebene …", "Role for the level …")} } else { {t!("Rolle für das Teil …", "Role for the part …")} }
-                }
-                for p in punktnamen {
-                    option { key: "punkt-{p}", value: "punkt:{p}", {t!(format!("wie Punkt {p}"), format!("as point {p}"))} }
-                }
-                for x in geschwister {
-                    option { key: "teil-{x}", value: "teil:{x}", {t!(format!("wie {x}"), format!("as {x}"))} }
                 }
             }
         }
@@ -292,6 +324,7 @@ mod tests {
             lauf: Laufrolle::Keine,
             formel: None,
             randbedingung_fuer: Vec::new(),
+            glied_von: None,
         }
     }
 

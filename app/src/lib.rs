@@ -49,6 +49,14 @@ const STIL: &str = concat!(
 /// Das Symbol der App (aus `app/symbole/`, Quelle `wirknetz.svg`).
 const SYMBOL: &[u8] = include_bytes!("../symbole/256x256.png");
 
+/// Ob die Webview unter Wayland nativ läuft: ja, außer mit `WIRKNETZ_X11=1`. Dioxus würde
+/// sonst unter Wayland `XWayland` und `WebKit` ohne DMA-BUF erzwingen (ein Umweg für alte
+/// Treiber, der jedes Bild über den Prozessor kopiert und Zoomen und Schwenken ruckeln
+/// lässt). Ohne Wayland-Sitzung wählt GTK ohnehin X11.
+fn wayland_nativ() -> bool {
+    std::env::var_os("WIRKNETZ_X11").is_none_or(|w| w != "1")
+}
+
 /// Startet die App: Einstellungen lesen, erstes Fenster öffnen. Kehrt erst zurück, wenn
 /// das letzte Fenster zu ist.
 pub fn starte() {
@@ -79,7 +87,8 @@ pub fn starte() {
         // Kein Menü der Webview: Die App hat ihre eigene Kopfleiste.
         .with_menu(None)
         .with_disable_context_menu(true)
-        .with_background_color((255, 255, 255, 255));
+        .with_background_color((255, 255, 255, 255))
+        .with_disable_dma_buf_on_wayland(!wayland_nativ());
     // Das Symbol der App auch im Fenster und in der Taskleiste (unter Windows kommt es
     // zusätzlich aus dem Installer). Lässt es sich nicht lesen, bleibt das Standardsymbol.
     match dioxus::desktop::icon_from_memory::<dioxus::desktop::tao::window::Icon>(SYMBOL) {

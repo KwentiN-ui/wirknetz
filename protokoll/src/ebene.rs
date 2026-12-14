@@ -125,6 +125,32 @@ pub struct Bausteinwahl {
     /// Sein Symbol (ohne Abschnitt `symbol`: `None`), für die Vorschau.
     #[serde(default)]
     pub symbol: Option<Symbolbild>,
+    /// Kein Baustein, sondern eine Anschlussart (`connector … end`): ihre Glieder. Sie
+    /// lässt sich nicht als Teil einsetzen, sondern als `port name: Art` in einem
+    /// Baustein ([`crate::Befehl::AnschlussAnlegen`]).
+    #[serde(default)]
+    pub anschlussart: Option<Vec<Artglied>>,
+}
+
+impl Bausteinwahl {
+    /// Ob es eine Anschlussart ist (kein Baustein).
+    #[must_use]
+    pub fn ist_anschlussart(&self) -> bool {
+        self.anschlussart.is_some()
+    }
+}
+
+/// Ein Glied einer Anschlussart, für die Bibliothek.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artglied {
+    /// Name (`s`).
+    pub name: String,
+    /// Einheit, wie sie dasteht (`mm`).
+    pub einheit: String,
+    /// `flow`: summiert sich im Knoten zu null.
+    pub fluss: bool,
+    /// Beschreibung in der Sprache der Oberfläche; leer ohne.
+    pub beschreibung: String,
 }
 
 /// Ein Werkzeug (etwa eine Skizze) als ein Knoten der Ebene; seine inneren Größen und
@@ -1015,6 +1041,7 @@ mod tests {
                 lauf: crate::Laufrolle::Verlauf { lauf: "t".into() },
                 formel: None,
                 randbedingung_fuer: Vec::new(),
+                glied_von: None,
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -1241,6 +1268,7 @@ mod tests {
                 lauf: crate::Laufrolle::Keine,
                 formel: None,
                 randbedingung_fuer: Vec::new(),
+                glied_von: None,
             }],
         });
     }

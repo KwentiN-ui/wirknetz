@@ -172,13 +172,14 @@ impl Aenderungsstand {
 
 impl Gewaehlt {
     /// Als `art:name` für einen Befehl; `None` für einen Zusatzblock der Frage (nicht im
-    /// Modelltext).
+    /// Modelltext) und für eine Linie (sie hat keinen Namen, siehe
+    /// [`crate::ebene::kante::loesen`]).
     #[must_use]
     pub fn als_wahl(&self) -> Option<Elementwahl> {
         Some(match self {
             Self::Groesse(g) => format!("groesse:{g}"),
             Self::Block(Blockkennung::Modell(b)) => format!("block:{b}"),
-            Self::Block(Blockkennung::Zusatz(_)) => return None,
+            Self::Block(Blockkennung::Zusatz(_)) | Self::Kante(_) => return None,
             Self::Auswahl(a) => format!("auswahl:{a}"),
             Self::Werkzeug(w) => format!("werkzeug:{w}"),
             Self::Teil(t) => format!("teil:{t}"),

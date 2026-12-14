@@ -60,7 +60,7 @@ pub use abgleich::{
 };
 pub use antwort::{
     Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Bereich, Bewertung, BlockForm,
-    BlockInfo, Einfluss, Ergebnis, Grenzen, GroesseInfo, LadeFehler, Laufrolle, Liste,
+    BlockInfo, Einfluss, Ergebnis, Gliedvon, Grenzen, GroesseInfo, LadeFehler, Laufrolle, Liste,
     ModellEintrag, ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert,
     Reichweite, Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
     Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,
@@ -91,8 +91,8 @@ pub use diskret::{
     Wirkungsquelle,
 };
 pub use ebene::{
-    Abzweig, Abzweigart, Anschlussartbild, BausteinEintrag, Bausteinwahl, Bauzustand, Bilanz,
-    Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt,
+    Abzweig, Abzweigart, Anschlussartbild, Artglied, BausteinEintrag, Bausteinwahl, Bauzustand,
+    Bilanz, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt,
     Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS,
     FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND, Platzlage, SYMBOL_KASTEN, Stummel,
     Symbolbild, Symbolform, Symboltextstueck, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag,

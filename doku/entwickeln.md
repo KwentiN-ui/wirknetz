@@ -51,6 +51,11 @@ cargo run -p app --release -- modelle      # mit diesem Ordner als Projekt
 cargo run -p app --release -- modelle/kran_zahlen.wn   # Ordner der Datei, Datei offen
 ```
 
+Unter Linux läuft die App nativ unter Wayland (WebKit zeichnet über die Grafikkarte).
+Bleibt das Fenster mit einem alten Treiber leer, startet `WIRKNETZ_X11=1 cargo run -p app
+--release` sie wie die Vorgabe von Dioxus über XWayland und ohne DMA-BUF. Ohne
+Wayland-Sitzung nimmt GTK von selbst X11.
+
 Ohne Argument öffnet die App den zuletzt geöffneten Ordner, sonst die Startseite. Sprache,
 zuletzt geöffnete Ordner sowie Größe und Lage des Fensters (`app/src/fensterlage.rs`) stehen in `einstellungen.txt` im Konfigurationsverzeichnis
 (`~/.config/wirknetz/`, unter Windows `%APPDATA%\wirknetz\`).
@@ -97,6 +102,7 @@ cargo test -p wirknetz-kern                      # Rechenkern
 cargo test -p protokoll -p dienst                # Verträge zwischen Kern und Dienst
 cargo test -p app -p wirknetz-platte             # Regeln der App, Verträge App/Dienst, Platte
 app/pruefung/rauchtest.sh [bild.png]             # App mit Fenster unter Xvfb (nur Linux)
+app/pruefung/ebenenmessung.sh <datei.wn>         # Zoomen/Schwenken im Ebenenbild messen (Xvfb)
 ```
 
 Getestet wird gezielt: die Verträge zwischen den Crates und wichtiges Verhalten, keine
