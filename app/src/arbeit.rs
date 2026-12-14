@@ -240,3 +240,97 @@ mod tests {
         assert_eq!(s.anfrage(5), Some(5));
     }
 }
+
+/// Fortschritt und Abbruch einer langen Rechnung, geteilt zwischen Ansicht und
+/// Arbeitsfaden. Gehört als Teil des Schlüssels in [`use_rechnung_in`]; zwei Griffe sind
+/// gleich, wenn sie dieselbe Rechnung meinen (dann rechnet ein neuer Schlüssel nicht neu,
+/// nur weil der Griff dabei ist).
+#[derive(Clone)]
+pub struct Fortschritt(std::sync::Arc<FortschrittInnen>);
+
+struct FortschrittInnen {
+    abbrechen: std::sync::atomic::AtomicBool,
+    stand: tokio::sync::watch::Sender<(usize, usize)>,
+}
+
+impl Default for Fortschritt {
+    fn default() -> Self {
+        Self(std::sync::Arc::new(FortschrittInnen {
+            abbrechen: std::sync::atomic::AtomicBool::new(false),
+            stand: tokio::sync::watch::Sender::new((0, 0)),
+        }))
+    }
+}
+
+impl PartialEq for Fortschritt {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for Fortschritt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Fortschritt").field(&self.stand()).finish()
+    }
+}
+
+impl Fortschritt {
+    /// Zu Beginn einer Rechnung: kein Abbruch, nichts fertig.
+    pub fn beginne(&self) {
+        self.0
+            .abbrechen
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.0.stand.send_replace((0, 0));
+    }
+
+    /// Meldet `fertig` von `alle` (Arbeitsfaden); `false` heißt: abbrechen.
+    #[must_use]
+    pub fn weiter(&self, fertig: usize, alle: usize) -> bool {
+        self.0.stand.send_replace((fertig, alle));
+        !self.abgebrochen()
+    }
+
+    /// Bittet die laufende Rechnung, aufzuhören (Ansicht).
+    pub fn brich_ab(&self) {
+        self.0
+            .abbrechen
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Ob um Abbruch gebeten ist.
+    #[must_use]
+    pub fn abgebrochen(&self) -> bool {
+        self.0.abbrechen.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Der letzte gemeldete Stand: fertig, alle.
+    #[must_use]
+    pub fn stand(&self) -> (usize, usize) {
+        *self.0.stand.borrow()
+    }
+
+    /// Wartet auf die nächste Meldung (für die Ansicht).
+    #[must_use]
+    pub fn empfaenger(&self) -> tokio::sync::watch::Receiver<(usize, usize)> {
+        self.0.stand.subscribe()
+    }
+}
+
+#[cfg(test)]
+mod fortschritt_tests {
+    use super::Fortschritt;
+
+    #[test]
+    fn meldet_und_bricht_ab() {
+        let f = Fortschritt::default();
+        let g = f.clone();
+        assert_eq!(f, g);
+        assert_ne!(f, Fortschritt::default());
+        assert!(g.weiter(3, 10));
+        assert_eq!(f.stand(), (3, 10));
+        f.brich_ab();
+        assert!(!g.weiter(4, 10));
+        f.beginne();
+        assert!(g.weiter(0, 10));
+    }
+}

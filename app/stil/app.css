@@ -375,6 +375,12 @@ input.spanne { width: 6rem; min-height: 24px; }
 .verlauf-zahlen table { border-collapse: collapse; font-size: 12px; }
 .verlauf-zahlen th, .verlauf-zahlen td { padding: 0.1rem 0.5rem; text-align: right; border-bottom: 1px solid var(--linie-leise); }
 .verlauf-zahlen tr.ort { background: var(--hervor); }
+.verlauf-zahlen tr.erste td:first-child { color: var(--steigt); font-weight: 600; }
+.verlauf-zahlen tr.erste td:first-child::after { content: " ✓"; }
+.erste-haltende { margin: 0.2rem 0 0.4rem; display: flex; align-items: baseline; gap: 0.4rem; }
+.erste-haltende.keine { color: var(--leise); }
+.fortschritt { display: flex; align-items: center; gap: 0.5rem; margin: 0.2rem 0 0.4rem; }
+.fortschritt progress { flex: 0 1 16rem; }
 td.eingang { cursor: pointer; }
 td.eingang:hover { text-decoration: underline; }
 

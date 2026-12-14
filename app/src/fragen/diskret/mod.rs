@@ -17,7 +17,7 @@ use protokoll::{
 
 use super::zustand::Fragestand;
 use super::{Fragelage, daten};
-use crate::arbeit::{Abfrage, Rechnung, use_abfrage, use_rechnung_in};
+use crate::arbeit::{Abfrage, Fortschritt, Rechnung, use_abfrage, use_rechnung_in};
 use crate::format::knapp;
 use crate::sprache::dezimal;
 
@@ -25,7 +25,7 @@ use crate::sprache::dezimal;
 #[derive(Clone, Copy)]
 pub struct Wahlzustand {
     /// Der Verlauf über die Zeilen.
-    pub wahlverlauf: Rechnung<Option<Result<WahlverlaufAntwort, String>>>,
+    pub wahlverlauf: Rechnung<Option<Result<WahlverlaufAntwort, daten::Wahlfehler>>>,
     /// Gemessene Breite des Bilds.
     pub breite: Signal<f64>,
 }
@@ -58,7 +58,7 @@ pub fn WahlZeilen(stand: Fragestand, auswahlen: Vec<AuswahlInfo>) -> Element {
                 for a in auswahlen.iter() {
                     {
                         let gewaehlt: Option<ZeilenName> = stand.frage.wahlen.iter().find(|w| w.auswahl == a.name).map(|w| w.zeile.clone());
-                        let vorhanden = gewaehlt.as_ref().is_none_or(|z| a.zeilen.eintraege().contains(z));
+                        let im_feld = gewaehlt.as_ref().is_none_or(|z| a.zeilen.eintraege().contains(z));
                         let werte = gewaehlt.as_ref().and_then(|z| {
                             let zeile = a.katalogzeile(z)?;
                             let tabelle = a.katalog.as_ref()?;
@@ -67,6 +67,9 @@ pub fn WahlZeilen(stand: Fragestand, auswahlen: Vec<AuswahlInfo>) -> Element {
                                 .collect::<Vec<_>>().join(", "))
                         });
                         let rest = a.zeilen.weggelassen();
+                        // Bei gekürzter Liste steht die gewählte Zeile womöglich nur nicht im Feld.
+                        let vorhanden = im_feld || rest > 0;
+                        let ausserhalb = (!im_feld && rest > 0).then(|| gewaehlt.clone()).flatten();
                         let art = if a.katalog.is_some() { t!("Katalog", "Catalog") } else { t!("Auswahl", "Choice") };
                         let name = a.name.clone();
                         let zeilen: Vec<ZeilenName> = a.zeilen.eintraege().to_vec();
@@ -88,6 +91,9 @@ pub fn WahlZeilen(stand: Fragestand, auswahlen: Vec<AuswahlInfo>) -> Element {
                                         option { value: "", disabled: true, selected: gewaehlt.is_none(), {t!("– wählen –", "– pick –")} }
                                         for z in zeilen.iter() {
                                             option { key: "{z}", value: "{z}", selected: gewaehlt.as_ref() == Some(z), "{z}" }
+                                        }
+                                        if let Some(z) = ausserhalb {
+                                            option { key: "{z}", value: "{z}", selected: true, "{z}" }
                                         }
                                     }
                                 }
@@ -324,6 +330,31 @@ pub fn WahlverlaufUnten(auswahl: AuswahlName) -> Element {
     let lage = Fragelage::hole();
     let z = lage.zustand().diskret;
     let a = auswahl.clone();
+    // Fortschritt je Zeile und Abbruch (lange Kataloge); `neu` rechnet nach einem Abbruch
+    // noch einmal.
+    let fortschritt = use_hook(Fortschritt::default);
+    let mut neu = use_signal(|| 0_u32);
+    let mut stand = use_signal(|| (0_usize, 0_usize));
+    {
+        let f = fortschritt.clone();
+        use_hook(move || {
+            let mut rx = f.empfaenger();
+            spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let (fertig, alle) = *rx.borrow_and_update();
+                    // Höchstens etwa hundert Schritte neu zeichnen, gleich wie lang der Katalog.
+                    let alt = *stand.peek();
+                    if alle != alt.1
+                        || fertig == alle
+                        || (fertig - alt.0.min(fertig)) * 100 >= alle.max(1)
+                    {
+                        stand.set((fertig, alle));
+                    }
+                }
+            });
+        });
+    }
+    let griff = fortschritt.clone();
     use_rechnung_in(
         move || {
             let s = lage.stand()?;
@@ -338,6 +369,8 @@ pub fn WahlverlaufUnten(auswahl: AuswahlName) -> Element {
                     auswahl: a.clone(),
                 },
                 lage.ordnerstand(),
+                griff.clone(),
+                neu(),
             ))
         },
         daten::wahlverlauf,
@@ -346,11 +379,21 @@ pub fn WahlverlaufUnten(auswahl: AuswahlName) -> Element {
     let ergebnis = z.wahlverlauf.ergebnis.read();
     let rechnet = (z.wahlverlauf.rechnet)();
     let mut breite = z.breite;
+    let (fertig, alle) = stand();
+    let lang = rechnet && alle >= LANG_AB;
     let inhalt = match &*ergebnis {
         Abfrage::Da(Some(Ok(w))) if w.auswahl == auswahl => {
             rsx! { Wahlverlaufbild { antwort: w.clone(), breite: breite() } }
         }
-        Abfrage::Da(Some(Err(f))) => rsx! { p { class: "meldung fehler", "{f}" } },
+        Abfrage::Da(Some(Err(daten::Wahlfehler::Abgebrochen))) => rsx! {
+            p { class: "leise",
+                {t!(format!("Abgebrochen nach {fertig} von {alle} Zeilen. "), format!("Cancelled after {fertig} of {alle} rows. "))}
+                button { r#type: "button", onclick: move |_| neu += 1, {t!("Neu rechnen", "Compute again")} }
+            }
+        },
+        Abfrage::Da(Some(Err(daten::Wahlfehler::Fehler(f)))) => {
+            rsx! { p { class: "meldung fehler", "{f}" } }
+        }
         Abfrage::Ausgefallen => {
             rsx! { p { class: "meldung fehler", {t!("Die Rechnung brach ab.", "The computation aborted.")} } }
         }
@@ -358,7 +401,15 @@ pub fn WahlverlaufUnten(auswahl: AuswahlName) -> Element {
             rsx! { p { class: "leise", {t!("Rechne den Verlauf über alle Zeilen …", "Computing the plot over all rows …")} } }
         }
     };
+    let abbrechen = fortschritt.clone();
     rsx! {
+        if lang {
+            div { class: "fortschritt",
+                progress { max: "{alle}", value: "{fertig}" }
+                span { class: "leise", {t!(format!("Zeile {fertig} von {alle}"), format!("Row {fertig} of {alle}"))} }
+                button { r#type: "button", onclick: move |_| abbrechen.brich_ab(), {t!("Abbrechen", "Cancel")} }
+            }
+        }
         div { class: if rechnet { "wahlverlauf rechnet" } else { "wahlverlauf" },
             onresize: move |e| {
                 if let Ok(s) = e.get_content_box_size()
@@ -373,6 +424,9 @@ pub fn WahlverlaufUnten(auswahl: AuswahlName) -> Element {
     }
 }
 
+/// Ab so vielen Zeilen zeigt der Verlauf über eine Auswahl Fortschritt und „Abbrechen“.
+const LANG_AB: usize = 40;
+
 /// Das Säulenbild mit Tabelle.
 #[component]
 fn Wahlverlaufbild(antwort: WahlverlaufAntwort, breite: f64) -> Element {
@@ -382,7 +436,29 @@ fn Wahlverlaufbild(antwort: WahlverlaufAntwort, breite: f64) -> Element {
     let rechts = b.breite - wahlbild::RECHTS;
     let unten = b.hoehe - wahlbild::FUSS;
     let auswahl = antwort.auswahl.clone();
+    let erste = antwort.erste_haltende.clone();
+    let hat_nachweise = !antwort.nachweise.is_empty();
     rsx! {
+        if let Some(zeile) = erste {
+            p { class: "erste-haltende",
+                {t!("Erste Zeile, die alle Nachweise erfüllt: ", "First row that passes all checks: ")}
+                strong { class: "mono", "{zeile}" }
+                if !b.spalten.iter().any(|sp| sp.gewaehlt && sp.zeile == zeile) {
+                    button { r#type: "button",
+                        onclick: {
+                            let w = Wahl { auswahl: auswahl.clone(), zeile: zeile.clone() };
+                            move |_| {
+                                let w = w.clone();
+                                lage.aendere(move |s| s.waehle(w));
+                            }
+                        },
+                        {t!("wählen", "pick")}
+                    }
+                }
+            }
+        } else if hat_nachweise {
+            p { class: "erste-haltende keine", {t!("Keine Zeile erfüllt alle Nachweise.", "No row passes all checks.")} }
+        }
         svg { class: "wahlverlauf-svg", width: "{b.breite}", height: "{b.hoehe}", view_box: "0 0 {b.breite} {b.hoehe}",
             for (j, sp) in b.spalten.iter().enumerate() {
                 g { key: "z{j}", class: if sp.gewaehlt { "zeile gewaehlt" } else { "zeile" },
@@ -464,7 +540,14 @@ fn Wahltabelle(antwort: WahlverlaufAntwort) -> Element {
                     } }
                     tbody {
                         for (i, p) in a.punkte.iter().enumerate() {
-                            tr { key: "{i}", class: if i == a.ort { "ort" } else { "" },
+                            tr { key: "{i}",
+                                class: match (i == a.ort, a.erste_haltende.as_ref() == Some(&p.zeile)) {
+                                    (true, true) => "ort erste",
+                                    (true, false) => "ort",
+                                    (false, true) => "erste",
+                                    (false, false) => "",
+                                },
+                                title: if a.erste_haltende.as_ref() == Some(&p.zeile) { t!("erste Zeile, die alle Nachweise erfüllt", "first row that passes all checks") } else { "" },
                                 td { "{p.zeile}" }
                                 match &p.stand {
                                     Ok(s) => rsx! {

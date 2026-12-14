@@ -1113,6 +1113,16 @@ fn Lagebild(
                 button { r#type: "button", title: t!("Verkleinern", "Zoom out"), onclick: move |_| zoom(1.0 / 1.25), "−" }
                 button { r#type: "button", title: t!("Vergrößern", "Zoom in"), onclick: move |_| zoom(1.25), "+" }
                 button { r#type: "button", title: t!("Alles zeigen", "Show all"), onclick: alles, "⤢" }
+                button {
+                    r#type: "button",
+                    title: t!("Bild groß: Seitenfelder zu- und wieder aufklappen", "Large picture: collapse and expand the side panels"),
+                    onclick: move |_| {
+                        let mut felder = fenster.felder;
+                        let neu = felder.peek().bild_gross();
+                        felder.set(neu);
+                    },
+                    "⛶"
+                }
             }
             if let Some(karte) = karte {
                 Uebersicht { karte }

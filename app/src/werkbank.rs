@@ -55,6 +55,8 @@ pub struct Felder {
     rechts_px: u16,
     /// Höhe unten in Pixeln (offen).
     unten_px: u16,
+    /// Vor „Bild groß“: welche Felder zu waren (links, rechts, unten).
+    vor_gross: Option<(bool, bool, bool)>,
 }
 
 impl Default for Felder {
@@ -66,11 +68,30 @@ impl Default for Felder {
             links_px: 260,
             rechts_px: 340,
             unten_px: 200,
+            vor_gross: None,
         }
     }
 }
 
 impl Felder {
+    /// Bild groß: alle Seitenfelder zu; noch einmal stellt den Stand davor wieder her (wenn
+    /// seither keins aufgeklappt wurde).
+    #[must_use]
+    pub const fn bild_gross(self) -> Self {
+        let mut f = self;
+        match self.vor_gross {
+            Some((l, r, u)) if self.links_zu && self.rechts_zu && self.unten_zu => {
+                (f.links_zu, f.rechts_zu, f.unten_zu) = (l, r, u);
+                f.vor_gross = None;
+            }
+            _ => {
+                f.vor_gross = Some((self.links_zu, self.rechts_zu, self.unten_zu));
+                (f.links_zu, f.rechts_zu, f.unten_zu) = (true, true, true);
+            }
+        }
+        f
+    }
+
     /// Ob `feld` zugeklappt ist.
     #[must_use]
     pub const fn zu(self, feld: Feld) -> bool {
@@ -280,6 +301,11 @@ mod tests {
         // Begrenzt, und ein zugeklapptes Feld geht auf.
         let f = f.umgeklappt(Feld::Unten).mit_groesse(Feld::Unten, 5.0);
         assert!(!f.zu(Feld::Unten));
+        // Bild groß und zurück.
+        let g = Felder::default().umgeklappt(Feld::Rechts).bild_gross();
+        assert!(g.zu(Feld::Links) && g.zu(Feld::Rechts) && g.zu(Feld::Unten));
+        let z = g.bild_gross();
+        assert!(!z.zu(Feld::Links) && z.zu(Feld::Rechts) && !z.zu(Feld::Unten));
         assert_eq!(f.groesse(Feld::Unten), KLEINSTE_PX);
         let links = Zug {
             feld: Feld::Links,

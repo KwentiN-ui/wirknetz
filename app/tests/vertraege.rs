@@ -466,3 +466,56 @@ fn neue_datei_anlegen() {
         .is_err()
     );
 }
+
+const LAGER: &str = "quantity F     [N] \"Last\"
+quantity C     [N] \"Tragzahl\"
+quantity L     [1] \"Lebensdauer\"
+quantity L_min [1] \"Geforderte Lebensdauer\"
+block Lebensdauer: L = (C/F)^3
+block Nachweis Lebensdauer: L >= L_min
+
+catalog Lager: C
+    \"L1\": 1000
+    \"L2\": 2000
+    \"L3\": 3000
+    \"L4\": 4000
+    \"L5\": 5000
+
+question Lebensdauer \"Welches Lager hält?\"
+    known F = 1000[N], L_min = 20
+    find  L
+    checks Nachweis Lebensdauer
+    pick  Lager = \"L1\"
+end
+";
+
+#[test]
+fn katalog_je_zeile_mit_fortschritt_und_erster_haltender() {
+    let platz = Projektplatz::neu(&[("lager.wn", LAGER)]);
+    let o = platz.oeffne();
+    let stand = gespeicherte_frage(&o, "lager.wn", "Lebensdauer");
+    let anfrage = protokoll::WahlverlaufAnfrage {
+        frage: stand.frage.clone(),
+        auswahl: protokoll::AuswahlName::neu("Lager"),
+    };
+    // Wie die Ansicht: mit Griff für Fortschritt.
+    let f = app::arbeit::Fortschritt::default();
+    let w = daten::wahlverlauf(Some((
+        o.clone(),
+        anfrage.clone(),
+        o.0.stand(),
+        f.clone(),
+        0,
+    )))
+    .unwrap()
+    .unwrap();
+    assert_eq!(w.gesamt, 5);
+    assert_eq!(f.stand(), (5, 5));
+    // L = (C/F)^3 >= 20 heißt C/F >= 2,72: erst L3 hält.
+    assert_eq!(w.erste_haltende, Some(protokoll::ZeilenName::neu("L3")));
+    // Abbruch nach zwei Zeilen.
+    let r =
+        o.0.bestand()
+            .wahlverlauf_mit(&anfrage, &mut |fertig, _| fertig < 2);
+    assert!(r.is_err());
+}
