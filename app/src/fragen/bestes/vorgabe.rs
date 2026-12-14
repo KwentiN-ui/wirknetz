@@ -179,7 +179,7 @@ pub fn betroffene_groesse(f: &BestesFehler) -> Option<&GroesseName> {
         | BestesFehler::SuchbereichNichtPositiv { groesse, .. }
         | BestesFehler::SuchbereichAusserhalbModell { groesse, .. }
         | BestesFehler::SuchbereichDoppelt { groesse }
-        | BestesFehler::FreieDiskret { groesse } => Some(groesse),
+        | BestesFehler::FreieIstAchse { groesse, .. } => Some(groesse),
         _ => None,
     }
 }

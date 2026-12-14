@@ -667,14 +667,18 @@ optimize Werkstoff, Radsatz = "DRS 250", "DRS 315", n_R = 2..8, h 0.8..1.5[m]
 
 - Eine Tabelle ohne `=` läuft über alle Zeilen in Tabellenreihenfolge, mit `= Zeile, Zeile`
   über diese. Glieder hinter einer Teilmenge ohne `=` und ohne `..` sind weitere Zeilen; eine
-  Achse nach einer Teilmenge beginnt darum mit `=` oder in einer neuen Zeile.
+  Achse nach einer Teilmenge beginnt darum mit `=` oder in einer neuen Zeile. Steht dort der
+  Name einer Tabelle oder Größe (`range Werkstoff = S235, S355, Form`), sagt der Hinweis das,
+  und ein Klick setzt `Form` in eine eigene Zeile `range Form`.
 - Eine Größe mit Wertemenge läuft über ihre Werte in der Spanne, ohne Spanne über alle.
 - Eine Achse steht unter höchstens einem der Wörter `known`, `range`, `optimize`.
 - `range` rechnet jede Kombination; die letzte Achse läuft am schnellsten. Höchstens
   20 000 Kombinationen. Eine stetige Größe unter `range` zusammen mit diskreten Achsen ist
   noch nicht unterstützt.
 - `optimize` zählt bis zu 2 000 Kombinationen auf und sucht in jeder das Beste über die
-  stetigen optimierten Größen. Die Antwort ist eine Rangliste. Ohne `goal` (nur mit
+  stetigen optimierten Größen, alle Auslegungsfälle wie sonst. Die Antwort ist eine
+  Rangliste: die zulässigen nach dem Ziel, dann die unzulässigen nach ihrer größten
+  Verletzung, dann die ohne Lösung mit Grund; bei Gleichstand die Tabellenreihenfolge. Ohne `goal` (nur mit
   diskreten Achsen erlaubt) gilt die erste Kombination, deren Nachweise alle halten:
   „das nächstgrößere Lager, das hält“.
 - Fehlt einer Kombination etwas (eine Zeile braucht eine Größe, die die Frage nicht kennt),

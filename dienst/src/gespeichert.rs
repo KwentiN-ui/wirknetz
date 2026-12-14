@@ -243,7 +243,9 @@ fn hindernisname(h: &wirknetz_kern::Fragehindernis) -> Option<String> {
         | H::StreuungWiderspruch { name, .. }
         | H::AchseZweimal { name, .. }
         | H::BereichGemischt { name } => Some(name.clone()),
-        H::UnbekannteZeile { auswahl, .. } => Some(auswahl.clone()),
+        H::UnbekannteZeile { auswahl, .. } | H::NeueAchseNachTeilmenge { auswahl, .. } => {
+            Some(auswahl.clone())
+        }
         H::Achse { .. }
         | H::Doppelt { .. }
         | H::ZielNichtGesucht { .. }

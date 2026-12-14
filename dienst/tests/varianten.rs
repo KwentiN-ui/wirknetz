@@ -4,8 +4,8 @@
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    Achsenangabe, Achsenwert, AuswahlName, Eintrag, Frage, GroesseName, ModellName, Rolle,
-    VariantenAnfrage, ZeilenName,
+    Achsenangabe, Achsenwert, AuswahlName, BlockName, Eintrag, Frage, GroesseName, ModellName,
+    Rolle, Suchvorgabe, VariantenAnfrage, ZeilenName,
 };
 
 const FORMEN: &str = include_str!("../../modelle/kragarm_formen.wn");
@@ -74,4 +74,61 @@ fn formen_mal_werkstoffe() {
     for v in &a.varianten[3..] {
         assert!(v.ergebnis.is_err(), "{v:?}");
     }
+}
+
+const LAGER: &str = "\
+quantity C [kN] 0..     \"Tragzahl\"
+quantity C_erf [kN] 0.. \"Erforderliche Tragzahl\"
+quantity P [kN] 0..     \"Lagerlast\"
+quantity L10 [1] 0..    \"Lebensdauer\"
+block Erforderlich: C_erf = P*L10^(1/3)
+block Haelt:        C >= C_erf
+variants Lager: C [kN]
+    \"6204\": 13.5
+    \"6205\": 14.8
+    \"6206\": 20.3
+    \"6207\": 27
+";
+
+/// Suche ohne Ziel über eine Tabelle: Die beste ist die erste Zeile, die hält, die Liste
+/// steht in Aufzählreihenfolge.
+#[test]
+fn erste_passende_zeile() {
+    let b = Bestand::aus_quellen([(ModellName::neu("lager"), Quelle::Text(LAGER.into()))]);
+    let mut frage = Frage::leer(ModellName::neu("lager"));
+    for (n, w) in [("P", "2"), ("L10", "500")] {
+        frage.groessen.push(Eintrag {
+            groesse: GroesseName::neu(n),
+            rolle: Rolle::Bekannt(w.into()),
+        });
+    }
+    frage.groessen.push(Eintrag {
+        groesse: GroesseName::neu("C_erf"),
+        rolle: Rolle::Gesucht,
+    });
+    frage.nachweise.push(BlockName::neu("Haelt"));
+    let anfrage = VariantenAnfrage {
+        frage,
+        achsen: vec![Achsenangabe::Tabelle {
+            tabelle: AuswahlName::neu("Lager"),
+            zeilen: Vec::new(),
+        }],
+        suche: Some(Suchvorgabe::default()),
+    };
+    let a = b.varianten(&anfrage).unwrap_or_else(|f| panic!("{f:?}"));
+    assert_eq!(a.kombinationen, 4);
+    let nummern: Vec<usize> = a.varianten.iter().map(|v| v.nummer).collect();
+    assert_eq!(nummern, [0, 1, 2, 3]);
+    assert_eq!(a.beste, Some(2));
+    let haelt: Vec<bool> = a
+        .varianten
+        .iter()
+        .map(|v| v.ergebnis.as_ref().is_ok_and(|e| e.zulaessig))
+        .collect();
+    assert_eq!(haelt, [false, false, true, true]);
+    let e = a.varianten[0]
+        .ergebnis
+        .as_ref()
+        .unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(e.nachweise[0].verletzung.is_some_and(|v| v > 0.0));
 }
