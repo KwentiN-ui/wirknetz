@@ -332,6 +332,8 @@ button.gewaehlt { background: var(--akzent-leise); border-color: var(--akzent); 
 .achsen-wahl { display: inline-flex; gap: 0.15rem; margin-left: 0.6rem; }
 .streifen-gitter { display: flex; flex-direction: column; padding: 0; cursor: crosshair; user-select: none; touch-action: none; }
 .streifen-gitter * { pointer-events: none; }
+.streifen-gitter.schiebt { cursor: grabbing; }
+.streifen-gitter.auf-achse { cursor: ew-resize; }
 .streifen { padding: 0; margin: 0; }
 .streifen p { margin: 0 0 0 70px; }
 svg.verlauf-svg { display: block; font-size: 11px; }
