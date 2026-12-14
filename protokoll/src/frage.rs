@@ -52,6 +52,9 @@ pub struct Frage {
     /// mit dem Wert, an dem die übrigen Werkzeuge rechnen.
     #[serde(default)]
     pub bereiche: Vec<Bereichsangabe>,
+    /// Bekannte Größen, die als fest gelten (`fixed`): ohne Schieber, nicht im Einfluss.
+    #[serde(default)]
+    pub konstanten: Vec<GroesseName>,
 }
 
 /// Eine bekannte Größe über einer Spanne, die Grenzen als Text wie eingegeben; beide leer
@@ -114,6 +117,8 @@ const WAHL: &str = "wahl";
 const ZUSATZGROESSE: &str = "zusatzgroesse";
 /// Schlüssel einer Größe über einem Bereich (mehrfach), Wert `Q:1000..5000`.
 pub const BEREICH_SCHLUESSEL: &str = "bereich";
+/// Schlüssel einer festen Größe in der Adresse.
+pub const KONSTANT: &str = "konstant";
 
 impl Frage {
     /// Leere Frage an ein Modell.
@@ -128,6 +133,7 @@ impl Frage {
             wahlen: Vec::new(),
             zusatzgroessen: Vec::new(),
             bereiche: Vec::new(),
+            konstanten: Vec::new(),
         }
     }
 
@@ -174,6 +180,7 @@ impl Frage {
                 .iter()
                 .map(|b| (BEREICH_SCHLUESSEL, b.als_wert())),
         );
+        paare.extend(self.konstanten.iter().map(|g| (KONSTANT, g.to_string())));
         paare.extend(
             self.zusatzgroessen
                 .iter()
@@ -218,6 +225,7 @@ impl Frage {
                 NACHWEIS => frage.nachweise.push(BlockName::neu(wert)),
                 START => frage.start = Some(PunktName::neu(wert)),
                 ZUSATZ => frage.zusatz.push(wert.to_owned()),
+                KONSTANT => frage.konstanten.push(GroesseName::neu(wert)),
                 ZUSATZGROESSE => frage.zusatzgroessen.push(wert.to_owned()),
                 WAHL => {
                     if let Some((auswahl, zeile)) = wert.split_once(':') {
