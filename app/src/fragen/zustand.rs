@@ -229,9 +229,7 @@ impl Fragestand {
             (
                 Rollenwahl::Bekannt | Rollenwahl::Konstant | Rollenwahl::Bereich,
                 Rolle::Gesucht | Rolle::Frei,
-            ) => {
-                Rolle::Bekannt(vorschlag.unwrap_or_default())
-            }
+            ) => Rolle::Bekannt(vorschlag.unwrap_or_default()),
             (Rollenwahl::Gesucht, _) => Rolle::Gesucht,
             (Rollenwahl::Frei, _) => Rolle::Frei,
         };

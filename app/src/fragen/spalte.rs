@@ -1,21 +1,13 @@
 //! Die Spalte links: die Frage selbst. Oben die gespeicherten Fragen, dann die Größen mit
 //! Rolle und Wert, die Punkte und die Nachweise.
 
-use std::collections::HashMap;
-
 use dioxus::prelude::*;
-use protokoll::{
-    Art, Befehl, GespeicherteFrage, GroesseInfo, GroesseName, Liste, PunktInfo, Rolle,
-};
+use protokoll::{Befehl, GespeicherteFrage, Liste, PunktInfo, Rolle};
 
 use super::abschnitt::Reiter;
 use super::daten::{self, Angaben};
-use super::lesen;
-use super::zahlfeld::Zahlfeld;
-use super::zustand::Rollenwahl;
 use super::{Fragelage, Fragestand};
 use crate::arbeit::{Abfrage, use_abfrage};
-use crate::eingabe::{Umgerechnet, in_einheit};
 use crate::feld::{Eingabefeld, Feldart};
 
 /// „12 von 340 gezeigt“, wenn etwas fehlt.
@@ -59,8 +51,17 @@ fn FrageInhalt() -> Element {
     let mut spalte = lage.zustand().spalte;
     let reiter = spalte.read().reiter;
     let sucht = stand.vorgabe.ziel.is_some();
+    // Zug am Griff der Größenliste: die ganze Spalte folgt dem Zeiger.
+    let mut zug = use_signal(|| None::<super::groessenliste::Listenzug>);
     rsx! {
-        div { class: "frage",
+        div { class: if zug().is_some() { "frage zieht" } else { "frage" },
+            onpointermove: move |e: Event<PointerData>| {
+                let Some(z) = *zug.peek() else { return; };
+                let neu = z.hoehe(e.client_coordinates().y);
+                spalte.with_mut(|s| s.liste_hoehe = Some(neu));
+            },
+            onpointerup: move |_| zug.set(None),
+            onpointerleave: move |_| zug.set(None),
             div { class: "spalten-reiter", role: "tablist",
                 for (r, name, titel) in [
                     (Reiter::Frage, t!("Frage", "Question"), t!("Größen, Punkte, Nachweise und Zusätze der Frage", "Quantities, points, checks and extras of the question")),
@@ -83,9 +84,8 @@ fn FrageInhalt() -> Element {
             match reiter {
                 Reiter::Frage => rsx! {
                     Gespeicherte {}
-                    Groessensuche {}
+                    super::groessenliste::Groessen { stand: stand.clone(), angaben: angaben.clone(), zug }
                     if let Some(a) = &angaben {
-                        Groessentabelle { stand: stand.clone(), angaben: a.clone() }
                         Punkte { stand: stand.clone(), punkte: a.punkte.clone() }
                         super::diskret::WahlZeilen { stand: stand.clone(), auswahlen: a.auswahlen.clone() }
                     }
@@ -353,382 +353,6 @@ fn Speichern(stand: Fragestand, fragen: Vec<GespeicherteFrage>, formular: Signal
                     button { r#type: "button", class: "primaer", disabled: wort.is_empty(), onclick: move |_| speichere(false), {t!("Frage speichern", "Save question")} }
                 }
                 button { r#type: "button", onclick: move |_| formular.set(false), {t!("abbrechen", "cancel")} }
-            }
-        }
-    }
-}
-
-/// Eine Art für die Suche aus dem Wert der Auswahl.
-fn art_aus(wert: &str) -> Option<Art> {
-    match wert {
-        "waehlbar" => Some(Art::Waehlbar),
-        "abzudecken" => Some(Art::Abzudecken),
-        "unsicher" => Some(Art::Unsicher),
-        "folgt" => Some(Art::Folgt),
-        _ => None,
-    }
-}
-
-/// Größen suchen und aufnehmen.
-#[component]
-fn Groessensuche() -> Element {
-    let lage = Fragelage::hole();
-    let mut text = use_signal(String::new);
-    let mut art = use_signal(|| None::<Art>);
-    let treffer = use_abfrage(
-        move || {
-            let t = text();
-            if t.trim().is_empty() {
-                return None;
-            }
-            let o = lage.offen()?;
-            let s = lage.stand()?;
-            Some((
-                o.ordner,
-                daten::suchanfrage(&s.frage, &t, art()),
-                lage.ordnerstand(),
-            ))
-        },
-        |k| k.map(daten::suche_groessen),
-    );
-    let mut nimm = move |g: GroesseName, rolle: Rolle| {
-        lage.aendere(move |s| s.nimm_auf(g, rolle));
-        text.set(String::new());
-    };
-    rsx! {
-        div { class: "suche",
-            div { class: "zeile",
-                Eingabefeld {
-                    wert: text,
-                    art: Feldart::Suche,
-                    class: "breit",
-                    platzhalter: t!("Größe suchen: Name oder Beschreibung", "Search quantity: name or description"),
-                }
-                select {
-                    title: t!("Nur Größen dieser Art", "Only quantities of this kind"),
-                    onchange: move |e: Event<FormData>| art.set(art_aus(&e.value())),
-                    option { value: "", {t!("jede Art", "any kind")} }
-                    option { value: "waehlbar", {t!("Entwurfsgrößen", "design variables")} }
-                    option { value: "unsicher", {t!("unsichere", "uncertain")} }
-                    option { value: "abzudecken", {t!("Anforderungen", "requirements")} }
-                    option { value: "folgt", {t!("ohne Art", "no kind")} }
-                }
-            }
-            match &*treffer.read() {
-                Abfrage::Da(Some(Ok(l))) => rsx! {
-                    ul { class: "treffer",
-                        for g in l.eintraege().iter().cloned() {
-                            li { key: "{g.name}",
-                                span { class: "treffer-name",
-                                    if !g.beschreibung.is_empty() { "{g.beschreibung} " }
-                                    span { class: "zeichen", "{g.name}" }
-                                }
-                                button {
-                                    r#type: "button",
-                                    class: "klein",
-                                    title: t!("als gesucht aufnehmen: das will ich wissen", "add as sought: I want to know this"),
-                                    onclick: {
-                                        let n = g.name.clone();
-                                        move |_| nimm(n.clone(), Rolle::Gesucht)
-                                    },
-                                    {t!("gesucht", "sought")}
-                                }
-                                button {
-                                    r#type: "button",
-                                    class: "klein",
-                                    title: t!("als bekannt aufnehmen: das steht fest", "add as known: this is fixed"),
-                                    onclick: {
-                                        let n = g.name.clone();
-                                        move |_| nimm(n.clone(), Rolle::Bekannt(String::new()))
-                                    },
-                                    {t!("bekannt", "known")}
-                                }
-                            }
-                        }
-                        if l.eintraege().is_empty() {
-                            li { class: "leise", {t!("Keine passende Größe.", "No matching quantity.")} }
-                        }
-                    }
-                    if let Some(r) = rest(l) { p { class: "rest", "{r}" } }
-                },
-                Abfrage::Da(Some(Err(f))) => rsx! { p { class: "meldung fehler", "{f}" } },
-                Abfrage::Da(None) | Abfrage::Laeuft | Abfrage::Ausgefallen => rsx! {},
-            }
-        }
-    }
-}
-
-/// Die Größen der Frage mit Rolle und Wert.
-#[component]
-fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
-    let lage = Fragelage::hole();
-    // Meldungen zur Einheit je Größe (nach dem Verlassen des Felds).
-    let mut einheitfehler = use_signal(HashMap::<GroesseName, String>::new);
-    let mut zu_gruppen = use_signal(std::collections::HashSet::<String>::new);
-    let fehler = lage.fehler();
-    let gute = lage.gute();
-    if stand.frage.groessen.is_empty() {
-        return rsx! {
-            p { class: "rest",
-                {t!("Noch keine Größe in der Frage. Oben suchen und aufnehmen: was du wissen willst als gesucht, was feststeht als bekannt mit Wert.", "No quantity in the question yet. Search above and add: what you want to know as sought, what is fixed as known with a value.")}
-            }
-        };
-    }
-    let antwortwert = |g: &GroesseName| -> Option<f64> {
-        gute.as_ref()?
-            .mit_zahl()
-            .find(|e| &e.gesucht == g)
-            .map(|e| e.wert)
-    };
-    // Gruppen je Teil (sobald eine Größe in einem Teil steht): Kopf vor der ersten Größe
-    // jeder Gruppe, zugeklappte Gruppen ohne ihre Größen.
-    let alle_gruppen = super::gruppen::gruppen(&stand);
-    let gruppiert = super::gruppen::gruppiert(&alle_gruppen);
-    let zu = zu_gruppen.read().clone();
-    let zeilen: Vec<(Option<String>, Option<protokoll::Eintrag>)> = alle_gruppen
-        .iter()
-        .flat_map(|gr| {
-            let kopf = gruppiert.then(|| (Some(gr.clone()), None));
-            let eintraege: Vec<(Option<String>, Option<protokoll::Eintrag>)> =
-                if gruppiert && zu.contains(gr) {
-                    Vec::new()
-                } else {
-                    stand
-                        .frage
-                        .groessen
-                        .iter()
-                        .filter(|e| super::gruppen::gruppe_von(e.groesse.als_str()) == gr.as_str())
-                        .map(|e| (None, Some(e.clone())))
-                        .collect()
-                };
-            kopf.into_iter().chain(eintraege)
-        })
-        .collect();
-    rsx! {
-        div { class: "groessen",
-            for (kopf, eintrag) in zeilen {
-                if let Some(gr) = kopf {
-                    super::gruppen::Gruppenkopf {
-                        key: "gruppe:{gr}",
-                        gruppe: gr.clone(),
-                        stand: stand.clone(),
-                        punkte: angaben.punkte.clone(),
-                        zu: zu.contains(&gr),
-                        onumklappen: move |()| {
-                            let gr = gr.clone();
-                            zu_gruppen.with_mut(|z| if !z.remove(&gr) { z.insert(gr); });
-                        },
-                    }
-                }
-                if let Some(e) = eintrag {
-                {
-                    let info = angaben.groesse(&e.groesse).cloned();
-                    let wahl = stand.wahl(&e.groesse).unwrap_or_else(|| Rollenwahl::von(&e.rolle));
-                    let spanne = stand.bereich(&e.groesse).cloned();
-                    let falsch = fehler.as_ref().is_some_and(|f| f.betrifft_groesse(&e.groesse));
-                    let vorschlag = antwortwert(&e.groesse).map(|x| format!("{x}"));
-                    let berechnet = match wahl {
-                        Rollenwahl::Gesucht => antwortwert(&e.groesse).map(|x| lesen::wert_text(x, info.as_ref())),
-                        Rollenwahl::Bekannt | Rollenwahl::Bereich | Rollenwahl::Frei => None,
-                    };
-                    let g = e.groesse.clone();
-                    let meldung = einheitfehler.read().get(&g).cloned();
-                    let klasse = match (wahl, falsch) {
-                        (_, true) => "groesse falsch",
-                        (Rollenwahl::Gesucht, false) => "groesse gesucht",
-                        (Rollenwahl::Bekannt, false) => "groesse bekannt",
-                        (Rollenwahl::Frei, false) => "groesse frei",
-                        (Rollenwahl::Bereich, false) => "groesse bekannt spannweite",
-                    };
-                    let grenzen = info.as_ref().and_then(|i| i.bereich);
-                    rsx! {
-                        div { key: "{g}", class: klasse,
-                            div { class: "groesse-kopf",
-                                span { class: "groesse-name",
-                                    Benennung { name: g.clone(), info: info.clone() }
-                                }
-                                button {
-                                    r#type: "button",
-                                    class: "klappe",
-                                    title: t!("aus der Frage nehmen", "remove from the question"),
-                                    onclick: {
-                                        let g = g.clone();
-                                        move |_| {
-                                            let g = g.clone();
-                                            einheitfehler.write().remove(&g);
-                                            lage.aendere(move |s| s.entferne(&g));
-                                        }
-                                    },
-                                    "✕"
-                                }
-                            }
-                            div { class: "groesse-zeile",
-                                select {
-                                    class: "rolle",
-                                    value: wahl.kennwort(),
-                                    onchange: {
-                                        let g = g.clone();
-                                        move |ev: Event<FormData>| {
-                                            let Some(neu) = Rollenwahl::aus_kennwort(&ev.value()) else { return; };
-                                            let (g, v) = (g.clone(), vorschlag.clone());
-                                            lage.aendere(move |s| {
-                                                s.setze_rolle(&g, neu, v);
-                                                s.belege_spanne(&g, grenzen);
-                                            });
-                                        }
-                                    },
-                                    for r in Rollenwahl::ALLE {
-                                        option { value: r.kennwort(), selected: r == wahl, "{r.name()}" }
-                                    }
-                                }
-                                match &e.rolle {
-                                    Rolle::Bekannt(w) => rsx! {
-                                        Wertfeld { name: g.clone(), text: w.clone(), info: info.clone(), einheitfehler }
-                                    },
-                                    Rolle::Gesucht => rsx! {
-                                        span { class: "berechnet", {berechnet.unwrap_or_default()} }
-                                    },
-                                    Rolle::Frei => rsx! {},
-                                }
-                            }
-                            if let Rolle::Bekannt(w) = &e.rolle {
-                                super::schieber::Schieber { name: g.clone(), text: w.clone(), info: info.clone() }
-                            }
-                            if let Some(b) = spanne {
-                                Spannenfeld { name: g.clone(), von: b.von, bis: b.bis, info: info.clone(), einheitfehler }
-                            }
-                            if wahl == Rollenwahl::Bekannt {
-                                {
-                                    let bereich = lesen::bereich_text(info.as_ref().and_then(|i| i.bereich), info.as_ref().map_or("", |i| i.einheit.as_str()));
-                                    rsx! { if !bereich.is_empty() { div { class: "bereich leise", "{bereich}" } } }
-                                }
-                            }
-                            if let Some(m) = meldung { div { class: "feldmeldung", "{m}" } }
-                        }
-                    }
-                }
-                }
-            }
-        }
-    }
-}
-
-/// Die Spanne einer Größe über einem Bereich: von … bis …, beim Verlassen in die Einheit
-/// der Größe umgerechnet. Leer heißt: der Bereich im Modell.
-#[component]
-fn Spannenfeld(
-    name: GroesseName,
-    von: String,
-    bis: String,
-    info: Option<GroesseInfo>,
-    einheitfehler: Signal<HashMap<GroesseName, String>>,
-) -> Element {
-    let lage = Fragelage::hole();
-    let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
-    // Außerhalb der Bearbeitung in handlicher Einheit, wie das Wertfeld.
-    let feld = |oben: bool, text: String| {
-        let (name, einheit) = (name.clone(), einheit.clone());
-        let name2 = name.clone();
-        let handlich = super::lesen::handlich(&text, &einheit);
-        rsx! {
-            Zahlfeld {
-                class: "wertfeld spanne",
-                roh: text.clone(),
-                handlich,
-                titel: text,
-                platzhalter: if oben { t!("bis", "to") } else { t!("von", "from") },
-                oneingabe: move |t: String| {
-                    let g = name.clone();
-                    lage.aendere(move |s| s.setze_grenze(&g, oben, t));
-                },
-                onchange: move |t: String| match in_einheit(&t, &einheit) {
-                    Umgerechnet::OhneEinheit => {
-                        einheitfehler.write().remove(&name2);
-                    }
-                    Umgerechnet::Zahl(t) => {
-                        einheitfehler.write().remove(&name2);
-                        let g = name2.clone();
-                        lage.aendere(move |s| s.setze_grenze(&g, oben, t));
-                    }
-                    Umgerechnet::Fehler(satz) => {
-                        einheitfehler.write().insert(name2.clone(), satz);
-                    }
-                },
-            }
-        }
-    };
-    rsx! {
-        div { class: "spannenzeile",
-            title: t!("Die Frage läuft über diese Spanne; die übrigen Werkzeuge rechnen am Wert darüber.", "The question runs over this span; the other tools compute at the value above."),
-            span { class: "leise", {t!("über", "over")} }
-            {feld(false, von)}
-            span { "…" }
-            {feld(true, bis)}
-        }
-    }
-}
-
-/// Beschreibung vor Formelzeichen.
-#[component]
-fn Benennung(name: GroesseName, info: Option<GroesseInfo>) -> Element {
-    let (beschreibung, zeichen) = lesen::benannt(&name, info.as_ref());
-    rsx! {
-        if !beschreibung.is_empty() { span { class: "beschreibung", "{beschreibung}" } }
-        span { class: "zeichen", "{zeichen}" }
-    }
-}
-
-/// Das Wertfeld einer bekannten Größe: Tippen rechnet gleich, beim Verlassen wird eine
-/// Zahl mit Einheit (`3 mm`) in die Einheit der Größe umgerechnet.
-#[component]
-fn Wertfeld(
-    name: GroesseName,
-    text: String,
-    info: Option<GroesseInfo>,
-    einheitfehler: Signal<HashMap<GroesseName, String>>,
-) -> Element {
-    let lage = Fragelage::hole();
-    let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
-    let schoen = crate::format::einheit_schoen(&einheit);
-    let leer = text.trim().is_empty();
-    // Außerhalb der Bearbeitung in handlicher Einheit (50 kN statt 50000 N).
-    let handlich = super::lesen::handlich(&text, &einheit);
-    rsx! {
-        div { class: "wertzeile",
-            Zahlfeld {
-                class: if leer { "wertfeld leer" } else { "wertfeld" },
-                roh: text.clone(),
-                handlich: handlich.clone(),
-                titel: text.clone(),
-                platzhalter: t!("Wert", "value"),
-                oneingabe: {
-                    let name = name.clone();
-                    move |t: String| {
-                        let g = name.clone();
-                        lage.aendere(move |s| s.setze_wert(&g, t));
-                    }
-                },
-                onchange: {
-                    let (name, einheit) = (name.clone(), einheit.clone());
-                    move |t: String| {
-                        match in_einheit(&t, &einheit) {
-                            Umgerechnet::OhneEinheit => {
-                                einheitfehler.write().remove(&name);
-                            }
-                            Umgerechnet::Zahl(t) => {
-                                einheitfehler.write().remove(&name);
-                                let g = name.clone();
-                                lage.aendere(move |s| s.setze_wert(&g, t));
-                            }
-                            Umgerechnet::Fehler(satz) => {
-                                einheitfehler.write().insert(name.clone(), satz);
-                            }
-                        }
-                    }
-                },
-            }
-            if handlich.is_none() && !(einheit.is_empty() || einheit == "1") {
-                span { class: "einheit", "{schoen}" }
             }
         }
     }

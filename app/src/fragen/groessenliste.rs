@@ -1,0 +1,741 @@
+//! Die Größen der Frage als dichte Liste: eine Zeile je Größe (Rolle, Name, Wert), oben
+//! ein Filter, der zugleich im Modell sucht, und Reiter Alle / Bekannte / Konstante /
+//! Gesuchte. Nur bekannte Größen, mit denen man spielt, tragen einen Schieber; feste
+//! (`fixed`) stehen kompakt ohne ihn. Die Liste hat eine eigene, ziehbare Höhe, damit
+//! Punkte und Nachweise darunter erreichbar bleiben.
+//!
+//! Die Regeln (Reiter, Filter) sind rein und getestet; die Bauteile verdrahten sie.
+
+use std::collections::{HashMap, HashSet};
+
+use dioxus::prelude::*;
+use protokoll::{GroesseInfo, GroesseName, Rolle};
+
+use super::bild::werte::Hervor;
+use super::daten::{self, Angaben};
+use super::lesen;
+use super::zahlfeld::Zahlfeld;
+use super::zustand::Rollenwahl;
+use super::{Fragelage, Fragestand};
+use crate::arbeit::{Abfrage, use_abfrage};
+use crate::eingabe::{Umgerechnet, in_einheit};
+use crate::feld::{Eingabefeld, Feldart};
+
+/// Kleinste und größte Höhe der Liste beim Ziehen, in Pixeln.
+const HOEHE_MIN: f64 = 120.0;
+const HOEHE_MAX: f64 = 2000.0;
+
+/// Welche Größen die Liste zeigt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sicht {
+    /// Alle Größen der Frage.
+    #[default]
+    Alle,
+    /// Bekannte mit Schieber und über einem Bereich: die, mit denen man spielt.
+    Bekannte,
+    /// Feste Werte (`fixed`).
+    Konstante,
+    /// Gesuchte.
+    Gesuchte,
+}
+
+impl Sicht {
+    /// Alle in der Reihenfolge der Reiter.
+    pub const ALLE: [Self; 4] = [Self::Alle, Self::Bekannte, Self::Konstante, Self::Gesuchte];
+
+    /// Ob eine Größe mit dieser Wahl in die Sicht gehört.
+    #[must_use]
+    pub const fn zeigt(self, wahl: Rollenwahl) -> bool {
+        match self {
+            Self::Alle => true,
+            Self::Bekannte => matches!(wahl, Rollenwahl::Bekannt | Rollenwahl::Bereich),
+            Self::Konstante => matches!(wahl, Rollenwahl::Konstant),
+            Self::Gesuchte => matches!(wahl, Rollenwahl::Gesucht),
+        }
+    }
+
+    /// Name auf dem Reiter.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Alle => t!("Alle", "All"),
+            Self::Bekannte => t!("Bekannt", "Known"),
+            Self::Konstante => t!("Konstant", "Fixed"),
+            Self::Gesuchte => t!("Gesucht", "Sought"),
+        }
+    }
+
+    /// Erklärung am Reiter.
+    #[must_use]
+    pub fn titel(self) -> &'static str {
+        match self {
+            Self::Alle => t!("Alle Größen der Frage", "All quantities of the question"),
+            Self::Bekannte => t!(
+                "Bekannte Größen mit Schieber und über einem Bereich: die, mit denen du spielst",
+                "Known quantities with slider and over a range: the ones you play with"
+            ),
+            Self::Konstante => t!(
+                "Feste Werte: vorgegeben, ohne Schieber, nicht im Einfluss",
+                "Fixed values: given, without slider, not in Influence"
+            ),
+            Self::Gesuchte => t!(
+                "Was die Frage wissen will",
+                "What the question wants to know"
+            ),
+        }
+    }
+}
+
+/// Ob eine Größe zum Filtertext passt: Jedes Wort steht im Namen oder in der Beschreibung
+/// (ohne Rücksicht auf Groß- und Kleinschreibung). Leerer Text passt immer.
+#[must_use]
+pub fn passt(text: &str, name: &str, beschreibung: &str) -> bool {
+    let name = name.to_lowercase();
+    let beschreibung = beschreibung.to_lowercase();
+    text.split_whitespace().all(|w| {
+        let w = w.to_lowercase();
+        name.contains(&w) || beschreibung.contains(&w)
+    })
+}
+
+/// Zahl der Größen je Sicht, in der Reihenfolge von [`Sicht::ALLE`].
+#[must_use]
+pub fn zaehle(stand: &Fragestand) -> [usize; 4] {
+    Sicht::ALLE.map(|s| {
+        stand
+            .frage
+            .groessen
+            .iter()
+            .filter(|e| stand.wahl(&e.groesse).is_some_and(|w| s.zeigt(w)))
+            .count()
+    })
+}
+
+/// Kurzzeichen der Rolle auf dem Knopf der Zeile.
+fn kuerzel(wahl: Rollenwahl) -> &'static str {
+    match wahl {
+        Rollenwahl::Bekannt => t!("B", "K"),
+        Rollenwahl::Konstant => t!("K", "F"),
+        Rollenwahl::Bereich => "↔",
+        Rollenwahl::Gesucht => "?",
+        Rollenwahl::Frei => "–",
+    }
+}
+
+/// Klasse der Zeile zur Rolle.
+const fn klasse(wahl: Rollenwahl, falsch: bool) -> &'static str {
+    if falsch {
+        return "gz falsch";
+    }
+    match wahl {
+        Rollenwahl::Bekannt => "gz bekannt",
+        Rollenwahl::Konstant => "gz konstant",
+        Rollenwahl::Bereich => "gz bekannt spannweite",
+        Rollenwahl::Gesucht => "gz gesucht",
+        Rollenwahl::Frei => "gz frei",
+    }
+}
+
+/// Ein laufender Zug am Griff der Liste: Zeiger und Höhe beim Beginn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Listenzug {
+    start_y: f64,
+    start_hoehe: f64,
+}
+
+impl Listenzug {
+    /// Die neue Höhe beim Zeiger `y`.
+    #[must_use]
+    pub fn hoehe(self, y: f64) -> f64 {
+        (self.start_hoehe + y - self.start_y).clamp(HOEHE_MIN, HOEHE_MAX)
+    }
+}
+
+/// Die Größen der Frage: Filter, Reiter, Liste mit Griff, Treffer aus dem Modell.
+/// `zug` gehört der ganzen Spalte, die dem Zeiger beim Ziehen folgt.
+#[component]
+pub fn Groessen(
+    stand: Fragestand,
+    angaben: Option<Angaben>,
+    zug: Signal<Option<Listenzug>>,
+) -> Element {
+    let lage = Fragelage::hole();
+    let mut spalte = lage.zustand().spalte;
+    let text = use_signal(String::new);
+    let einheitfehler = use_signal(HashMap::<GroesseName, String>::new);
+    let mut zu_gruppen = use_signal(HashSet::<String>::new);
+    let menue = use_signal(|| None::<GroesseName>);
+    let mut liste_el = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let sicht = spalte.read().sicht;
+    let hoehe = spalte.read().liste_hoehe;
+    let filter = text();
+    let zahlen = zaehle(&stand);
+    let leer = stand.frage.groessen.is_empty();
+
+    let info = |g: &GroesseName| angaben.as_ref().and_then(|a| a.groesse(g)).cloned();
+    // Was die Liste zeigt: Sicht und Filter, in Gruppen je Teil.
+    let gezeigt = |e: &protokoll::Eintrag| {
+        let wahl = stand
+            .wahl(&e.groesse)
+            .unwrap_or_else(|| Rollenwahl::von(&e.rolle));
+        let beschreibung = info(&e.groesse).map(|i| i.beschreibung).unwrap_or_default();
+        sicht.zeigt(wahl) && passt(&filter, e.groesse.als_str(), &beschreibung)
+    };
+    let alle_gruppen = super::gruppen::gruppen(&stand);
+    let gruppiert = super::gruppen::gruppiert(&alle_gruppen);
+    let zu = zu_gruppen.read().clone();
+    let mut zeilen: Vec<(Option<String>, Option<protokoll::Eintrag>)> = Vec::new();
+    let mut sichtbar: Vec<GroesseName> = Vec::new();
+    for gr in &alle_gruppen {
+        let drin: Vec<protokoll::Eintrag> = stand
+            .frage
+            .groessen
+            .iter()
+            .filter(|e| super::gruppen::gruppe_von(e.groesse.als_str()) == gr.as_str())
+            .filter(|e| gezeigt(e))
+            .cloned()
+            .collect();
+        if drin.is_empty() {
+            continue;
+        }
+        sichtbar.extend(drin.iter().map(|e| e.groesse.clone()));
+        if gruppiert {
+            zeilen.push((Some(gr.clone()), None));
+            if zu.contains(gr) {
+                continue;
+            }
+        }
+        zeilen.extend(drin.into_iter().map(|e| (None, Some(e))));
+    }
+    // Sammelknöpfe für die gezeigten Größen.
+    let zeig_bekannt: Vec<GroesseName> = sichtbar
+        .iter()
+        .filter(|g| stand.wahl(g) == Some(Rollenwahl::Bekannt))
+        .cloned()
+        .collect();
+    let zeig_konstant: Vec<GroesseName> = sichtbar
+        .iter()
+        .filter(|g| stand.wahl(g) == Some(Rollenwahl::Konstant))
+        .cloned()
+        .collect();
+    let stil = hoehe
+        .map(|h| format!("max-height: {h:.0}px;"))
+        .unwrap_or_default();
+    let punkte = angaben
+        .as_ref()
+        .map_or_else(|| protokoll::Liste::aus(Vec::new()), |a| a.punkte.clone());
+
+    rsx! {
+        div { class: "groessen-kopf",
+            Eingabefeld {
+                wert: text,
+                art: Feldart::Suche,
+                class: "breit",
+                platzhalter: t!("Größen filtern oder im Modell suchen", "Filter quantities or search the model"),
+            }
+            if !leer {
+                div { class: "sichten", role: "tablist",
+                    for (s, n) in Sicht::ALLE.into_iter().zip(zahlen) {
+                        button {
+                            r#type: "button",
+                            role: "tab",
+                            class: if s == sicht { "aktiv" } else { "" },
+                            "aria-selected": s == sicht,
+                            title: s.titel(),
+                            onclick: move |_| spalte.with_mut(|z| z.sicht = s),
+                            span { class: "sicht-name", "{s.name()}" }
+                            span { class: "anzahl", "{n}" }
+                        }
+                    }
+                }
+            }
+        }
+        if leer {
+            p { class: "rest",
+                {t!("Noch keine Größe in der Frage. Oben suchen und aufnehmen: was du wissen willst als gesucht, was feststeht als bekannt mit Wert.", "No quantity in the question yet. Search above and add: what you want to know as sought, what is fixed as known with a value.")}
+            }
+        } else {
+            div { class: "groessen-liste", style: stil,
+                onmounted: move |e| liste_el.set(Some(e.data())),
+                for (kopf, eintrag) in zeilen {
+                    if let Some(gr) = kopf {
+                        super::gruppen::Gruppenkopf {
+                            key: "gruppe:{gr}",
+                            gruppe: gr.clone(),
+                            stand: stand.clone(),
+                            punkte: punkte.clone(),
+                            zu: zu.contains(&gr),
+                            onumklappen: move |()| {
+                                let gr = gr.clone();
+                                zu_gruppen.with_mut(|z| if !z.remove(&gr) { z.insert(gr); });
+                            },
+                        }
+                    }
+                    if let Some(e) = eintrag {
+                        Zeile {
+                            key: "{e.groesse}",
+                            stand: stand.clone(),
+                            eintrag: e.clone(),
+                            info: info(&e.groesse),
+                            menue,
+                            einheitfehler,
+                        }
+                    }
+                }
+                if sichtbar.is_empty() {
+                    p { class: "leise leer-zeile",
+                        {t!("Keine Größe der Frage passt.", "No quantity of the question matches.")}
+                    }
+                }
+            }
+            div {
+                class: "groessen-griff",
+                title: t!("Ziehen ändert die Höhe der Liste; Doppelklick stellt sie zurück", "Drag to resize the list; double-click resets it"),
+                onpointerdown: move |e: Event<PointerData>| {
+                    e.prevent_default();
+                    let start_y = e.client_coordinates().y;
+                    let el = liste_el.peek().clone();
+                    spawn(async move {
+                        let Some(el) = el else { return; };
+                        let Ok(r) = el.get_client_rect().await else { return; };
+                        zug.set(Some(Listenzug { start_y, start_hoehe: r.height() }));
+                    });
+                },
+                ondoubleclick: move |_| spalte.with_mut(|z| z.liste_hoehe = None),
+            }
+            if zeig_bekannt.len() > 1 || zeig_konstant.len() > 1 {
+                div { class: "sammel leise",
+                    if zeig_bekannt.len() > 1 {
+                        button {
+                            r#type: "button",
+                            class: "klein",
+                            title: t!("Alle gezeigten bekannten Größen fest machen: ohne Schieber, nicht im Einfluss", "Make all shown known quantities fixed: no slider, not in Influence"),
+                            onclick: move |_| {
+                                let namen = zeig_bekannt.clone();
+                                lage.aendere(move |s| for g in &namen { s.setze_rolle(g, Rollenwahl::Konstant, None); });
+                            },
+                            {t!(format!("{} gezeigte konstant", zeig_bekannt.len()), format!("fix {} shown", zeig_bekannt.len()))}
+                        }
+                    }
+                    if zeig_konstant.len() > 1 {
+                        button {
+                            r#type: "button",
+                            class: "klein",
+                            title: t!("Alle gezeigten festen Größen wieder mit Schieber", "Give all shown fixed quantities a slider again"),
+                            onclick: move |_| {
+                                let namen = zeig_konstant.clone();
+                                lage.aendere(move |s| for g in &namen { s.setze_rolle(g, Rollenwahl::Bekannt, None); });
+                            },
+                            {t!(format!("{} gezeigte mit Schieber", zeig_konstant.len()), format!("{} shown with slider", zeig_konstant.len()))}
+                        }
+                    }
+                }
+            }
+        }
+        if !filter.trim().is_empty() {
+            Modelltreffer { text }
+        }
+    }
+}
+
+/// Größen des Modells, die noch nicht in der Frage stehen, zum Filtertext: aufnehmen als
+/// gesucht, bekannt oder konstant.
+#[component]
+fn Modelltreffer(text: Signal<String>) -> Element {
+    let lage = Fragelage::hole();
+    let treffer = use_abfrage(
+        move || {
+            let t = text();
+            if t.trim().is_empty() {
+                return None;
+            }
+            let o = lage.offen()?;
+            let s = lage.stand()?;
+            Some((
+                o.ordner,
+                daten::suchanfrage(&s.frage, &t, None),
+                lage.ordnerstand(),
+            ))
+        },
+        |k| k.map(daten::suche_groessen),
+    );
+    let nimm = move |g: GroesseName, wahl: Rollenwahl| {
+        lage.aendere(move |s| {
+            let rolle = if wahl == Rollenwahl::Gesucht {
+                Rolle::Gesucht
+            } else {
+                Rolle::Bekannt(String::new())
+            };
+            s.nimm_auf(g.clone(), rolle);
+            s.setze_rolle(&g, wahl, None);
+        });
+    };
+    match &*treffer.read() {
+        Abfrage::Da(Some(Ok(l))) if !l.eintraege().is_empty() => rsx! {
+            div { class: "modelltreffer",
+                p { class: "leise", {t!("Aus dem Modell aufnehmen:", "Add from the model:")} }
+                ul { class: "treffer",
+                    for g in l.eintraege().iter().cloned() {
+                        li { key: "{g.name}",
+                            span { class: "treffer-name", title: "{g.beschreibung} ({g.name})",
+                                if !g.beschreibung.is_empty() { "{g.beschreibung} " }
+                                span { class: "zeichen", "{g.name}" }
+                            }
+                            for (wahl, wort, titel) in [
+                                (Rollenwahl::Gesucht, t!("gesucht", "sought"), t!("das will ich wissen", "I want to know this")),
+                                (Rollenwahl::Bekannt, t!("bekannt", "known"), t!("bekannt, mit Schieber zum Spielen", "known, with a slider to play with")),
+                                (Rollenwahl::Konstant, t!("konstant", "fixed"), t!("fester Wert, ohne Schieber", "fixed value, no slider")),
+                            ] {
+                                button {
+                                    r#type: "button",
+                                    class: "klein",
+                                    title: titel,
+                                    onclick: {
+                                        let n = g.name.clone();
+                                        move |_| nimm(n.clone(), wahl)
+                                    },
+                                    {wort}
+                                }
+                            }
+                        }
+                    }
+                }
+                if l.weggelassen() > 0 {
+                    p { class: "rest",
+                        {t!(format!("{} von {} gezeigt", l.eintraege().len(), l.gesamt()), format!("{} of {} shown", l.eintraege().len(), l.gesamt()))}
+                    }
+                }
+            }
+        },
+        Abfrage::Da(Some(Err(f))) => rsx! { p { class: "meldung fehler", "{f}" } },
+        _ => rsx! {},
+    }
+}
+
+/// Eine Zeile der Liste: Rollenknopf, Name, Wert; darunter Schieber, Spanne oder das
+/// Rollenmenü.
+#[component]
+fn Zeile(
+    stand: Fragestand,
+    eintrag: protokoll::Eintrag,
+    info: Option<GroesseInfo>,
+    menue: Signal<Option<GroesseName>>,
+    einheitfehler: Signal<HashMap<GroesseName, String>>,
+) -> Element {
+    let lage = Fragelage::hole();
+    let mut hervor = lage.zustand().bild.hervor;
+    let g = eintrag.groesse.clone();
+    let wahl = stand
+        .wahl(&g)
+        .unwrap_or_else(|| Rollenwahl::von(&eintrag.rolle));
+    let falsch = lage
+        .fehler()
+        .as_ref()
+        .is_some_and(|f| f.betrifft_groesse(&g));
+    let antwortwert = lage
+        .gute()
+        .and_then(|a| a.mit_zahl().find(|e| e.gesucht == g).map(|e| e.wert));
+    let vorschlag = antwortwert.map(|x| format!("{x}"));
+    let grenzen = info.as_ref().and_then(|i| i.bereich);
+    let (beschreibung, zeichen) = lesen::benannt(&g, info.as_ref());
+    let ganz = if beschreibung.is_empty() {
+        zeichen.clone()
+    } else {
+        format!("{beschreibung} ({zeichen})")
+    };
+    let offen = menue.read().as_ref() == Some(&g);
+    let meldung = einheitfehler.read().get(&g).cloned();
+    let bereich_text =
+        lesen::bereich_text(grenzen, info.as_ref().map_or("", |i| i.einheit.as_str()));
+    let rollentitel = t!(
+        format!("Rolle: {}. Klicken zum Ändern.", wahl.name()),
+        format!("Role: {}. Click to change.", wahl.name())
+    );
+    rsx! {
+        div { class: klasse(wahl, falsch),
+            onmouseenter: {
+                let g = g.clone();
+                move |_| hervor.set(Some(Hervor::Groesse(g.clone())))
+            },
+            onmouseleave: move |_| hervor.set(None),
+            div { class: "gz-zeile",
+                button {
+                    r#type: "button",
+                    class: if offen { "rollenknopf offen" } else { "rollenknopf" },
+                    title: rollentitel,
+                    onclick: {
+                        let g = g.clone();
+                        let mut menue = menue;
+                        move |_| {
+                            let g = g.clone();
+                            menue.with_mut(|m| *m = if m.as_ref() == Some(&g) { None } else { Some(g) });
+                        }
+                    },
+                    {kuerzel(wahl)}
+                }
+                span { class: "gz-name", title: "{ganz}",
+                    span { class: "zeichen", "{zeichen}" }
+                    if !beschreibung.is_empty() { span { class: "beschreibung", "{beschreibung}" } }
+                }
+                match &eintrag.rolle {
+                    Rolle::Bekannt(w) => rsx! {
+                        Wertfeld { name: g.clone(), text: w.clone(), info: info.clone(), einheitfehler }
+                    },
+                    Rolle::Gesucht => rsx! {
+                        span { class: "berechnet",
+                            {antwortwert.map(|x| lesen::wert_text(x, info.as_ref())).unwrap_or_default()}
+                        }
+                    },
+                    Rolle::Frei => rsx! {},
+                }
+            }
+            if offen {
+                div { class: "gz-menue",
+                    for r in Rollenwahl::ALLE {
+                        button {
+                            r#type: "button",
+                            class: if r == wahl { "klein aktiv" } else { "klein" },
+                            onclick: {
+                                let (g, v) = (g.clone(), vorschlag.clone());
+                                let mut menue = menue;
+                                move |_| {
+                                    let (g, v) = (g.clone(), v.clone());
+                                    menue.set(None);
+                                    lage.aendere(move |s| {
+                                        s.setze_rolle(&g, r, v);
+                                        s.belege_spanne(&g, grenzen);
+                                    });
+                                }
+                            },
+                            "{r.name()}"
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "klein entfernen",
+                        title: t!("aus der Frage nehmen", "remove from the question"),
+                        onclick: {
+                            let g = g.clone();
+                            let mut menue = menue;
+                            let mut einheitfehler = einheitfehler;
+                            move |_| {
+                                let g = g.clone();
+                                menue.set(None);
+                                einheitfehler.write().remove(&g);
+                                lage.aendere(move |s| s.entferne(&g));
+                            }
+                        },
+                        "✕"
+                    }
+                    if !bereich_text.is_empty() {
+                        span { class: "leise gz-bereich", "{bereich_text}" }
+                    }
+                }
+            }
+            if let (Rollenwahl::Bekannt, Rolle::Bekannt(w)) = (wahl, &eintrag.rolle) {
+                super::schieber::Schieber { name: g.clone(), text: w.clone(), info: info.clone() }
+            }
+            if let Some(b) = stand.bereich(&g).cloned() {
+                Spannenfeld { name: g.clone(), von: b.von, bis: b.bis, info: info.clone(), einheitfehler }
+            }
+            if let Some(m) = meldung { div { class: "feldmeldung", "{m}" } }
+        }
+    }
+}
+
+/// Die Spanne einer Größe über einem Bereich: von … bis …, beim Verlassen in die Einheit
+/// der Größe umgerechnet. Leer heißt: der Bereich im Modell.
+#[component]
+fn Spannenfeld(
+    name: GroesseName,
+    von: String,
+    bis: String,
+    info: Option<GroesseInfo>,
+    einheitfehler: Signal<HashMap<GroesseName, String>>,
+) -> Element {
+    let lage = Fragelage::hole();
+    let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
+    // Außerhalb der Bearbeitung in handlicher Einheit, wie das Wertfeld.
+    let feld = |oben: bool, text: String| {
+        let (name, einheit) = (name.clone(), einheit.clone());
+        let name2 = name.clone();
+        let handlich = lesen::handlich(&text, &einheit);
+        rsx! {
+            Zahlfeld {
+                class: "wertfeld spanne",
+                roh: text.clone(),
+                handlich,
+                titel: text,
+                platzhalter: if oben { t!("bis", "to") } else { t!("von", "from") },
+                oneingabe: move |t: String| {
+                    let g = name.clone();
+                    lage.aendere(move |s| s.setze_grenze(&g, oben, t));
+                },
+                onchange: move |t: String| match in_einheit(&t, &einheit) {
+                    Umgerechnet::OhneEinheit => {
+                        einheitfehler.write().remove(&name2);
+                    }
+                    Umgerechnet::Zahl(t) => {
+                        einheitfehler.write().remove(&name2);
+                        let g = name2.clone();
+                        lage.aendere(move |s| s.setze_grenze(&g, oben, t));
+                    }
+                    Umgerechnet::Fehler(satz) => {
+                        einheitfehler.write().insert(name2.clone(), satz);
+                    }
+                },
+            }
+        }
+    };
+    rsx! {
+        div { class: "spannenzeile",
+            title: t!("Die Frage läuft über diese Spanne; die übrigen Werkzeuge rechnen am Wert darüber.", "The question runs over this span; the other tools compute at the value above."),
+            span { class: "leise", {t!("über", "over")} }
+            {feld(false, von)}
+            span { "…" }
+            {feld(true, bis)}
+        }
+    }
+}
+
+/// Das Wertfeld einer bekannten Größe: Tippen rechnet gleich, beim Verlassen wird eine
+/// Zahl mit Einheit (`3 mm`) in die Einheit der Größe umgerechnet.
+#[component]
+fn Wertfeld(
+    name: GroesseName,
+    text: String,
+    info: Option<GroesseInfo>,
+    einheitfehler: Signal<HashMap<GroesseName, String>>,
+) -> Element {
+    let lage = Fragelage::hole();
+    let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
+    let schoen = crate::format::einheit_schoen(&einheit);
+    let leer = text.trim().is_empty();
+    // Außerhalb der Bearbeitung in handlicher Einheit (50 kN statt 50000 N).
+    let handlich = lesen::handlich(&text, &einheit);
+    rsx! {
+        div { class: "wertzeile",
+            Zahlfeld {
+                class: if leer { "wertfeld leer" } else { "wertfeld" },
+                roh: text.clone(),
+                handlich: handlich.clone(),
+                titel: text.clone(),
+                platzhalter: t!("Wert", "value"),
+                oneingabe: {
+                    let name = name.clone();
+                    move |t: String| {
+                        let g = name.clone();
+                        lage.aendere(move |s| s.setze_wert(&g, t));
+                    }
+                },
+                onchange: {
+                    let (name, einheit) = (name.clone(), einheit.clone());
+                    move |t: String| {
+                        match in_einheit(&t, &einheit) {
+                            Umgerechnet::OhneEinheit => {
+                                einheitfehler.write().remove(&name);
+                            }
+                            Umgerechnet::Zahl(t) => {
+                                einheitfehler.write().remove(&name);
+                                let g = name.clone();
+                                lage.aendere(move |s| s.setze_wert(&g, t));
+                            }
+                            Umgerechnet::Fehler(satz) => {
+                                einheitfehler.write().insert(name.clone(), satz);
+                            }
+                        }
+                    }
+                },
+            }
+            if handlich.is_none() && !(einheit.is_empty() || einheit == "1") {
+                span { class: "einheit", "{schoen}" }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protokoll::{Eintrag, Frage, ModellName};
+
+    fn g(n: &str) -> GroesseName {
+        GroesseName::neu(n)
+    }
+
+    fn stand() -> Fragestand {
+        let mut s = Fragestand::leer(ModellName::neu("m"));
+        s.frage = Frage {
+            groessen: vec![
+                Eintrag {
+                    groesse: g("Q"),
+                    rolle: Rolle::Bekannt("1".into()),
+                },
+                Eintrag {
+                    groesse: g("g"),
+                    rolle: Rolle::Bekannt("9.81".into()),
+                },
+                Eintrag {
+                    groesse: g("L"),
+                    rolle: Rolle::Bekannt("2".into()),
+                },
+                Eintrag {
+                    groesse: g("sig"),
+                    rolle: Rolle::Gesucht,
+                },
+                Eintrag {
+                    groesse: g("m"),
+                    rolle: Rolle::Frei,
+                },
+            ],
+            ..s.frage
+        };
+        s.setze_rolle(&g("g"), Rollenwahl::Konstant, None);
+        s.setze_rolle(&g("L"), Rollenwahl::Bereich, None);
+        s
+    }
+
+    #[test]
+    fn sichten_teilen_die_rollen() {
+        let s = stand();
+        // Alle, Bekannte (mit Schieber und Bereich), Konstante, Gesuchte.
+        assert_eq!(zaehle(&s), [5, 2, 1, 1]);
+        assert!(Sicht::Bekannte.zeigt(Rollenwahl::Bereich));
+        assert!(!Sicht::Bekannte.zeigt(Rollenwahl::Konstant));
+    }
+
+    #[test]
+    fn konstant_ist_bekannt_und_geht_wieder_weg() {
+        let mut s = stand();
+        assert_eq!(s.wahl(&g("g")), Some(Rollenwahl::Konstant));
+        assert_eq!(
+            s.eintrag(&g("g")).map(|e| &e.rolle),
+            Some(&Rolle::Bekannt("9.81".into()))
+        );
+        s.setze_rolle(&g("g"), Rollenwahl::Bekannt, None);
+        assert_eq!(s.wahl(&g("g")), Some(Rollenwahl::Bekannt));
+        assert!(s.frage.konstanten.is_empty());
+        s.setze_rolle(&g("g"), Rollenwahl::Konstant, None);
+        s.entferne(&g("g"));
+        assert!(s.frage.konstanten.is_empty());
+    }
+
+    #[test]
+    fn filter_sucht_jedes_wort_in_name_oder_beschreibung() {
+        assert!(passt("", "Q", "Nutzlast"));
+        assert!(passt("nutz", "Q", "Nutzlast"));
+        assert!(passt("sig_", "sig_y", "Streckgrenze"));
+        assert!(passt("rad last", "R", "Radlast je Seite"));
+        assert!(!passt("rad seil", "R", "Radlast"));
+    }
+
+    #[test]
+    fn zug_bleibt_in_grenzen() {
+        let z = Listenzug {
+            start_y: 100.0,
+            start_hoehe: 300.0,
+        };
+        assert!((z.hoehe(150.0) - 350.0).abs() < 1e-9);
+        assert!((z.hoehe(-1000.0) - HOEHE_MIN).abs() < 1e-9);
+    }
+}
