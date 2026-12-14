@@ -11,7 +11,7 @@ mod abschnitt;
 mod antwort;
 mod band;
 mod bestes;
-mod daten;
+pub mod daten;
 mod diskret;
 mod faelle;
 mod lauf;
@@ -92,6 +92,26 @@ impl Fragenzustand {
             bestes: bestes::Bestesstand::neu(),
             spalte: Signal::new(abschnitt::Spaltenzustand::default()),
         }
+    }
+
+    /// Vergisst, was zu Dateien des alten Projekts gehört: die Fragen je Datei, die letzte
+    /// gute Antwort, Rückmeldung, Gestenbezug und den Auftrag der Suche nach dem Besten.
+    /// Reiter und Abschnitte der Spalte bleiben.
+    pub fn projekt_gewechselt(self) {
+        let Self {
+            mut fragen,
+            mut gute,
+            mut rueckmeldung,
+            mut bezug,
+            bestes,
+            ..
+        } = self;
+        let mut auftrag = bestes.auftrag;
+        fragen.set(Fragen::default());
+        gute.set(None);
+        rueckmeldung.set(None);
+        bezug.set(None);
+        auftrag.set(None);
     }
 }
 

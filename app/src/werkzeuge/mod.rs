@@ -348,10 +348,11 @@ pub fn felder() -> Felderinhalt {
 }
 
 /// Schlüssel zum Laden: Ordner, Anfrage, Stand des Ordners.
-type Schluessel = (OrdnerZeiger, WerkzeugAnfrage, Ordnerstand);
+pub type Schluessel = (OrdnerZeiger, WerkzeugAnfrage, Ordnerstand);
 
-/// Lädt ein Werkzeug (Arbeitsfaden).
-fn lade((ordner, anfrage, _): Schluessel) -> Ladung {
+/// Lädt ein Werkzeug (Arbeitsfaden; öffentlich für die Vertragstests).
+#[must_use]
+pub fn lade((ordner, anfrage, _): Schluessel) -> Ladung {
     match ordner.0.bestand().werkzeug(&anfrage) {
         Ok(Some(s)) => Ladung::Da(Arc::new(s)),
         Ok(None) => Ladung::Fehlt,

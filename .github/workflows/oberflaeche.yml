@@ -1,10 +1,10 @@
-# Server und Oberfläche. Läuft bei Änderungen an protokoll, dienst, oberflaeche, browser,
-# server, dem Stil oder am Kern (die Tests hier sind die Verträge zwischen Kern und
-# Server). Die Testsuite des Kerns läuft hier nicht.
+# Alte Server- und Leptos-Oberfläche, bis sie entfernt ist (Auftrag Dioxus 5, Teil C).
+# Läuft bei Änderungen an ihr und an dem, was sie nutzt (Protokoll, Dienst, Platte, Stil).
+# Protokoll und Dienst selbst prüft dienst.yml, die Plattenzugriffe app.yml; Kern-Änderungen
+# lösen diesen Workflow nicht mehr aus.
 #
-# Die Jobs laufen gleichzeitig: Format und Clippy (nativ und WASM), die Tests im
-# Debug-Profil, und die Zeitgrenzen des Dienstes im Release-Profil (sie gelten nur ohne
-# debug_assertions; der Dienst braucht dafür die Oberfläche nicht). Der volle Release-Bau
+# Die Jobs laufen gleichzeitig: Format und Clippy (nativ und WASM) und die Seiten-Tests im
+# Debug-Profil. Der volle Release-Bau
 # mit cargo-leptos dauert über zehn Minuten, weil die Oberfläche optimiert sehr langsam
 # baut; er läuft nur auf main, von Hand gestartet (beides mit der WASM-Größe in der
 # Zusammenfassung) und im Release-Workflow. Den Typcheck für Server und Browser deckt Clippy schon im PR ab.
@@ -14,8 +14,6 @@ on:
   push:
     branches: [main]
     paths:
-      - "kern/src/**"
-      - "einheit/src/**"
       - "sprache/src/**"
       - "protokoll/**"
       - "dienst/**"
@@ -33,8 +31,6 @@ on:
       - ".github/workflows/oberflaeche.yml"
   pull_request:
     paths:
-      - "kern/src/**"
-      - "einheit/src/**"
       - "sprache/src/**"
       - "protokoll/**"
       - "dienst/**"
@@ -66,7 +62,7 @@ env:
   # Keine Debug-Infos: die Oberfläche baut damit gut ein Drittel schneller, der Cache
   # bleibt klein.
   CARGO_PROFILE_DEV_DEBUG: "0"
-  PAKETE: -p wirknetz-sprache -p protokoll -p dienst -p oberflaeche -p browser -p server -p wirknetz-platte
+  PAKETE: -p oberflaeche -p browser -p server
 
 jobs:
   statisch:
@@ -94,14 +90,14 @@ jobs:
             exit 1
           fi
       - name: Clippy nativ
-        run: cargo clippy -p wirknetz-sprache -p protokoll -p dienst -p wirknetz-platte -p server --all-targets -- -D warnings
+        run: cargo clippy -p server --all-targets -- -D warnings
       - name: Clippy oberflaeche (Server und Browser)
         run: |
           cargo clippy -p oberflaeche --all-targets --features ssr -- -D warnings
           cargo clippy -p oberflaeche -p browser --target wasm32-unknown-unknown --features oberflaeche/hydrate -- -D warnings
 
   tests:
-    name: Tests (Verträge, Seiten, große Kette)
+    name: Tests (Seiten)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -115,26 +111,7 @@ jobs:
         with:
           tool: cargo-nextest
       - name: Tests
-        run: cargo nextest run -p wirknetz-sprache -p protokoll -p dienst -p oberflaeche -p server --no-fail-fast
-      - name: Doku-Tests
-        run: cargo test -p protokoll -p dienst --doc
-
-  zeiten:
-    name: Zeitgrenzen des Dienstes (Release)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain aus rust-toolchain.toml
-        run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: oberflaeche-zeiten
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-      - name: Tests (Release)
-        run: cargo nextest run -p protokoll -p dienst --release --no-fail-fast
+        run: cargo nextest run -p oberflaeche -p server --no-fail-fast
 
   bauen:
     name: Release-Bau und WASM-Größe

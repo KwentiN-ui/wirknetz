@@ -213,7 +213,7 @@ pub fn bildantwort(
 }
 
 /// Schlüssel der Abfrage: Ordner, Datei, Stand, Ebene, Punkt des Kurzstatus der Teile.
-type Schluessel = (
+pub type Schluessel = (
     OrdnerZeiger,
     DateiPfad,
     Ordnerstand,
@@ -234,7 +234,9 @@ pub fn kurzstatus_punkt(
         .then(|| gewaehlt.cloned().unwrap_or_else(|| PunktName::neu("")))
 }
 
-fn hole((ordner, datei, _, ort, punkt): Schluessel) -> Bildantwort {
+/// Holt das Bild der Ebene (Arbeitsfaden; öffentlich für die Vertragstests).
+#[must_use]
+pub fn hole((ordner, datei, _, ort, punkt): Schluessel) -> Bildantwort {
     let bild = ordner.0.bestand().ebene_ganz(&EbenenAnfrage {
         datei: datei.clone(),
         ebene: ort.wahl(),
