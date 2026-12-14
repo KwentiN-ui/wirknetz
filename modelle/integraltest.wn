@@ -1,0 +1,26 @@
+domain   t      [s]      0..t_end              "Zeit"
+quantity x(t)   [m]                            "Ort"
+quantity t_end  [s]                            "Endzeit"
+quantity v(t)   [m/s]              = der(x)    "Geschwindigkeit"
+quantity a      [m/s^2]            = der(v)    "Beschleunigung"
+quantity v0     [m/s]    0..       = v(0)
+quantity x0     [m]      0..       = x(0)
+quantity x_end  [m]                = x(t_end)  "Endort bei Endzeit"
+point Punkt: t_end = 10[s], v0 = 0[m/s], x0 = 0[m], a = 1[m/s^2]
+
+question Beschleunigung "dnjdnaasdasd"
+    known x0 = 0[m], v0 = 0[m/s], x_end = 10[m], t_end = 10[s]
+    find  a
+    start Punkt
+end
+
+layout
+    quantity t:     80, 248
+    quantity x:     72, 96
+    quantity t_end: 476, 160
+    quantity v:     272, 32
+    quantity a:     476, 32
+    quantity v0:    476, 96
+    quantity x0:    272, 96
+    quantity x_end: 272, 160
+end
