@@ -63,6 +63,16 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg .knoten.teil .platz.gestrichelt .platz-name { fill: var(--fehler); font-style: italic; }
 .ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche { fill: transparent; stroke: transparent; }
 .ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche.mit-freien { stroke: var(--linie-stark); stroke-dasharray: 3 3; stroke-width: 1; }
+/* Frage: Rollen der Größen in einem Teil (Kasten ohne Symbol: Umriss fasst zusammen; Zeilen darunter wählen). */
+.ebene-svg .knoten.teil.teil-gesucht g.teil-oeffnen:not(.mit-symbol) > rect { stroke: var(--gesucht); stroke-width: 1.3; stroke-dasharray: none; fill: var(--gesucht-hauch); }
+.ebene-svg .knoten.teil.teil-bekannt g.teil-oeffnen:not(.mit-symbol) > rect { stroke: var(--bekannt); stroke-width: 1.1; stroke-dasharray: none; fill: var(--bekannt-hauch); }
+.ebene-svg .innenrolle { font-size: 11px; font-weight: 600; cursor: pointer; paint-order: stroke; stroke: var(--grund); stroke-width: 3px; stroke-linejoin: round; }
+.ebene-svg .innenrolle:hover { text-decoration: underline; }
+.ebene-svg .innenrolle.gesucht { fill: var(--gesucht); }
+.ebene-svg .innenrolle.bekannt { fill: var(--bekannt); }
+.ebene-svg .innenrolle.konstant { fill: var(--leise); }
+.ebene-svg .innenrolle.rest { fill: var(--leise); font-weight: 400; cursor: default; }
+.ebene-svg .innenrolle.betont { font-weight: 800; text-decoration: underline; }
 .ebene-svg .symbol .symbol-form { fill: none; stroke: var(--strich); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .ebene-svg .symbol .symbol-form.gefuellt { fill: var(--symbol-fuellung); }
 .ebene-svg .symbol .symbol-text { fill: var(--strich); stroke: none; }

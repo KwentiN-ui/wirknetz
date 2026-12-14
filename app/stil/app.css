@@ -47,6 +47,8 @@
   --bindend: #8a5a00;
   --knapp: #c48a00;
   --verletzt: #c0392b;
+  --gesucht-hauch: rgba(179,92,0,0.05);
+  --bekannt-hauch: rgba(47,125,58,0.05);
   /* Verläufe und Skizze */
   --geist: #c06a1b;
   --kurve: #5f6f86;
@@ -131,6 +133,8 @@
   --bindend: #d9a441;
   --knapp: #e3b341;
   --verletzt: #f07070;
+  --gesucht-hauch: rgba(240,149,74,0.1);
+  --bekannt-hauch: rgba(92,194,106,0.1);
   --geist: #f0954a;
   --kurve: #9fb0c8;
   --skizze-raster: #252b32;

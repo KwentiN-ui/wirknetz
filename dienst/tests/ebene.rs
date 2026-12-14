@@ -944,25 +944,28 @@ fn schaltplan_folgt_den_seiten_der_anschluesse() {
             .unwrap()
     };
     let mitte = |k: Kasten| k.x + k.breite / 2.0;
-    let (r1, r2, rl, inj, src, gnd) = (
+    let (r1, r2, rl, inj, src, gnd, am, vm) = (
         kasten("r1"),
         kasten("r2"),
         kasten("rl"),
         kasten("inj"),
         kasten("src"),
         kasten("gnd"),
+        kasten("am"),
+        kasten("vm"),
     );
-    for k in [rl, inj] {
+    for k in [rl, inj, vm] {
         assert!((mitte(k) - mitte(r2)).abs() < 0.5, "Zweige in einer Spalte");
     }
     assert!(
-        (mitte(src) - mitte(r1)).abs() < 0.5,
-        "Quelle in der Spalte von r1"
+        (mitte(src) - mitte(am)).abs() < 0.5,
+        "Quelle in der Spalte des Strommessers"
     );
+    assert!(am.x + am.breite < r1.x && (am.y - r1.y).abs() < 0.5);
     assert!(r1.x + r1.breite < r2.x && src.y > r1.y);
     assert!(gnd.x > r2.x + r2.breite);
     assert!(
-        [r2, rl, inj, src].iter().all(|k| gnd.y >= k.y),
+        [r2, rl, inj, vm, src].iter().all(|k| gnd.y >= k.y),
         "Masse unten"
     );
     for v in &l.verbindungen {
