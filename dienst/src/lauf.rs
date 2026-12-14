@@ -630,12 +630,14 @@ impl Stellenrechner<'_, '_> {
 /// `stufe(b) = stufe(a) + n`, ausgehend von Verläufen, die nie rechts einer solchen
 /// Gleichung stehen.
 fn stufen(modell: &Modell, lauf: LaufId) -> Vec<(GroesseId, u8)> {
-    let Some(system) = modell.feldsystem().system(lauf) else {
-        return Vec::new();
-    };
+    let feldbloecke: Vec<wirknetz_kern::BlockId> = modell
+        .feldsystem()
+        .netze_von_lauf(lauf)
+        .flat_map(|(_, s)| s.feldbloecke().iter().copied())
+        .collect();
     // Kanten (a, n, b): b ist n-te Ableitung von a.
     let mut kanten: Vec<(GroesseId, u8, GroesseId)> = Vec::new();
-    for &id in system.feldbloecke() {
+    for &id in &feldbloecke {
         let Some(Inhalt::Gleichung { links, rechts }) =
             modell.block(id).map(wirknetz_kern::Block::inhalt)
         else {

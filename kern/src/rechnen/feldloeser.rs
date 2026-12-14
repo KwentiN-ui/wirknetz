@@ -57,7 +57,7 @@ pub use einfluss::{
 use super::{Mass, Ort, Programm, RechenFehler, Treppe};
 use crate::ausdruck::{Ausdruck, Feldknoten, Kennart, Schwelle};
 use crate::fall::Vergleichsart;
-use crate::feld::{Blockart, Feldfreiheit, Feldrolle, Spaeter, Verlaufsgrund};
+use crate::feld::{Blockart, Feldfreiheit, Feldrolle, Spaeter, Teilnetz, Verlaufsgrund};
 use crate::id::{AuswahlId, BlockId, GroesseId, Kennung, LaufId};
 use crate::modell::{Groesse, Inhalt};
 use crate::struktur::{GepruefteFrage, Seiten, Teil};
@@ -284,6 +284,8 @@ enum Traeger {
 /// Alles über eine Laufgröße, was das Gitter braucht.
 #[derive(Debug, Clone)]
 struct Laufplan {
+    /// Das Teilnetz: Schlüssel des Plans und seines gelösten Gitters.
+    netz: Teilnetz,
     lauf: LaufId,
     name: String,
     /// Größe der Laufgröße.
@@ -799,6 +801,11 @@ fn abbilde(
     })
 }
 
+/// Das Teilnetz der Verläufe in einem Ausdruck (ohne Verlauf das der gelesenen Laufgröße).
+fn netz_in(modell: &crate::Modell, a: &Ausdruck) -> Option<Teilnetz> {
+    modell.feldsystem().netz_in(modell.laeufe(), a)
+}
+
 /// Die Laufgröße der Verläufe in einem Ausdruck.
 fn lauf_in(modell: &crate::Modell, a: &Ausdruck) -> Option<LaufId> {
     let mut gefunden = None;
@@ -891,8 +898,13 @@ impl Feldrechnung {
         let mut index = ort_index.clone();
         let mut laenge = ort_index.len();
         let mut plaene = Vec::new();
-        for &l in frage.laeufe() {
-            let laufsystem = system.system(l).ok_or(RechenFehler::intern())?;
+        for (netz, stufen) in frage.bedarf().netze() {
+            let netzsystem = system.netz(netz).ok_or(RechenFehler::intern())?;
+            let l = netzsystem.lauf();
+            // Nur die Stufen, die die Frage braucht: Verläufe dahinter rechnet sie nicht.
+            let ausschnitt = system
+                .ausschnitt(netz, stufen)
+                .ok_or(RechenFehler::intern())?;
             let lauf = modell.laeufe().lauf(l).ok_or(RechenFehler::intern())?;
             let spanne = lauf.spanne().ok_or_else(|| {
                 RechenFehler::Verlauf(Verlaufsgrund::OhneSpanne {
@@ -903,21 +915,21 @@ impl Feldrechnung {
             let mut zustaende = Vec::new();
             let mut oben = Vec::new();
             let mut alg = 0;
-            for &(feld, ordnung) in laufsystem.felder() {
+            for &(feld, ordnung) in ausschnitt.felder() {
                 if ordnung == 0 {
                     felder.insert(feld, Feldinfo::Alg(alg));
                     alg += 1;
                 } else {
                     let erster = zustaende.len();
                     for m in 0..ordnung {
-                        let id = laufsystem
+                        let id = netzsystem
                             .freiheiten()
                             .iter()
                             .copied()
                             .find(|&id| {
                                 system.freiheit(id)
                                     == Some(Feldfreiheit::Zustand {
-                                        lauf: l,
+                                        netz,
                                         feld,
                                         ableitung: m,
                                     })
@@ -937,6 +949,7 @@ impl Feldrechnung {
                 }
             }
             let mut plan = Laufplan {
+                netz,
                 lauf: l,
                 name: modell.name_oder_kennung(lauf.groesse()),
                 x: lauf.groesse(),
@@ -959,7 +972,7 @@ impl Feldrechnung {
                 );
             }
             laenge += plan.breite();
-            for &b in laufsystem.feldbloecke() {
+            for &b in ausschnitt.feldbloecke() {
                 let block = modell.block(b).ok_or(RechenFehler::intern())?;
                 let name = modell.blockname_oder_kennung(b);
                 let n_ort = ort_index.len();
@@ -1160,10 +1173,10 @@ impl Feldrechnung {
             gesucht.push(u);
         }
         for (ziel, quelle) in gesucht {
-            let Some(l) = lauf_in(modell, &quelle) else {
+            let Some(n) = netz_in(modell, &quelle) else {
                 continue;
             };
-            let Some(plan) = self.plaene.iter_mut().find(|p| p.lauf == l) else {
+            let Some(plan) = self.plaene.iter_mut().find(|p| p.netz == n) else {
                 continue;
             };
             if plan.kennstelle(ziel, &quelle).is_some() {
@@ -1190,12 +1203,12 @@ impl Feldrechnung {
         sprung_nr: &mut HashMap<GroesseId, usize>,
     ) -> Result<(), RechenFehler> {
         let modell = frage.modell();
-        let mut gefunden: Vec<(LaufId, Ausdruck, Option<GroesseId>)> = Vec::new();
+        let mut gefunden: Vec<(Teilnetz, Ausdruck, Option<GroesseId>)> = Vec::new();
         let mut suche = |x: &Ausdruck| -> Result<Option<Ausdruck>, RechenFehler> {
             let Ausdruck::Feld(k) = x else {
                 return Ok(None);
             };
-            let Some(l) = lauf_in(modell, x) else {
+            let Some(l) = netz_in(modell, x) else {
                 return Ok(Some(x.clone()));
             };
             match &**k {
@@ -1218,7 +1231,7 @@ impl Feldrechnung {
         abbilde(a, &mut suche)?;
         let system = modell.feldsystem();
         for (l, an, sprung) in gefunden {
-            let Some(p) = self.plaene.iter().position(|p| p.lauf == l) else {
+            let Some(p) = self.plaene.iter().position(|p| p.netz == l) else {
                 continue;
             };
             let plan = self.plaene.get_mut(p).ok_or(RechenFehler::intern())?;
@@ -1229,7 +1242,7 @@ impl Feldrechnung {
             if let Some(feld) = sprung {
                 let nr = sprung_nr.entry(feld).or_insert(0);
                 let freiheit = system
-                    .system(l)
+                    .netz(l)
                     .ok_or(RechenFehler::intern())?
                     .freiheiten()
                     .iter()
@@ -1237,7 +1250,7 @@ impl Feldrechnung {
                     .filter(|&id| {
                         system.freiheit(id)
                             == Some(Feldfreiheit::Sprung {
-                                lauf: l,
+                                netz: l,
                                 feld,
                                 block,
                             })
@@ -1367,11 +1380,11 @@ impl Feldrechnung {
                 let Ausdruck::Feld(k) = x else {
                     return Ok(None);
                 };
-                let l = lauf_in(modell, x).ok_or(RechenFehler::intern())?;
+                let l = netz_in(modell, x).ok_or(RechenFehler::intern())?;
                 let plan_nr = self
                     .plaene
                     .iter()
-                    .position(|p| p.lauf == l)
+                    .position(|p| p.netz == l)
                     .ok_or(RechenFehler::intern())?;
                 let plan = self.plaene.get(plan_nr).ok_or(RechenFehler::intern())?;
                 let stelle_von = |an: &Ausdruck| {
@@ -1451,7 +1464,7 @@ impl Feldrechnung {
                         let nr = sprung_nr.entry(*feld).or_insert(0);
                         let system = modell.feldsystem();
                         let freiheit = system
-                            .system(l)
+                            .netz(l)
                             .ok_or(RechenFehler::intern())?
                             .freiheiten()
                             .iter()
@@ -1459,7 +1472,7 @@ impl Feldrechnung {
                             .filter(|&id| {
                                 system.freiheit(id)
                                     == Some(Feldfreiheit::Sprung {
-                                        lauf: l,
+                                        netz: l,
                                         feld: *feld,
                                         block: b,
                                     })
@@ -1540,11 +1553,11 @@ impl Feldrechnung {
     }
 
     /// Pläne ohne gelöstes Gitter.
-    pub(crate) fn offene_plaene(&self, fest: &HashMap<LaufId, Gitterloesung>) -> Vec<usize> {
+    pub(crate) fn offene_plaene(&self, fest: &HashMap<Teilnetz, Gitterloesung>) -> Vec<usize> {
         self.plaene
             .iter()
             .enumerate()
-            .filter(|(_, p)| !fest.contains_key(&p.lauf))
+            .filter(|(_, p)| !fest.contains_key(&p.netz))
             .map(|(nr, _)| nr)
             .collect()
     }
@@ -1968,7 +1981,7 @@ struct Rechner<'r> {
     aufbau: &'r Aufbau,
     masse: &'r [Mass],
     /// Gelöste Gitter fester Pläne.
-    fest: &'r HashMap<LaufId, Gitterloesung>,
+    fest: &'r HashMap<Teilnetz, Gitterloesung>,
     /// Lage der Bruchstellen je aktivem Plan.
     lagen: &'r HashMap<usize, Lage>,
 }
@@ -2007,7 +2020,7 @@ impl Rechner<'_> {
             let n = plan.gitterspalten(geo.intervalle());
             Some((stand.gitter.get(v..v + n)?, geo))
         } else {
-            Some((self.fest.get(&plan.lauf)?.werte.as_slice(), geo))
+            Some((self.fest.get(&plan.netz)?.werte.as_slice(), geo))
         }
     }
 
@@ -2016,7 +2029,7 @@ impl Rechner<'_> {
         let plan = self.plan(nr)?;
         let lage = match self.lagen.get(&nr) {
             Some(l) => l,
-            None => &self.fest.get(&plan.lauf)?.lage,
+            None => &self.fest.get(&plan.netz)?.lage,
         };
         lage.platz.get(stelle).copied()
     }
@@ -2026,7 +2039,7 @@ impl Rechner<'_> {
         let plan = self.plan(nr)?;
         let lage = match self.lagen.get(&nr) {
             Some(l) => l,
-            None => &self.fest.get(&plan.lauf)?.lage,
+            None => &self.fest.get(&plan.netz)?.lage,
         };
         let b = (*lage.kenn.get(kennstelle?)?)?;
         geo.netz.knoten(b)
@@ -3487,7 +3500,7 @@ impl Ort<'_, '_> {
         teil: Option<&Teil>,
         nur: &[usize],
         geloest: &HashSet<GroesseId>,
-        vorlage: Option<&HashMap<LaufId, Gitterloesung>>,
+        vorlage: Option<&HashMap<Teilnetz, Gitterloesung>>,
     ) -> Result<usize, RechenFehler> {
         let feldteil = match teil_nr {
             Some(nr) => Some(rechnung.teile.get(&nr).ok_or(RechenFehler::intern())?),
@@ -3518,7 +3531,7 @@ impl Ort<'_, '_> {
             |werte: &[f64], g: GroesseId| index.get(&g).and_then(|&i| werte.get(i)).copied();
         for &nr in &plaene {
             let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
-            if self.gitter.contains_key(&plan.lauf) {
+            if self.gitter.contains_key(&plan.netz) {
                 // Fest: Stellen dürfen nicht von Unbekannten dieses Teils abhängen.
                 if plan
                     .stellen
@@ -3546,7 +3559,7 @@ impl Ort<'_, '_> {
                 }
             }
             let werte = &self.werte;
-            let alt = vorlage.and_then(|v| v.get(&plan.lauf));
+            let alt = vorlage.and_then(|v| v.get(&plan.netz));
             let kenn: Vec<Option<f64>> = match alt {
                 Some(v) => v.lage.kennanteile(),
                 None => vec![None; plan.kennstellen.len()],
@@ -3806,7 +3819,7 @@ impl Ort<'_, '_> {
                     .ok_or(RechenFehler::intern())?;
             }
             self.gitter.insert(
-                plan.lauf,
+                plan.netz,
                 Gitterloesung {
                     lage,
                     geometrie: Geometrie {
@@ -3835,7 +3848,7 @@ impl Ort<'_, '_> {
         rechnung: &Feldrechnung,
         aufbau: &Aufbau,
         lagen: &HashMap<usize, Lage>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         feldteil: Option<&Feldteil>,
         teil: Option<&Teil>,
         stand: &mut Stand,
@@ -4058,7 +4071,7 @@ impl Ort<'_, '_> {
         rechnung: &Feldrechnung,
         aufbau: &mut Aufbau,
         lagen: &mut HashMap<usize, Lage>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         feldteil: Option<&Feldteil>,
         teil: Option<&Teil>,
         stand: &mut Stand,
@@ -4215,7 +4228,7 @@ impl Ort<'_, '_> {
         rechnung: &Feldrechnung,
         aufbau: &Aufbau,
         lagen: &HashMap<usize, Lage>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         stand: &mut Stand,
     ) -> Option<()> {
         stand.geometrie.clear();
@@ -4233,7 +4246,7 @@ impl Ort<'_, '_> {
                 };
                 let geo = rechnung.geometrie(nr, lage, &self.werte, &schwanz)?;
                 stand.geometrie.insert(nr, geo);
-            } else if let Some(g) = fest.get(&plan.lauf) {
+            } else if let Some(g) = fest.get(&plan.netz) {
                 stand.geometrie.insert(nr, g.geometrie.clone());
             }
         }
@@ -4422,7 +4435,7 @@ impl Feldrechnung {
         &'r self,
         aufbau: &'r Aufbau,
         masse: &'r [Mass],
-        fest: &'r HashMap<LaufId, Gitterloesung>,
+        fest: &'r HashMap<Teilnetz, Gitterloesung>,
         lagen: &'r HashMap<usize, Lage>,
     ) -> Rechner<'r> {
         Rechner {
@@ -4435,10 +4448,10 @@ impl Feldrechnung {
     }
 
     /// Stand nur aus festen Gittern.
-    fn fester_stand(&self, fest: &HashMap<LaufId, Gitterloesung>) -> Stand {
+    fn fester_stand(&self, fest: &HashMap<Teilnetz, Gitterloesung>) -> Stand {
         let mut geometrie = HashMap::new();
         for (nr, plan) in self.plaene.iter().enumerate() {
-            if let Some(g) = fest.get(&plan.lauf) {
+            if let Some(g) = fest.get(&plan.netz) {
                 geometrie.insert(nr, g.geometrie.clone());
             }
         }
@@ -4452,17 +4465,15 @@ impl Feldrechnung {
     pub(crate) fn kurve(
         &self,
         frage: &GepruefteFrage<'_>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         ort_werte: &[f64],
         feld: GroesseId,
     ) -> Option<Feldkurve> {
         let modell = frage.modell();
-        let Some(Feldrolle::Feld(l)) = modell.feldrolle(feld) else {
-            return None;
-        };
-        let nr = self.plaene.iter().position(|p| p.lauf == l)?;
+        let n = modell.feldsystem().netz_von(feld)?;
+        let nr = self.plaene.iter().position(|p| p.netz == n)?;
         let plan = self.plaene.get(nr)?;
-        let loesung = fest.get(&l)?;
+        let loesung = fest.get(&n)?;
         let o = plan.platz(feld, 0, "").ok()?;
         let (fx, vx) = eigene(modell.groesse(plan.x));
         let (fw, vw) = eigene(modell.groesse(feld));
@@ -4487,7 +4498,7 @@ impl Feldrechnung {
         let _ = ort_werte;
         Some(Feldkurve {
             feld,
-            lauf: l,
+            lauf: plan.lauf,
             x,
             werte,
         })
@@ -4499,16 +4510,14 @@ impl Feldrechnung {
     pub(crate) fn an_anteilen(
         &self,
         frage: &GepruefteFrage<'_>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         feld: GroesseId,
         anteile: &[f64],
     ) -> Option<(Vec<f64>, Vec<f64>)> {
         let modell = frage.modell();
-        let Some(Feldrolle::Feld(l)) = modell.feldrolle(feld) else {
-            return None;
-        };
-        let plan = self.plaene.iter().find(|p| p.lauf == l)?;
-        let loesung = fest.get(&l)?;
+        let n = modell.feldsystem().netz_von(feld)?;
+        let plan = self.plaene.iter().find(|p| p.netz == n)?;
+        let loesung = fest.get(&n)?;
         let o = plan.platz(feld, 0, "").ok()?;
         let (fx, vx) = eigene(modell.groesse(plan.x));
         let (fw, vw) = eigene(modell.groesse(feld));
@@ -4537,7 +4546,7 @@ impl Feldrechnung {
     pub(crate) fn nachweis_an_anteilen(
         &self,
         frage: &GepruefteFrage<'_>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         ort_werte: &[f64],
         links: &Ausdruck,
         rechts: &Ausdruck,
@@ -4545,16 +4554,14 @@ impl Feldrechnung {
         anteile: &[f64],
     ) -> Option<(LaufId, Vec<f64>, Vec<f64>)> {
         let modell = frage.modell();
-        let l = links
+        let n = links
             .groessen()
             .iter()
             .chain(rechts.groessen().iter())
-            .find_map(|g| match modell.feldrolle(*g) {
-                Some(Feldrolle::Feld(l)) => Some(l),
-                _ => None,
-            })?;
-        let plan = self.plaene.iter().find(|p| p.lauf == l)?;
-        let lg = fest.get(&l)?;
+            .find_map(|g| modell.feldsystem().netz_von(*g))?;
+        let plan = self.plaene.iter().find(|p| p.netz == n)?;
+        let l = plan.lauf;
+        let lg = fest.get(&n)?;
         let n_ort = ort_werte.len();
         let fl = Feldrechnung::punktformel(modell, plan, &self.index, n_ort, links, "").ok()?;
         let fr = Feldrechnung::punktformel(modell, plan, &self.index, n_ort, rechts, "").ok()?;
@@ -4583,7 +4590,7 @@ impl Feldrechnung {
     pub(crate) fn kennort(
         &self,
         frage: &GepruefteFrage<'_>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         ort_werte: &[f64],
         masse: &[Mass],
         knoten: &Feldknoten,
@@ -4596,7 +4603,7 @@ impl Feldrechnung {
             .ok()?;
         let nr = kennzahl.plan();
         let plan = self.plaene.get(nr)?;
-        let loesung = fest.get(&plan.lauf)?;
+        let loesung = fest.get(&plan.netz)?;
         // Was am Ort als Wert gilt.
         let lese = match knoten {
             Feldknoten::Stelle { verlauf, .. } | Feldknoten::Kennwert { verlauf, .. } => verlauf,
@@ -4644,7 +4651,7 @@ impl Feldrechnung {
     pub(crate) fn ungunstigste_stelle(
         &self,
         frage: &GepruefteFrage<'_>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         ort_werte: &[f64],
         masse: &[Mass],
         links: &Ausdruck,
@@ -4652,7 +4659,7 @@ impl Feldrechnung {
         verhaeltnis: bool,
     ) -> Option<(usize, usize, f64)> {
         let modell = frage.modell();
-        let l = lauf_in(
+        let l = netz_in(
             modell,
             &Ausdruck::Add(Box::new(links.clone()), Box::new(rechts.clone())),
         )?;
@@ -4669,7 +4676,7 @@ impl Feldrechnung {
             eingang: Vec::new(),
         };
         let lagen = HashMap::new();
-        let nr = self.plaene.iter().position(|p| p.lauf == l)?;
+        let nr = self.plaene.iter().position(|p| p.netz == l)?;
         let plan = self.plaene.get(nr)?;
         let lg = fest.get(&l)?;
         let mass_ausdruck = if verhaeltnis {
@@ -4713,7 +4720,7 @@ impl Feldrechnung {
     pub(crate) fn seiten(
         &self,
         frage: &GepruefteFrage<'_>,
-        fest: &HashMap<LaufId, Gitterloesung>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
         ort_werte: &[f64],
         masse: &[Mass],
         links: &Ausdruck,
@@ -4737,7 +4744,7 @@ impl Feldrechnung {
             self.ungunstigste_stelle(frage, fest, ort_werte, masse, links, rechts, verhaeltnis)
         {
             let plan = self.plaene.get(nr)?;
-            let lg = fest.get(&plan.lauf)?;
+            let lg = fest.get(&plan.netz)?;
             let fl = Feldrechnung::punktformel(modell, plan, &self.index, n_ort, links, "").ok()?;
             let fr =
                 Feldrechnung::punktformel(modell, plan, &self.index, n_ort, rechts, "").ok()?;
@@ -4800,11 +4807,11 @@ impl Feldrechnung {
         x: &Ausdruck,
         k: &Feldknoten,
     ) -> Result<Kennzahl, RechenFehler> {
-        let l = lauf_in(modell, x).ok_or(RechenFehler::intern())?;
+        let l = netz_in(modell, x).ok_or(RechenFehler::intern())?;
         let plan_nr = self
             .plaene
             .iter()
-            .position(|p| p.lauf == l)
+            .position(|p| p.netz == l)
             .ok_or(RechenFehler::intern())?;
         let plan = self.plaene.get(plan_nr).ok_or(RechenFehler::intern())?;
         let stelle_von = |an: &Ausdruck| {

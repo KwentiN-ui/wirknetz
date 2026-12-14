@@ -46,7 +46,7 @@ pub use erklaeren::{
     Fehlend, Punktrolle, Punktrollen, UeberbestimmteStelle, Ueberschuss, Vorschlag,
 };
 pub use feld::Verlaufsfehler;
-pub(crate) use feld::laeufe_von;
+pub(crate) use feld::bedarf_von;
 
 /// Dünn besetzte Nachbarschaft: zu jeder Kennung `V` eine Liste von `N`.
 #[derive(Debug, Clone)]
@@ -274,6 +274,22 @@ impl<'m> Struktur<'m> {
         }
     }
 
+    /// Eine Runde der Zuordnung: Teile, bekannte Größen im Ausschnitt und besuchte
+    /// Nachbarn.
+    fn runde(
+        &self,
+        frage: &Frage,
+        sicht: &Sicht<'_, 'm>,
+        bekannt: &HashSet<GroesseId>,
+        ziele: &[GroesseId],
+        erklaere: bool,
+    ) -> Result<(Vec<Teil>, Vec<GroesseId>, usize), StrukturFehler> {
+        let zuordnung = self.ordne_zu(frage, sicht, bekannt, ziele, erklaere)?;
+        let ringe = self.ringe_von(frage, &zuordnung, erklaere)?;
+        let (teile, bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, ziele)?;
+        Ok((teile, bekannt_im_ausschnitt, zuordnung.besuchte_nachbarn))
+    }
+
     /// Die Ringe der Zuordnung. Bleibt eine Größe nur in Bedingungen ohne Block, nennt der
     /// Fehler mit `erklaere` dieselbe Auskunft wie für eine gesuchte Größe.
     fn ringe_von(
@@ -357,10 +373,10 @@ impl<'m> Struktur<'m> {
         // Nachweise brauchen einen Wert am Ort. Ein gesuchter Verlauf bringt die freien
         // Werte und unbekannten Größen seiner Laufgröße mit.
         let mit_feldern = !modell.feldsystem().is_empty();
-        let (mut ziele, mut laeufe) = if mit_feldern {
+        let (mut ziele, mut bedarf) = if mit_feldern {
             feld::ziele(modell, &bekannt, &frage.gesucht).map_err(StrukturFehler::Verlauf)?
         } else {
-            (frage.gesucht.clone(), Vec::new())
+            (frage.gesucht.clone(), crate::feld::Feldbedarf::default())
         };
         let mut ist_ziel: HashSet<GroesseId> = ziele.iter().copied().collect();
         let mut bekannte_ports = Vec::new();
@@ -368,15 +384,16 @@ impl<'m> Struktur<'m> {
         for &block in &frage.nachweise {
             let mut ports = nachweis_ports(modell, &frage.zusatz, block)?;
             if mit_feldern {
-                for l in feld::laeufe_von(modell, block) {
-                    if !laeufe.contains(&l) {
-                        laeufe.push(l);
-                    }
-                    ports.extend(feld::lauf_ziele(modell, &bekannt, l));
-                    if let Some(s) = modell.feldsystem().system(l) {
-                        ports.extend(s.skalare().iter().filter(|g| bekannt.contains(g)));
-                    }
-                }
+                let hier = feld::bedarf_von(modell, block);
+                ports.extend(feld::bedarf_ziele(modell, &bekannt, &hier));
+                ports.extend(
+                    modell
+                        .feldsystem()
+                        .skalare_von(&hier)
+                        .into_iter()
+                        .filter(|g| bekannt.contains(g)),
+                );
+                bedarf.vereine(&hier);
                 ports.retain(|g| modell.feldrolle(*g).is_none());
             }
             for g in ports {
@@ -390,25 +407,35 @@ impl<'m> Struktur<'m> {
             }
         }
 
-        let sicht = Sicht::neu(self, &frage.zusatz, &frage.feste_wahlen);
-        let zuordnung = self.ordne_zu(frage, &sicht, &bekannt, &ziele, erklaere)?;
-        let ringe = self.ringe_von(frage, &zuordnung, erklaere)?;
-        let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
+        let mut sicht = Sicht::neu(self, &frage.zusatz, &frage.feste_wahlen);
+        let bedarf_der_ziele = bedarf.clone();
+        let (mut teile, mut bekannt_im_ausschnitt, mut besuchte_nachbarn) =
+            self.runde(frage, &sicht, &bekannt, &ziele, erklaere)?;
         if mit_feldern {
-            for block in teile.iter().flat_map(Teil::bloecke) {
-                for l in feld::laeufe_von(modell, block) {
-                    if !laeufe.contains(&l) {
-                        laeufe.push(l);
-                    }
+            // Ein Teilnetz rechnet der Löser in einem Plan. Verteilt die Zuordnung die
+            // freien Werte seiner gebrauchten Stufen auf mehrere Teile, koppelt eine weitere
+            // Runde die Bedingungen dieser Stufen (höchstens so oft, wie Stufen dazukommen).
+            for _ in 0..=modell.feldsystem().netze().count() {
+                bedarf = bedarf_der_ziele.clone();
+                for block in teile.iter().flat_map(Teil::bloecke) {
+                    bedarf.vereine(&feld::bedarf_von(modell, block));
                 }
+                if !feld::verteilt(modell, &bedarf, &teile) {
+                    break;
+                }
+                sicht.koppeln(&bedarf);
+                let runde = self.runde(frage, &sicht, &bekannt, &ziele, erklaere)?;
+                teile = runde.0;
+                bekannt_im_ausschnitt = runde.1;
+                besuchte_nachbarn += runde.2;
             }
-            feld::pruefe_systeme(modell, &laeufe).map_err(StrukturFehler::Verlauf)?;
+            feld::pruefe_systeme(modell, &bedarf).map_err(StrukturFehler::Verlauf)?;
             // Bekannte Größen der Feldblöcke und Grenzen braucht der Verlauf am Ort.
             let schon: HashSet<GroesseId> = bekannt_im_ausschnitt.iter().copied().collect();
-            let mut dazu: Vec<GroesseId> = laeufe
-                .iter()
-                .filter_map(|l| modell.feldsystem().system(*l))
-                .flat_map(|s| s.skalare().iter().copied())
+            let mut dazu: Vec<GroesseId> = modell
+                .feldsystem()
+                .skalare_von(&bedarf)
+                .into_iter()
                 .filter(|g| bekannt.contains(g) && !schon.contains(g))
                 .collect();
             dazu.sort_unstable();
@@ -426,7 +453,6 @@ impl<'m> Struktur<'m> {
         }
         let schon: HashSet<GroesseId> = bekannt_im_ausschnitt.iter().copied().collect();
         bekannt_im_ausschnitt.extend(bekannte_ports.into_iter().filter(|g| !schon.contains(g)));
-        let besuchte_nachbarn = zuordnung.besuchte_nachbarn;
 
         let ueberzaehlig = ueberzaehlige(&sicht, &teile, &bekannt);
         if !ueberzaehlig.is_empty() {
@@ -455,7 +481,7 @@ impl<'m> Struktur<'m> {
             teile,
             bekannt_im_ausschnitt,
             besuchte_nachbarn,
-            laeufe,
+            bedarf,
         })
     }
 }
@@ -643,6 +669,11 @@ struct Sicht<'s, 'm> {
     zusatz_bedingung: HashMap<ZusatzId, Vec<GroesseId>>,
     /// Fallblöcke, von denen bei den festen Wahlen nur einige Fälle gelten können.
     beschnitten: HashMap<Blockkennung, Beschnitten>,
+    /// Blöcke mit Bezug, die alle freien Werte der Stufen eines Teilnetzes sehen, die die
+    /// Frage braucht ([`Sicht::koppeln`]): ihre Größen mit diesen freien Werten.
+    kopplung: HashMap<BlockId, Vec<GroesseId>>,
+    /// Je freiem Wert die Blöcke, die ihn nur über die Kopplung sehen.
+    kopplung_von: HashMap<GroesseId, Vec<BlockId>>,
 }
 
 /// Ein Fallblock, eingeschränkt auf die Fälle, die bei den festen Wahlen gelten können.
@@ -747,6 +778,48 @@ impl<'s, 'm> Sicht<'s, 'm> {
             zusatz_von,
             zusatz_bedingung,
             beschnitten,
+            kopplung: HashMap::new(),
+            kopplung_von: HashMap::new(),
+        }
+    }
+
+    /// Koppelt die Bedingungen je Teilnetz: Jeder Block mit Bezug, dessen Verläufe in den
+    /// gebrauchten Stufen eines Teilnetzes liegen, hängt von allen freien Werten dieser
+    /// Stufen ab. Der Löser rechnet ein Teilnetz in einem Plan; so legt ein Teil alle
+    /// seine freien Werte zusammen fest (wie vor den Stufen je Laufgröße), und die Stufen,
+    /// die die Frage nicht braucht, bleiben draußen.
+    fn koppeln(&mut self, bedarf: &crate::feld::Feldbedarf) {
+        let system = self.struktur.modell.feldsystem();
+        for (netz, hier) in bedarf.netze() {
+            let Some(netzsystem) = system.netz(netz) else {
+                continue;
+            };
+            let freie = system.freiheiten_in(netz, hier);
+            if freie.len() < 2 {
+                continue;
+            }
+            for &b in netzsystem.bezuege() {
+                let liest = system.bedarf_von_block(b);
+                let drin = liest
+                    .netze()
+                    .filter(|(n, _)| *n == netz)
+                    .all(|(_, st)| st.is_subset(hier));
+                if !drin {
+                    continue;
+                }
+                let eintrag = self
+                    .kopplung
+                    .entry(b)
+                    .or_insert_with(|| self.struktur.groessen_von(b).to_vec());
+                let schon: HashSet<GroesseId> = eintrag.iter().copied().collect();
+                for &f in &freie {
+                    if !schon.contains(&f) {
+                        eintrag.push(f);
+                        self.kopplung_von.entry(f).or_default().push(b);
+                    }
+                }
+                eintrag.sort_unstable();
+            }
         }
     }
 
@@ -771,12 +844,24 @@ impl<'s, 'm> Sicht<'s, 'm> {
                         .get(b)
                         .is_none_or(|e| e.paarbar.binary_search(&groesse).is_ok())
             })
+            .chain(
+                self.kopplung_von
+                    .get(&groesse)
+                    .into_iter()
+                    .flatten()
+                    .map(|&b| Blockkennung::Modell(b)),
+            )
     }
 
     /// Paarbare Größen eines Gleichungs-Blocks; leer für andere Blöcke.
     fn groessen_von(&self, block: Blockkennung) -> &[GroesseId] {
         if let Some(b) = self.beschnitten.get(&block) {
             return &b.paarbar;
+        }
+        if let Blockkennung::Modell(b) = block
+            && let Some(gekoppelt) = self.kopplung.get(&b)
+        {
+            return gekoppelt;
         }
         match block {
             Blockkennung::Modell(b) => self.struktur.groessen_von(b),
@@ -1217,8 +1302,8 @@ pub struct GepruefteFrage<'m> {
     teile: Vec<Teil>,
     bekannt_im_ausschnitt: Vec<GroesseId>,
     besuchte_nachbarn: usize,
-    /// Die Laufgrößen, deren Verläufe die Frage braucht.
-    laeufe: Vec<crate::id::LaufId>,
+    /// Was die Frage an Verläufen braucht: Teilnetze mit ihren Stufen.
+    bedarf: crate::feld::Feldbedarf,
     streuung: Vec<Kastengroesse>,
 }
 
@@ -1339,14 +1424,12 @@ impl<'m> GepruefteFrage<'m> {
     pub fn wegports(&self, block: Blockkennung) -> Vec<GroesseId> {
         let mut ports = self.ports(block);
         if let Blockkennung::Modell(b) = block
-            && let crate::feld::Blockart::Bezug(laeufe) = self.modell.feldsystem().blockart(b)
+            && let crate::feld::Blockart::Bezug(_) = self.modell.feldsystem().blockart(b)
         {
-            for l in laeufe {
-                if let Some(system) = self.modell.feldsystem().system(l) {
-                    ports.extend(system.freiheiten());
-                    ports.extend(system.skalare());
-                }
-            }
+            let system = self.modell.feldsystem();
+            let bedarf = system.bedarf_von_block(b);
+            ports.extend(system.freiheiten_von(&bedarf));
+            ports.extend(system.skalare_von(&bedarf));
             ports.sort_unstable();
             ports.dedup();
         }
@@ -1510,26 +1593,22 @@ impl<'m> GepruefteFrage<'m> {
                 }
             }
         }
-        // Verläufe: Ihre bekannten Größen bleiben, solange die Teilfrage die Laufgröße braucht.
-        let laeufe: Vec<crate::id::LaufId> = self
-            .laeufe
+        // Verläufe: Ihre bekannten Größen bleiben, solange die Teilfrage die Stufen braucht.
+        let system = self.modell.feldsystem();
+        let mut bedarf = system.bedarf_von_feldern(gesucht.iter().copied().filter(|g| {
+            matches!(
+                self.modell.feldrolle(*g),
+                Some(crate::feld::Feldrolle::Feld(_))
+            )
+        }));
+        for b in teile
             .iter()
-            .copied()
-            .filter(|l| {
-                teile
-                    .iter()
-                    .flat_map(Teil::bloecke)
-                    .any(|b| laeufe_von(self.modell, b).contains(l))
-                    || gesucht.iter().any(|g| {
-                        self.modell.feldrolle(*g).map(crate::feld::Feldrolle::lauf) == Some(*l)
-                    })
-            })
-            .collect();
-        for l in &laeufe {
-            if let Some(s) = self.modell.feldsystem().system(*l) {
-                ports.extend(s.skalare());
-            }
+            .flat_map(Teil::bloecke)
+            .chain(nachweise.iter().copied())
+        {
+            bedarf.vereine(&bedarf_von(self.modell, b));
         }
+        ports.extend(system.skalare_von(&bedarf));
         Some(Self {
             modell: self.modell,
             bekannt: self.bekannt.clone(),
@@ -1550,7 +1629,7 @@ impl<'m> GepruefteFrage<'m> {
                 .collect(),
             teile,
             besuchte_nachbarn: self.besuchte_nachbarn,
-            laeufe,
+            bedarf,
         })
     }
 
@@ -1755,11 +1834,11 @@ impl<'m> GepruefteFrage<'m> {
         &self.ziele
     }
 
-    /// Die Laufgrößen, deren Verläufe die Frage braucht: gesuchte Verläufe, Nachweise
-    /// für alle Stellen und Blöcke mit Bezug im Ausschnitt.
+    /// Was die Frage an Verläufen braucht (Teilnetze mit ihren Stufen): für gesuchte
+    /// Verläufe, Nachweise für alle Stellen und Blöcke mit Bezug im Ausschnitt.
     #[must_use]
-    pub fn laeufe(&self) -> &[crate::id::LaufId] {
-        &self.laeufe
+    pub fn bedarf(&self) -> &crate::feld::Feldbedarf {
+        &self.bedarf
     }
 
     /// Teile des Ausschnitts in Lösungsreihenfolge.
