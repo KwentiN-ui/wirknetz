@@ -214,7 +214,7 @@ impl Frage {
                 NACHWEIS => frage.nachweise.push(BlockName::neu(wert)),
                 START => frage.start = Some(PunktName::neu(wert)),
                 ZUSATZ => frage.zusatz.push(wert.to_owned()),
-        paare.extend(self.konstanten.iter().map(|g| (KONSTANT, g.to_string())));
+                KONSTANT => frage.konstanten.push(GroesseName::neu(wert)),
                 WAHL => {
                     if let Some((auswahl, zeile)) = wert.split_once(':') {
                         frage.waehle(crate::Wahl {
