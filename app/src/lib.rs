@@ -28,6 +28,7 @@ pub mod finder;
 pub mod format;
 pub mod fragen;
 pub mod projekt;
+pub mod sitzung;
 pub mod start;
 pub mod tasten;
 pub mod thema;
@@ -104,7 +105,8 @@ pub fn starte() {
     let einstellungen = einstellungen::lies();
     sprache::setze(einstellungen.sprache);
     // `wirknetz <Ordner>` oder `wirknetz <Datei.wn>` (Doppelklick); sonst der zuletzt
-    // geöffnete Ordner, wenn es ihn noch gibt.
+    // geöffnete Ordner, wenn es ihn noch gibt. Ohne genannte Datei kommt die letzte Sitzung
+    // im Ordner zurück (`sitzung.rs`).
     let start = match std::env::args_os().nth(1).map(std::path::PathBuf::from) {
         Some(pfad) => {
             let ist_datei = pfad.is_file();
