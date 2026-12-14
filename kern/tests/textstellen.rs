@@ -306,9 +306,11 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         L::Modell(M::DoppelterPunkt { .. })
     );
     fall!(
-        k("block B: depends\n"),
+        // Eine leere Abhängigkeit ist erlaubt (ein frisch angelegter Block), eine leere
+        // Stärke nicht.
+        k("block B: scaling\n"),
         3,
-        "depends",
+        "scaling",
         L::Modell(M::LeererBlock { .. })
     );
     fall!(

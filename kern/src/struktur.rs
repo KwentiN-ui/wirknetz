@@ -26,6 +26,7 @@
 //! (gültig bleibt es, der Ausschnitt wird danach beschnitten). Der genaue Weg kostet so
 //! viel wie die Zusammenhangskomponente, im schlimmsten Fall das ganze Modell.
 
+use crate::innen::Innen;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::fmt;
@@ -1801,7 +1802,16 @@ pub enum StrukturFehler {
     /// Etwas an den Verläufen über einer Laufgröße stimmt nicht.
     Verlauf(Box<Verlaufsfehler>),
     /// Eine innere Annahme der Analyse ist verletzt (Fehler im Kern, nicht im Modell).
-    Intern,
+    Intern(crate::innen::Innen),
+}
+
+impl StrukturFehler {
+    /// Ein innerer Fehler an der Stelle des Aufrufs.
+    #[must_use]
+    #[track_caller]
+    pub fn intern() -> Self {
+        Self::Intern(Innen::hier())
+    }
 }
 
 impl fmt::Display for StrukturFehler {
@@ -1898,10 +1908,10 @@ impl fmt::Display for StrukturFehler {
                     .join(", ")
             ),
             Self::Verlauf(fehler) => write!(f, "{fehler}"),
-            Self::Intern => schreibe!(
+            Self::Intern(stelle) => schreibe!(
                 f,
-                "innerer Fehler der Strukturanalyse",
-                "internal error of the structure analysis"
+                "innerer Fehler der Strukturanalyse: eine Annahme im Programm hielt nicht (an {stelle}). Das liegt an wirknetz, nicht am Modell; bitte mit dem Modell melden",
+                "internal error of the structure analysis: an assumption in the program did not hold (at {stelle}). This is a bug in wirknetz, not in the model; please report it with the model"
             ),
         }
     }
@@ -1910,11 +1920,11 @@ impl fmt::Display for StrukturFehler {
 impl Error for StrukturFehler {}
 
 fn hol<T: Copy>(v: &[T], i: usize) -> Result<T, StrukturFehler> {
-    v.get(i).copied().ok_or(StrukturFehler::Intern)
+    v.get(i).copied().ok_or(StrukturFehler::intern())
 }
 
 fn setz<T>(v: &mut [T], i: usize, wert: T) -> Result<(), StrukturFehler> {
-    *v.get_mut(i).ok_or(StrukturFehler::Intern)? = wert;
+    *v.get_mut(i).ok_or(StrukturFehler::intern())? = wert;
     Ok(())
 }
 
@@ -2021,7 +2031,7 @@ impl Komponente {
         self.nachbarn
             .get(v)
             .map(Vec::as_slice)
-            .ok_or(StrukturFehler::Intern)
+            .ok_or(StrukturFehler::intern())
     }
 
     /// Größte Zuordnung: erst gierig, dann erweiternde Pfade per Breitensuche.
@@ -2079,8 +2089,8 @@ impl Komponente {
                 if groesse == start {
                     break;
                 }
-                zu = alt.ok_or(StrukturFehler::Intern)?;
-                groesse = *vorgaenger.get(&groesse).ok_or(StrukturFehler::Intern)?;
+                zu = alt.ok_or(StrukturFehler::intern())?;
+                groesse = *vorgaenger.get(&groesse).ok_or(StrukturFehler::intern())?;
             }
         }
         Ok((groesse_zu, block_zu))
@@ -2247,8 +2257,8 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
             if groesse == start {
                 break;
             }
-            zu = alt.ok_or(StrukturFehler::Intern)?;
-            groesse = *vorgaenger.get(&groesse).ok_or(StrukturFehler::Intern)?;
+            zu = alt.ok_or(StrukturFehler::intern())?;
+            groesse = *vorgaenger.get(&groesse).ok_or(StrukturFehler::intern())?;
         }
         let neue: Vec<GroesseId> = self.sicht.abhaengig_von(block).collect();
         for g in neue {
@@ -2306,7 +2316,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
             if hol(&unter, v)? {
                 continue;
             }
-            let e = hol(&groesse_zu, v)?.ok_or(StrukturFehler::Intern)?;
+            let e = hol(&groesse_zu, v)?.ok_or(StrukturFehler::intern())?;
             let lokal_v = zuordnung.groessen.len();
             let lokal_e = zuordnung.bloecke.len();
             zuordnung.groessen.push(g);
@@ -2330,7 +2340,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                 if let Some(&v) = self.groesse_index.get(g)
                     && v != eigene
                 {
-                    ziele.push(hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::Intern)?);
+                    ziele.push(hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::intern())?);
                 }
             }
             // Größen nur in Bedingungen: Sie brauchen einen Block, der sie bestimmt. Nach der
@@ -2347,7 +2357,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                         fehlt: vec![Fehlend::ohne_vorschlag(g, name)],
                     });
                 };
-                ziele.push(hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::Intern)?);
+                ziele.push(hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::intern())?);
             }
             kanten.push(ziele);
         }
@@ -2377,7 +2387,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
             stapel.push(wurzel);
             setz(&mut auf_stapel, wurzel, true)?;
             while let Some(&(v, kante)) = aufrufe.last() {
-                let ziele = kanten.get(v).ok_or(StrukturFehler::Intern)?;
+                let ziele = kanten.get(v).ok_or(StrukturFehler::intern())?;
                 if let Some(&w) = ziele.get(kante) {
                     if let Some(oben) = aufrufe.last_mut() {
                         oben.1 += 1;
@@ -2408,7 +2418,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                     if Some(tv) == hol(&nummer, v)? {
                         let mut ring = Vec::new();
                         loop {
-                            let w = stapel.pop().ok_or(StrukturFehler::Intern)?;
+                            let w = stapel.pop().ok_or(StrukturFehler::intern())?;
                             setz(&mut auf_stapel, w, false)?;
                             ring.push(w);
                             if w == v {
@@ -2441,8 +2451,8 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
         let mut noetig = vec![false; ringe.len()];
         let mut offen: Vec<usize> = Vec::new();
         for g in gesucht {
-            let v = *self.groesse_index.get(g).ok_or(StrukturFehler::Intern)?;
-            let e = hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::Intern)?;
+            let v = *self.groesse_index.get(g).ok_or(StrukturFehler::intern())?;
+            let e = hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::intern())?;
             offen.push(hol(&ring_von, e)?);
         }
         while let Some(r) = offen.pop() {
@@ -2450,8 +2460,8 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                 continue;
             }
             setz(&mut noetig, r, true)?;
-            for &e in ringe.get(r).ok_or(StrukturFehler::Intern)? {
-                for &ziel in kanten.get(e).ok_or(StrukturFehler::Intern)? {
+            for &e in ringe.get(r).ok_or(StrukturFehler::intern())? {
+                for &ziel in kanten.get(e).ok_or(StrukturFehler::intern())? {
                     offen.push(hol(&ring_von, ziel)?);
                 }
             }

@@ -1,15 +1,12 @@
 //! Bild einer Ebene (M18 A5): die Elemente eines Bausteins oder der obersten Ebene eines
 //! Modells, unaufgelöst, mit einer Lage ohne Frage.
 //!
-//! Die Lage ist ungerichtet und ohne Zufall: Die Elemente stehen in der Reihenfolge des
-//! Texts. Jede zusammenhängende Gruppe bekommt ein eigenes Band; darin steht jedes Element
-//! in der Spalte seines Abstands (Zahl der Verbindungen) vom ersten Element der Gruppe im
-//! Text, in seiner Spalte nach dem mittleren Platz seiner Nachbarn in der Spalte davor.
-//! Elemente ohne Verbindung stehen zuletzt in Reihen. Die Kästen überdecken sich nicht,
-//! weil jede Spalte ihre Kästen untereinander stapelt und die Spalten nebeneinander stehen.
-//! Aufwand linear in Elementen und Verbindungen bis auf das Sortieren je Spalte.
+//! Die Lage folgt allein aus den Elementen und ihren Verbindungen, ohne Zufall
+//! ([`crate::anordnung`]): Bänder je zusammenhängender Gruppe, Spalten nach dem Abstand vom
+//! ersten Element im Text, Kästen auf der Höhe ihrer Anschlüsse, rechtwinklige Linien in
+//! Kanälen zwischen den Spalten.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use protokoll::{
@@ -240,17 +237,6 @@ pub(crate) fn symbolbild(baustein: &wirknetz_kern::Baustein) -> Option<protokoll
         .collect();
     Some(protokoll::Symbolbild { formen, plaetze })
 }
-
-/// Waagerechter Abstand zwischen Spalten: Platz für die Verbindungen.
-const SPALTENABSTAND: f64 = 60.0;
-/// Senkrechter Abstand zwischen Kästen: Platz für eine Zeile Beschreibung darunter.
-const ZEILENABSTAND: f64 = 24.0;
-/// Abstand zwischen den Bändern.
-const BANDABSTAND: f64 = 48.0;
-/// Rand der Lage.
-const RAND: f64 = 12.0;
-/// Elemente ohne Verbindung je Reihe.
-const REIHE: usize = 6;
 
 /// Wofür ein Knoten im Modell steht, damit die Werte einer Frage ihn finden.
 #[derive(Clone, Copy)]
@@ -752,218 +738,6 @@ fn verbindungen<E: Ebene>(
     verbindungen
 }
 
-/// Lage der Kästen mit Breite und Höhe `groessen` (in der Reihenfolge des Texts) und den
-/// Nachbarn je Element: Kästen und Größe der ganzen Lage.
-fn lege(groessen: &[(f64, f64)], nachbarn: &[Vec<usize>]) -> (Vec<Kasten>, f64, f64) {
-    let mut kaesten: Vec<Kasten> = groessen
-        .iter()
-        .map(|&(breite, hoehe)| Kasten {
-            x: 0.0,
-            y: 0.0,
-            breite,
-            hoehe,
-        })
-        .collect();
-    let mut abstand: Vec<Option<usize>> = vec![None; groessen.len()];
-    let mut einzeln = Vec::new();
-    let mut y0 = RAND;
-    for start in 0..groessen.len() {
-        if abstand.get(start).is_some_and(Option::is_some) {
-            continue;
-        }
-        let spalten = gruppe(start, nachbarn, &mut abstand);
-        if spalten.len() == 1 && spalten.first().is_some_and(|s| s.len() == 1) {
-            einzeln.push(start);
-            continue;
-        }
-        y0 += setze_band(&spalten, y0, &mut kaesten) + BANDABSTAND;
-    }
-    // Elemente ohne Verbindung in Reihen.
-    for reihe in einzeln.chunks(REIHE) {
-        let mut x = RAND;
-        let mut hoehe: f64 = 0.0;
-        for &u in reihe {
-            if let Some(k) = kaesten.get_mut(u) {
-                k.x = x;
-                k.y = y0;
-                x += k.breite + SPALTENABSTAND;
-                hoehe = hoehe.max(k.hoehe);
-            }
-        }
-        y0 += hoehe + ZEILENABSTAND;
-    }
-    let rechts = kaesten.iter().map(|k| k.x + k.breite).fold(RAND, f64::max);
-    let unten = kaesten.iter().map(|k| k.y + k.hoehe).fold(RAND, f64::max);
-    (kaesten, rechts + RAND, unten + RAND)
-}
-
-/// Die Gruppe des Elements `start` in Spalten nach dem Abstand von ihm (Breitensuche, die
-/// Nachbarn in der Reihenfolge des Texts), jede Spalte nach dem mittleren Platz der
-/// Nachbarn in der Spalte davor geordnet. Trägt den Abstand jedes Elements ein.
-fn gruppe(start: usize, nachbarn: &[Vec<usize>], abstand: &mut [Option<usize>]) -> Vec<Vec<usize>> {
-    let mut spalten: Vec<Vec<usize>> = Vec::new();
-    let mut schlange = VecDeque::from([start]);
-    if let Some(a) = abstand.get_mut(start) {
-        *a = Some(0);
-    }
-    while let Some(u) = schlange.pop_front() {
-        let Some(d) = abstand.get(u).copied().flatten() else {
-            continue;
-        };
-        if spalten.len() <= d {
-            spalten.resize_with(d + 1, Vec::new);
-        }
-        if let Some(s) = spalten.get_mut(d) {
-            s.push(u);
-        }
-        for &v in nachbarn.get(u).map_or(&[][..], Vec::as_slice) {
-            if let Some(a) = abstand.get_mut(v)
-                && a.is_none()
-            {
-                *a = Some(d + 1);
-                schlange.push_back(v);
-            }
-        }
-    }
-    let mut platz: HashMap<usize, usize> = HashMap::new();
-    for spalte in &mut spalten {
-        let mitte = |u: usize| -> (usize, usize) {
-            let mut summe = 0;
-            let mut zahl = 0;
-            for v in nachbarn.get(u).map_or(&[][..], Vec::as_slice) {
-                if let Some(p) = platz.get(v) {
-                    summe += p;
-                    zahl += 1;
-                }
-            }
-            // Mittel mal 1000 als Ganzzahl: ohne Gleitkomma im Vergleich.
-            ((summe * 1000).checked_div(zahl).unwrap_or(0), u)
-        };
-        spalte.sort_by_cached_key(|u| mitte(*u));
-        for (i, u) in spalte.iter().enumerate() {
-            platz.insert(*u, i);
-        }
-    }
-    beruhige(&mut spalten, nachbarn);
-    spalten
-}
-
-/// Größte Gruppe, deren Spalten noch nachsortiert werden (Zählen der Kreuzungen wächst
-/// quadratisch mit den Verbindungen zwischen zwei Spalten).
-const BERUHIGEN_BIS: usize = 2000;
-/// Durchgänge hin und zurück.
-const DURCHGAENGE: usize = 3;
-
-/// Weniger Kreuzungen: einige Durchgänge, die jede Spalte nach dem mittleren Platz ihrer
-/// Nachbarn in der Spalte dahinter, dann davor sortieren. Übernommen wird die Ordnung mit
-/// den wenigsten Kreuzungen, die erste bei Gleichstand; ohne Zufall.
-fn beruhige(spalten: &mut Vec<Vec<usize>>, nachbarn: &[Vec<usize>]) {
-    if spalten.iter().map(Vec::len).sum::<usize>() > BERUHIGEN_BIS || spalten.len() < 2 {
-        return;
-    }
-    let mut beste = spalten.clone();
-    let mut wenigste = kreuzungen(spalten, nachbarn);
-    for _ in 0..DURCHGAENGE {
-        for i in (0..spalten.len() - 1).rev() {
-            ordne(spalten, i, i + 1, nachbarn);
-        }
-        for i in 1..spalten.len() {
-            ordne(spalten, i, i - 1, nachbarn);
-        }
-        let zahl = kreuzungen(spalten, nachbarn);
-        if zahl < wenigste {
-            wenigste = zahl;
-            beste.clone_from(spalten);
-        }
-    }
-    *spalten = beste;
-}
-
-/// Sortiert Spalte `i` nach dem mittleren Platz der Nachbarn in Spalte `nach`; ohne
-/// Nachbarn dort bleibt ein Element an seinem Platz.
-fn ordne(spalten: &mut [Vec<usize>], i: usize, nach: usize, nachbarn: &[Vec<usize>]) {
-    let platz: HashMap<usize, usize> = spalten
-        .get(nach)
-        .map(|s| s.iter().enumerate().map(|(p, u)| (*u, p)).collect())
-        .unwrap_or_default();
-    let Some(spalte) = spalten.get_mut(i) else {
-        return;
-    };
-    let schluessel: HashMap<usize, (usize, usize)> = spalte
-        .iter()
-        .enumerate()
-        .map(|(jetzt, &u)| {
-            let mut summe = 0;
-            let mut zahl = 0;
-            for v in nachbarn.get(u).map_or(&[][..], Vec::as_slice) {
-                if let Some(p) = platz.get(v) {
-                    summe += p * 1000;
-                    zahl += 1;
-                }
-            }
-            (u, (summe.checked_div(zahl).unwrap_or(jetzt * 1000), jetzt))
-        })
-        .collect();
-    spalte.sort_by_key(|u| schluessel.get(u).copied().unwrap_or_default());
-}
-
-/// Kreuzungen der Verbindungen zwischen benachbarten Spalten.
-fn kreuzungen(spalten: &[Vec<usize>], nachbarn: &[Vec<usize>]) -> usize {
-    let mut zahl = 0;
-    for paar in spalten.windows(2) {
-        let [links, rechts] = paar else {
-            continue;
-        };
-        let rechts_platz: HashMap<usize, usize> =
-            rechts.iter().enumerate().map(|(p, u)| (*u, p)).collect();
-        let mut kanten: Vec<(usize, usize)> = Vec::new();
-        for (pl, u) in links.iter().enumerate() {
-            for v in nachbarn.get(*u).map_or(&[][..], Vec::as_slice) {
-                if let Some(pr) = rechts_platz.get(v) {
-                    kanten.push((pl, *pr));
-                }
-            }
-        }
-        for (i, (a1, b1)) in kanten.iter().enumerate() {
-            for (a2, b2) in kanten.iter().skip(i + 1) {
-                if (a1 < a2 && b1 > b2) || (a1 > a2 && b1 < b2) {
-                    zahl += 1;
-                }
-            }
-        }
-    }
-    zahl
-}
-
-/// Setzt die Spalten einer Gruppe nebeneinander ab der Höhe `y0`, jede in der Höhe des
-/// Bands mittig, die Kästen einer Spalte untereinander. Gibt die Höhe des Bands zurück.
-fn setze_band(spalten: &[Vec<usize>], y0: f64, kaesten: &mut [Kasten]) -> f64 {
-    let mass = |s: &Vec<usize>| -> (f64, f64) {
-        let mut breite: f64 = 0.0;
-        let mut hoehe = -ZEILENABSTAND;
-        for k in s.iter().filter_map(|u| kaesten.get(*u)) {
-            breite = breite.max(k.breite);
-            hoehe += k.hoehe + ZEILENABSTAND;
-        }
-        (breite, hoehe.max(0.0))
-    };
-    let masse: Vec<(f64, f64)> = spalten.iter().map(mass).collect();
-    let band = masse.iter().map(|(_, h)| *h).fold(0.0, f64::max);
-    let mut x = RAND;
-    for (spalte, (breite, hoehe)) in spalten.iter().zip(masse) {
-        let mut y = y0 + (band - hoehe) / 2.0;
-        for &u in spalte {
-            if let Some(k) = kaesten.get_mut(u) {
-                k.x = x + (breite - k.breite) / 2.0;
-                k.y = y;
-                y += k.hoehe + ZEILENABSTAND;
-            }
-        }
-        x += breite + SPALTENABSTAND;
-    }
-    band
-}
-
 fn schneidet(a: &Kasten, b: &Kasten) -> bool {
     a.x < b.x + b.breite && b.x < a.x + a.breite && a.y < b.y + b.hoehe && b.y < a.y + a.hoehe
 }
@@ -1009,202 +783,105 @@ impl Lagen {
     }
 }
 
-/// Lage einer ganzen Ebene: Kästen ohne Überdeckung und die Wege der Verbindungen.
+/// Lage einer ganzen Ebene: Kästen ohne Überdeckung und die Wege der Verbindungen
+/// ([`crate::anordnung`]).
 fn lege_ebene<E: Ebene>(
     roh: &[Roh<E>],
     verbindungen: &BTreeSet<(usize, usize, Verbindungsart)>,
 ) -> Gelegt {
-    let mut nachbarn: Vec<Vec<usize>> = vec![Vec::new(); roh.len()];
-    for (a, b, _) in verbindungen {
-        if let Some(n) = nachbarn.get_mut(*a) {
-            n.push(*b);
-        }
-        if let Some(n) = nachbarn.get_mut(*b) {
-            n.push(*a);
-        }
-    }
-    for n in &mut nachbarn {
-        n.sort_unstable();
-        n.dedup();
-    }
-    let groessen: Vec<(f64, f64)> = roh.iter().map(|r| r.groesse).collect();
-    let (mut kaesten, mut breite, mut hoehe) = lege(&groessen, &nachbarn);
-    strecke_teile(roh, verbindungen, &mut kaesten);
-    // Ein Teil, dessen Kasten gewachsen ist (mehr Plätze), liegt womöglich auf anderen: Es
-    // rückt an den nächsten freien Platz.
-    for i in ruecke_teile_frei(roh, &mut kaesten) {
-        if let Some(k) = kaesten.get(i) {
-            breite = breite.max(k.x + k.breite + RAND);
-            hoehe = hoehe.max(k.y + k.hoehe + RAND);
-        }
-    }
-    let kanten: Vec<(usize, usize)> = verbindungen.iter().map(|(a, b, _)| (*a, *b)).collect();
-    let plaetze = plaetze_der_teile(roh, verbindungen, &kaesten);
-    // Am Symbol stehen die Platznamen außen: Für die Wege gehört ihr Streifen zum Kasten,
-    // damit keine Linie über einen Namen läuft.
-    let zonen = namenszonen(roh, &plaetze);
-    let huellen: Vec<Kasten> = kaesten
+    use crate::anordnung::{Ende, Form, Kante, Knoten, Platzform, Teilform};
+    let knoten: Vec<Knoten> = roh
         .iter()
-        .zip(&zonen)
-        .map(|(k, &(l, r))| Kasten {
-            x: k.x - l,
-            y: k.y,
-            breite: k.breite + l + r,
-            hoehe: k.hoehe,
+        .map(|r| {
+            let form = match &r.element {
+                Ebenenelement::Block(_) => Form::Block,
+                Ebenenelement::Teil {
+                    anschluesse,
+                    symbol,
+                    ..
+                } => Form::Teil(Teilform {
+                    symbol: symbol.is_some(),
+                    plaetze: anschluesse
+                        .iter()
+                        .map(|a| Platzform {
+                            symbolort: a.symbolort.filter(|_| symbol.is_some()),
+                            namenszone: if symbol.is_some() {
+                                crate::anordnung::namenszone(&a.name)
+                            } else {
+                                0.0
+                            },
+                        })
+                        .collect(),
+                }),
+                Ebenenelement::Groesse(_)
+                | Ebenenelement::Auswahl(_)
+                | Ebenenelement::Werkzeug(_) => Form::Kasten,
+            };
+            Knoten {
+                breite: r.groesse.0,
+                hoehe: r.groesse.1,
+                form,
+            }
         })
         .collect();
-    let enden: Vec<(crate::weg::Platzende, crate::weg::Platzende)> = verbindungen
+    // Eine Größe oder Auswahl teilt sich ihren Stift mit allen, die sie verwenden; ein
+    // Teil nur an seinen Plätzen.
+    let teilt = |i: usize| {
+        matches!(
+            roh.get(i).map(|r| &r.element),
+            Some(
+                Ebenenelement::Groesse(_) | Ebenenelement::Auswahl(_) | Ebenenelement::Werkzeug(_)
+            )
+        )
+    };
+    let kanten: Vec<Kante> = verbindungen
         .iter()
-        .map(|(a, b, art)| platzenden(roh, &plaetze, &zonen, *a, *b, art))
-        .collect();
-    let leitungen = crate::weg::wege_mit_plaetzen(&huellen, &kanten, &enden);
-    let arten: Vec<&Verbindungsart> = verbindungen.iter().map(|(_, _, art)| art).collect();
-    let abzweige = leitungen
-        .abzweige
-        .iter()
-        .filter_map(|k| {
-            let art = match arten.get(k.verbindung)? {
-                Verbindungsart::Uebergabe { .. } => protokoll::Abzweigart::Uebergabe,
-                Verbindungsart::Teilgroesse { .. } => protokoll::Abzweigart::Teilgroesse,
+        .map(|(a, b, art)| {
+            let (pa, pb) = match art {
+                Verbindungsart::Uebergabe { innen } => (
+                    platz_nr(roh, *a, innen),
+                    uebergabe_am_teil(roh, *a, *b, innen),
+                ),
+                Verbindungsart::Teilgroesse { innen } => (None, platz_nr(roh, *b, innen)),
                 Verbindungsart::Port | Verbindungsart::Wahl | Verbindungsart::Spalte => {
-                    return None;
+                    (None, None)
                 }
             };
-            Some(protokoll::Abzweig { ort: k.ort, art })
+            Kante {
+                a: Ende {
+                    knoten: *a,
+                    platz: pa,
+                    geteilt: matches!(art, Verbindungsart::Uebergabe { .. }) && teilt(*a),
+                },
+                b: Ende {
+                    knoten: *b,
+                    platz: pb,
+                    geteilt: teilt(*b),
+                },
+                uebergabe: matches!(art, Verbindungsart::Uebergabe { .. }),
+            }
+        })
+        .collect();
+    let a = crate::anordnung::ordne(&knoten, &kanten);
+    let abzweige = a
+        .abzweige
+        .iter()
+        .map(|k| protokoll::Abzweig {
+            ort: k.ort,
+            art: if k.uebergabe {
+                protokoll::Abzweigart::Uebergabe
+            } else {
+                protokoll::Abzweigart::Kante
+            },
         })
         .collect();
     Gelegt {
-        kaesten,
-        wege: leitungen.wege,
+        kaesten: a.kaesten,
+        wege: a.wege,
         abzweige,
-        plaetze,
-        breite,
-        hoehe,
-    }
-}
-
-/// Teile, die auf einem anderen Kasten liegen, an den nächsten freien Platz rücken (in
-/// Ringen um ihren Ort). Gibt die Nummern der gerückten zurück.
-fn ruecke_teile_frei<E: Ebene>(roh: &[Roh<E>], kaesten: &mut [Kasten]) -> Vec<usize> {
-    let ueber = |a: &Kasten, b: &Kasten| {
-        a.x < b.x + b.breite + 8.0
-            && b.x < a.x + a.breite + 8.0
-            && a.y < b.y + b.hoehe + 8.0
-            && b.y < a.y + a.hoehe + 8.0
-    };
-    let mut gerueckt = Vec::new();
-    for i in 0..kaesten.len() {
-        if !matches!(
-            roh.get(i).map(|r| &r.element),
-            Some(Ebenenelement::Teil { .. })
-        ) {
-            continue;
-        }
-        let Some(k) = kaesten.get(i).copied() else {
-            continue;
-        };
-        let liegt_auf = |c: &Kasten, kaesten: &[Kasten]| {
-            kaesten
-                .iter()
-                .enumerate()
-                .any(|(j, o)| j != i && ueber(c, o))
-        };
-        if !liegt_auf(&k, kaesten) {
-            continue;
-        }
-        let mut versuche: Vec<(f64, f64)> = Vec::new();
-        for ring in 1..=12_i32 {
-            let (dx, dy) = (f64::from(ring) * 40.0, f64::from(ring) * 30.0);
-            for (sx, sy) in [
-                (1.0, 0.0),
-                (-1.0, 0.0),
-                (0.0, 1.0),
-                (0.0, -1.0),
-                (1.0, 1.0),
-                (-1.0, 1.0),
-                (1.0, -1.0),
-                (-1.0, -1.0),
-            ] {
-                versuche.push((sx * dx, sy * dy));
-            }
-        }
-        versuche.sort_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)));
-        let frei = versuche.into_iter().find_map(|(dx, dy)| {
-            let c = Kasten {
-                x: k.x + dx,
-                y: k.y + dy,
-                ..k
-            };
-            (c.x >= 0.0 && c.y >= 0.0 && !liegt_auf(&c, kaesten)).then_some(c)
-        });
-        if let (Some(c), Some(ziel)) = (frei, kaesten.get_mut(i)) {
-            *ziel = c;
-            gerueckt.push(i);
-        }
-    }
-    gerueckt
-}
-
-/// Ein Teil, dessen Plätze ihrer Ziele wegen mehr auf eine Seite wollen, als sein Kasten
-/// Reihen hat, wird nach unten länger, wenn dort Platz ist; sonst wechseln Plätze die Seite.
-fn strecke_teile<E: Ebene>(
-    roh: &[Roh<E>],
-    verbindungen: &BTreeSet<(usize, usize, Verbindungsart)>,
-    kaesten: &mut [Kasten],
-) {
-    let lang: Vec<Kasten> = kaesten
-        .iter()
-        .zip(roh)
-        .map(|(k, r)| match &r.element {
-            Ebenenelement::Teil {
-                anschluesse,
-                symbol: None,
-                ..
-            } => Kasten {
-                hoehe: k.hoehe.max(
-                    protokoll::TEIL_KOPF
-                        + to_f64(anschluesse.len()) * protokoll::TEIL_ANSCHLUSS
-                        + 6.0,
-                ),
-                ..*k
-            },
-            _ => *k,
-        })
-        .collect();
-    let gewuenscht = plaetze_der_teile(roh, verbindungen, &lang);
-    for (i, plaetze) in gewuenscht.iter().enumerate() {
-        let mit_symbol = roh.get(i).is_some_and(|r| {
-            matches!(
-                r.element,
-                Ebenenelement::Teil {
-                    symbol: Some(_),
-                    ..
-                }
-            )
-        });
-        if plaetze.is_empty() || mit_symbol {
-            continue;
-        }
-        let links = plaetze.iter().filter(|p| p.links).count();
-        let reihen = links.max(plaetze.len() - links);
-        let Some(k) = kaesten.get(i).copied() else {
-            continue;
-        };
-        let noetig = protokoll::TEIL_KOPF + to_f64(reihen) * protokoll::TEIL_ANSCHLUSS + 6.0;
-        if noetig <= k.hoehe {
-            continue;
-        }
-        let neu = Kasten { hoehe: noetig, ..k };
-        let frei = kaesten.iter().enumerate().all(|(j, o)| {
-            j == i
-                || o.x + o.breite + 8.0 <= neu.x
-                || neu.x + neu.breite + 8.0 <= o.x
-                || o.y + o.hoehe + 8.0 <= neu.y
-                || neu.y + neu.hoehe + 8.0 <= o.y
-        });
-        if frei && let Some(k) = kaesten.get_mut(i) {
-            *k = neu;
-        }
+        plaetze: a.plaetze,
+        breite: a.breite,
+        hoehe: a.hoehe,
     }
 }
 
@@ -1216,176 +893,26 @@ fn platz_nr<E: Ebene>(roh: &[Roh<E>], teil: usize, innen: &str) -> Option<usize>
     }
 }
 
-/// Plätze ohne Ort im Symbol: die Seite nach dem Ziel (ohne Grenze je Seite), auf der
-/// Seite gleichmäßig über die ganze Höhe des Symbols, in der Reihenfolge der Ziele.
-fn verteile_am_symbol(
-    kasten: &Kasten,
-    ziele: &[Option<(f64, f64)>],
-    feste: &[(f64, bool)],
-) -> Vec<(f64, f64, bool)> {
-    let hoch = Kasten {
-        hoehe: protokoll::TEIL_KOPF + to_f64(ziele.len()) * protokoll::TEIL_ANSCHLUSS + 6.0,
-        ..*kasten
+/// Bei einer Übergabe vom Teil `a` (Platz `innen`) an einen Pfad in das Teil `b`
+/// (`n = s1.n`): der Platz an `b`.
+fn uebergabe_am_teil<E: Ebene>(roh: &[Roh<E>], a: usize, b: usize, innen: &str) -> Option<usize> {
+    let Ebenenelement::Teil { anschluesse, .. } = &roh.get(a)?.element else {
+        return None;
     };
-    let mut plaetze = protokoll::anschlussplaetze(&hoch, ziele);
-    for seite in [true, false] {
-        let mut nr: Vec<usize> = (0..plaetze.len())
-            .filter(|&i| plaetze.get(i).is_some_and(|p| p.2 == seite))
-            .collect();
-        nr.sort_by(|&a, &b| {
-            let ya = plaetze.get(a).map_or(0.0, |p| p.1);
-            let yb = plaetze.get(b).map_or(0.0, |p| p.1);
-            ya.total_cmp(&yb)
-        });
-        // Reihen über die ganze Höhe; Reihen an festen Plätzen dieser Seite bleiben frei.
-        let fest_hier: Vec<f64> = feste
-            .iter()
-            .filter(|(_, l)| *l == seite)
-            .map(|(y, _)| *y)
-            .collect();
-        let gesamt = nr.len() + fest_hier.len();
-        let m = to_f64(gesamt);
-        let reihen = (0..gesamt)
-            .map(|k| kasten.y + (to_f64(k) + 1.0) * kasten.hoehe / (m + 1.0))
-            .filter(|y| {
-                fest_hier
-                    .iter()
-                    .all(|f| (f - y).abs() >= protokoll::TEIL_ANSCHLUSS * 0.8)
-            });
-        for (i, y) in nr.into_iter().zip(reihen) {
-            if let Some(p) = plaetze.get_mut(i) {
-                p.1 = y;
-            }
-        }
-    }
-    plaetze
-}
-
-/// Die Plätze am Rand jedes Teils, jeder auf der Seite des Elements, zu dem seine Linie
-/// führt ([`protokoll::anschlussplaetze`]).
-fn plaetze_der_teile<E: Ebene>(
-    roh: &[Roh<E>],
-    verbindungen: &BTreeSet<(usize, usize, Verbindungsart)>,
-    kaesten: &[Kasten],
-) -> Vec<Vec<protokoll::Platzlage>> {
-    let mitte = |k: &Kasten| (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0);
-    roh.iter()
-        .enumerate()
-        .map(|(i, r)| {
-            let Ebenenelement::Teil {
-                anschluesse,
-                symbol,
-                ..
-            } = &r.element
-            else {
-                return Vec::new();
-            };
-            let Some(eigener) = kaesten.get(i) else {
-                return Vec::new();
-            };
-            let mut ziele: Vec<Option<(f64, f64)>> = vec![None; anschluesse.len()];
-            for (a, b, art) in verbindungen {
-                let (andere, innen) = match art {
-                    Verbindungsart::Uebergabe { innen } if *a == i => (*b, innen),
-                    Verbindungsart::Teilgroesse { innen } if *b == i => (*a, innen),
-                    _ => continue,
-                };
-                if let (Some(nr), Some(k)) = (platz_nr(roh, i, innen), kaesten.get(andere))
-                    && let Some(z) = ziele.get_mut(nr)
-                    && z.is_none()
-                {
-                    *z = Some(mitte(k));
-                }
-            }
-            // Plätze, die das Symbol vorgibt, sitzen dort; die übrigen verteilt das Bild.
-            let frei: Vec<usize> = (0..anschluesse.len())
-                .filter(|&nr| anschluesse.get(nr).is_none_or(|a| a.symbolort.is_none()))
-                .collect();
-            let frei_ziele: Vec<Option<(f64, f64)>> = frei
-                .iter()
-                .map(|&nr| ziele.get(nr).copied().flatten())
-                .collect();
-            let mit_symbol = symbol.is_some();
-            let mut verteilt = if mit_symbol {
-                let feste: Vec<(f64, bool)> = anschluesse
-                    .iter()
-                    .filter_map(|a| a.symbolort)
-                    .map(|ort| (protokoll::symbolpunkt(eigener, ort).1, ort.0 <= 0))
-                    .collect();
-                verteile_am_symbol(eigener, &frei_ziele, &feste).into_iter()
-            } else {
-                protokoll::anschlussplaetze(eigener, &frei_ziele).into_iter()
-            };
-            anschluesse
-                .iter()
-                .map(|a| {
-                    let (x, y, links) = match a.symbolort {
-                        Some(ort) => {
-                            let (x, y) = protokoll::symbolpunkt(eigener, ort);
-                            (x, y, ort.0 <= 0)
-                        }
-                        None => verteilt.next().unwrap_or((eigener.x, eigener.y, true)),
-                    };
-                    protokoll::Platzlage { x, y, links }
-                })
-                .collect()
-        })
-        .collect()
-}
-
-/// Je Element die Breite des Streifens links und rechts, in dem die Namen seiner Plätze
-/// außen stehen (Teil mit Symbol), sonst null.
-fn namenszonen<E: Ebene>(roh: &[Roh<E>], plaetze: &[Vec<protokoll::Platzlage>]) -> Vec<(f64, f64)> {
-    roh.iter()
-        .zip(plaetze)
-        .map(|(r, lagen)| match &r.element {
-            Ebenenelement::Teil {
-                anschluesse,
-                symbol: Some(_),
-                ..
-            } => {
-                let mut zone = (0.0_f64, 0.0_f64);
-                for (a, l) in anschluesse.iter().zip(lagen) {
-                    let b = crate::weg::namenszone(&a.name);
-                    if l.links {
-                        zone.0 = zone.0.max(b);
-                    } else {
-                        zone.1 = zone.1.max(b);
-                    }
-                }
-                zone
-            }
-            _ => (0.0, 0.0),
-        })
-        .collect()
-}
-
-/// Die Enden einer Verbindung, die an einem Platz liegen ([`protokoll::platzenden`]).
-fn platzenden<E: Ebene>(
-    roh: &[Roh<E>],
-    plaetze: &[Vec<protokoll::Platzlage>],
-    zonen: &[(f64, f64)],
-    a: usize,
-    b: usize,
-    art: &Verbindungsart,
-) -> (crate::weg::Platzende, crate::weg::Platzende) {
-    let seite = |i: usize| -> Option<(&Ebenenelement, &[protokoll::Platzlage])> {
-        Some((&roh.get(i)?.element, plaetze.get(i)?.as_slice()))
+    let aussen = anschluesse
+        .iter()
+        .find(|p| p.name == innen)?
+        .aussen
+        .clone()?;
+    let Ebenenelement::Teil { name, .. } = &roh.get(b)?.element else {
+        return None;
     };
-    let (Some(sa), Some(sb)) = (seite(a), seite(b)) else {
-        return (None, None);
-    };
-    let (pa, pb) = protokoll::platzenden(sa, sb, art);
-    // Am Symbol stehen die Namen außen: Der Stummel reicht über den längsten der Seite.
-    let ende = |i: usize, p: Option<protokoll::Platzlage>| {
-        p.map(|p| {
-            let zone = zonen
-                .get(i)
-                .map_or(0.0, |&(l, r)| if p.links { l } else { r });
-            ((p.x, p.y), p.links, crate::weg::STUMMEL + zone)
-        })
-    };
-    (ende(a, pa), ende(b, pb))
+    let rest = aussen
+        .als_str()
+        .strip_prefix(name.als_str())?
+        .strip_prefix(protokoll::PFAD_TRENNER)?
+        .to_owned();
+    platz_nr(roh, b, &rest)
 }
 
 /// Ein Element in der Schreibweise der Adresse (`element=`): `art:name`.

@@ -363,6 +363,10 @@ impl Modell {
     /// Nummern unter Kennungen der [`Bausteinebene`]. Punkte und Datenreihen gibt es in
     /// einem Baustein nicht (der Leser lehnt sie dort ab); sie fallen weg. `None` kommt
     /// nicht vor, jede Kennung hat auf der anderen Ebene dieselbe Nummer.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "ein Feld des Modells je Zeile, jedes für sich einfach"
+    )]
     pub(crate) fn als_beschreibung(self) -> Option<Modell<Bausteinebene>> {
         let g = |id: GroesseId| Some(id.auf::<Bausteinebene>());
         let a = |id: AuswahlId| Some(id.auf::<Bausteinebene>());
@@ -455,6 +459,15 @@ impl Modell {
                 .into_iter()
                 .map(|(b, (g, f))| (BlockId::auf(b), (GroesseId::auf(g), f)))
                 .collect(),
+            buendel: self
+                .buendel
+                .iter()
+                .map(|b| b.umbenannt(b.name.clone(), &g, b.teil.map(TeilId::auf)))
+                .collect::<Option<_>>()?,
+            buendel_namen: self.buendel_namen,
+            knoten: crate::anschlussart::knoten_auf(&self.knoten),
+            anschlussarten: Vec::new(),
+            verbindungen: Vec::new(),
         })
     }
 }

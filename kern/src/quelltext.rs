@@ -798,7 +798,7 @@ fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
 /// Art einer nicht leeren Zeile als Kopf eines Elements.
 pub(crate) fn kopfart(wort: &str) -> Elementart {
     match wort {
-        "quantity" | "port" | "domain" => Elementart::Groesse,
+        "quantity" | "port" | "domain" | crate::anschlussart::FLOW => Elementart::Groesse,
         "choice" => Elementart::Auswahl,
         "catalog" => Elementart::Katalog,
         "block" | "cases" | "steps" | "curve" => Elementart::Block,
@@ -807,7 +807,7 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         "data" => Elementart::Daten,
         "uncertainty" => Elementart::Unschaerfe,
         "row" => Elementart::Messung,
-        "component" => Elementart::Baustein,
+        "component" | crate::anschlussart::CONNECTOR => Elementart::Baustein,
         "end" => Elementart::Ende,
         SYMBOL => Elementart::Symbol,
         FRAGE => Elementart::Frage,
@@ -828,6 +828,10 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
     match art {
         // `quantity w(x) [m]`: der Name ohne die Laufgröße.
         Elementart::Groesse => {
+            // `port a: Art`: der Name vor dem Doppelpunkt.
+            if let Some((name, _)) = crate::lesen::buendelzeile(rest) {
+                return name;
+            }
             let wort = erstes_wort(rest).0;
             wort.split_once('(').map_or(wort, |(name, _)| name)
         }
@@ -887,7 +891,10 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
                     continue;
                 }
                 let erstes = erstes_wort(z.inhalt).0;
-                if erstes == "component" || (abschnitt == FRAGE && erstes == FRAGE) {
+                if erstes == "component"
+                    || erstes == crate::anschlussart::CONNECTOR
+                    || (abschnitt == FRAGE && erstes == FRAGE)
+                {
                     break;
                 }
                 bis = j;
@@ -1655,7 +1662,16 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         };
     }
     match wort {
-        "quantity" | "port" => {
+        "port" if crate::lesen::buendelzeile(rest).is_some() => {
+            match crate::lesen::buendelzeile(rest) {
+                Some((name, nach)) => vec![
+                    (name, Bezug::Name(Elementart::Groesse)),
+                    (erstes_wort(nach).0, Bezug::Baustein),
+                ],
+                None => Vec::new(),
+            }
+        }
+        "quantity" | "port" | crate::anschlussart::FLOW => {
             let mut liste = vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))];
             if let Some(formel) = formel_der_groessenzeile(rest) {
                 liste.push((formel, Bezug::Groessen));
@@ -1672,7 +1688,9 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
                 .collect(),
             None => Vec::new(),
         },
-        "component" => vec![(erstes_wort(rest).0, Bezug::Baustein)],
+        "component" | crate::anschlussart::CONNECTOR => {
+            vec![(erstes_wort(rest).0, Bezug::Baustein)]
+        }
         "part" => {
             let Ok(kopf) = lies_teil_kopf(rest) else {
                 return Vec::new();

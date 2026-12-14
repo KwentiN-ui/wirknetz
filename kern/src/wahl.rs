@@ -220,7 +220,7 @@ fn nachgerechnet_mit(
         .iter()
         .map(|&g| Some((g, neu.wert(g)?)))
         .collect::<Option<Vec<_>>>()
-        .ok_or(AntwortFehler::Intern)?;
+        .ok_or(AntwortFehler::intern())?;
     let nachweise = frage
         .nachweise()
         .iter()
@@ -260,7 +260,7 @@ impl Wirkungen {
     /// aufsteigend nach Kennung. Aufwand: eine Lösung je Nachbar und je anderer Zeile.
     ///
     /// # Errors
-    /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
+    /// [`AntwortFehler::intern()`], wenn die Lösung nicht zu ihrer Frage passt.
     pub fn aus(loesung: &Loesung<'_, '_>) -> Result<Self, AntwortFehler> {
         let frage = loesung.ort().frage();
         let mut schritte = Vec::new();
@@ -309,7 +309,7 @@ impl Schrittwirkung {
     /// Ausschnitt ist. Aufwand: höchstens zwei Lösungen.
     ///
     /// # Errors
-    /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
+    /// [`AntwortFehler::intern()`], wenn die Lösung nicht zu ihrer Frage passt.
     pub fn aus(
         loesung: &Loesung<'_, '_>,
         bekannt: GroesseId,
@@ -321,11 +321,11 @@ impl Schrittwirkung {
         let groesse = frage
             .modell()
             .groesse(bekannt)
-            .ok_or(AntwortFehler::Intern)?;
+            .ok_or(AntwortFehler::intern())?;
         if groesse.wertemenge().ist_stetig() {
             return Ok(None);
         }
-        let wert = loesung.wert(bekannt).ok_or(AntwortFehler::Intern)?;
+        let wert = loesung.wert(bekannt).ok_or(AntwortFehler::intern())?;
         let (unten, oben) = groesse
             .wertemenge()
             .schritte(wert, Groesse::bereich(groesse));
@@ -352,7 +352,7 @@ impl Wahlwirkung {
     /// Ausschnitt ist. Aufwand: eine Lösung je anderer Zeile.
     ///
     /// # Errors
-    /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
+    /// [`AntwortFehler::intern()`], wenn die Lösung nicht zu ihrer Frage passt.
     pub fn aus(
         loesung: &Loesung<'_, '_>,
         auswahl: AuswahlId,
@@ -409,7 +409,7 @@ fn wahlwirkung(
         .frage()
         .modell()
         .auswahl(auswahl)
-        .ok_or(AntwortFehler::Intern)?
+        .ok_or(AntwortFehler::intern())?
         .zeilen()
         .len();
     let (zeilen, gekuerzt) = andere_zeilen(anzahl, gewaehlt);

@@ -28,6 +28,7 @@
 //! Formeln werden für die innere Schleife in Programme in umgekehrter polnischer
 //! Notation übersetzt, die über eine dichte Belegung des Ausschnitts rechnen.
 
+use crate::innen::Innen;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
@@ -337,7 +338,16 @@ pub enum RechenFehler {
         grund: Box<crate::struktur::StrukturFehler>,
     },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
-    Intern,
+    Intern(crate::innen::Innen),
+}
+
+impl RechenFehler {
+    /// Ein innerer Fehler an der Stelle des Aufrufs.
+    #[must_use]
+    #[track_caller]
+    pub fn intern() -> Self {
+        Self::Intern(Innen::hier())
+    }
 }
 
 /// Meldung zu [`RechenFehler::KeineLoesung`].
@@ -637,10 +647,10 @@ impl fmt::Display for RechenFehler {
                 "Skizze {werkzeug} klappt um: {klappung}",
                 "sketch {werkzeug} flips over: {klappung}"
             ),
-            Self::Intern => schreibe!(
+            Self::Intern(stelle) => schreibe!(
                 f,
-                "innerer Fehler beim Rechnen",
-                "internal error while calculating"
+                "innerer Fehler beim Rechnen: eine Annahme im Programm hielt nicht (an {stelle}). Das liegt an wirknetz, nicht am Modell; bitte mit dem Modell melden",
+                "internal error while calculating: an assumption in the program did not hold (at {stelle}). This is a bug in wirknetz, not in the model; please report it with the model"
             ),
         }
     }
@@ -853,7 +863,7 @@ impl Programm {
             Ausdruck::ZahlMitEinheit { si, .. } => ziel.push(Befehl::Zahl(*si)),
             Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
             Ausdruck::Groesse(g) => {
-                ziel.push(Befehl::Wert(*index.get(g).ok_or(RechenFehler::Intern)?));
+                ziel.push(Befehl::Wert(*index.get(g).ok_or(RechenFehler::intern())?));
             }
             Ausdruck::Feld(_) => {
                 return Err(RechenFehler::Verlauf(
@@ -1501,7 +1511,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             .collect::<Result<Vec<(AuswahlId, usize)>, _>>()?;
         // Schließt eine feste Wahl Fälle aus, ist die Frage nur für ihre Zeile gebaut.
         if wahlen.iter().any(|&(a, z)| !frage.gilt_mit_wahl(a, z)) {
-            return Err(RechenFehler::Intern);
+            return Err(RechenFehler::intern());
         }
         Ok(Self {
             frage,
@@ -1635,7 +1645,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// Übersetzt einen Fallblock; Fälle, die am Ort nie gelten, ohne ihre Gleichung.
     fn fallzeile(&self, block: Blockkennung, faelle: &Faelle) -> Result<Zeile, RechenFehler> {
         let frage = self.frage;
-        let index = |g: &GroesseId| self.index.get(g).copied().ok_or(RechenFehler::Intern);
+        let index = |g: &GroesseId| self.index.get(g).copied().ok_or(RechenFehler::intern());
         let programm = |a: &Ausdruck| Programm::aus(a, &self.index);
         let moeglich = frage.moegliche_faelle(block).map(|(_, nummern)| nummern);
         let faelle_programme = faelle
@@ -1649,7 +1659,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 let wahl_trifft = fall
                     .bedingung()
                     .wahl_trifft(&|a| self.wahl(a))
-                    .ok_or(RechenFehler::Intern)?
+                    .ok_or(RechenFehler::intern())?
                     && moeglich.as_ref().is_none_or(|m| m.contains(&nummer));
                 if !wahl_trifft {
                     // Seine Größen gehören bei fester Wahl nicht zur Frage.
@@ -1698,7 +1708,7 @@ impl<'f, 'm> Ort<'f, 'm> {
 
     fn zeile(&self, block: Blockkennung) -> Result<Zeile, RechenFehler> {
         let frage = self.frage;
-        match frage.seiten(block).ok_or(RechenFehler::Intern)? {
+        match frage.seiten(block).ok_or(RechenFehler::intern())? {
             Seiten::Gleichung(links, rechts) => Ok(Zeile::Gleichung(self.gleichungszeile(
                 links,
                 rechts,
@@ -1707,8 +1717,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             Seiten::Faelle(faelle) => self.fallzeile(block, faelle),
             Seiten::Kennlinie(kennlinie) => {
                 let ort = |g: GroesseId| {
-                    let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
-                    Ok::<_, RechenFehler>((i, *self.masse.get(i).ok_or(RechenFehler::Intern)?))
+                    let i = *self.index.get(&g).ok_or(RechenFehler::intern())?;
+                    Ok::<_, RechenFehler>((i, *self.masse.get(i).ok_or(RechenFehler::intern())?))
                 };
                 let (y, x) = (ort(kennlinie.y())?, ort(kennlinie.x())?);
                 Ok(Zeile::Kennlinie(Kennlinienzeile {
@@ -1733,10 +1743,10 @@ impl<'f, 'm> Ort<'f, 'm> {
                 groesse,
                 werte,
             } => {
-                let zeile = self.wahl(auswahl).ok_or(RechenFehler::Intern)?;
+                let zeile = self.wahl(auswahl).ok_or(RechenFehler::intern())?;
                 let wert = match self.katalogwerte.iter().find(|(g, _)| *g == groesse) {
                     Some((_, abweichend)) => *abweichend,
-                    None => *werte.get(zeile).ok_or(RechenFehler::Intern)?,
+                    None => *werte.get(zeile).ok_or(RechenFehler::intern())?,
                 };
                 Ok(Zeile::Gleichung(self.gleichungszeile(
                     &Ausdruck::Groesse(groesse),
@@ -1760,10 +1770,10 @@ impl<'f, 'm> Ort<'f, 'm> {
         let ableitungen = ports
             .into_iter()
             .map(|g| {
-                let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
+                let i = *self.index.get(&g).ok_or(RechenFehler::intern())?;
                 Ok((
                     i,
-                    *self.masse.get(i).ok_or(RechenFehler::Intern)?,
+                    *self.masse.get(i).ok_or(RechenFehler::intern())?,
                     Programm::aus(&links.ableitung(g), &self.index)?,
                     Programm::aus(&rechts.ableitung(g), &self.index)?,
                 ))
@@ -1923,11 +1933,11 @@ impl<'f, 'm> Ort<'f, 'm> {
                 if zeile.ist_fallblock() {
                     let fall = zeile
                         .fall(&self.werte, &mut stapel)
-                        .ok_or(RechenFehler::Intern)?;
+                        .ok_or(RechenFehler::intern())?;
                     faelle.push(Fallwahl { block, fall });
                 }
                 if let Zeile::Kennlinie(k) = zeile {
-                    let segment = k.segment(&self.werte).ok_or(RechenFehler::Intern)?;
+                    let segment = k.segment(&self.werte).ok_or(RechenFehler::intern())?;
                     segmente.push(Segmentwahl { block, segment });
                 }
             }
@@ -1963,7 +1973,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     ) -> Result<(usize, Start), RechenFehler> {
         let unbekannt: Vec<usize> = teil
             .groessen()
-            .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
+            .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::intern()))
             .collect::<Result<_, _>>()?;
         if let Teilart::Gewoehnlich(zeilen) = art {
             self.im_wertebereich(teil, zeilen, &unbekannt)?;
@@ -1971,8 +1981,13 @@ impl<'f, 'm> Ort<'f, 'm> {
         let mut erster_start = Vec::with_capacity(unbekannt.len());
         let mut start = Start::Belegung;
         for &i in &unbekannt {
-            erster_start.push(*self.werte.get(i).ok_or(RechenFehler::Intern)?);
-            match self.herkunft.get(i).copied().ok_or(RechenFehler::Intern)? {
+            erster_start.push(*self.werte.get(i).ok_or(RechenFehler::intern())?);
+            match self
+                .herkunft
+                .get(i)
+                .copied()
+                .ok_or(RechenFehler::intern())?
+            {
                 Start::Eins => start = Start::Eins,
                 Start::Bereichsmitte if start == Start::Belegung => start = Start::Bereichsmitte,
                 Start::Bereichsmitte | Start::Belegung | Start::Anlauf(_) => {}
@@ -1995,7 +2010,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 Teilart::Feld { .. } => erster,
             };
             for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
-                *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
+                *self.werte.get_mut(i).ok_or(RechenFehler::intern())? = x0;
             }
             return Err(erster);
         }
@@ -2007,11 +2022,11 @@ impl<'f, 'm> Ort<'f, 'm> {
                 let basis = HALTON_BASEN
                     .get(j % HALTON_BASEN.len())
                     .copied()
-                    .ok_or(RechenFehler::Intern)?;
+                    .ok_or(RechenFehler::intern())?;
                 let h = van_der_corput(n, basis);
-                let mass = self.masse.get(i).copied().ok_or(RechenFehler::Intern)?;
+                let mass = self.masse.get(i).copied().ok_or(RechenFehler::intern())?;
                 let u = self.anlauf_u(i, x0, n, h)?;
-                *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = mass.x(u);
+                *self.werte.get_mut(i).ok_or(RechenFehler::intern())? = mass.x(u);
             }
             match self.newton_art(teil, art) {
                 Ok(s) => return Ok((s, Start::Anlauf(n))),
@@ -2025,7 +2040,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
         }
         for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
-            *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
+            *self.werte.get_mut(i).ok_or(RechenFehler::intern())? = x0;
         }
         if let Some(sprung) = sprung {
             return Err(sprung);
@@ -2065,13 +2080,13 @@ impl<'f, 'm> Ort<'f, 'm> {
         if *x != k.x.0 {
             return Ok(());
         }
-        let wert = *self.werte.get(k.y.0).ok_or(RechenFehler::Intern)?;
+        let wert = *self.werte.get(k.y.0).ok_or(RechenFehler::intern())?;
         let (von, bis) = k.kennlinie.wertebereich();
         if von <= wert && wert <= bis {
             return Ok(());
         }
-        let block = teil.bloecke().next().ok_or(RechenFehler::Intern)?;
-        let g = *self.groessen.get(k.y.0).ok_or(RechenFehler::Intern)?;
+        let block = teil.bloecke().next().ok_or(RechenFehler::intern())?;
+        let g = *self.groessen.get(k.y.0).ok_or(RechenFehler::intern())?;
         Err(RechenFehler::AusserhalbKennlinie {
             block: self.frage.blockname(block),
             groesse: self.frage.name_oder_kennung(g),
@@ -2162,12 +2177,12 @@ impl<'f, 'm> Ort<'f, 'm> {
             .grenzen
             .get(stelle)
             .copied()
-            .ok_or(RechenFehler::Intern)?;
+            .ok_or(RechenFehler::intern())?;
         let mass = self
             .masse
             .get(stelle)
             .copied()
-            .ok_or(RechenFehler::Intern)?;
+            .ok_or(RechenFehler::intern())?;
         let wert = match grenzen {
             Some((unten, oben)) if unten.is_finite() && oben.is_finite() => {
                 unten + halton * (oben - unten)
@@ -2176,12 +2191,12 @@ impl<'f, 'm> Ort<'f, 'm> {
             // einer vorhandenen Grenze nach innen gespiegelt.
             _ => {
                 let stufe = usize::try_from((anlauf - 1) / ANLAEUFE_JE_STUFE)
-                    .map_err(|_| RechenFehler::Intern)?;
+                    .map_err(|_| RechenFehler::intern())?;
                 let streuung = STREUUNG_OHNE_BEREICH
                     .get(stufe)
                     .or(STREUUNG_OHNE_BEREICH.last())
                     .copied()
-                    .ok_or(RechenFehler::Intern)?;
+                    .ok_or(RechenFehler::intern())?;
                 let schritt = (2.0 * halton - 1.0) * streuung;
                 // Mit Vorzeichen und offener Seite: die Streuung als Faktor wie in
                 // `ln x` (±3 Dekaden sind ±1000 Maßbreiten), nicht als Maßbreiten.
@@ -2241,7 +2256,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         let Some((z, von, nach)) = sprung else {
             return Ok(());
         };
-        let block = teil.bloecke().nth(z).ok_or(RechenFehler::Intern)?;
+        let block = teil.bloecke().nth(z).ok_or(RechenFehler::intern())?;
         let name = |n: usize| match self.frage.seiten(block) {
             Some(Seiten::Faelle(faelle)) => faelle
                 .fall(n)
@@ -2373,7 +2388,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     fn newton(&mut self, teil: &Teil, zeilen: &[Zeile]) -> Result<usize, RechenFehler> {
         let unbekannt: Vec<usize> = teil
             .groessen()
-            .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
+            .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::intern()))
             .collect::<Result<_, _>>()?;
         let spalte: HashMap<usize, usize> =
             unbekannt.iter().enumerate().map(|(j, i)| (*i, j)).collect();
@@ -2404,7 +2419,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             // Gedämpfter Schritt: halbieren, bis der Rest kleiner wird.
             let vorher: Vec<f64> = unbekannt
                 .iter()
-                .map(|&i| self.werte.get(i).copied().ok_or(RechenFehler::Intern))
+                .map(|&i| self.werte.get(i).copied().ok_or(RechenFehler::intern()))
                 .collect::<Result<_, _>>()?;
             // Abstiegsprüfung mit den Zeilenskalen des alten Punkts.
             let skalen: Vec<f64> = reste.iter().map(|r| r.skala).collect();
@@ -2419,8 +2434,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             faelle.neuer_schritt();
             for faktor in voll.into_iter().chain(halbierungen) {
                 for ((&i, &x0), &d) in unbekannt.iter().zip(&vorher).zip(&delta) {
-                    let mass = self.masse.get(i).copied().ok_or(RechenFehler::Intern)?;
-                    *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? =
+                    let mass = self.masse.get(i).copied().ok_or(RechenFehler::intern())?;
+                    *self.werte.get_mut(i).ok_or(RechenFehler::intern())? =
                         mass.schritt(x0, faktor * d);
                 }
                 faelle.versuch(zeilen, &self.werte, &mut stapel);
@@ -2447,7 +2462,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             let Some(neu) = angenommen else {
                 // Kein Abstieg mehr möglich: zurück zum letzten Stand.
                 for (&i, &x0) in unbekannt.iter().zip(&vorher) {
-                    *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
+                    *self.werte.get_mut(i).ok_or(RechenFehler::intern())? = x0;
                 }
                 if im_rauschen(&reste) {
                     return Ok(schritt);
@@ -2504,8 +2519,8 @@ impl<'f, 'm> Ort<'f, 'm> {
         let mut teil_von: Vec<Option<usize>> = vec![None; self.werte.len()];
         for (t, teil) in frage.teile().iter().enumerate() {
             for g in teil.groessen() {
-                let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
-                *teil_von.get_mut(i).ok_or(RechenFehler::Intern)? = Some(t);
+                let i = *self.index.get(&g).ok_or(RechenFehler::intern())?;
+                *teil_von.get_mut(i).ok_or(RechenFehler::intern())? = Some(t);
             }
         }
         let bekannt: HashSet<GroesseId> = frage.bekannt().iter().copied().collect();
@@ -2536,7 +2551,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         for (teil, teil_jacobi) in frage.teile().iter().zip(&jacobi) {
             let spalten: Vec<usize> = teil
                 .groessen()
-                .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
+                .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::intern()))
                 .collect::<Result<_, _>>()?;
             let mut matrix = vec![vec![0.0; teil_jacobi.len()]; spalten.len()];
             for (e, ableitungen) in teil_jacobi.iter().enumerate() {
@@ -2571,7 +2586,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         let mut ergebnis = HashMap::new();
         let mut adjungierte = HashMap::new();
         for &gesucht in frage.ziele() {
-            let z = *self.index.get(&gesucht).ok_or(RechenFehler::Intern)?;
+            let z = *self.index.get(&gesucht).ok_or(RechenFehler::intern())?;
             let (gradient, lambda_je_zeile) = rueckwaerts.ziel(z, &singulaer)?;
             // Dünn: nur bekannte Größen, die über einen Block auf das Ziel wirken.
             let mut exponenten: Vec<(usize, f64)> = gradient.into_iter().collect();
@@ -2641,23 +2656,23 @@ impl Rueckwaerts<'_> {
         // Beiträge nur von späteren Teilen, die dann schon verarbeitet sind.
         let mut offen: BinaryHeap<usize> = BinaryHeap::new();
         let tz = hol_teil(self.teil_von, z)?;
-        *self.rechts.get_mut(z).ok_or(RechenFehler::Intern)? = 1.0;
+        *self.rechts.get_mut(z).ok_or(RechenFehler::intern())? = 1.0;
         self.beruehrt.push(z);
-        *self.vorgemerkt.get_mut(tz).ok_or(RechenFehler::Intern)? = true;
+        *self.vorgemerkt.get_mut(tz).ok_or(RechenFehler::intern())? = true;
         offen.push(tz);
         while let Some(t) = offen.pop() {
-            let teil = self.teile.get(t).ok_or(RechenFehler::Intern)?;
-            let teil_jacobi = self.jacobi.get(t).ok_or(RechenFehler::Intern)?;
+            let teil = self.teile.get(t).ok_or(RechenFehler::intern())?;
+            let teil_jacobi = self.jacobi.get(t).ok_or(RechenFehler::intern())?;
             let b: Vec<f64> = teil
                 .spalten
                 .iter()
-                .map(|&i| self.rechts.get(i).copied().ok_or(RechenFehler::Intern))
+                .map(|&i| self.rechts.get(i).copied().ok_or(RechenFehler::intern()))
                 .collect::<Result<_, _>>()?;
             if b.iter().all(|x| *x == 0.0) {
                 continue;
             }
             let lambda = teil.loese(b).ok_or_else(|| singulaer(t))?;
-            let erste = *self.erste_zeile.get(t).ok_or(RechenFehler::Intern)?;
+            let erste = *self.erste_zeile.get(t).ok_or(RechenFehler::intern())?;
             lambda_je_zeile.extend(
                 lambda
                     .iter()
@@ -2672,9 +2687,9 @@ impl Rueckwaerts<'_> {
                     match self.teil_von.get(i).copied().flatten() {
                         Some(u) if u == t => {}
                         Some(u) => {
-                            *self.rechts.get_mut(i).ok_or(RechenFehler::Intern)? -= l * d;
+                            *self.rechts.get_mut(i).ok_or(RechenFehler::intern())? -= l * d;
                             self.beruehrt.push(i);
-                            let platz = self.vorgemerkt.get_mut(u).ok_or(RechenFehler::Intern)?;
+                            let platz = self.vorgemerkt.get_mut(u).ok_or(RechenFehler::intern())?;
                             if !*platz {
                                 *platz = true;
                                 offen.push(u);
@@ -2705,7 +2720,7 @@ fn hol_teil(teil_von: &[Option<usize>], i: usize) -> Result<usize, RechenFehler>
         .get(i)
         .copied()
         .flatten()
-        .ok_or(RechenFehler::Intern)
+        .ok_or(RechenFehler::intern())
 }
 
 /// Wie ein Teil gerechnet wird.
@@ -3404,7 +3419,7 @@ pub(crate) fn bezugswerte(
     ports
         .iter()
         .map(|p| {
-            let w = wert(p.groesse).ok_or(RechenFehler::Intern)?;
+            let w = wert(p.groesse).ok_or(RechenFehler::intern())?;
             if w > 0.0 && w.is_finite() {
                 Ok((*p, w))
             } else {
@@ -3463,7 +3478,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::ZeileUnbestimmt { .. }
         | RechenFehler::Verlauf(_)
         | RechenFehler::Umgeklappt { .. }
-        | RechenFehler::Intern => false,
+        | RechenFehler::Intern(_) => false,
     }
 }
 

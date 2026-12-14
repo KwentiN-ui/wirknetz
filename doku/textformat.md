@@ -58,6 +58,7 @@ Eine Seite des Bereichs darf fehlen:
 quantity v0 [m/s] 0..     "Anfangsgeschwindigkeit, ab null, nach oben offen"
 quantity dv [m/s] ..50    "Zuwachs, bis 50, nach unten offen (immer mit Vorzeichen)"
 quantity d  [mm]  2..     "Durchmesser, ab 2 mm, positiv"
+quantity F  [N]   ..      "Kraft, beide Seiten offen: mit Vorzeichen, Maßstab 1 N"
 ```
 
 Was eine offene Seite bedeutet:
@@ -221,7 +222,10 @@ Eine Kennzahl darf auch in einem Block für alle Stellen stehen (`der(w) = phi*m
 und in einer anderen Kennzahl (`max(w - w(0[m]))`); ein laufendes Integral
 `integral(q, 0[m], x)` ist ein Verlauf. Der Kern macht daraus innere Größen mit eigener
 Bedingung (`max(V) = max(V)`, bzw. ein Verlauf `I` mit `der(I) = q` und `I(0[m]) = 0`), die
-im Bild nicht erscheinen. Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über
+im Bild nicht erscheinen. Ein Fallblock aus Rand- oder Übergangsbedingungen, dessen Fall
+nur von Auswahlen abhängt (`if Lagerung is Krag: M(L) = 0`), gilt, sobald die Frage die
+Auswahl fest wählt (`pick` oder Punkt); so wählt eine Auswahl die Lagerung eines Balkens.
+Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über
 einen Verlauf und Ableitungen über der Ordnung der Gleichungen. `argmax`, `argmin` und
 `first` dürfen auch Bedingung sein (`t_95 = first(omega >= 0.95*omega_0)` mit bekanntem
 `t_95` und gesuchtem `J`); eine Stelle von `jump` oder `w(a)` mit gesuchtem `a` im selben
@@ -370,6 +374,49 @@ Dateien einer Bibliothek importieren einander relativ (`import "../werkstoffe/st
 Braucht eine Datei einen Baustein, den die gelesene unter einem Alias holt, selbst unter seinem
 eigenen Namen (als Teil eines anderen ihrer Bausteine), und hat die gelesene Datei einen eigenen
 Baustein dieses Namens, ist das der Fehler „Baustein steht in zwei Dateien“.
+
+### Anschlussarten mit Fluss
+
+Ein physikalischer Anschluss sind oft mehrere Größen (Weg und Kraft, Spannung und Strom, sieben
+Werkstoffkennwerte). Eine **Anschlussart** fasst sie zusammen; sie steht auf oberster Ebene einer
+Datei und lässt sich importieren wie ein Baustein:
+
+```text
+connector Flange
+    quantity s [mm] -1000..1000 "Weg"
+    flow     F [N]              "Kraft in den Baustein"
+end
+
+component Spring
+    port a: Flange "linkes Ende"
+    port b: Flange "rechtes Ende"
+    quantity c [N/mm] "Federsteifigkeit"
+    block Balance: a.F + b.F = 0
+    block Hooke:   b.F = c*(b.s - a.s)
+end
+
+part f1: Spring
+part f2: Spring (a = f1.b)
+part f3: Spring (a = f1.b, b = f2.b)    # f3 parallel zu f2
+```
+
+- In einer Art stehen nur `quantity` und `flow`. `flow` hat immer ein Vorzeichen: ohne Bereich
+  gilt `..`, ein positiver Bereich ist ein Fehler. Eine Art ohne `flow` ist ein reines Bündel
+  (etwa ein Werkstoff): eine Linie im Bild, alle Glieder gleichgesetzt.
+- `port a: Flange` legt im Baustein die Glieder `a.s` und `a.F` an. Von außen heißen sie
+  `f1.a.s`; sie zählen als Teil des Anschlusses und dürfen in Blöcken und Übergaben stehen.
+  Ein Katalog darf sie als Spalten haben (`catalog Grade: m.E, m.Re`).
+- `(a = f1.b)` verbindet zwei Anschlüsse gleicher Art, sonst ist es ein Fehler, der beide Arten
+  nennt. Einzelne Glieder binden geht weiter (`a.s = x`). Ein Anschluss des umgebenden
+  Bausteins darf innen gebunden werden (`part inner: Spring (a = a)`).
+- Alle Anschlüsse, die so zusammenhängen, bilden einen **Knoten**: Die `quantity`-Glieder sind
+  dieselbe Größe, je `flow`-Glied gilt „Summe null“. Ein Anschluss des umgebenden Bausteins
+  zählt mit umgekehrtem Vorzeichen, sein Fluss wird nach außen durchgereicht. Der Kern legt
+  die Summen als innere Blöcke an; im Bild stehen sie nicht einzeln.
+- Ein Anschluss ohne Verbindung bekommt **keine** Gleichung: Sein Fluss ist eine gewöhnliche
+  Größe der Frage (`known f2.b.F = 100[N]` ist dann die Last). Die Bauhinweise nennen ihn
+  „offen“ und bieten an, den Fluss null zu setzen; das schreibt einen gewöhnlichen Block hinter
+  die Zeile des Teils: `block f2_b_frei: f2.b.F = 0`.
 
 ### Symbol eines Bausteins
 

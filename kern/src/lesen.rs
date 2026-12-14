@@ -89,10 +89,11 @@ mod feld;
 /// Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser Liste: Die Meldung
 /// [`LeseUrsache::UnbekannteZeile`] und [`crate::vorschlag`] nehmen sie von hier. Zeilen
 /// unter `cases` und `steps` beginnen dazu mit `if`, `per`, `upto` oder `else`.
-pub const ZEILENANFAENGE: [&str; 19] = [
+pub const ZEILENANFAENGE: [&str; 21] = [
     "quantity",
     "domain",
     "port",
+    "flow",
     "choice",
     "catalog",
     "block",
@@ -106,6 +107,7 @@ pub const ZEILENANFAENGE: [&str; 19] = [
     "row",
     "import",
     "component",
+    "connector",
     "question",
     "symbol",
     "end",
@@ -167,7 +169,7 @@ pub fn schluesselwoerter() -> Schluesselwoerter {
 use std::collections::{HashMap, HashSet};
 
 use crate::ausdruck::{self, Ausdruck, FormelFehler, gefaltet, lies_zahl};
-use crate::baustein::{self, BausteinFehler, RohBaustein, Vorlagen};
+use crate::baustein::{self, BausteinFehler, RohBaustein, Rohart, Vorlagen};
 use crate::bibliothek::{self, Fehlend, KeineQuelle, Ladung, NutzeFehler, Quelle};
 use crate::bild::Hinweis;
 use crate::fall::{
@@ -1062,6 +1064,12 @@ impl<'k, 'a> Sammler<'k, 'a> {
     fn fehlt(&mut self, zeile: &Zeile<'_>) {
         let nach_doppelpunkt = || zeile.rest.split_once(':').map_or("", |(n, _)| n.trim());
         let (art, name) = match zeile.wort {
+            "port" if buendelzeile(zeile.rest).is_some() => {
+                if let Some((name, _)) = buendelzeile(zeile.rest) {
+                    self.teile.push(format!("{}.", gefaltet(name)));
+                }
+                return;
+            }
             "quantity" | "port" | "domain" => {
                 let wort = erstes_wort(zeile.rest).0;
                 (
@@ -1115,7 +1123,10 @@ impl<'k, 'a> Sammler<'k, 'a> {
             LeseUrsache::Baustein(BausteinFehler::GleichsetzenAussenUnbekannt { name, .. }) => {
                 (&[Groesse, Auswahl], name)
             }
-            LeseUrsache::Baustein(BausteinFehler::UnbekannterBaustein { name }) => {
+            LeseUrsache::Baustein(
+                BausteinFehler::UnbekannterBaustein { name }
+                | BausteinFehler::UnbekannteArt { name },
+            ) => {
                 return self.bausteine.contains(gefaltet(name.trim()).as_ref());
             }
             LeseUrsache::UnbekannteAuswahlzeile { auswahl, zeile } => {
@@ -1370,7 +1381,17 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     let sicht = ladung.sicht();
     baustein::pruefe_kreise(&mut bausteine, &sicht, sammler)?;
     let mut vorlagen = Vorlagen::neu(&bausteine, sicht);
-    for roh in &bausteine {
+    // Anschlussarten zuerst: Bausteine nennen sie in `port a: Art`.
+    for roh in bausteine.iter().filter(|b| b.art == Rohart::Anschlussart) {
+        sammler.neuer_bereich();
+        let vorher = sammler.anzahl();
+        let art = baustein::lies_art(roh, sammler)?;
+        match art {
+            Some(art) if !roh.kaputt && sammler.anzahl() == vorher => vorlagen.art_ablegen(art),
+            _ => sammler.baustein_fehlt(&roh.name),
+        }
+    }
+    for roh in bausteine.iter().filter(|b| b.art == Rohart::Baustein) {
         sammler.neuer_bereich();
         let vorher = sammler.anzahl();
         let mut bauer = ModellBauer::neu();
@@ -1406,6 +1427,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     lies_bereich(&wurzel, &werkzeuge, false, &mut bauer, &vorlagen, sammler)?;
     let ganz = sammler.anzahl() == vorher;
     let mut modell = bauer.fertig();
+    modell.setze_anschlussarten(vorlagen.arten());
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
     modell.setze_bausteine(vorlagen.in_bausteine());
     // Zugriffe an Anschlüssen vorbei: Fehler, aber das Modell bleibt, wie es ist.
@@ -1477,6 +1499,7 @@ fn lies_groessenformel<'a>(
 fn lies_groessen_und_auswahlen<'z, 'a>(
     zeilen: &'z [Zeile<'a>],
     im_baustein: bool,
+    vorlagen: &Vorlagen,
     bauer: &mut ModellBauer,
     sammler: &mut Sammler<'_, '_>,
     offen: &mut Vec<feld::Offen<'a>>,
@@ -1487,6 +1510,24 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
     while let Some(zeile) = zeilen.get(naechste) {
         naechste += 1;
         match zeile.wort {
+            "port" if buendelzeile(zeile.rest).is_some() => {
+                if !im_baustein {
+                    sammler.melde(roh(zeile.wort, BausteinFehler::AnschlussAusserhalb))?;
+                    sammler.fehlt(zeile);
+                    continue;
+                }
+                let ergebnis = lies_buendel(zeile, vorlagen, bauer);
+                if let Some((platz, name)) = sammler.element(zeile, ergebnis)? {
+                    let fundort = sammler.fundort(name, zeile.nummer, zeile.nummer);
+                    let glieder = bauer
+                        .buendel_an(platz)
+                        .map(|b| b.glieder().to_vec())
+                        .unwrap_or_default();
+                    for id in glieder {
+                        bauer.fundort(Element::Groesse(id), fundort.clone());
+                    }
+                }
+            }
             wort @ ("quantity" | "port") => {
                 let anschluss = wort == "port";
                 if anschluss && !im_baustein {
@@ -1576,6 +1617,7 @@ fn lies_bereich(
     let kataloge = lies_groessen_und_auswahlen(
         zeilen,
         im_baustein,
+        vorlagen,
         bauer,
         sammler,
         &mut offen,
@@ -1640,6 +1682,13 @@ fn lies_bereich(
             sammler.verdorben |= verdorben;
             sammler.element(zeile, ergebnis)?;
         }
+    }
+    // Knoten aus den verbundenen Anschlüssen mit Art: Flusssummen als innere Blöcke.
+    if let Err(fehler) = bauer.knoten_absenken()
+        && let Some(zeile) = zeilen.iter().find(|z| z.wort == "part")
+    {
+        sammler.verdorben = true;
+        sammler.melde(roh(zeile.rest, fehler))?;
     }
     // Werkzeuge: ihre Gleichungen, jetzt kennen sie alle Größen, auch die der Teile.
     for gelesen in gelesene_werkzeuge {
@@ -1812,6 +1861,8 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "steps"
             | "curve"
             | "component"
+            | "connector"
+            | "flow"
             | "symbol"
             | "question"
             | "end"
@@ -2769,6 +2820,10 @@ fn lies_groessenbereich<'a>(wort: &'a str, von: &str, bis: &str) -> Result<Berei
             text.parse().map(Some).map_err(|_| unlesbar())
         }
     };
+    if von.is_empty() && bis.is_empty() {
+        // `..`: beide Seiten offen, mit Vorzeichen.
+        return Ok(Bereich::frei());
+    }
     Bereich::aus_grenzen(grenze(von)?, grenze(bis)?)
         .ok_or_else(unlesbar)?
         .an(wort)
@@ -2871,6 +2926,76 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
             },
         ))
     }
+}
+
+/// Eine Zeile `port a: Art "…"`: der Name und alles hinter dem Doppelpunkt; `None` für
+/// einen gewöhnlichen Anschluss `port T [N*m] …`.
+pub(crate) fn buendelzeile(rest: &str) -> Option<(&str, &str)> {
+    let text = rest.trim_start();
+    let ende = text
+        .find(|c: char| c.is_whitespace() || matches!(c, ':' | '[' | '(' | '"' | '='))
+        .unwrap_or(text.len());
+    let (name, danach) = text.split_at(ende);
+    let danach = danach.trim_start().strip_prefix(':')?;
+    (!name.is_empty()).then_some((name, danach))
+}
+
+/// Liest `port a: Art "Beschreibung"` und legt den Anschluss mit Art an. Gibt seinen
+/// Platz und den Namen, wie er dasteht.
+fn lies_buendel<'a>(
+    zeile: &Zeile<'a>,
+    vorlagen: &Vorlagen,
+    bauer: &mut ModellBauer,
+) -> Result<(usize, &'a str), Roh<'a>> {
+    let (name, danach) =
+        buendelzeile(zeile.rest).ok_or_else(|| roh(zeile.rest, LeseUrsache::NameFehlt))?;
+    let geprueft = crate::modell::pruefe_groessenname(name).an(name)?;
+    let (art_name, rest) = erstes_wort(danach);
+    if art_name.is_empty() {
+        return Err(roh(zeile.rest, LeseUrsache::NameFehlt));
+    }
+    let art = vorlagen.finde_art(art_name, zeile.datei).an(art_name)?;
+    let beschreibung = beschreibung_hinter(rest.trim())?;
+    let art = std::sync::Arc::clone(art);
+    let platz = bauer
+        .buendel_anlegen(&geprueft, &art, beschreibung)
+        .an(name)?;
+    Ok((platz, name))
+}
+
+/// Die Beschreibung am Ende einer Zeile: `"Text"`, auch mehrsprachig mit Sprachkennung
+/// (`de "Weg" en "position"`); gibt den ersten Text. Anderer Text ist ein Fehler.
+fn beschreibung_hinter(mut rest: &str) -> Result<Option<String>, Roh<'_>> {
+    let mut erste = None;
+    while !rest.is_empty() {
+        let (kennung, danach) = erstes_wort(rest);
+        let text = if kennung.starts_with('"') {
+            rest
+        } else if matches!(kennung, "de" | "en") {
+            danach.trim_start()
+        } else {
+            return Err(roh(
+                rest,
+                LeseUrsache::UnerwarteterText {
+                    text: rest.to_owned(),
+                },
+            ));
+        };
+        let Some(innen) = text.strip_prefix('"') else {
+            return Err(roh(
+                rest,
+                LeseUrsache::UnerwarteterText {
+                    text: rest.to_owned(),
+                },
+            ));
+        };
+        let (b, danach) = innen
+            .split_once('"')
+            .ok_or_else(|| roh(text, LeseUrsache::BeschreibungOffen))?;
+        erste.get_or_insert_with(|| b.to_owned());
+        rest = danach.trim_start();
+    }
+    Ok(erste)
 }
 
 pub(crate) fn name_und_rest(rest: &str) -> Result<(&str, &str), LeseUrsache> {
@@ -3457,12 +3582,8 @@ mod tests {
 
     #[test]
     fn fehler_leerer_block() {
-        let f = fehler(&format!("{KOPF}\nblock Leer: depends\n"));
-        assert_eq!(f.stelle.zeile, 4);
-        assert!(matches!(
-            f.ursache,
-            LeseUrsache::Modell(ModellFehler::LeererBlock { .. })
-        ));
+        // Eine leere Abhängigkeit ist ein frisch angelegter Block und kein Fehler.
+        assert!(lies_modell(&format!("{KOPF}\nblock Leer: depends\n")).is_ok());
         let f = fehler(&format!("{KOPF}block Konstant: 1 = 1\n"));
         assert_eq!(f.stelle.zeile, 3);
         assert!(matches!(

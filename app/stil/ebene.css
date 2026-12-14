@@ -115,6 +115,7 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .ebene-svg .rolle { font-size: 12px; font-weight: 700; }
 .ebene-svg .rolle.bekannt { fill: #2f7d3a; }
 .ebene-svg .rolle.gesucht { fill: #b35c00; }
+.ebene-svg .rolle.konstant { fill: var(--leise); font-size: 10px; }
 .ebene-svg .rolle.frei { fill: var(--leise); }
 .ebene-svg .ampel-gut rect { stroke: #2f7d3a; }
 .ebene-svg .ampel-knapp rect { stroke: #c48a00; }

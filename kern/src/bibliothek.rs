@@ -526,6 +526,36 @@ fn versatz(text: &str, stueck: &str) -> usize {
     stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr())
 }
 
+/// Die Namen einer `import`-Zeile als Bytes im Text der Datei.
+fn namensstuecke<'t>(
+    text: &str,
+    namen: Result<Namen<'t>, (&'t str, NutzeFehler)>,
+) -> Namensstuecke {
+    match namen {
+        Ok(Namen::Alle) => Ok(None),
+        Ok(Namen::Liste(l)) => Ok(Some(
+            l.into_iter()
+                .map(|n| {
+                    let a = versatz(text, n.name);
+                    Namensstueck {
+                        name: n.name.to_owned(),
+                        von: a,
+                        bis: a + n.name.len(),
+                        alias: n.alias.map(|alias| {
+                            let a = versatz(text, alias);
+                            (alias.to_owned(), a, a + alias.len())
+                        }),
+                    }
+                })
+                .collect(),
+        )),
+        Err((stueck, f)) => {
+            let a = versatz(text, stueck);
+            Err((a, a + stueck.len(), f))
+        }
+    }
+}
+
 /// Die Bausteine einer Datei (mit den Bausteinen ihrer Teile) und ihre `import`-Zeilen
 /// außerhalb von Bausteinen, mit den Pfaden aufgelöst gegen den Ordner `ordner` der Datei.
 fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
@@ -542,7 +572,7 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
             continue;
         }
         match zeile.wort {
-            "component" => {
+            "component" | crate::anschlussart::CONNECTOR => {
                 if im_baustein && let Some(e) = eigene.last_mut() {
                     // Ohne `end` endet er vor dem nächsten.
                     e.zeilen.1 = zeile.nummer.saturating_sub(1);
@@ -557,6 +587,14 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
                 });
             }
             "end" => im_baustein = false,
+            // Ein Anschluss mit Art braucht die Art wie ein Teil seinen Baustein.
+            "port" if im_baustein => {
+                if let Some((_, danach)) = crate::lesen::buendelzeile(zeile.rest)
+                    && let Some(e) = eigene.last_mut()
+                {
+                    e.teile.push(gefaltet(erstes_wort(danach).0).into_owned());
+                }
+            }
             "part" if im_baustein => {
                 if let Ok(kopf) = crate::baustein::lies_teil_kopf(zeile.rest)
                     && let Some(e) = eigene.last_mut()
@@ -568,29 +606,7 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
                 let verweis = match zerlege_import(zeile.rest) {
                     Ok(z) => {
                         let von = versatz(text, z.pfad);
-                        let namen = match z.namen {
-                            Ok(Namen::Alle) => Ok(None),
-                            Ok(Namen::Liste(l)) => Ok(Some(
-                                l.into_iter()
-                                    .map(|n| {
-                                        let a = versatz(text, n.name);
-                                        Namensstueck {
-                                            name: n.name.to_owned(),
-                                            von: a,
-                                            bis: a + n.name.len(),
-                                            alias: n.alias.map(|alias| {
-                                                let a = versatz(text, alias);
-                                                (alias.to_owned(), a, a + alias.len())
-                                            }),
-                                        }
-                                    })
-                                    .collect(),
-                            )),
-                            Err((stueck, f)) => {
-                                let a = versatz(text, stueck);
-                                Err((a, a + stueck.len(), f))
-                            }
-                        };
+                        let namen = namensstuecke(text, z.namen);
                         Verweis {
                             von,
                             bis: von + z.pfad.len(),

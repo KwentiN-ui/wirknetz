@@ -39,6 +39,7 @@
 //! [`Kreuzung::Zwischen`] zwei Werten; ein Fallwechsel steht in der Mitte (in `t`) zwischen
 //! seinen beiden Punkten. Über eine Auswahl gibt [`wahlverlauf`] einen Punkt je Zeile.
 
+use crate::innen::Innen;
 use std::error::Error;
 use std::fmt;
 
@@ -776,7 +777,16 @@ pub enum VerlaufFehler {
     /// Der Aufrufer hat die Rechnung abgebrochen ([`wahlverlauf_mit`]).
     Abgebrochen,
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
-    Intern,
+    Intern(crate::innen::Innen),
+}
+
+impl VerlaufFehler {
+    /// Ein innerer Fehler an der Stelle des Aufrufs.
+    #[must_use]
+    #[track_caller]
+    pub fn intern() -> Self {
+        Self::Intern(Innen::hier())
+    }
 }
 
 impl fmt::Display for VerlaufFehler {
@@ -827,10 +837,10 @@ impl fmt::Display for VerlaufFehler {
                 "not solvable at the location: {fehler}"
             ),
             Self::Abgebrochen => schreibe!(f, "abgebrochen", "cancelled"),
-            Self::Intern => schreibe!(
+            Self::Intern(stelle) => schreibe!(
                 f,
-                "innerer Fehler des Verlaufs",
-                "internal error of the plot"
+                "innerer Fehler des Verlaufs: eine Annahme im Programm hielt nicht (an {stelle}). Das liegt an wirknetz, nicht am Modell; bitte mit dem Modell melden",
+                "internal error of the plot: an assumption in the program did not hold (at {stelle}). This is a bug in wirknetz, not in the model; please report it with the model"
             ),
         }
     }
@@ -847,7 +857,7 @@ impl Error for VerlaufFehler {
             | Self::SpanneUnpassend { .. }
             | Self::Punktzahl { .. }
             | Self::Abgebrochen
-            | Self::Intern => None,
+            | Self::Intern(_) => None,
         }
     }
 }
@@ -926,12 +936,12 @@ impl Rechner<'_, '_> {
             .ziele()
             .iter()
             .map(|&g| {
-                let z = loesung.wert(g).ok_or(RechenFehler::Intern)?;
-                let mass = loesung.mass(g).ok_or(RechenFehler::Intern)?;
+                let z = loesung.wert(g).ok_or(RechenFehler::intern())?;
+                let mass = loesung.mass(g).ok_or(RechenFehler::intern())?;
                 // Das Rechenmaß der Achse ist das `u` von x, die Wirkung also d u(z) / dt.
                 let e = loesung
                     .wirkung_roh(g, self.ueber)
-                    .ok_or(RechenFehler::Intern)?;
+                    .ok_or(RechenFehler::intern())?;
                 Ok((mass.u(z), e))
             })
             .collect::<Result<_, RechenFehler>>()?;
@@ -1099,10 +1109,10 @@ impl Rechner<'_, '_> {
             .map(|&g| {
                 Ok(Punktwert {
                     gesucht: g,
-                    wert: loesung.wert(g).ok_or(RechenFehler::Intern)?,
+                    wert: loesung.wert(g).ok_or(RechenFehler::intern())?,
                     einfluss: loesung
                         .einfluss(g, self.ueber)
-                        .ok_or(RechenFehler::Intern)?,
+                        .ok_or(RechenFehler::intern())?,
                 })
             })
             .collect::<Result<_, RechenFehler>>()?;
@@ -1383,7 +1393,7 @@ fn weite(
             Ok(weite)
         }
         (Wertart::MitVorzeichen, Spanne::Vorgabe | Spanne::Werte { .. }) => {
-            let b = bereich.ok_or(VerlaufFehler::Intern)?;
+            let b = bereich.ok_or(VerlaufFehler::intern())?;
             let (von, bis) = match auftrag.spanne {
                 Spanne::Werte { von, bis } => (von, bis),
                 Spanne::Vorgabe | Spanne::Faktoren { .. } => b.spanne_um(x0),
@@ -1445,7 +1455,7 @@ pub fn verlauf(
     let loesung = Ort::neu(frage, belegung)
         .and_then(Ort::loese)
         .map_err(VerlaufFehler::Ort)?;
-    let x0 = loesung.wert(ueber).ok_or(VerlaufFehler::Intern)?;
+    let x0 = loesung.wert(ueber).ok_or(VerlaufFehler::intern())?;
     let weite = weite(auftrag, frage.groesse(ueber), &name, x0)?;
     let achse = weite.achse;
     let rechner = Rechner {
@@ -1459,7 +1469,7 @@ pub fn verlauf(
     if let Some(groesse) = frage.groesse(ueber)
         && !groesse.wertemenge().ist_stetig()
     {
-        let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::Intern)?;
+        let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::intern())?;
         return diskreter_verlauf(&rechner, ort, &weite, groesse, auftrag.punkte, &antwort);
     }
 
@@ -1476,7 +1486,7 @@ pub fn verlauf(
     );
 
     let tragweiten = tragweiten(&rechner, &ort, &unten_seite, &oben_seite)?;
-    let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::Intern)?;
+    let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::intern())?;
     let uebergaenge = uebergaenge(&rechner, &ort, &unten_seite, &oben_seite, &antwort, false);
     zusammen(ueber, ort, unten_seite, oben_seite, tragweiten, uebergaenge)
 }
@@ -1504,7 +1514,7 @@ fn zusammen(
     for w in &mut fallwechsel {
         let stelle = w.stelle.zahl();
         w.oben = punkte.partition_point(|p| p.zahl() < stelle);
-        w.unten = w.oben.checked_sub(1).ok_or(VerlaufFehler::Intern)?;
+        w.unten = w.oben.checked_sub(1).ok_or(VerlaufFehler::intern())?;
     }
     Ok(Verlauf {
         ueber,
@@ -1552,7 +1562,7 @@ fn tragweiten(
         .iter()
         .enumerate()
         .map(|(i, &g)| {
-            let start = ort.punkt.werte.get(i).ok_or(VerlaufFehler::Intern)?;
+            let start = ort.punkt.werte.get(i).ok_or(VerlaufFehler::intern())?;
             let (z0, einfluss) = (start.wert, start.einfluss);
             // Ableitung von u(z) nach t am Ort.
             let je_t = ziele
@@ -1560,12 +1570,12 @@ fn tragweiten(
                 .position(|&z| z == g)
                 .and_then(|k| loesung_ort.get(k))
                 .map(|&(_, e)| e)
-                .ok_or(VerlaufFehler::Intern)?;
+                .ok_or(VerlaufFehler::intern())?;
             let mass = rechner
                 .frage
                 .groesse(g)
                 .map(|groesse| Mass::von(Some(groesse)))
-                .ok_or(VerlaufFehler::Intern)?;
+                .ok_or(VerlaufFehler::intern())?;
             let alle = std::iter::once(ort)
                 .chain(&unten_seite.staende)
                 .chain(&oben_seite.staende)
@@ -1929,7 +1939,7 @@ pub fn wahlverlauf_mit(
     weiter: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Wahlverlauf, VerlaufFehler> {
     let modell = frage.modell();
-    let a = modell.auswahl(auswahl).ok_or(VerlaufFehler::Intern)?;
+    let a = modell.auswahl(auswahl).ok_or(VerlaufFehler::intern())?;
     if !frage.auswahlen_im_ausschnitt().contains(&auswahl) {
         return Err(VerlaufFehler::KeinEinfluss {
             name: a.name().to_owned(),
@@ -1944,7 +1954,7 @@ pub fn wahlverlauf_mit(
     let loesung = Ort::neu(frage, belegung)
         .and_then(Ort::loese)
         .map_err(VerlaufFehler::Ort)?;
-    let ort = loesung.ort().wahl(auswahl).ok_or(VerlaufFehler::Intern)?;
+    let ort = loesung.ort().wahl(auswahl).ok_or(VerlaufFehler::intern())?;
     let start = loesung.belegung();
     let stand = |l: &Loesung<'_, '_>| -> Result<Wahlstand, RechenFehler> {
         Ok(Wahlstand {
@@ -1953,7 +1963,7 @@ pub fn wahlverlauf_mit(
                 .iter()
                 .map(|&g| Some((g, l.wert(g)?)))
                 .collect::<Option<_>>()
-                .ok_or(RechenFehler::Intern)?,
+                .ok_or(RechenFehler::intern())?,
             nachweise: frage
                 .nachweise()
                 .iter()

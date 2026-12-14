@@ -461,6 +461,11 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Add missing “{neu}”")
         ),
         Ersetzungsart::Doppelpunkt => t!("Doppelpunkt ergänzen", "Add colon").to_owned(),
+        Ersetzungsart::FlussNull => t!(
+            "Fluss null setzen (nichts greift an)",
+            "Set flow to zero (nothing acts there)"
+        )
+        .to_owned(),
         Ersetzungsart::Importnamen => t!(
             format!("„{}“ ergänzen", neu.trim()),
             format!("Add “{}”", neu.trim())
