@@ -1268,3 +1268,72 @@ fn teil_in_einer_formel_wird_genannt() {
     assert_eq!(zeige, vec!["block:Doppelt".to_owned()]);
     assert_eq!(vorschlaege.len(), 1);
 }
+
+const MIT_VERSCHWUNDENEM: &str = "quantity a [m] ..
+quantity b [m] ..
+block Doppelt: b = 2*a
+point P: a = 1[m]
+
+question Q
+    known a = 1[m], c = 2[m]
+    find  b, d
+end
+";
+
+#[test]
+fn fragen_aufraeumen_nimmt_was_es_nicht_mehr_gibt() {
+    let ord = Ordner::neu(
+        [(p("f.wn"), Quelle::Text(MIT_VERSCHWUNDENEM.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    assert_eq!(
+        ord.bestand().aufzuraeumen(&p("f.wn")),
+        vec![
+            ("Q".to_owned(), "c".to_owned()),
+            ("Q".to_owned(), "d".to_owned())
+        ]
+    );
+    let e = befehl(&ord, "f.wn", Ebenenwahl::Oberste, Befehl::FragenAufraeumen);
+    let Befehlsergebnis::Gespeichert { nachsatz, .. } = e else {
+        panic!("nicht gespeichert: {e:?}");
+    };
+    assert!(nachsatz.hinweis.contains('c') && nachsatz.hinweis.contains('d'));
+    let t = text(&ord, "f.wn");
+    assert!(t.contains("known a = 1[m]\n"), "{t}");
+    assert!(t.contains("find  b\n") || t.contains("find b\n"), "{t}");
+    assert!(!t.contains("c = 2"), "{t}");
+    // Ein zweites Mal: nichts mehr zu tun.
+    assert!(ord.bestand().aufzuraeumen(&p("f.wn")).is_empty());
+    let e = befehl(&ord, "f.wn", Ebenenwahl::Oberste, Befehl::FragenAufraeumen);
+    assert!(matches!(e, Befehlsergebnis::Unveraendert), "{e:?}");
+}
+
+#[test]
+fn verschwundenes_in_der_offenen_frage() {
+    use protokoll::{Eintrag, Frage, GroesseName, Kennung, PunktName, Rolle, Suchvorgabe};
+    let ord = Ordner::neu(
+        [(p("f.wn"), Quelle::Text(MIT_VERSCHWUNDENEM.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let mut frage = Frage::leer(p("f.wn").modell());
+    for (n, r) in [
+        ("a", Rolle::Bekannt("1".into())),
+        ("x", Rolle::Bekannt("1".into())),
+        ("b", Rolle::Gesucht),
+    ] {
+        frage.groessen.push(Eintrag {
+            groesse: GroesseName::neu(n),
+            rolle: r,
+        });
+    }
+    frage.start = Some(PunktName::neu("Weg"));
+    frage.nachweise.push(protokoll::BlockName::neu("Doppelt"));
+    let weg = ord.bestand().verschwunden(&frage, &Suchvorgabe::default());
+    assert_eq!(
+        weg,
+        vec![
+            Kennung::Groesse(GroesseName::neu("x")),
+            Kennung::Punkt(PunktName::neu("Weg")),
+        ]
+    );
+}

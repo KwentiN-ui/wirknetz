@@ -23,6 +23,8 @@ fn rest<T>(l: &Liste<T>) -> Option<String> {
 /// Die Spalte links: die Frage (die Datei wählt die Kopfleiste).
 #[component]
 pub fn FrageSpalte() -> Element {
+    // Beim Wechsel nach Fragen: Verschwundenes aus der Frage nehmen.
+    super::aufraeumen::use_beim_wechsel();
     rsx! { FrageInhalt {} }
 }
 

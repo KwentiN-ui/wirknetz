@@ -360,6 +360,72 @@ impl Bestand {
         Ok(passend)
     }
 
+    /// Was die Frage und die Vorgabe der Suche nennen, das es im Modell nicht (mehr) gibt:
+    /// Größen, Nachweise, den Startpunkt, Auswahlen und Zeilen, je einmal, etwa nach dem
+    /// Löschen oder Umbenennen in der Codeansicht. Leer, solange die Datei Fehler hat (dann
+    /// fehlt ein Element vielleicht nur, weil es fehlerhaft ist) oder kein Modell geladen ist.
+    #[must_use]
+    pub fn verschwunden(&self, frage: &Frage, vorgabe: &protokoll::Suchvorgabe) -> Vec<Kennung> {
+        if !matches!(
+            self.rechenstand(&frage.modell).modell,
+            protokoll::Modellgueltigkeit::Fehlerfrei
+        ) {
+            return Vec::new();
+        }
+        let Ok(geladen) = self.geladen(&frage.modell) else {
+            return Vec::new();
+        };
+        let modell = geladen.modell();
+        let mut weg: Vec<Kennung> = Vec::new();
+        let mut nimm = |k: Kennung| {
+            if !weg.contains(&k) {
+                weg.push(k);
+            }
+        };
+        let groessen = frage
+            .groessen
+            .iter()
+            .map(|e| &e.groesse)
+            .chain(frage.bereiche.iter().map(|b| &b.groesse))
+            .chain(frage.streuungen.iter().map(|b| &b.groesse))
+            .chain(&frage.konstanten)
+            .chain(vorgabe.ziel.iter().map(|(g, _)| g))
+            .chain(vorgabe.optimiert.iter().map(|o| &o.groesse))
+            .chain(
+                vorgabe
+                    .auslegungsfaelle
+                    .iter()
+                    .flat_map(|f| f.werte.iter().map(|(g, _)| g)),
+            );
+        for g in groessen {
+            if modell.groesse_id(g.als_str()).is_none() && modell.auswahl_id(g.als_str()).is_none()
+            {
+                nimm(Kennung::Groesse(g.clone()));
+            }
+        }
+        let zusatz: Vec<&str> = frage
+            .zusatz
+            .iter()
+            .filter_map(|z| protokoll::zusatz_name(z))
+            .collect();
+        for b in &frage.nachweise {
+            if !zusatz.contains(&b.als_str()) && modell.block_id(b.als_str()).is_none() {
+                nimm(Kennung::Block(b.clone()));
+            }
+        }
+        if let Some(p) = &frage.start
+            && modell.punkt(p.als_str()).is_none()
+        {
+            nimm(Kennung::Punkt(p.clone()));
+        }
+        for w in &frage.wahlen {
+            if let Err(FrageFehler::UnbekannteKennung(k)) = zeilenwahl(modell, w) {
+                nimm(k);
+            }
+        }
+        weg
+    }
+
     /// Für die Vorschläge des Finders: was der Frage fehlt (bei einer unbestimmten Frage)
     /// und welche Nachweise sich zusätzlich auswerten lassen (bei einer bestimmten).
     pub(crate) fn fehlt_und_passend(
