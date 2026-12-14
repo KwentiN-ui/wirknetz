@@ -11,6 +11,7 @@ mod abschnitt;
 mod antwort;
 mod band;
 mod bestes;
+mod bild;
 mod daten;
 mod diskret;
 mod faelle;
@@ -69,6 +70,8 @@ pub struct Fragenzustand {
     pub bestes: bestes::Bestesstand,
     /// Reiter und Abschnitte der linken Spalte.
     pub spalte: Signal<abschnitt::Spaltenzustand>,
+    /// Die Frage im Ebenenbild unter der Antwort.
+    pub bild: bild::Bildzustand,
 }
 
 impl Fragenzustand {
@@ -91,6 +94,7 @@ impl Fragenzustand {
             faelle: faelle::Fallzustand::neu(),
             bestes: bestes::Bestesstand::neu(),
             spalte: Signal::new(abschnitt::Spaltenzustand::default()),
+            bild: bild::Bildzustand::neu(),
         }
     }
 }
@@ -249,7 +253,12 @@ pub fn felder() -> Felderinhalt {
     Felderinhalt {
         titel_links: t!("Frage", "Question").to_owned(),
         links: rsx! { spalte::FrageSpalte {} },
-        mitte: rsx! { antwort::AntwortMitte {} },
+        mitte: rsx! {
+            div { class: "fragen-mitte",
+                div { class: "fragen-antwort", antwort::AntwortMitte {} }
+                bild::FrageBild {}
+            }
+        },
         titel_rechts: t!("Werkzeuge", "Tools").to_owned(),
         rechts: rsx! { werkzeuge::Werkzeuge {} },
         titel_unten: t!("Verlauf", "Curve").to_owned(),

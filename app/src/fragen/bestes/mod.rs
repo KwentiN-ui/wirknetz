@@ -72,6 +72,33 @@ fn gezeigt(lage: &Fragelage) -> Option<(BestesAnfrage, Result<BestesAntwort, Bes
     }
 }
 
+/// Die Marken des gezeigten Vorschlags im Ebenenbild: was er verändert, was ihn begrenzt.
+pub fn marken(lage: &Fragelage) -> super::bild::werte::Marken {
+    let mut m = super::bild::werte::Marken::default();
+    let Some((_, Ok(a))) = gezeigt(lage) else {
+        return m;
+    };
+    let bindend: &[Bindend] = match &a.ergebnis {
+        BestesErgebnis::Gefunden { bindend, .. } => bindend,
+        _ => &[],
+    };
+    m.variiert = a
+        .ergebnis
+        .vorschlag()
+        .frei
+        .iter()
+        .map(|f| f.groesse.clone())
+        .collect();
+    m.bindend = bindend
+        .iter()
+        .filter_map(|b| match b {
+            Bindend::Nachweis { block, .. } => Some(block.clone()),
+            _ => None,
+        })
+        .collect();
+    m
+}
+
 /// Der Fehler der gezeigten Suche, falls sie scheiterte.
 fn fehler(lage: &Fragelage) -> Option<BestesFehler> {
     gezeigt(lage).and_then(|(_, e)| e.err())
