@@ -19,6 +19,8 @@ const UMORDNEN_BIS_VOR_ENDE: usize = 32;
 const BLOCK_RAND: f64 = 8.0;
 /// Gewicht, mit dem das erste Element einer Gruppe an seiner Höhe hängt.
 const ANKER: f64 = 2.0;
+/// Gewicht, mit dem ein Kasten im Schaltplan an seinen Vorgänger in der Spalte rückt.
+const DICHT: f64 = 0.25;
 /// Linien mit kleinerem Knick werden gerade gezogen.
 const GERADE_BIS: f64 = 12.0;
 
@@ -76,6 +78,9 @@ pub(super) struct Lage<'a> {
     stifte_von: Vec<Vec<usize>>,
     /// Stelle in `je_seite` je Element und Seite.
     seite_nr: HashMap<(usize, Seite), usize>,
+    /// Je Element, ob es im Schaltplan steht ([`super::schaltplan`]) und dicht an seinen
+    /// Vorgänger in der Spalte rückt.
+    pub(super) dicht: Vec<bool>,
 }
 
 impl<'a> Lage<'a> {
@@ -175,6 +180,7 @@ impl<'a> Lage<'a> {
             gegenueber: Vec::new(),
             stifte_von: vec![Vec::new(); n],
             seite_nr: HashMap::new(),
+            dicht: vec![false; n],
         };
         let mut geteilt: HashMap<(usize, Seite, Option<usize>), usize> = HashMap::new();
         for k in kanten {
@@ -555,6 +561,18 @@ impl<'a> Lage<'a> {
             .all(|&o| (self.stift_y(o) - y).abs() >= BLOCK_STIFTABSTAND * 0.8)
     }
 
+    /// Ob der Stift an einem Platz oben (`true`) oder unten (`false`) am Symbol sitzt.
+    fn haengt(&self, stift: &Stift) -> Option<bool> {
+        let Stiftart::Platz(platz) = stift.art else {
+            return None;
+        };
+        let Form::Teil(teil) = &self.knoten.get(stift.knoten)?.form else {
+            return None;
+        };
+        let (px, py) = teil.plaetze.get(platz)?.symbolort?;
+        (px.abs() < py.abs()).then_some(py < 0)
+    }
+
     fn spaltenhoehe(&self, s: &[usize]) -> f64 {
         s.iter()
             .map(|&u| self.h_von(u) + ZEILENABSTAND)
@@ -577,18 +595,29 @@ impl<'a> Lage<'a> {
                 let Some(eigen) = self.stifte.get(p) else {
                     continue;
                 };
+                let mut werte: Vec<f64> = Vec::new();
                 for &q in self.gegenueber.get(p).map_or(&[][..], Vec::as_slice) {
                     let Some(fremd) = self.stifte.get(q) else {
                         continue;
                     };
+                    // Wer hängt, zieht nicht an den anderen (sonst wandern beide nach unten).
                     if fremd.art == Stiftart::Luecke
                         || self.spalte.get(fremd.knoten) == self.spalte.get(eigen.knoten)
+                        || self.haengt(fremd).is_some()
                     {
                         continue;
                     }
-                    if let Some(z) = einzel.get_mut(i) {
-                        z.push(self.y_von(fremd.knoten) + fremd.dy - eigen.dy);
-                    }
+                    werte.push(self.y_von(fremd.knoten) + fremd.dy - eigen.dy);
+                }
+                // Ein Platz oben am Symbol (Masse) hängt unter dem tiefsten Gegenüber, einer
+                // unten steht über dem höchsten.
+                match self.haengt(eigen) {
+                    Some(true) => werte = werte.into_iter().reduce(f64::max).into_iter().collect(),
+                    Some(false) => werte = werte.into_iter().reduce(f64::min).into_iter().collect(),
+                    None => {}
+                }
+                if let Some(z) = einzel.get_mut(i) {
+                    z.extend(werte);
                 }
             }
         }
@@ -624,6 +653,25 @@ impl<'a> Lage<'a> {
                 }
             })
             .collect();
+        // Im Schaltplan rückt jeder Kasten sacht an seinen Vorgänger in der Spalte heran:
+        // Teile, die nur aneinander hängen (Quelle und lange Leitung), treiben sonst ab.
+        if !einrasten {
+            for nr in 1..s.len() {
+                let (Some(&jetzt), Some(&davor)) = (s.get(nr), s.get(nr - 1)) else {
+                    continue;
+                };
+                if !self.dicht.get(jetzt).copied().unwrap_or(false) {
+                    continue;
+                }
+                let dicht = self.y_von(davor) + self.h_von(davor) + ZEILENABSTAND;
+                if let Some(ziel) = ziele.get_mut(nr) {
+                    *ziel = (
+                        (ziel.0 * ziel.1 + dicht * DICHT) / (ziel.1 + DICHT),
+                        ziel.1 + DICHT,
+                    );
+                }
+            }
+        }
         if umordnen {
             let mut reihe: Vec<usize> = (0..s.len()).collect();
             let mitte = |i: usize| {

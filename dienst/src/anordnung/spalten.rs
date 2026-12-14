@@ -60,9 +60,21 @@ fn gruppe(start: usize, nachbarn: &[Vec<usize>], abstand: &mut [Option<usize>]) 
             }
         }
     }
+    ordne_spalten(&mut spalten, nachbarn, &[]);
+    spalten
+}
+
+/// Ordnet jede Spalte nach dem mittleren Platz der Nachbarn in der Spalte davor (bei
+/// Gleichstand erst die ohne Merkmal `aussen`, dann nach der Nummer) und beruhigt dann die
+/// Kreuzungen ([`beruhige`]).
+pub(super) fn ordne_spalten(
+    spalten: &mut Vec<Vec<usize>>,
+    nachbarn: &[Vec<usize>],
+    aussen: &[bool],
+) {
     let mut platz: HashMap<usize, usize> = HashMap::new();
-    for spalte in &mut spalten {
-        let mitte = |u: usize| -> (usize, usize) {
+    for spalte in spalten.iter_mut() {
+        let mitte = |u: usize| -> (usize, bool, usize) {
             let mut summe = 0;
             let mut zahl = 0;
             for v in nachbarn.get(u).map_or(&[][..], Vec::as_slice) {
@@ -72,15 +84,18 @@ fn gruppe(start: usize, nachbarn: &[Vec<usize>], abstand: &mut [Option<usize>]) 
                 }
             }
             // Mittel mal 1000 als Ganzzahl: ohne Gleitkomma im Vergleich.
-            ((summe * 1000).checked_div(zahl).unwrap_or(0), u)
+            (
+                (summe * 1000).checked_div(zahl).unwrap_or(0),
+                aussen.get(u).copied().unwrap_or(false),
+                u,
+            )
         };
         spalte.sort_by_cached_key(|u| mitte(*u));
         for (i, u) in spalte.iter().enumerate() {
             platz.insert(*u, i);
         }
     }
-    beruhige(&mut spalten, nachbarn);
-    spalten
+    beruhige(spalten, nachbarn);
 }
 
 /// Weniger Kreuzungen: einige Durchgänge, die jede Spalte nach dem mittleren Platz ihrer
