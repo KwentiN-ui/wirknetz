@@ -34,7 +34,7 @@ fn p(t: &str) -> DateiPfad {
 const MODELL: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
 
 const BIB: &str = "component Lager\n    quantity Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
-const NUTZER: &str = "use \"lager.wn\"\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
+const NUTZER: &str = "import \"lager.wn\": *\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
 
 fn ordner() -> (Ordner, Speicher) {
     let s = Speicher::default();
@@ -1066,4 +1066,56 @@ fn anlegen_vorschlag_mit_einheit() {
         },
     ));
     assert_eq!((a.einheit.as_str(), a.beschreibung.as_str()), ("", ""));
+}
+
+/// Ein ganzes Modell mit eigenen Größen, Blöcken und einem Baustein.
+const GETRIEBE: &str = "component Welle\n    port M [N*m] \"Moment\"\nend\n\nquantity M0 [N*m] \"Antrieb\"\npart w: Welle (M = M0)\n";
+
+#[test]
+fn baustein_aus_einem_modell_einsetzen() {
+    let s = Speicher::default();
+    let ord = Ordner::neu(
+        [
+            (p("m.wn"), Quelle::Text(MODELL.to_owned())),
+            (p("getriebe.wn"), Quelle::Text(GETRIEBE.to_owned())),
+        ],
+        Box::new(s.clone()),
+    );
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+        })
+        .unwrap();
+    // Auch Bausteine aus Modellen sind einsetzbar.
+    let welle = bild
+        .kopf
+        .einsetzbar
+        .iter()
+        .find(|w| w.name.als_str() == "Welle")
+        .expect("Welle aus getriebe.wn");
+    assert_eq!(welle.aus, Some(p("getriebe.wn")));
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::TeilAnlegen {
+            baustein: "Welle".into(),
+            name: String::new(),
+            gleichnamige: false,
+            datei: welle.aus.clone(),
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    assert!(t.starts_with("import \"getriebe.wn\": Welle\n"), "{t}");
+    assert!(t.contains("part ") && t.contains(": Welle\n"), "{t}");
 }

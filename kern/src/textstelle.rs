@@ -18,7 +18,7 @@ use crate::ausdruck::gefaltet;
 use crate::id::{AuswahlId, BlockId, DatenreiheId, Ebene, GroesseId, Kennung, Modellebene, TeilId};
 
 /// Eine Datei, die ein Modell liest: die gelesene Datei selbst ([`Datei::HAUPT`]) oder eine
-/// über `use` genutzte. Ihren Pfad nennen [`crate::Gelesen::dateien`] und
+/// über `import` genutzte. Ihren Pfad nennen [`crate::Gelesen::dateien`] und
 /// [`crate::Modell::dateien`] unter [`Datei::nummer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Datei(pub(crate) usize);

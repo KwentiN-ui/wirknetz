@@ -85,7 +85,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
             "data",
             "uncertainty",
             "row",
-            "use",
+            "import",
             "component",
             "question",
             "sketch"
@@ -289,9 +289,9 @@ fn dateien_hinter_nutze_und_bausteine_genutzter_dateien() {
     .into_iter()
     .map(|(p, t)| (p.to_owned(), t.to_owned()))
     .collect();
-    let v = nach(KETTE_GETEILT, Some(1), "use \"bib", &dateien);
+    let v = nach(KETTE_GETEILT, Some(1), "import \"bib", &dateien);
     assert_eq!(v.ort, Vorschlagsort::Dateien);
-    assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (6, 3));
+    assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (9, 3));
     assert_eq!(texte(&v), ["anderes.wn", "bibliothek/stufe.wn"]);
 
     // Der Baustein der genutzten Datei ist sichtbar, seine Größen stehen hinter dem Teil.

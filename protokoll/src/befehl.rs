@@ -224,7 +224,7 @@ pub enum Befehl {
         /// gleichen Namens hat.
         gleichnamige: bool,
         /// Die Datei des Bausteins, wenn es nicht die Datei der Ebene ist
-        /// ([`crate::Bausteinwahl::aus`]): Die `use`-Zeile kommt dazu, wenn nötig.
+        /// ([`crate::Bausteinwahl::aus`]): Der Name kommt in die `import`-Zeile, wenn nötig.
         #[serde(default)]
         datei: Option<DateiPfad>,
     },

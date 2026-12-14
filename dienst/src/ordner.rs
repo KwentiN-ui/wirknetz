@@ -380,7 +380,7 @@ impl Ordner {
 }
 
 impl Bestand {
-    /// Die Texte aller lesbaren Dateien, für `use`.
+    /// Die Texte aller lesbaren Dateien, für `import`.
     pub(crate) fn texte(&self) -> BTreeMap<&DateiPfad, &str> {
         self.dateien
             .iter()
@@ -390,7 +390,7 @@ impl Bestand {
 
     /// Der Bestand mit dem neuen Inhalt von `pfad`, am nächsten Stand. Neu gelesen werden
     /// `pfad` (mit `lesung`, wenn schon gelesen) und jede Datei, die `pfad` nutzt; bei
-    /// `neue_datei` auch jede Datei mit eigenem Fehler (ein `use` kann jetzt treffen).
+    /// `neue_datei` auch jede Datei mit eigenem Fehler (ein `import` kann jetzt treffen).
     /// Dazu die neu gelesenen Dateien mit ihren Meldungen, `pfad` zuerst.
     fn mit_text(
         &self,

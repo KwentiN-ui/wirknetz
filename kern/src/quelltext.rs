@@ -124,7 +124,7 @@ pub enum Elementart {
     /// Ein Werkzeugabschnitt wie `sketch` von der Kopfzeile bis zu seinem `end`, mit dem
     /// Namen des Werkzeugs ([`crate::werkzeug`]).
     Werkzeug,
-    /// `use` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
+    /// `import` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
     Unbekannt,
@@ -811,7 +811,7 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         "end" => Elementart::Ende,
         SYMBOL => Elementart::Symbol,
         FRAGE => Elementart::Frage,
-        "use" => Elementart::Nutze,
+        crate::bibliothek::IMPORT => Elementart::Nutze,
         w if Werkzeugart::von(w).is_some() => Elementart::Werkzeug,
         _ => Elementart::Unbekannt,
     }
@@ -823,7 +823,7 @@ fn kopfname(art: Elementart, rest: &str) -> String {
 }
 
 /// Name eines Elements als Stück seiner Kopfzeile (`rest`: die Zeile nach dem
-/// Schlüsselwort); bei `use` der Pfad zwischen den Anführungszeichen. Leer ohne Namen.
+/// Schlüsselwort); bei `import` der Pfad zwischen den Anführungszeichen. Leer ohne Namen.
 pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
     match art {
         // `quantity w(x) [m]`: der Name ohne die Laufgröße.
@@ -835,7 +835,8 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
         Elementart::Ende | Elementart::Symbol | Elementart::Unbekannt => {
             rest.get(..0).unwrap_or_default()
         }
-        Elementart::Nutze => rest.trim().trim_matches('"'),
+        Elementart::Nutze => crate::bibliothek::zerlege_import(rest)
+            .map_or(rest.get(..0).unwrap_or_default(), |z| z.pfad),
         _ => rest
             .split_once(':')
             .map_or(rest.get(..0).unwrap_or_default(), |(n, _)| n.trim()),
@@ -950,7 +951,7 @@ impl Quelltext {
         Self::lies_mit(text, &KeineQuelle)
     }
 
-    /// Liest einen Text, der mit `use` andere Dateien nutzt, und hält deren Texte aus
+    /// Liest einen Text, der mit `import` andere Dateien nutzt, und hält deren Texte aus
     /// `quelle` fest: [`Quelltext::modell`] und die Prüfung der Änderungen lesen sie von
     /// dort, nicht erneut aus der Quelle. Eine Datei, die erst eine Änderung nutzt, fehlt
     /// also; dann den Quelltext neu lesen.
@@ -960,7 +961,7 @@ impl Quelltext {
     }
 
     /// Wie [`Quelltext::lies_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel
-    /// von `quelle` (etwa `projekte/kran.wn`): Ihre `use`-Zeilen gelten relativ zu ihrem
+    /// von `quelle` (etwa `projekte/kran.wn`): Ihre `import`-Zeilen gelten relativ zu ihrem
     /// Ordner und dürfen mit `..` bis zur Wurzel führen; die Pfade der Quelle und der
     /// Befehle über Dateien ([`Quelltext::fuege_teil_ein`]) zählen ab der Wurzel.
     #[must_use]
@@ -1192,7 +1193,7 @@ impl Quelltext {
     }
 
     /// Wie [`Quelltext::fuege_ein`]; nutzt der neue Text eine Datei, die noch nicht
-    /// geladen ist (etwa eine neue `use`-Zeile), kommt sie aus `quelle`. Ohne Quelle ist
+    /// geladen ist (etwa eine neue `import`-Zeile), kommt sie aus `quelle`. Ohne Quelle ist
     /// sie [`crate::NutzeFehler::DateiNichtGeladen`].
     ///
     /// # Errors

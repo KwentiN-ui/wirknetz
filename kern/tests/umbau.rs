@@ -418,7 +418,7 @@ fn baustein_aus_genutzter_datei_wird_als_kopie_aufgeloest() {
         text.contains("\nblock Geschwindigkeit:       v = d1*pi*n2\n"),
         "{text}"
     );
-    assert!(text.contains("use \"bibliothek/stufe.wn\""));
+    assert!(text.contains("import \"bibliothek/stufe.wn\": Stufe"));
     let m = modell(&aufgeloest.quelltext);
     assert_eq!(antwort(&m, "AP2_Stufe1", "s1.sigH1"), pressung);
     assert_eq!(m.groessen().len(), vorher.groessen().len());

@@ -376,13 +376,13 @@ fn teil(name: &str) -> Entwurf {
 }
 
 #[test]
-fn teil_aus_anderer_datei_bringt_nutze_mit() {
+fn teil_aus_anderer_datei_bringt_import_mit() {
     let ordner = dateien(&[
         ("bibliothek/stufe.wn", STUFE),
-        ("bibliothek/kreis.wn", "use \"../projekte/neu.wn\"\n"),
+        ("bibliothek/kreis.wn", "import \"../projekte/neu.wn\": *\n"),
     ]);
 
-    // Datei ohne `nutze` und ohne Kopfkommentar: die Zeile an den Anfang.
+    // Datei ohne `import` und ohne Kopfkommentar: die Zeile an den Anfang.
     let alt = "quantity x [1]\n";
     let mut q = Quelltext::lies_in("modell.wn", alt, &ordner);
     let eingesetzt = q
@@ -391,7 +391,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     assert_eq!(eingesetzt.nutze.as_deref(), Some("bibliothek/stufe.wn"));
     assert_eq!(
         q.schreibe(),
-        "use \"bibliothek/stufe.wn\"\n\nquantity x [1]\npart s1: Stufe\n"
+        "import \"bibliothek/stufe.wn\": Stufe\n\nquantity x [1]\npart s1: Stufe\n"
     );
     assert_eq!(
         q.stueck(eingesetzt.platz).unwrap().text(),
@@ -404,7 +404,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
         .fuege_teil_ein(None, &teil("s2"), STUFE_WN, &ordner)
         .unwrap();
     assert_eq!(eingesetzt.nutze, None);
-    assert_eq!(q.schreibe().matches("use").count(), 1);
+    assert_eq!(q.schreibe().matches("import").count(), 1);
 
     // Aus einem Unterordner, hinter den Kopfkommentar.
     let alt = "# Ein Versuch.\n# Zweite Zeile.\n\nquantity x [1]\n";
@@ -415,7 +415,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     assert_eq!(eingesetzt.nutze.as_deref(), Some("../bibliothek/stufe.wn"));
     assert_eq!(
         q.schreibe(),
-        "# Ein Versuch.\n# Zweite Zeile.\n\nuse \"../bibliothek/stufe.wn\"\n\nquantity x [1]\npart s1: Stufe\n"
+        "# Ein Versuch.\n# Zweite Zeile.\n\nimport \"../bibliothek/stufe.wn\": Stufe\n\nquantity x [1]\npart s1: Stufe\n"
     );
     modell_in(&q, "projekte/neu.wn", &ordner);
 
@@ -425,11 +425,11 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "use \"bibliothek/stufe.wn\"\r\n\r\n# zu x\r\nquantity x [1]\r\npart s1: Stufe\r\n"
+        "import \"bibliothek/stufe.wn\": Stufe\r\n\r\n# zu x\r\nquantity x [1]\r\npart s1: Stufe\r\n"
     );
 
-    // Hinter die übrigen `nutze`-Zeilen.
-    let alt = "# Kopf\n\nuse \"bibliothek/kreis2.wn\"\n\nquantity x [1]\n";
+    // Hinter die übrigen `import`-Zeilen.
+    let alt = "# Kopf\n\nimport \"bibliothek/kreis2.wn\": *\n\nquantity x [1]\n";
     let mut ordner2 = ordner.clone();
     ordner2.insert(
         "bibliothek/kreis2.wn".into(),
@@ -440,7 +440,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "# Kopf\n\nuse \"bibliothek/kreis2.wn\"\nuse \"bibliothek/stufe.wn\"\n\nquantity x [1]\npart s1: Stufe\n"
+        "# Kopf\n\nimport \"bibliothek/kreis2.wn\": *\nimport \"bibliothek/stufe.wn\": Stufe\n\nquantity x [1]\npart s1: Stufe\n"
     );
 
     // Der Baustein liegt in der Datei selbst: wie `fuege_entwurf_ein`.
