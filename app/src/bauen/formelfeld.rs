@@ -55,6 +55,10 @@ pub fn eingesetzt(text: &str, start: usize, vorschlag: &str) -> String {
 }
 
 /// Ein Formelfeld. `wert` hält den Text; `los` übernimmt (Eingabe ohne offene Liste).
+///
+/// `beim_verlassen`: `los` läuft auch, wenn das Feld geändert verlassen wird (wie die übrigen
+/// Felder der Eigenschaften); sonst ginge der Text beim Wegklicken still verloren. `los` muss
+/// dann selbst erkennen, ob der Text schon übernommen ist (Eingabe und danach Verlassen).
 #[component]
 pub fn Formelfeld(
     wert: Signal<String>,
@@ -62,6 +66,7 @@ pub fn Formelfeld(
     los: EventHandler<()>,
     #[props(default)] platzhalter: String,
     #[props(default)] fokus: bool,
+    #[props(default)] beim_verlassen: bool,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let mut liste = use_signal(|| (0usize, Vec::<Editorvorschlag>::new()));
@@ -133,12 +138,17 @@ pub fn Formelfeld(
         }
     });
     let verlassen = use_callback(move |()| liste.set((0, Vec::new())));
+    let geaendert = use_callback(move |()| {
+        if beim_verlassen {
+            los.call(());
+        }
+    });
     let (_, gezeigt) = liste.read().clone();
     let jetzt = markiert();
     rsx! {
         span { class: "formelfeld",
             Eingabefeld { wert, class: "mono", platzhalter, fokus,
-                oneingabe: eingabe, onkeydown: taste, onblur: verlassen }
+                oneingabe: eingabe, onkeydown: taste, onblur: verlassen, onchange: geaendert }
             if !gezeigt.is_empty() {
                 ul { class: "vorschlagsliste", role: "listbox",
                     for (i, v) in gezeigt.into_iter().enumerate() {
