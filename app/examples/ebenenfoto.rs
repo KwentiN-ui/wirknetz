@@ -60,9 +60,25 @@ async fn ablauf(f: &Fensterzustand) {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let mut felder = f.felder;
-    let neu = felder.peek().bild_gross();
-    felder.set(neu);
+    // Wahlweise einen Baustein öffnen und eine Größe wählen (Eigenschaften bleiben offen):
+    // EBENENFOTO_BAUSTEIN=Spring EBENENFOTO_GROESSE=a.s
+    if let Ok(baustein) = std::env::var("EBENENFOTO_BAUSTEIN") {
+        app::ebene::gehe_zu(
+            *f,
+            app::ebene::ort::Ebenenort::Baustein(protokoll::BausteinName::neu(&baustein)),
+        );
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        if let Ok(groesse) = std::env::var("EBENENFOTO_GROESSE") {
+            let mut auswahl = f.auswahl;
+            auswahl.set(app::auswahl::Auswahl::nur(app::auswahl::Gewaehlt::Groesse(
+                protokoll::GroesseName::neu(&groesse),
+            )));
+        }
+    } else {
+        let mut felder = f.felder;
+        let neu = felder.peek().bild_gross();
+        felder.set(neu);
+    }
     tokio::time::sleep(Duration::from_millis(1500)).await;
     melde("BILD");
     tokio::time::sleep(Duration::from_secs(3)).await;

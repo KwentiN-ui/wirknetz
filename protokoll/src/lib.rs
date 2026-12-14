@@ -60,7 +60,7 @@ pub use abgleich::{
 };
 pub use antwort::{
     Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Bereich, Bewertung, BlockForm,
-    BlockInfo, Einfluss, Ergebnis, Grenzen, GroesseInfo, LadeFehler, Laufrolle, Liste,
+    BlockInfo, Einfluss, Ergebnis, Gliedvon, Grenzen, GroesseInfo, LadeFehler, Laufrolle, Liste,
     ModellEintrag, ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert,
     Reichweite, Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
     Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,

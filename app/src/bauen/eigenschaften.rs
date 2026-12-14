@@ -329,7 +329,11 @@ fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
     let formular = match &k.element {
         Ebenenelement::Groesse(g) => rsx! {
             super::groesse::BauSatz { karte: karte.clone(), name: g.name.to_string() }
-            super::groesse::GroesseBearbeiten { karte: karte.clone(), g: g.clone() }
+            if let Some(v) = &g.glied_von {
+                super::groesse::GliedEinesAnschlusses { von: (**v).clone(), g: g.clone() }
+            } else {
+                super::groesse::GroesseBearbeiten { karte: karte.clone(), g: g.clone() }
+            }
         },
         Ebenenelement::Block(b) => rsx! {
             super::block::BlockBearbeiten { karte: karte.clone(), blk: b.clone(), zeilen: k.zeilen }
@@ -422,7 +426,14 @@ fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
                     {zeile(t!("Einheit", "Unit"), g.einheit.clone())}
                     {zeile(t!("Bereich", "Range"), bereich)}
                     {zeile(t!("Wertemenge", "Value set"), menge_text(&g.menge, g.wertart))}
-                    if g.anschluss { {zeile(t!("Anschluss", "Port"), t!("ja, am Rand jedes Teils", "yes, at the edge of every part").to_owned())} }
+                    if let Some(v) = &g.glied_von {
+                        {zeile(t!("Anschluss", "Port"), t!(
+                            format!("Teil von Anschluss {} ({})", v.anschluss, v.art),
+                            format!("part of port {} ({})", v.anschluss, v.art)
+                        ))}
+                    } else if g.anschluss {
+                        {zeile(t!("Anschluss", "Port"), t!("ja, am Rand jedes Teils", "yes, at the edge of every part").to_owned())}
+                    }
                     {zeile(titel_zeilen, zeilen)}
                 }
             }

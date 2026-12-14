@@ -810,6 +810,7 @@ mod tests {
             lauf: protokoll::Laufrolle::Keine,
             formel: None,
             randbedingung_fuer: Vec::new(),
+            glied_von: None,
         };
         let punkt = PunktInfo {
             name: PunktName::neu("Bezug"),

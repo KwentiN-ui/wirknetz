@@ -1014,6 +1014,7 @@ mod tests {
                 lauf: crate::Laufrolle::Verlauf { lauf: "t".into() },
                 formel: None,
                 randbedingung_fuer: Vec::new(),
+                glied_von: None,
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -1240,6 +1241,7 @@ mod tests {
                 lauf: crate::Laufrolle::Keine,
                 formel: None,
                 randbedingung_fuer: Vec::new(),
+                glied_von: None,
             }],
         });
     }
