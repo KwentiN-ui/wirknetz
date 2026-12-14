@@ -39,7 +39,10 @@ use crate::projekt::OrdnerZeiger;
 use crate::zeiger::{Kamera, Lagepunkt, Schirmpunkt, Ziehen, radfaktor, radschritte, schirmpunkt};
 
 pub use ort::{Ebenenort, Ebenenstand, Glied};
-pub use zeichnung::{Ampel, Fragemarken, Geteilt, Knotenwert, Knotenwerte, Knotenzustand};
+pub use zeichnung::{
+    Ampel, Fragemarken, Geteilt, Innengroesse, Innenrolle, Knotenwert, Knotenwerte, Knotenzustand,
+    Teilfrage,
+};
 
 use bearbeiten::{Ergebnis, Geste, Quelle};
 use geometrie::{Direkt, Linie, Stummelstrich, schneidet, umfang};
@@ -601,6 +604,9 @@ fn Lagebild(
         mut aendern,
         ..
     } = fenster;
+    let waehle_innen = use_callback(move |n: protokoll::GroesseName| {
+        auswahl.set(Auswahl::nur(Gewaehlt::Groesse(n)));
+    });
     // Das gezeigte Bild für Knöpfe und Tasten.
     use_effect(use_reactive!(|lage| {
         if ebene.peek().gezeigt.as_ref() != Some(&lage) {
@@ -766,6 +772,8 @@ fn Lagebild(
     };
     let geste = geste();
     let werte_jetzt = werte.as_ref().map(|w| w.read());
+    // In einer Frage wählt ein Klick auf die Rolle einer Größe in einem Teil diese Größe.
+    let wahl = werte.is_some().then_some(waehle_innen);
     let wert_von = |i: usize| {
         let w = werte_jetzt.as_ref()?;
         w.get(b.namen.get(i)?).cloned()
@@ -1260,7 +1268,7 @@ fn Lagebild(
                             line { class: c, x1: s.von.x, y1: s.von.y, x2: s.nach.x, y2: s.nach.y }
                         }
                         for (nr, zustand, wert) in knoten {
-                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert }
+                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert, wahl }
                         }
                         {vorschau}
                     }
