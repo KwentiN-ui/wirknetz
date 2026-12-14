@@ -34,7 +34,7 @@ mod schreiben;
 mod uebergabe;
 pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
 pub use bauhinweise::{Freiheiten, Gleichungszahl, Teilbilanz};
-pub use beschreibung::Baustein;
+pub use beschreibung::{Baustein, Beispielpunkt, Beispielwert};
 pub(crate) use schreiben::{groesse_text, lauf_text};
 pub use schreiben::{zahl, zahl_gekuerzt};
 pub use uebergabe::{Anhang, Uebergabe, Uebergaben, Uebergeben};

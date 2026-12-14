@@ -309,6 +309,13 @@ Ein Punkt ist ein benannter Arbeitspunkt: Startwerte für das Rechnen und Bezug 
 point Beispiel: F = 1000[N], d = 10[mm], Werkstoff = S235
 ```
 
+Ein `point` in einem Baustein ist ein **Beispielpunkt**: Er nennt nur Größen, Auswahlen und
+Kataloge des Bausteins (auch Pfade in seine Teile, `w.d = 20[mm]`) und ist kein Punkt des
+Modells. Setzt die App ein Teil des Bausteins ein, übernimmt sie seine Werte mit dem Namen des
+Teils davor (`f1.c = 12[N/mm]`) in den aktuellen Punkt; Werte, die der Punkt schon hat, bleiben.
+Verläufe und Laufgrößen stehen nie in einem Punkt, nur ihre Grenzen und Startwerte als
+gewöhnliche Größen.
+
 ## Bausteine und Teile
 
 Ein **Baustein** ist ein wiederverwendbares Teilnetz mit eigenen Größen und Blöcken.
@@ -352,6 +359,21 @@ Datei. Eine Datei sieht ihre eigenen Bausteine und die, die sie selbst importier
 importierte Datei ihrerseits importiert, muss man mit Namen nochmal holen, wenn man es selbst
 als Teil einsetzen will. Mit Namen geht das auch über eine Datei, die den Baustein ihrerseits
 importiert; `*` holt nur die eigenen. Dateien, die sich im Kreis importieren, sind ein Fehler.
+
+`Name as Anders` holt einen Baustein unter einem anderen Namen. In der importierenden Datei heißt
+er nur so; ihr eigener Baustein `Name` bleibt daneben bestehen:
+
+```text
+import "@std/mechanik/translation.wn": Spring as StdSpring, Fixed
+```
+
+Ein Pfad, der mit `@name/` beginnt, meint eine Bibliothek; `@std/` ist die mitgelieferte
+Standardbibliothek (schreibgeschützt, Version = Version der App). Ein solcher Pfad gilt nicht
+relativ zur Datei, `@name/` steht nur am Anfang, und `..` führt nicht aus der Bibliothek heraus.
+Dateien einer Bibliothek importieren einander relativ (`import "../werkstoffe/stahl.wn"`).
+Braucht eine Datei einen Baustein, den die gelesene unter einem Alias holt, selbst unter seinem
+eigenen Namen (als Teil eines anderen ihrer Bausteine), und hat die gelesene Datei einen eigenen
+Baustein dieses Namens, ist das der Fehler „Baustein steht in zwei Dateien“.
 
 ### Anschlussarten mit Fluss
 

@@ -446,7 +446,7 @@ impl fmt::Display for Hinweis {
 }
 
 /// Ein Abschnitt bis `end` (etwa `symbol`), wie er in der Datei steht, noch ungelesen.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct RohBild<'a> {
     /// Die Kopfzeile.
     pub(crate) kopf: Option<Zeile<'a>>,

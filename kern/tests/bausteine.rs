@@ -420,8 +420,8 @@ fn fall_6_lesefehler_mit_zeile() {
     ));
     assert!(matches!(baustein_fehler(&mit("end")), (6, B::EndeAllein)));
     assert!(matches!(
-        baustein_fehler("component A\nquantity a [m]\npoint P: a = 1[m]\nend"),
-        (3, B::VerbotenImBaustein { wort, .. }) if wort == "point"
+        baustein_fehler("component A\nquantity a [m]\ndata D: a\nend"),
+        (3, B::VerbotenImBaustein { wort, .. }) if wort == "data"
     ));
     assert!(matches!(
         baustein_fehler("component A\ncomponent B\nend\nend"),

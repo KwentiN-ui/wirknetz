@@ -23,9 +23,18 @@
 //!   verschiedene Bausteine gleichen Namens, die beide gebraucht werden, sind ein Fehler,
 //!   der beide Dateien nennt.
 //! - `import` steht nur außerhalb von Bausteinen.
+//! - `Name as Anders` holt den Baustein `Name` unter dem Namen `Anders`: In der Datei
+//!   heißt er nur so, und `Name` darf dort ein anderer Baustein sein. Liest das Modell
+//!   ihn auch unter seinem eigenen Namen (weil ein anderer Baustein ihn als Teil braucht),
+//!   ist er unter beiden Namen da.
+//! - Ein Pfad, der mit `@name/` beginnt, meint eine Bibliothek (`@std/` die mitgelieferte
+//!   Standardbibliothek): Er gilt nicht relativ zur Datei, sondern geht so an die Quelle,
+//!   die ihre Bibliotheken kennt. `@name/` steht nur am Anfang, der Name ist ein
+//!   Bezeichner, und `..` führt nicht aus der Bibliothek heraus. Eine Datei einer Bibliothek
+//!   importiert relativ und bleibt dabei in ihr.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
@@ -112,6 +121,17 @@ pub enum NutzeFehler {
         /// Der Pfad, wie er dasteht.
         pfad: String,
     },
+    /// `@name` steht nicht am Anfang, ist kein Bezeichner, oder `..` führt aus der
+    /// Bibliothek heraus.
+    Bibliothekspfad {
+        /// Der Pfad, wie er dasteht.
+        pfad: String,
+    },
+    /// Zwei Einträge einer Datei holen Bausteine unter demselben Namen.
+    NameDoppelt {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
     /// Die Quelle kennt die Datei nicht.
     DateiFehlt {
         /// Der Pfad relativ zum Ordner der gelesenen Datei.
@@ -178,6 +198,22 @@ impl fmt::Display for NutzeFehler {
                 "Pfad \"{pfad}\" führt mit .. über den Ordner der gelesenen Datei hinaus",
                 "path \"{pfad}\" leads with .. beyond the folder of the read file"
             ),
+            Self::Bibliothekspfad { pfad } => schreibe!(
+                f,
+                "Pfad \"{pfad}\": eine Bibliothek `@name/` steht nur am Anfang eines Pfads (z. B. `{STD}…`), und `..` führt nicht aus ihr heraus",
+                "path \"{pfad}\": a library `@name/` only starts a path (e.g. `{STD}…`), and `..` does not lead out of it"
+            ),
+            Self::NameDoppelt { name } => schreibe!(
+                f,
+                "\"{name}\" wird in dieser Datei zweimal importiert; einen mit `as` umbenennen",
+                "\"{name}\" is imported twice in this file; rename one with `as`"
+            ),
+            Self::DateiFehlt { pfad } if bibliothek_von(pfad).is_some() => schreibe!(
+                f,
+                "Datei \"{pfad}\" gibt es nicht; die Bibliothek `@{}` kennt sie nicht",
+                "file \"{pfad}\" does not exist; the library `@{}` does not know it",
+                bibliothek_von(pfad).unwrap_or_default()
+            ),
             Self::DateiFehlt { pfad } => schreibe!(
                 f,
                 "Datei \"{pfad}\" gibt es nicht; der Pfad gilt relativ zur Datei mit der Zeile import",
@@ -231,12 +267,18 @@ pub(crate) struct Geladen<'t> {
     pub(crate) nutzt: Vec<usize>,
     /// Ihre eigenen Bausteine in der Reihenfolge der Datei.
     pub(crate) eigene: Vec<Eigener>,
-    /// Die Bausteine, die sie importiert: Name (gefaltet) und Nummer der Datei, in der er
-    /// steht.
+    /// Die Bausteine, die sie importiert: Name in dieser Datei (gefaltet) und Nummer der
+    /// Datei, in der er steht.
     pub(crate) importiert: HashMap<String, usize>,
+    /// Die importierten Bausteine, die hier anders heißen als in ihrer Datei: Name hier
+    /// (gefaltet) und Name dort (gefaltet).
+    pub(crate) aliase: HashMap<String, String>,
     /// Die eigenen Bausteine (gefaltet), die das Modell braucht. Bei der gelesenen Datei
     /// alle.
     pub(crate) gebraucht: HashSet<String>,
+    /// Je gebrauchtem eigenen Baustein (gefaltet) die Namen (gefaltet), unter denen das
+    /// Modell ihn liest: sein eigener und Aliase anderer Dateien.
+    pub(crate) gelesen_als: HashMap<String, BTreeSet<String>>,
 }
 
 /// Ein Baustein einer Datei, wie ihn das Laden kennt.
@@ -287,11 +329,14 @@ impl Ladung<'_> {
         Sicht(self.dateien.iter().map(|d| d.importiert.clone()).collect())
     }
 
-    /// Ob das Modell den Baustein `name` (gefaltet) der Datei `datei` braucht.
-    pub(crate) fn braucht(&self, datei: usize, name: &str) -> bool {
+    /// Die Namen (gefaltet), unter denen das Modell den Baustein `name` (gefaltet) der
+    /// Datei `datei` liest; leer, wenn es ihn nicht braucht.
+    pub(crate) fn gelesen_als(&self, datei: usize, name: &str) -> Vec<String> {
         self.dateien
             .get(datei)
-            .is_some_and(|d| d.gebraucht.contains(name))
+            .and_then(|d| d.gelesen_als.get(name))
+            .map(|n| n.iter().cloned().collect())
+            .unwrap_or_default()
     }
 }
 
@@ -312,14 +357,64 @@ impl Sicht {
     }
 }
 
+/// Der Anfang eines Pfads in die Standardbibliothek.
+pub const STD: &str = "@std/";
+
+/// Die Bibliothek, in die der Pfad (ab der Wurzel oder wie er in der Zeile steht) führt:
+/// ihr Name ohne `@` (`std` für `@std/…`). `None` für einen Pfad im Modellordner und für
+/// einen, dessen Name kein Bezeichner ist.
+#[must_use]
+pub fn bibliothek_von(pfad: &str) -> Option<&str> {
+    let (kopf, _) = pfad.strip_prefix('@')?.split_once('/')?;
+    ist_bibliotheksname(kopf).then_some(kopf)
+}
+
+/// Ob `name` als Name einer Bibliothek taugt: ein Bezeichner aus ASCII-Buchstaben,
+/// Ziffern und `_`, nicht mit einer Ziffer vorn.
+#[must_use]
+pub fn ist_bibliotheksname(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|z| z.is_ascii_alphabetic() || z == '_')
+        && name.chars().all(|z| z.is_ascii_alphanumeric() || z == '_')
+}
+
 /// Was hinter dem Pfad einer `import`-Zeile steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Namen<'t> {
     /// `*`: alle eigenen Bausteine der Datei.
     Alle,
     /// Die genannten Bausteine, als Stücke der Zeile.
-    Liste(Vec<&'t str>),
+    Liste(Vec<Importname<'t>>),
 }
+
+/// Ein Eintrag der Liste hinter `:`: `Name` oder `Name as Anders`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Importname<'t> {
+    /// Der Name des Bausteins in seiner Datei.
+    pub(crate) name: &'t str,
+    /// Der Name in der importierenden Datei, wenn er anders heißt.
+    pub(crate) alias: Option<&'t str>,
+}
+
+impl<'t> Importname<'t> {
+    /// Der Name, unter dem die importierende Datei den Baustein kennt.
+    pub(crate) fn lokal(&self) -> &'t str {
+        self.alias.unwrap_or(self.name)
+    }
+}
+
+impl fmt::Display for Importname<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.alias {
+            Some(alias) => write!(f, "{} {ALS} {alias}", self.name),
+            None => f.write_str(self.name),
+        }
+    }
+}
+
+/// Das Wort zwischen einem Namen und seinem Alias.
+pub(crate) const ALS: &str = "as";
 
 /// Eine `import`-Zeile, zerlegt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -371,30 +466,49 @@ fn lies_namen<'t>(liste: &'t str, pfad: &'t str) -> Result<Namen<'t>, (&'t str, 
             },
         ));
     }
-    let mut namen = Vec::new();
-    for eintrag in liste.split(',') {
-        let name = eintrag.trim();
-        let gut = !name.is_empty()
+    let gut = |name: &str| {
+        !name.is_empty()
             && name
                 .chars()
-                .all(|z| z.is_alphanumeric() || z == '_' || crate::ausdruck::ist_kombinierend(z));
-        if !gut {
-            let stueck = if name.is_empty() { eintrag } else { name };
+                .all(|z| z.is_alphanumeric() || z == '_' || crate::ausdruck::ist_kombinierend(z))
+    };
+    let mut namen = Vec::new();
+    for eintrag in liste.split(',') {
+        let ganz = eintrag.trim();
+        let woerter: Vec<&str> = ganz.split_whitespace().collect();
+        let gelesen = match woerter.as_slice() {
+            [name] if gut(name) => Some(Importname { name, alias: None }),
+            [name, als, alias] if *als == ALS && gut(name) && gut(alias) => Some(Importname {
+                name,
+                alias: Some(alias),
+            }),
+            _ => None,
+        };
+        let Some(gelesen) = gelesen else {
+            let stueck = if ganz.is_empty() { eintrag } else { ganz };
             return Err((
                 stueck,
                 NutzeFehler::UngueltigerName {
-                    name: name.to_owned(),
+                    name: ganz.to_owned(),
                 },
             ));
-        }
-        namen.push(name);
+        };
+        namen.push(gelesen);
     }
     Ok(Namen::Liste(namen))
 }
 
-/// Die Namen einer `import`-Zeile als Bytes in der Datei (`None` für `*`), oder ein Fehler
-/// an einem Stück.
-type Namensstuecke = Result<Option<Vec<(String, usize, usize)>>, (usize, usize, NutzeFehler)>;
+/// Ein Name einer `import`-Zeile mit seinen Bytes in der Datei.
+struct Namensstueck {
+    name: String,
+    von: usize,
+    bis: usize,
+    /// Der Alias mit seinen Bytes.
+    alias: Option<(String, usize, usize)>,
+}
+
+/// Die Namen einer `import`-Zeile (`None` für `*`), oder ein Fehler an einem Stück.
+type Namensstuecke = Result<Option<Vec<Namensstueck>>, (usize, usize, NutzeFehler)>;
 
 /// Eine `import`-Zeile einer Datei: das Stück des Pfads, der aufgelöste Pfad und die
 /// Namen als Bytes in der Datei.
@@ -410,6 +524,36 @@ struct Verweis {
 /// Byte, an dem `stueck` in `text` beginnt.
 fn versatz(text: &str, stueck: &str) -> usize {
     stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr())
+}
+
+/// Die Namen einer `import`-Zeile als Bytes im Text der Datei.
+fn namensstuecke<'t>(
+    text: &str,
+    namen: Result<Namen<'t>, (&'t str, NutzeFehler)>,
+) -> Namensstuecke {
+    match namen {
+        Ok(Namen::Alle) => Ok(None),
+        Ok(Namen::Liste(l)) => Ok(Some(
+            l.into_iter()
+                .map(|n| {
+                    let a = versatz(text, n.name);
+                    Namensstueck {
+                        name: n.name.to_owned(),
+                        von: a,
+                        bis: a + n.name.len(),
+                        alias: n.alias.map(|alias| {
+                            let a = versatz(text, alias);
+                            (alias.to_owned(), a, a + alias.len())
+                        }),
+                    }
+                })
+                .collect(),
+        )),
+        Err((stueck, f)) => {
+            let a = versatz(text, stueck);
+            Err((a, a + stueck.len(), f))
+        }
+    }
 }
 
 /// Die Bausteine einer Datei (mit den Bausteinen ihrer Teile) und ihre `import`-Zeilen
@@ -462,21 +606,7 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
                 let verweis = match zerlege_import(zeile.rest) {
                     Ok(z) => {
                         let von = versatz(text, z.pfad);
-                        let namen = match z.namen {
-                            Ok(Namen::Alle) => Ok(None),
-                            Ok(Namen::Liste(l)) => Ok(Some(
-                                l.into_iter()
-                                    .map(|n| {
-                                        let a = versatz(text, n);
-                                        (n.to_owned(), a, a + n.len())
-                                    })
-                                    .collect(),
-                            )),
-                            Err((stueck, f)) => {
-                                let a = versatz(text, stueck);
-                                Err((a, a + stueck.len(), f))
-                            }
-                        };
+                        let namen = namensstuecke(text, z.namen);
                         Verweis {
                             von,
                             bis: von + z.pfad.len(),
@@ -536,19 +666,36 @@ pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehl
     if pfad.trim().is_empty() || pfad.starts_with('/') || pfad.contains(['\\', ':']) {
         return Err(ungueltig());
     }
-    let mut teile: Vec<&str> = ordner.to_vec();
-    for teil in pfad.split('/') {
+    let bibliotheksfehler = || NutzeFehler::Bibliothekspfad {
+        pfad: pfad.to_owned(),
+    };
+    // `@name/…` gilt ab der Wurzel der Bibliothek, alles andere ab dem Ordner.
+    let (mut teile, rest): (Vec<&str>, &str) = if pfad.starts_with('@') {
+        let (kopf, rest) = pfad.split_once('/').unwrap_or((pfad, ""));
+        if bibliothek_von(pfad).is_none() {
+            return Err(bibliotheksfehler());
+        }
+        (vec![kopf], rest)
+    } else {
+        (ordner.to_vec(), pfad)
+    };
+    let in_bibliothek = teile.first().is_some_and(|t| t.starts_with('@'));
+    for teil in rest.split('/') {
         match teil {
             "" | "." => {}
             ".." => {
+                if in_bibliothek && teile.len() <= 1 {
+                    return Err(bibliotheksfehler());
+                }
                 teile.pop().ok_or_else(|| NutzeFehler::UeberDieWurzel {
                     pfad: pfad.to_owned(),
                 })?;
             }
+            name if name.starts_with('@') => return Err(bibliotheksfehler()),
             name => teile.push(name),
         }
     }
-    if teile.is_empty() {
+    if teile.is_empty() || (in_bibliothek && teile.len() <= 1) {
         return Err(ungueltig());
     }
     Ok(teile.join("/"))
@@ -557,6 +704,15 @@ pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehl
 /// Der Pfad `pfad` (ab der Wurzel) so, wie ihn eine Datei im Ordner `ordner` nach `import`
 /// schreibt: ohne den gemeinsamen Anfang, mit `../` für jeden Ordner, den sie verlässt.
 pub(crate) fn relativ(ordner: &[&str], pfad: &str) -> String {
+    // In eine Bibliothek von außen: so, wie er ist.
+    if let Some(name) = bibliothek_von(pfad)
+        && ordner
+            .first()
+            .and_then(|o| o.strip_prefix('@'))
+            .is_none_or(|o| o != name)
+    {
+        return pfad.to_owned();
+    }
     let teile: Vec<&str> = pfad.split('/').collect();
     let gemeinsam = ordner
         .iter()
@@ -626,7 +782,9 @@ pub(crate) fn lade_in<'t>(
             nutzt: Vec::new(),
             eigene,
             importiert: HashMap::new(),
+            aliase: HashMap::new(),
             gebraucht: HashSet::new(),
+            gelesen_als: HashMap::new(),
         }],
         reihenfolge: Vec::new(),
         fehler: Vec::new(),
@@ -721,7 +879,9 @@ pub(crate) fn lade_in<'t>(
             nutzt: Vec::new(),
             eigene,
             importiert: HashMap::new(),
+            aliase: HashMap::new(),
             gebraucht: HashSet::new(),
+            gelesen_als: HashMap::new(),
         });
         stapel.push((ziel, 0));
     }
@@ -730,27 +890,48 @@ pub(crate) fn lade_in<'t>(
 }
 
 /// Der Baustein `name` (gefaltet), wie ihn die Datei `datei` sieht: die Nummer der Datei,
-/// in der er steht.
-fn finde(ladung: &Ladung<'_>, datei: usize, name: &str) -> Option<usize> {
+/// in der er steht, und sein Name dort (gefaltet).
+fn finde(ladung: &Ladung<'_>, datei: usize, name: &str) -> Option<(usize, String)> {
     let d = ladung.dateien.get(datei)?;
     if d.hat(name) {
-        Some(datei)
+        Some((datei, name.to_owned()))
     } else {
-        d.importiert.get(name).copied()
+        let ort = *d.importiert.get(name)?;
+        let dort = d.aliase.get(name).map_or(name, String::as_str);
+        Some((ort, dort.to_owned()))
     }
+}
+
+/// Ein Name, den eine `import`-Zeile holt, bis er geprüft ist.
+struct Geholt {
+    /// Name in der importierenden Datei, gefaltet.
+    lokal: String,
+    /// Wo ein Fehler steht.
+    von: usize,
+    bis: usize,
+    /// Datei und Name (gefaltet) dort, wenn es ihn gibt.
+    fund: Option<(usize, String)>,
+    /// Der Name, wie er dasteht.
+    name: String,
 }
 
 /// Legt je Datei die importierten Bausteine fest (in der Reihenfolge der Ladung, also nach
 /// denen der importierten Dateien) und danach die gebrauchten.
+#[expect(
+    clippy::too_many_lines,
+    reason = "erst die Namen je Datei, dann die gebrauchten"
+)]
 fn verknuepfe(ladung: &mut Ladung<'_>, verweise: &[Vec<Verweis>]) {
     let pfade: Vec<String> = ladung.dateien.iter().map(|d| d.pfad.clone()).collect();
     let pfad_von = |d: usize| pfade.get(d).cloned().unwrap_or_default();
     for &datei in &ladung.reihenfolge.clone() {
         let mut importiert: HashMap<String, usize> = HashMap::new();
+        let mut aliase: HashMap<String, String> = HashMap::new();
+        // Je Name hier: die Datei und der Name dort, für Doppelte.
+        let mut herkunft: HashMap<String, (usize, String)> = HashMap::new();
         for verweis in verweise.get(datei).into_iter().flatten() {
             let Some(ziel) = verweis.ziel else { continue };
-            // Je Name das Stück, an dem ein Fehler steht, und die Datei, in der er steht.
-            let mut neue: Vec<(String, usize, usize, Option<usize>, String)> = Vec::new();
+            let mut neue: Vec<Geholt> = Vec::new();
             match &verweis.namen {
                 Ok(None) => {
                     for e in ladung
@@ -759,43 +940,71 @@ fn verknuepfe(ladung: &mut Ladung<'_>, verweise: &[Vec<Verweis>]) {
                         .map(|g| &g.eigene[..])
                         .unwrap_or_default()
                     {
-                        neue.push((
-                            e.gefaltet.clone(),
-                            verweis.von,
-                            verweis.bis,
-                            Some(ziel),
-                            e.name.clone(),
-                        ));
+                        neue.push(Geholt {
+                            lokal: e.gefaltet.clone(),
+                            von: verweis.von,
+                            bis: verweis.bis,
+                            fund: Some((ziel, e.gefaltet.clone())),
+                            name: e.name.clone(),
+                        });
                     }
                 }
                 Ok(Some(liste)) => {
-                    for (name, von, bis) in liste {
-                        let g = gefaltet(name).into_owned();
+                    for n in liste {
+                        let g = gefaltet(&n.name).into_owned();
                         let fund = finde(ladung, ziel, &g);
-                        neue.push((g, *von, *bis, fund, name.clone()));
+                        let (lokal, von, bis) = match &n.alias {
+                            Some((alias, von, bis)) => (gefaltet(alias).into_owned(), *von, *bis),
+                            None => (g, n.von, n.bis),
+                        };
+                        if fund.is_none() {
+                            ladung.fehler.push(Ladefehler {
+                                datei,
+                                von: n.von,
+                                bis: n.bis,
+                                ursache: NutzeFehler::UnbekannterBaustein {
+                                    name: n.name.clone(),
+                                    pfad: pfad_von(ziel),
+                                },
+                            });
+                            continue;
+                        }
+                        neue.push(Geholt {
+                            lokal,
+                            von,
+                            bis,
+                            fund,
+                            name: n.alias.as_ref().map_or(&n.name, |a| &a.0).clone(),
+                        });
                     }
                 }
                 Err(_) => {}
             }
-            for (g, von, bis, fund, name) in neue {
+            for geholt in neue {
                 let fehler = |ursache| Ladefehler {
                     datei,
-                    von,
-                    bis,
+                    von: geholt.von,
+                    bis: geholt.bis,
                     ursache,
                 };
-                let Some(fund) = fund else {
-                    ladung.fehler.push(fehler(NutzeFehler::UnbekannterBaustein {
-                        name,
-                        pfad: pfad_von(ziel),
-                    }));
+                let Some((ort, dort)) = geholt.fund else {
                     continue;
                 };
+                let g = geholt.lokal;
                 let eigener = ladung.dateien.get(datei).is_some_and(|d| d.hat(&g));
-                let anderer = importiert.get(&g).copied().filter(|d| *d != fund);
+                let anderer = herkunft
+                    .get(&g)
+                    .filter(|(d, n)| *d != ort || *n != dort)
+                    .map(|(d, n)| (*d, n.clone()));
                 let zwei = match anderer {
-                    Some(erste) => Some([pfad_von(erste), pfad_von(fund)]),
-                    None => eigener.then(|| [pfad_von(fund), pfad_von(datei)]),
+                    Some((erste, _)) if erste != ort => Some([pfad_von(erste), pfad_von(ort)]),
+                    Some(_) => {
+                        ladung
+                            .fehler
+                            .push(fehler(NutzeFehler::NameDoppelt { name: geholt.name }));
+                        continue;
+                    }
+                    None => eigener.then(|| [pfad_von(ort), pfad_von(datei)]),
                 };
                 if let Some(zwei) = zwei {
                     ladung
@@ -806,25 +1015,45 @@ fn verknuepfe(ladung: &mut Ladung<'_>, verweise: &[Vec<Verweis>]) {
                         }));
                     continue;
                 }
-                importiert.insert(g, fund);
+                importiert.insert(g.clone(), ort);
+                if dort == g {
+                    aliase.remove(&g);
+                } else {
+                    aliase.insert(g.clone(), dort.clone());
+                }
+                herkunft.insert(g, (ort, dort));
             }
         }
         if let Some(d) = ladung.dateien.get_mut(datei) {
             d.importiert = importiert;
+            d.aliase = aliase;
         }
     }
     // Gebraucht: alle eigenen und importierten Bausteine der gelesenen Datei und mittelbar
-    // die Bausteine ihrer Teile.
-    let mut offen: Vec<(usize, String)> = Vec::new();
+    // die Bausteine ihrer Teile, je mit dem Namen, unter dem sie gelesen werden.
+    let mut offen: Vec<(usize, String, String)> = Vec::new();
     if let Some(haupt) = ladung.dateien.first() {
-        offen.extend(haupt.eigene.iter().map(|e| (0, e.gefaltet.clone())));
-        offen.extend(haupt.importiert.iter().map(|(n, d)| (*d, n.clone())));
+        offen.extend(
+            haupt
+                .eigene
+                .iter()
+                .map(|e| (0, e.gefaltet.clone(), e.gefaltet.clone())),
+        );
+        for lokal in haupt.importiert.keys() {
+            if let Some((ort, dort)) = finde(ladung, 0, lokal) {
+                offen.push((ort, dort, lokal.clone()));
+            }
+        }
     }
-    while let Some((datei, name)) = offen.pop() {
+    while let Some((datei, name, als)) = offen.pop() {
         let Some(d) = ladung.dateien.get_mut(datei) else {
             continue;
         };
-        if !d.hat(&name) || !d.gebraucht.insert(name.clone()) {
+        if !d.hat(&name) {
+            continue;
+        }
+        d.gelesen_als.entry(name.clone()).or_default().insert(als);
+        if !d.gebraucht.insert(name.clone()) {
             continue;
         }
         let teile: Vec<String> = d
@@ -834,8 +1063,8 @@ fn verknuepfe(ladung: &mut Ladung<'_>, verweise: &[Vec<Verweis>]) {
             .flat_map(|e| e.teile.iter().cloned())
             .collect();
         for teil in teile {
-            if let Some(ort) = finde(ladung, datei, &teil) {
-                offen.push((ort, teil));
+            if let Some((ort, dort)) = finde(ladung, datei, &teil) {
+                offen.push((ort, dort, teil));
             }
         }
     }

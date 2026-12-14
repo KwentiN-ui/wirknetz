@@ -888,7 +888,11 @@ fn forme(text: &str) -> Form {
             }) => {
                 let namen = match namen {
                     crate::bibliothek::Namen::Alle => "*".to_owned(),
-                    crate::bibliothek::Namen::Liste(l) => l.join(", "),
+                    crate::bibliothek::Namen::Liste(l) => l
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 };
                 mit(wort.to_owned(), format!("\"{pfad}\": {namen}"))
             }

@@ -114,7 +114,7 @@ pub use bestes::{
     Suchbereich, SuchbereichFehler, Suche, Suchort, Suchstand, Tal, Variiert, Verletzt, Ziel,
     Zielrichtung, Zielwert,
 };
-pub use bibliothek::{NutzeFehler, Quelle};
+pub use bibliothek::{NutzeFehler, Quelle, STD, bibliothek_von, ist_bibliotheksname};
 pub use bild::{Abschnitt, Bildart, Bildelement, Hinweis, Hinweisursache};
 pub use einheit::{Bruch, Dimension, Einheit, EinheitFehler, Umrechnung};
 pub use fall::{
@@ -146,10 +146,11 @@ pub use lesen::{
     schluesselwoerter,
 };
 pub use modell::{
-    Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse,
-    Herkunft, Inhalt, Katalog, Modell, ModellBauer, ModellFehler, Nutzer, Punkt, Rand, StaerkePort,
-    TOLERANZ_MENGE, TeilKnoten, Uebergabe, Uebergaben, Uebergeben, Wertart, Wertemenge,
-    Wissensform, Zeilenwahl, Zelle, katalogspalte_name,
+    Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt, Beispielwert,
+    Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell, ModellBauer,
+    ModellFehler, Nutzer, Punkt, Rand, StaerkePort, TOLERANZ_MENGE, TeilKnoten, Uebergabe,
+    Uebergaben, Uebergeben, Wertart, Wertemenge, Wissensform, Zeilenwahl, Zelle,
+    katalogspalte_name,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,

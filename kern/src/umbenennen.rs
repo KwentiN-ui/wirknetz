@@ -225,7 +225,10 @@ fn vergeben(v: &Verzeichnis, nummer: usize, eintrag: &Eintrag, neu: &str) -> Opt
         }
         Info::Block { .. } => bereich.bloecke.get(neu).copied(),
         Info::Wert { auswahl } => v.wert_von(*auswahl, neu),
-        Info::Baustein { .. } => v.bausteine.get(neu).copied(),
+        // Vergeben in der gelesenen Datei oder in der des Bausteins.
+        Info::Baustein { .. } => v
+            .baustein_fuer(0, neu)
+            .or_else(|| v.baustein_fuer(eintrag.stelle.datei.nummer(), neu)),
         Info::Punkt => v.punkte.get(neu).copied(),
         Info::Datenreihe => v.daten.get(neu).copied(),
         Info::Frage => v.fragen.get(neu).copied(),
