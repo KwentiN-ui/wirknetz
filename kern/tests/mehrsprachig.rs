@@ -1,6 +1,7 @@
 //! Beschreibungen je Sprache: `de "…" en "…"` an Größen, Laufgrößen, Fragen und
 //! Anschlüssen; Fehler mit Korrektur; der Formatierer und das Speichern einer Frage
 //! behalten die übrigen Sprachen.
+#![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
 
 use std::collections::HashMap;
 
