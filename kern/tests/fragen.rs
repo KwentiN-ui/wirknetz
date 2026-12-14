@@ -306,11 +306,14 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
     // Tippfehler in Nachweis, Größe und Punkt: je ein Hinweis mit dem ähnlichen Namen.
     let vertippt = MESSGERAET
         .replace(
-            "checks Spannungsnachweis, Mindestbreite",
-            "checks Spannungsnachweis, Mindesbreite",
+            "checks    Spannungsnachweis, Mindestbreite",
+            "checks    Spannungsnachweis, Mindesbreite",
         )
-        .replace("find  eps, N, m", "find  epss, N, m")
-        .replace("find  S\n    start Bezug", "find  S\n    start Bezugg");
+        .replace("find      eps, N, m", "find      epss, N, m")
+        .replace(
+            "find      S\n    start     Bezug",
+            "find      S\n    start     Bezugg",
+        );
     let q = Quelltext::lies(&vertippt);
     let mut gelesen = q.modell();
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
@@ -546,7 +549,7 @@ fn umbau_fuehrt_die_frage_mit() {
     let text = zusammen.quelltext.schreibe();
     assert!(
         text.contains(
-            "E = 210e9[Pa]\n    known masse.rho = 7850[kg/m^3]\n    find  eps, N, masse.m\n"
+            "E = 210e9[Pa]\n    known     masse.rho = 7850[kg/m^3]\n    uncertain E = 200e9..215e9[Pa]\n    find      eps, N, masse.m\n"
         ),
         "{text}"
     );
@@ -571,16 +574,16 @@ fn umbau_fuehrt_die_frage_mit() {
     let mit_nachweis = q.fasse_zusammen(None, &menge, namen).unwrap();
     let text = mit_nachweis.quelltext.schreibe();
     assert!(
-        text.contains("    known  sig_zul = 250e6[Pa], br.b_min = 0.030[m]\n")
-            && text.contains("    checks Spannungsnachweis, br.Mindestbreite\n"),
+        text.contains("    known     sig_zul = 250e6[Pa], br.b_min = 0.030[m]\n")
+            && text.contains("    checks    Spannungsnachweis, br.Mindestbreite\n"),
         "{text}"
     );
     // Die Vorschläge hinter `nachweise` nennen auch den Nachweis im Teil.
     let offen = text.replace(
-        "    checks Spannungsnachweis, br.Mindestbreite\n",
-        "    checks \n",
+        "    checks    Spannungsnachweis, br.Mindestbreite\n",
+        "    checks    \n",
     );
-    let v = vorschlaege(&offen, "    checks ");
+    let v = vorschlaege(&offen, "    checks    ");
     assert_eq!(v.ort, Vorschlagsort::Nachweise);
     assert!(
         texte(&v).contains(&"br.Mindestbreite") && texte(&v).contains(&"Spannungsnachweis"),
@@ -605,14 +608,14 @@ fn umbau_fuehrt_die_frage_mit() {
         .quelltext
         .schreibe();
     assert!(
-        text.contains("    known  sig_zul = 250e6[Pa], b_min = 0.030[m]\n")
-            && text.contains("    checks Spannungsnachweis, Mindestbreite\n"),
+        text.contains("    known     sig_zul = 250e6[Pa], b_min = 0.030[m]\n")
+            && text.contains("    checks    Spannungsnachweis, Mindestbreite\n"),
         "{text}"
     );
     let zurueck = zusammen.quelltext.loese_auf(None, "masse").unwrap();
     let text = zurueck.quelltext.schreibe();
     assert!(
-        text.contains("E = 210e9[Pa]\n    known rho = 7850[kg/m^3]\n    find  eps, N, m\n"),
+        text.contains("E = 210e9[Pa]\n    known     rho = 7850[kg/m^3]\n    uncertain E = 200e9..215e9[Pa]\n    find      eps, N, m\n"),
         "{text}"
     );
     assert!(
@@ -813,7 +816,7 @@ fn schreibfehler_treffen_nur_die_frage() {
             + 1
     };
     // Ein unbekanntes Wort: der Fehler steht an seiner Zeile, ähnliche Wörter als Korrektur.
-    let text = MESSGERAET.replace("    find  eps, N, m", "    fnd eps, N, m");
+    let text = MESSGERAET.replace("    find      eps, N, m", "    fnd eps, N, m");
     let fehler = fehler_von(&text);
     assert_eq!(fehler.len(), 1);
     assert_eq!(fehler[0].0, zeile(&text, "fnd "));
@@ -851,8 +854,8 @@ fn schreibfehler_treffen_nur_die_frage() {
             },
         ),
         (
-            "    start Bezug\nend\n\nquestion Aus",
-            "    start Bezug\n\nquestion Aus",
+            "    start     Bezug\nend\n\nquestion Aus",
+            "    start     Bezug\n\nquestion Aus",
             FragenFehler::EndeFehlt,
         ),
     ] {
@@ -905,6 +908,8 @@ fn vorschlaege_im_abschnitt() {
         texte(&v),
         [
             "known",
+            "fixed",
+            "uncertain",
             "range",
             "find",
             "checks",

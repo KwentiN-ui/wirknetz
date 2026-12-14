@@ -14,7 +14,7 @@ use std::time::Instant;
 use wirknetz_kern::entwurf::Entwurf;
 use wirknetz_kern::quelltext::{Aenderungsfehler, Quelltext, Teilgroesse};
 use wirknetz_kern::{
-    Art, Groesse, LeseUrsache, Modell, NutzeFehler, Uebergeben, lies_modell, lies_modell_alles,
+    Groesse, LeseUrsache, Modell, NutzeFehler, Uebergeben, lies_modell, lies_modell_alles,
 };
 
 const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
@@ -153,7 +153,7 @@ fn zwei_teile_verbinden() {
     let platz = verbindung.angelegt.unwrap();
     assert_eq!(
         q.stueck(platz).unwrap().text(),
-        "quantity T        [N*m]           demand  \"Drehmoment am Ritzel\"\n"
+        "quantity T        [N*m]           \"Drehmoment am Ritzel\"\n"
     );
     let text = q.schreibe();
     assert!(text.contains("part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, T = T)\n"));
@@ -163,8 +163,8 @@ fn zwei_teile_verbinden() {
     assert_eq!(m.groesse_id("s1.T"), m.groesse_id("s2.T"));
     let t = m.groesse(m.groesse_id("T").unwrap()).unwrap();
     assert_eq!(
-        (t.einheit(), t.art(), t.beschreibung()),
-        ("N*m", Some(Art::Abzudecken), Some("Drehmoment am Ritzel"))
+        (t.einheit(), t.beschreibung()),
+        ("N*m", Some("Drehmoment am Ritzel"))
     );
     assert_eq!(m.uebergaben().groesse(m.groesse_id("T").unwrap()).len(), 2);
 

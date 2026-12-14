@@ -375,7 +375,7 @@ mod komma_tests {
     #[test]
     fn komma_in_zahl_aber_nicht_in_beschreibung() {
         assert_eq!(
-            komma_hinweis("quantity b [m] design 0,04..0,2 \"Breite\"").as_deref(),
+            komma_hinweis("quantity b [m] 0,04..0,2 \"Breite\"").as_deref(),
             Some(" Zahlen mit Dezimalpunkt schreiben: „0.04“ statt „0,04“.")
         );
         assert_eq!(komma_hinweis("quantity b [m] \"Maß 1,5 fach\""), None);

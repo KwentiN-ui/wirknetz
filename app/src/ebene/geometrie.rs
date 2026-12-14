@@ -289,8 +289,9 @@ pub fn nachbarn(lage: &Ebenenlage) -> Vec<Vec<usize>> {
     n
 }
 
-/// Je Knoten, ob er eine „innere“ Größe ist: ohne Art (folgt) und ohne Übergabe an ein
-/// Teil. Sie lässt sich ausblenden.
+/// Je Knoten, ob er eine „innere“ Größe ist: Sie verbindet mindestens zwei Knoten und ist
+/// keinem Teil übergeben. Sie lässt sich ausblenden; ein Ende des Netzes (eine Größe an nur
+/// einem Block, etwa eine Last) bleibt stehen.
 #[must_use]
 pub fn innen(lage: &Ebenenlage) -> Vec<bool> {
     let mut uebergeben = vec![false; lage.knoten.len()];
@@ -303,12 +304,12 @@ pub fn innen(lage: &Ebenenlage) -> Vec<bool> {
             }
         }
     }
+    let nachbarn = nachbarn(lage);
     lage.knoten
         .iter()
         .zip(uebergeben)
-        .map(|(k, u)| {
-            !u && matches!(&k.element, Ebenenelement::Groesse(g) if g.art == protokoll::Art::Folgt)
-        })
+        .zip(nachbarn)
+        .map(|((k, u), n)| !u && n.len() >= 2 && matches!(&k.element, Ebenenelement::Groesse(_)))
         .collect()
 }
 

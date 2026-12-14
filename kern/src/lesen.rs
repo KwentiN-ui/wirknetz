@@ -1,7 +1,7 @@
 //! Textformat `.wn` lesen.
 //!
 //! ```text
-//! quantity <name> [<einheit>] [design|demand|uncertain] [<von>..<bis>] [integer|from <wert>, ...] ["Beschreibung"]
+//! quantity <name> [<einheit>] [<von>..<bis>] [integer|from <wert>, ...] ["Beschreibung"]
 //! choice <Name>: <zeile>, <zeile>, ...
 //! catalog <Name>: <größe>, <größe>, ...
 //!   <zeile>: <wert>, <wert>, ...        (<zeile>: S235 oder "6204")
@@ -36,7 +36,7 @@
 //! einem Punkt.
 //! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht
 //! (dimensionslos: `[1]`),
-//! Art, Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
+//! Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
 //! `#` leitet einen Kommentar ein (außer in einer Beschreibung), Leerzeilen sind erlaubt.
 //! Größen dürfen in der Datei auch nach den Blöcken stehen, die sie benutzen:
 //! Zuerst werden alle `quantity`- und `choice`-Zeilen gelesen, dann die Kataloge, dann
@@ -178,8 +178,8 @@ use crate::frage::{FragenFehler, RohFrage, lies_fragen};
 use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId};
 use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
-    Art, Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
-    Wertemenge, Zeilenwahl, Zelle,
+    Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Wertemenge,
+    Zeilenwahl, Zelle,
 };
 use crate::symbol::{SymbolFehler, lies_symbol};
 use crate::textstelle::{
@@ -225,12 +225,6 @@ pub enum LeseUrsache {
     },
     /// Eine Beschreibung beginnt mit `"`, endet aber nicht damit.
     BeschreibungOffen,
-    /// Eine `quantity`-Zeile nennt eine zweite Art (`uncertain ... demand`): Eine Größe
-    /// hat genau eine.
-    ZweiteArt {
-        /// Das zweite Wort der Art, wie es dasteht.
-        wort: String,
-    },
     /// In einer `quantity`-Zeile steht ein Wert (`quantity s [Pa] 320e6`): Werte stehen in
     /// einem Block, einem Punkt oder der Frage, nicht bei der Größe.
     WertInGroesse {
@@ -486,7 +480,6 @@ impl LeseUrsache {
             | Self::EinheitLeer
             | Self::BereichUnlesbar { .. }
             | Self::BeschreibungOffen
-            | Self::ZweiteArt { .. }
             | Self::WertInGroesse { .. }
             | Self::FormelFehlt
             | Self::UnerwarteterText { .. }
@@ -604,13 +597,6 @@ impl fmt::Display for LeseUrsache {
                 f,
                 "Beschreibung endet nicht mit `\"`, z. B. \"Kraft am Rad\"",
                 "description does not end with `\"`, e.g. \"force at the wheel\""
-            ),
-            Self::ZweiteArt { wort } => schreibe!(
-                f,
-                "zweite Art \"{wort}\": eine Größe hat eine Art; für eine streuende Vorgabe: \
-                 `uncertain` mit Bereich, oder `demand` und in der Frage die Zeile `range`",
-                "second kind \"{wort}\": a quantity has one kind; for a scattering input: \
-                 `uncertain` with a range, or `demand` and the line `range` in the question"
             ),
             Self::WertInGroesse { wert } => schreibe!(
                 f,
@@ -806,7 +792,6 @@ impl Error for LeseFehler {
             | LeseUrsache::EinheitLeer
             | LeseUrsache::BereichUnlesbar { .. }
             | LeseUrsache::BeschreibungOffen
-            | LeseUrsache::ZweiteArt { .. }
             | LeseUrsache::WertInGroesse { .. }
             | LeseUrsache::FormelFehlt
             | LeseUrsache::UnerwarteterText { .. }
@@ -2720,31 +2705,6 @@ pub(crate) fn lies_groesse(rest: &str) -> Result<Groesse, Roh<'_>> {
     lies_groesse_teile(rest).map(|(groesse, _)| groesse)
 }
 
-/// Die Art, die ein Wort einer `quantity`-Zeile nennt.
-pub(crate) fn art_von(wort: &str) -> Option<Art> {
-    match wort {
-        "design" => Some(Art::Waehlbar),
-        "demand" => Some(Art::Abzudecken),
-        "uncertain" => Some(Art::Unsicher),
-        _ => None,
-    }
-}
-
-/// Eine Größe hat genau eine Art: Ein zweites Wort der Art vor der Beschreibung ist ein
-/// eigener Fehler, der den Weg nennt.
-fn zweite_art(rest: &str) -> Result<(), Roh<'_>> {
-    let wort = erstes_wort(rest).0;
-    match art_von(wort) {
-        Some(_) => Err(roh(
-            wort,
-            LeseUrsache::ZweiteArt {
-                wort: wort.to_owned(),
-            },
-        )),
-        None => Ok(()),
-    }
-}
-
 /// Name und `[Einheit]` einer Größenzeile: die Größe und der Text hinter der Klammer. Eine
 /// unlesbare Einheit wird an ihrer Stelle gemeldet.
 fn groesse_mit_einheit<'a>(name: &str, rest: &'a str) -> Result<(Groesse, &'a str), Roh<'a>> {
@@ -2805,21 +2765,10 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
     let mut rest = rest.trim_start();
 
     let (wort, danach) = erstes_wort(rest);
-    let art = art_von(wort);
-    if let Some(art) = art {
-        groesse = groesse.mit_art(art);
-        rest = danach;
-        zweite_art(rest)?;
-    }
-
-    let (wort, danach) = erstes_wort(rest);
     if let Some((von, bis)) = wort.split_once("..") {
         groesse = groesse.mit_bereich(lies_groessenbereich(wort, von, bis)?);
         teile.bereich = Some(wort);
         rest = danach;
-        if art.is_some() {
-            zweite_art(rest)?;
-        }
     }
 
     let (wort, danach) = erstes_wort(rest);
@@ -3299,7 +3248,6 @@ fn lies_zeile<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(), Roh<'a>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modell::Art;
 
     fn fehler(text: &str) -> LeseFehler {
         lies_modell(text).unwrap_err()
@@ -3310,17 +3258,16 @@ mod tests {
     #[test]
     fn liest_groesse_mit_allen_teilen() {
         let modell = lies_modell(
-            "# Kommentar\n\nquantity h_1 [mm] design 2..30 \"Höhe # mit Raute\" # Rest\n\
-             quantity S [N] demand\nquantity t [K] 1..2\nquantity u [N/mm^2] uncertain\n",
+            "# Kommentar\n\nquantity h_1 [mm] 2..30 \"Höhe # mit Raute\" # Rest\n\
+             quantity S [N]\nquantity t [K] 1..2\nquantity u [N/mm^2]\n",
         )
         .unwrap();
         let h = modell.groesse(modell.groesse_id("h_1").unwrap()).unwrap();
         assert_eq!(h.einheit(), "mm");
-        assert_eq!(h.art(), Some(Art::Waehlbar));
         assert_eq!(h.bereich().and_then(|b| b.geschlossen()), Some((2.0, 30.0)));
         assert_eq!(h.beschreibung(), Some("Höhe # mit Raute"));
         let s = modell.groesse(modell.groesse_id("S").unwrap()).unwrap();
-        assert_eq!((s.art(), s.bereich()), (Some(Art::Abzudecken), None));
+        assert_eq!(s.bereich(), None);
         let u = modell.groesse(modell.groesse_id("u").unwrap()).unwrap();
         assert_eq!(u.einheit(), "N/mm^2");
     }

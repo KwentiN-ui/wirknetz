@@ -6,7 +6,7 @@
 //! dort ein neuer Name, legt derselbe Schritt die Größe mit der passenden Einheit an.
 
 use dioxus::prelude::*;
-use protokoll::{Art, Befehl, BlockInfo, Blockstufe, GroesseInfo, Groessenangaben, Laufrolle};
+use protokoll::{Befehl, BlockInfo, Blockstufe, GroesseInfo, Groessenangaben, Laufrolle};
 
 use super::eigenschaften::{Karte, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
@@ -353,7 +353,6 @@ fn NeueRandbedingung(
             let neu = neu.as_ref().map(|n| Groessenangaben {
                 name: n.clone(),
                 einheit: neue_einheit.clone(),
-                art: Art::Folgt,
                 bereich: String::new(),
                 beschreibung: t!(
                     format!("Randwert {links}"),

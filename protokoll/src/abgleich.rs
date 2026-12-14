@@ -29,16 +29,6 @@ pub struct Datenreihe {
     pub zeilen: Liste<Vec<Zelle>>,
 }
 
-/// Eine Größe der Art "unsicher", als freie Größe vorgeschlagen, mit einem Startwert:
-/// Mitte ihres Bereichs (geometrisch), ohne Bereich 1.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StartVorschlag {
-    /// Die Größe.
-    pub groesse: GroesseInfo,
-    /// Vorgeschlagener Startwert.
-    pub start: f64,
-}
-
 /// Rolle einer Spalte im Abgleich.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SpaltenRolle {

@@ -428,8 +428,20 @@ impl Bestand {
                 Rolle::Frei => {}
             }
         }
+        // Streuende Größen mit ihrer Spanne; ohne lesbare Spanne tragen sie nichts bei.
+        let mut streuung = Vec::new();
+        for a in &frage.streuungen {
+            let id = groesse(&a.groesse)?;
+            if let Some(k) = a
+                .spanne()
+                .and_then(|(von, bis)| wirknetz_kern::Kastengroesse::neu(id, von, bis).ok())
+            {
+                streuung.push(k);
+            }
+        }
         let bloecke = zusatzbloecke(modell, &frage.zusatz)?;
         let kern_frage = wirknetz_kern::Frage::neu(bekannt, gesucht)
+            .mit_streuung(streuung)
             .mit_zusatzbloecken(bloecke)
             .map_err(|f| zusatz_fehler(frage.zusatz.last().map_or("", String::as_str), &f))?;
         // Zusatzblöcke tragen keinen Namen eines Modellblocks; der Name ist also eindeutig.

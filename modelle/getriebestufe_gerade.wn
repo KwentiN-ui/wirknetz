@@ -5,13 +5,13 @@
 # (Dynamikfaktor, Werkstoff) und ganzzahlige Zähnezahlen als Wahl.
 # Einheiten wie im alten Rechengang: Längen in m, Spannungen in MPa, ZE in sqrt(MPa)/1000.
 
-quantity T        [N*m]  demand  "Drehmoment am Ritzel"
-quantity n        [1/s]  demand  "Drehzahl des Ritzels"
-quantity z1       [1]    design    "Zähnezahl Ritzel"
-quantity z2       [1]    design    "Zähnezahl Rad"
-quantity m        [m]    design    "Modul"
-quantity a        [m]    design    "Achsabstand"
-quantity bw       [m]    design    "Gemeinsame Zahnbreite"
+quantity T        [N*m]          "Drehmoment am Ritzel"
+quantity n        [1/s]          "Drehzahl des Ritzels"
+quantity z1       [1]              "Zähnezahl Ritzel"
+quantity z2       [1]              "Zähnezahl Rad"
+quantity m        [m]              "Modul"
+quantity a        [m]              "Achsabstand"
+quantity bw       [m]              "Gemeinsame Zahnbreite"
 quantity alpha    [1]                "Eingriffswinkel"
 quantity KA       [1]                "Anwendungsfaktor"
 quantity KHb      [1]                "Breitenfaktor Flanke (Tabelle, Qualität)"

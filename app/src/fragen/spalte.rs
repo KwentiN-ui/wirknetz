@@ -4,9 +4,7 @@
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
-use protokoll::{
-    Art, Befehl, GespeicherteFrage, GroesseInfo, GroesseName, Liste, PunktInfo, Rolle,
-};
+use protokoll::{Befehl, GespeicherteFrage, GroesseInfo, GroesseName, Liste, PunktInfo, Rolle};
 
 use super::abschnitt::Reiter;
 use super::daten::{self, Angaben};
@@ -358,23 +356,11 @@ fn Speichern(stand: Fragestand, fragen: Vec<GespeicherteFrage>, formular: Signal
     }
 }
 
-/// Eine Art für die Suche aus dem Wert der Auswahl.
-fn art_aus(wert: &str) -> Option<Art> {
-    match wert {
-        "waehlbar" => Some(Art::Waehlbar),
-        "abzudecken" => Some(Art::Abzudecken),
-        "unsicher" => Some(Art::Unsicher),
-        "folgt" => Some(Art::Folgt),
-        _ => None,
-    }
-}
-
 /// Größen suchen und aufnehmen.
 #[component]
 fn Groessensuche() -> Element {
     let lage = Fragelage::hole();
     let mut text = use_signal(String::new);
-    let mut art = use_signal(|| None::<Art>);
     let treffer = use_abfrage(
         move || {
             let t = text();
@@ -385,7 +371,7 @@ fn Groessensuche() -> Element {
             let s = lage.stand()?;
             Some((
                 o.ordner,
-                daten::suchanfrage(&s.frage, &t, art()),
+                daten::suchanfrage(&s.frage, &t),
                 lage.ordnerstand(),
             ))
         },
@@ -403,15 +389,6 @@ fn Groessensuche() -> Element {
                     art: Feldart::Suche,
                     class: "breit",
                     platzhalter: t!("Größe suchen: Name oder Beschreibung", "Search quantity: name or description"),
-                }
-                select {
-                    title: t!("Nur Größen dieser Art", "Only quantities of this kind"),
-                    onchange: move |e: Event<FormData>| art.set(art_aus(&e.value())),
-                    option { value: "", {t!("jede Art", "any kind")} }
-                    option { value: "waehlbar", {t!("Entwurfsgrößen", "design variables")} }
-                    option { value: "unsicher", {t!("unsichere", "uncertain")} }
-                    option { value: "abzudecken", {t!("Anforderungen", "requirements")} }
-                    option { value: "folgt", {t!("ohne Art", "no kind")} }
                 }
             }
             match &*treffer.read() {
@@ -529,7 +506,7 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                     let vorschlag = antwortwert(&e.groesse).map(|x| format!("{x}"));
                     let berechnet = match wahl {
                         Rollenwahl::Gesucht => antwortwert(&e.groesse).map(|x| lesen::wert_text(x, info.as_ref())),
-                        Rollenwahl::Bekannt | Rollenwahl::Bereich | Rollenwahl::Frei => None,
+                        Rollenwahl::Bekannt | Rollenwahl::Bereich | Rollenwahl::Streut | Rollenwahl::Frei => None,
                     };
                     let g = e.groesse.clone();
                     let meldung = einheitfehler.read().get(&g).cloned();
@@ -539,6 +516,7 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                         (Rollenwahl::Bekannt, false) => "groesse bekannt",
                         (Rollenwahl::Frei, false) => "groesse frei",
                         (Rollenwahl::Bereich, false) => "groesse bekannt spannweite",
+                        (Rollenwahl::Streut, false) => "groesse bekannt streut",
                     };
                     let grenzen = info.as_ref().and_then(|i| i.bereich);
                     rsx! {
@@ -595,7 +573,7 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                                 super::schieber::Schieber { name: g.clone(), text: w.clone(), info: info.clone() }
                             }
                             if let Some(b) = spanne {
-                                Spannenfeld { name: g.clone(), von: b.von, bis: b.bis, info: info.clone(), einheitfehler }
+                                Spannenfeld { name: g.clone(), von: b.von, bis: b.bis, streut: wahl == Rollenwahl::Streut, info: info.clone(), einheitfehler }
                             }
                             if wahl == Rollenwahl::Bekannt {
                                 {
@@ -613,13 +591,15 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
     }
 }
 
-/// Die Spanne einer Größe über einem Bereich: von … bis …, beim Verlassen in die Einheit
-/// der Größe umgerechnet. Leer heißt: der Bereich im Modell.
+/// Die Spanne einer Größe über einem Bereich oder ihrer Streuung: von … bis …, beim
+/// Verlassen in die Einheit der Größe umgerechnet. Leer heißt beim Bereich: der Bereich im
+/// Modell.
 #[component]
 fn Spannenfeld(
     name: GroesseName,
     von: String,
     bis: String,
+    streut: bool,
     info: Option<GroesseInfo>,
     einheitfehler: Signal<HashMap<GroesseName, String>>,
 ) -> Element {
@@ -659,8 +639,12 @@ fn Spannenfeld(
     };
     rsx! {
         div { class: "spannenzeile",
-            title: t!("Die Frage läuft über diese Spanne; die übrigen Werkzeuge rechnen am Wert darüber.", "The question runs over this span; the other tools compute at the value above."),
-            span { class: "leise", {t!("über", "over")} }
+            title: if streut {
+                t!("Die Größe streut in dieser Spanne (Toleranz, Werkstoffkennwert); die Antwort zeigt, wie weit sie sich dadurch bewegt. Gerechnet wird am Wert darüber.", "The quantity scatters within this span (tolerance, material value); the answer shows how far it moves. Computed at the value above.")
+            } else {
+                t!("Die Frage läuft über diese Spanne; die übrigen Werkzeuge rechnen am Wert darüber.", "The question runs over this span; the other tools compute at the value above.")
+            },
+            span { class: "leise", if streut { {t!("streut", "scatters")} } else { {t!("über", "over")} } }
             {feld(false, von)}
             span { "…" }
             {feld(true, bis)}
@@ -872,7 +856,7 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
             let s = lage.stand()?;
             Some((
                 o.ordner,
-                daten::suchanfrage(&s.frage, &t, None),
+                daten::suchanfrage(&s.frage, &t),
                 lage.ordnerstand(),
             ))
         },

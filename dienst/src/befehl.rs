@@ -11,8 +11,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use protokoll::{
-    Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag,
-    Groessenangaben,
+    Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag, Groessenangaben,
 };
 use wirknetz_kern::ausdruck::{KONSTANTEN, ist_funktionsname};
 use wirknetz_kern::bild::Bildart;
@@ -263,12 +262,6 @@ fn groesse(name: &str, a: &Groessenangaben, im_baustein: bool) -> Result<Groesse
         a.einheit.trim()
     };
     let mut g = Groesse::neu(name.trim(), einheit).mit_anschluss(a.anschluss && im_baustein);
-    match a.art {
-        Art::Waehlbar => g = g.mit_art(wirknetz_kern::Art::Waehlbar),
-        Art::Abzudecken => g = g.mit_art(wirknetz_kern::Art::Abzudecken),
-        Art::Unsicher => g = g.mit_art(wirknetz_kern::Art::Unsicher),
-        Art::Folgt => {}
-    }
     if let Some(b) = bereich(&a.bereich)? {
         g = g.mit_bereich(b);
     }
@@ -367,7 +360,6 @@ fn grenzgroessen_anlegen(
         let neu = Groessenangaben {
             name: grenze.to_owned(),
             einheit: angaben.einheit.clone(),
-            art: Art::Folgt,
             bereich: String::new(),
             beschreibung: if unten {
                 t!(format!("Anfang von {lauf}"), format!("Start of {lauf}"))
@@ -2043,12 +2035,6 @@ fn teilgroesse_angaben(
     Some(Groessenangaben {
         name: g.name().to_owned(),
         einheit: g.einheit().to_owned(),
-        art: match g.art() {
-            Some(wirknetz_kern::Art::Waehlbar) => Art::Waehlbar,
-            Some(wirknetz_kern::Art::Abzudecken) => Art::Abzudecken,
-            Some(wirknetz_kern::Art::Unsicher) => Art::Unsicher,
-            None => Art::Folgt,
-        },
         bereich: g
             .bereich()
             .map(|b| b.text(|w| w.to_string()))
@@ -2558,25 +2544,11 @@ fn katalog_aendern(
         } => {
             let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
-            // K4: Setzen Punkte die Größe schon, oder ist sie abzudecken, sagt es der Hinweis.
+            // K4: Setzen Punkte die Größe schon, sagt es der Hinweis.
             let punkte = punkte_mit_wert(q, groesse);
-            let abzudecken = q.modell().modell.is_some_and(|m| {
-                m.groesse_id(groesse)
-                    .and_then(|g| m.groesse(g))
-                    .is_some_and(|g| g.art() == Some(wirknetz_kern::Art::Abzudecken))
-            });
             q.fuege_katalogspalte_ein(ebene, katalog, groesse, &werte)
                 .map_err(|f| aus_kern(&f))?;
-            if abzudecken {
-                hinweis = t!(
-                    format!(
-                        "{groesse} ist als demand eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
-                    ),
-                    format!(
-                        "{groesse} is a demand, a requirement from outside; a catalog does not fix it otherwise."
-                    )
-                );
-            } else if !punkte.is_empty() {
+            if !punkte.is_empty() {
                 hinweis = t!(
                     format!(
                         "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",

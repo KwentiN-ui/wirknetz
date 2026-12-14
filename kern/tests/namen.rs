@@ -260,7 +260,7 @@ fn namensregeln_und_schluesselwoerter() {
         );
     }
     let modell = lies_modell(
-        "quantity σ_zul [1] design\nquantity Zähnezahl [1] design\nquantity η [1]\n\
+        "quantity σ_zul [1]\nquantity Zähnezahl [1]\nquantity η [1]\n\
          block A: η = σ_zul*Zähnezahl\nblock B: depends η, σ_zul\nblock C: scaling η^1 * Zähnezahl^-1\n\
          data R: σ_zul, η\nuncertainty R: 1, -\nrow R: 2, 3\nuncertainty Q: 1\n",
     );
@@ -270,7 +270,7 @@ fn namensregeln_und_schluesselwoerter() {
         LeseUrsache::UnbekannteDatenreihe { .. }
     ));
     let modell = lies_modell(
-        "quantity σ_zul [1] design\nquantity Zähnezahl [1] design\nquantity η [1]\n\
+        "quantity σ_zul [1]\nquantity Zähnezahl [1]\nquantity η [1]\n\
          block A: η = σ_zul*Zähnezahl\nblock B: depends η, σ_zul\nblock C: scaling η^1 * Zähnezahl^-1\n\
          data R: σ_zul, η\nuncertainty R: 1, -\nrow R: 2, 3\n",
     )

@@ -2714,7 +2714,6 @@ impl Bestand {
             };
             for (i, r) in oben.roh.iter().enumerate() {
                 if let Ebenenelement::Groesse(g) = &r.element
-                    && g.art == protokoll::Art::Folgt
                     && !in_frage.contains(g.name.als_str())
                     && an_block(i)
                 {

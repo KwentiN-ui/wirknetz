@@ -15,7 +15,7 @@ fn schluesselwoerter_in_beiden_schreibweisen() {
     }
     // Die Anordnung steht nicht im Text: `layout` ist kein Schlüsselwort.
     assert!(!w.zeilenanfang.contains(&"layout"));
-    for wort in ["design", "design", "depends", "over", "demand"] {
+    for wort in ["depends", "over", "integer"] {
         assert!(w.ueberall.contains(&wort), "{wort} fehlt");
     }
 }

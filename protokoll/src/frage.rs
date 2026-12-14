@@ -2,7 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::antwort::Art;
 use crate::kennung::{BlockName, GroesseName, ModellName, PunktName};
 
 /// Rolle einer Größe in einer Frage.
@@ -48,6 +47,15 @@ pub struct Frage {
     /// mit dem Wert, an dem die übrigen Werkzeuge rechnen.
     #[serde(default)]
     pub bereiche: Vec<Bereichsangabe>,
+    /// Bekannte Größen, die um ihren Wert streuen (`uncertain`), mit der Spanne, in der
+    /// der wahre Wert liegen kann. Jede steht zugleich unter [`Frage::groessen`] als
+    /// bekannt (oder ist eine Katalogspalte); die Antwort zeigt das Unschärfe-Band.
+    #[serde(default)]
+    pub streuungen: Vec<Bereichsangabe>,
+    /// Bekannte Größen, die in dieser Frage fest bleiben (`fixed`): ohne Schieber, nicht
+    /// im Einfluss. Jede steht zugleich unter [`Frage::groessen`] als bekannt.
+    #[serde(default)]
+    pub konstanten: Vec<GroesseName>,
 }
 
 /// Eine bekannte Größe über einer Spanne, die Grenzen als Text wie eingegeben; beide leer
@@ -109,6 +117,10 @@ const ZUSATZ: &str = "zusatz";
 const WAHL: &str = "wahl";
 /// Schlüssel einer Größe über einem Bereich (mehrfach), Wert `Q:1000..5000`.
 pub const BEREICH_SCHLUESSEL: &str = "bereich";
+/// Schlüssel einer streuenden Größe (mehrfach), Wert `E:200e9..215e9`.
+pub const STREUT: &str = "streut";
+/// Schlüssel einer festen Größe (mehrfach), Wert der Name.
+pub const KONSTANT: &str = "konstant";
 
 impl Frage {
     /// Leere Frage an ein Modell.
@@ -122,7 +134,21 @@ impl Frage {
             zusatz: Vec::new(),
             wahlen: Vec::new(),
             bereiche: Vec::new(),
+            streuungen: Vec::new(),
+            konstanten: Vec::new(),
         }
+    }
+
+    /// Die Spanne einer streuenden Größe.
+    #[must_use]
+    pub fn streuung(&self, g: &GroesseName) -> Option<&Bereichsangabe> {
+        self.streuungen.iter().find(|b| b.groesse == *g)
+    }
+
+    /// Ob eine Größe in dieser Frage fest bleibt.
+    #[must_use]
+    pub fn ist_konstant(&self, g: &GroesseName) -> bool {
+        self.konstanten.contains(g)
     }
 
     /// Die Spanne einer Größe über einem Bereich.
@@ -168,6 +194,8 @@ impl Frage {
                 .iter()
                 .map(|b| (BEREICH_SCHLUESSEL, b.als_wert())),
         );
+        paare.extend(self.streuungen.iter().map(|b| (STREUT, b.als_wert())));
+        paare.extend(self.konstanten.iter().map(|g| (KONSTANT, g.to_string())));
         paare.extend(self.zusatz.iter().map(|z| (ZUSATZ, z.clone())));
         paare.extend(
             self.wahlen
@@ -213,6 +241,18 @@ impl Frage {
                             auswahl: crate::AuswahlName::neu(auswahl.trim()),
                             zeile: crate::ZeilenName::neu(zeile.trim()),
                         });
+                    }
+                }
+                STREUT => {
+                    let b = Bereichsangabe::aus_wert(wert);
+                    if !b.groesse.als_str().is_empty() && frage.streuung(&b.groesse).is_none() {
+                        frage.streuungen.push(b);
+                    }
+                }
+                KONSTANT => {
+                    let g = GroesseName::neu(wert.trim());
+                    if !g.als_str().is_empty() && !frage.ist_konstant(&g) {
+                        frage.konstanten.push(g);
                     }
                 }
                 BEREICH_SCHLUESSEL => {
@@ -289,8 +329,6 @@ pub struct SuchAnfrage {
     pub modell: ModellName,
     /// Suchtext; Groß- und Kleinschreibung zählt nicht.
     pub text: String,
-    /// Nur Größen dieser Art; bei der Suche nach Blöcken ohne Bedeutung.
-    pub art: Option<Art>,
     /// Größen, die schon in der Auflistung stehen; sie zählen nicht als Treffer.
     /// Bei der Suche nach Blöcken ohne Bedeutung.
     pub ohne: Vec<GroesseName>,
@@ -376,6 +414,8 @@ mod tests {
                 zeile: crate::ZeilenName::neu("S355"),
             }],
             bereiche: Vec::new(),
+            streuungen: vec![Bereichsangabe::aus_wert("E:200e9..215e9")],
+            konstanten: vec![GroesseName::neu("S")],
         };
         let paare = frage.als_abfrage();
         let zurueck = Frage::aus_abfrage(

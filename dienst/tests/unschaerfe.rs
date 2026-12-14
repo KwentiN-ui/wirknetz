@@ -26,6 +26,8 @@ fn toleranz() -> Frage {
     for b in &bekannt {
         paare.push(("bekannt", b));
     }
+    paare.push(("streut", "E:200e9..215e9"));
+    paare.push(("streut", "sig_zul:230e6..260e6"));
     paare.push(("gesucht", "eps"));
     paare.push(("nachweis", "Spannungsnachweis"));
     paare.push(("start", "Bezug"));

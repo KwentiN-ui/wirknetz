@@ -1,9 +1,9 @@
 //! Unschärfe einer Antwort: Wie weit bewegen sich die Ergebnisse, wenn die unsicheren
 //! bekannten Größen ihren Bereich durchlaufen?
 //!
-//! Eine bekannte Größe der Art `uncertain` mit Bereich im Modell
-//! (`quantity mu [1] uncertain 0.1..0.2`) ist in der Frage bekannt mit ihrem Wert; ihr
-//! Bereich ist die Spanne, in der der wahre Wert liegen kann. Die [`Unschaerfesuche`]
+//! Eine Frage nennt streuende Größen unter `uncertain` mit ihrer Spanne
+//! (`uncertain mu = 0.1..0.2`); in der Frage sind sie bekannt mit ihrem Wert (oder als
+//! Katalogspalte), die Spanne ist der Bereich, in dem der wahre Wert liegen kann. Die [`Unschaerfesuche`]
 //! rechnet über dem Kasten aller dieser Bereiche ([`crate::kasten`]) je gesuchter Größe
 //! und je Nachweis das Band und dazu je unsicherer Größe das Band, wenn nur sie läuft
 //! (ihr Anteil). Ein eigener Aufruf: Die [`crate::Antwort`] selbst rechnet nichts davon
@@ -16,7 +16,6 @@ use crate::kasten::{
     KastenFehler, Kastenergebnis, Kastengroesse, Kastenstand, Kastenstelle, Kastensuche,
     Kastenziel, Zielband, erfuellt, spaltenwert,
 };
-use crate::modell::Art;
 use crate::rechnen::Belegung;
 use crate::struktur::GepruefteFrage;
 use crate::zusatz::Blockkennung;
@@ -39,21 +38,21 @@ pub enum Bandzustand {
 /// Ausschnitt den Wert der gewählten Zeile liefern), nach dem, was sie zum Band beitragen.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Unsichere {
-    /// Der Kasten: je unsicherer bekannter Größe mit Bereich ihre Spanne (der Bereich,
-    /// erweitert um den Wert der Frage, wenn er außerhalb liegt).
+    /// Der Kasten: je streuender Größe ihre Spanne, erweitert um den Wert der Frage, wenn
+    /// er außerhalb liegt.
     pub kasten: Vec<Kastengroesse>,
-    /// Unsichere bekannte Größen ohne Bereich mit beiden Grenzen (keiner oder ein offener
-    /// wie `0..`): Sie tragen nichts zum Band bei.
-    pub ohne_bereich: Vec<GroesseId>,
-    /// Größen, deren Wert in der Frage außerhalb ihres Bereichs liegt: Die Spanne einer
-    /// bekannten Größe ist um den Wert erweitert; eine Katalogspalte steht nicht im Kasten
-    /// (mit dem Zeilenwert außerhalb ihres Bereichs ist die Frage nicht rechenbar).
+    /// Streuende Größen, die in der Frage weder bekannt sind noch als Katalogspalte einen
+    /// Wert bekommen: Sie tragen nichts zum Band bei.
+    pub ohne_wert: Vec<GroesseId>,
+    /// Größen, deren Wert in der Frage (oder Zeilenwert einer Katalogspalte) außerhalb
+    /// ihrer Spanne liegt: Die Spanne ist um den Wert erweitert.
     pub ausserhalb: Vec<GroesseId>,
 }
 
 impl Unsichere {
-    /// Die unsicheren bekannten Größen der Frage an der Belegung. `ohne` läuft nicht mit
-    /// (die Achse eines Verlaufs).
+    /// Die streuenden Vorgaben der Frage ([`GepruefteFrage::streuung`]) an der Belegung:
+    /// bekannte Größen und Katalogspalten, die im Ausschnitt den Wert der gewählten Zeile
+    /// liefern. `ohne` läuft nicht mit (die Achse eines Verlaufs).
     #[must_use]
     pub fn der_frage(
         frage: &GepruefteFrage<'_>,
@@ -61,58 +60,26 @@ impl Unsichere {
         ohne: Option<GroesseId>,
     ) -> Self {
         let mut unsichere = Self::default();
-        for &g in frage.bekannt() {
-            let Some(groesse) = frage.groesse(g) else {
-                continue;
-            };
-            if groesse.art() != Some(Art::Unsicher) || ohne == Some(g) {
+        for &spanne in frage.streuung() {
+            let g = spanne.groesse();
+            if ohne == Some(g) {
                 continue;
             }
-            let Some((bereich, (unten, oben))) = groesse
-                .bereich()
-                .and_then(|b| b.geschlossen().map(|grenzen| (b, grenzen)))
-            else {
-                unsichere.ohne_bereich.push(g);
-                continue;
+            // Eine streuende Katalogspalte ist keine bekannte Größe, aber eine Vorgabe: Sie
+            // läuft um den Wert der gewählten Zeile.
+            let wert = if frage.bekannt().contains(&g) {
+                belegung.wert(g)
+            } else {
+                spaltenwert(frage, belegung, g)
             };
-            let Ok(mut spanne) = Kastengroesse::neu(g, unten, oben) else {
-                continue;
-            };
-            if let Some(wert) = belegung.wert(g)
-                && !bereich.enthaelt(wert)
-            {
-                spanne = spanne.erweitert_um(wert);
-                unsichere.ausserhalb.push(g);
-            }
-            unsichere.kasten.push(spanne);
-        }
-        // Eine unsichere Katalogspalte ist keine bekannte Größe, aber eine Vorgabe: Sie
-        // läuft um den Wert der gewählten Zeile.
-        for g in frage.unbekannte() {
-            let Some(groesse) = frage.groesse(g) else {
-                continue;
-            };
-            if groesse.art() != Some(Art::Unsicher) || ohne == Some(g) {
-                continue;
-            }
-            let Some(wert) = spaltenwert(frage, belegung, g) else {
-                continue;
-            };
-            let Some((bereich, (unten, oben))) = groesse
-                .bereich()
-                .and_then(|b| b.geschlossen().map(|grenzen| (b, grenzen)))
-            else {
-                unsichere.ohne_bereich.push(g);
-                continue;
-            };
-            // Der Bereich begrenzt die Spalte als Unbekannte: Mit einem Zeilenwert außerhalb
-            // ist schon die Frage nicht rechenbar, die Spanne lässt sich nicht erweitern.
-            if !bereich.enthaelt(wert) {
-                unsichere.ausserhalb.push(g);
-                continue;
-            }
-            if let Ok(spanne) = Kastengroesse::neu(g, unten, oben) {
-                unsichere.kasten.push(spanne);
+            match wert {
+                None if !frage.bekannt().contains(&g) => unsichere.ohne_wert.push(g),
+                // Liegt der Wert der Frage außerhalb, wird die Spanne um ihn erweitert.
+                Some(w) if w < spanne.von() || w > spanne.bis() => {
+                    unsichere.kasten.push(spanne.erweitert_um(w));
+                    unsichere.ausserhalb.push(g);
+                }
+                _ => unsichere.kasten.push(spanne),
             }
         }
         unsichere
@@ -125,7 +92,7 @@ pub struct Unschaerfeantwort {
     gesamt: Kastenergebnis,
     /// Je unsicherer Größe das Ergebnis, wenn nur sie läuft; leer bei nur einer Größe.
     einzeln: Vec<(GroesseId, Kastenergebnis)>,
-    ohne_bereich: Vec<GroesseId>,
+    ohne_wert: Vec<GroesseId>,
     ausserhalb: Vec<GroesseId>,
 }
 
@@ -205,16 +172,15 @@ impl Unschaerfeantwort {
         ))
     }
 
-    /// Unsichere bekannte Größen ohne Bereich: Sie tragen nichts bei; die Oberfläche
-    /// bietet dort an, einen Bereich zu setzen ([`crate::quelltext::Quelltext::setze_bereich`]).
+    /// Streuende Größen ohne Wert in der Frage (weder bekannt noch Katalogspalte): Sie
+    /// tragen nichts bei.
     #[must_use]
-    pub fn ohne_bereich(&self) -> &[GroesseId] {
-        &self.ohne_bereich
+    pub fn ohne_wert(&self) -> &[GroesseId] {
+        &self.ohne_wert
     }
 
-    /// Größen, deren Wert in der Frage außerhalb ihres Bereichs liegt: Das Band ist um
-    /// den Wert erweitert. Eine unsichere Katalogspalte, deren Zeilenwert außerhalb liegt,
-    /// steht auch hier; mit ihr ist die Frage nicht rechenbar.
+    /// Größen, deren Wert in der Frage (oder Zeilenwert einer Katalogspalte) außerhalb
+    /// ihrer Spanne liegt: Das Band ist um den Wert erweitert.
     #[must_use]
     pub fn ausserhalb(&self) -> &[GroesseId] {
         &self.ausserhalb
@@ -226,7 +192,7 @@ impl Unschaerfeantwort {
 pub struct Unschaerfesuche<'f, 'm> {
     gesamt: Kastensuche<'f, 'm>,
     einzeln: Vec<(GroesseId, Kastensuche<'f, 'm>)>,
-    ohne_bereich: Vec<GroesseId>,
+    ohne_wert: Vec<GroesseId>,
     ausserhalb: Vec<GroesseId>,
     grenze: u64,
 }
@@ -268,7 +234,7 @@ impl<'f, 'm> Unschaerfesuche<'f, 'm> {
         Ok(Self {
             gesamt,
             einzeln,
-            ohne_bereich: unsichere.ohne_bereich,
+            ohne_wert: unsichere.ohne_wert,
             ausserhalb: unsichere.ausserhalb,
             grenze,
         })
@@ -333,7 +299,7 @@ impl<'f, 'm> Unschaerfesuche<'f, 'm> {
                 .iter()
                 .map(|(g, s)| (*g, s.ergebnis()))
                 .collect(),
-            ohne_bereich: self.ohne_bereich.clone(),
+            ohne_wert: self.ohne_wert.clone(),
             ausserhalb: self.ausserhalb.clone(),
         }
     }

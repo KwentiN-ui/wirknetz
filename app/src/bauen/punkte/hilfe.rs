@@ -273,7 +273,6 @@ mod tests {
             art: Gitterart::Groesse(GroesseInfo {
                 name: GroesseName::neu("b"),
                 einheit: "m".into(),
-                art: protokoll::Art::Waehlbar,
                 beschreibung: "Breite".into(),
                 bereich: None,
                 wertart: protokoll::Wertart::Positiv,

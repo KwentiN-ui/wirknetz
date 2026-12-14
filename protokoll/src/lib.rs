@@ -55,11 +55,11 @@ mod werkzeug;
 
 pub use abgleich::{
     AbgleichAnfrage, AbgleichAntwort, Begrenzung, Datenreihe, Festlegung, FreiesErgebnis, Freiheit,
-    Halt, Kurve, Kurvenpunkt, Rand, SpaltenRolle, Stand, StartVorschlag, Vergleich, Zelle,
+    Halt, Kurve, Kurvenpunkt, Rand, SpaltenRolle, Stand, Vergleich, Zelle,
 };
 pub use antwort::{
-    Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, Bereich, Bewertung,
-    BlockForm, BlockInfo, Einfluss, Ergebnis, Grenzen, GroesseInfo, LadeFehler, Laufrolle, Liste,
+    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Bereich, Bewertung, BlockForm,
+    BlockInfo, Einfluss, Ergebnis, Grenzen, GroesseInfo, LadeFehler, Laufrolle, Liste,
     ModellEintrag, ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert,
     Reichweite, Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
     Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,
@@ -111,8 +111,8 @@ pub use fall::{
 };
 pub use fehler::{Betroffen, Fehlt, FrageFehler, Kennung};
 pub use frage::{
-    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, Frage, Rolle, SuchAnfrage, dezimalpunkt,
-    zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
+    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, Frage, KONSTANT, Rolle, STREUT, SuchAnfrage,
+    dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 pub use frueh::{
     Fruehergebnis, Kennzeichnung, NichtBewertet, OhneZahl, Tendenz, Tendenzzeile, Wissensform,

@@ -44,6 +44,8 @@ fn frage(bekannt: &[(&str, &str)], form: Option<&str>) -> Frage {
             .into_iter()
             .collect(),
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 

@@ -355,13 +355,9 @@ fn nichts_zu_folgefehlern_und_fremden_dateien() {
 #[test]
 fn korrekturen_aus_der_zeile() {
     const AB: &str = "quantity a [m] \"x\"\nquantity b [m] \"y\"\n";
-    let faelle: [(String, &str); 15] = [
+    let faelle: [(String, &str); 14] = [
         ("quantity a [] \"x\"".into(), "quantity a [1] \"x\""),
         ("quantity a [m] \"x".into(), "quantity a [m] \"x\""),
-        (
-            "quantity a [m] design demand \"x\"".into(),
-            "quantity a [m] design \"x\"",
-        ),
         (
             "quantity a [m] Kraft am Rad".into(),
             "quantity a [m] \"Kraft am Rad\"",

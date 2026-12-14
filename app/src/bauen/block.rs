@@ -65,12 +65,7 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
         unter || (s != Stufe::Formel && Some(s) == jetzt && offen)
     };
     let klick = {
-        let (setze, groessen, stufe, karte) = (
-            setze.clone(),
-            groessen.clone(),
-            stufe.clone(),
-            karte.clone(),
-        );
+        let (setze, groessen, stufe) = (setze.clone(), groessen.clone(), stufe.clone());
         move |s: Stufe| {
             if Some(s) == jetzt {
                 return;
@@ -121,7 +116,7 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
                     if formel.peek().is_empty() {
                         let vorschlag = exp
                             .as_deref()
-                            .and_then(|v| formel_vorschlag(v, |g| karte.folgt(g)))
+                            .and_then(|v| formel_vorschlag(v, |_| false))
                             .or_else(|| groessen.first().map(|g| format!("{g} = ")));
                         if let Some(v) = vorschlag {
                             formel.set(v);

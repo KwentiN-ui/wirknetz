@@ -176,9 +176,10 @@ pub struct Unschaerfeantwort {
     pub zustaende: Vec<(Blockkennung, Bandzustand)>,
     /// Je unsicherer Größe die Bänder, wenn nur sie läuft (ihr Anteil); leer bei nur einer.
     pub einzeln: Vec<(GroesseName, Kastenbaender)>,
-    /// Unsichere bekannte Größen ohne Bereich: Sie tragen nichts bei.
-    pub ohne_bereich: Vec<GroesseName>,
-    /// Größen, deren Wert außerhalb ihres Bereichs liegt: Die Spanne ist um ihn erweitert.
+    /// Streuende Größen ohne Wert in der Frage (weder bekannt noch Katalogspalte): Sie
+    /// tragen nichts bei.
+    pub ohne_wert: Vec<GroesseName>,
+    /// Größen, deren Wert außerhalb ihrer Spanne liegt: Die Spanne ist um ihn erweitert.
     pub ausserhalb: Vec<GroesseName>,
     /// Angaben zu den genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
@@ -194,11 +195,11 @@ impl Unschaerfeantwort {
             .map(|(_, z)| z)
     }
 
-    /// `true`, wenn es nichts zu zeigen gibt: keine unsichere Größe mit Bereich und keine
+    /// `true`, wenn es nichts zu zeigen gibt: keine streuende Größe mit Wert und keine
     /// ohne.
     #[must_use]
     pub fn leer(&self) -> bool {
-        self.gesamt.kasten.is_empty() && self.ohne_bereich.is_empty()
+        self.gesamt.kasten.is_empty() && self.ohne_wert.is_empty()
     }
 }
 

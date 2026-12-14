@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use protokoll::{
-    Art, AuswahlInfo, BlockForm, BlockInfo, Ebenenelement, Elementwert, GroesseInfo, Kasten,
-    Laufrolle, Symbolbild, Symbolform, Symboltextstueck, Teilanschluss, Teilnachweise,
-    Verwendungswerte, WerkzeugInfo, Zustand, zeichen_in,
+    AuswahlInfo, BlockForm, BlockInfo, Ebenenelement, Elementwert, GroesseInfo, Kasten, Laufrolle,
+    Symbolbild, Symbolform, Symboltextstueck, Teilanschluss, Teilnachweise, Verwendungswerte,
+    WerkzeugInfo, Zustand, zeichen_in,
 };
 
 use super::Bildlage;
@@ -252,15 +252,10 @@ pub fn teilmarke(nachweise: usize, am_punkt: Option<&Teilnachweise>) -> Option<(
     Some((text, verletzt))
 }
 
-/// Klasse eines Knotens nach Art.
+/// Klasse eines Knotens nach seinem Element.
 fn artklasse(element: &Ebenenelement) -> &'static str {
     match element {
-        Ebenenelement::Groesse(g) => match g.art {
-            Art::Waehlbar => "groesse art-waehlbar",
-            Art::Abzudecken => "groesse art-abzudecken",
-            Art::Unsicher => "groesse art-unsicher",
-            Art::Folgt => "groesse art-folgt",
-        },
+        Ebenenelement::Groesse(_) => "groesse",
         Ebenenelement::Block(b) if b.form == BlockForm::Ungleichung => "block nachweis",
         Ebenenelement::Block(_) => "block",
         Ebenenelement::Auswahl(_) => "auswahl",

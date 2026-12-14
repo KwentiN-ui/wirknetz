@@ -47,11 +47,11 @@ Ein Modell ist eine Textdatei `.wn`. Die Schlüsselwörter sind englisch, Namen 
 
 ```text
 # Zugstab: Durchmesser so wählen, dass die Spannung hält.
-quantity F        [N]    demand                  "Last"
-quantity d        [m]    design 0.001..0.1       "Durchmesser"
-quantity A        [m^2]                          "Querschnittsfläche"
-quantity sig      [Pa]                           "Spannung"
-quantity sig_zul  [Pa]   uncertain 180e6..220e6  "Zulässige Spannung"
+quantity F        [N]                 "Last"
+quantity d        [m]    0.001..0.1   "Durchmesser"
+quantity A        [m^2]               "Querschnittsfläche"
+quantity sig      [Pa]                "Spannung"
+quantity sig_zul  [Pa]                "Zulässige Spannung"
 
 block Querschnitt:       A = pi*d^2/4
 block Spannung:          sig = F/A
@@ -60,10 +60,12 @@ block Nachweis Spannung: sig <= sig_zul
 point Beispiel: F = 1000[N], d = 10[mm], sig_zul = 200[MPa]
 
 question Auslegung "Durchmesser für die Last bei gewählter Spannung"
-    known  F = 1000[N], sig = 150[MPa], sig_zul = 200[MPa]
-    find   d
-    checks Nachweis Spannung
-    start  Beispiel
+    known     F = 1000[N], sig = 150[MPa], sig_zul = 200[MPa]
+    fixed     F
+    uncertain sig_zul = 180..220[MPa]
+    find      d
+    checks    Nachweis Spannung
+    start     Beispiel
 end
 ```
 

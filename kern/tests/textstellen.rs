@@ -450,7 +450,7 @@ fn jeder_modellfehler_trifft_sein_stueck() {
     // entstehen nur über den ModellBauer mit fremden Kennungen, nie aus einem Text.
 }
 
-const STUFE: &str = "component S\nquantity x [m] design 1..2\nchoice W: p, q\nend\n";
+const STUFE: &str = "component S\nquantity x [m] 1..2\nchoice W: p, q\nend\n";
 
 #[test]
 fn jeder_bausteinfehler_trifft_sein_stueck() {
@@ -517,12 +517,6 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
         6,
         "x = y",
         L::Baustein(B::WertartUngleich { .. })
-    );
-    fall!(
-        s("quantity y [m] uncertain\npart t: S (x = y)\n"),
-        6,
-        "x = y",
-        L::Baustein(B::ArtWiderspruch { .. })
     );
     fall!(
         s("quantity y [m]\nquantity z [m]\npart t: S (x = y, x = z)\n"),

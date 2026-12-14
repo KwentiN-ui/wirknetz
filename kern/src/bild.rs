@@ -210,7 +210,7 @@ pub enum Hinweisursache {
         baustein: Option<String>,
     },
     /// Genau ein Block nennt die Größe, und sie ist weder Anschluss noch einem Teil
-    /// übergeben noch hat sie eine Art (`design`, `demand`, `uncertain`): Sie hat
+    /// übergeben: Sie hat
     /// keine Gegenwirkung. Das ist oft richtig (ein Eingang wie die Last, ein Ergebnis wie
     /// die Masse) und darum ein leiser Hinweis, den die Oberfläche getrennt und
     /// zurückhaltend zeigt. Die Stelle ist der Name der Größe.

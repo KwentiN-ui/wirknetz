@@ -1300,7 +1300,7 @@ impl Verzeichnis {
             Err(_) => return,
         };
         match zeile {
-            Fragezeile::Bekannt(paare) => {
+            Fragezeile::Bekannt(paare) | Fragezeile::Streuung(paare) => {
                 for paar in paare {
                     self.pfad(0, z, paar.name);
                 }
@@ -1314,7 +1314,7 @@ impl Verzeichnis {
                     }
                 }
             }
-            Fragezeile::Gesucht(namen) => {
+            Fragezeile::Gesucht(namen) | Fragezeile::Konstant(namen) => {
                 for name in namen {
                     self.pfad(0, z, name);
                 }

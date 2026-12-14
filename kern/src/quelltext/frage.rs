@@ -37,6 +37,14 @@ impl Quelltext {
         Frageentwurf {
             bekannt: entwurf.bekannt.iter().map(wert).collect(),
             bereiche: entwurf.bereiche.iter().map(spanne).collect(),
+            streuungen: entwurf
+                .streuungen
+                .iter()
+                .map(|(name, s)| {
+                    let (name, neu) = spanne(&(name.clone(), Some(s.clone())));
+                    (name, neu.unwrap_or_else(|| s.clone()))
+                })
+                .collect(),
             optimiert: entwurf.optimiert.iter().map(spanne).collect(),
             auslegungsfaelle: entwurf
                 .auslegungsfaelle

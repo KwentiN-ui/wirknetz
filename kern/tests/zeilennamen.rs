@@ -24,15 +24,15 @@ use wirknetz_kern::{
 /// Das Testmodell des Test-Threads (Lagerkatalog), mit den Zeilennamen der Praxis und
 /// jeder Stelle, an der der Text eine Zeile nennt.
 const LAGER: &str = r#"# Rillenkugellager und Schraube: Zeilen heißen wie im Katalog des Herstellers.
-quantity P_r  [N]       demand  "Äquivalente Lagerlast"
-quantity C    [N]               "Dynamische Tragzahl"
-quantity d_i  [mm]              "Bohrungsdurchmesser"
-quantity L10  [1]               "Lebensdauer in Millionen Umdrehungen"
-quantity Re   [N/mm^2]          "Streckgrenze"
-quantity d_g  [mm]              "Gewindedurchmesser"
-quantity P    [mm]              "Steigung"
-quantity W    [mm^3]            "Widerstandsmoment"
-quantity fz   [1]               "Zuschlag"
+quantity P_r  [N]       "Äquivalente Lagerlast"
+quantity C    [N]       "Dynamische Tragzahl"
+quantity d_i  [mm]      "Bohrungsdurchmesser"
+quantity L10  [1]       "Lebensdauer in Millionen Umdrehungen"
+quantity Re   [N/mm^2]  "Streckgrenze"
+quantity d_g  [mm]      "Gewindedurchmesser"
+quantity P    [mm]      "Steigung"
+quantity W    [mm^3]    "Widerstandsmoment"
+quantity fz   [1]       "Zuschlag"
 block Lebensdauer: L10 = (C/P_r)^3
 catalog Lager: C, d_i
     "6204": 13500, 20
@@ -571,7 +571,7 @@ fn auskunft_vorschlag_und_korrektur() {
 /// Text steht.
 fn ueberall(name: &str) -> String {
     let roh = format!(
-        r#"quantity P_r [N] demand "Last"
+        r#"quantity P_r [N] "Last"
 quantity C [N] "Tragzahl"
 quantity L10 [1] "Lebensdauer"
 quantity Re [1] "Streckgrenze"
@@ -939,38 +939,4 @@ fn korrektur_setzt_anfuehrungszeichen_an_allen_nennungen() {
         assert!(danach.fehler.is_empty(), "{:?}", danach.fehler);
     }
     assert_eq!(gelesen.fehler.len(), zeilen.len());
-}
-
-/// Eine Größe hat eine Art: Die zweite ist ein Lesefehler an ihrem Wort, der den Ausweg
-/// nennt; wer die Größe nutzt, meldet keinen eigenen Fehler.
-#[test]
-fn zweite_art_an_einer_groesse() {
-    let text = "quantity p [Pa] uncertain 150e5..170e5 demand \"Betriebsdruck\"\n\
-                quantity q [Pa] \"Folge\"\n\
-                block B: q = 2*p\n\
-                point P: p = 160e5[Pa]\n";
-    let gelesen = lies_modell_alles(text);
-    let eigene: Vec<_> = gelesen
-        .fehler
-        .iter()
-        .filter(|f| f.art == Fehlerart::Eigen)
-        .collect();
-    let [fehler] = eigene.as_slice() else {
-        panic!("{:?}", gelesen.fehler);
-    };
-    assert_eq!(stueck(text, fehler.stelle), "demand");
-    assert!(matches!(&fehler.ursache, LeseUrsache::ZweiteArt { wort } if wort == "demand"));
-    assert!(
-        fehler
-            .ursache
-            .to_string()
-            .contains("in der Frage die Zeile `range`")
-    );
-    // Dieselbe Meldung englisch, wenn die Anfrage Englisch ist.
-    let englisch =
-        wirknetz_sprache::mit(wirknetz_sprache::Sprache::En, || fehler.ursache.to_string());
-    assert!(
-        englisch.contains("the line `range` in the question"),
-        "{englisch}"
-    );
 }

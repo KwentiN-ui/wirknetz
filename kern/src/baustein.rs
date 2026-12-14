@@ -29,7 +29,7 @@ use crate::frage::{FRAGE, FragenFehler, RohFrage};
 use crate::id::{AuswahlId, BausteinId, Bausteinebene, GroesseId, Kennung, TypVec};
 use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, roh};
 use crate::modell::{
-    Art, Baustein, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge,
+    Baustein, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge,
     pruefe_groessenname,
 };
 use crate::symbol::{SYMBOL, Symbol, SymbolFehler};
@@ -125,20 +125,6 @@ pub enum BausteinFehler {
         aussen: String,
         /// Die Wertarten innen und außen.
         wertarten: [Wertart; 2],
-    },
-    /// Die Größe im Baustein und die Größe außen haben verschiedene Arten. Hat nur die
-    /// Größe im Baustein eine Art, gilt die (fehlende) Art außen.
-    ArtWiderspruch {
-        /// Das Teil.
-        teil: Box<str>,
-        /// Größe im Baustein.
-        innen: String,
-        /// Ihre Art.
-        art_innen: Art,
-        /// Größe außen.
-        aussen: String,
-        /// Ihre Art.
-        art_aussen: Art,
     },
     /// Dieselbe Größe im Baustein ist zweimal gleichgesetzt.
     InnenDoppelt {
@@ -282,19 +268,6 @@ impl fmt::Display for BausteinFehler {
                 "part \"{teil}\": {teil}.{innen} is {} and {aussen} is {}; equated quantities need the same value kind",
                 wertart_wort(*wertart_innen),
                 wertart_wort(*wertart_aussen)
-            ),
-            Self::ArtWiderspruch {
-                teil,
-                innen,
-                art_innen,
-                aussen,
-                art_aussen,
-            } => schreibe!(
-                f,
-                "Teil \"{teil}\": {teil}.{innen} ist {}, {aussen} ist {}, die Art kommt von außen",
-                "part \"{teil}\": {teil}.{innen} is {}, {aussen} is {}, the kind comes from outside",
-                art_wort(*art_innen),
-                art_wort(*art_aussen)
             ),
             Self::InnenDoppelt { teil, name } => schreibe!(
                 f,
@@ -1148,18 +1121,6 @@ pub(crate) fn lies_teil<'a>(
         };
         let innen_umgerechnet = innen_in(i, umrechnung).map_err(|f| roh(paar, f))?;
         let i = &innen_umgerechnet;
-        // Die Art kommt von außen: Widerspruch nur, wenn beide eine Art haben.
-        if let (Some(art), Some(art_aussen)) = (i.art(), a.art())
-            && art != art_aussen
-        {
-            return Err(am_paar(BausteinFehler::ArtWiderspruch {
-                teil: name.into_owned().into(),
-                innen: i.name().to_owned(),
-                art_innen: art,
-                aussen: a.name().to_owned(),
-                art_aussen,
-            }));
-        }
         let schnitt = schnitt(&name, i, a).an(paar)?;
         // Die Wertemenge kommt von innen, wenn außen stetig ist.
         let menge = match (i.wertemenge(), a.wertemenge()) {
@@ -1332,14 +1293,5 @@ fn wertart_wort(wertart: Wertart) -> &'static str {
     match wertart {
         Wertart::Positiv => t!("positiv", "positive"),
         Wertart::MitVorzeichen => t!("mit Vorzeichen", "signed"),
-    }
-}
-
-/// Für Meldungen: eine Art als Wort der Datei.
-fn art_wort(art: Art) -> &'static str {
-    match art {
-        Art::Waehlbar => "design",
-        Art::Abzudecken => "demand",
-        Art::Unsicher => "uncertain",
     }
 }
