@@ -1,6 +1,5 @@
 //! Befehle aus dem Bild einer Ebene (GUI Scheibe 2): Vertrag zwischen Oberfläche, Dienst und
-//! Kern. Jeder Befehl ist ein Stand; abgelehnt wird, was einen eigenen Fehler ergäbe; die
-//! Lage aus dem Text bestimmt das Bild.
+//! Kern. Jeder Befehl ist ein Stand; abgelehnt wird, was einen eigenen Fehler ergäbe.
 #![expect(
     clippy::unwrap_used,
     reason = "Tests dürfen bei verletzter Annahme abbrechen"
@@ -11,8 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use dienst::{Ablage, Ordner, Quelle};
 use protokoll::{
-    Art, BausteinName, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, DateiPfad,
-    EbenenAnfrage, Ebenenelement, Ebeneninhalt, Ebenenwahl, Groessenangaben, Laufrolle, Ortwunsch,
+    BausteinName, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, DateiPfad, EbenenAnfrage,
+    Ebenenelement, Ebeneninhalt, Ebenenwahl, Groessenangaben, Laufrolle,
 };
 
 #[derive(Clone, Default)]
@@ -72,79 +71,12 @@ fn angaben(name: &str) -> Groessenangaben {
     Groessenangaben {
         name: name.to_owned(),
         einheit: "kW".to_owned(),
-        art: Art::Waehlbar,
         bereich: String::new(),
         beschreibung: "Leistung".to_owned(),
         anschluss: false,
         lauf: Laufrolle::Keine,
         menge: None,
     }
-}
-
-#[test]
-fn lage_ziehen_und_bild_folgt() {
-    let (ord, speicher) = ordner();
-    let erg = befehl(
-        &ord,
-        "m.wn",
-        Ebenenwahl::Oberste,
-        Befehl::Lage(vec![
-            Ortwunsch {
-                element: "groesse:F".to_owned(),
-                x: 100,
-                y: 40,
-            },
-            Ortwunsch {
-                element: "block:Spannung".to_owned(),
-                x: 300,
-                y: 40,
-            },
-        ]),
-    );
-    assert!(
-        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
-        "{erg:?}"
-    );
-    let t = text(&ord, "m.wn");
-    assert!(t.starts_with(MODELL), "Rest bleibt zeichengenau: {t}");
-    assert!(t.contains("layout"), "{t}");
-    assert_eq!(speicher.0.lock().unwrap().get(&p("m.wn")), Some(&t));
-    let bild = ord
-        .bestand()
-        .ebene(&EbenenAnfrage {
-            datei: p("m.wn"),
-            ebene: Ebenenwahl::Oberste,
-            fenster: None,
-            frage: None,
-            um: None,
-            punkt: None,
-        })
-        .unwrap();
-    let Ebeneninhalt::Lage(l) = bild.inhalt else {
-        panic!("keine Lage");
-    };
-    let mitte = |name: &str| {
-        let k = l
-            .knoten
-            .iter()
-            .find(|k| match &k.element {
-                Ebenenelement::Groesse(g) => g.name.als_str() == name,
-                Ebenenelement::Block(b) => b.name.to_string() == name,
-                _ => false,
-            })
-            .unwrap();
-        (
-            k.kasten.x + k.kasten.breite / 2.0 - l.ursprung.x,
-            k.kasten.y + k.kasten.hoehe / 2.0 - l.ursprung.y,
-            k.fest,
-        )
-    };
-    assert_eq!(mitte("F"), (100.0, 40.0, true));
-    assert_eq!(mitte("Spannung"), (300.0, 40.0, true));
-    assert!(!mitte("A").2, "A ordnet der Dienst an");
-    // Neu anordnen nimmt den Abschnitt wieder weg.
-    befehl(&ord, "m.wn", Ebenenwahl::Oberste, Befehl::NeuAnordnen);
-    assert_eq!(text(&ord, "m.wn"), MODELL);
 }
 
 #[test]
@@ -156,7 +88,6 @@ fn groesse_und_block_anlegen_verbinden_heben() {
         Ebenenwahl::Oberste,
         Befehl::GroesseAnlegen {
             angaben: angaben("F"),
-            ort: Some((50, 200)),
         },
     );
     // Der Name F ist vergeben: F2.
@@ -165,10 +96,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
     };
     assert_eq!(waehle.as_deref(), Some("groesse:F2"));
     let t = text(&ord, "m.wn");
-    assert!(
-        t.contains("quantity F2") && t.contains("[kW]") && t.contains("design"),
-        "{t}"
-    );
+    assert!(t.contains("quantity F2") && t.contains("[kW]"), "{t}");
     let erg = befehl(
         &ord,
         "m.wn",
@@ -176,7 +104,6 @@ fn groesse_und_block_anlegen_verbinden_heben() {
         Befehl::BlockAnlegen {
             name: String::new(),
             groessen: vec!["F".to_owned(), "F2".to_owned()],
-            ort: None,
         },
     );
     assert!(
@@ -243,7 +170,6 @@ fn im_baustein_aendern_umbenennen_entfernen() {
     let mut a = angaben("C");
     a.einheit = "kN".to_owned();
     a.beschreibung = "Dynamische Tragzahl".to_owned();
-    a.art = Art::Folgt;
     let erg = befehl(
         &ord,
         "lager.wn",
@@ -309,14 +235,11 @@ fn mehrere_in_einem_stand() {
         "m.wn",
         Ebenenwahl::Oberste,
         Befehl::Mehrere(vec![
-            Befehl::Lage(vec![Ortwunsch {
-                element: "groesse:F".to_owned(),
-                x: 0,
-                y: 0,
-            }]),
             Befehl::GroesseAnlegen {
                 angaben: angaben("P"),
-                ort: Some((0, 100)),
+            },
+            Befehl::GroesseAnlegen {
+                angaben: angaben("Q"),
             },
         ]),
     );
@@ -329,13 +252,10 @@ fn mehrere_in_einem_stand() {
         panic!("{erg:?}");
     };
     assert_eq!(aenderungen.len(), 1);
-    assert_eq!(waehle.as_deref(), Some("groesse:P"));
+    assert_eq!(waehle.as_deref(), Some("groesse:Q"));
     assert_eq!(ord.stand(), vorher.naechster());
     let t = text(&ord, "m.wn");
-    assert!(
-        t.contains("quantity F:") && t.contains("quantity P:"),
-        "{t}"
-    );
+    assert!(t.contains("quantity P") && t.contains("quantity Q"), "{t}");
 }
 
 #[test]
@@ -346,7 +266,7 @@ fn veraltet_und_nur_lesen() {
             datei: p("m.wn"),
             ebene: Ebenenwahl::Oberste,
             stand: protokoll::Ordnerstand::ANFANG.naechster(),
-            befehl: Befehl::NeuAnordnen,
+            befehl: Befehl::Entfernen(vec!["groesse:F".to_owned()]),
             nur_vorschau: false,
         })
         .unwrap();
@@ -464,7 +384,6 @@ fn nachweis_heisst_nach_der_beschreibung() {
             name: String::new(),
             links: "sig".to_owned(),
             rechts: "180".to_owned(),
-            ort: None,
         },
     );
     assert!(
@@ -616,7 +535,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     let (ord, _) = ordner();
     let mut lauf = angaben("t");
     lauf.einheit = "s".to_owned();
-    lauf.art = Art::Folgt;
     lauf.beschreibung = "Zeit".to_owned();
     lauf.lauf = Laufrolle::Laufgroesse {
         von: "0".to_owned(),
@@ -628,7 +546,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
         Ebenenwahl::Oberste,
         Befehl::GroesseAnlegen {
             angaben: lauf.clone(),
-            ort: Some((50, 50)),
         },
     );
     assert!(
@@ -638,7 +555,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     for name in ["x", "v"] {
         let mut feld = angaben(name);
         feld.einheit = if name == "x" { "m" } else { "m/s" }.to_owned();
-        feld.art = Art::Folgt;
         feld.lauf = Laufrolle::Verlauf {
             lauf: "t".to_owned(),
         };
@@ -646,10 +562,7 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
             &ord,
             "m.wn",
             Ebenenwahl::Oberste,
-            Befehl::GroesseAnlegen {
-                angaben: feld,
-                ort: None,
-            },
+            Befehl::GroesseAnlegen { angaben: feld },
         );
         assert!(
             matches!(erg, Befehlsergebnis::Gespeichert { .. }),
@@ -670,10 +583,7 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
         &ord,
         "m.wn",
         Ebenenwahl::Oberste,
-        Befehl::GroesseAnlegen {
-            angaben: ohne,
-            ort: None,
-        },
+        Befehl::GroesseAnlegen { angaben: ohne },
     );
     assert!(matches!(erg, Befehlsergebnis::Abgelehnt { .. }), "{erg:?}");
     // Grenze ändern: bleibt Laufgröße; Verläufe bleiben Verläufe.
@@ -735,7 +645,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     // v0 vergeben, nimmt der Dienst den nächsten freien Namen und nennt ihn im Block.
     let mut v0 = angaben("v0");
     v0.einheit = "m/s".to_owned();
-    v0.art = Art::Folgt;
     let rand = |ordnung: u8, rechts: &str, neu: Option<protokoll::Groessenangaben>| {
         Befehl::RandbedingungAnlegen {
             feld: "v".to_owned(),
@@ -843,7 +752,6 @@ fn blocktext_und_wertemenge() {
 
     let mut a = angaben("A");
     a.einheit = "mm^2".to_owned();
-    a.art = Art::Folgt;
     a.beschreibung = "Fläche".to_owned();
     a.menge = Some(protokoll::Wertemenge::Liste(vec![1.0, 2.0, 5.0]));
     let erg = befehl(
@@ -878,14 +786,12 @@ fn verlaeufe_aus_dem_bild() {
             angaben: Groessenangaben {
                 name: name.to_owned(),
                 einheit: einheit.to_owned(),
-                art: Art::Folgt,
                 bereich: String::new(),
                 beschreibung: beschreibung.to_owned(),
                 anschluss: false,
                 lauf,
                 menge: None,
             },
-            ort: None,
         };
     let feld = || Laufrolle::Verlauf {
         lauf: "t".to_owned(),
@@ -905,7 +811,6 @@ fn verlaeufe_aus_dem_bild() {
         Befehl::FormelblockAnlegen {
             name: String::new(),
             formel: "v = der(x)".to_owned(),
-            ort: None,
         },
     ] {
         let erg = befehl(&ord, "b.wn", Ebenenwahl::Oberste, b);
@@ -1023,7 +928,6 @@ fn groesse_mit_formel() {
     // Angaben ändern behält die Formel.
     let mut a = angaben("A");
     a.einheit = "mm^2".to_owned();
-    a.art = Art::Folgt;
     a.beschreibung = "Querschnitt".to_owned();
     befehl(
         &ord,
@@ -1089,7 +993,6 @@ fn anlegen_vorschlag_mit_einheit() {
     let (ord, _) = ordner();
     let mut lauf = angaben("t");
     lauf.einheit = "s".to_owned();
-    lauf.art = Art::Folgt;
     lauf.beschreibung = "Zeit".to_owned();
     lauf.lauf = Laufrolle::Laufgroesse {
         von: "0".to_owned(),
@@ -1101,7 +1004,6 @@ fn anlegen_vorschlag_mit_einheit() {
         Ebenenwahl::Oberste,
         Befehl::GroesseAnlegen {
             angaben: lauf.clone(),
-            ort: None,
         },
     );
     assert!(
@@ -1147,7 +1049,6 @@ fn anlegen_vorschlag_mit_einheit() {
             name: String::new(),
             links: "sig".to_owned(),
             rechts: "sig_zul".to_owned(),
-            ort: None,
         },
     ));
     assert_eq!(

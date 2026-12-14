@@ -1,14 +1,8 @@
-//! Kärtchen beim Überfahren eines Knotens: Beschreibung vor Formelzeichen, Einheit, Art,
+//! Kärtchen beim Überfahren eines Knotens: Beschreibung vor Formelzeichen, Einheit,
 //! Bereich, Formel, Plätze eines Teils.
 
 use dioxus::prelude::*;
-use protokoll::{Art, BlockForm, Ebenenelement, Laufrolle};
-
-/// Name der Art einer Größe für Menschen; leer für „folgt“.
-#[must_use]
-pub fn artname(art: Art) -> &'static str {
-    crate::bauen::saetze::art_wort(art)
-}
+use protokoll::{BlockForm, Ebenenelement, Laufrolle};
 
 /// Name der Wissensform eines Blocks.
 #[must_use]
@@ -61,12 +55,6 @@ pub(crate) fn kaertchen(element: &Ebenenelement) -> Element {
                     format!("Unit {}", g.einheit)
                 ));
             }
-            let art = artname(g.art);
-            angaben.push(if art.is_empty() {
-                t!("folgt aus dem Modell", "follows from the model").to_owned()
-            } else {
-                art.to_owned()
-            });
             if let Some(b) = g.bereich {
                 let grenze = |x: Option<f64>| x.map_or_else(String::new, crate::format::knapp);
                 let (u, o) = (grenze(b.unten), grenze(b.oben));

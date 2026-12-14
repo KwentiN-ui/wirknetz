@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use protokoll::{
-    Art, AuswahlInfo, BlockForm, BlockInfo, Ebenenelement, Elementwert, GroesseInfo, Kasten,
-    Laufrolle, Symbolbild, Symbolform, Symboltextstueck, Teilanschluss, Teilnachweise,
-    Verwendungswerte, WerkzeugInfo, Zustand, zeichen_in,
+    AuswahlInfo, BlockForm, BlockInfo, Ebenenelement, Elementwert, GroesseInfo, Kasten, Laufrolle,
+    Symbolbild, Symbolform, Symboltextstueck, Teilanschluss, Teilnachweise, Verwendungswerte,
+    WerkzeugInfo, Zustand, zeichen_in,
 };
 
 use super::Bildlage;
@@ -57,8 +57,6 @@ pub struct Knotenzustand {
     pub bearbeitbar: bool,
     /// Beim Bearbeiten: kein Block und kein Teil nennt die Größe.
     pub ohne_verwendung: bool,
-    /// Vorläufige Verschiebung beim Ziehen.
-    pub versatz: Option<(f64, f64)>,
     /// Weit herausgezoomt: nur der Umriss, ohne Schrift (spart Knoten im Bild).
     pub einfach: bool,
     /// Eine Ablehnung nennt das Element (`aendern.zeige`): hervorgehoben.
@@ -254,15 +252,10 @@ pub fn teilmarke(nachweise: usize, am_punkt: Option<&Teilnachweise>) -> Option<(
     Some((text, verletzt))
 }
 
-/// Klasse eines Knotens nach Art.
+/// Klasse eines Knotens nach seinem Element.
 fn artklasse(element: &Ebenenelement) -> &'static str {
     match element {
-        Ebenenelement::Groesse(g) => match g.art {
-            Art::Waehlbar => "groesse art-waehlbar",
-            Art::Abzudecken => "groesse art-abzudecken",
-            Art::Unsicher => "groesse art-unsicher",
-            Art::Folgt => "groesse art-folgt",
-        },
+        Ebenenelement::Groesse(_) => "groesse",
         Ebenenelement::Block(b) if b.form == BlockForm::Ungleichung => "block nachweis",
         Ebenenelement::Block(_) => "block",
         Ebenenelement::Auswahl(_) => "auswahl",
@@ -305,12 +298,9 @@ pub fn Knotenbild(
         }
         klasse.push_str(&w.marken.klassen());
     }
-    let transform = zustand
-        .versatz
-        .map(|(x, y)| format!("translate({x:.1} {y:.1})"));
     if zustand.einfach {
         return rsx! {
-            g { class: klasse, transform,
+            g { class: klasse,
                 rect { class: "umriss", x: k.x, y: k.y, width: k.breite, height: k.hoehe, rx: 4 }
             }
         };
@@ -372,7 +362,7 @@ pub fn Knotenbild(
         }
     });
     rsx! {
-        g { class: klasse, transform,
+        g { class: klasse,
             {form}
             {anfasser}
             {wertbild}

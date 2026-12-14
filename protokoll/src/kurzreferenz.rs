@@ -8,8 +8,8 @@ use wirknetz_sprache::Text;
 pub const GERUEST: Text = Text {
     de: "\
 # Spannung in einem Stab.
-quantity F    [N]    demand  \"Kraft\"
-quantity A    [m^2]  design  \"Querschnitt\"
+quantity F    [N]  \"Kraft\"
+quantity A    [m^2]  \"Querschnitt\"
 quantity sig  [Pa]           \"Spannung\"
 
 block Spannung: sig = F/A
@@ -19,8 +19,8 @@ point Beispiel: F = 1000[N], A = 1e-4[m^2]
 ",
     en: "\
 # Stress in a bar.
-quantity F    [N]    demand  \"Force\"
-quantity A    [m^2]  design  \"Cross section\"
+quantity F    [N]  \"Force\"
+quantity A    [m^2]  \"Cross section\"
 quantity sig  [Pa]           \"Stress\"
 
 block Stress: sig = F/A
@@ -62,22 +62,6 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "quantity x [m] \"Beschreibung\"",
             },
             Eintrag {
-                titel: zwei!("Vorgabe", "Requirement"),
-                satz: zwei!(
-                    "demand: liegt fest (Last, Bauraum); in Fragen meist bekannt.",
-                    "demand: fixed (load, installation space); usually known in questions."
-                ),
-                text: "quantity F [N] demand \"Last\"",
-            },
-            Eintrag {
-                titel: zwei!("Entwurfsgröße mit Bereich", "Design quantity with range"),
-                satz: zwei!(
-                    "design: darf der Entwurf verstellen; von..bis begrenzt Schieber und Suche.",
-                    "design: the design may adjust it; from..to limits slider and search."
-                ),
-                text: "quantity d [m] design 0.001..0.1 \"Durchmesser\"",
-            },
-            Eintrag {
                 titel: zwei!("Bereich und Vorzeichen", "Range and sign"),
                 satz: zwei!(
                     "Ohne Bereich ist eine Größe positiv. von..bis (Zahlen in der Einheit der Größe) setzt Unter- und Obergrenze; eine Untergrenze ≤ 0 erlaubt null und Vorzeichen.",
@@ -99,7 +83,7 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "integer nach dem Bereich: nur ganze Werte (Zahl der Räder, Zähne).",
                     "integer after the range: whole values only (number of gears, teeth)."
                 ),
-                text: "quantity n [1] design 1..8 integer \"Anzahl\"",
+                text: "quantity n [1] 1..8 integer \"Anzahl\"",
             },
             Eintrag {
                 titel: zwei!("Werte aus einer Liste", "Values from a list"),
@@ -107,15 +91,7 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "from mit steigender Liste: nur diese Werte (Normreihe, Modul).",
                     "from with a rising list: only these values (standard series, module)."
                 ),
-                text: "quantity m [mm] design from 1, 1.25, 1.5, 2 \"Modul\"",
-            },
-            Eintrag {
-                titel: zwei!("Unsichere Größe", "Uncertain quantity"),
-                satz: zwei!(
-                    "uncertain: streut (Reibwert, Werkstoffkennwert).",
-                    "uncertain: scatters (friction coefficient, material property)."
-                ),
-                text: "quantity mu [1] uncertain 0.1..0.2 \"Reibwert\"",
+                text: "quantity m [mm] from 1, 1.25, 1.5, 2 \"Modul\"",
             },
             Eintrag {
                 titel: zwei!("Größe mit Formel", "Quantity with formula"),
@@ -498,6 +474,17 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Saved question: known, sought, checks; optionally goal, optimize, range."
                 ),
                 text: "question Spannung \"Hält der Stab?\"\n    known F = 1[kN], A = 20[mm^2]\n    find  sig\n    checks Nachweis Spannung\nend",
+            },
+            Eintrag {
+                titel: zwei!(
+                    "Fest und streuend in der Frage",
+                    "Fixed and scattering in the question"
+                ),
+                satz: zwei!(
+                    "fixed: bekannte Größen ohne Schieber, nicht im Einfluss. uncertain: bekannte Größe streut von..bis (Reibwert, Werkstoffkennwert); die Antwort zeigt das Band.",
+                    "fixed: known quantities without slider, not in influence. uncertain: a known quantity scatters from..to (friction coefficient, material property); the answer shows the band."
+                ),
+                text: "question Reibung\n    known F = 1[kN], mu = 0.15\n    fixed F\n    uncertain mu = 0.1..0.2\n    find  R\nend",
             },
             Eintrag {
                 titel: zwei!("Datenreihe", "Data series"),

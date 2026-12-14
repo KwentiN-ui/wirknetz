@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use protokoll::{
-    Aenderung, Angelegt, AnlegeAnfrage, AnlegeFehler, Art, Befehl, BefehlAnfrage, Befehlsergebnis,
+    Aenderung, Angelegt, AnlegeAnfrage, AnlegeFehler, Befehl, BefehlAnfrage, Befehlsergebnis,
     DateiEintrag, DateiFehler, DateiPfad, DateiText, Dateiliste, Folgevorschlag, Gesetzt,
     Groessenangaben, MeldungsAnfrage, Meldungsart, Modellmeldungen, Neugelesen, Ordnerstand,
     PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
@@ -599,14 +599,12 @@ fn anlegen_vorschlag(
         angaben: Groessenangaben {
             name: name.clone(),
             einheit,
-            art: Art::Folgt,
             bereich: String::new(),
             beschreibung,
             anschluss: false,
             lauf: protokoll::Laufrolle::Keine,
             menge: None,
         },
-        ort: None,
     }];
     match befehl {
         Befehl::Mehrere(v) => befehle.extend(v.iter().cloned()),

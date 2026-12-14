@@ -23,27 +23,25 @@ der Schreibmarke einfügen lässt.
 ## Größen
 
 ```text
-quantity <Name> [<Einheit>] <Art> <von>..<bis> <integer | from …> = <Formel> "<Beschreibung>"
+quantity <Name> [<Einheit>] <von>..<bis> <integer | from …> = <Formel> "<Beschreibung>"
 ```
 
 Nur Name und Einheit sind Pflicht. Die Einheit steht in eckigen Klammern, dimensionslos ist
 `[1]`. Alles Weitere ist wahlweise und steht in dieser Reihenfolge.
 
 ```text
-quantity F    [N]   demand                    "Last"
-quantity d    [m]   design 0.001..0.1         "Durchmesser"
-quantity z    [1]   design 12..80 integer     "Zähnezahl"
-quantity m    [mm]  design from 1, 1.5, 2, 3  "Modul (Normreihe)"
-quantity mu   [1]   uncertain 0.1..0.2        "Reibwert"
-quantity sig  [Pa]                            "Spannung"
+quantity F    [N]                      "Last"
+quantity d    [m]   0.001..0.1         "Durchmesser"
+quantity z    [1]   12..80 integer     "Zähnezahl"
+quantity m    [mm]  from 1, 1.5, 2, 3  "Modul (Normreihe)"
+quantity mu   [1]   0.1..0.2           "Reibwert"
+quantity sig  [Pa]                     "Spannung"
 ```
 
-| Art | Bedeutung |
-| --- | --- |
-| `demand` | Vorgabe, die der Entwurf erfüllen muss (Last, Bauraum). In Fragen meist bekannt. |
-| `design` | Darf der Entwurf verstellen. Der Bereich begrenzt Schieber und Suche. |
-| `uncertain` | Streut im angegebenen Bereich (Werkstoffkennwert, Reibwert). Die Antwort zeigt das Band. |
-| ohne Art | Folgt aus dem Modell. |
+Das Netz ist ungerichtet: Eine Größe sagt nicht, ob sie vorgegeben, gewählt, gesucht oder
+unsicher ist. Das sagt erst die Frage (`known`, `fixed`, `find`, `optimize`, `range`,
+`uncertain`). Der Bereich einer Größe begrenzt, welche Werte sie annehmen darf (Schieber,
+Suche, Vorzeichen).
 
 `integer` lässt nur ganze Zahlen zu, `from` nur die Werte einer Liste.
 
@@ -74,9 +72,8 @@ Was eine offene Seite bedeutet:
 - **Suche nach dem Besten**: Sie braucht beide Grenzen. Fehlt eine im Modell, nennt die
   Frage einen Suchbereich: `optimize v0 0..30[m/s]`. Die vorhandene Grenze des Modells gilt
   weiter.
-- **`range` und `uncertain`** brauchen eine Spanne mit beiden Enden: Ohne Spanne in der Frage
-  geht `range` nur über einen geschlossenen Bereich; eine unsichere Größe mit offenem
-  Bereich trägt nichts zum Band bei.
+- **`range`** braucht eine Spanne mit beiden Enden: Ohne Spanne in der Frage geht `range` nur
+  über einen geschlossenen Bereich. `uncertain` nennt seine Spanne immer selbst.
 
 Steht in einem Punkt der Wert null (oder ein negativer) einer Größe ohne Bereich, zeigt der
 Editor einen Hinweis und bietet an, `0..` hinter ihrer Einheit zu ergänzen.
@@ -123,7 +120,7 @@ mit passender Einheit oder eine dimensionslose Hilfsgröße: `quantity d_rel [1]
 ### Größe mit Formel
 
 Oft hat eine Größe genau eine Formel, die sie festlegt. Dafür gibt es eine Kurzform: die
-Formel mit `=` hinter Einheit, Art, Bereich und Wertemenge, vor der Beschreibung.
+Formel mit `=` hinter Einheit, Bereich und Wertemenge, vor der Beschreibung.
 
 ```text
 quantity A   [mm^2] = pi*d^2/4  "Querschnitt"
@@ -319,11 +316,11 @@ welcher Größe außen gleich ist. Die Größen eines Teils heißen danach `teil
 component Stufe
     port     T_an  [N*m]          "Drehmoment am Ritzel"
     port     T_ab  [N*m]          "Drehmoment am Rad"
-    quantity u     [1]    design  "Übersetzung"
+    quantity u     [1]            "Übersetzung"
     block Moment: T_ab = u*T_an
 end
 
-quantity T_motor  [N*m]  demand  "Motormoment"
+quantity T_motor  [N*m]          "Motormoment"
 quantity T_rad    [N*m]          "Moment am Rad"
 
 part s1: Stufe (T_an = T_motor)
@@ -358,25 +355,16 @@ end
 Formen sind `rect`, `ellipse`, `line`, `polygon` und `text`; `rect`, `ellipse` und
 `polygon` wahlweise `filled`.
 
-## Lage im Bild
+## Anordnung im Bild
 
-Wo die Elemente einer Ebene im Bild stehen, steht im Abschnitt `layout`. Die Oberfläche
-schreibt ihn beim Verschieben selbst. Fehlt er, ordnet die App das Bild selbst an. Das
-Modell rechnet mit und ohne Abschnitt gleich.
+Wo die Elemente einer Ebene im Bild stehen, steht nicht im Text. Die App ordnet das Bild
+immer selbst aus den Beziehungen der Elemente an: derselbe Text gibt dasselbe Bild. Einen
+Abschnitt für eine eigene Anordnung gibt es nicht; ein alter Abschnitt `layout` ist ein
+Lesefehler und wird von Hand entfernt.
 
-```text
-layout
-    quantity F:      40, 480
-    block Spannung:  200, 480
-    part s1:         400, 300
-    sketch Profil:   300, 200
-end
-```
-
-Ein Werkzeug wie eine Skizze steht mit seinem Wort (`sketch`) im Abschnitt; im Bild ist es
-ein Knoten, verbunden mit den Größen, die seine Bedingungen nennen, und den Blöcken, die
-seine Ergebnisse (`area(Profil)`) oder Koordinaten (`Profil.C.y`) nutzen. Seine inneren
-Größen und Blöcke haben keine eigene Zeile.
+Ein Werkzeug wie eine Skizze ist im Bild ein Knoten, verbunden mit den Größen, die seine
+Bedingungen nennen, und den Blöcken, die seine Ergebnisse (`area(Profil)`) oder Koordinaten
+(`Profil.C.y`) nutzen. Seine inneren Größen und Blöcke erscheinen nicht einzeln.
 
 ## Gespeicherte Fragen
 
@@ -396,6 +384,8 @@ end
 | Wort | Bedeutung |
 | --- | --- |
 | `known` | Größen mit Wert, die feststehen |
+| `fixed` | bekannte Größen, die in dieser Frage fest bleiben: kein Schieber, nicht im Einfluss: `fixed g, rho` |
+| `uncertain` | bekannte Größe, die in einer Spanne streut (Werkstoffkennwert, Reibwert); die Antwort zeigt das Band: `uncertain E = 200e9..215e9[Pa], mu = 0.1..0.2` |
 | `find` | Größen, die die Antwort liefern soll |
 | `range` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `range Q = 1000..5000[kg/h]` |
 | `checks` | Ungleichungen, deren Auslastung die Antwort zeigt |
@@ -516,8 +506,8 @@ Getriebestufen und eine Kette aus Getriebestufen). Kleinere Modelle für einzeln
 liegen in [`pruefung/modelle/`](../pruefung/modelle).
 
 Die vollständige und verbindliche Beschreibung steht in den Kommentaren des Kerns, vor allem
-in `kern/src/lesen.rs` (Größen, Blöcke, Tabellen, Bausteine), `kern/src/frage.rs` (Fragen),
-`kern/src/bild.rs` (Lage) und `kern/src/symbol.rs` (Symbole).
+in `kern/src/lesen.rs` (Größen, Blöcke, Tabellen, Bausteine), `kern/src/frage.rs` (Fragen)
+und `kern/src/symbol.rs` (Symbole).
 
 ## Deutsche Schlüsselwörter (bis Dezember 2026)
 
@@ -537,7 +527,7 @@ Beschreibungen, Kommentare und Text in Anführungszeichen unverändert.
 | `bis` / `je` | `upto` / `per` | `kleinstes` / `groesstes` | `min` / `max` |
 | `kennlinie` | `curve` | `optimiere` | `optimize` |
 | `ueber` | `over` | `lastfall` | `designcase` |
-| `baustein` | `component` | `bild` | `layout` |
+| `baustein` | `component` | `bild` | (entfallen) |
 | `teil` | `part` | `rechteck` | `rect` |
 | `nutze` | `use` | `linie` | `line` |
 | `ende` | `end` | `vieleck` | `polygon` |
@@ -545,9 +535,7 @@ Beschreibungen, Kommentare und Text in Anführungszeichen unverändert.
 | `daten` | `data` | `{baustein}` | `{component}` |
 | `unschaerfe` | `uncertainty` | `abhaengig` | `depends` |
 | `zeile` | `row` | `waage` | `balance` |
-| `abzudecken` | `demand` | `staerke` | `scaling` |
-| `waehlbar` | `design` | `ist` / `und` / `oder` | `is` / `and` / `or` |
-| `unsicher` | `uncertain` | `ganz` | `integer` |
-| `aus` | `from` | | |
+| `staerke` | `scaling` | `ist` / `und` / `oder` | `is` / `and` / `or` |
+| `ganz` | `integer` | `aus` | `from` |
 
 `block`, `symbol`, `start`, `ellipse` und `text` bleiben, wie sie sind.

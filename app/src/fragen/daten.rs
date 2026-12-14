@@ -2,7 +2,7 @@
 //! (`fn` ohne Fangvariablen, siehe `arbeit::use_abfrage`).
 
 use protokoll::{
-    Antwort, Art, BlockInfo, BlockName, DateiPfad, EbenenFehler, Einstieg, Frage, FrageFehler,
+    Antwort, BlockInfo, BlockName, DateiPfad, EbenenFehler, Einstieg, Frage, FrageFehler,
     FragenAnfrage, GespeicherteFrage, GroesseInfo, GroesseName, Liste, ModellName, Ordnerstand,
     PunktInfo, SuchAnfrage,
 };
@@ -316,11 +316,10 @@ pub fn stuetzpunkte(
 
 /// Eine Suchanfrage.
 #[must_use]
-pub fn suchanfrage(frage: &Frage, text: &str, art: Option<Art>) -> SuchAnfrage {
+pub fn suchanfrage(frage: &Frage, text: &str) -> SuchAnfrage {
     SuchAnfrage {
         modell: frage.modell.clone(),
         text: text.trim().to_owned(),
-        art,
         ohne: frage.groessen.iter().map(|e| e.groesse.clone()).collect(),
         ohne_bloecke: frage.nachweise.clone(),
     }

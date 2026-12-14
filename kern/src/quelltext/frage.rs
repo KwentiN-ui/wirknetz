@@ -37,6 +37,14 @@ impl Quelltext {
         Frageentwurf {
             bekannt: entwurf.bekannt.iter().map(wert).collect(),
             bereiche: entwurf.bereiche.iter().map(spanne).collect(),
+            streuungen: entwurf
+                .streuungen
+                .iter()
+                .map(|(name, s)| {
+                    let (name, neu) = spanne(&(name.clone(), Some(s.clone())));
+                    (name, neu.unwrap_or_else(|| s.clone()))
+                })
+                .collect(),
             optimiert: entwurf.optimiert.iter().map(spanne).collect(),
             auslegungsfaelle: entwurf
                 .auslegungsfaelle
@@ -50,8 +58,8 @@ impl Quelltext {
     /// Schreibt eine Frage als Abschnitt `question` in den Text und gibt ihren Platz. Gibt es
     /// eine Frage dieses Namens, wird ihr Abschnitt ersetzt; Kommentare über ihrer
     /// Kopfzeile bleiben, Kommentare im Abschnitt gehen. Eine neue Frage kommt hinter die
-    /// letzte Frage, sonst hinter den letzten Punkt, sonst ans Ende der obersten Ebene vor
-    /// den Abschnitt `layout`, durch eine Leerzeile abgesetzt. Der Text ist der des Entwurfs
+    /// letzte Frage, sonst hinter den letzten Punkt, sonst ans Ende der obersten Ebene,
+    /// durch eine Leerzeile abgesetzt. Der Text ist der des Entwurfs
     /// ([`Frageentwurf::text`]), wie der Formatierer ihn schreibt.
     ///
     /// Was die Frage nicht stellbar macht (ein unbekannter Name, bekannt und gesucht

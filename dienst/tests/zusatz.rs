@@ -52,6 +52,8 @@ fn frage(groessen: Vec<Eintrag>, zusatz: &[&str], nachweise: &[&str]) -> Frage {
         zusatz: zusatz.iter().map(|z| (*z).to_owned()).collect(),
         wahlen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 

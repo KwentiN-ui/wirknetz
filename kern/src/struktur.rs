@@ -33,6 +33,7 @@ use std::fmt;
 use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
 use crate::id::{AuswahlId, BlockId, GroesseId, Kennung, TypVec, ZusatzId};
+use crate::kasten::Kastengroesse;
 use crate::kennlinie::Kennlinie;
 use crate::modell::{Block, Groesse, Inhalt, Modell, Punkt, StaerkePort, Wissensform};
 use crate::zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
@@ -442,6 +443,7 @@ impl<'m> Struktur<'m> {
             zusatz: frage.zusatz.clone(),
             bezug: frage.bezug.clone(),
             feste_wahlen: frage.feste_wahlen.clone(),
+            streuung: frage.streuung.clone(),
             beschneidende,
             ungenutzt,
             ziele,
@@ -874,6 +876,9 @@ pub struct Frage {
     bezug: Option<Punkt>,
     /// Feste Wahlen: Fälle, die mit ihnen nicht gelten können, gehören nicht zur Frage.
     feste_wahlen: Vec<(AuswahlId, usize)>,
+    /// Bekannte Größen, die um ihren Wert streuen (`uncertain` in der Frage), mit der
+    /// Spanne, in der der wahre Wert liegen kann.
+    streuung: Vec<Kastengroesse>,
 }
 
 impl Frage {
@@ -892,7 +897,27 @@ impl Frage {
             zusatz: TypVec::neu(),
             bezug: None,
             feste_wahlen: Vec::new(),
+            streuung: Vec::new(),
         }
+    }
+
+    /// Dieselbe Frage mit diesen streuenden Größen; ersetzt frühere. Je Größe gilt die
+    /// erste Spanne. Die Antwort selbst rechnet am Wert der Frage; die Spannen nutzt
+    /// [`crate::Unsichere::der_frage`] für das Unschärfe-Band.
+    #[must_use]
+    pub fn mit_streuung(mut self, streuung: impl IntoIterator<Item = Kastengroesse>) -> Self {
+        let mut gesehen = HashSet::new();
+        self.streuung = streuung
+            .into_iter()
+            .filter(|k| gesehen.insert(k.groesse()))
+            .collect();
+        self
+    }
+
+    /// Die streuenden Größen der Frage mit ihren Spannen.
+    #[must_use]
+    pub fn streuung(&self) -> &[Kastengroesse] {
+        &self.streuung
     }
 
     /// Dieselbe Frage mit festen Wahlen; ersetzt frühere. Ein Fall, dessen Bedingung eine
@@ -1157,6 +1182,7 @@ pub struct GepruefteFrage<'m> {
     besuchte_nachbarn: usize,
     /// Die Laufgrößen, deren Verläufe die Frage braucht.
     laeufe: Vec<crate::id::LaufId>,
+    streuung: Vec<Kastengroesse>,
 }
 
 impl<'m> GepruefteFrage<'m> {
@@ -1202,6 +1228,12 @@ impl<'m> GepruefteFrage<'m> {
     #[must_use]
     pub fn gesucht(&self) -> &[GroesseId] {
         &self.gesucht
+    }
+
+    /// Die streuenden Größen der Frage mit ihren Spannen ([`Frage::mit_streuung`]).
+    #[must_use]
+    pub fn streuung(&self) -> &[Kastengroesse] {
+        &self.streuung
     }
 
     /// Gesuchte Größen mit einem einzelnen Wert: ohne gesuchte Verläufe (`w(x)`), deren
@@ -1447,6 +1479,7 @@ impl<'m> GepruefteFrage<'m> {
             zusatz: self.zusatz.clone(),
             bezug: self.bezug.clone(),
             feste_wahlen: self.feste_wahlen.clone(),
+            streuung: self.streuung.clone(),
             beschneidende: self.beschneidende.clone(),
             ungenutzt: self.ungenutzt.clone(),
             ziele,
@@ -1544,6 +1577,7 @@ impl<'m> GepruefteFrage<'m> {
             zusatz: self.zusatz.clone(),
             bezug: self.bezug.clone(),
             feste_wahlen: Vec::new(),
+            streuung: self.streuung.clone(),
         }
         .mit_festen_wahlen(feste_wahlen);
         Struktur::neu(self.modell).pruefe(&frage)

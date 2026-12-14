@@ -337,6 +337,8 @@ fn frage() -> Frage {
         zusatz: vec![],
         wahlen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 
@@ -686,6 +688,8 @@ fn finder_vorschlaege_ohne_gesucht() {
         zusatz: Vec::new(),
         wahlen: Vec::new(),
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     };
     let v = b.vorschlage(&p("kran_frueh.wn"), &frage).unwrap();
     assert!(!v.is_empty());
@@ -746,6 +750,8 @@ fn punkt_mit_folgegroessen() {
         zusatz: vec![],
         wahlen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     };
     let antwort = bst.frage(&fr).unwrap();
     assert!(
@@ -780,6 +786,8 @@ fn nachweis_ohne_grenzwert_bleibt_weg() {
         zusatz: Vec::new(),
         wahlen: Vec::new(),
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     };
     let a = b.frage(&frage).unwrap();
     assert!(a.ergebnisse.iter().any(|e| e.gesucht().als_str() == "tau"));
@@ -826,6 +834,8 @@ fn unbestimmte_gesuchte_haelt_die_anderen_nicht_auf() {
         zusatz: Vec::new(),
         wahlen: Vec::new(),
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     };
     let a = b.frage(&frage).unwrap();
     let gesucht: Vec<&str> = a.ergebnisse.iter().map(|e| e.gesucht().als_str()).collect();
@@ -872,4 +882,39 @@ fn laufgroesse_haengt_an_ihren_grenzen() {
         .collect();
     an_t.sort_unstable();
     assert_eq!(an_t, ["k", "t_0", "t_end"]);
+}
+
+/// Die Anordnung folgt allein aus dem Text und den Beziehungen und springt nicht: Eine neue
+/// Größe ohne Verbindung lässt alle anderen Kästen an ihrem Platz; ein neuer Block an einer
+/// Größe rückt Kästen höchstens um eine Zeile innerhalb ihrer Spalte.
+#[test]
+fn kleine_aenderung_laesst_das_bild_stehen() {
+    let mit = |zusatz: &str| {
+        let b = Bestand::aus_dateien([(
+            p("kran_frueh.wn"),
+            Quelle::Text(format!("{KRAN}\n{zusatz}\n")),
+        )]);
+        let bild = b
+            .ebene(&anfrage("kran_frueh.wn", Ebenenwahl::Oberste))
+            .unwrap();
+        lage(&bild).knoten.clone()
+    };
+    let vorher = mit("");
+    let nachher = mit("quantity Neu [kg]");
+    assert_eq!(nachher.len(), vorher.len() + 1);
+    for k in &vorher {
+        assert!(nachher.contains(k), "{:?} ist gesprungen", k.element);
+    }
+    let verbunden = mit("quantity Neu [kg]\nblock Neuer: Neu = 2*Q");
+    assert_eq!(verbunden.len(), vorher.len() + 2);
+    for k in &vorher {
+        let n = verbunden.iter().find(|n| n.element == k.element).unwrap();
+        assert!(
+            (n.kasten.x - k.kasten.x).abs() < 1e-9 && (n.kasten.y - k.kasten.y).abs() <= 100.0,
+            "{:?} ist gesprungen: {:?} -> {:?}",
+            k.element,
+            k.kasten,
+            n.kasten
+        );
+    }
 }

@@ -199,7 +199,7 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                 }
                 if mit_anteil {
                     th { class: "anteil",
-                        title: t!("Wie breit der Streubereich wäre, wenn nur diese unsichere Größe ihren Bereich durchläuft, im Verhältnis zum ganzen: hier lohnt es, die Unsicherheit zu verkleinern.", "How wide the scatter range would be if only this uncertain quantity ran through its range, relative to the whole: here it pays to reduce the uncertainty."),
+                        title: t!("Wie breit der Streubereich wäre, wenn nur diese Größe in ihrer Spanne streut, im Verhältnis zum ganzen: hier lohnt es, die Unsicherheit zu verkleinern.", "How wide the scatter range would be if only this quantity scattered within its span, relative to the whole: here it pays to reduce the uncertainty."),
                         {t!("Anteil an der Streuung von ", "Share of the scatter of ")}
                         select {
                             onchange: {

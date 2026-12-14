@@ -103,7 +103,7 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
     let text = kette_mit_anschluessen();
     // Nur das Wort am Zeilenanfang ändert sich, der Rest bleibt zeichengenau.
     assert_eq!(text.replace("    port ", "    quantity "), KETTE);
-    assert!(text.contains("    port n        [1/s]  demand  \"Drehzahl des Ritzels\"\n"));
+    assert!(text.contains("    port n        [1/s]          \"Drehzahl des Ritzels\"\n"));
     let gelesen = lies_modell_alles(&text);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(
@@ -298,7 +298,7 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
     // Der Entwurf einer Größe trägt den Schalter und schreibt das Schlüsselwort.
     let mut q = Quelltext::lies(KETTE);
     let entwurf = Entwurf::Groesse(Groesse::neu("P", "W").mit_anschluss(true));
-    q.fuege_entwurf_ein(Some("Stufe"), &entwurf, None).unwrap();
+    q.fuege_entwurf_ein(Some("Stufe"), &entwurf).unwrap();
     assert!(
         q.schreibe().contains("    port     P      [W]\n"),
         "{}",
@@ -306,7 +306,7 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
     );
     // Auf der obersten Ebene gibt es keinen Anschluss: Fehler, nichts eingefügt.
     let vorher = q.schreibe();
-    assert!(q.fuege_entwurf_ein(None, &entwurf, None).is_err());
+    assert!(q.fuege_entwurf_ein(None, &entwurf).is_err());
     assert_eq!(q.schreibe(), vorher);
 }
 

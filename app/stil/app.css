@@ -594,3 +594,4 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 /* Spaltenkopf einer Größe: Beschreibung über dem Zeichen, nur die Beschreibung wird gekürzt. */
 th.spaltenkopf { vertical-align: bottom; }
 th.spaltenkopf .kopf-beschreibung { font-weight: normal; font-size: 11px; color: var(--leise); max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; }
+.gz.streut { border-left-style: dotted; }

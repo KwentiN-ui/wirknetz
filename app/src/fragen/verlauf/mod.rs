@@ -267,7 +267,7 @@ fn Achsenwahl() -> Element {
     }
 }
 
-/// Schalter für den Streubereich: nur, wenn die Antwort unsichere Größen mit Bereich hat.
+/// Schalter für den Streubereich: nur, wenn die Frage streuende Größen hat.
 #[component]
 fn Schlauchschalter() -> Element {
     let fz = Fragelage::hole().zustand();
@@ -288,7 +288,7 @@ fn Schlauchschalter() -> Element {
         button {
             r#type: "button",
             class: if ein { "klein gewaehlt" } else { "klein" },
-            title: t!("Streubereich um jede Kurve: wie weit sie sich bewegt, wenn die unsicheren Größen ihren Bereich durchlaufen (wird beim Einschalten gerechnet)", "Scatter range around every curve: how far it moves when the uncertain quantities run through their range (computed when switched on)"),
+            title: t!("Streubereich um jede Kurve: wie weit sie sich bewegt, wenn die streuenden Größen ihre Spanne durchlaufen (wird beim Einschalten gerechnet)", "Scatter range around every curve: how far it moves when the scattering quantities run through their span (computed when switched on)"),
             onclick: move |_| an.set(!ein),
             {t!("Streubereich", "Scatter range")}
         }

@@ -1,14 +1,13 @@
 //! Gruppen der Frage je Teil: Größen eines Teils (`s1.T`, `s1.n`) stehen in der Tabelle
 //! unter einem Kopf „Teil s1 : Stufe“ mit Zusammenfassung, zuklappbar, und einer Rolle für
-//! das ganze Teil: wie ein Punkt, wählbare gesucht, oder wie ein anderes Teil desselben
-//! Bausteins. Gespeichert wird weiter Größe für Größe.
+//! das ganze Teil: wie ein Punkt oder wie ein anderes Teil desselben Bausteins. Gespeichert wird weiter Größe für Größe.
 //!
 //! Die Regeln hier sind rein (auf [`Fragestand`]); das Bauteil [`Gruppenkopf`] holt das
 //! Formular des Teils aus `dienst` und verdrahtet sie.
 
 use dioxus::prelude::*;
 use protokoll::{
-    Art, DateiPfad, Liste, Ordnerstand, PFAD_TRENNER, PunktInfo, PunktName, Rolle, Teilform,
+    DateiPfad, Liste, Ordnerstand, PFAD_TRENNER, PunktInfo, PunktName, Rolle, Teilform,
     TeilformAnfrage,
 };
 
@@ -82,20 +81,8 @@ pub fn wie_punkt(stand: &mut Fragestand, gruppe: &str, punkt: &PunktInfo) {
     }
 }
 
-/// „wählbar gesucht“: Die wählbaren Größen des Teils werden gesucht, die übrigen Eingänge
-/// bekannt mit dem Wert aus dem Punkt des Formulars.
-pub fn waehlbar_gesucht(stand: &mut Fragestand, form: &Teilform) {
-    for e in &form.eingaben {
-        if e.info.art == Art::Waehlbar {
-            stand.nimm_auf(e.info.name.clone(), Rolle::Gesucht);
-        } else if let Some(t) = e.text.as_ref().filter(|_| !e.folge) {
-            stand.nimm_auf(e.info.name.clone(), Rolle::Bekannt(t.clone()));
-        }
-    }
-}
-
-/// Rolle, Wert und Spanne einer Größe, unter ihrem Namen im Teil.
-type Muster = (String, Rolle, Option<(String, String)>);
+/// Rolle, Wert und Spanne einer Größe (mit: ob sie streut), unter ihrem Namen im Teil.
+type Muster = (String, Rolle, Option<(String, String, bool)>);
 
 /// „wie Teil x“: Rollen, Werte und Spannen der Größen von `von` gelten unter demselben
 /// Namen im Teil des Formulars.
@@ -110,9 +97,10 @@ pub fn wie_teil(stand: &mut Fragestand, von: &str, form: &Teilform) {
             if innen.contains(PFAD_TRENNER) {
                 return None;
             }
+            let streut = stand.frage.streuung(&e.groesse).is_some();
             let spanne = stand
                 .bereich(&e.groesse)
-                .map(|b| (b.von.clone(), b.bis.clone()));
+                .map(|b| (b.von.clone(), b.bis.clone(), streut));
             Some((innen.to_owned(), e.rolle.clone(), spanne))
         })
         .collect();
@@ -128,12 +116,18 @@ pub fn wie_teil(stand: &mut Fragestand, von: &str, form: &Teilform) {
         };
         stand.nimm_auf(name.clone(), rolle);
         stand.frage.bereiche.retain(|b| b.groesse != name);
-        if let Some((von, bis)) = spanne {
-            stand.frage.bereiche.push(protokoll::Bereichsangabe {
+        stand.frage.streuungen.retain(|b| b.groesse != name);
+        if let Some((von, bis, streut)) = spanne {
+            let b = protokoll::Bereichsangabe {
                 groesse: name,
                 von,
                 bis,
-            });
+            };
+            if streut {
+                stand.frage.streuungen.push(b);
+            } else {
+                stand.frage.bereiche.push(b);
+            }
         }
     }
 }
@@ -166,10 +160,6 @@ fn wahl_ausfuehren(
     if let Some(p) = wert.strip_prefix("punkt:") {
         if let Some(punkt) = punkte.eintraege().iter().find(|x| x.name.als_str() == p) {
             wie_punkt(stand, gruppe, punkt);
-        }
-    } else if wert == "waehlbar" {
-        if let Some(f) = form {
-            waehlbar_gesucht(stand, f);
         }
     } else if let (Some(v), Some(f)) = (wert.strip_prefix("teil:"), form) {
         wie_teil(stand, v, f);
@@ -269,9 +259,6 @@ pub fn Gruppenkopf(
                 for p in punktnamen {
                     option { key: "punkt-{p}", value: "punkt:{p}", {t!(format!("wie Punkt {p}"), format!("as point {p}"))} }
                 }
-                if !gruppe.is_empty() {
-                    option { value: "waehlbar", {t!("Entwurfsgrößen gesucht", "design variables sought")} }
-                }
                 for x in geschwister {
                     option { key: "teil-{x}", value: "teil:{x}", {t!(format!("wie {x}"), format!("as {x}"))} }
                 }
@@ -292,11 +279,10 @@ mod tests {
         GroesseName::neu(n)
     }
 
-    fn info(n: &str, art: Art) -> GroesseInfo {
+    fn info(n: &str) -> GroesseInfo {
         GroesseInfo {
             name: g(n),
             einheit: "1".into(),
-            art,
             beschreibung: String::new(),
             bereich: None,
             wertart: Wertart::Positiv,
@@ -320,9 +306,9 @@ mod tests {
         s
     }
 
-    fn feld(teil: &str, innen: &str, art: Art, text: Option<&str>) -> Teilfeld {
+    fn feld(teil: &str, innen: &str, text: Option<&str>) -> Teilfeld {
         Teilfeld {
-            info: info(&format!("{teil}.{innen}"), art),
+            info: info(&format!("{teil}.{innen}")),
             innen: innen.into(),
             text: text.map(Into::into),
             wert: None,
@@ -370,12 +356,12 @@ mod tests {
             name: PunktName::neu("P1"),
             werte: vec![
                 PunktWert {
-                    groesse: info("s1.n", Art::Abzudecken),
+                    groesse: info("s1.n"),
                     wert: 50.0,
                     folge: false,
                 },
                 PunktWert {
-                    groesse: info("s2.n", Art::Abzudecken),
+                    groesse: info("s2.n"),
                     wert: 60.0,
                     folge: false,
                 },
@@ -392,31 +378,17 @@ mod tests {
     }
 
     #[test]
-    fn waehlbar_gesucht_und_wie_teil() {
-        let mut s = stand(&[]);
-        let f1 = form(
-            "s1",
-            vec![
-                feld("s1", "b", Art::Waehlbar, Some("0.02")),
-                feld("s1", "T", Art::Abzudecken, Some("100")),
-            ],
-        );
-        waehlbar_gesucht(&mut s, &f1);
-        assert_eq!(
-            s.eintrag(&g("s1.b")).map(|e| &e.rolle),
-            Some(&Rolle::Gesucht)
-        );
-        assert_eq!(
-            s.eintrag(&g("s1.T")).map(|e| &e.rolle),
-            Some(&Rolle::Bekannt("100".into()))
-        );
-        let f2 = form(
-            "s2",
-            vec![
-                feld("s2", "b", Art::Waehlbar, None),
-                feld("s2", "T", Art::Abzudecken, None),
-            ],
-        );
+    fn wie_teil_mit_streuung() {
+        let mut s = stand(&[
+            ("s1.b", Rolle::Gesucht),
+            ("s1.T", Rolle::Bekannt("100".into())),
+        ]);
+        s.frage.streuungen.push(protokoll::Bereichsangabe {
+            groesse: g("s1.T"),
+            von: "90".into(),
+            bis: "110".into(),
+        });
+        let f2 = form("s2", vec![feld("s2", "b", None), feld("s2", "T", None)]);
         wie_teil(&mut s, "s1", &f2);
         assert_eq!(
             s.eintrag(&g("s2.b")).map(|e| &e.rolle),
@@ -426,5 +398,7 @@ mod tests {
             s.eintrag(&g("s2.T")).map(|e| &e.rolle),
             Some(&Rolle::Bekannt("100".into()))
         );
+        assert!(s.frage.streuung(&g("s2.T")).is_some());
+        assert!(s.frage.bereiche.is_empty());
     }
 }

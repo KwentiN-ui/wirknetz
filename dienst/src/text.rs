@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use protokoll::{
-    Art, AuswahlInfo, AuswahlName, Bedingung, BlockForm, BlockInfo, BlockName, Blockinhalt,
+    AuswahlInfo, AuswahlName, Bedingung, BlockForm, BlockInfo, BlockName, Blockinhalt,
     Blockkennung, FallInfo, FallName, Fallvergleich, GroesseInfo, GroesseName, Herkunft,
     Katalogtabelle, Katalogzeile, KennlinieInfo, Liste, SKIZZE_PUNKTE, Stuetzpunkt, StufenInfo,
     Stufenzeile, TeilName, Wahl, ZeilenName,
@@ -51,12 +51,6 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
     GroesseInfo {
         name: GroesseName::neu(groesse.name()),
         einheit: groesse.einheit().to_owned(),
-        art: match groesse.art() {
-            Some(wirknetz_kern::Art::Waehlbar) => Art::Waehlbar,
-            Some(wirknetz_kern::Art::Abzudecken) => Art::Abzudecken,
-            Some(wirknetz_kern::Art::Unsicher) => Art::Unsicher,
-            None => Art::Folgt,
-        },
         beschreibung: groesse.beschreibung().unwrap_or_default().to_owned(),
         bereich: groesse.bereich().map(|b| protokoll::Grenzen {
             unten: b.untere(),

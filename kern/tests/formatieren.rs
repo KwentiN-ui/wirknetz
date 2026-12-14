@@ -210,7 +210,7 @@ fn verstelltes_messgeraet_wird_zur_erwarteten_fassung() {
             .starts_with("# Seilkraft-Messgerät (Dreipunkt-Auslenkung)\r\n")
     );
     for zeile in [
-        "quantity S      [N]       demand      \"Seilkraft\"",
+        "quantity S      [N]                   \"Seilkraft\"",
         "quantity rho    [kg/m^3]              \"Dichte des Rückens\"",
         "quantity alpha  [1]       0.001..1.5  \"Seilwinkel an der mittleren Rolle\"",
         "block Widerstandsmoment:    W = b*h^2/6",
@@ -255,7 +255,7 @@ fn bausteine_tabellen_und_kommentare() {
 component B # der Baustein
 # innen
 quantity x [1]   # Eingang
-  quantity yy [ m ]design 1..8  integer \"mit # und  Leerraum\"
+  quantity yy [ m ] 1..8  integer \"mit # und  Leerraum\"
 \tsteps T: yy over   x per Q
  per: Q8,Q10
    upto 100:2.95,3.22 # erste
@@ -280,7 +280,7 @@ row D: 40,0.062+-0.001
 component B  # der Baustein
     # innen
     quantity x   [1]  # Eingang
-    quantity yy  [m]  design 1..8 integer  \"mit # und  Leerraum\"
+    quantity yy  [m]  1..8 integer  \"mit # und  Leerraum\"
     steps T: yy over x per Q
         per:       Q8,   Q10
         upto 100:  2.95, 3.22  # erste

@@ -37,7 +37,6 @@ use crate::baustein::lies_teil_kopf;
 use crate::bibliothek::{
     Fehlend, NutzeFehler, Quelle, Verbund, lade_in, loese_auf, ordner_von, relativ,
 };
-use crate::bild::Bildort;
 use crate::entwurf::Entwurf;
 use crate::lesen::{Fehlerart, LeseFehler, LeseUrsache, erstes_wort, lies_groesse, ohne_kommentar};
 use crate::modell::Groesse;
@@ -392,9 +391,9 @@ impl Quelltext {
     ///   Name ist der nächste freie nach dem Namen der Größe von `a`
     ///   ([`Quelltext::freier_name`]), Einheit und Beschreibung kommen von dort, ebenso
     ///   die Art, wenn die Größe von `b` ihr nicht widerspricht. Sie steht bei den Größen
-    ///   der Ebene; mit `ort` kommt ihre Zeile im Abschnitt `layout` dazu.
+    ///   der Ebene.
     ///
-    /// Ein Zug, ein Stand. `ort` wirkt nur, wenn eine Größe angelegt wird.
+    /// Ein Zug, ein Stand.
     ///
     /// # Errors
     /// Wie [`Quelltext::verbinde`]; dazu [`Aenderungsfehler::NurGroessen`], wenn eine neue
@@ -404,7 +403,6 @@ impl Quelltext {
         ebene: Option<&str>,
         a: Teilgroesse<'_>,
         b: Teilgroesse<'_>,
-        ort: Option<Bildort>,
     ) -> Result<Verbindung, Aenderungsfehler> {
         let name = self.ebene(ebene)?.map(|(name, _)| name);
         let name = name.as_deref();
@@ -445,8 +443,7 @@ impl Quelltext {
                 // der Stand bleibt ganz oder gar nicht.
                 let neue = self.netzgroesse(name, a, b)?;
                 let groesse = neue.name().to_owned();
-                let platz =
-                    self.fuege_entwurf_ein_aus(ebene, &Entwurf::Groesse(neue), ort, false)?;
+                let platz = self.fuege_entwurf_ein_aus(ebene, &Entwurf::Groesse(neue), false)?;
                 self.verbinde_in(name, a.teil, a.groesse, &groesse)?;
                 self.verbinde_in(name, b.teil, b.groesse, &groesse)?;
                 Ok(Verbindung {
@@ -486,12 +483,6 @@ impl Quelltext {
                 name: von_a.name().to_owned(),
             })?;
         let mut neue = Groesse::neu(name, von_a.einheit());
-        // Die Art kommt von außen und darf keiner inneren widersprechen.
-        if let Some(art) = von_a.art()
-            && von_b.art().is_none_or(|b| b == art)
-        {
-            neue = neue.mit_art(art);
-        }
         if let Some(beschreibung) = von_a.beschreibung() {
             neue = neue.mit_beschreibung(beschreibung);
         }
@@ -568,7 +559,7 @@ impl Quelltext {
                 return false;
             };
             if k.baustein != bereich
-                || matches!(k.art, Elementart::Bild | Elementart::Symbol)
+                || k.art == Elementart::Symbol
                 || (k.art == Elementart::Groesse && k.name == name)
             {
                 return false;
@@ -605,7 +596,6 @@ impl Quelltext {
         &mut self,
         ebene: Option<&str>,
         entwurf: &Entwurf,
-        ort: Option<Bildort>,
         datei: &str,
         quelle: &dyn Quelle,
     ) -> Result<Eingesetzt, Aenderungsfehler> {
@@ -616,7 +606,7 @@ impl Quelltext {
             neu.fuege_nutze_ein(&pfad, quelle)?;
             nutze = Some(pfad);
         }
-        let platz = neu.fuege_entwurf_ein(ebene, entwurf, ort)?;
+        let platz = neu.fuege_entwurf_ein(ebene, entwurf)?;
         *self = neu;
         Ok(Eingesetzt { platz, nutze })
     }

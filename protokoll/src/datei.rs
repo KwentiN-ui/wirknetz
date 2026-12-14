@@ -225,8 +225,8 @@ pub enum Meldungsart {
     /// Folge eines anderen Fehlers (ein Name, dessen Element wegen eines eigenen Fehlers
     /// fehlt).
     Folge,
-    /// Hinweis: hindert weder Speichern noch Rechnen (etwa ein Eintrag im Abschnitt `layout`
-    /// für ein Element, das es nicht mehr gibt).
+    /// Hinweis: hindert weder Speichern noch Rechnen (etwa ein Platz im
+    /// Abschnitt `symbol` für eine Größe, die kein Anschluss ist).
     Hinweis,
 }
 

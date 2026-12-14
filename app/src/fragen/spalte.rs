@@ -496,7 +496,7 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
             let s = lage.stand()?;
             Some((
                 o.ordner,
-                daten::suchanfrage(&s.frage, &t, None),
+                daten::suchanfrage(&s.frage, &t),
                 lage.ordnerstand(),
             ))
         },

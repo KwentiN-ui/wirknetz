@@ -3,12 +3,11 @@
 //! Befehl mit ihren Vorschlägen.
 
 use dioxus::prelude::*;
-use protokoll::{Art, Groessenangaben, Laufrolle};
+use protokoll::{Groessenangaben, Laufrolle};
 
 use super::aktion::{self, Dialog};
 use crate::aendern;
 use crate::auswahl::Gewaehlt;
-use crate::bauen::saetze::{art_erklaerung, arten};
 use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 
@@ -16,7 +15,6 @@ use crate::fenster::Fensterzustand;
 #[component]
 pub fn Bauleiste() -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let mut anordnen = use_signal(|| false);
     let a = fenster.aendern.read();
     let (zurueck, vor, laeuft) = (
         a.geschichte.kann_zurueck(),
@@ -110,26 +108,6 @@ pub fn Bauleiste() -> Element {
                     {t!("Symbol …", "Symbol …")}
                 }
             }
-            div { class: "menue",
-                button { r#type: "button", title: t!("Die Lage der Kästen ordnen", "Arrange the boxes"),
-                    onclick: move |_| { let o = !anordnen(); anordnen.set(o); },
-                    {t!("Anordnen ▾", "Arrange ▾")}
-                }
-                if anordnen() {
-                    div { class: "menue-liste", role: "menu",
-                        button { r#type: "button",
-                            title: t!("Überschneidungen lösen und ferne Blöcke zu ihren Größen holen; die übrige Lage bleibt", "Resolve overlaps and bring distant blocks to their quantities; the rest of the layout stays"),
-                            onclick: move |_| { anordnen.set(false); aktion::aufraeumen(fenster); },
-                            {t!("Aufräumen", "Tidy up")}
-                        }
-                        button { r#type: "button",
-                            title: t!("Die Lage im Text löschen: wirknetz ordnet wieder selbst an (Strg+Z holt sie zurück)", "Delete the layout in the text: wirknetz arranges again by itself (Ctrl+Z brings it back)"),
-                            onclick: move |_| { anordnen.set(false); aktion::neu_anordnen(fenster); },
-                            {t!("Neu anordnen", "Rearrange")}
-                        }
-                    }
-                }
-            }
             span { class: "leise laeuft", {if laeuft { t!("speichert …", "saving …") } else { "" }} }
         }
     }
@@ -144,7 +122,7 @@ pub fn Bilddialog() -> Element {
         None => rsx! {},
         Some(Dialog::NeueGroesse(v)) => rsx! { NeueGroesse { vorbelegt: v } },
         Some(Dialog::NeuesTeil) => rsx! { NeuesTeil {} },
-        Some(Dialog::Formel { groessen, ort }) => rsx! { Formel { groessen, ort } },
+        Some(Dialog::Formel { groessen }) => rsx! { Formel { groessen } },
     }
 }
 
@@ -165,7 +143,6 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
     let bis = use_signal(String::new);
     let einheit = use_signal(|| vorbelegt.einheit.clone());
     let beschreibung = use_signal(|| vorbelegt.beschreibung.clone());
-    let mut art = use_signal(|| Art::Folgt);
     let anlegen = use_callback(move |()| {
         let n = name.peek().trim().to_owned();
         if n.is_empty() || (lauf && (von.peek().trim().is_empty() || bis.peek().trim().is_empty()))
@@ -177,7 +154,6 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
             Groessenangaben {
                 name: n,
                 einheit: einheit.peek().trim().to_owned(),
-                art: *art.peek(),
                 bereich: String::new(),
                 beschreibung: beschreibung.peek().trim().to_owned(),
                 anschluss: false,
@@ -228,20 +204,6 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
                         Eingabefeld { wert: bis, class: "mono", platzhalter: "T", onkeydown: taste }
                     }
                 }
-            } else {
-                label { {t!("Art", "Kind")}
-                    select {
-                        onchange: move |e| {
-                            if let Some((a, _, _)) = arten().into_iter().find(|(_, w, _)| *w == e.value()) {
-                                art.set(a);
-                            }
-                        },
-                        for (a, w, text) in arten() {
-                            option { value: w, selected: a == art(), "{text}" }
-                        }
-                    }
-                }
-                p { class: "rest art-erklaerung", {art_erklaerung(art())} }
             }
             div { class: "knoepfe",
                 button { r#type: "button", class: "haupt",
@@ -301,7 +263,7 @@ fn NeuesTeil() -> Element {
 
 /// Formel für einen Block zwischen Verläufen.
 #[component]
-fn Formel(groessen: Vec<String>, ort: (i32, i32)) -> Element {
+fn Formel(groessen: Vec<String>) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let formel = use_signal(|| match groessen.as_slice() {
         [a, b] => format!("{a} = der({b})"),
@@ -310,7 +272,7 @@ fn Formel(groessen: Vec<String>, ort: (i32, i32)) -> Element {
     let setzen = move || {
         let f = formel.peek().trim().to_owned();
         if !f.is_empty() {
-            aktion::formelblock(fenster, f, ort);
+            aktion::formelblock(fenster, f);
         }
     };
     rsx! {

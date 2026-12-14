@@ -34,9 +34,9 @@ fn nahe(a: f64, b: f64) -> bool {
 
 /// Ein Extrem im Inneren: `y` hat sein Maximum bei `x = 3`, beide Ecken geben 6. Der
 /// Eckenweg allein gäbe das Band 6..9 (mit dem Wert); die Suche findet 10.
-const PARABEL: &str = "quantity x [1] uncertain 1..5\n\
-                       quantity a [1] uncertain 0.9..1.1\n\
-                       quantity r [1] uncertain\n\
+const PARABEL: &str = "quantity x [1] 1..5\n\
+                       quantity a [1] 0.9..1.1\n\
+                       quantity r [1]\n\
                        quantity y [1]\n\
                        quantity z [1]\n\
                        block Y: y = 10 - (x - 3)^2\n\
@@ -45,6 +45,14 @@ const PARABEL: &str = "quantity x [1] uncertain 1..5\n\
                        block Weit: y <= 20\n\
                        block Nie: y <= 5\n";
 
+/// In der Frage streuen x über 1..5 und a über 0.9..1.1.
+fn streuung(modell: &Modell) -> [Kastengroesse; 2] {
+    [
+        Kastengroesse::neu(id(modell, "x"), 1.0, 5.0).unwrap(),
+        Kastengroesse::neu(id(modell, "a"), 0.9, 1.1).unwrap(),
+    ]
+}
+
 #[test]
 fn extrem_im_inneren_und_drei_zustaende() {
     let modell = lies_modell(PARABEL).unwrap();
@@ -52,7 +60,8 @@ fn extrem_im_inneren_und_drei_zustaende() {
     let frage = Frage::aus_namen(&modell, &["x", "a", "r"], &["y", "z"])
         .unwrap()
         .mit_nachweisen_aus_namen(&modell, &["Grenze", "Weit", "Nie"])
-        .unwrap();
+        .unwrap()
+        .mit_streuung(streuung(&modell));
     let frage = struktur.pruefe(&frage).unwrap();
     let ort = belegung(&modell, &[("x", 2.0), ("a", 1.0), ("r", 1.0)]);
     let (x, a, y, z) = (
@@ -85,8 +94,8 @@ fn extrem_im_inneren_und_drei_zustaende() {
     assert!(nahe(nur_x.kleinster(), 6.0) && nahe(nur_x.groesster(), 10.0));
     // a wirkt nicht auf y: Band ohne Breite.
     assert!(u.anteil(Kastenziel::Groesse(y), a).unwrap().breite() < 1e-9);
-    // r ist unsicher ohne Bereich und läuft nicht mit.
-    assert_eq!(u.ohne_bereich(), [id(&modell, "r")]);
+    // r streut nicht und läuft nicht mit.
+    assert!(u.ohne_wert().is_empty());
     assert!(u.ausserhalb().is_empty());
     assert!(!u.gesamt().abgebrochen() && u.gesamt().nicht_rechenbar().is_none());
 
@@ -136,7 +145,11 @@ fn obergrenze_schritte_und_schlauch() {
     let modell = lies_modell(PARABEL).unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = struktur
-        .pruefe(&Frage::aus_namen(&modell, &["x", "a", "r"], &["z"]).unwrap())
+        .pruefe(
+            &Frage::aus_namen(&modell, &["x", "a", "r"], &["z"])
+                .unwrap()
+                .mit_streuung(streuung(&modell)),
+        )
         .unwrap();
     let ort = belegung(&modell, &[("x", 2.0), ("a", 1.0), ("r", 1.0)]);
     let z = id(&modell, "z");
@@ -229,7 +242,7 @@ fn diskrete_groessen_und_nicht_rechenbare_stellen() {
 
 #[test]
 fn bereich_im_text_setzen() {
-    let text = "quantity mu [1] uncertain  \"Reibwert\"  # geschätzt\n\
+    let text = "quantity mu [1]  \"Reibwert\"  # geschätzt\n\
                 quantity n [1] 1..9 integer\n\
                 quantity t [K]\n";
     let mut q = Quelltext::lies(text);
@@ -244,7 +257,7 @@ fn bereich_im_text_setzen() {
     q.setze_bereich(platz(&q, "n"), Some(("2", "9"))).unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity mu [1] uncertain 0.10..0.2  \"Reibwert\"  # geschätzt\n\
+        "quantity mu [1] 0.10..0.2  \"Reibwert\"  # geschätzt\n\
          quantity n [1] 2..9 integer\n\
          quantity t [K] 250..3e2\n"
     );
@@ -316,16 +329,14 @@ fn messgeraet_band_der_anzeige() {
     ));
 }
 
-/// Eine unsichere Katalogspalte ist eine Vorgabe wie eine bekannte Größe: ohne Bereich
-/// steht sie in `ohne_bereich`, mit Bereich läuft sie im Kasten um den Wert der gewählten
-/// Zeile; ein Zeilenwert außerhalb des Bereichs wird gemeldet.
+/// Eine streuende Katalogspalte ist eine Vorgabe wie eine bekannte Größe: Sie läuft im
+/// Kasten um den Wert der gewählten Zeile; ein Zeilenwert außerhalb der Spanne erweitert
+/// sie und wird gemeldet. Eine streuende Größe ohne Wert trägt nichts bei.
 #[test]
 fn unsichere_katalogspalte_ist_eine_vorgabe() {
-    let text = |bereich: &str| {
-        format!(
-            "quantity F [N]\n\
+    let text = "quantity F [N]\n\
              quantity A [mm^2]\n\
-             quantity R_p [MPa] uncertain{bereich}\n\
+             quantity R_p [MPa]\n\
              quantity d [mm]\n\
              quantity sig [MPa]\n\
              quantity laenge [mm]\n\
@@ -334,16 +345,15 @@ fn unsichere_katalogspalte_ist_eine_vorgabe() {
              block Fest: sig <= R_p\n\
              catalog Klasse: R_p, d\n    \
              \"8.8\": 640, 8\n    \
-             \"10.9\": 900, 10\n"
-        )
-    };
-    let rechne = |bereich: &str| {
-        let modell = lies_modell(&text(bereich)).unwrap();
+             \"10.9\": 900, 10\n";
+    let rechne = |name: &str, von: f64, bis: f64| {
+        let modell = lies_modell(text).unwrap();
         let struktur = Struktur::neu(&modell);
         let frage = Frage::aus_namen(&modell, &["F", "A"], &["sig", "laenge"])
             .unwrap()
             .mit_nachweisen_aus_namen(&modell, &["Fest"])
-            .unwrap();
+            .unwrap()
+            .mit_streuung([Kastengroesse::neu(id(&modell, name), von, bis).unwrap()]);
         let frage = struktur.pruefe(&frage).unwrap();
         let mut ort = belegung(&modell, &[("F", 30_000.0), ("A", 50.0)]);
         ort.waehle(modell.auswahl_id("Klasse").unwrap(), 0);
@@ -352,12 +362,13 @@ fn unsichere_katalogspalte_ist_eine_vorgabe() {
         (id(&modell, "R_p"), id(&modell, "laenge"), fest, antwort)
     };
 
-    let (r_p, _, _, ohne) = rechne("");
-    assert_eq!(ohne.ohne_bereich(), [r_p]);
+    // sig ist gesucht, hat also keinen Wert in der Frage: trägt nichts bei.
+    let (_, _, _, ohne) = rechne("sig", 1.0, 2.0);
+    assert_eq!(ohne.ohne_wert().len(), 1);
 
     // Auslastung 600/640 am Zeilenwert; im Band 600..700 kippt der Nachweis bei 600.
-    let (r_p, laenge, fest, mit) = rechne(" 600..700");
-    assert!(mit.ohne_bereich().is_empty() && mit.ausserhalb().is_empty());
+    let (r_p, laenge, fest, mit) = rechne("R_p", 600.0, 700.0);
+    assert!(mit.ohne_wert().is_empty() && mit.ausserhalb().is_empty());
     let band = mit.nachweisband(fest).unwrap().band().unwrap();
     assert!(nahe(band.kleinster().wert(), 600.0 / 700.0));
     assert!(nahe(band.groesster().wert(), 1.0));
@@ -368,8 +379,9 @@ fn unsichere_katalogspalte_ist_eine_vorgabe() {
     assert!(nahe(band.breite(), 0.0));
     assert!(band.groesster().stelle().wirkende().is_empty());
 
-    // Zeilenwert außerhalb des Bereichs: gemeldet; die Frage ist dort nicht rechenbar.
-    let (r_p, _, fest, aussen) = rechne(" 700..800");
+    // Zeilenwert außerhalb der Spanne: gemeldet, die Spanne reicht bis zu ihm.
+    let (r_p, _, fest, aussen) = rechne("R_p", 700.0, 800.0);
     assert_eq!(aussen.ausserhalb(), [r_p]);
-    assert!(aussen.nachweisband(fest).unwrap().am_wert().is_none());
+    let band = aussen.nachweisband(fest).unwrap().band().unwrap();
+    assert_eq!(band.groesster().stelle().wert(r_p), Some(640.0));
 }

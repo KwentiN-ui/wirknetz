@@ -685,7 +685,6 @@ pub(super) mod tests {
         GroesseInfo {
             name: GroesseName::neu(n),
             einheit: "m".into(),
-            art: protokoll::Art::Waehlbar,
             beschreibung: String::new(),
             bereich: None,
             wertart,

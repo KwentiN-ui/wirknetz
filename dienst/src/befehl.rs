@@ -1,6 +1,6 @@
 //! Befehle aus dem Bild einer Ebene (GUI Scheibe 2) am Quelltext des Kerns ausführen.
 //!
-//! Der Dienst setzt keinen Modelltext aus Stücken zusammen, wo der Kern es kann: Lage,
+//! Der Dienst setzt keinen Modelltext aus Stücken zusammen, wo der Kern es kann:
 //! neue Größen, Blöcke und Nachweise, Entfernen und Umbenennen gehen über die Befehle des
 //! `Quelltext`s und über [`wirknetz_kern::umbenennen::benenne_um`]. Nur der Inhalt hinter
 //! dem Doppelpunkt eines Blocks (die Leiter der Wissensformen) wird hier geschrieben; der
@@ -11,16 +11,15 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use protokoll::{
-    Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag,
-    Groessenangaben, Ortwunsch,
+    Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag, Groessenangaben,
 };
 use wirknetz_kern::ausdruck::{KONSTANTEN, ist_funktionsname};
-use wirknetz_kern::bild::{Bildart, Bildort};
+use wirknetz_kern::bild::Bildart;
 use wirknetz_kern::entwurf::{Entwurf, Laufangabe};
 use wirknetz_kern::modell::Wissensform;
 use wirknetz_kern::quelltext::{
-    Aenderungsfehler, Elementart, Lagewunsch, Platz, Punktaenderung, Quelltext, Teilgroesse,
-    Umbaufehler, Umbaunamen,
+    Aenderungsfehler, Elementart, Platz, Punktaenderung, Quelltext, Teilgroesse, Umbaufehler,
+    Umbaunamen,
 };
 use wirknetz_kern::symbol::{Feldmass, Feldpunkt, Form, Punkte, Symboltext};
 use wirknetz_kern::textstelle::Textort;
@@ -263,12 +262,6 @@ fn groesse(name: &str, a: &Groessenangaben, im_baustein: bool) -> Result<Groesse
         a.einheit.trim()
     };
     let mut g = Groesse::neu(name.trim(), einheit).mit_anschluss(a.anschluss && im_baustein);
-    match a.art {
-        Art::Waehlbar => g = g.mit_art(wirknetz_kern::Art::Waehlbar),
-        Art::Abzudecken => g = g.mit_art(wirknetz_kern::Art::Abzudecken),
-        Art::Unsicher => g = g.mit_art(wirknetz_kern::Art::Unsicher),
-        Art::Folgt => {}
-    }
     if let Some(b) = bereich(&a.bereich)? {
         g = g.mit_bereich(b);
     }
@@ -367,7 +360,6 @@ fn grenzgroessen_anlegen(
         let neu = Groessenangaben {
             name: grenze.to_owned(),
             einheit: angaben.einheit.clone(),
-            art: Art::Folgt,
             bereich: String::new(),
             beschreibung: if unten {
                 t!(format!("Anfang von {lauf}"), format!("Start of {lauf}"))
@@ -380,7 +372,7 @@ fn grenzgroessen_anlegen(
             menge: None,
         };
         let g = groesse(grenze, &neu, im_baustein).map_err(abgelehnt)?;
-        q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), None)
+        q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g))
             .map_err(|f| aus_kern(&f))?;
     }
     Ok(())
@@ -625,10 +617,6 @@ fn namensort(q: &Quelltext, p: Platz, name: &str) -> Option<Textort> {
     })
 }
 
-fn wunsch_ort(ort: Option<(i32, i32)>) -> Option<Bildort> {
-    ort.map(|(x, y)| Bildort { x, y })
-}
-
 /// Führt `befehl` an der Ebene `ebene` der Datei `datei` aus; [`Befehl::Mehrere`] Schritt
 /// für Schritt auf den Texten des vorigen Schritts.
 pub(crate) fn fuehre_aus(
@@ -707,29 +695,7 @@ fn eins(
         name: None,
     };
     match befehl {
-        Befehl::Lage(orte) => {
-            let mut wuensche = Vec::with_capacity(orte.len());
-            for Ortwunsch { element: e, x, y } in orte {
-                let Some((art, name)) = element(e) else {
-                    continue;
-                };
-                let Some(bild) = bildart(&q, art, name, ebene) else {
-                    continue;
-                };
-                wuensche.push(Lagewunsch {
-                    art: bild,
-                    name,
-                    ort: Bildort { x: *x, y: *y },
-                });
-            }
-            q.setze_lage(ebene, &wuensche).map_err(|f| aus_kern(&f))?;
-            Ok(einzeln(q, None))
-        }
-        Befehl::NeuAnordnen => {
-            q.entferne_lage(ebene, None).map_err(|f| aus_kern(&f))?;
-            Ok(einzeln(q, None))
-        }
-        Befehl::GroesseAnlegen { angaben, ort } => {
+        Befehl::GroesseAnlegen { angaben } => {
             let wunsch = if angaben.name.trim().is_empty() {
                 "x"
             } else {
@@ -746,15 +712,11 @@ fn eins(
             let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
             let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
             grenzgroessen_anlegen(&mut q, ebene, &name, angaben, im_baustein)?;
-            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+            q.fuege_entwurf_ein(ebene, &entwurf)
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("groesse:{name}"))))
         }
-        Befehl::BlockAnlegen {
-            name,
-            groessen,
-            ort,
-        } => {
+        Befehl::BlockAnlegen { name, groessen } => {
             if groessen.is_empty() {
                 return Err(abgelehnt(t!(
                     "Ein Block braucht mindestens eine Größe",
@@ -793,7 +755,7 @@ fn eins(
                 name: name.clone(),
                 groessen: groessen.clone(),
             };
-            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+            q.fuege_entwurf_ein(ebene, &entwurf)
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
@@ -801,7 +763,6 @@ fn eins(
             name,
             links,
             rechts,
-            ort,
         } => {
             let name = if name.trim().is_empty() {
                 // Vorgabe aus der Beschreibung der Größe, sonst aus ihrem Namen.
@@ -835,11 +796,11 @@ fn eins(
                 links: links.clone(),
                 rechts: rechts.clone(),
             };
-            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+            q.fuege_entwurf_ein(ebene, &entwurf)
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
-        Befehl::FormelblockAnlegen { name, formel, ort } => {
+        Befehl::FormelblockAnlegen { name, formel } => {
             let formel = formel.trim();
             if formel.is_empty() {
                 return Err(abgelehnt(t!(
@@ -880,7 +841,7 @@ fn eins(
                 name: name.clone(),
                 formel: formel.to_owned(),
             };
-            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+            q.fuege_entwurf_ein(ebene, &entwurf)
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
@@ -914,7 +875,7 @@ fn eins(
                     rechts.clone_from(&name);
                 }
                 let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
-                q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), None)
+                q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g))
                     .map_err(|f| aus_kern(&f))?;
             }
             let links = randstelle(feld, *ordnung, stelle);
@@ -935,7 +896,7 @@ fn eins(
                 name: block,
                 formel: format!("{links} = {rechts}"),
             };
-            q.fuege_entwurf_ein(ebene, &entwurf, None)
+            q.fuege_entwurf_ein(ebene, &entwurf)
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("groesse:{feld}"))))
         }
@@ -1272,7 +1233,6 @@ fn eins(
             baustein,
             name,
             gleichnamige,
-            ort,
             datei: bausteindatei,
         } => {
             if ebene == Some(baustein.as_str()) {
@@ -1335,7 +1295,7 @@ fn eins(
             };
             let ziel = bausteindatei.as_ref().unwrap_or(datei);
             let eingesetzt = q
-                .fuege_teil_ein(ebene, &entwurf, wunsch_ort(*ort), ziel.als_str(), &wurzel)
+                .fuege_teil_ein(ebene, &entwurf, ziel.als_str(), &wurzel)
                 .map_err(|f| aus_kern(&f))?;
             let mut a = einzeln(q, Some(format!("teil:{name}")));
             if let Some(n) = eingesetzt.nutze {
@@ -1371,7 +1331,6 @@ fn eins(
         Befehl::TeileVerbinden {
             a: (ta, ga),
             b: (tb, gb),
-            ort,
         } => {
             let v = q
                 .verbinde_teile(
@@ -1384,7 +1343,6 @@ fn eins(
                         teil: tb,
                         groesse: gb,
                     },
-                    wunsch_ort(*ort),
                 )
                 .map_err(|f| aus_kern(&f))?;
             let groesse = v.groesse.clone();
@@ -1407,7 +1365,7 @@ fn eins(
             };
             Ok(a)
         }
-        Befehl::UebergabeNeu { teil, innen, ort } => {
+        Befehl::UebergabeNeu { teil, innen } => {
             let angaben = teilgroesse_angaben(&q, ebene, teil, innen).ok_or_else(|| {
                 abgelehnt(t!(
                     format!("„{innen}“ ist keine Größe im Baustein von {teil}"),
@@ -1428,7 +1386,7 @@ fn eins(
                 angaben.beschreibung = format!("{} {teil}", angaben.beschreibung);
             }
             let g = groesse(&name, &angaben, false).map_err(abgelehnt)?;
-            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), wunsch_ort(*ort))
+            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g))
                 .map_err(|f| aus_kern(&f))?;
             let v = q
                 .verbinde(ebene, teil, innen, &name)
@@ -1775,7 +1733,7 @@ fn eins(
                         .map_err(|f| aus_kern(&f))?;
                 }
                 None => {
-                    q.fuege_entwurf_ein(None, &entwurf, None)
+                    q.fuege_entwurf_ein(None, &entwurf)
                         .map_err(|f| aus_kern(&f))?;
                 }
             }
@@ -2077,12 +2035,6 @@ fn teilgroesse_angaben(
     Some(Groessenangaben {
         name: g.name().to_owned(),
         einheit: g.einheit().to_owned(),
-        art: match g.art() {
-            Some(wirknetz_kern::Art::Waehlbar) => Art::Waehlbar,
-            Some(wirknetz_kern::Art::Abzudecken) => Art::Abzudecken,
-            Some(wirknetz_kern::Art::Unsicher) => Art::Unsicher,
-            None => Art::Folgt,
-        },
         bereich: g
             .bereich()
             .map(|b| b.text(|w| w.to_string()))
@@ -2592,25 +2544,11 @@ fn katalog_aendern(
         } => {
             let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
-            // K4: Setzen Punkte die Größe schon, oder ist sie abzudecken, sagt es der Hinweis.
+            // K4: Setzen Punkte die Größe schon, sagt es der Hinweis.
             let punkte = punkte_mit_wert(q, groesse);
-            let abzudecken = q.modell().modell.is_some_and(|m| {
-                m.groesse_id(groesse)
-                    .and_then(|g| m.groesse(g))
-                    .is_some_and(|g| g.art() == Some(wirknetz_kern::Art::Abzudecken))
-            });
             q.fuege_katalogspalte_ein(ebene, katalog, groesse, &werte)
                 .map_err(|f| aus_kern(&f))?;
-            if abzudecken {
-                hinweis = t!(
-                    format!(
-                        "{groesse} ist als demand eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
-                    ),
-                    format!(
-                        "{groesse} is a demand, a requirement from outside; a catalog does not fix it otherwise."
-                    )
-                );
-            } else if !punkte.is_empty() {
+            if !punkte.is_empty() {
                 hinweis = t!(
                     format!(
                         "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",
@@ -2685,7 +2623,7 @@ fn katalog_aendern(
                     zeilen: vec![("Z1".to_owned(), vec!["1".to_owned(); spalten.len()])],
                 }
             };
-            q.fuege_entwurf_ein(ebene, &entwurf, None)
+            q.fuege_entwurf_ein(ebene, &entwurf)
                 .map_err(|f| aus_kern(&f))?;
             waehle = Some(format!("auswahl:{name}"));
         }

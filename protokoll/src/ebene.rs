@@ -401,9 +401,6 @@ pub struct Ebenenknoten {
     pub kasten: Kasten,
     /// Zeilen des Elements in der Datei der Ebene.
     pub zeilen: Zeilen,
-    /// Ob der Text seinen Ort nennt (Abschnitt `layout`); sonst hat der Dienst angeordnet.
-    #[serde(default)]
-    pub fest: bool,
     /// Bei einem Teil: die Plätze seiner Anschlüsse in der Reihenfolge von
     /// [`Ebenenelement::Teil`]`::anschluesse`, jeder auf der Seite, zu der seine Linie führt.
     #[serde(default)]
@@ -528,10 +525,6 @@ pub struct Ebenenlage {
     /// Fenster `None`.
     #[serde(default)]
     pub fenster: Option<Kasten>,
-    /// Wo der Ursprung der Orte im Text (Abschnitt `layout`) in der Lage liegt: Ein Ort
-    /// `(x, y)` im Text ist die Mitte `(x + ursprung.x, y + ursprung.y)` in der Lage.
-    #[serde(default)]
-    pub ursprung: Wegpunkt,
     /// Sichtbare Knotenpunkte, an denen ein gebündelter Strang (mehrere Verbindungen zu
     /// derselben Größe oder demselben Platz) zu einem Ende abzweigt.
     #[serde(default)]
@@ -941,7 +934,7 @@ mod tests_beschriftung {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::antwort::{Art, BlockForm, Wertart};
+    use crate::antwort::{BlockForm, Wertart};
     use crate::fall::Blockinhalt;
     use crate::herkunft::Herkunft;
     use crate::kennung::{BlockName, Blockkennung, GroesseName, TeilName};
@@ -989,7 +982,6 @@ mod tests {
             Ebenenelement::Groesse(GroesseInfo {
                 name: GroesseName::neu("Q"),
                 einheit: "N".into(),
-                art: Art::Unsicher,
                 beschreibung: "Nutzlast".into(),
                 bereich: None,
                 wertart: Wertart::Positiv,
@@ -1051,7 +1043,6 @@ mod tests {
         ];
         let lage = Ebenenlage {
             fenster: None,
-            ursprung: Wegpunkt { x: 3.0, y: -4.0 },
             breite: 10.0,
             hoehe: 20.0,
             knoten: elemente
@@ -1060,7 +1051,6 @@ mod tests {
                     element,
                     kasten,
                     zeilen,
-                    fest: true,
                     plaetze: Vec::new(),
                 })
                 .collect(),
@@ -1216,7 +1206,6 @@ mod tests {
             groessen: vec![GroesseInfo {
                 name: GroesseName::neu("Q"),
                 einheit: "kg".into(),
-                art: Art::Unsicher,
                 beschreibung: "Nutzlast".into(),
                 bereich: None,
                 wertart: Wertart::Positiv,

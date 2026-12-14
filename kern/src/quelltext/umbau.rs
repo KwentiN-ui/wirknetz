@@ -21,14 +21,13 @@ use std::fmt::{self, Write as _};
 
 use super::teile::Teilzeile;
 use super::{
-    Aenderungsfehler, Elementart, Lagewunsch, Platz, Quelltext, Schluessel, Stueck, Stueckart,
-    gliedere, rohzeilen,
+    Aenderungsfehler, Elementart, Quelltext, Schluessel, Stueck, Stueckart, gliedere, rohzeilen,
 };
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::{ordner_von, relativ};
-use crate::bild::{Bildart, Bildort, Hinweis, Hinweisursache};
+use crate::bild::{Bildart, Hinweis, Hinweisursache};
 use crate::formatieren::EINRUECKUNG;
-use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
+use crate::lesen::{Fehlerart, LeseFehler, erstes_wort};
 use crate::modell::{Bereich, Groesse, groesse_text};
 use crate::textstelle::{Datei, Stelle};
 use crate::verzeichnis::{Info, Verzeichnis, Vorkommen};
@@ -326,87 +325,12 @@ impl Ersetzungen {
     }
 }
 
-/// Eine Lagezeile: Art, gefalteter Name, Bildort.
-fn lagezeile(zeile: &str) -> Option<(Bildart, String, Bildort)> {
-    let inhalt = ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim();
-    let (wort, rest) = erstes_wort(inhalt);
-    let art = Bildart::von(wort)?;
-    let (name, ort) = rest.split_once(':')?;
-    let (x, y) = ort.split_once(',')?;
-    Some((
-        art,
-        gefaltet(name.trim()).into_owned(),
-        Bildort {
-            x: x.trim().parse().ok()?,
-            y: y.trim().parse().ok()?,
-        },
-    ))
-}
-
-/// Die Mitte des kleinsten Rechtecks um die Bildorte.
-fn mitte(orte: impl Iterator<Item = Bildort>) -> Option<Bildort> {
-    let mut grenzen: Option<(i32, i32, i32, i32)> = None;
-    for ort in orte {
-        grenzen = Some(match grenzen {
-            None => (ort.x, ort.x, ort.y, ort.y),
-            Some((x0, x1, y0, y1)) => (x0.min(ort.x), x1.max(ort.x), y0.min(ort.y), y1.max(ort.y)),
-        });
-    }
-    grenzen.map(|(x0, x1, y0, y1)| Bildort {
-        x: x0.midpoint(x1),
-        y: y0.midpoint(y1),
-    })
-}
-
 /// Der Text einer Zeile ohne Einzug und mit einem anderen ersten Wort.
 fn mit_wort(zeile: &str, wort: &str) -> String {
     let inhalt = zeile.trim_start_matches([' ', '\t']);
     let (altes, _) = erstes_wort(inhalt);
     format!("{wort}{}", inhalt.get(altes.len()..).unwrap_or_default())
 }
-
-/// Die Zeile einer Größe ohne ihre Art (`design`, `demand`, `uncertain`). In einer
-/// Zeile mit Spalten bleibt die Spalte leer stehen, sonst fällt das Wort mit einem
-/// Leerzeichen weg.
-fn ohne_art(zeile: &str) -> String {
-    let kopf = zeile
-        .find(['"', '#'])
-        .and_then(|ende| zeile.get(..ende))
-        .unwrap_or(zeile);
-    let mut anfang: Option<usize> = None;
-    let mut wort: Option<(usize, usize)> = None;
-    for (i, zeichen) in kopf.char_indices().chain([(kopf.len(), ' ')]) {
-        if !zeichen.is_whitespace() {
-            anfang.get_or_insert(i);
-            continue;
-        }
-        if let Some(von) = anfang.take()
-            && kopf.get(von..i).is_some_and(|w| ARTEN.contains(&w))
-        {
-            wort = Some((von, i));
-            break;
-        }
-    }
-    let Some((von, bis)) = wort else {
-        return zeile.to_owned();
-    };
-    let (davor, rest) = (
-        zeile.get(..von).unwrap_or_default(),
-        zeile.get(bis..).unwrap_or_default(),
-    );
-    let danach = rest.trim_start_matches(' ');
-    if danach.trim().is_empty() {
-        davor.trim_end().to_owned()
-    } else if rest.len() - danach.len() > 1 {
-        let breite = zeile.get(von..bis).map_or(0, |w| w.chars().count());
-        format!("{davor}{}{rest}", " ".repeat(breite))
-    } else {
-        format!("{davor}{danach}")
-    }
-}
-
-/// Die Wörter für die Art einer Größe.
-const ARTEN: [&str; 3] = ["design", "demand", "uncertain"];
 
 /// Der erste Name aus `wunsch`, `wunsch2`, …, den `vergeben` (gefaltet) nicht enthält.
 fn frei(wunsch: &str, vergeben: &HashSet<String>) -> String {
@@ -464,8 +388,8 @@ impl<'q> Lage<'q> {
         self.q.stuecke.get(stueck).and_then(Stueck::schluessel)
     }
 
-    /// Ob das Stück ein Element der Ebene ist (auch ihr Abschnitt `layout`, auf der
-    /// obersten Ebene auch Punkte und Datenreihen).
+    /// Ob das Stück ein Element der Ebene ist (auf der obersten Ebene auch Punkte und
+    /// Datenreihen).
     fn auf_ebene(&self, stueck: usize) -> bool {
         self.schluessel(stueck).is_some_and(|k| {
             k.baustein == self.ebene
@@ -542,15 +466,6 @@ impl<'q> Lage<'q> {
             return false;
         };
         self.folgt(davor.stelle, dieses.stelle)
-    }
-
-    /// Die Lagezeilen der Ebene.
-    fn lagezeilen(&self) -> Vec<(Bildart, String, Bildort)> {
-        self.q
-            .bildplatz(self.ebene.as_deref())
-            .and_then(|p| self.q.stuecke.get(p))
-            .map(|s| s.text.lines().skip(1).filter_map(lagezeile).collect())
-            .unwrap_or_default()
     }
 
     /// Die Plätze der Kommentarzeilen direkt über dem Stück.
@@ -646,28 +561,6 @@ fn groesse_am_pfad(v: &Verzeichnis, bereich: usize, pfad: &str) -> Option<Groess
     None
 }
 
-/// Richtet den Abschnitt `layout` der Ebene `ebene` (gefaltet) in Spalten aus, wie der
-/// Formatierer ihn schreibt. Liest nur den Abschnitt.
-fn richte_bild_aus(neu: &mut Quelltext, ebene: Option<&str>) {
-    let Some(platz) = neu.bildplatz(ebene) else {
-        return;
-    };
-    let Some(stueck) = neu.stuecke.get(platz) else {
-        return;
-    };
-    let ausschnitt = Quelltext {
-        stuecke: vec![stueck.clone()],
-        zeilenende: neu.zeilenende,
-        ..Quelltext::default()
-    };
-    if let Some(formatiert) = ausschnitt.formatiert_stueck_bei(Platz(0), &[])
-        && !formatiert.text.is_empty()
-        && let Some(stueck) = neu.stuecke.get_mut(platz)
-    {
-        stueck.text = formatiert.text;
-    }
-}
-
 /// Rückt jede Zeile mit Inhalt um eine Stufe ein.
 fn eingerueckt(text: &str, aus: &mut String) {
     for zeile in text.split_inclusive('\n') {
@@ -718,8 +611,6 @@ impl Quelltext {
     ///   (aber hinter den Bausteinen, die Teile der Menge verwenden), für eine Ebene in einem
     ///   Baustein vor diesem. Das Teil steht hinter der letzten Teilzeile der Ebene, ohne eine hinter
     ///   ihrer letzten Größe oder Auswahl.
-    /// - Die Lagezeilen der Menge wandern in den Abschnitt `layout` des Bausteins, die Orte
-    ///   bleiben; das Teil bekommt die Mitte der Menge.
     /// - Ein Katalog, der über die Grenze hinweg gebraucht würde, ist ein Hindernis: Eine
     ///   Kopie verdoppelte seine Gleichungen.
     /// - Für eine Ebene in einem Baustein: Pfade aus anderen Ebenen dieser Datei durch ein
@@ -830,11 +721,7 @@ impl Quelltext {
             }
             let quelle = lage.stueck_bei(vorkommen.stelle.zeile);
             let ziel = lage.stueck_bei(eintrag.stelle.zeile);
-            if quelle == ziel
-                || lage
-                    .schluessel(quelle)
-                    .is_some_and(|k| k.art == Elementart::Bild)
-            {
+            if quelle == ziel {
                 continue;
             }
             if !lage.auf_ebene(quelle) {
@@ -957,12 +844,7 @@ impl Quelltext {
             let Some(vorlage) = v.eintraege.get(groesse).and_then(|e| v.groesse(e)) else {
                 continue;
             };
-            let zeile = groesse_text(
-                &vorlage
-                    .umbenannt(neuer.clone())
-                    .mit_anschluss(true)
-                    .ohne_art(),
-            );
+            let zeile = groesse_text(&vorlage.umbenannt(neuer.clone()).mit_anschluss(true));
             let _ = write!(kopfzeilen, "{EINRUECKUNG}{zeile}{zeilenende}");
             for (stelle, laenge) in stellen {
                 ersetzungen.setze(stelle, laenge, neuer.clone());
@@ -976,7 +858,7 @@ impl Quelltext {
             let text = stueck.text.trim_end_matches(['\n', '\r']);
             let zeile = match k.art {
                 // Die Art bleibt an der Größe der Ebene: Sie kommt von außen.
-                Elementart::Groesse => ohne_art(&mit_wort(text, "port")),
+                Elementart::Groesse => mit_wort(text, "port"),
                 _ => text.trim_start().to_owned(),
             };
             let eintrag = v
@@ -1068,41 +950,6 @@ impl Quelltext {
                 gewandert.push((art, geschrieben));
             }
         }
-        // Die Lage: Zeilen der Menge in den Baustein, das Teil in ihre Mitte.
-        let in_menge = |art: Bildart, element: &str| {
-            gewaehlt.iter().any(|p| {
-                lage.schluessel(*p)
-                    .is_some_and(|k| k.art == art.elementart() && k.name == element)
-            })
-        };
-        let lagezeilen: Vec<(Bildart, String, Bildort)> = lage
-            .lagezeilen()
-            .into_iter()
-            .filter(|(art, element, _)| in_menge(*art, element))
-            .collect();
-        let mut bild = String::new();
-        if !lagezeilen.is_empty() {
-            let _ = write!(bild, "{EINRUECKUNG}layout{zeilenende}");
-            for (art, element, ort) in &lagezeilen {
-                // Wie der Name dasteht: beim Gewanderten oder bei den Anschlüssen.
-                let geschrieben = gewandert
-                    .iter()
-                    .find(|(a, n)| a == art && gefaltet(n) == element.as_str())
-                    .map(|(_, n)| n.as_str())
-                    .or_else(|| {
-                        uebergaben
-                            .iter()
-                            .map(|(innen, _)| innen.as_str())
-                            .find(|n| gefaltet(n) == element.as_str())
-                    })
-                    .unwrap_or(element.as_str());
-                let _ = write!(
-                    bild,
-                    "{EINRUECKUNG}{EINRUECKUNG}{art} {geschrieben}: {ort}{zeilenende}"
-                );
-            }
-            let _ = write!(bild, "{EINRUECKUNG}end{zeilenende}");
-        }
         if !uebergaben.is_empty() && !in_teile.is_empty() {
             return Err(Umbaufehler::Verhindert(
                 in_teile
@@ -1112,7 +959,7 @@ impl Quelltext {
             ));
         }
         let block = format!(
-            "component {baustein}{zeilenende}{kopfzeilen}{rumpf}{bild}end{zeilenende}{zeilenende}"
+            "component {baustein}{zeilenende}{kopfzeilen}{rumpf}end{zeilenende}{zeilenende}"
         );
         let paare: Vec<String> = uebergaben
             .iter()
@@ -1210,28 +1057,12 @@ impl Quelltext {
             gerade_entfernt = gerade_entfernt && leer;
             text.push_str(&stueck_text(platz));
         }
-        let mut neu = Self {
+        let neu = Self {
             stuecke: gliedere(&rohzeilen(&text), None),
             zeilenende,
             bibliothek: self.bibliothek.clone(),
             pfad: self.pfad.clone(),
         };
-        // Die Lage auf der Ebene: Zeilen des Gewanderten weg, das Teil in die Mitte.
-        let weg: Vec<(Bildart, String)> = gewandert
-            .iter()
-            .map(|(art, n)| (*art, gefaltet(n).into_owned()))
-            .collect();
-        neu.entferne_lagezeilen(name, Some(&weg));
-        if let Some(ort) = mitte(lagezeilen.iter().map(|(_, _, ort)| *ort)) {
-            neu.setze_lage(
-                ebene,
-                &[Lagewunsch {
-                    art: Bildart::Teil,
-                    name: &teil,
-                    ort,
-                }],
-            )?;
-        }
         let hindernisse = lage.pruefe(&neu, Some(&gefaltet(&baustein)));
         if !hindernisse.is_empty() {
             return Err(Umbaufehler::Verhindert(hindernisse));
@@ -1306,8 +1137,7 @@ impl Quelltext {
     /// ist, sonst bleibt er. Eine übergebene Größe fällt weg, an ihrer Stelle steht überall,
     /// was übergeben war; ihr Bereich und ihre Wertemenge gelten danach nicht mehr, wenn die
     /// Größe außen keine eigenen hat. Anschlüsse werden Größen. Verweise von außen
-    /// (`s2.d1`) nennen den neuen Namen. Die Lage des Inhalts kommt in den Abschnitt `layout`
-    /// der Ebene, um die Mitte des Teils. Ein Baustein aus einer genutzten Datei wird als
+    /// (`s2.d1`) nennen den neuen Namen. Ein Baustein aus einer genutzten Datei wird als
     /// Kopie aufgelöst, seine Datei bleibt unberührt; verwendet er Bausteine aus Dateien, die
     /// diese Datei nicht nutzt, kommen deren `use`-Zeilen dazu.
     ///
@@ -1495,13 +1325,12 @@ impl Quelltext {
             .collect();
         let zeilenende = self.zeilenende;
         let mut eingefuegt = String::new();
-        let mut lagezeilen: Vec<(Bildart, String, Bildort)> = Vec::new();
         let mut zeile_im_baustein = kopf + 1;
         let stuecke_b = gliedere(&rohzeilen(&rumpf), Some(zeile.baustein.clone()));
         let mut uebersprungen: HashSet<usize> = HashSet::new();
         for (i, stueck) in stuecke_b.iter().enumerate() {
             let fallen = stueck.schluessel().is_some_and(|k| {
-                matches!(k.art, Elementart::Bild | Elementart::Symbol)
+                k.art == Elementart::Symbol
                     || (matches!(
                         k.art,
                         Elementart::Groesse | Elementart::Auswahl | Elementart::Katalog
@@ -1524,11 +1353,6 @@ impl Quelltext {
         for (i, stueck) in stuecke_b.iter().enumerate() {
             let erste = zeile_im_baustein;
             zeile_im_baustein += stueck.text.matches('\n').count();
-            if let Some(k) = stueck.schluessel()
-                && k.art == Elementart::Bild
-            {
-                lagezeilen.extend(stueck.text.lines().skip(1).filter_map(lagezeile));
-            }
             if uebersprungen.contains(&i) {
                 continue;
             }
@@ -1579,12 +1403,7 @@ impl Quelltext {
                 let Some(vorkommen) = v.vorkommen.get(*nummer) else {
                     continue;
                 };
-                let quelle = lage.stueck_bei(vorkommen.stelle.zeile);
-                if vorkommen.festlegung
-                    || lage
-                        .schluessel(quelle)
-                        .is_some_and(|k| k.art == Elementart::Bild)
-                {
+                if vorkommen.festlegung {
                     continue;
                 }
                 let Some(glied) = lage.weitere_glieder(*nummer).into_iter().next() else {
@@ -1627,43 +1446,6 @@ impl Quelltext {
             bibliothek: self.bibliothek.clone(),
             pfad: self.pfad.clone(),
         };
-        // Die Lage: der Inhalt um die Mitte des Teils.
-        let ort_teil = lage
-            .lagezeilen()
-            .into_iter()
-            .find(|(art, n, _)| *art == Bildart::Teil && *n == teil_gefaltet)
-            .map(|(_, _, ort)| ort);
-        neu.entferne_lagezeilen(name, Some(&[(Bildart::Teil, teil_gefaltet.clone())]));
-        let (dx, dy) = match (ort_teil, mitte(lagezeilen.iter().map(|(_, _, ort)| *ort))) {
-            (Some(ziel), Some(mitte)) => (ziel.x - mitte.x, ziel.y - mitte.y),
-            _ => (0, 0),
-        };
-        let wuensche: Vec<(Bildart, &str, Bildort)> = lagezeilen
-            .iter()
-            .filter_map(|(art, n, ort)| {
-                let (_, _, neuer) = eingesetzt
-                    .iter()
-                    .find(|(a, alt, _)| a == art && gefaltet(alt) == n.as_str())?;
-                Some((
-                    *art,
-                    neuer.as_str(),
-                    Bildort {
-                        x: ort.x.saturating_add(dx),
-                        y: ort.y.saturating_add(dy),
-                    },
-                ))
-            })
-            .collect();
-        let wuensche: Vec<Lagewunsch<'_>> = wuensche
-            .iter()
-            .map(|(art, name, ort)| Lagewunsch {
-                art: *art,
-                name,
-                ort: *ort,
-            })
-            .collect();
-        neu.setze_lage(ebene, &wuensche)?;
-        richte_bild_aus(&mut neu, name);
         // Bausteine der Teile im Inhalt, die diese Datei noch nicht sieht.
         if datei != 0 {
             let bibliothek = self.bibliothek.clone();

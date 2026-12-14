@@ -13,7 +13,7 @@
 //!
 //! - Den Kopf liest ein gemeinsamer Leser ([`Werkzeugkopf`]); das Werkzeug liest nur die
 //!   Zeilen innen.
-//! - Zahlen, die nur die Zeichenlage angeben, sind keine Bedingungen (wie `layout`): Sie
+//! - Zahlen, die nur die Zeichenlage angeben, sind keine Bedingungen: Sie
 //!   werden Startwerte der inneren Unbekannten ([`Innengroesse::start`]).
 //! - Bezüge auf Modellgrößen sind gewöhnliche Formeln mit Einheitenprüfung
 //!   ([`Senke::formel`]).

@@ -91,7 +91,6 @@ fn suche_ohne_gross_und_klein_auch_bei_umlauten() {
             .suche_groessen(&SuchAnfrage {
                 modell: ModellName::neu("messgerät_umlaute"),
                 text: text.to_owned(),
-                art: None,
                 ohne: Vec::new(),
                 ohne_bloecke: Vec::new(),
             })
@@ -111,7 +110,6 @@ fn suche_faltet_doppelgaenger() {
             .suche_groessen(&SuchAnfrage {
                 modell: ModellName::neu("reibung"),
                 text: text.into(),
-                art: None,
                 ohne: Vec::new(),
                 ohne_bloecke: Vec::new(),
             })
@@ -133,7 +131,6 @@ fn suche_laesst_gelistete_groessen_weg() {
         b.suche_groessen(&SuchAnfrage {
             modell: ModellName::neu("messgerät_umlaute"),
             text: "rücken".to_owned(),
-            art: None,
             ohne,
             ohne_bloecke: Vec::new(),
         })
@@ -153,7 +150,6 @@ fn suche_laesst_gewaehlte_nachweise_weg() {
         b.suche_nachweise(&SuchAnfrage {
             modell: ModellName::neu("messgerät_umlaute"),
             text: "nachweis".to_owned(),
-            art: None,
             ohne: Vec::new(),
             ohne_bloecke,
         })

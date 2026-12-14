@@ -27,19 +27,23 @@ pub enum Rollenwahl {
     /// Bekannt, durchläuft aber eine Spanne von … bis … (Frage über einen Bereich); die
     /// übrigen Werkzeuge rechnen am Wert.
     Bereich,
+    /// Bekannt, streut aber von … bis … (`uncertain`): Die Antwort zeigt, wie weit sie sich
+    /// dadurch bewegt (Unschärfe-Band); gerechnet wird am Wert.
+    Streut,
 }
 
 impl Rollenwahl {
     /// Alle in der Reihenfolge der Auswahl.
-    pub const ALLE: [Self; 5] = [
+    pub const ALLE: [Self; 6] = [
         Self::Bekannt,
         Self::Konstant,
+        Self::Streut,
         Self::Bereich,
         Self::Gesucht,
         Self::Frei,
     ];
 
-    /// Die Wahl zu einer Rolle (ohne Bereich und Konstante; die kennt nur die Frage, siehe
+    /// Die Wahl zu einer Rolle (ohne Bereich, Streuung und Konstante; die kennt nur die Frage, siehe
     /// [`Fragestand::wahl`]).
     #[must_use]
     pub fn von(rolle: &Rolle) -> Self {
@@ -50,10 +54,19 @@ impl Rollenwahl {
         }
     }
 
-    /// Ob die Größe einen Wert hat (bekannt, auch über Bereich).
+    /// Ob die Größe einen Wert hat (bekannt, auch über Bereich oder streuend).
     #[must_use]
     pub const fn mit_wert(self) -> bool {
-        matches!(self, Self::Bekannt | Self::Konstant | Self::Bereich)
+        matches!(
+            self,
+            Self::Bekannt | Self::Konstant | Self::Bereich | Self::Streut
+        )
+    }
+
+    /// Ob die Größe eine Spanne trägt (über Bereich oder streuend).
+    #[must_use]
+    pub const fn mit_spanne(self) -> bool {
+        matches!(self, Self::Bereich | Self::Streut)
     }
 
     /// Name in der Auswahl.
@@ -65,6 +78,7 @@ impl Rollenwahl {
             Self::Gesucht => t!("gesucht", "sought"),
             Self::Frei => t!("frei", "free"),
             Self::Bereich => t!("Bereich", "range"),
+            Self::Streut => t!("streut", "scatters"),
         }
     }
 
@@ -77,6 +91,7 @@ impl Rollenwahl {
             Self::Gesucht => "gesucht",
             Self::Frei => "frei",
             Self::Bereich => "bereich",
+            Self::Streut => "streut",
         }
     }
 
@@ -179,23 +194,38 @@ impl Fragestand {
     pub fn wahl(&self, g: &GroesseName) -> Option<Rollenwahl> {
         let e = self.eintrag(g)?;
         let bereich = self.frage.bereiche.iter().any(|b| &b.groesse == g);
+        let streut = self.frage.streuung(g).is_some();
         Some(match Rollenwahl::von(&e.rolle) {
             Rollenwahl::Bekannt if bereich => Rollenwahl::Bereich,
+            Rollenwahl::Bekannt if streut => Rollenwahl::Streut,
             Rollenwahl::Bekannt if self.ist_konstant(g) => Rollenwahl::Konstant,
             w => w,
         })
     }
 
-    /// Ob `g` als feste Größe in der Frage steht.
+    /// Ob `g` als feste Größe in der Frage steht (`fixed`).
     #[must_use]
     pub fn ist_konstant(&self, g: &GroesseName) -> bool {
         self.frage.konstanten.contains(g)
     }
 
-    /// Die Spanne von `g`, falls sie über einem Bereich steht.
+    /// Die Spanne von `g`, falls sie über einem Bereich steht oder streut.
     #[must_use]
     pub fn bereich(&self, g: &GroesseName) -> Option<&Bereichsangabe> {
-        self.frage.bereiche.iter().find(|b| &b.groesse == g)
+        self.frage
+            .bereiche
+            .iter()
+            .chain(&self.frage.streuungen)
+            .find(|b| &b.groesse == g)
+    }
+
+    /// Die Spanne von `g` zum Ändern, über Bereich oder streuend.
+    fn spanne_mut(&mut self, g: &GroesseName) -> Option<&mut Bereichsangabe> {
+        self.frage
+            .bereiche
+            .iter_mut()
+            .chain(&mut self.frage.streuungen)
+            .find(|b| &b.groesse == g)
     }
 
     /// Nimmt `g` mit `rolle` auf; steht sie schon in der Frage, bekommt sie die Rolle (ein
@@ -223,44 +253,57 @@ impl Fragestand {
         };
         e.rolle = match (wahl, &e.rolle) {
             (
-                Rollenwahl::Bekannt | Rollenwahl::Konstant | Rollenwahl::Bereich,
+                Rollenwahl::Bekannt
+                | Rollenwahl::Konstant
+                | Rollenwahl::Bereich
+                | Rollenwahl::Streut,
                 Rolle::Bekannt(w),
             ) => Rolle::Bekannt(w.clone()),
             (
-                Rollenwahl::Bekannt | Rollenwahl::Konstant | Rollenwahl::Bereich,
+                Rollenwahl::Bekannt
+                | Rollenwahl::Konstant
+                | Rollenwahl::Bereich
+                | Rollenwahl::Streut,
                 Rolle::Gesucht | Rolle::Frei,
             ) => Rolle::Bekannt(vorschlag.unwrap_or_default()),
             (Rollenwahl::Gesucht, _) => Rolle::Gesucht,
             (Rollenwahl::Frei, _) => Rolle::Frei,
         };
-        if wahl == Rollenwahl::Konstant {
-            if !self.ist_konstant(g) {
-                self.frage.konstanten.push(g.clone());
-            }
-        } else {
-            self.frage.konstanten.retain(|k| k != g);
-        }
-        if wahl == Rollenwahl::Bereich {
-            if self.bereich(g).is_none() {
-                self.frage.bereiche.push(Bereichsangabe {
-                    groesse: g.clone(),
-                    von: String::new(),
-                    bis: String::new(),
-                });
-            }
-        } else {
-            self.frage.bereiche.retain(|b| &b.groesse != g);
+        // Eine Spanne wechselt mit: von Bereich zu streuend und zurück bleibt sie stehen.
+        let alt = self.bereich(g).cloned();
+        self.frage.bereiche.retain(|b| &b.groesse != g);
+        self.frage.streuungen.retain(|b| &b.groesse != g);
+        self.frage.konstanten.retain(|k| k != g);
+        let spanne = || {
+            alt.clone().unwrap_or_else(|| Bereichsangabe {
+                groesse: g.clone(),
+                von: String::new(),
+                bis: String::new(),
+            })
+        };
+        match wahl {
+            Rollenwahl::Bereich => self.frage.bereiche.push(spanne()),
+            Rollenwahl::Streut => self.frage.streuungen.push(spanne()),
+            Rollenwahl::Konstant => self.frage.konstanten.push(g.clone()),
+            Rollenwahl::Bekannt | Rollenwahl::Gesucht | Rollenwahl::Frei => {}
         }
     }
 
     /// Füllt eine leere Spanne von `g` vor: mit dem Bereich im Modell (`grenzen`), bei
-    /// einer offenen Seite um den Wert herum, ohne Bereich ±20 % um den Wert.
+    /// einer offenen Seite um den Wert herum, ohne Bereich ±20 % um den Wert. Eine
+    /// streuende Größe bekommt immer ±20 % um den Wert.
     pub fn belege_spanne(&mut self, g: &GroesseName, grenzen: Option<Grenzen>) {
         let wert = match self.eintrag(g).map(|e| &e.rolle) {
             Some(Rolle::Bekannt(w)) => protokoll::dezimalpunkt(w).trim().parse::<f64>().ok(),
             _ => None,
         };
-        let Some(b) = self.frage.bereiche.iter_mut().find(|b| &b.groesse == g) else {
+        // Eine Streuung liegt um den Wert, nicht über dem ganzen Bereich im Modell.
+        let grenzen = if self.frage.streuung(g).is_some() {
+            None
+        } else {
+            grenzen
+        };
+        let Some(b) = self.spanne_mut(g) else {
             return;
         };
         if !(b.von.trim().is_empty() && b.bis.trim().is_empty()) {
@@ -274,7 +317,7 @@ impl Fragestand {
 
     /// Setzt eine Grenze der Spanne von `g` (Text wie eingegeben).
     pub fn setze_grenze(&mut self, g: &GroesseName, oben: bool, text: String) {
-        if let Some(b) = self.frage.bereiche.iter_mut().find(|b| &b.groesse == g) {
+        if let Some(b) = self.spanne_mut(g) {
             if oben {
                 b.bis = text;
             } else {
@@ -311,6 +354,7 @@ impl Fragestand {
     pub fn entferne(&mut self, g: &GroesseName) {
         self.frage.groessen.retain(|e| &e.groesse != g);
         self.frage.bereiche.retain(|b| &b.groesse != g);
+        self.frage.streuungen.retain(|b| &b.groesse != g);
         self.frage.konstanten.retain(|k| k != g);
         self.vorgabe.optimiert.retain(|o| &o.groesse != g);
         if self.verlauf.as_ref().is_some_and(|v| &v.ueber == g) {
@@ -757,7 +801,6 @@ mod tests {
         let info = |n: &str| GroesseInfo {
             name: g(n),
             einheit: "1".into(),
-            art: protokoll::Art::Waehlbar,
             beschreibung: String::new(),
             bereich: None,
             wertart: protokoll::Wertart::Positiv,

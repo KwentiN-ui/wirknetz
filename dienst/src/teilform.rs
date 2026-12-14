@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use protokoll::{
-    Art, BlockForm, EbenenFehler, Frage, GroesseName, PunktName, Teilauswahl, Teilfeld, Teilform,
+    BlockForm, EbenenFehler, Frage, GroesseName, PunktName, Teilauswahl, Teilfeld, Teilform,
     TeilformAnfrage, Teilnachweis,
 };
 use wirknetz_kern::{Modell, Punkt, Punktrolle, Struktur, TeilId};
@@ -179,9 +179,7 @@ impl Bestand {
                 continue;
             };
             let z = zelle(g);
-            let eingabe = info.art != Art::Folgt
-                || z.as_ref().is_some_and(|z| !z.folge)
-                || bei_geschwistern.contains(&i);
+            let eingabe = z.as_ref().is_some_and(|z| !z.folge) || bei_geschwistern.contains(&i);
             let feld = Teilfeld {
                 info,
                 innen: i,

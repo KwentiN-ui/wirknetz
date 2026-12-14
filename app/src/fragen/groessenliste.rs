@@ -31,7 +31,7 @@ pub enum Sicht {
     /// Alle Größen der Frage.
     #[default]
     Alle,
-    /// Bekannte mit Schieber und über einem Bereich: die, mit denen man spielt.
+    /// Bekannte mit Schieber, über einem Bereich oder streuend: die, mit denen man spielt.
     Bekannte,
     /// Feste Werte (`fixed`).
     Konstante,
@@ -48,7 +48,10 @@ impl Sicht {
     pub const fn zeigt(self, wahl: Rollenwahl) -> bool {
         match self {
             Self::Alle => true,
-            Self::Bekannte => matches!(wahl, Rollenwahl::Bekannt | Rollenwahl::Bereich),
+            Self::Bekannte => matches!(
+                wahl,
+                Rollenwahl::Bekannt | Rollenwahl::Bereich | Rollenwahl::Streut
+            ),
             Self::Konstante => matches!(wahl, Rollenwahl::Konstant),
             Self::Gesuchte => matches!(wahl, Rollenwahl::Gesucht),
         }
@@ -117,6 +120,7 @@ fn kuerzel(wahl: Rollenwahl) -> &'static str {
         Rollenwahl::Bekannt => t!("B", "K"),
         Rollenwahl::Konstant => t!("K", "F"),
         Rollenwahl::Bereich => "↔",
+        Rollenwahl::Streut => "±",
         Rollenwahl::Gesucht => "?",
         Rollenwahl::Frei => "–",
     }
@@ -131,6 +135,7 @@ const fn klasse(wahl: Rollenwahl, falsch: bool) -> &'static str {
         Rollenwahl::Bekannt => "gz bekannt",
         Rollenwahl::Konstant => "gz konstant",
         Rollenwahl::Bereich => "gz bekannt spannweite",
+        Rollenwahl::Streut => "gz bekannt streut",
         Rollenwahl::Gesucht => "gz gesucht",
         Rollenwahl::Frei => "gz frei",
     }
@@ -353,7 +358,7 @@ fn Modelltreffer(text: Signal<String>) -> Element {
             let s = lage.stand()?;
             Some((
                 o.ordner,
-                daten::suchanfrage(&s.frage, &t, None),
+                daten::suchanfrage(&s.frage, &t),
                 lage.ordnerstand(),
             ))
         },
@@ -537,11 +542,11 @@ fn Zeile(
                     }
                 }
             }
-            if let (Rollenwahl::Bekannt, Rolle::Bekannt(w)) = (wahl, &eintrag.rolle) {
+            if let (Rollenwahl::Bekannt | Rollenwahl::Streut, Rolle::Bekannt(w)) = (wahl, &eintrag.rolle) {
                 super::schieber::Schieber { name: g.clone(), text: w.clone(), info: info.clone() }
             }
             if let Some(b) = stand.bereich(&g).cloned() {
-                Spannenfeld { name: g.clone(), von: b.von, bis: b.bis, info: info.clone(), einheitfehler }
+                Spannenfeld { name: g.clone(), von: b.von, bis: b.bis, streut: wahl == Rollenwahl::Streut, info: info.clone(), einheitfehler }
             }
             if let Some(m) = meldung { div { class: "feldmeldung", "{m}" } }
         }
@@ -555,6 +560,7 @@ fn Spannenfeld(
     name: GroesseName,
     von: String,
     bis: String,
+    streut: bool,
     info: Option<GroesseInfo>,
     einheitfehler: Signal<HashMap<GroesseName, String>>,
 ) -> Element {
@@ -594,8 +600,12 @@ fn Spannenfeld(
     };
     rsx! {
         div { class: "spannenzeile",
-            title: t!("Die Frage läuft über diese Spanne; die übrigen Werkzeuge rechnen am Wert darüber.", "The question runs over this span; the other tools compute at the value above."),
-            span { class: "leise", {t!("über", "over")} }
+            title: if streut {
+                t!("Die Größe streut in dieser Spanne (Toleranz, Werkstoffkennwert); die Antwort zeigt, wie weit sie sich dadurch bewegt. Gerechnet wird am Wert darüber.", "The quantity scatters within this span (tolerance, material value); the answer shows how far it moves. Computed at the value above.")
+            } else {
+                t!("Die Frage läuft über diese Spanne; die übrigen Werkzeuge rechnen am Wert darüber.", "The question runs over this span; the other tools compute at the value above.")
+            },
+            span { class: "leise", if streut { {t!("streut", "scatters")} } else { {t!("über", "over")} } }
             {feld(false, von)}
             span { "…" }
             {feld(true, bis)}

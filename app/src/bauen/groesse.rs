@@ -1,13 +1,12 @@
 //! Eine Größe bearbeiten: Zeichen, Beschreibung, Einheit, Rolle (Zahl, Laufgröße, Verlauf),
-//! Formel, Art, Bereich, Wertemenge, Anschluss, Katalog, Nachweis, entfernen. Dazu der
+//! Formel, Bereich, Wertemenge, Anschluss, Katalog, Nachweis, entfernen. Dazu der
 //! Hinweis vom Bauen („Kein Block nennt diese Größe“) und die Randbedingungen eines Verlaufs.
 
 use dioxus::prelude::*;
-use protokoll::{Art, Befehl, GroesseInfo, Groessenangaben, Katalogaenderung, Laufrolle};
+use protokoll::{Befehl, GroesseInfo, Groessenangaben, Katalogaenderung, Laufrolle};
 
 use super::eigenschaften::{Feld, Karte, Namensfeld, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
-use super::saetze::{art_erklaerung, arten};
 use super::stufen::{
     Mengenwahl, Rollenwahl, braucht_formel, katalog_aus_auswahl, verlauf_vorschlag,
 };
@@ -73,7 +72,7 @@ pub fn BauSatz(karte: Karte, name: String) -> Element {
                         fuehre(
                             fenster,
                             &karte,
-                            Befehl::BlockAnlegen { name: String::new(), groessen: vec![name.clone()], ort: None },
+                            Befehl::BlockAnlegen { name: String::new(), groessen: vec![name.clone()] },
                             t!("Block angelegt. Weitere Größen per Linie vom Rand anhängen.", "Block created. Attach further quantities by a line from the edge."),
                         );
                     },
@@ -125,7 +124,6 @@ fn Formelblocksatz(karte: Karte, vorschlag: Option<String>) -> Element {
             Befehl::FormelblockAnlegen {
                 name: String::new(),
                 formel: f,
-                ort: None,
             },
             t!("Block mit Formel angelegt", "Block with formula created"),
         );
@@ -149,7 +147,6 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
     let anschluss = g.anschluss;
     let beschreibung = use_signal(|| g.beschreibung.clone());
     let einheit = use_signal(|| g.einheit.clone());
-    let mut art = use_signal(|| g.art);
     let bereich = use_signal(|| {
         g.bereich
             .map(|x| x.text(|w| w.to_string()))
@@ -181,7 +178,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
             {
                 return;
             }
-            // Eine Laufgröße hat keine Art und keinen Bereich außer ihren Grenzen.
+            // Eine Laufgröße hat keinen Bereich außer ihren Grenzen.
             let zahl = !matches!(lauf, Laufrolle::Laufgroesse { .. });
             let bereich = bereich.peek().trim().to_owned();
             // Ganze Zahlen ohne Bereich warten auf den Bereich (der Hinweis sagt es).
@@ -196,7 +193,6 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                     angaben: Groessenangaben {
                         name: name.clone(),
                         einheit: einheit.peek().trim().to_owned(),
-                        art: if zahl { *art.peek() } else { Art::Folgt },
                         bereich: if zahl { bereich } else { String::new() },
                         beschreibung: beschreibung.peek().trim().to_owned(),
                         anschluss,
@@ -295,7 +291,6 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                     name: String::new(),
                     links: name.clone(),
                     rechts: r,
-                    ort: None,
                 },
                 t!("Nachweis angelegt", "Check created"),
             );
@@ -321,7 +316,6 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
     let liste_unlesbar =
         mengenwahl() == Mengenwahl::Liste && mengenwahl().menge(&liste.read()).is_none();
     let ganz_ohne_bereich = mengenwahl() == Mengenwahl::Ganz && bereich.read().trim().is_empty();
-    let unsicher_ohne_bereich = art() == Art::Unsicher && bereich.read().trim().is_empty();
     let hinweis = rolle.read().hinweis(&name);
     let stelle = Formelstelle {
         datei: karte.datei(),
@@ -367,21 +361,6 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                         }
                     }
                 }
-                label { class: "eigenschaft-feld",
-                    span { {t!("Art", "Kind")} }
-                    select {
-                        onchange: move |e| {
-                            if let Some((a, _, _)) = arten().into_iter().find(|(_, w, _)| *w == e.value()) {
-                                art.set(a);
-                                aendern.call(());
-                            }
-                        },
-                        for (a, w, text) in arten() {
-                            option { value: w, selected: a == art(), "{text}" }
-                        }
-                    }
-                }
-                p { class: "rest art-erklaerung", {art_erklaerung(art())} }
                 Feld { titel: t!("Bereich", "Range"), wert: bereich, platzhalter: t!("von..bis, z. B. 0.02..0.1 oder offen 0..", "from..to, e.g. 0.02..0.1 or open 0.."), los, mono: true }
                 label { class: "eigenschaft-feld",
                     span { {t!("Wertemenge", "Value set")} }
@@ -405,9 +384,6 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                 }
                 if ganz_ohne_bereich {
                     p { class: "rest", {t!("Ganze Zahlen brauchen einen Bereich, z. B. 1..10.", "Whole numbers need a range, e.g. 1..10.")} }
-                }
-                if unsicher_ohne_bereich {
-                    p { class: "rest", {t!("Unsicher, aber ohne Bereich: Erst mit von..bis zeigt die Antwort, wie weit sie sich bewegt, wenn diese Größe streut.", "Uncertain, but without a range: only with from..to does the answer show how far it moves when this quantity scatters.")} }
                 }
             }
             if karte.im_baustein() {

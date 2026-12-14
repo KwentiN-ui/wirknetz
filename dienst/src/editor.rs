@@ -12,7 +12,7 @@ use wirknetz_kern::signatur::{Signaturhilfe, funktionstext};
 use wirknetz_kern::textstelle::{Stelle, Textort};
 use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
 use wirknetz_kern::vorschlag::Vorschlagsart;
-use wirknetz_kern::{Art, Fehlerart, Werkzeugart, lies_modell_alles_mit};
+use wirknetz_kern::{Fehlerart, Werkzeugart, lies_modell_alles_mit};
 
 use crate::bestand::Bestand;
 use crate::lesen::Ordnerquelle;
@@ -374,13 +374,11 @@ impl Bestand {
 }
 
 /// Ob der Kern zu einem Hinweis Korrekturen geben kann: Namen in gespeicherten Fragen,
-/// doppelte und verwaiste Einträge in `layout` und `symbol`, in der gelesenen Datei.
+/// doppelte und verwaiste Plätze in `symbol`, in der gelesenen Datei.
 fn hat_korrekturen(h: &wirknetz_kern::bild::Hinweis) -> bool {
     matches!(
         h.ursache,
         Hinweisursache::Frage { .. }
-            | Hinweisursache::BildDoppelt { .. }
-            | Hinweisursache::BildOhneElement { .. }
             | Hinweisursache::SymbolDoppelt { .. }
             | Hinweisursache::SymbolOhneAnschluss { .. }
             | Hinweisursache::PunktwertNichtPositiv { .. }
@@ -700,12 +698,12 @@ mod zeilen_tests {
 
     #[test]
     fn alle_kommas_der_zeile_aber_nicht_im_text() {
-        let t = "a\nquantity b [m] design 0,04..0,2 \"Maß 1,5\" # 2,5\nc 1,2\n";
+        let t = "a\nquantity b [m] 0,04..0,2 \"Maß 1,5\" # 2,5\nc 1,2\n";
         assert_eq!(
             dezimalpunkte(t, 2),
             Some((
                 2,
-                "a\nquantity b [m] design 0.04..0.2 \"Maß 1,5\" # 2,5\nc 1,2\n".to_owned()
+                "a\nquantity b [m] 0.04..0.2 \"Maß 1,5\" # 2,5\nc 1,2\n".to_owned()
             ))
         );
         assert_eq!(dezimalpunkte(t, 1), None);
@@ -743,22 +741,16 @@ fn bedeutung_text(name: &impl std::fmt::Display, bedeutung: &Bedeutung) -> Strin
     let n = name;
     match bedeutung {
         Bedeutung::Groesse(Some(g)) => {
-            let art = match g.art() {
-                Some(Art::Waehlbar) => t!(", Entwurfsgröße (design)", ", design variable"),
-                Some(Art::Abzudecken) => t!(", Anforderung (demand)", ", requirement (demand)"),
-                Some(Art::Unsicher) => t!(", unsicher (uncertain)", ", uncertain"),
-                None => "",
-            };
             let b = g.beschreibung().unwrap_or("");
             if b.is_empty() {
                 t!(
-                    format!("Größe {} [{}]{art}", n, g.einheit()),
-                    format!("quantity {} [{}]{art}", n, g.einheit())
+                    format!("Größe {} [{}]", n, g.einheit()),
+                    format!("quantity {} [{}]", n, g.einheit())
                 )
             } else {
                 t!(
-                    format!("{b}: Größe {} [{}]{art}", n, g.einheit()),
-                    format!("{b}: quantity {} [{}]{art}", n, g.einheit())
+                    format!("{b}: Größe {} [{}]", n, g.einheit()),
+                    format!("{b}: quantity {} [{}]", n, g.einheit())
                 )
             }
         }

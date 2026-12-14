@@ -88,7 +88,6 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
             "use",
             "component",
             "question",
-            "layout",
             "sketch"
         ]
     );
@@ -101,7 +100,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
         texte(&v),
         [
             "quantity", "domain", "port", "choice", "catalog", "block", "cases", "steps", "curve",
-            "part", "layout", "symbol", "sketch", "end"
+            "part", "symbol", "sketch", "end"
         ]
     );
 }
@@ -262,9 +261,9 @@ fn listen_von_groessen_einheiten_und_merkmale() {
 
     let v = am_ende(KRAN, "quantity neu [m] ");
     assert_eq!(v.ort, Vorschlagsort::Merkmale);
-    assert!(texte(&v).contains(&"design"));
+    assert!(texte(&v).contains(&"integer"));
     // Hinter `=` die Formel der Kurzform: Größen und Funktionen.
-    let v = am_ende(KRAN, "quantity neu [m] demand = sq");
+    let v = am_ende(KRAN, "quantity neu [m] = sq");
     assert_eq!(v.ort, Vorschlagsort::Formel);
     assert!(texte(&v).contains(&"sqrt"));
     // Im Namen, in der Beschreibung und im Kommentar schlägt der Kern nichts vor.

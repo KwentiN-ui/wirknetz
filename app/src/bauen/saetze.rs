@@ -2,7 +2,7 @@
 //! Reine Funktionen, ohne Fenster testbar.
 
 use protokoll::{
-    Art, Bilanz, BlockForm, Grenzen, Werkzeuganteil, Werkzeugart, Wertart, Wertemenge, Zeilen,
+    Bilanz, BlockForm, Grenzen, Werkzeuganteil, Werkzeugart, Wertart, Wertemenge, Zeilen,
 };
 
 /// Die Wissensform eines Blocks als Wort.
@@ -23,92 +23,6 @@ pub fn form_wort(f: BlockForm) -> &'static str {
         BlockForm::Fallblock => t!("Fallblock", "Case block"),
         BlockForm::Kennlinie => t!("Kennlinie", "Curve"),
         BlockForm::Katalog => t!("Katalogspalte", "Catalog column"),
-    }
-}
-
-/// Die Art einer Größe als kurzes Wort; leer für „folgt“. Das Schlüsselwort im Text steht
-/// dahinter in [`art_schluessel`].
-#[must_use]
-pub fn art_wort(a: Art) -> &'static str {
-    match a {
-        Art::Waehlbar => t!("Entwurfsgröße", "design variable"),
-        Art::Abzudecken => t!("Anforderung", "requirement"),
-        Art::Unsicher => t!("unsicher", "uncertain"),
-        Art::Folgt => "",
-    }
-}
-
-/// Das Schlüsselwort der Art im Modelltext; leer für „folgt“.
-#[must_use]
-pub const fn art_schluessel(a: Art) -> &'static str {
-    match a {
-        Art::Waehlbar => "design",
-        Art::Abzudecken => "demand",
-        Art::Unsicher => "uncertain",
-        Art::Folgt => "",
-    }
-}
-
-/// Die Arten zur Wahl im Formular: Art, Wert im `select`, Text.
-#[must_use]
-pub fn arten() -> [(Art, &'static str, &'static str); 4] {
-    [
-        (
-            Art::Folgt,
-            "folgt",
-            t!(
-                "keine Angabe: folgt aus dem Modell",
-                "none: follows from the model"
-            ),
-        ),
-        (
-            Art::Waehlbar,
-            "waehlbar",
-            t!(
-                "Entwurfsgröße: lege ich fest",
-                "design variable: I choose it"
-            ),
-        ),
-        (
-            Art::Abzudecken,
-            "abzudecken",
-            t!(
-                "Anforderung: kommt von außen",
-                "requirement: given from outside"
-            ),
-        ),
-        (
-            Art::Unsicher,
-            "unsicher",
-            t!(
-                "unsicher: streut, ohne mein Zutun",
-                "uncertain: varies beyond my control"
-            ),
-        ),
-    ]
-}
-
-/// Was die Art bewirkt, als Erklärzeile unter der Auswahl. Ehrlich: Gerechnet wird, was
-/// die Frage sagt; nur „unsicher“ ändert die Antwort selbst.
-#[must_use]
-pub fn art_erklaerung(a: Art) -> &'static str {
-    match a {
-        Art::Folgt => t!(
-            "Ein gewöhnlicher Wert. Ob du ihn vorgibst oder er berechnet wird, sagt erst die Frage.",
-            "An ordinary value. Whether you give it or it is computed is decided by the question."
-        ),
-        Art::Waehlbar => t!(
-            "Ein Maß, das du beim Entwerfen festlegst (Durchmesser, Dicke). Rechnet nicht anders; „Was fehlt“ schlägt solche Größen zuerst zum Vorgeben oder Suchen vor. Im Text: design.",
-            "A dimension you fix while designing (diameter, thickness). Computes no differently; “What is missing” proposes these first to give or to search. In the text: design."
-        ),
-        Art::Abzudecken => t!(
-            "Eine Vorgabe von außen, die der Entwurf aushalten muss (Last, Drehzahl). Rechnet nicht anders; über eine ganze Spanne prüfst du sie in der Frage. Im Text: demand.",
-            "A demand from outside the design must withstand (load, speed). Computes no differently; to check a whole span, set it in the question. In the text: demand."
-        ),
-        Art::Unsicher => t!(
-            "Streut ohne dein Zutun (Toleranz, Werkstoffkennwert). Mit Bereich zeigt die Antwort ein Unschärfe-Band, wenn die Größe in der Frage bekannt ist. Im Text: uncertain.",
-            "Varies beyond your control (tolerance, material value). With a range, the answer shows an uncertainty band when the quantity is known in the question. In the text: uncertain."
-        ),
     }
 }
 

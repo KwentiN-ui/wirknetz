@@ -15,12 +15,6 @@ pub const fn punkt(x: f64, y: f64) -> Lagepunkt {
     Lagepunkt { x, y }
 }
 
-/// `p` um `d` verschoben.
-#[must_use]
-pub fn plus(p: Lagepunkt, d: (f64, f64)) -> Lagepunkt {
-    punkt(p.x + d.0, p.y + d.1)
-}
-
 /// Abstand zweier Punkte.
 #[must_use]
 pub fn abstand(a: Lagepunkt, b: Lagepunkt) -> f64 {
@@ -127,23 +121,6 @@ pub struct Linie {
     pub punkte: Vec<Lagepunkt>,
     /// Kasten um den Linienzug, zum Ausschneiden.
     pub umfang: Kasten,
-}
-
-impl Linie {
-    /// Die Lagepunkte für das SVG-Attribut `points`; mit Versatz der Enden `da`, `db` beim
-    /// Ziehen eine gerade Linie zwischen den verschobenen Enden.
-    #[must_use]
-    pub fn zug(&self, da: Option<(f64, f64)>, db: Option<(f64, f64)>) -> String {
-        if da.is_none() && db.is_none() {
-            return zug(&self.punkte);
-        }
-        let erster = self.punkte.first().copied().unwrap_or(punkt(0.0, 0.0));
-        let letzter = self.punkte.last().copied().unwrap_or(punkt(0.0, 0.0));
-        zug(&[
-            da.map_or(erster, |d| plus(erster, d)),
-            db.map_or(letzter, |d| plus(letzter, d)),
-        ])
-    }
 }
 
 /// Lagepunkte als Text für `points`.
@@ -312,8 +289,9 @@ pub fn nachbarn(lage: &Ebenenlage) -> Vec<Vec<usize>> {
     n
 }
 
-/// Je Knoten, ob er eine „innere“ Größe ist: ohne Art (folgt) und ohne Übergabe an ein
-/// Teil. Sie lässt sich ausblenden.
+/// Je Knoten, ob er eine „innere“ Größe ist: Sie verbindet mindestens zwei Knoten und ist
+/// keinem Teil übergeben. Sie lässt sich ausblenden; ein Ende des Netzes (eine Größe an nur
+/// einem Block, etwa eine Last) bleibt stehen.
 #[must_use]
 pub fn innen(lage: &Ebenenlage) -> Vec<bool> {
     let mut uebergeben = vec![false; lage.knoten.len()];
@@ -326,12 +304,12 @@ pub fn innen(lage: &Ebenenlage) -> Vec<bool> {
             }
         }
     }
+    let nachbarn = nachbarn(lage);
     lage.knoten
         .iter()
         .zip(uebergeben)
-        .map(|(k, u)| {
-            !u && matches!(&k.element, Ebenenelement::Groesse(g) if g.art == protokoll::Art::Folgt)
-        })
+        .zip(nachbarn)
+        .map(|((k, u), n)| !u && n.len() >= 2 && matches!(&k.element, Ebenenelement::Groesse(_)))
         .collect()
 }
 
@@ -383,19 +361,6 @@ mod tests {
             &k(11.0, 0.0, 5.0, 5.0)
         ));
         assert!(enthaelt(&k(0.0, 0.0, 10.0, 10.0), punkt(12.0, 5.0), 3.0));
-    }
-
-    #[test]
-    fn linie_beim_ziehen_gerade() {
-        let l = Linie {
-            a: 0,
-            b: 1,
-            art: Linienart::Kante,
-            punkte: vec![punkt(0.0, 0.0), punkt(5.0, 0.0), punkt(5.0, 5.0)],
-            umfang: k(0.0, 0.0, 5.0, 5.0),
-        };
-        assert_eq!(l.zug(None, None), "0.0,0.0 5.0,0.0 5.0,5.0");
-        assert_eq!(l.zug(Some((1.0, 1.0)), None), "1.0,1.0 5.0,5.0");
     }
 
     #[test]

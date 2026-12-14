@@ -63,8 +63,8 @@ impl Bestand {
             .filter_map(|k| u.nur(k.groesse()).map(|e| (k.groesse(), e)))
             .map(|(g, e)| Ok((t.g(g)?, baender(&mut t, e)?)))
             .collect::<Result<Vec<_>, FrageFehler>>()?;
-        let ohne_bereich = u
-            .ohne_bereich()
+        let ohne_wert = u
+            .ohne_wert()
             .iter()
             .map(|g| t.g(*g))
             .collect::<Result<Vec<_>, _>>()?;
@@ -78,7 +78,7 @@ impl Bestand {
             gesamt,
             zustaende,
             einzeln,
-            ohne_bereich,
+            ohne_wert,
             ausserhalb,
             verzeichnis: t.verzeichnis(),
         })

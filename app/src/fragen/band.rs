@@ -1,5 +1,5 @@
-//! Unschärfe und Bereich: wie weit sich die Antwort bewegt, wenn unsichere bekannte Größen
-//! ihren Bereich durchlaufen (Unschärfe), oder wenn die Frage selbst über eine Spanne läuft
+//! Unschärfe und Bereich: wie weit sich die Antwort bewegt, wenn bekannte Größen in ihrer
+//! Spanne streuen (`uncertain` in der Frage, Unschärfe), oder wenn die Frage selbst über eine Spanne läuft
 //! (Bereich). Beide werden nach jeder gültigen Antwort nachgeladen und halten sie nie auf;
 //! die Zahlen der Antwort gelten am Arbeitswert.
 //!
@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use dioxus::prelude::*;
 use protokoll::{
-    Art, Bandzustand, BlockName, Frage, GroesseName, Kastenbaender, Kastenextrem, Kastenguete,
+    Bandzustand, BlockName, Frage, GroesseName, Kastenbaender, Kastenextrem, Kastenguete,
     Kastenstelle, Unschaerfeantwort, Verzeichnis, Zielband, Zielmass,
 };
 
@@ -19,14 +19,10 @@ use super::daten::{self, NachSchluessel};
 use crate::arbeit::{Abfrage, use_rechnung_in};
 use crate::format;
 
-/// Ob die Frage eine bekannte unsichere Größe hat (nach dem Verzeichnis der Antwort).
+/// Ob die Frage eine streuende Größe mit lesbarer Spanne hat.
 #[must_use]
-pub fn hat_unsichere(frage: &Frage, v: &Verzeichnis) -> bool {
-    frage.groessen.iter().any(|e| {
-        matches!(e.rolle, protokoll::Rolle::Bekannt(_))
-            && v.groesse(&e.groesse)
-                .is_some_and(|g| g.art == Art::Unsicher)
-    })
+pub fn hat_unsichere(frage: &Frage, _: &Verzeichnis) -> bool {
+    frage.streuungen.iter().any(|b| b.spanne().is_some())
 }
 
 /// Ein Wert einer Größe mit Einheit.
@@ -310,14 +306,14 @@ pub fn KopfBand(name: GroesseName) -> Element {
     );
     let titel = t!(
         format!(
-            "Streubereich: so weit bewegt sich {}, wenn die unsicheren Größen ihren Bereich durchlaufen. Kleinster Wert bei {}, größter bei {}. {}",
+            "Streubereich: so weit bewegt sich {}, wenn die streuenden Größen ihre Spanne durchlaufen. Kleinster Wert bei {}, größter bei {}. {}",
             wort(v, &name),
             stelle_satz(&k.stelle, v),
             stelle_satz(&g.stelle, v),
             guete_satz(band, &u.gesamt)
         ),
         format!(
-            "Scatter range: this far {} moves when the uncertain quantities run through their range. Smallest value at {}, largest at {}. {}",
+            "Scatter range: this far {} moves when the scattering quantities run through their span. Smallest value at {}, largest at {}. {}",
             wort(v, &name),
             stelle_satz(&k.stelle, v),
             stelle_satz(&g.stelle, v),
@@ -575,44 +571,31 @@ pub fn BereichKopf() -> Element {
                 {spannen.join(", ")}
                 {t!("; die Zahlen unten gelten am Arbeitswert.", "; the numbers below hold at the working value.")}
                 if streut {
-                    {t!(" Die Streuung der unsicheren Größen kommt an jeder Stelle noch dazu.", " The scatter of the uncertain quantities adds at every point.")}
+                    {t!(" Die Streuung der streuenden Größen kommt an jeder Stelle noch dazu.", " The scatter of the uncertain quantities adds at every point.")}
                 }
             }
         }
     }
 }
 
-/// Unsichere Größen ohne Bereich: ein ruhiger Satz mit Knöpfen, die nach Bauen führen.
+/// Streuende Größen ohne Wert in der Frage: ein ruhiger Satz.
 #[component]
-pub fn OhneBereich() -> Element {
+pub fn OhneWert() -> Element {
     let lage = Fragelage::hole();
     let z = lage.zustand();
     let r = z.unschaerfe.ergebnis.read();
     let Abfrage::Da(Some(Ok(u))) = &*r else {
         return rsx! {};
     };
-    if u.ohne_bereich.is_empty() {
+    if u.ohne_wert.is_empty() {
         return rsx! {};
     }
     let v = &u.verzeichnis;
-    let groessen: Vec<(GroesseName, String)> = u
-        .ohne_bereich
-        .iter()
-        .map(|g| (g.clone(), wort(v, g)))
-        .collect();
+    let groessen: Vec<String> = u.ohne_wert.iter().map(|g| wort(v, g)).collect();
     rsx! {
         li {
-            {t!("Unsicher, aber ohne Bereich mit beiden Grenzen (tragen nichts zur Streuung bei): ", "Uncertain, but without a range with both limits (add nothing to the scatter): ")}
-            for (g, w) in groessen {
-                button {
-                    key: "{g}",
-                    r#type: "button",
-                    class: "leise",
-                    title: t!("In Bauen öffnen, um den Bereich einzutragen", "Open in Build to enter the range"),
-                    onclick: move |_| lage.zeige_in_bauen(g.clone()),
-                    "{w}"
-                }
-            }
+            {t!("Streut, hat aber keinen Wert in der Frage (trägt nichts zur Streuung bei): ", "Scatters, but has no value in the question (adds nothing to the scatter): ")}
+            {groessen.join(", ")}
         }
     }
 }

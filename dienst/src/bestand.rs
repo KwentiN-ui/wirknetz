@@ -388,7 +388,6 @@ impl Bestand {
                 .zip(&geladen.suchtext_groessen)
                 .filter(|(_, text)| text.contains(&nadel))
                 .filter_map(|((id, _), _)| groesse_info(geladen.modell(), id))
-                .filter(|info| anfrage.art.is_none_or(|art| art == info.art))
                 .filter(|info| !anfrage.ohne.contains(&info.name)),
         ))
     }

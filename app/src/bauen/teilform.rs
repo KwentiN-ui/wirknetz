@@ -6,8 +6,8 @@
 
 use dioxus::prelude::*;
 use protokoll::{
-    Art, Befehl, DateiPfad, PunktName, Punktsetzung, Symbolbild, Symbolform, Symboltextstueck,
-    Teilfeld, Teilform, TeilformAnfrage, Zustand,
+    Befehl, DateiPfad, PunktName, Punktsetzung, Symbolbild, Symbolform, Symboltextstueck, Teilfeld,
+    Teilform, TeilformAnfrage, Zustand,
 };
 
 use super::eigenschaften::Karte;
@@ -475,7 +475,7 @@ fn Geschwister(
     }
 }
 
-/// Zelle mit Zeichen vorn (mono), Art als Chip und der Beschreibung klein darunter.
+/// Zelle mit Zeichen vorn (mono), wahlweise einem Chip und der Beschreibung klein darunter.
 #[component]
 fn Namenszelle(
     innen: String,
@@ -549,12 +549,6 @@ fn Eingabezeile(
     let alt = anzeige(&roh);
     let mut wert = use_signal(|| alt.clone());
     let platzhalter = e.wert.map(zahl).unwrap_or_default();
-    let chip = match e.info.art {
-        Art::Waehlbar => ("art-waehlbar", t!("Entwurf", "design")),
-        Art::Abzudecken => ("art-abzudecken", t!("Anforderung", "requirement")),
-        Art::Unsicher => ("art-unsicher", t!("unsicher", "uncertain")),
-        Art::Folgt => ("art-folgt", t!("vorgeben", "give")),
-    };
     let titel = if e.folge {
         t!(
             "Folgt am Punkt schon aus den übrigen Werten (taugt als Startwert)",
@@ -613,7 +607,7 @@ fn Eingabezeile(
     let setze_wert = use_callback(move |()| setze_wert());
     rsx! {
         tr {
-            Namenszelle { innen: e.innen.clone(), beschreibung: e.info.beschreibung.clone(), voll: e.info.name.to_string(), chip: Some(chip) }
+            Namenszelle { innen: e.innen.clone(), beschreibung: e.info.beschreibung.clone(), voll: e.info.name.to_string(), chip: None }
             td { class: "wertfeld",
                 Eingabefeld { wert, class: if e.folge { "teilform-wert folge" } else { "teilform-wert" },
                     platzhalter, titel, gesperrt: !bearbeitbar,

@@ -5,7 +5,7 @@
 
 quantity U      [V]                   "Leerlaufspannung der Quelle"
 quantity R_i    [Ohm]                 "Innenwiderstand der Quelle"
-quantity R_L    [Ohm]  demand 1..100  "Lastwiderstand"
+quantity R_L    [Ohm]         1..100  "Lastwiderstand"
 quantity P      [W]                   "Leistung an der Last"
 quantity P_zul  [W]                   "Zulässige Verlustleistung der Last"
 

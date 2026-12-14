@@ -21,7 +21,6 @@ use protokoll::{
     Teilanschluss, UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart,
     Verwendung, Verwendungswerte, Zeilen,
 };
-use wirknetz_kern::bild::{Bildelement, Bildort};
 use wirknetz_kern::textstelle::{Element, Fundort};
 use wirknetz_kern::{
     AuswahlId, Baustein, BlockId, Ebene, GroesseId, Inhalt, Modell, Modellebene, TeilId,
@@ -270,8 +269,6 @@ struct Roh<E: Ebene> {
     bezug: Bezug<E>,
     /// Breite und Höhe.
     groesse: (f64, f64),
-    /// Ort der Mitte, wenn der Text ihn nennt.
-    ort: Option<Bildort>,
 }
 
 /// Die Ebene mit Elementen in der Reihenfolge des Texts und den Verbindungen.
@@ -445,7 +442,6 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Groesse(g),
                 groesse: masse,
-                ort: netz.lage().ort(Bildelement::Groesse(g)),
             },
         ));
     }
@@ -474,7 +470,6 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Auswahl(a),
                 groesse: (AUSWAHL_BREITE, hoehe),
-                ort: netz.lage().ort(Bildelement::Auswahl(a)),
             },
         ));
     }
@@ -494,7 +489,6 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Block(b),
                 groesse: nach_text(BLOCK, block.name().chars().count(), EINZUG_BLOCK),
-                ort: netz.lage().ort(Bildelement::Block(b)),
             },
         ));
     }
@@ -536,7 +530,6 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Teil(t),
                 groesse: masse,
-                ort: netz.lage().ort(Bildelement::Teil(t)),
             },
         ));
     }
@@ -550,7 +543,6 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Werkzeug(w.id),
                 groesse: (protokoll::SYMBOL_KASTEN, protokoll::SYMBOL_KASTEN),
-                ort: netz.lage().ort(Bildelement::Werkzeug(w.id)),
             },
         ));
     }
@@ -986,10 +978,6 @@ pub(crate) struct Gelegt {
     plaetze: Vec<Vec<protokoll::Platzlage>>,
     breite: f64,
     hoehe: f64,
-    /// Je Element, ob der Text seinen Ort nennt.
-    fest: Vec<bool>,
-    /// Ursprung der Orte des Texts in der Lage.
-    ursprung: protokoll::Wegpunkt,
 }
 
 /// Die gemerkten Lagen der Ebenen eines Modells.
@@ -1039,24 +1027,11 @@ fn lege_ebene<E: Ebene>(
         n.dedup();
     }
     let groessen: Vec<(f64, f64)> = roh.iter().map(|r| r.groesse).collect();
-    let orte: Vec<Option<Bildort>> = roh.iter().map(|r| r.ort).collect();
-    let (kaesten, breite, hoehe, ursprung) = if orte.iter().all(Option::is_none) {
-        let (k, b, h) = lege(&groessen, &nachbarn);
-        (k, b, h, protokoll::Wegpunkt::default())
-    } else {
-        lege_mit_orten(&groessen, &orte, &nachbarn)
-    };
-    let mut kaesten = kaesten;
+    let (mut kaesten, mut breite, mut hoehe) = lege(&groessen, &nachbarn);
     strecke_teile(roh, verbindungen, &mut kaesten);
-    // Ein Teil mit Ort im Text, dessen Kasten gewachsen ist (Symbol, mehr Plätze), liegt
-    // womöglich auf anderen: Es rückt im Bild frei und gilt bis zur nächsten Geste als
-    // nicht festgelegt (die nächste Geste schreibt dann den neuen Ort).
-    let mut fest: Vec<bool> = orte.iter().map(Option::is_some).collect();
-    let (mut breite, mut hoehe) = (breite, hoehe);
+    // Ein Teil, dessen Kasten gewachsen ist (mehr Plätze), liegt womöglich auf anderen: Es
+    // rückt an den nächsten freien Platz.
     for i in ruecke_teile_frei(roh, &mut kaesten) {
-        if let Some(f) = fest.get_mut(i) {
-            *f = false;
-        }
         if let Some(k) = kaesten.get(i) {
             breite = breite.max(k.x + k.breite + RAND);
             hoehe = hoehe.max(k.y + k.hoehe + RAND);
@@ -1104,8 +1079,6 @@ fn lege_ebene<E: Ebene>(
         plaetze,
         breite,
         hoehe,
-        fest,
-        ursprung,
     }
 }
 
@@ -1414,182 +1387,6 @@ fn platzenden<E: Ebene>(
     (ende(a, pa), ende(b, pb))
 }
 
-/// Lage, wenn der Text für einige Elemente einen Ort nennt: Diese stehen mit ihrer Mitte
-/// dort; die übrigen ordnet [`lege`] unter ihnen an. Dann wird alles so verschoben, dass
-/// die Lage bei [`RAND`] beginnt; der Ursprung der Orte des Texts wandert mit.
-fn lege_mit_orten(
-    groessen: &[(f64, f64)],
-    orte: &[Option<Bildort>],
-    nachbarn: &[Vec<usize>],
-) -> (Vec<Kasten>, f64, f64, protokoll::Wegpunkt) {
-    let frei: Vec<usize> = (0..groessen.len())
-        .filter(|i| orte.get(*i).is_some_and(Option::is_none))
-        .collect();
-    let mut nummer_in_frei: Vec<Option<usize>> = vec![None; groessen.len()];
-    for (j, &i) in frei.iter().enumerate() {
-        if let Some(n) = nummer_in_frei.get_mut(i) {
-            *n = Some(j);
-        }
-    }
-    let frei_groessen: Vec<(f64, f64)> = frei
-        .iter()
-        .filter_map(|i| groessen.get(*i).copied())
-        .collect();
-    let frei_nachbarn: Vec<Vec<usize>> = frei
-        .iter()
-        .map(|i| {
-            nachbarn
-                .get(*i)
-                .map(|n| {
-                    n.iter()
-                        .filter_map(|m| nummer_in_frei.get(*m).copied().flatten())
-                        .collect()
-                })
-                .unwrap_or_default()
-        })
-        .collect();
-    let (frei_kaesten, _, _) = lege(&frei_groessen, &frei_nachbarn);
-    let mut kaesten: Vec<Kasten> = groessen
-        .iter()
-        .zip(orte)
-        .map(|(&(breite, hoehe), ort)| {
-            let (x, y) = ort.map_or((0.0, 0.0), |o| {
-                (f64::from(o.x) - breite / 2.0, f64::from(o.y) - hoehe / 2.0)
-            });
-            Kasten {
-                x,
-                y,
-                breite,
-                hoehe,
-            }
-        })
-        .collect();
-    let gesetzt: Vec<Kasten> = kaesten
-        .iter()
-        .zip(orte)
-        .filter(|(_, o)| o.is_some())
-        .map(|(k, _)| *k)
-        .collect();
-    let links = gesetzt.iter().map(|k| k.x).fold(f64::INFINITY, f64::min);
-    let unten = gesetzt
-        .iter()
-        .map(|k| k.y + k.hoehe)
-        .fold(f64::NEG_INFINITY, f64::max);
-    let nah_gelegt = lege_nahe_nachbarn(&mut kaesten, groessen, orte, nachbarn, &frei);
-    // Die übrigen frei angeordneten unter die gesetzten, links bündig.
-    for (j, &i) in frei.iter().enumerate() {
-        if nah_gelegt.get(j).copied().unwrap_or(false) {
-            continue;
-        }
-        if let (Some(k), Some(f)) = (kaesten.get_mut(i), frei_kaesten.get(j)) {
-            k.x = f.x - RAND + links;
-            k.y = f.y - RAND + unten + BANDABSTAND;
-        }
-    }
-    let x0 = kaesten.iter().map(|k| k.x).fold(f64::INFINITY, f64::min);
-    let y0 = kaesten.iter().map(|k| k.y).fold(f64::INFINITY, f64::min);
-    let (dx, dy) = (RAND - x0, RAND - y0);
-    for k in &mut kaesten {
-        k.x += dx;
-        k.y += dy;
-    }
-    let rechts = kaesten.iter().map(|k| k.x + k.breite).fold(RAND, f64::max);
-    let tief = kaesten.iter().map(|k| k.y + k.hoehe).fold(RAND, f64::max);
-    (
-        kaesten,
-        rechts + RAND,
-        tief + RAND,
-        protokoll::Wegpunkt { x: dx, y: dy },
-    )
-}
-
-/// Ein ungelegtes Element mit gelegten Nachbarn (etwa ein neuer Nachweis an einer
-/// Größe) kommt auf einen freien Platz nahe ihnen. Je Eintrag von `frei`: ob so gelegt.
-fn lege_nahe_nachbarn(
-    kaesten: &mut [Kasten],
-    groessen: &[(f64, f64)],
-    orte: &[Option<Bildort>],
-    nachbarn: &[Vec<usize>],
-    frei: &[usize],
-) -> Vec<bool> {
-    let mut liegt: Vec<bool> = orte.iter().map(Option::is_some).collect();
-    let mut nah_gelegt = vec![false; frei.len()];
-    for (j, &i) in frei.iter().enumerate() {
-        let mitten: Vec<(f64, f64)> = nachbarn
-            .get(i)
-            .into_iter()
-            .flatten()
-            .filter(|m| liegt.get(**m).copied().unwrap_or(false))
-            .filter_map(|m| kaesten.get(*m))
-            .map(|k| (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0))
-            .collect();
-        if mitten.is_empty() {
-            continue;
-        }
-        #[expect(clippy::cast_precision_loss, reason = "wenige Nachbarn")]
-        let n = mitten.len() as f64;
-        let ziel = (
-            mitten.iter().map(|p| p.0).sum::<f64>() / n,
-            mitten.iter().map(|p| p.1).sum::<f64>() / n,
-        );
-        let Some(&(breite, hoehe)) = groessen.get(i) else {
-            continue;
-        };
-        let belegt: Vec<Kasten> = kaesten
-            .iter()
-            .zip(&liegt)
-            .filter(|(_, l)| **l)
-            .map(|(k, _)| *k)
-            .collect();
-        let (x, y) = freier_platz(ziel, breite, hoehe, &belegt);
-        if let Some(k) = kaesten.get_mut(i) {
-            k.x = x - breite / 2.0;
-            k.y = y - hoehe / 2.0;
-        }
-        if let Some(l) = liegt.get_mut(i) {
-            *l = true;
-        }
-        if let Some(g) = nah_gelegt.get_mut(j) {
-            *g = true;
-        }
-    }
-    nah_gelegt
-}
-
-/// Mitte eines freien Platzes für einen Kasten `breite` × `hoehe` nahe `ziel`: in Ringen
-/// um das Ziel, nächste zuerst, ohne einen der Kästen `belegt` zu berühren.
-fn freier_platz(ziel: (f64, f64), breite: f64, hoehe: f64, belegt: &[Kasten]) -> (f64, f64) {
-    let frei = |p: (f64, f64)| {
-        belegt.iter().all(|k| {
-            let (mx, my) = (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0);
-            (p.0 - mx).abs() >= f64::midpoint(breite, k.breite) + 12.0
-                || (p.1 - my).abs() >= f64::midpoint(hoehe, k.hoehe) + 12.0
-        })
-    };
-    let mut plaetze: Vec<(f64, f64)> = vec![(0.0, 0.0)];
-    for ring in 1..=12_i32 {
-        let (dx, dy) = (f64::from(ring) * 40.0, f64::from(ring) * 30.0);
-        for (sx, sy) in [
-            (0.0, 1.0),
-            (0.0, -1.0),
-            (1.0, 0.0),
-            (-1.0, 0.0),
-            (1.0, 1.0),
-            (-1.0, 1.0),
-            (1.0, -1.0),
-            (-1.0, -1.0),
-        ] {
-            plaetze.push((sx * dx, sy * dy));
-        }
-    }
-    plaetze.sort_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)));
-    plaetze
-        .into_iter()
-        .map(|(dx, dy)| (ziel.0 + dx, ziel.1 + dy))
-        .find(|p| frei(*p))
-        .unwrap_or((ziel.0, ziel.1 + 400.0))
-}
-
 /// Ein Element in der Schreibweise der Adresse (`element=`): `art:name`.
 fn adresswert(e: &Ebenenelement) -> String {
     match e {
@@ -1676,7 +1473,6 @@ fn inhalt<E: Ebene>(
             element: r.element,
             kasten: *kasten,
             zeilen: r.zeilen,
-            fest: gelegt.fest.get(i).copied().unwrap_or(false),
             plaetze: gelegt.plaetze.get(i).cloned().unwrap_or_default(),
         });
     }
@@ -1718,7 +1514,6 @@ fn inhalt<E: Ebene>(
             stummel,
             ausserhalb: drin.iter().filter(|d| !**d).count(),
             fenster: gelegt_fenster,
-            ursprung: gelegt.ursprung,
             abzweige: gelegt
                 .abzweige
                 .iter()
@@ -2919,7 +2714,6 @@ impl Bestand {
             };
             for (i, r) in oben.roh.iter().enumerate() {
                 if let Ebenenelement::Groesse(g) = &r.element
-                    && g.art == protokoll::Art::Folgt
                     && !in_frage.contains(g.name.als_str())
                     && an_block(i)
                 {
