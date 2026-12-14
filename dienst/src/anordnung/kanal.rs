@@ -466,7 +466,7 @@ pub(super) fn lege(lage: &Lage<'_>, kanten: &[Kante]) -> Anordnung {
 }
 
 /// Linienzug ohne doppelte Punkte und ohne Punkte mitten auf einer Geraden.
-fn glaette(punkte: &[(f64, f64)]) -> Vec<Wegpunkt> {
+pub(super) fn glaette(punkte: &[(f64, f64)]) -> Vec<Wegpunkt> {
     let mut aus: Vec<(f64, f64)> = Vec::with_capacity(punkte.len());
     for &p in punkte {
         if aus

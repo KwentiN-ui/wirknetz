@@ -920,3 +920,59 @@ fn kleine_aenderung_laesst_das_bild_stehen() {
         );
     }
 }
+
+const GLEICHSTROM: &str = include_str!("../../bibliothek/elektrik/gleichstrom.wn");
+
+/// Schaltplan: Die Spalten folgen den Seiten der Anschlüsse im Symbol. Der belastete
+/// Spannungsteiler steht als Leiter: r1 vor den drei parallelen Zweigen, die Quelle unter r1,
+/// die Masse rechts unten; jede Linie rechtwinklig, keine durch einen Kasten.
+#[test]
+fn schaltplan_folgt_den_seiten_der_anschluesse() {
+    let b = Bestand::aus_dateien([(p("gleichstrom.wn"), Quelle::Text(GLEICHSTROM.into()))]);
+    let bild = b
+        .ebene(&anfrage("gleichstrom.wn", Ebenenwahl::Oberste))
+        .unwrap();
+    let l = lage(&bild);
+    ohne_ueberdeckung(l);
+    let kasten = |teil: &str| {
+        l.knoten
+            .iter()
+            .find_map(|k| match &k.element {
+                Ebenenelement::Teil { name, .. } if name.als_str() == teil => Some(k.kasten),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let mitte = |k: Kasten| k.x + k.breite / 2.0;
+    let (r1, r2, rl, inj, src, gnd) = (
+        kasten("r1"),
+        kasten("r2"),
+        kasten("rl"),
+        kasten("inj"),
+        kasten("src"),
+        kasten("gnd"),
+    );
+    for k in [rl, inj] {
+        assert!((mitte(k) - mitte(r2)).abs() < 0.5, "Zweige in einer Spalte");
+    }
+    assert!(
+        (mitte(src) - mitte(r1)).abs() < 0.5,
+        "Quelle in der Spalte von r1"
+    );
+    assert!(r1.x + r1.breite < r2.x && src.y > r1.y);
+    assert!(gnd.x > r2.x + r2.breite);
+    assert!(
+        [r2, rl, inj, src].iter().all(|k| gnd.y >= k.y),
+        "Masse unten"
+    );
+    for v in &l.verbindungen {
+        for paar in v.weg.windows(2) {
+            let [a, b] = paar else { continue };
+            assert!(
+                (a.x - b.x).abs() < 0.01 || (a.y - b.y).abs() < 0.01,
+                "schräg: {:?}",
+                v.weg
+            );
+        }
+    }
+}

@@ -19,11 +19,15 @@
 //!    rechtwinklig, nie durch einen Kasten. Der Kanal ist so breit, wie seine Spuren
 //!    brauchen.
 //!
+//! In Gruppen, in denen Plätze mit festem Ort im Symbol verbunden sind (Schaltpläne),
+//! folgen die Spalten statt aus dem Abstand aus den Seiten dieser Plätze ([`schaltplan`]).
+//!
 //! Aufwand: fast linear in Elementen und Verbindungen; die Suche nach der besten
 //! Reihenfolge ist je Spalte und je Kanal begrenzt.
 
 mod hoehen;
 mod kanal;
+mod schaltplan;
 mod spalten;
 
 use protokoll::{Kasten, Platzlage, Wegpunkt};
@@ -168,9 +172,17 @@ pub(crate) fn ordne(knoten: &[Knoten], kanten: &[Kante]) -> Anordnung {
         l.dedup();
     }
     let (gruppen, einzeln) = spalten::gruppen(&nachbarn);
-    let mut lage = hoehen::Lage::neu(knoten, kanten, &gruppen);
-    lage.richte_aus();
-    let mut ergebnis = kanal::lege(&lage, kanten);
+    let mut ergebnis = if let Some(plan) = schaltplan::plane(knoten, kanten, &gruppen) {
+        let mut lage = hoehen::Lage::neu(&plan.knoten, &plan.kanten, &plan.baender);
+        lage.dicht.clone_from(&plan.dicht);
+        lage.richte_aus();
+        let gelegt = kanal::lege(&lage, &plan.kanten);
+        plan.zurueck(gelegt)
+    } else {
+        let mut lage = hoehen::Lage::neu(knoten, kanten, &gruppen);
+        lage.richte_aus();
+        kanal::lege(&lage, kanten)
+    };
     // Elemente ohne Verbindung in Reihen unter den Bändern.
     let mut y0 = if gruppen.is_empty() {
         RAND
