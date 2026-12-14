@@ -1680,6 +1680,8 @@ fn lies_bereich(
         }
     }
     // Kataloge: Ihre Spalten sind jetzt alle angelegt, ihre Auswahlen stehen vor den Teilen.
+    // Spalten mit Formeln entstehen erst nach den Teilen: Formeln dürfen ihre Größen nennen.
+    let mut offene_tabellen = Vec::new();
     for (kopf, reihen) in kataloge {
         let mut zeilenfehler = Vec::new();
         let ergebnis = lies_katalog(kopf.rest, reihen, bauer, &mut zeilenfehler);
@@ -1697,12 +1699,16 @@ fn lies_bereich(
             }
             andere => andere.flatten(),
         };
-        if let Some((id, name, reihen)) = gelesen {
+        if let Some((id, name, reihen, offen)) = gelesen {
             let reihen = reihen.as_slice();
             let letzte = reihen.last().map_or(kopf.nummer, |z| z.nummer);
             let fundort = sammler.fundort(name, kopf.nummer, letzte);
             bauer.fundort(Element::Auswahl(id), fundort.clone());
             bauer.katalogstellen(id, katalogstellen(kopf.rest, reihen, sammler));
+            if let Some(offen) = offen {
+                offene_tabellen.push((id, name, fundort, offen));
+                continue;
+            }
             let spalten = bauer
                 .katalog_spalten(id)
                 .map(<[_]>::to_vec)
@@ -1740,6 +1746,10 @@ fn lies_bereich(
     // Werkzeuge: ihre Gleichungen, jetzt kennen sie alle Größen, auch die der Teile.
     for gelesen in gelesene_werkzeuge {
         crate::werkzeug::lies_gleichungen(gelesen, bauer, sammler)?;
+    }
+    // Tabellen mit Formeln: Jetzt sind alle Größen bekannt.
+    for (id, name, fundort, offen) in offene_tabellen {
+        spalten_mit_formeln(id, name, &fundort, &offen, bauer, sammler)?;
     }
     // Dritter Durchgang: Blöcke, Punkte und Datenreihen. Ein Fallblock nimmt die direkt
     // folgenden Fallzeilen mit. Zuerst die Blöcke der Größen mit Formel; ihr Fehler lässt
@@ -2007,14 +2017,35 @@ struct Kopfspalte<'a> {
     einheit: Option<&'a str>,
 }
 
-/// Liest eine Zelle einer Spalte in der Einheit der Spaltengröße: eine Zahl (oder eine
-/// Rechnung mit Zahlen wie `2*pi`) in der Einheit des Kopfs oder, ohne sie, in der der
-/// Größe, oder eine Zahl mit eigener Einheit (`235[MPa]`).
+/// Eine gelesene Zelle einer Tabelle.
+#[derive(Debug, Clone, Copy)]
+enum Zellwert<'a> {
+    /// Eine Zahl in der Einheit der Spaltengröße, und wie sie dasteht.
+    Zahl(f64, &'a str),
+    /// Eine Formel über Größen des Modells, wie sie dasteht; sie wird gelesen, wenn alle
+    /// Größen (auch die der Teile) angelegt sind.
+    Formel(&'a str),
+}
+
+/// Ob ein Fehler beim Lesen einer Zahl heißt, dass dort eine Formel über Größen steht.
+fn nennt_namen(fehler: &Roh<'_>) -> bool {
+    matches!(
+        &fehler.ursache,
+        LeseUrsache::Formel {
+            fehler: FormelFehler::GroesseImWert { .. } | FormelFehler::UnbekannteFunktion { .. },
+            ..
+        }
+    )
+}
+
+/// Liest eine Zelle einer Spalte: eine Zahl (oder eine Rechnung mit Zahlen wie `2*pi`) in
+/// der Einheit des Kopfs oder, ohne sie, in der der Größe, eine Zahl mit eigener Einheit
+/// (`235[MPa]`), oder eine Formel über Größen (`b*h`, `area(Rohr)`).
 fn lies_zelle<'a>(
     text: &'a str,
     spalte: &Kopfspalte<'_>,
     bauer: &ModellBauer,
-) -> Result<f64, Roh<'a>> {
+) -> Result<Zellwert<'a>, Roh<'a>> {
     let groesse = bauer.groesse_von(spalte.groesse).ok_or_else(|| {
         roh(
             text,
@@ -2032,30 +2063,27 @@ fn lies_zelle<'a>(
             },
         )
     };
-    match crate::wertangabe::teile(text) {
-        (zahl, Some(einheit)) => {
-            let x = stuetzwert(zahl, Seite::Rechts)?;
-            crate::wertangabe::umgerechnet(x, einheit, groesse).map_err(wertfehler)
-        }
-        (zahl, None) => {
-            let x = stuetzwert(zahl, Seite::Rechts)?;
-            match spalte.einheit {
-                Some(einheit) => {
-                    crate::wertangabe::umgerechnet(x, einheit, groesse).map_err(wertfehler)
-                }
-                None => Ok(x),
-            }
-        }
+    let (zahl, einheit) = crate::wertangabe::teile(text);
+    let x = match stuetzwert(zahl, Seite::Rechts) {
+        Ok(x) => x,
+        Err(fehler) if nennt_namen(&fehler) => return Ok(Zellwert::Formel(text)),
+        Err(fehler) => return Err(fehler),
+    };
+    match einheit.or(spalte.einheit) {
+        Some(einheit) => crate::wertangabe::umgerechnet(x, einheit, groesse)
+            .map(|x| Zellwert::Zahl(x, text))
+            .map_err(wertfehler),
+        None => Ok(Zellwert::Zahl(x, text)),
     }
 }
 
-/// Eine Zeile einer Tabelle: ihr Name und ihre Werte, oder warum sie nicht zählt.
+/// Eine Zeile einer Tabelle: ihr Name und ihre Zellen, oder warum sie nicht zählt.
 fn lies_katalogzeile<'a>(
     reihe: &Zeile<'a>,
     katalog: &str,
     spalten: &[Kopfspalte<'_>],
     bauer: &ModellBauer,
-) -> Result<(Geschrieben<'a>, Vec<f64>), Roh<'a>> {
+) -> Result<(Geschrieben<'a>, Vec<Zellwert<'a>>), Roh<'a>> {
     let ganz = reihe.ganz;
     // Ein offenes Anführungszeichen verschluckt den Doppelpunkt.
     if ganz.starts_with('"') && ganz.matches('"').count() % 2 == 1 {
@@ -2106,7 +2134,7 @@ fn lies_katalogzeile<'a>(
         .iter()
         .zip(spalten)
         .map(|(text, spalte)| lies_zelle(text, spalte, bauer))
-        .collect::<Result<Vec<f64>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((zeile, werte))
 }
 
@@ -2133,8 +2161,108 @@ pub(crate) fn zellen_von(text: &str) -> impl Iterator<Item = &str> {
     stuecke.into_iter().map(str::trim).filter(|e| !e.is_empty())
 }
 
-/// Ein gelesener Katalog: die Kennung seiner Auswahl, sein Name und seine guten Zeilen.
-type GelesenerKatalog<'a> = (AuswahlId, &'a str, Vec<Zeile<'a>>);
+/// Ein gelesener Katalog: die Kennung seiner Auswahl, sein Name, seine guten Zeilen und,
+/// wenn eine Spalte Formeln hat, die Spalten, die erst nach den Teilen entstehen.
+type GelesenerKatalog<'a> = (
+    AuswahlId,
+    &'a str,
+    Vec<Zeile<'a>>,
+    Option<OffeneSpalten<'a>>,
+);
+
+/// Die Spalten einer Tabelle mit Formeln: Ihre Auswahl ist angelegt, ihre Spalten
+/// entstehen, wenn alle Größen bekannt sind ([`spalten_mit_formeln`]).
+struct OffeneSpalten<'a> {
+    /// Je Spalte die Größe und die Einheit im Kopf.
+    spalten: Vec<(GroesseId, Option<&'a str>)>,
+    /// Je Zeile ihre Zellen.
+    zellen: Vec<Vec<Zellwert<'a>>>,
+}
+
+/// Eine Zahlenzelle einer Spalte mit Formeln als Ausdruck, so wie sie dasteht: mit eigener
+/// Einheit oder der des Kopfs als Zahl mit Einheit, sonst als blanke Zahl `wert` (in der
+/// Einheit der Spaltengröße).
+fn zahl_der_zelle(wert: f64, text: &str, kopfeinheit: Option<&str>) -> Ausdruck {
+    let mit_einheit = match (crate::wertangabe::teile(text), kopfeinheit) {
+        ((_, Some(_)), _) => Some(text.to_owned()),
+        ((zahl, None), Some(einheit)) => Some(format!("{}[{einheit}]", zahl.trim())),
+        ((_, None), None) => None,
+    };
+    mit_einheit
+        .and_then(|t| ausdruck::lies(&t, &|_| None).ok())
+        .unwrap_or(Ausdruck::Zahl(wert))
+}
+
+/// Gibt einer Tabelle mit Formeln ihre Spalten: Eine Spalte nur aus Zahlen bleibt eine
+/// Spalte von Zahlen, eine mit einer Formel wird ein Fallblock
+/// ([`ModellBauer::spalten_zu_auswahl`]). Eine Formel, die sich nicht lesen lässt, ist ein
+/// Fehler an ihrer Zelle; die Tabelle behält dann nur ihre Zeilen.
+fn spalten_mit_formeln<'a>(
+    id: AuswahlId,
+    name: &'a str,
+    fundort: &Fundort,
+    offen: &OffeneSpalten<'a>,
+    bauer: &mut ModellBauer,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<(), Abbruch> {
+    let mut inhalte = Vec::with_capacity(offen.spalten.len());
+    let mut lesbar = true;
+    for (k, (groesse, kopfeinheit)) in offen.spalten.iter().enumerate() {
+        let zellen = offen.zellen.iter().filter_map(|z| z.get(k));
+        if offen
+            .zellen
+            .iter()
+            .all(|z| matches!(z.get(k), Some(Zellwert::Zahl(..))))
+        {
+            let werte = zellen
+                .map(|z| match z {
+                    Zellwert::Zahl(x, _) => *x,
+                    Zellwert::Formel(_) => f64::NAN,
+                })
+                .collect();
+            inhalte.push((*groesse, crate::modell::Spalteninhalt::Werte(werte)));
+            continue;
+        }
+        let mut formeln = Vec::with_capacity(offen.zellen.len());
+        for zelle in zellen {
+            // Eine Zahl bleibt, wie sie dasteht; ohne eigene Einheit trägt sie die des
+            // Kopfs, ohne beide gilt sie gegenüber der Spaltengröße in deren Einheit.
+            let gelesen = match zelle {
+                Zellwert::Zahl(x, text) => Ok(zahl_der_zelle(*x, text, *kopfeinheit)),
+                Zellwert::Formel(text) => formel(&|n| bauer.groesse_id(n), text, Seite::Rechts),
+            };
+            match gelesen {
+                Ok(f) => formeln.push(f),
+                Err(fehler) => {
+                    lesbar = false;
+                    sammler.melde(fehler)?;
+                }
+            }
+        }
+        inhalte.push((*groesse, crate::modell::Spalteninhalt::Formeln(formeln)));
+    }
+    if !lesbar {
+        return Ok(());
+    }
+    let einheiten = offen
+        .spalten
+        .iter()
+        .map(|(_, e)| e.map(std::sync::Arc::from))
+        .collect();
+    match bauer.spalten_zu_auswahl(id, inhalte, einheiten) {
+        Ok(()) => {
+            let bloecke: Vec<BlockId> = bauer
+                .katalog_spalten(id)
+                .map(|s| s.iter().map(|(_, b)| *b).collect())
+                .unwrap_or_default();
+            for block in bloecke {
+                bauer.fundort(Element::Block(block), fundort.clone());
+            }
+            Ok(())
+        }
+        Err(fehler) => sammler.melde(roh(name, fehler)),
+    }
+}
 
 /// Liest eine Tabelle: den Kopf `Name: spalte, ...` (oder nur `Name`) und ihre Zeilen
 /// `zeile: wert, ...` (ohne Spalten nur `zeile`).
@@ -2188,7 +2316,7 @@ fn lies_katalog<'a>(
         });
     }
     let katalog = gefaltet(name);
-    let mut eintraege_: Vec<(String, Vec<f64>)> = Vec::with_capacity(reihen.len());
+    let mut eintraege_: Vec<(String, Vec<Zellwert<'a>>)> = Vec::with_capacity(reihen.len());
     let mut gute = Vec::with_capacity(reihen.len());
     for reihe in reihen {
         // Der Name, den die Zeile wohl tragen sollte: Wer ihn wählt, meldet eine Folge.
@@ -2229,20 +2357,52 @@ fn lies_katalog<'a>(
             _ => name,
         }
     };
-    let id = if spalten.is_empty() {
-        let namen = eintraege_.into_iter().map(|(n, _)| n).collect();
-        bauer.auswahl(name, namen).map_err(|f| roh(stueck(&f), f))?
-    } else {
-        let ids: Vec<GroesseId> = spalten.iter().map(|s| s.groesse).collect();
-        let einheiten = spalten
-            .iter()
-            .map(|s| s.einheit.map(std::sync::Arc::from))
-            .collect();
-        bauer
-            .katalog_mit_einheiten(name, &ids, einheiten, &eintraege_)
-            .map_err(|f| roh(stueck(&f), f))?
-    };
-    Ok(Some((id, name, gute)))
+    baue_tabelle(name, gute, &spalten, eintraege_, bauer)
+        .map_err(|f| roh(stueck(&f), f))
+        .map(Some)
+}
+
+/// Legt eine gelesene Tabelle an: ohne Spalten oder mit einer Formel nur ihre Auswahl
+/// (die Spalten mit Formeln folgen nach den Teilen), sonst den Katalog aus Zahlen.
+fn baue_tabelle<'a>(
+    name: &'a str,
+    gute: Vec<Zeile<'a>>,
+    spalten: &[Kopfspalte<'a>],
+    eintraege_: Vec<(String, Vec<Zellwert<'a>>)>,
+    bauer: &mut ModellBauer,
+) -> Result<GelesenerKatalog<'a>, ModellFehler> {
+    let mit_formeln = eintraege_
+        .iter()
+        .any(|(_, z)| z.iter().any(|z| matches!(z, Zellwert::Formel(_))));
+    if spalten.is_empty() || mit_formeln {
+        let (namen, zellen): (Vec<String>, Vec<Vec<Zellwert<'a>>>) = eintraege_.into_iter().unzip();
+        let id = bauer.auswahl(name, namen)?;
+        let offen = mit_formeln.then(|| OffeneSpalten {
+            spalten: spalten.iter().map(|s| (s.groesse, s.einheit)).collect(),
+            zellen,
+        });
+        return Ok((id, name, gute, offen));
+    }
+    let ids: Vec<GroesseId> = spalten.iter().map(|s| s.groesse).collect();
+    let einheiten = spalten
+        .iter()
+        .map(|s| s.einheit.map(std::sync::Arc::from))
+        .collect();
+    let zeilen: Vec<(String, Vec<f64>)> = eintraege_
+        .into_iter()
+        .map(|(n, z)| {
+            let werte = z
+                .into_iter()
+                .map(|z| match z {
+                    Zellwert::Zahl(x, _) => x,
+                    Zellwert::Formel(_) => f64::NAN,
+                })
+                .collect();
+            (n, werte)
+        })
+        .collect();
+    let id = bauer.katalog_mit_einheiten(name, &ids, einheiten, &zeilen)?;
+    Ok((id, name, gute, None))
 }
 
 /// Die Stellen einer gelesenen Tabelle: die Spalten des Kopfs und je Zeile Name und Werte.

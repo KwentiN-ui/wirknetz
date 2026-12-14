@@ -2,7 +2,8 @@
 //! Maße der Skizze dieser Form. Die Wahlwirkung prüft für jede andere Zeile neu.
 #![expect(
     clippy::panic,
-    reason = "Tests dürfen bei verletzter Annahme abbrechen"
+    clippy::many_single_char_names,
+    reason = "Tests dürfen bei verletzter Annahme abbrechen; kurze Namen wie in der Mechanik"
 )]
 
 use dienst::{Bestand, Quelle};
@@ -116,4 +117,82 @@ fn andere_zeile_wird_neu_geprueft() {
         Err(FrageFehler::Struktur { text, .. }) => assert!(text.contains("Kreis"), "{text}"),
         andere => panic!("{andere:?}"),
     }
+}
+
+/// Die Zellen der Tabelle Form sind Formeln über die Skizzen. Der Einfluss des
+/// Durchmessers auf die Durchbiegung geht durch die Zelle `inertia_x(Kreis)` und stimmt
+/// mit einer zentralen Differenz überein.
+#[test]
+fn einfluss_durch_die_formelzelle() {
+    let b = bestand();
+    let f_bei = |d: f64| {
+        let a = b
+            .frage(&frage(&[("d", &d.to_string())], Some("Kreis")))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        wert(&a, "f")
+    };
+    let a = b.frage(&frage(&[("d", "40")], Some("Kreis"))).unwrap();
+    let f = a
+        .mit_zahl()
+        .find(|e| e.gesucht.als_str() == "f")
+        .unwrap_or_else(|| panic!("f fehlt"));
+    let w = f
+        .wirkungen
+        .eintraege()
+        .iter()
+        .find(|w| w.bekannt.als_str() == "d")
+        .unwrap_or_else(|| panic!("keine Wirkung von d"));
+    let h = 1e-4;
+    let (oben, unten) = (f_bei(40.0 * (1.0 + h)), f_bei(40.0 * (1.0 - h)));
+    // d ln f / d ln d, zentral.
+    let exponent = (oben.ln() - unten.ln()) / ((1.0 + h).ln() - (1.0 - h).ln());
+    let soll = match w.einfluss.form {
+        protokoll::Wirkform::Exponent => exponent,
+        protokoll::Wirkform::EinheitenJeRelativ => exponent * f.wert,
+        andere => panic!("{andere:?}"),
+    };
+    assert!(
+        relativ(w.einfluss.wert, soll) < 1e-6,
+        "{} {soll}",
+        w.einfluss.wert
+    );
+    // Durchbiegung ~ 1/d^4.
+    assert!((exponent + 4.0).abs() < 1e-6, "{exponent}");
+}
+
+/// Eine Zahl in einer Spalte mit Formeln gilt in der Einheit des Kopfs.
+#[test]
+fn zahl_neben_formeln_gilt_in_der_kopfeinheit() {
+    let text = "quantity b [mm] 0..\nquantity A [mm^2] 0..\n\
+                variants Form: A [cm^2]\n    Quadrat: b^2\n    Fest: 5\n";
+    let b = Bestand::aus_quellen([(ModellName::neu("t"), Quelle::Text(text.into()))]);
+    let frage = |zeile: &str, bekannt: Vec<Eintrag>| Frage {
+        modell: ModellName::neu("t"),
+        groessen: bekannt
+            .into_iter()
+            .chain([Eintrag {
+                groesse: GroesseName::neu("A"),
+                rolle: Rolle::Gesucht,
+            }])
+            .collect(),
+        nachweise: vec![],
+        start: None,
+        zusatz: vec![],
+        wahlen: vec![Wahl {
+            auswahl: AuswahlName::neu("Form"),
+            zeile: ZeilenName::neu(zeile),
+        }],
+        bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
+        spanne: None,
+    };
+    let a = b.frage(&frage("Fest", vec![])).unwrap();
+    assert!(relativ(wert(&a, "A"), 500.0) < 1e-12, "{}", wert(&a, "A"));
+    let bekannt = vec![Eintrag {
+        groesse: GroesseName::neu("b"),
+        rolle: Rolle::Bekannt("30".into()),
+    }];
+    let a = b.frage(&frage("Quadrat", bekannt)).unwrap();
+    assert!(relativ(wert(&a, "A"), 900.0) < 1e-12, "{}", wert(&a, "A"));
 }

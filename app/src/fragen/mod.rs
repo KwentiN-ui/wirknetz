@@ -19,7 +19,7 @@ mod export;
 mod faelle;
 mod groessenliste;
 mod gruppen;
-mod lauf;
+pub(crate) mod lauf;
 mod lesen;
 mod rechengang;
 mod schieber;

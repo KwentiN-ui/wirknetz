@@ -1,5 +1,5 @@
-# Kragarm mit wählbarer Form: Jede Form ist eine eigene Skizze, die Auswahl Form schaltet
-# um, welche Skizze Fläche und Flächenmoment liefert. Eine Frage mit fester Form braucht
+# Kragarm mit wählbarer Form: Jede Form ist eine eigene Skizze, die Variantentabelle Form
+# schaltet um, welche Skizze Fläche und Flächenmoment liefert. Eine Frage mit fester Form braucht
 # nur die Maße dieser Skizze.
 
 quantity F [N] 0..         "Last am Ende"
@@ -12,11 +12,6 @@ quantity d [mm] 0..        "Durchmesser"
 quantity A [mm^2] 0..      "Fläche"
 quantity I [mm^4] 0..      "Flächenmoment"
 quantity f [mm] 0..        "Durchbiegung am Ende"
-
-variants Form
-    Rechteck
-    Rohr
-    Kreis
 
 sketch Rechteck [mm] "Vollrechteck"
     point A 0, 0
@@ -71,15 +66,11 @@ sketch Kreis [mm] "Vollkreis"
     distance M R = d/2
 end
 
-cases Fläche:
-    if Form is Rechteck: A = area(Rechteck)
-    if Form is Rohr:     A = area(Rohr)
-    else:                A = area(Kreis)
-
-cases Flächenmoment:
-    if Form is Rechteck: I = inertia_x(Rechteck)
-    if Form is Rohr:     I = inertia_x(Rohr)
-    else:                I = inertia_x(Kreis)
+# Je Form eine Zeile: Fläche und Flächenmoment kommen aus ihrer Skizze.
+variants Form: A, I
+    Rechteck: area(Rechteck), inertia_x(Rechteck)
+    Rohr:     area(Rohr),     inertia_x(Rohr)
+    Kreis:    area(Kreis),    inertia_x(Kreis)
 
 block Biegung: f = F*L^3/(3*E*I)
 

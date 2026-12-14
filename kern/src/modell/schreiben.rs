@@ -149,6 +149,10 @@ impl<E: Ebene> Modell<E> {
                     .bloecke
                     .get(id)
                     .filter(|_| self.eigene_blockzeile(id))?;
+                // Die Spalte einer Variantentabelle steht in der Tabelle.
+                if self.katalog_von(id).is_some() {
+                    return None;
+                }
                 self.schreibe_block(&block.name, &block.inhalt)
             }
             Element::Auswahl(id) => self.schreibe_auswahl(id),
@@ -427,11 +431,33 @@ impl<E: Ebene> Modell<E> {
                 .spalten
                 .iter()
                 .zip(&zurueck)
-                .filter_map(|((_, b), umrechnung)| match &self.bloecke.get(*b)?.inhalt {
-                    Inhalt::Katalogspalte { werte, .. } => werte
-                        .get(nummer)
-                        .map(|w| zahl(umrechnung.map_or(*w, |u| u.wert(*w)))),
-                    _ => None,
+                .enumerate()
+                .filter_map(|(k, ((_, b), umrechnung))| {
+                    let kopfeinheit = katalog.spalteneinheit(k);
+                    let in_kopfeinheit = |w: f64| zahl(umrechnung.map_or(w, |u| u.wert(w)));
+                    match &self.bloecke.get(*b)?.inhalt {
+                        Inhalt::Katalogspalte { werte, .. } => {
+                            werte.get(nummer).map(|w| in_kopfeinheit(*w))
+                        }
+                        // Eine Spalte mit Formeln: der Fall dieser Zeile.
+                        Inhalt::Faelle(faelle) => {
+                            let fall = faelle.faelle().iter().find(|f| {
+                                matches!(f.bedingung(), Bedingung::Wenn { ist, .. }
+                                    if ist.iter().any(|w| w.zeile == nummer))
+                            })?;
+                            // Eine Zahl in der Einheit des Kopfs steht ohne sie da.
+                            Some(match (fall.rechts(), kopfeinheit) {
+                                (
+                                    Ausdruck::ZahlMitEinheit {
+                                        zahl: z, einheit, ..
+                                    },
+                                    Some(e),
+                                ) if **einheit == *e => zahl(*z),
+                                (formel, _) => self.formel(formel),
+                            })
+                        }
+                        _ => None,
+                    }
                 })
                 .collect();
             let _ = write!(text, "\n  {}: {}", geschrieben(zeile), werte.join(", "));

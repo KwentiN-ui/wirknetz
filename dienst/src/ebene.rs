@@ -380,8 +380,8 @@ impl Elemente<Modellebene> {
             bloecke: m
                 .bloecke()
                 .iter()
-                .filter(|(id, b)| {
-                    !matches!(b.inhalt(), Inhalt::Katalogspalte { .. })
+                .filter(|(id, _)| {
+                    m.katalog_von(*id).is_none()
                         && m.block_herkunft(*id).is_some_and(|h| h.pfad().is_empty())
                         && !m.ist_innenblock(*id)
                         && m.groesse_der_formel(*id).is_none()
@@ -444,9 +444,8 @@ impl Elemente<wirknetz_kern::Bausteinebene> {
                 .collect(),
             bloecke: b
                 .bloecke()
-                .filter(|(id, k)| {
-                    !matches!(k.inhalt(), Inhalt::Katalogspalte { .. })
-                        && netz.groesse_der_formel(*id).is_none()
+                .filter(|(id, _)| {
+                    netz.katalog_von(*id).is_none() && netz.groesse_der_formel(*id).is_none()
                 })
                 .map(|(id, _)| id)
                 .collect(),
@@ -598,6 +597,9 @@ fn zeichne<E: Ebene>(
                     anschluesse,
                     symbol,
                     nachweise,
+                    speicher: modell
+                        .baustein(teil.baustein_id())
+                        .is_some_and(wirknetz_kern::Baustein::speicher),
                 },
                 zeilen: z,
                 bezug: Bezug::Teil(t),
@@ -1971,6 +1973,7 @@ impl Bestand {
                     beschreibung: String::new(),
                     symbol: symbolbild(b),
                     anschlussart: None,
+                    speicher: b.speicher(),
                 });
             }
             for art in m.anschlussarten() {
@@ -2058,6 +2061,7 @@ fn einsetzbar(
                 beschreibung: String::new(),
                 symbol: symbolbild(b),
                 anschlussart: None,
+                speicher: b.speicher(),
             }
         })
         .collect();
@@ -2084,6 +2088,7 @@ fn artwahl(
         aus,
         beschreibung: String::new(),
         symbol: None,
+        speicher: false,
         anschlussart: Some(
             art.glieder()
                 .iter()

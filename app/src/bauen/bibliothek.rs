@@ -795,6 +795,9 @@ fn eintrag(
             div { class: "bib-text",
                 div { class: "bib-kopf",
                     span { class: "mono name", "{name}" }
+                    if w.speicher {
+                        span { class: "bib-uhr", title: t!("Speicher: ändert sich über die Zeit (leitet einen Verlauf über Time ab); stationär eingeschwungen", "Storage: changes over time (differentiates a curve over Time); settled in steady state"), "◷" }
+                    }
                     span { class: "baum-zusatz", title: zusatz_titel, "{zusatz}" }
                 }
                 if !erste.is_empty() { div { class: "bib-zeile leise", "{erste}" } }
@@ -849,6 +852,7 @@ mod tests {
             beschreibung: beschreibung.into(),
             symbol: None,
             anschlussart: None,
+            speicher: false,
         }
     }
 

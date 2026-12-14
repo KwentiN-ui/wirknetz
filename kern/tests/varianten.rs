@@ -5,6 +5,7 @@
     clippy::unwrap_used,
     clippy::panic,
     clippy::indexing_slicing,
+    clippy::many_single_char_names,
     reason = "Tests: Abbruch bei verletzter Annahme"
 )]
 
@@ -122,4 +123,86 @@ fn known_waehlt_die_zeile_in_der_frage() {
         "{:?}",
         gelesen.fehler
     );
+}
+
+const FORMELN: &str = "\
+quantity b [mm] 0..
+quantity h [mm] 0..
+quantity A [mm^2] 0..
+quantity k [1]
+variants Form: A [cm^2], k
+    Rechteck: b*h,  1
+    Quadrat:  b^2,  2
+    Fest:     5,    3
+point P: Form = Rechteck, b = 10[mm], h = 20[mm]
+";
+
+/// Eine Spalte mit Formeln wird ein Fallblock der Tabelle, eine Spalte nur aus Zahlen
+/// bleibt eine Spalte von Zahlen; beide gehören zur Tabelle und schreiben sich in ihr.
+#[test]
+fn formeln_in_zellen() {
+    let m = lies_modell(FORMELN).unwrap();
+    let katalog = &m.kataloge()[0];
+    let [(a, block_a), (k, block_k)] = katalog.spalten() else {
+        panic!("zwei Spalten");
+    };
+    assert_eq!(
+        (*a, *k),
+        (m.groesse_id("A").unwrap(), m.groesse_id("k").unwrap())
+    );
+    let Inhalt::Faelle(faelle) = m.block(*block_a).unwrap().inhalt() else {
+        panic!("Formeln als Fälle");
+    };
+    assert_eq!(faelle.faelle().len(), 3);
+    assert_eq!(faelle.faelle()[1].name(), "if Form is Quadrat");
+    assert!(matches!(
+        m.block(*block_k).unwrap().inhalt(),
+        Inhalt::Katalogspalte { .. }
+    ));
+    assert_eq!(m.katalog_von(*block_a), Some(katalog));
+    // Der Fallblock steht nicht für sich, sondern in der Tabelle; die Zahl der Zelle
+    // `Fest` steht wieder in der Einheit des Kopfs.
+    assert_eq!(m.schreibe(Element::Block(*block_a)), None);
+    let w = m.auswahl_id("Form").unwrap();
+    assert_eq!(
+        m.schreibe(Element::Auswahl(w)).unwrap(),
+        "variants Form: A [cm^2], k\n  Rechteck: b*h, 1\n  Quadrat: b^2, 2\n  Fest: 5, 3"
+    );
+    let q = Quelltext::lies(FORMELN);
+    assert_eq!(q.schreibe(), FORMELN);
+    assert!(
+        q.formatiert()
+            .text
+            .contains("    Rechteck: b*h, 1\n    Quadrat:  b^2, 2\n    Fest:     5,   3\n"),
+        "{}",
+        q.formatiert().text
+    );
+}
+
+/// Eine Formel, die sich nicht lesen lässt, ist ein Fehler an ihrer Zelle.
+#[test]
+fn unlesbare_formel_trifft_ihre_zelle() {
+    let text = FORMELN.replace("b^2,", "b*q,");
+    let fehler = lies_modell(&text).unwrap_err();
+    assert_eq!(fehler.stelle.zeile, 7, "{fehler:?}");
+    assert!(
+        matches!(&fehler.ursache, LeseUrsache::Formel { .. }),
+        "{fehler:?}"
+    );
+    // Eine Formel mit falscher Einheit meldet der Fallblock der Spalte.
+    let text = FORMELN.replace("b^2,", "b,");
+    assert!(lies_modell(&text).is_err());
+}
+
+/// `known Name = Zeile` mit einem Namen, der weder Größe noch Tabelle ist, lässt beides
+/// offen.
+#[test]
+fn known_mit_unbekanntem_namen() {
+    let text = format!(
+        "{TABELLE}quantity s [Pa]\nblock B: s = Re\n\nquestion F\n    known Wekstoff = S235\n    find  s\nend\n"
+    );
+    let gelesen = wirknetz_kern::lies_modell_alles(&text);
+    let m = gelesen.modell.unwrap();
+    let hinweise = format!("{:?}", m.frage("F").unwrap().hindernisse());
+    assert!(hinweise.contains("UnbekannterName"), "{hinweise}");
 }
