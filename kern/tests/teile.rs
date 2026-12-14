@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use wirknetz_kern::entwurf::Entwurf;
@@ -17,8 +18,14 @@ use wirknetz_kern::{
     Groesse, LeseUrsache, Modell, NutzeFehler, Uebergeben, lies_modell, lies_modell_alles,
 };
 
-const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
-const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
+/// Die Kette mit dem Drehmoment `T` der Stufe als Anschluss: Die Tests verbinden es.
+static KETTE: LazyLock<String> = LazyLock::new(|| {
+    include_str!("../../modelle/getriebe_kette.wn").replace("    quantity T ", "    port T ")
+});
+static STUFE: LazyLock<String> = LazyLock::new(|| {
+    include_str!("../../pruefung/modelle/bibliothek/stufe.wn")
+        .replace("    quantity T ", "    port T ")
+});
 const MIT_NUTZE: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn");
 const STUFE_WN: &str = "bibliothek/stufe.wn";
 /// Die Zeile des Teils `s2` der Kette ohne die schließende Klammer.
@@ -63,7 +70,7 @@ fn neue_groesse(q: &mut Quelltext, name: &str) {
 
 #[test]
 fn verbinden_umhaengen_trennen_an_der_kette() {
-    let mut q = Quelltext::lies(KETTE);
+    let mut q = Quelltext::lies(&KETTE);
     neue_groesse(&mut q, "T2");
     neue_groesse(&mut q, "T3");
     let basis = q.schreibe();
@@ -138,7 +145,7 @@ fn verbinden_umhaengen_trennen_an_der_kette() {
 #[test]
 fn zwei_teile_verbinden() {
     // Ohne bestehende Größe: eine neue mit Einheit, Art und Beschreibung von innen.
-    let mut q = Quelltext::lies(KETTE);
+    let mut q = Quelltext::lies(&KETTE);
     let a = Teilgroesse {
         teil: "s1",
         groesse: "T",
@@ -186,24 +193,24 @@ fn zwei_teile_verbinden() {
 
     // Eine hängt schon: die andere hängt dazu, in beiden Richtungen.
     let n = |teil| Teilgroesse { teil, groesse: "n" };
-    let mut q = Quelltext::lies(KETTE);
+    let mut q = Quelltext::lies(&KETTE);
     let verbindung = q.verbinde_teile(None, n("s1"), n("s2")).unwrap();
     assert_eq!(
         (verbindung.groesse.as_str(), verbindung.angelegt),
         ("n2", None)
     );
     assert_eq!(
-        unterschiede(KETTE, &q.schreibe()).len(),
+        unterschiede(&KETTE, &q.schreibe()).len(),
         1,
         "nur die Zeile von s1"
     );
     assert!(q.schreibe().contains("part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)\n"));
-    let mut q = Quelltext::lies(KETTE);
+    let mut q = Quelltext::lies(&KETTE);
     q.verbinde_teile(None, n("s2"), n("s1")).unwrap();
     assert!(q.schreibe().contains("x_max = x_max, n = n2)\npart s2"));
 
     // Beide hängen an verschiedenen Größen: die zweite kommt zur Größe der ersten.
-    let mut q = Quelltext::lies(KETTE);
+    let mut q = Quelltext::lies(&KETTE);
     neue_groesse(&mut q, "T2");
     neue_groesse(&mut q, "T3");
     q.verbinde(None, "s1", "T", "T2").unwrap();
@@ -219,14 +226,14 @@ fn zwei_teile_verbinden() {
 #[test]
 fn teile_in_einem_baustein_und_zeilenenden() {
     // Eine Ebene im Baustein, mit \r\n und Kommentar hinter der Zeile.
-    let text = "component Rad\r\n    quantity d [m] \"Durchmesser\"\r\nend\r\n\r\ncomponent Paar\r\n    part r1: Rad   # Ritzel\r\n    part r2: Rad\r\nend\r\n\r\npart p: Paar\r\n";
+    let text = "component Rad\r\n    port d [m] \"Durchmesser\"\r\nend\r\n\r\ncomponent Paar\r\n    part r1: Rad   # Ritzel\r\n    part r2: Rad\r\nend\r\n\r\npart p: Paar\r\n";
     let mut q = Quelltext::lies(text);
     let d = |teil| Teilgroesse { teil, groesse: "d" };
     let verbindung = q.verbinde_teile(Some("Paar"), d("r1"), d("r2")).unwrap();
     assert_eq!(verbindung.groesse, "d");
     assert_eq!(
         q.schreibe(),
-        "component Rad\r\n    quantity d [m] \"Durchmesser\"\r\nend\r\n\r\ncomponent Paar\r\n    part r1: Rad (d = d)   # Ritzel\r\n    part r2: Rad (d = d)\r\n    quantity d  [m]  \"Durchmesser\"\r\nend\r\n\r\npart p: Paar\r\n"
+        "component Rad\r\n    port d [m] \"Durchmesser\"\r\nend\r\n\r\ncomponent Paar\r\n    part r1: Rad (d = d)   # Ritzel\r\n    part r2: Rad (d = d)\r\n    quantity d  [m]  \"Durchmesser\"\r\nend\r\n\r\npart p: Paar\r\n"
     );
     let m = modell(&q);
     assert_eq!(m.groesse_id("p.r1.d"), m.groesse_id("p.d"));
@@ -378,7 +385,7 @@ fn teil(name: &str) -> Entwurf {
 #[test]
 fn teil_aus_anderer_datei_bringt_import_mit() {
     let ordner = dateien(&[
-        ("bibliothek/stufe.wn", STUFE),
+        ("bibliothek/stufe.wn", STUFE.as_str()),
         ("bibliothek/kreis.wn", "import \"../projekte/neu.wn\": *\n"),
     ]);
 
@@ -444,7 +451,7 @@ fn teil_aus_anderer_datei_bringt_import_mit() {
     );
 
     // Der Baustein liegt in der Datei selbst: wie `fuege_entwurf_ein`.
-    let mut q = Quelltext::lies_in("kette.wn", KETTE, &ordner);
+    let mut q = Quelltext::lies_in("kette.wn", &KETTE, &ordner);
     let eingesetzt = q
         .fuege_teil_ein(None, &teil("s3"), "kette.wn", &ordner)
         .unwrap();
@@ -501,7 +508,7 @@ fn modell_in(q: &Quelltext, pfad: &str, ordner: &BTreeMap<String, String>) -> Mo
 /// Die Kette aus `ringe` Ringen mit einem Baustein und zwei Teilen am Ende.
 fn kette_mit_teilen(ringe: usize) -> String {
     let mut text = String::from(
-        "component Glied\n    quantity ein [1] \"Eingang\"\n    quantity ab [1] \"Ausgang\"\n    block Regel: ab = 2*ein\nend\n\nquantity x0 [1]\n",
+        "component Glied\n    port ein [1] \"Eingang\"\n    port ab [1] \"Ausgang\"\n    block Regel: ab = 2*ein\nend\n\nquantity x0 [1]\n",
     );
     for i in 1..=ringe {
         let p = i - 1;

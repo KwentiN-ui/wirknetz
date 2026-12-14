@@ -473,8 +473,8 @@ fn abnahme_10_abgleich_mit_vorzeichen_noch_nicht() {
 #[test]
 fn bausteine_gleichsetzen_nur_mit_gleicher_wertart() {
     let baustein = "component Glied
-  quantity x [1] -1..1
-  quantity y [1]
+  port x [1] -1..1
+  port y [1]
   block R: y = 2 + x
 end
 ";

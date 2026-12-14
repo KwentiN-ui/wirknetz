@@ -90,8 +90,9 @@ fn mit_symbol(vorlage: &str, abschnitt: &str) -> String {
     let mut text = vorlage.to_owned();
     for name in ANSCHLUESSE {
         let alt = format!("    quantity {name} ");
-        assert!(text.contains(&alt), "{name}");
-        text = text.replace(&alt, &format!("    port {name} "));
+        let neu = format!("    port {name} ");
+        assert!(text.contains(&alt) || text.contains(&neu), "{name}");
+        text = text.replace(&alt, &neu);
     }
     let ende = text.find("\nend\n").unwrap() + 1;
     format!("{}{abschnitt}{}", &text[..ende], &text[ende..])

@@ -33,7 +33,7 @@ fn p(t: &str) -> DateiPfad {
 
 const MODELL: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
 
-const BIB: &str = "component Lager\n    quantity Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
+const BIB: &str = "component Lager\n    port Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
 const NUTZER: &str = "import \"lager.wn\": *\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
 
 fn ordner() -> (Ordner, Speicher) {
@@ -215,7 +215,7 @@ fn im_baustein_aendern_umbenennen_entfernen() {
         "{erg:?}"
     );
     assert_eq!(text(&ord, "nutzer.wn"), NUTZER);
-    assert!(text(&ord, "lager.wn").contains("quantity Fr"));
+    assert!(text(&ord, "lager.wn").contains("port Fr"));
     // Entfernen im Baustein.
     befehl(
         &ord,

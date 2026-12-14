@@ -392,12 +392,58 @@ fn einzeln(
         belegt.waagrecht.push((y, x0, x1));
         return mit_stummeln(vec![Wegpunkt { x: von.0, y }, Wegpunkt { x: nach.0, y }]);
     }
+    let enden = ((von, ende_a), (nach, ende_b));
+    let gaenge = (&kandidaten[..], &waagrecht[..]);
+    let zwei = mit_platz.then(|| zwei_gaenge(raster, belegt, enden, (ia, ib), gaenge));
+    if let Some(w) = zwei.flatten() {
+        return mit_stummeln(w);
+    }
     // Kein freier Weg: lieber gerade als ein Umweg durch Kästen.
     if mit_platz {
         mit_stummeln(Vec::new())
     } else {
         Vec::new()
     }
+}
+
+/// Zeigt ein Platz vom anderen Ende weg, braucht es zwei Gänge: vom Platz waagrecht
+/// hinaus in einen senkrechten Gang (`senkrecht`), darin in einen waagrechten
+/// (`waagrecht`), hinüber und senkrecht hinein (oder dasselbe vom anderen Ende her). Die
+/// Wegpunkte zwischen den Stummeln; `None`, wenn kein Paar von Gängen frei ist.
+fn zwei_gaenge(
+    raster: &Raster<'_>,
+    belegt: &mut Belegt,
+    ((von, ende_a), (nach, ende_b)): ((Punkt, Platzende), (Punkt, Platzende)),
+    (ia, ib): (usize, usize),
+    (senkrecht, waagrecht): (&[f64], &[f64]),
+) -> Option<Vec<Wegpunkt>> {
+    for &x in senkrecht {
+        for &y in waagrecht {
+            if zeigt_nach_aussen(ende_a, x)
+                && raster.frei(&[von, (x, von.1), (x, y), (nach.0, y), nach], ia, ib)
+            {
+                belegt.senkrecht.push((x, von.1.min(y), von.1.max(y)));
+                belegt.waagrecht.push((y, x.min(nach.0), x.max(nach.0)));
+                return Some(vec![
+                    Wegpunkt { x, y: von.1 },
+                    Wegpunkt { x, y },
+                    Wegpunkt { x: nach.0, y },
+                ]);
+            }
+            if zeigt_nach_aussen(ende_b, x)
+                && raster.frei(&[von, (von.0, y), (x, y), (x, nach.1), nach], ia, ib)
+            {
+                belegt.waagrecht.push((y, x.min(von.0), x.max(von.0)));
+                belegt.senkrecht.push((x, nach.1.min(y), nach.1.max(y)));
+                return Some(vec![
+                    Wegpunkt { x: von.0, y },
+                    Wegpunkt { x, y },
+                    Wegpunkt { x, y: nach.1 },
+                ]);
+            }
+        }
+    }
+    None
 }
 
 /// Wo die Linie an einem Platz abbiegen darf: am Ende seines Stummels.

@@ -536,8 +536,8 @@ fn Platzzeile(karte: Karte, teil: String, a: protokoll::Teilanschluss) -> Elemen
         t!("Anschluss", "Port")
     } else {
         t!(
-            "kein Anschluss, von außen benutzt",
-            "no port, used from outside"
+            "Fehler: kein Anschluss, aber von außen benutzt",
+            "Error: no port, but used from outside"
         )
     };
     let innen = a.name.clone();

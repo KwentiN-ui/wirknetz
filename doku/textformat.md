@@ -312,6 +312,12 @@ Ein **Baustein** ist ein wiederverwendbares Teilnetz mit eigenen Größen und Bl
 anschließt. Ein **Teil** setzt einen Baustein ein. In den Klammern steht, welche Größe innen
 welcher Größe außen gleich ist. Die Größen eines Teils heißen danach `teil.name`, etwa `s1.T_ab`.
 
+Von außen geht es nur über Anschlüsse: Die Klammern eines Teils und Formeln außerhalb des
+Teils (Blöcke, Nachweise) dürfen nur seine Anschlüsse nennen, und nur eine Ebene tief
+(`g.i.x` ist ein Fehler; `g` muss `x` selbst als Anschluss nach außen reichen). Alles andere
+ist ein Fehler mit der Korrektur `port` statt `quantity`. Punkte und gespeicherte Fragen
+dürfen dagegen jede Größe eines Teils nennen, auch tief (`point P: s1.u = 3`).
+
 ```text
 component Stufe
     port     T_an  [N*m]          "Drehmoment am Ritzel"
