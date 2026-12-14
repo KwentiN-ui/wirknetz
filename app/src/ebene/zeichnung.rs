@@ -589,10 +589,10 @@ fn groesse(g: &GroesseInfo, k: Kasten, bearbeitbar: bool) -> Element {
     };
     let rollenklasse = match g.lauf {
         Laufrolle::Keine => "",
-        Laufrolle::Laufgroesse { .. } => "laufgroesse",
+        Laufrolle::Laufgroesse { .. } | Laufrolle::Geteilt => "laufgroesse",
         Laufrolle::Verlauf { .. } => "verlauf",
     };
-    let rund = if matches!(g.lauf, Laufrolle::Laufgroesse { .. }) {
+    let rund = if matches!(g.lauf, Laufrolle::Laufgroesse { .. } | Laufrolle::Geteilt) {
         3
     } else {
         10
@@ -624,7 +624,7 @@ fn rollenbild(rolle: &Laufrolle, p: Lagepunkt) -> Option<Element> {
     let d = match rolle {
         Laufrolle::Keine => return None,
         Laufrolle::Verlauf { .. } => format!("M{:.1},{:.1} q2,-7 4,0 t4,0", p.x - 4.0, p.y),
-        Laufrolle::Laufgroesse { .. } => format!(
+        Laufrolle::Laufgroesse { .. } | Laufrolle::Geteilt => format!(
             "M{:.1},{:.1} h8 m-3,-3 l3,3 l-3,3 M{:.1},{:.1} v6",
             p.x - 4.0,
             p.y,

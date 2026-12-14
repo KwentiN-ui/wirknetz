@@ -211,7 +211,7 @@ quantity M(x) [N*m] "Biegemoment"
 ```
 
 Ein **Verlauf** `quantity w(x)` ist eine Größe an jeder Stelle von `x`, auch in Bausteinen.
-Als Anschluss (`port`) geht ein Verlauf noch nicht. In Formeln stehen:
+In Formeln stehen:
 
 | Schreibweise           | Bedeutung                                                    | Art     |
 |------------------------|--------------------------------------------------------------|---------|
@@ -275,6 +275,39 @@ sein, und ein Nachweis „für alle x“ zählt mit seiner ungünstigsten Stelle
 `Leichtester` und `Baureihe` in `modelle/balken.wn`). Für die Oberfläche gibt es auf Anforderung
 das Band eines ganzen Verlaufs über einen Kasten: an gleich verteilten Anteilen des Bereichs der
 kleinste und größte Wert über die Ecken.
+
+### Geteilte Laufgrößen: eine Zeit für alle Bausteine
+
+Eine `domain`-Zeile **ohne Spanne auf oberster Ebene** ist eine geteilte Laufgröße. Die Datei
+bietet sie an wie einen Baustein; wer sie importiert, meint dieselbe:
+
+```text
+# @std/time.wn
+domain Time [s] de "Zeit" en "time"
+
+# eine Bibliothek
+import "@std/time.wn": Time
+component Speicher
+    quantity u(Time) [V] .. "Spannung"
+    ...
+end
+```
+
+Bausteine nennen sie direkt (`quantity u(Time)`), ohne Durchreichen am Teil. Gleich ist sie
+über ihre Herkunft (Datei und Name), nicht über den Namen am Einsatzort: `import
+"@std/time.wn": Time as t` gibt dieselbe Zeit unter dem Namen `t`. Ein Modell hat jede
+geteilte Laufgröße einmal; Teile, deren Bausteine sie nennen, teilen sie. Setzt ein Teil sie
+gleich (`part m: Speicher (Time = tau)`), ist das ein Fehler.
+
+| Zeile | Wo | Bedeutung |
+|---|---|---|
+| `domain x [m] 0..L` | im Baustein | eigene, je Teil eine |
+| `domain t [s] 0..t_end` | oberste Ebene | Laufgröße dieses Modells mit fester Spanne; Bausteine sehen sie nicht |
+| `domain Time [s]` | oberste Ebene | geteilt, importierbar; die Spanne gibt die Frage |
+| `domain x [m]` | im Baustein | Fehler; Korrektur ergänzt ` 0..L` |
+
+Ein Verlauf über einer eigenen Laufgröße verlässt sein Teil nur als Zahl (`w(L)`,
+`max(abs(M))`); als Anschluss (`port`) ist das ein Fehler.
 
 ## Tabellen, Kennlinien und Fälle
 

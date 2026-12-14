@@ -465,6 +465,11 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Sprache „{}“ setzen", neu.trim()),
             format!("Set language “{}”", neu.trim())
         ),
+        Ersetzungsart::SpanneErgaenzen => t!(
+            "Spanne „0..L“ ergänzen (L als Größe anlegen)",
+            "Add span “0..L” (define L as a quantity)"
+        )
+        .to_owned(),
         Ersetzungsart::FlussNull => t!(
             "Fluss null setzen (nichts greift an)",
             "Set flow to zero (nothing acts there)"

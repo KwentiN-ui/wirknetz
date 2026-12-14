@@ -297,6 +297,10 @@ fn groessenentwurf(g: Groesse, lauf: &protokoll::Laufrolle) -> Result<Entwurf, S
                 },
             }
         }
+        protokoll::Laufrolle::Geteilt => Entwurf::Lauf {
+            groesse: g,
+            angabe: Laufangabe::Geteilt,
+        },
         protokoll::Laufrolle::Verlauf { lauf } => {
             if lauf.trim().is_empty() {
                 return Err(t!(

@@ -735,12 +735,7 @@ fn verbindungen<E: Ebene>(
         let Some(&i) = groesse_nr.get(&lauf.groesse()) else {
             continue;
         };
-        for g in lauf
-            .von()
-            .groessen()
-            .into_iter()
-            .chain(lauf.bis().groessen())
-        {
+        for g in lauf.grenzgroessen() {
             if let Some(j) = ziel(g).filter(|j| *j != i) {
                 verbindungen.insert((i, j, art_zu(g, j)));
             }

@@ -27,16 +27,75 @@
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::ausdruck::{Ausdruck, Feldknoten};
 use crate::einheit::Unstimmigkeit;
 use crate::id::{BlockId, Ebene, GroesseId, Kennung, LaufId, Modellebene, TypVec};
 use crate::modell::{Block, Groesse, Inhalt};
 
-/// Eine Laufgröße: die Größe, über die Verläufe laufen, und ihr Bereich.
+/// Woher eine geteilte Laufgröße kommt: die Datei, in der ihre Zeile `domain Time [s]`
+/// steht (Pfad ab der Wurzel, leer für die gelesene Datei), und ihr Name dort (gefaltet).
+/// Zwei geteilte Laufgrößen sind dieselbe, wenn ihre Laufherkunft gleich ist, gleich unter
+/// welchem Namen eine Datei sie importiert.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Laufherkunft {
+    datei: Arc<str>,
+    name: Arc<str>,
+}
+
+impl Laufherkunft {
+    pub(crate) fn neu(datei: &str, name: &str) -> Self {
+        Self {
+            datei: Arc::from(datei),
+            name: Arc::from(name),
+        }
+    }
+
+    /// Die Datei (Pfad ab der Wurzel, leer für die gelesene Datei).
+    #[must_use]
+    pub fn datei(&self) -> &str {
+        &self.datei
+    }
+
+    /// Der Name in ihrer Datei, gefaltet.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// Eine geteilte Laufgröße, wie ihre Datei sie anbietet: `domain Time [s] "Zeit"` auf
+/// oberster Ebene, ohne Spanne. Bausteine und Anschlussarten nennen sie direkt
+/// (`quantity v(Time)`); die Spanne gibt die Frage.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Lauf<E: Ebene = Modellebene> {
-    groesse: GroesseId<E>,
+pub struct GeteilterLauf {
+    herkunft: Laufherkunft,
+    /// Die Größe, wie sie in der Zeile steht: Name, Einheit, Beschreibung.
+    groesse: Groesse,
+}
+
+impl GeteilterLauf {
+    pub(crate) fn neu(herkunft: Laufherkunft, groesse: Groesse) -> Self {
+        Self { herkunft, groesse }
+    }
+
+    /// Woher sie kommt; bestimmt, welche Laufgrößen dieselben sind.
+    #[must_use]
+    pub fn herkunft(&self) -> &Laufherkunft {
+        &self.herkunft
+    }
+
+    /// Die Größe, wie sie in ihrer Zeile steht.
+    #[must_use]
+    pub fn groesse(&self) -> &Groesse {
+        &self.groesse
+    }
+}
+
+/// Der Bereich `von..bis` einer Laufgröße.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Laufspanne<E: Ebene = Modellebene> {
     von: Ausdruck<E>,
     bis: Ausdruck<E>,
     /// Die Grenzen als Text in der Einheit der Laufgröße, so wie der Nutzer sie schreibt
@@ -44,32 +103,16 @@ pub struct Lauf<E: Ebene = Modellebene> {
     texte: [String; 2],
 }
 
-impl<E: Ebene> Lauf<E> {
-    pub(crate) fn neu(
-        groesse: GroesseId<E>,
-        von: Ausdruck<E>,
-        bis: Ausdruck<E>,
-        texte: [String; 2],
-    ) -> Self {
-        Self {
-            groesse,
-            von,
-            bis,
-            texte,
-        }
+impl<E: Ebene> Laufspanne<E> {
+    pub(crate) fn neu(von: Ausdruck<E>, bis: Ausdruck<E>, texte: [String; 2]) -> Self {
+        Self { von, bis, texte }
     }
 
-    /// Die Grenzen `von` und `bis` als Text, wie sie in der Zeile `domain` stehen
-    /// (kanonisch geschrieben, nicht in SI).
+    /// Die Grenzen `von` und `bis` als Text, wie sie in der Zeile stehen (kanonisch
+    /// geschrieben, nicht in SI).
     #[must_use]
     pub fn grenztexte(&self) -> [&str; 2] {
         [&self.texte[0], &self.texte[1]]
-    }
-
-    /// Die Größe der Laufgröße (`x`).
-    #[must_use]
-    pub fn groesse(&self) -> GroesseId<E> {
-        self.groesse
     }
 
     /// Untere Grenze, eine Formel über gewöhnliche Größen (in SI gerechnet).
@@ -84,8 +127,105 @@ impl<E: Ebene> Lauf<E> {
         &self.bis
     }
 
-    pub(crate) fn grenzen_mut(&mut self) -> [&mut Ausdruck<E>; 2] {
-        [&mut self.von, &mut self.bis]
+    fn umbenannt<F: Ebene>(
+        &self,
+        neu: &impl Fn(GroesseId<E>) -> Option<GroesseId<F>>,
+    ) -> Option<Laufspanne<F>> {
+        Some(Laufspanne {
+            von: self.von.umbenannt(neu)?,
+            bis: self.bis.umbenannt(neu)?,
+            texte: self.texte.clone(),
+        })
+    }
+}
+
+/// Eigene oder geteilte Laufgröße.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Laufart<E: Ebene = Modellebene> {
+    /// `domain x [m] 0..L`: gehört dieser Ebene (im Baustein: je Teil eine) und hat ihre
+    /// Spanne im Modell.
+    Eigen(Laufspanne<E>),
+    /// `domain Time [s]` ohne Spanne auf oberster Ebene, oder von dort importiert: eine
+    /// für alle, die sie nennen. Die Spanne gibt die Frage (`span`); ohne sie ist das
+    /// Modell stationär.
+    Geteilt {
+        /// Woher sie kommt.
+        lauf: Arc<GeteilterLauf>,
+        /// Die Spanne aus der Frage; `None` im gelesenen Modell.
+        spanne: Option<Laufspanne<E>>,
+    },
+}
+
+/// Eine Laufgröße: die Größe, über die Verläufe laufen, und ihr Bereich.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lauf<E: Ebene = Modellebene> {
+    groesse: GroesseId<E>,
+    art: Laufart<E>,
+}
+
+impl<E: Ebene> Lauf<E> {
+    pub(crate) fn eigen(groesse: GroesseId<E>, spanne: Laufspanne<E>) -> Self {
+        Self {
+            groesse,
+            art: Laufart::Eigen(spanne),
+        }
+    }
+
+    pub(crate) fn neu_geteilt(groesse: GroesseId<E>, lauf: Arc<GeteilterLauf>) -> Self {
+        Self {
+            groesse,
+            art: Laufart::Geteilt { lauf, spanne: None },
+        }
+    }
+
+    /// Die Größe der Laufgröße (`x`).
+    #[must_use]
+    pub fn groesse(&self) -> GroesseId<E> {
+        self.groesse
+    }
+
+    /// Eigen oder geteilt.
+    #[must_use]
+    pub fn art(&self) -> &Laufart<E> {
+        &self.art
+    }
+
+    /// Der Bereich: bei einer eigenen Laufgröße immer, bei einer geteilten erst, wenn die
+    /// Frage ihn gibt.
+    #[must_use]
+    pub fn spanne(&self) -> Option<&Laufspanne<E>> {
+        match &self.art {
+            Laufart::Eigen(s) => Some(s),
+            Laufart::Geteilt { spanne, .. } => spanne.as_ref(),
+        }
+    }
+
+    /// Die geteilte Laufgröße, wenn sie eine ist.
+    #[must_use]
+    pub fn geteilt(&self) -> Option<&Arc<GeteilterLauf>> {
+        match &self.art {
+            Laufart::Eigen(_) => None,
+            Laufart::Geteilt { lauf, .. } => Some(lauf),
+        }
+    }
+
+    /// Die Grenzen zum Ändern (in SI umsetzen).
+    pub(crate) fn grenzen_mut(&mut self) -> Vec<&mut Ausdruck<E>> {
+        let spanne = match &mut self.art {
+            Laufart::Eigen(s) => Some(s),
+            Laufart::Geteilt { spanne, .. } => spanne.as_mut(),
+        };
+        spanne.map_or_else(Vec::new, |s| vec![&mut s.von, &mut s.bis])
+    }
+
+    /// Die Größen, die die Grenzen nennen.
+    #[must_use]
+    pub fn grenzgroessen(&self) -> Vec<GroesseId<E>> {
+        self.spanne().map_or_else(Vec::new, |s| {
+            let mut g = s.von.groessen();
+            g.extend(s.bis.groessen());
+            g
+        })
     }
 
     pub(crate) fn umbenannt<F: Ebene>(
@@ -94,9 +234,16 @@ impl<E: Ebene> Lauf<E> {
     ) -> Option<Lauf<F>> {
         Some(Lauf {
             groesse: neu(self.groesse)?,
-            von: self.von.umbenannt(neu)?,
-            bis: self.bis.umbenannt(neu)?,
-            texte: self.texte.clone(),
+            art: match &self.art {
+                Laufart::Eigen(s) => Laufart::Eigen(s.umbenannt(neu)?),
+                Laufart::Geteilt { lauf, spanne } => Laufart::Geteilt {
+                    lauf: Arc::clone(lauf),
+                    spanne: match spanne {
+                        Some(s) => Some(s.umbenannt(neu)?),
+                        None => None,
+                    },
+                },
+            },
         })
     }
 }
@@ -172,6 +319,15 @@ impl<E: Ebene> Laeufe<E> {
             .collect();
         felder.sort_unstable();
         felder
+    }
+
+    /// Die Größe der geteilten Laufgröße mit dieser Laufherkunft, wenn es sie gibt.
+    #[must_use]
+    pub fn geteilt_von(&self, herkunft: &Laufherkunft) -> Option<GroesseId<E>> {
+        self.laeufe
+            .iter()
+            .find(|(_, l)| l.geteilt().is_some_and(|g| g.herkunft() == herkunft))
+            .map(|(_, l)| l.groesse())
     }
 
     /// Legt eine Laufgröße an. Die Größe muss gewöhnlich sein.
@@ -357,6 +513,8 @@ pub enum FeldFehler {
     FeldAlsAnschluss {
         /// Der Verlauf.
         feld: String,
+        /// Seine eigene Laufgröße.
+        lauf: String,
     },
     /// Eine Grenze der Laufgröße ist selbst ein Verlauf.
     GrenzeLaeuft {
@@ -387,10 +545,10 @@ impl fmt::Display for FeldFehler {
                 "\"{feld}({name})\": \"{name}\" ist keine Laufgröße; lege sie mit domain {name} [Einheit] von..bis an",
                 "\"{feld}({name})\": \"{name}\" is not a domain; define it with domain {name} [unit] from..to"
             ),
-            Self::FeldAlsAnschluss { feld } => schreibe!(
+            Self::FeldAlsAnschluss { feld, lauf } => schreibe!(
                 f,
-                "\"{feld}\": Verläufe als Anschluss (port) kommen später; nimm quantity",
-                "\"{feld}\": fields as ports come later; use quantity"
+                "\"{feld}\" kann kein Anschluss sein: {lauf} gehört jedem Teil selbst; gib Randwerte weiter, etwa {feld}({lauf}_end) als eigene Größe. Anschluss sein kann ein Verlauf über einer geteilten Laufgröße wie Time",
+                "\"{feld}\" cannot be a port: {lauf} belongs to each part itself; pass on boundary values, e.g. {feld}({lauf}_end) as a quantity of its own. A field over a shared domain such as Time can be a port"
             ),
             Self::Punktwert { punkt, groesse } => schreibe!(
                 f,
@@ -1268,8 +1426,7 @@ impl Feldsystem {
             .iter()
             .zip(systeme.iter_mut().zip(skalare.iter_mut()))
         {
-            menge.extend(lauf.von().groessen());
-            menge.extend(lauf.bis().groessen());
+            menge.extend(lauf.grenzgroessen());
             system.skalare = menge.iter().copied().collect();
             system.felder = laeufe
                 .felder(lauf_id)
@@ -1496,6 +1653,12 @@ pub enum Verlaufsgrund {
         /// Obere Grenze in SI.
         bis: f64,
     },
+    /// Eine geteilte Laufgröße (`domain Time [s]`) hat keine Spanne: Die Frage gibt sie mit
+    /// `span Time = 0..t_end`.
+    OhneSpanne {
+        /// Die Laufgröße.
+        lauf: String,
+    },
     /// `first(...)` trifft im ganzen Bereich nicht zu.
     NieErfuellt {
         /// Der Block.
@@ -1671,6 +1834,11 @@ impl fmt::Display for Verlaufsgrund {
                 f,
                 "der Bereich von {lauf} ist leer: {von}..{bis}",
                 "the range of {lauf} is empty: {von}..{bis}"
+            ),
+            Self::OhneSpanne { lauf } => schreibe!(
+                f,
+                "{lauf} braucht eine Spanne: in der Frage span {lauf} = 0..t_end",
+                "{lauf} needs a span: in the question span {lauf} = 0..t_end"
             ),
             Self::NieErfuellt { block } => schreibe!(
                 f,
