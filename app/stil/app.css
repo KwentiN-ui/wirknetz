@@ -246,7 +246,7 @@ ul.gewaehlt li { display: flex; align-items: center; justify-content: space-betw
 .fall { border-radius: var(--r-klein); }
 .fall.gewechselt { animation: aufleuchten 2.5s ease-out; }
 @keyframes aufleuchten { from { background: var(--hervor); } to { background: transparent; } }
-button.fall-kopf { border: 0; background: none; width: 100%; text-align: left; display: flex; gap: 0.25rem; align-items: baseline; flex-wrap: wrap; padding: 0.2rem 0.4rem; }
+button.fall-kopf { border: 0; background: none; width: 100%; text-align: left; display: flex; gap: 0.25rem; align-items: baseline; flex-wrap: wrap; min-height: 0; padding: 0.3rem 0.4rem; }
 button.fall-kopf:hover { background: var(--flaeche); }
 .fall-kopf .aktiv, .faelle-liste li.aktiv .fallname { font-weight: 650; color: var(--akzent); }
 .klappzeichen { width: 1em; color: var(--leise); }

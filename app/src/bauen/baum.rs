@@ -143,6 +143,7 @@ pub fn Baum() -> Element {
                                 onclick: move |_| crate::werkzeuge::oeffne(fenster, w.art, w.name.clone()),
                                 "{crate::werkzeuge::eintrag(w.art).symbol} "
                                 span { class: "name", "{w.name}" }
+                                span { class: "baum-zusatz", "{(crate::werkzeuge::eintrag(w.art).name)()}" }
                             }
                         }
                     }
