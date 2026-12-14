@@ -175,6 +175,46 @@ fn abgleich_nimmt_aenderungen_von_aussen_auf() {
     assert!(!o.bestand().kennt(&ModellName::neu("dazu")));
 }
 
+#[test]
+fn umbenennen_verschiebt_auf_der_platte_und_raeumt_leere_ordner() {
+    let platz = Ordnerplatz::neu(&[
+        ("alt/klein.wn", KLEIN),
+        ("nutzer.wn", "import \"alt/klein.wn\": *\n"),
+    ]);
+    let o = wirknetz_platte::lade_ordner(&platz.0).unwrap();
+    let u = o
+        .benenne_um(&protokoll::UmbenennAnfrage {
+            datei: DateiPfad::neu("alt/klein.wn").unwrap(),
+            nach: "neu/tief/Klein".to_owned(),
+            stand: o.stand(),
+        })
+        .unwrap();
+    assert_eq!(u.pfad.als_str(), "neu/tief/Klein.wn");
+    assert_eq!(
+        std::fs::read_to_string(platz.0.join("neu/tief/Klein.wn")).unwrap(),
+        KLEIN
+    );
+    assert!(
+        !platz.0.join("alt").exists(),
+        "geleerter Ordner bleibt nicht"
+    );
+    assert_eq!(
+        std::fs::read_to_string(platz.0.join("nutzer.wn")).unwrap(),
+        "import \"neu/tief/Klein.wn\": *\n"
+    );
+    // Nur die Schreibweise anders: geht auch dort, wo das dieselbe Datei ist.
+    o.benenne_um(&protokoll::UmbenennAnfrage {
+        datei: u.pfad,
+        nach: "neu/tief/klein.wn".to_owned(),
+        stand: o.stand(),
+    })
+    .unwrap();
+    assert!(platz.0.join("neu/tief/klein.wn").is_file());
+    // Das Echo auf der Platte ändert nichts mehr.
+    assert!(!wirknetz_platte::gleiche_ab(&o, &platz.0));
+    assert!(platz.zwischendateien().is_empty());
+}
+
 /// Wartet, bis `bedingung` gilt, höchstens fünf Sekunden.
 fn warte(bedingung: impl Fn() -> bool) -> bool {
     let beginn = Instant::now();

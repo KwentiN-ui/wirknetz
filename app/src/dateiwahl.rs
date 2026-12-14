@@ -1,9 +1,10 @@
-//! Die Dateien des Projekts: Liste mit Art und Meldungen, Filter, eine Datei öffnen oder
-//! eine neue anlegen.
+//! Die Dateien des Projekts: Liste mit Art und Meldungen, Filter, eine Datei öffnen, eine
+//! neue anlegen oder eine umbenennen (Rechtsklick oder F2; ein Pfad mit `/` verschiebt sie,
+//! `dienst` stellt jede `import`-Zeile um).
 //! Gezeigt werden höchstens [`protokoll::HOECHSTENS`] Einträge mit der Gesamtzahl.
 
 use dioxus::prelude::*;
-use protokoll::{DateiEintrag, Dateiart, Dateiliste, Liste};
+use protokoll::{DateiEintrag, DateiPfad, Dateiart, Dateiliste, Liste};
 
 use crate::arbeit::{Abfrage, use_abfrage};
 use crate::feld::{Eingabefeld, Feldart};
@@ -84,6 +85,9 @@ pub fn Dateiwahl(
     let fenster = use_context::<Fensterzustand>();
     let liste_signal = use_dateiliste();
     let filter = use_signal(String::new);
+    // Die Zeile, die gerade umbenannt wird, und die mit offenem Menü.
+    let mut umbenennen = use_signal(|| None::<DateiPfad>);
+    let mut menue = use_signal(|| None::<DateiPfad>);
     let offen = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
     let liste = liste_signal.read();
     let dateien = match &*liste {
@@ -103,6 +107,29 @@ pub fn Dateiwahl(
                 platzhalter: t!("Dateien filtern", "Filter files"),
                 fokus: fang,
                 onkeydown: move |e: KeyboardEvent| {
+                    // F2 benennt die offene Datei um (mit Filter: die erste, die er lässt).
+                    if e.key() == Key::F2 {
+                        e.prevent_default();
+                        let ohne_filter = filter.read().trim().is_empty();
+                        let ziel = match &*liste_signal.read() {
+                            Abfrage::Da(Some(l)) => {
+                                let gezeigt = gefiltert(&l.dateien, &filter.read());
+                                let offen_da = fenster
+                                    .projekt
+                                    .peek()
+                                    .offen()
+                                    .and_then(|o| o.datei.clone())
+                                    .filter(|d| gezeigt.eintraege().iter().any(|e| &e.pfad == d));
+                                if ohne_filter { offen_da } else { None }
+                                    .or_else(|| gezeigt.eintraege().first().map(|d| d.pfad.clone()))
+                            }
+                            Abfrage::Da(None) | Abfrage::Laeuft | Abfrage::Ausgefallen => None,
+                        };
+                        if ziel.is_some() {
+                            menue.set(None);
+                            umbenennen.set(ziel);
+                        }
+                    }
                     // Enter öffnet die erste Datei, die der Filter übrig lässt.
                     if e.key() == Key::Enter {
                         let erste = match &*liste_signal.read() {
@@ -123,24 +150,87 @@ pub fn Dateiwahl(
             }
             ul { class: "dateiwahl-liste",
                 for d in gezeigt.eintraege().iter().copied() {
-                    li {
-                        key: "{d.pfad}",
-                        class: if offen.as_ref() == Some(&d.pfad) { "dateiwahl-zeile offen" } else { "dateiwahl-zeile" },
-                        button {
-                            r#type: "button",
-                            title: match &d.art { Dateiart::Unlesbar { text } => text.clone(), Dateiart::Modell | Dateiart::Bibliothek => d.pfad.to_string() },
-                            onclick: {
-                                let pfad = d.pfad.clone();
-                                move |_| {
-                                    waehle_datei(fenster, pfad.clone());
-                                    if let Some(g) = gewaehlt {
-                                        g.call(());
+                    if umbenennen.read().as_ref() == Some(&d.pfad) {
+                        li { key: "{d.pfad}", class: "dateiwahl-umbenennen-zeile",
+                            Umbenennen { von: d.pfad.clone(), fertig: move |()| umbenennen.set(None) }
+                        }
+                    } else {
+                        li {
+                            key: "{d.pfad}",
+                            class: if offen.as_ref() == Some(&d.pfad) { "dateiwahl-zeile offen" } else { "dateiwahl-zeile" },
+                            button {
+                                r#type: "button",
+                                title: match &d.art {
+                                    Dateiart::Unlesbar { text } => text.clone(),
+                                    Dateiart::Modell | Dateiart::Bibliothek => format!(
+                                        "{}{}",
+                                        d.pfad,
+                                        t!(" · Rechtsklick oder F2: umbenennen, verschieben", " · Right-click or F2: rename, move")
+                                    ),
+                                },
+                                onclick: {
+                                    let pfad = d.pfad.clone();
+                                    move |_| {
+                                        menue.set(None);
+                                        waehle_datei(fenster, pfad.clone());
+                                        if let Some(g) = gewaehlt {
+                                            g.call(());
+                                        }
+                                    }
+                                },
+                                oncontextmenu: {
+                                    let pfad = d.pfad.clone();
+                                    move |e: MouseEvent| {
+                                        e.prevent_default();
+                                        e.stop_propagation();
+                                        menue.set(Some(pfad.clone()));
+                                    }
+                                },
+                                onkeydown: {
+                                    let pfad = d.pfad.clone();
+                                    move |e: KeyboardEvent| {
+                                        if e.key() == Key::F2 {
+                                            e.prevent_default();
+                                            e.stop_propagation();
+                                            menue.set(None);
+                                            umbenennen.set(Some(pfad.clone()));
+                                        }
+                                    }
+                                },
+                                span { class: "dateiwahl-name", "{d.pfad}" }
+                                span { class: if d.eigene_fehler > 0 { "fehlerzahl schlecht" } else { "fehlerzahl" }, {fehlertext(d)} }
+                                span { class: "dateiwahl-art", {art(&d.art)} }
+                            }
+                            if menue.read().as_ref() == Some(&d.pfad) {
+                                div { class: "kontextmenue dateiwahl-menue", role: "menu",
+                                    oncontextmenu: move |e: MouseEvent| e.prevent_default(),
+                                    button { r#type: "button",
+                                        onclick: {
+                                            let pfad = d.pfad.clone();
+                                            move |_| {
+                                                menue.set(None);
+                                                waehle_datei(fenster, pfad.clone());
+                                                if let Some(g) = gewaehlt {
+                                                    g.call(());
+                                                }
+                                            }
+                                        },
+                                        span { {t!("Öffnen", "Open")} }
+                                        kbd { "↵" }
+                                    }
+                                    button { r#type: "button",
+                                        onclick: {
+                                            let pfad = d.pfad.clone();
+                                            move |_| {
+                                                menue.set(None);
+                                                umbenennen.set(Some(pfad.clone()));
+                                            }
+                                        },
+                                        span { {t!("Umbenennen, verschieben …", "Rename, move …")} }
+                                        kbd { "F2" }
                                     }
                                 }
-                            },
-                            span { class: "dateiwahl-name", "{d.pfad}" }
-                            span { class: if d.eigene_fehler > 0 { "fehlerzahl schlecht" } else { "fehlerzahl" }, {fehlertext(d)} }
-                            span { class: "dateiwahl-art", {art(&d.art)} }
+                            }
                         }
                     }
                 }
@@ -155,6 +245,81 @@ pub fn Dateiwahl(
                 p { class: "rest", {t!("Keine .wn-Dateien im Ordner.", "No .wn files in the folder.")} }
             }
             NeueDatei { gewaehlt }
+        }
+    }
+}
+
+/// Das Namensfeld einer Zeile beim Umbenennen: vorbelegt mit dem Pfad, Enter benennt um
+/// (ein Pfad mit `/` verschiebt), Esc oder Verlassen bricht ab. Ein Fehler (etwa „gibt es
+/// schon“) steht darunter, das Feld bleibt offen.
+#[component]
+fn Umbenennen(von: DateiPfad, fertig: EventHandler<()>) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let name = use_signal(|| von.to_string());
+    let mut fehler = use_signal(|| None::<String>);
+    let mut laeuft = use_signal(|| false);
+    let los = {
+        let von = von.clone();
+        move || {
+            if *laeuft.peek() {
+                return;
+            }
+            let nach = mit_endung(&name.peek());
+            if nach.is_empty() || nach == von.als_str() {
+                fertig.call(());
+                return;
+            }
+            laeuft.set(true);
+            crate::aendern::datei_umbenennen(
+                fenster,
+                von.clone(),
+                nach,
+                Some(Box::new(move |grund: Option<String>| {
+                    laeuft.set(false);
+                    match grund {
+                        None => fertig.call(()),
+                        Some(g) => fehler.set(Some(g)),
+                    }
+                })),
+            );
+        }
+    };
+    rsx! {
+        div { class: "dateiwahl-umbenennen",
+            Eingabefeld {
+                wert: name,
+                fokus: true,
+                class: "mono",
+                titel: t!(
+                    "Neuer Name; mit / in einen Ordner verschieben. Enter: umbenennen, Esc: abbrechen. Jede import-Zeile im Projekt zieht mit.",
+                    "New name; use / to move into a folder. Enter: rename, Esc: cancel. Every import line in the project follows."
+                ),
+                onkeydown: {
+                    let mut los = los.clone();
+                    move |e: KeyboardEvent| {
+                        match e.key() {
+                            Key::Enter => {
+                                e.prevent_default();
+                                los();
+                            }
+                            Key::Escape => {
+                                // Nur das Umbenennen abbrechen, nicht die ganze Liste schließen.
+                                e.prevent_default();
+                                e.stop_propagation();
+                                fertig.call(());
+                            }
+                            _ => {}
+                        }
+                    }
+                },
+            }
+            button { r#type: "button", disabled: laeuft(), onclick: move |_| { let mut los = los.clone(); los(); },
+                {t!("Umbenennen", "Rename")}
+            }
+            button { r#type: "button", class: "leise", onclick: move |_| fertig.call(()), "✕" }
+        }
+        if let Some(f) = fehler() {
+            p { class: "meldung fehler", "{f}" }
         }
     }
 }

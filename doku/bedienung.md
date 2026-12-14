@@ -4,7 +4,9 @@ Nach dem Start (siehe [README](../README.md#installieren)) öffnet wirknetz den 
 geöffneten Projektordner oder zeigt die Startseite: „Projekt öffnen“ und die zuletzt
 geöffneten Ordner. Ein Projekt ist ein Ordner mit `.wn`-Dateien. Oben in der Kopfleiste
 stehen das Projekt, die offene Datei (Klick oder **Strg+O** wählt eine andere oder legt eine
-neue an) und der Umschalter Deutsch/Englisch. Jede Datei öffnet sich in der **Werkbank**. Sie hat zwei Vorwahlen, **Bauen** und **Fragen**, und vier Felder: links eine
+neue an; Rechtsklick auf eine Datei oder **F2** benennt sie um, ein Pfad mit `/` verschiebt
+sie in einen Ordner, jede `import`-Zeile im Projekt zieht mit, **Strg+Z** macht es rückgängig)
+und der Umschalter Deutsch/Englisch. Jede Datei öffnet sich in der **Werkbank**. Sie hat zwei Vorwahlen, **Bauen** und **Fragen**, und vier Felder: links eine
 Spalte, in der Mitte das Modell, rechts eine hohe Spalte und unten eine breite Zeile. Jedes
 Feld lässt sich zuklappen, die Breiten lassen sich ziehen.
 
