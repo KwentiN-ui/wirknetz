@@ -218,8 +218,6 @@ fn Codekopf(lage: Lage) -> Element {
     let fund = (code.fund)();
     let von_frueher = matches!(fund, Some(Entwurfsfund::VonFrueher(_)));
     let mut referenz = code.referenz;
-    let aendern = lage.fenster.aendern;
-    let meldung = aendern.read().meldung.clone();
     let (l1, l2, l3, l4, l5) = (
         lage.clone(),
         lage.clone(),
@@ -250,20 +248,6 @@ fn Codekopf(lage: Lage) -> Element {
                 ),
                 onclick: move |_| referenz.set(!referenz()),
                 {t!("Kurzreferenz", "Quick reference")}
-            }
-        }
-        if let Some(m) = meldung {
-            div { class: if m.fehler { "code-nachricht fehler" } else { "code-nachricht" }, role: "status",
-                span { "{m.text}" }
-                button {
-                    r#type: "button",
-                    title: t!("schließen", "close"),
-                    onclick: move |_| {
-                        let mut a = aendern;
-                        a.with_mut(|a| a.meldung = None);
-                    },
-                    "×"
-                }
             }
         }
         if leer {

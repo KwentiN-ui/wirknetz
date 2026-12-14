@@ -292,10 +292,8 @@ pub fn pruefe(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: imp
                     a.zeige = zeige.iter().filter_map(|w| Gewaehlt::aus_wahl(w)).collect();
                     a.melde_mit(grund, true, vorschlaege, Some(ziel));
                 }
-                Some(Ok(anders)) => a.melde(
-                    sonst_text(&anders),
-                    !matches!(anders, Befehlsergebnis::Unveraendert),
-                ),
+                Some(Ok(Befehlsergebnis::Unveraendert)) => a.meldung = None,
+                Some(Ok(anders)) => a.melde(sonst_text(&anders), true),
                 Some(Err(f)) => a.melde(f.to_string(), true),
                 None => a.melde(ausgefallen(), true),
             }
@@ -460,10 +458,8 @@ fn sende_dann(
         ..
     } = fenster;
     aendern.with_mut(|a| {
-        // Eine alte Ablehnung gilt nicht mehr, sobald etwas Neues versucht wird.
-        if a.meldung.as_ref().is_some_and(|m| m.fehler) {
-            a.meldung = None;
-        }
+        // Eine alte Rückmeldung gilt nicht mehr, sobald etwas Neues versucht wird.
+        a.meldung = None;
         a.zeige.clear();
         a.laeuft = true;
     });
@@ -492,14 +488,20 @@ fn sende_dann(
                 if let Some(g) = waehle.as_deref().and_then(Gewaehlt::aus_wahl) {
                     auswahl.set(Auswahl::nur(g));
                 }
-                let text = if hinweis.is_empty() {
-                    erledigt
-                } else {
-                    format!("{}. {hinweis}", erledigt.trim_end_matches('.'))
-                };
                 aendern.with_mut(|a| {
                     a.geschichte.gespeichert(richtung, aenderungen);
-                    a.melde_mit(text, false, angebote, Some(ziel));
+                    // Gelungenes sieht man im Bild; eine Rückmeldung nur, wenn `dienst` etwas
+                    // dazu sagt oder einen nächsten Schritt anbietet.
+                    if hinweis.is_empty() && angebote.is_empty() {
+                        a.meldung = None;
+                    } else {
+                        let text = if hinweis.is_empty() {
+                            erledigt
+                        } else {
+                            format!("{}. {hinweis}", erledigt.trim_end_matches('.'))
+                        };
+                        a.melde_mit(text, false, angebote, Some(ziel));
+                    }
                 });
                 if let Some(d) = danach {
                     d();
@@ -529,10 +531,11 @@ fn sende_dann(
             }),
             Some(Ok(anders)) => aendern.with_mut(|a| {
                 a.geschichte.zuruecklegen(richtung, &befehl);
-                a.melde(
-                    sonst_text(&anders),
-                    !matches!(anders, Befehlsergebnis::Unveraendert),
-                );
+                if matches!(anders, Befehlsergebnis::Unveraendert) {
+                    a.meldung = None;
+                } else {
+                    a.melde(sonst_text(&anders), true);
+                }
             }),
             Some(Err(f)) => aendern.with_mut(|a| {
                 a.geschichte.zuruecklegen(richtung, &befehl);

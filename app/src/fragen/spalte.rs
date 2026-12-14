@@ -80,7 +80,6 @@ fn FrageInhalt() -> Element {
                     }
                 }
             }
-            crate::ebene::leiste::Rueckmeldung {}
             match reiter {
                 Reiter::Frage => rsx! {
                     Gespeicherte {}
