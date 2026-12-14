@@ -1,4 +1,4 @@
-//! Blockbild: die Lage rechnet der Server, der Browser zeichnet nur.
+//! Blockbild: die Lage rechnet der Dienst, die App zeichnet nur.
 
 use serde::{Deserialize, Serialize};
 

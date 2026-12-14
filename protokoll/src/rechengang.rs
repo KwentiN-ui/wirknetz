@@ -10,10 +10,6 @@ use crate::fall::{Fallwahl, Segmentwahl};
 use crate::frage::Frage;
 use crate::kennung::{Blockkennung, GroesseName, PunktName};
 
-/// Schlüssel der aufgeklappten Rechengänge im Abfrageteil der Arbeitsseite, Wert der Name
-/// der gesuchten Größe (mehrfach).
-pub const GANG_SCHLUESSEL: &str = "gang";
-
 /// Anfrage des Rechengangs einer gesuchten Größe der Frage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RechengangAnfrage {

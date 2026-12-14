@@ -12,7 +12,7 @@ macro_rules! name {
         pub struct $typ(String);
 
         impl $typ {
-            /// Kennung aus einem Namen. Ob es ihn gibt, prüft erst der Server.
+            /// Kennung aus einem Namen. Ob es ihn gibt, prüft erst der Dienst.
             #[must_use]
             pub fn neu(name: impl Into<String>) -> Self {
                 Self(name.into())
@@ -105,7 +105,7 @@ name!(
     TeilName
 );
 name!(
-    /// Pfad eines Teils von außen nach innen, wie der Server ihn bildet (`p.s1`). Kennung
+    /// Pfad eines Teils von außen nach innen, wie der Dienst ihn bildet (`p.s1`). Kennung
     /// eines Teils auf der Leitung und in der Adresse (`offen`).
     TeilPfad
 );

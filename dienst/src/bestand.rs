@@ -20,7 +20,7 @@ use crate::bild::teil_pfad;
 use crate::lesen::{Lesung, lies};
 use crate::text::{block_info, groesse_info};
 
-/// Inhalt einer Modelldatei, wie der Server sie vorfindet.
+/// Inhalt einer Modelldatei, wie der Dienst sie vorfindet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Quelle {
     /// Der Text der Datei.

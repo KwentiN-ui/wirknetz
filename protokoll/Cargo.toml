@@ -1,6 +1,6 @@
 [package]
 name = "protokoll"
-description = "Datentypen, die zwischen Server und Browser über die Leitung gehen"
+description = "Datentypen zwischen der App und dem Dienst"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -10,9 +10,9 @@ rust-version.workspace = true
 [dependencies]
 serde.workspace = true
 wirknetz-sprache.workspace = true
-# Leptos überträgt Ressourcen als JSON. Ohne `float_roundtrip` kommen Zahlen im Browser um
-# ein ulp anders an als auf dem Server; dann kann eine Reihenfolge kippen und das Hydrieren
-# scheitern. Das Merkmal gilt für alle, die serde_json im Baum nutzen.
+# Ohne `float_roundtrip` kommt eine Zahl nach JSON hin und zurück um ein ulp anders an (die
+# Codeansicht bekommt Antworten als JSON; die Rundreise-Tests der Typen prüfen das). Das
+# Merkmal gilt für alle, die serde_json im Baum nutzen.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [lints]

@@ -1,6 +1,6 @@
 //! Bild einer Ebene (M18 A5): die Elemente eines Bausteins oder der obersten Ebene eines
-//! Modells, unaufgelöst, mit einer Lage ohne Frage. Der Server rechnet die Lage, der
-//! Browser zeichnet nur.
+//! Modells, unaufgelöst, mit einer Lage ohne Frage. Der Dienst rechnet die Lage, die
+//! App zeichnet nur.
 
 use serde::{Deserialize, Serialize};
 
@@ -743,7 +743,7 @@ pub enum Ebeneninhalt {
 pub const GRENZE_EBENE: usize = 20_000;
 
 /// Breite eines Zeichens der Beschriftung im Bild einer Ebene (Schrift 12 px, reichlich
-/// gerechnet). Der Dienst macht Kästen so breit, dass ihr Name hineinpasst; der Browser kürzt
+/// gerechnet). Der Dienst macht Kästen so breit, dass ihr Name hineinpasst; die App kürzt
 /// mit derselben Rechnung, was darüber hinausgeht.
 pub const ZEICHENBREITE: f64 = 7.5;
 

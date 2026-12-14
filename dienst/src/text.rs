@@ -1,4 +1,4 @@
-//! Texte für den Browser: Formeln mit möglichst wenigen Klammern, Angaben zu Größen und
+//! Texte für die App: Formeln mit möglichst wenigen Klammern, Angaben zu Größen und
 //! Blöcken.
 
 use std::fmt::Write as _;

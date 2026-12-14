@@ -548,7 +548,7 @@ fn uebersicht_fuer_baum_und_hinweise() {
 }
 
 /// Mit Frage: was die Antwort mitrechnet, ohne bekannt, gesucht oder Nachweis zu sein,
-/// heißt „im Ausschnitt“; was nicht in sie eingeht, hat keinen Wert (der Browser zeichnet
+/// heißt „im Ausschnitt“; was nicht in sie eingeht, hat keinen Wert (die App zeichnet
 /// es blass).
 #[test]
 fn mit_frage_der_ausschnitt_und_der_rest() {

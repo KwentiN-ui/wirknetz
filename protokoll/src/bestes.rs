@@ -23,8 +23,6 @@ pub const ZIEL_SCHLUESSEL: &str = "ziel";
 pub const VARIIERT_SCHLUESSEL: &str = "variiert";
 /// Schlüssel eines Auslegungsfalls (mehrfach), Wert `Name:Größe=Wert,Größe=Wert`.
 pub const AUSLEGUNGSFALL_SCHLUESSEL: &str = "auslegungsfall";
-/// Schlüssel, der die Suche auslöst und den Vorschlag zeigt.
-pub const SUCHE_SCHLUESSEL: &str = "suche";
 
 /// Name des Auslegungsfalls, der der Arbeitspunkt selbst ist; er steht immer zuerst, und in ihm
 /// zählt das Ziel.
@@ -439,7 +437,7 @@ pub enum BestesErgebnis {
         /// Der beste Stand.
         vorschlag: Vorschlag,
     },
-    /// Nach der Zeitgrenze des Servers abgebrochen: bester Stand bisher.
+    /// Nach der Zeitgrenze des Dienstes abgebrochen: bester Stand bisher.
     Abgebrochen {
         /// Der beste Stand.
         vorschlag: Vorschlag,

@@ -290,9 +290,6 @@ pub struct VerlaufAntwort {
     pub verzeichnis: Verzeichnis,
 }
 
-/// Schlüssel der Verlaufswahl im Abfrageteil der Arbeitsseite, Wert `gesucht:über`.
-pub const VERLAUF_SCHLUESSEL: &str = "verlauf";
-
 /// Der gewählte Verlauf der Arbeitsseite: eine Zeile "über x" der Ergebnistabelle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerlaufWahl {

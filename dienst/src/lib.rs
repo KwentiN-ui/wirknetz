@@ -1,9 +1,9 @@
-//! Zustand des Servers und Übersetzung zwischen Protokoll und Rechenkern.
+//! Zustand des Modellordners und Übersetzung zwischen Protokoll und Rechenkern.
 //!
-//! Alles hier sind reine Funktionen ohne Netz, ohne Dateien und ohne Leptos, damit sie
+//! Alles hier sind reine Funktionen ohne Netz, ohne Dateien und ohne Oberfläche, damit sie
 //! nativ testbar sind. Der [`Bestand`] hält die Dateien eines Stands unveränderlich;
 //! Anfragen lesen ihn ohne Sperre. Der [`Ordner`] baut bei jeder Änderung einen neuen
-//! Bestand und schreibt über eine [`Ablage`], die der Server stellt.
+//! Bestand und schreibt über eine [`Ablage`], die die App stellt (`wirknetz-platte`).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

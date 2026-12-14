@@ -1,6 +1,6 @@
 [package]
 name = "wirknetz-einheit"
-description = "Einheiten von wirknetz: lesen, Dimension, Umrechnung; ohne Rechenkern, auch im Browser"
+description = "Einheiten von wirknetz: lesen, Dimension, Umrechnung; ohne Rechenkern"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

@@ -732,7 +732,7 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     );
     assert_eq!(rolle("F"), Laufrolle::Keine);
     // Startwert eines Verlaufs: Größe v0 und Block `v(0) = v0` in einem Schritt; ist v0
-    // vergeben, nimmt der Server den nächsten freien Namen und nennt ihn im Block.
+    // vergeben, nimmt der Dienst den nächsten freien Namen und nennt ihn im Block.
     let mut v0 = angaben("v0");
     v0.einheit = "m/s".to_owned();
     v0.art = Art::Folgt;

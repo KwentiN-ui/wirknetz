@@ -1,5 +1,5 @@
 //! Kurzreferenz des Textformats neben dem Code. Die Inhalte stehen in
-//! `protokoll::kurzreferenz` (gemeinsam mit der Leptos-Oberfläche); jeder Eintrag lässt
+//! `protokoll::kurzreferenz`; jeder Eintrag lässt
 //! sich an der Schreibmarke einfügen.
 
 use dioxus::prelude::*;

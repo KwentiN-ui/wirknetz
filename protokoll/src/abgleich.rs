@@ -105,7 +105,7 @@ impl AbgleichAnfrage {
     }
 
     /// Liest die Anfrage aus den Paaren des Abfrageteils. Unbekannte Schlüssel werden
-    /// übergangen; ob die Namen im Modell stehen, prüft der Server.
+    /// übergangen; ob die Namen im Modell stehen, prüft der Dienst.
     #[must_use]
     pub fn aus_abfrage<'a>(
         modell: ModellName,

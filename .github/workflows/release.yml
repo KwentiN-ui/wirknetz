@@ -1,15 +1,19 @@
 # Release von Hand auslösen (Actions → Release → Run workflow): erhöht die Version
-# (patch, minor oder major) und baut den Server (WASM, CSS und Editor sind eingebettet)
-# für Linux und Windows, dazu die Installer der Desktop-App (Windows-MSI, Linux-AppImage,
-# Workflow installer.yml). Erst wenn beide Bauten gelingen, landen Versions-Commit und Tag
-# auf main, und das GitHub Release mit beiden Archiven und automatischen Notes entsteht.
-# Schlägt ein Bau fehl, bleibt main unberührt.
+# (patch, minor oder major) und baut die Desktop-App für Linux und Windows, je als
+# portables Archiv (Programm `wirknetz` mit `modelle/`, LICENSE, README) und als Installer
+# (Windows-MSI, Linux-AppImage, Workflow installer.yml). Erst wenn alle Bauten gelingen,
+# landen Versions-Commit und Tag auf main, und das GitHub Release mit allen vier Dateien und
+# automatischen Notes entsteht. Schlägt ein Bau fehl, bleibt main unberührt.
+#
+# Probelauf: auf jedem Zweig (oder auf main mit „Probelauf“ angehakt) baut der Workflow
+# alles und legt die Dateien als Artefakte des Laufs ab, veröffentlicht aber nichts: kein
+# Commit, kein Tag, kein Release.
 #
 # Alle Jobs gehen vom selben Commit aus (github.sha) und erhöhen die Version mit demselben
-# Skript, bauen also denselben Stand, der am Ende als Commit gepusht wird. Ist main
-# inzwischen weitergelaufen, schlägt der Push fehl und es entsteht kein Release; dann den
-# Workflow einfach neu starten. Pushes mit GITHUB_TOKEN lösen die anderen Workflows nicht
-# aus.
+# Skript, bauen also denselben Stand, der am Ende als Commit gepusht wird; die Version in
+# MSI und AppImage ist die des Arbeitsbereichs. Ist main inzwischen weitergelaufen, schlägt
+# der Push fehl und es entsteht kein Release; dann den Workflow einfach neu starten. Pushes
+# mit GITHUB_TOKEN lösen die anderen Workflows nicht aus.
 name: Release
 
 on:
@@ -20,21 +24,26 @@ on:
         type: choice
         options: [patch, minor, major]
         default: patch
+      probelauf:
+        description: Nur bauen, nichts veröffentlichen (auf anderen Zweigen als main immer)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  bauen:
-    if: github.ref == 'refs/heads/main'
+  archiv:
+    name: Archiv (${{ matrix.name }})
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -51,21 +60,22 @@ jobs:
       # Sonst checkt Windows mit CRLF aus und das Versionsskript findet die Zeile nicht.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
-      - name: Toolchain aus rust-toolchain.toml, dazu das WASM-Ziel
+      - name: Webview-Bibliotheken (Linux)
+        if: runner.os == 'Linux'
         run: |
-          rustup toolchain install
-          rustup target add wasm32-unknown-unknown
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev
+      - name: Toolchain aus rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
       - name: Version erhöhen
         id: version
         run: echo "version=$(.github/skripte/version_erhoehen.sh '${{ inputs.stufe }}')" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@v2
         with:
           key: release
-      - uses: cargo-bins/cargo-binstall@main
-      - name: cargo-leptos 0.3.12 (vorgebaut)
-        run: cargo binstall --no-confirm --locked cargo-leptos@0.3.12
-      - name: Bauen (cargo leptos build --release)
-        run: cargo leptos build --release --precompress
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Bauen (cargo build --release -p app)
+        run: cargo build --release --locked -p app
       - name: Packen
         run: |
           paket="wirknetz-${{ steps.version.outputs.version }}-${{ matrix.name }}"
@@ -73,35 +83,35 @@ jobs:
           cp -r modelle "$paket/modelle"
           cp LICENSE README.md "$paket/"
           if [ "$RUNNER_OS" = Windows ]; then
-            cp target/release/wirknetz-server.exe "$paket/"
-            printf '@echo off\r\ncd /d "%%~dp0"\r\nwirknetz-server.exe --modelle modelle %%*\r\n' > "$paket/starten.cmd"
+            cp target/release/wirknetz.exe "$paket/"
             7z a -tzip "$paket.zip" "$paket" > /dev/null
           else
-            cp target/release/wirknetz-server "$paket/"
-            printf '#!/bin/sh\ncd "$(dirname "$0")"\nexec ./wirknetz-server --modelle modelle "$@"\n' > "$paket/starten.sh"
-            chmod +x "$paket/starten.sh"
+            cp target/release/wirknetz "$paket/"
             tar czf "$paket.tar.gz" "$paket"
           fi
+          ls -l wirknetz-*.*
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: wirknetz-*.*
+          name: archiv-${{ matrix.name }}
+          path: |
+            wirknetz-*.zip
+            wirknetz-*.tar.gz
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
 
   installer:
-    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/installer.yml
     with:
       stufe: ${{ inputs.stufe }}
 
   veroeffentlichen:
-    needs: [bauen, installer]
+    needs: [archiv, installer]
+    if: github.ref == 'refs/heads/main' && !inputs.probelauf
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      VERSION: ${{ needs.bauen.outputs.version }}
+      VERSION: ${{ needs.archiv.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -118,5 +128,7 @@ jobs:
         with:
           path: pakete
           merge-multiple: true
+      - name: Dateien
+        run: ls -l pakete
       - name: GitHub Release
         run: gh release create "v$VERSION" pakete/* --title "wirknetz $VERSION" --generate-notes --verify-tag

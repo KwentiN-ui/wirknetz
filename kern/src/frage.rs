@@ -2051,7 +2051,7 @@ pub(crate) fn lies_fragen(
 }
 
 /// Eine Frage als Entwurf: Namen und Werte als Text, wie sie im Abschnitt stehen (sollen).
-/// Das sind dieselben Angaben, die sonst die Adresse des Browsers trägt.
+/// Das sind dieselben Angaben, die sonst die Adresse der App trägt.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Frageentwurf {
     /// Name der Frage.

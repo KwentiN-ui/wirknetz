@@ -67,7 +67,7 @@ pub struct Katalogzeile {
     pub werte: Vec<f64>,
 }
 
-/// Was der Browser über eine Auswahl zeigt: ihre Zeilen und, bei einem Katalog, die
+/// Was die App über eine Auswahl zeigt: ihre Zeilen und, bei einem Katalog, die
 /// Tabelle.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AuswahlInfo {

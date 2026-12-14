@@ -1,6 +1,5 @@
-//! Kurzreferenz des Textformats und das Gerüst für eine leere Datei: die Inhalte, die beide
-//! Oberflächen (Leptos und Desktop-App) neben dem Code zeigen. Jeder Eintrag lässt sich an
-//! der Schreibmarke einfügen.
+//! Kurzreferenz des Textformats und das Gerüst für eine leere Datei: die Inhalte, die die
+//! App neben dem Code zeigt. Jeder Eintrag lässt sich an der Schreibmarke einfügen.
 
 use wirknetz_sprache::Text;
 

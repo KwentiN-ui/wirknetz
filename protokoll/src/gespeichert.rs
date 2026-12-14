@@ -1,5 +1,5 @@
 //! Gespeicherte Fragen eines Modells: Abschnitte `question` im Text (Scheibe 4, Teil C). Der
-//! Browser sieht eine gespeicherte Frage als die Paare der Adresse, die sie stellen.
+//! Die App sieht eine gespeicherte Frage als die Paare der Adresse, die sie stellen.
 
 use serde::{Deserialize, Serialize};
 
@@ -7,9 +7,6 @@ use crate::bestes::Suchvorgabe;
 use crate::datei::DateiPfad;
 use crate::frage::{Frage, Rolle};
 use crate::kennung::ModellName;
-
-/// Schlüssel der Adresse: der Name der geöffneten gespeicherten Frage.
-pub const GESPEICHERT_SCHLUESSEL: &str = "gespeichert";
 
 /// Anfrage der gespeicherten Fragen einer Datei.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

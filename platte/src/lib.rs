@@ -1,5 +1,5 @@
 //! Der Modellordner auf der Platte (M18 A3): lesen, schreiben über eine Zwischendatei,
-//! beobachten. Geteilt von der Desktop-App (`app`) und dem alten Server (`server`); braucht
+//! beobachten. Genutzt von der Desktop-App (`app`); braucht
 //! keine Laufzeit für `async`, die Beobachtung entprellt auf einem eigenen Faden.
 
 #![forbid(unsafe_code)]
