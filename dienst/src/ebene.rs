@@ -2514,20 +2514,23 @@ impl Bestand {
                 &gesucht,
                 nachweise,
             );
-            let Ok(antwort) = self.frage(&frage) else {
-                continue;
-            };
-            let w = Werte::neu(&frage, Some(&antwort), HashMap::new());
+            // Die Werte des Punkts zeigt das Symbol auch ohne Antwort: Nennt es nur
+            // Kennwerte, die der Punkt vorgibt, bleibt nichts zu suchen, und die Frage
+            // ohne Gesuchtes hat keine Antwort.
+            let antwort = self.frage(&frage).ok();
+            let w = Werte::neu(&frage, antwort.as_ref(), HashMap::new());
             in_teilen_alle.extend(
                 in_teilen(modell, inhalt, &pfad, &w)
                     .into_iter()
                     .filter(|(n, _, _)| n.als_str().starts_with(&vorne)),
             );
-            nachweise_alle.extend(
-                nachweise_in_teilen(inhalt, &pfad, &w)
-                    .into_iter()
-                    .filter(|(n, _)| n.als_str() == name),
-            );
+            if antwort.is_some() {
+                nachweise_alle.extend(
+                    nachweise_in_teilen(inhalt, &pfad, &w)
+                        .into_iter()
+                        .filter(|(n, _)| n.als_str() == name),
+                );
+            }
         }
         let in_teilen = in_teilen_alle
             .into_iter()

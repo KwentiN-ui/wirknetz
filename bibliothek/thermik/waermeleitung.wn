@@ -21,9 +21,10 @@ component FixedTemperature
 
     symbol
         rect -40, -30, 40, 30
-        text 0, 0, 12 "{T0}"
-        text 0, -45, 12 "{name}"
-        port a: 100, 0
+        line 0, -30, 0, -100
+        text 0, 5, 14 "{T0}"
+        text 0, 55, 16 "{name}"
+        port a: 0, -100
     end
 end
 
@@ -40,8 +41,8 @@ component HeatFlow
         line -60, 0, 40, 0
         polygon 40, -12, 70, 0, 40, 12 filled
         line 70, 0, 100, 0
-        text 0, -30, 12 "{name}"
-        text 0, 30, 11 "Q = {Q0}"
+        text 0, -30, 16 "{name}"
+        text 0, 30, 14 "Q = {Q0}"
         port a: 100, 0
     end
 end
@@ -67,8 +68,8 @@ component ThermalConductor
         rect -20, -50, 20, 50 filled
         line -100, 0, -20, 0
         line 20, 0, 100, 0
-        text 0, -65, 12 "{name}"
-        text 0, 68, 11 "s = {s}"
+        text 0, -65, 16 "{name}"
+        text 0, 68, 14 "s = {s}"
         port a: -100, 0
         port b: 100, 0
     end
@@ -94,8 +95,8 @@ component Convection
         line -60, 30, 60, 30
         line -100, 0, -60, 0
         line 60, 0, 100, 0
-        text 0, -50, 12 "{name}"
-        text 0, 52, 11 "α = {alpha}"
+        text 0, -50, 16 "{name}"
+        text 0, 52, 14 "α = {alpha}"
         port a: -100, 0
         port b: 100, 0
     end
