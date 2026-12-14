@@ -30,9 +30,10 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen drei Ansichten derselben D
   - Den Platz eines Anschlusses am Teil auf eine Größe ziehen übergibt sie an das Teil.
     Rot gestrichelte Plätze sind Fehler: Größen ohne `port`, die trotzdem von außen
     benutzt werden. „… Größen zu Anschlüssen machen“ in den Eigenschaften des Teils behebt das.
-  - Die App ordnet das Bild immer selbst an; Ziehen auf der freien Fläche oder auf einem
-    Kasten verschiebt die Ansicht. Mit Umschalt oder einem Rahmen wählt man mehrere Elemente, die sich
-    dann zu einem Baustein zusammenfassen lassen.
+  - Die App ordnet das Bild immer selbst an. Ziehen mit der linken Taste spannt einen Rahmen
+    auf und wählt, was darin liegt (mit Umschalt kommt es zur Auswahl dazu); Ziehen mit der
+    mittleren oder rechten Taste verschiebt die Ansicht, das Rad zoomt. Mehrere gewählte
+    Elemente lassen sich zu einem Baustein zusammenfassen.
   - `Entf` entfernt, **Strg+Z** nimmt jede Änderung zurück.
   - Ein Doppelklick auf ein Teil öffnet seine Ebene. Die Leiste über dem Bild führt zurück.
 ![Der Text der Datei](bilder/03_code.png)

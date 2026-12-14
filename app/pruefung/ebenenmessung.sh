@@ -2,8 +2,8 @@
 # Misst Zoomen und Schwenken im Ebenenbild einer Datei (siehe app/examples/ebenenmessung.rs).
 # Braucht Xvfb. Aufruf aus dem Arbeitsbereich:
 #   app/pruefung/ebenenmessung.sh <datei.wn>
-set -u
-datei=$1
+set -u -o pipefail
+datei=${1:?Aufruf: app/pruefung/ebenenmessung.sh <datei.wn>}
 cargo build -q --release -p app --example ebenenmessung || exit 2
 bin=target/release/examples/ebenenmessung
 platz=$(mktemp -d)
