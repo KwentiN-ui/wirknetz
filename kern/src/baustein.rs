@@ -479,8 +479,14 @@ pub(crate) struct Gliederung<'a> {
 }
 
 /// Was in einem Baustein nicht stehen darf.
-pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
-    ["component", CONNECTOR, "data", "uncertainty", "row", "import"];
+pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] = [
+    "component",
+    CONNECTOR,
+    "data",
+    "uncertainty",
+    "row",
+    "import",
+];
 
 /// Was in einer Anschlussart stehen darf.
 pub(crate) const ERLAUBT_IN_ART: [&str; 2] = ["quantity", FLOW];
