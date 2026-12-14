@@ -96,8 +96,9 @@ Arbeitspunkt übernehmen“ setzt die Werte in die Frage.
 
 Unten zeigt der **Verlauf** alle gesuchten Größen über einem Eingang, mit den Grenzen der
 Nachweise. Das Fadenkreuz nennt die Werte, ein Klick setzt den Eingang dorthin. Hat das
-Modell Verläufe über einen Ort oder die Zeit (`domain`, `field`), zeigt die Antwort sie als
-Kurven, mit Band, wenn Eingänge unsicher sind oder über einem Bereich liegen.
+Modell Verläufe über einen Ort oder die Zeit (`domain`, `field`), zeigt die Antwort die
+gesuchten davon als Kurven, mit Band, wenn Eingänge unsicher sind oder über einem Bereich
+liegen. Weitere Verläufe nimmt ein Klick auf „+ …“ über dem Bild als gesucht in die Frage.
 
 ![Verläufe über x](bilder/07_verlauf_ueber_x.png)
 
