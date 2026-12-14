@@ -378,8 +378,8 @@ fn name_in(teil: &str, name: &str) -> String {
 
 /// Ein kleiner Baustein für die Fehlerfälle.
 const GLIED: &str = "component Glied
-  quantity x [m] 1..10
-  quantity y [m]
+  port x [m] 1..10
+  port y [m]
   block R: y = 2*x
 end
 ";
@@ -533,7 +533,7 @@ fn gleichsetzen_schneidet_bereiche() {
 /// über Gleichsetzen: `g_i.x = g_(i-1).y`.
 fn kette_aus_teilen(anzahl: usize) -> String {
     let mut text = String::from(
-        "component Glied\nquantity x [1]\nquantity y [1]\nblock R: y^2 = x\nend\n\
+        "component Glied\nport x [1]\nport y [1]\nblock R: y^2 = x\nend\n\
          quantity x0 [1]\npart g1: Glied (x = x0)\n",
     );
     for i in 2..=anzahl {

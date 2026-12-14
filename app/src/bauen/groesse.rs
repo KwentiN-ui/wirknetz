@@ -13,18 +13,6 @@ use super::stufen::{
 use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 
-thread_local! {
-    /// Bis wann der nächste Block in den Eigenschaften seine Formel mit Fokus öffnet (nach
-    /// „Block mit ihr anlegen“; bis das neue Bild da ist, baut sich die Karte mehrmals auf).
-    static FORMEL_FOKUS: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
-}
-
-/// Ob ein neuer Block seine Formel gleich mit Fokus öffnen soll.
-#[must_use]
-pub fn formel_fokus_gewuenscht() -> bool {
-    FORMEL_FOKUS.with(|f| f.get().is_some_and(|t| t.elapsed().as_secs_f64() < 4.0))
-}
-
 /// Die Stelle eines Formelfelds für einen neuen Block auf der Ebene der Karte.
 fn neue_stelle(karte: &Karte) -> Formelstelle {
     Formelstelle {
@@ -68,7 +56,7 @@ pub fn BauSatz(karte: Karte, name: String) -> Element {
                 button { r#type: "button",
                     title: t!("Legt einen Block mit dieser Größe an; weitere Größen hängt man per Linie an.", "Creates a block with this quantity; further quantities are attached by a line."),
                     onclick: move |_| {
-                        FORMEL_FOKUS.with(|f| f.set(Some(std::time::Instant::now())));
+                        super::block::formel_fokus_setzen(String::new());
                         fuehre(
                             fenster,
                             &karte,
@@ -388,7 +376,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
             }
             if karte.im_baustein() {
                 label { class: "eigenschaft-feld kreuz",
-                    title: t!("Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils, an den man von außen eine Größe übergibt.", "A port is a quantity the component shows to the outside: a place at the edge of every part, where a quantity is handed in from outside."),
+                    title: t!("Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils. Von außen (Übergaben, Formeln) sind nur Anschlüsse erreichbar; Punkte und Fragen dürfen jede Größe nennen.", "A port is a quantity the component shows to the outside: a place at the edge of every part. From outside (passings, formulas) only ports are reachable; points and questions may name any quantity."),
                     span { {t!("Anschluss", "Port")} }
                     input { r#type: "checkbox", checked: anschluss, onchange: anschluss_um }
                     span { class: "rest", {t!("am Rand jedes Teils zeigen", "show at the edge of every part")} }

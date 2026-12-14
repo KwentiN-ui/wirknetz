@@ -33,7 +33,7 @@ fn p(t: &str) -> DateiPfad {
 
 const MODELL: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
 
-const BIB: &str = "component Lager\n    quantity Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
+const BIB: &str = "component Lager\n    port Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
 const NUTZER: &str = "import \"lager.wn\": *\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
 
 fn ordner() -> (Ordner, Speicher) {
@@ -77,6 +77,52 @@ fn angaben(name: &str) -> Groessenangaben {
         lauf: Laufrolle::Keine,
         menge: None,
     }
+}
+
+#[test]
+fn leerer_block_anlegen_und_verbinden() {
+    let (ord, _) = ordner();
+    // „+ Block“ ohne Auswahl: ein leerer Block; eine Linie gibt ihm die erste Größe.
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::BlockAnlegen {
+            name: String::new(),
+            groessen: Vec::new(),
+        },
+    );
+    let Befehlsergebnis::Gespeichert { waehle, .. } = erg else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(waehle.as_deref(), Some("block:Zusammenhang"));
+    // Die Zeilen ohne die Spalten des Formatierers.
+    let zeilen = |ord| -> Vec<String> {
+        text(ord, "m.wn")
+            .lines()
+            .map(|z| z.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
+    };
+    assert!(
+        zeilen(&ord).contains(&"block Zusammenhang: depends".to_owned()),
+        "{:?}",
+        zeilen(&ord)
+    );
+    befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Verbinden {
+            block: "Zusammenhang".to_owned(),
+            groesse: "A".to_owned(),
+            loesen: false,
+        },
+    );
+    assert!(
+        zeilen(&ord).contains(&"block Zusammenhang: depends A".to_owned()),
+        "{:?}",
+        zeilen(&ord)
+    );
 }
 
 #[test]
@@ -215,7 +261,7 @@ fn im_baustein_aendern_umbenennen_entfernen() {
         "{erg:?}"
     );
     assert_eq!(text(&ord, "nutzer.wn"), NUTZER);
-    assert!(text(&ord, "lager.wn").contains("quantity Fr"));
+    assert!(text(&ord, "lager.wn").contains("port Fr"));
     // Entfernen im Baustein.
     befehl(
         &ord,

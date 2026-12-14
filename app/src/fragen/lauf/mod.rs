@@ -1,7 +1,7 @@
 //! „Verlauf über x“ (über `t`): die gelösten Felder der Frage als Kurven über ihrer
 //! Laufgröße, als eigenes Werkzeug rechts (die Mitte zeigt nur eine kleine Vorschau je
-//! Verlauf, siehe [`Vorschau`]). Je Laufgröße ein Bild mit allen
-//! Verläufen untereinander, den Bedingungen an Stellen darüber und den Nachweisen für alle
+//! Verlauf, siehe [`Vorschau`]). Je Laufgröße ein Bild mit den
+//! gesuchten Verläufen untereinander, den Bedingungen an Stellen darüber und den Nachweisen für alle
 //! Stellen darunter. Das Fadenkreuz nennt die Werte aller Streifen an derselben Stelle.
 //!
 //! Beim Überfahren einer bekannten Größe (Leiste über den Bildern oder Zeile im Einfluss)
@@ -205,9 +205,28 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                     };
                     let s = szene::laufszene(bild, v, breite, &beiwerk);
                     let knapp = szene::knappe_buckel(bild);
+                    let weitere = weitere_verlaeufe(bild, v);
                     rsx! {
                         div { key: "{bild.lauf}", class: "lauf-bild",
                             h3 { {t!(format!("Verlauf über {}", szene::benannt(v, &bild.lauf)), format!("Plot over {}", szene::benannt(v, &bild.lauf)))} }
+                            if !weitere.is_empty() {
+                                div { class: "geist-wahl",
+                                    span { class: "leise", {t!("Weitere Verläufe suchen:", "Also seek plots:")} }
+                                    for g in weitere {
+                                        button {
+                                            key: "{g}",
+                                            r#type: "button",
+                                            class: "klein",
+                                            title: t!("als gesucht in die Frage nehmen", "add to the question as sought"),
+                                            onclick: {
+                                                let g = g.clone();
+                                                move |_| lage.aendere(|s| s.nimm_auf(g.clone(), protokoll::Rolle::Gesucht))
+                                            },
+                                            "+ {szene::benannt(v, &g)}"
+                                        }
+                                    }
+                                }
+                            }
                             LaufSvg { szene: s, lauf: bild.lauf.clone() }
                             for (i, k) in knapp.into_iter().enumerate() {
                                 p { key: "{i}", class: "leise", "⚠ {k}" }
@@ -226,6 +245,19 @@ pub fn Laeufe(antwort: Antwort) -> Element {
             }
         }
     }
+}
+
+/// Die Verläufe über der Laufgröße des Bilds, die die Frage nicht sucht (das Bild zeigt
+/// nur gesuchte), in der Reihenfolge des Modells.
+fn weitere_verlaeufe(bild: &Laufbild, v: &protokoll::Verzeichnis) -> Vec<GroesseName> {
+    v.groessen
+        .iter()
+        .filter(|g| {
+            matches!(&g.lauf, protokoll::Laufrolle::Verlauf { lauf } if lauf.as_str() == bild.lauf.als_str())
+        })
+        .filter(|g| bild.kurve(&g.name).is_none())
+        .map(|g| g.name.clone())
+        .collect()
 }
 
 /// Breite und Höhe einer Spur in der Vorschau, in Pixeln.
@@ -276,13 +308,13 @@ pub fn Vorschau(antwort: Antwort) -> Element {
     let fenster = use_context::<crate::fenster::Fensterzustand>();
     let v = &antwort.verzeichnis;
     rsx! {
-        for bild in antwort.laeufe.iter() {
+        // Nur gesuchte Verläufe; ein Bild nur mit Nachweisen hat hier keine Zeile.
+        for bild in antwort.laeufe.iter().filter(|b| !b.kurven.is_empty()) {
             {
-                let mut kurven: Vec<_> = bild.kurven.iter().collect();
-                kurven.sort_by_key(|k| !k.gesucht);
-                let rest = kurven.len().saturating_sub(VORSCHAU_HOECHSTENS);
-                let zeilen: Vec<(String, String, String, Option<String>, String)> = kurven
-                    .into_iter()
+                let rest = bild.kurven.len().saturating_sub(VORSCHAU_HOECHSTENS);
+                let zeilen: Vec<(String, String, String, Option<String>, String)> = bild
+                    .kurven
+                    .iter()
                     .take(VORSCHAU_HOECHSTENS)
                     .map(|k| {
                         let groesst = k.groesster_betrag().map_or_else(String::new, |(_, w)| {

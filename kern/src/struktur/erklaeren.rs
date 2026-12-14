@@ -309,7 +309,7 @@ impl Paarung {
         let mut schlange = VecDeque::from([start]);
         let mut ende: Option<(usize, usize)> = None;
         'suche: while let Some(e) = schlange.pop_front() {
-            for &w in self.je_block.get(e).ok_or(StrukturFehler::Intern)? {
+            for &w in self.je_block.get(e).ok_or(StrukturFehler::intern())? {
                 if hol(&self.entnommen, w)? {
                     continue;
                 }
@@ -339,7 +339,7 @@ impl Paarung {
             if block == start {
                 break;
             }
-            (block, groesse) = *vorgaenger.get(&block).ok_or(StrukturFehler::Intern)?;
+            (block, groesse) = *vorgaenger.get(&block).ok_or(StrukturFehler::intern())?;
         }
         Ok(true)
     }
@@ -373,7 +373,7 @@ fn blaetter(
                 continue;
             }
             let mut neue = 0;
-            for &w in je_block.get(e).ok_or(StrukturFehler::Intern)? {
+            for &w in je_block.get(e).ok_or(StrukturFehler::intern())? {
                 if hol(&lage.unter, w)? && !im_baum.contains(&w) {
                     neue += 1;
                 }
@@ -387,7 +387,7 @@ fn blaetter(
             None => blaetter.push(v),
             Some((_, e)) => {
                 benutzt.insert(e);
-                for &w in je_block.get(e).ok_or(StrukturFehler::Intern)? {
+                for &w in je_block.get(e).ok_or(StrukturFehler::intern())? {
                     if hol(&lage.unter, w)? && im_baum.insert(w) {
                         schlange.push_back((w, t + 1));
                     }
@@ -424,7 +424,7 @@ pub(super) fn fehlende(
         let wurzel = *komponente
             .groesse_index
             .get(&gesucht)
-            .ok_or(StrukturFehler::Intern)?;
+            .ok_or(StrukturFehler::intern())?;
         let mut vorschlaege: Vec<Vec<GroesseId>> = Vec::new();
         for tiefe in [Some(1), Some(2), None] {
             let Some(mut kandidaten) = blaetter(lage, &paarung.je_block, wurzel, tiefe)? else {
@@ -643,13 +643,13 @@ impl<'m> Struktur<'m> {
             let v = *komponente
                 .groesse_index
                 .get(g)
-                .ok_or(StrukturFehler::Intern)?;
+                .ok_or(StrukturFehler::intern())?;
             reihenfolge.push((formelziel.contains(&v), i, v));
         }
         reihenfolge.sort_unstable();
         let mut eingang: HashSet<GroesseId> = HashSet::new();
         for (_, i, v) in reihenfolge {
-            let g = *groessen.get(i).ok_or(StrukturFehler::Intern)?;
+            let g = *groessen.get(i).ok_or(StrukturFehler::intern())?;
             if paarung.entnimm(v)? {
                 eingang.insert(g);
             }

@@ -26,6 +26,7 @@
 //! Aufgeführt werden nur bekannte Größen, die strukturell wirken. So bleibt die Antwort
 //! dünn, auch wenn viele Nachweise viele eigene bekannte Größen haben.
 
+use crate::innen::Innen;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
@@ -887,16 +888,25 @@ impl Error for NachweisFehler {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AntwortFehler {
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
-    Intern,
+    Intern(crate::innen::Innen),
+}
+
+impl AntwortFehler {
+    /// Ein innerer Fehler an der Stelle des Aufrufs.
+    #[must_use]
+    #[track_caller]
+    pub fn intern() -> Self {
+        Self::Intern(Innen::hier())
+    }
 }
 
 impl fmt::Display for AntwortFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Intern => schreibe!(
+            Self::Intern(stelle) => schreibe!(
                 f,
-                "innerer Fehler beim Bilden der Antwort",
-                "internal error while forming the answer"
+                "innerer Fehler beim Bilden der Antwort: eine Annahme im Programm hielt nicht (an {stelle}). Das liegt an wirknetz, nicht am Modell; bitte mit dem Modell melden",
+                "internal error while forming the answer: an assumption in the program did not hold (at {stelle}). This is a bug in wirknetz, not in the model; please report it with the model"
             ),
         }
     }
@@ -926,7 +936,7 @@ impl Antwort {
     /// Größen mal deren Blöcke; je Nachweis: seine Ports mal deren wirkende bekannte Größen.
     ///
     /// # Errors
-    /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
+    /// [`AntwortFehler::intern()`], wenn die Lösung nicht zu ihrer Frage passt.
     #[expect(clippy::too_many_lines, reason = "ein Abschnitt je Teil der Antwort")]
     pub fn aus(loesung: &Loesung<'_, '_>) -> Result<Self, AntwortFehler> {
         let frage = loesung.ort().frage();
@@ -936,19 +946,19 @@ impl Antwort {
         for &gesucht in frage.gesucht() {
             // Ein gesuchter Verlauf ist eine Kurve, keine Zahl.
             if frage.modell().feldrolle(gesucht).is_some() {
-                verlaeufe.push(loesung.verlauf(gesucht).ok_or(AntwortFehler::Intern)?);
+                verlaeufe.push(loesung.verlauf(gesucht).ok_or(AntwortFehler::intern())?);
                 continue;
             }
-            let wirkend = loesung.wirkungen(gesucht).ok_or(AntwortFehler::Intern)?;
+            let wirkend = loesung.wirkungen(gesucht).ok_or(AntwortFehler::intern())?;
             let mut wirkungen = Vec::with_capacity(wirkend.len());
-            let mass_z = loesung.mass(gesucht).ok_or(AntwortFehler::Intern)?;
+            let mass_z = loesung.mass(gesucht).ok_or(AntwortFehler::intern())?;
             for (x, roh) in wirkend {
-                let mass_x = loesung.mass(x).ok_or(AntwortFehler::Intern)?;
+                let mass_x = loesung.mass(x).ok_or(AntwortFehler::intern())?;
                 let einfluss = Einfluss::aus_roh(roh, mass_z, mass_x);
                 let faktor = umrechnung(mass_z, mass_x);
                 let mut waage: Vec<Beitrag> = loesung
                     .zerlegung(gesucht, x)
-                    .ok_or(AntwortFehler::Intern)?
+                    .ok_or(AntwortFehler::intern())?
                     .into_iter()
                     .map(|(block, wert)| Beitrag {
                         block,
@@ -978,8 +988,8 @@ impl Antwort {
             });
             let (form, bloecke) = frage
                 .schwaechste_form(gesucht)
-                .ok_or(AntwortFehler::Intern)?;
-            let wert = loesung.wert(gesucht).ok_or(AntwortFehler::Intern)?;
+                .ok_or(AntwortFehler::intern())?;
+            let wert = loesung.wert(gesucht).ok_or(AntwortFehler::intern())?;
             ergebnisse.push(Ergebnis {
                 gesucht,
                 wert,
@@ -1013,9 +1023,11 @@ impl Antwort {
             .iter()
             .map(|wahl| {
                 let Some(Seiten::Kennlinie(kennlinie)) = frage.seiten(wahl.block) else {
-                    return Err(AntwortFehler::Intern);
+                    return Err(AntwortFehler::intern());
                 };
-                let (von, bis) = kennlinie.enden(wahl.segment).ok_or(AntwortFehler::Intern)?;
+                let (von, bis) = kennlinie
+                    .enden(wahl.segment)
+                    .ok_or(AntwortFehler::intern())?;
                 Ok(Segmentstand {
                     block: wahl.block,
                     segment: wahl.segment,
@@ -1168,7 +1180,7 @@ fn fallstand(
 ) -> Result<Fallstand, AntwortFehler> {
     let frage = loesung.ort().frage();
     let Some(Seiten::Faelle(faelle)) = frage.seiten(block) else {
-        return Err(AntwortFehler::Intern);
+        return Err(AntwortFehler::intern());
     };
     let name = || frage.blockname(block);
     let mut pruefungen = Vec::new();
@@ -1179,7 +1191,7 @@ fn fallstand(
             let trifft_zu = loesung
                 .ort()
                 .wahl(wahl.auswahl)
-                .ok_or(AntwortFehler::Intern)?
+                .ok_or(AntwortFehler::intern())?
                 == wahl.zeile;
             wahl_trifft &= trifft_zu;
             wahlpruefungen.push(Wahlpruefung {
@@ -1227,10 +1239,10 @@ fn grenzabstaende(
         .into_iter()
         .map(|(x, je_u)| {
             let lage = Bereichslage {
-                mass: loesung.mass(x).ok_or(AntwortFehler::Intern)?,
+                mass: loesung.mass(x).ok_or(AntwortFehler::intern())?,
                 bereich: frage.groesse(x).and_then(Groesse::bereich),
             };
-            let wert_x = loesung.wert(x).ok_or(AntwortFehler::Intern)?;
+            let wert_x = loesung.wert(x).ok_or(AntwortFehler::intern())?;
             // Einfluss auf das Maß in der Form der Wertarten: Die Auslastung ist positiv,
             // der Abstand hat ein Vorzeichen und die Einheit der Ungleichung.
             let z = if mit_abstand {
@@ -1246,7 +1258,7 @@ fn grenzabstaende(
                 auf_mass / lage.mass.einheit(),
                 auf_mass / skala,
             );
-            let rang = loesung.rang(x).ok_or(AntwortFehler::Intern)?;
+            let rang = loesung.rang(x).ok_or(AntwortFehler::intern())?;
             Ok((
                 rang,
                 Grenzabstand {
@@ -1283,7 +1295,7 @@ fn bewerte_mit_stelle(
 ) -> Result<Result<(Bewertung, Option<f64>), NachweisFehler>, AntwortFehler> {
     let frage = loesung.ort().frage();
     let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
-        return Err(AntwortFehler::Intern);
+        return Err(AntwortFehler::intern());
     };
     bewerte_seiten_mit_stelle(loesung, links, rechts, false, &|| frage.blockname(block))
 }
@@ -1318,7 +1330,7 @@ pub(crate) fn nachweismass(
 ) -> Result<Result<Nachweismass, NachweisFehler>, AntwortFehler> {
     let frage = loesung.ort().frage();
     let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
-        return Err(AntwortFehler::Intern);
+        return Err(AntwortFehler::intern());
     };
     miss_seiten(loesung, links, rechts, &|| frage.blockname(block))
 }
@@ -1449,7 +1461,7 @@ fn miss_seiten(
     // Ableitung des Maßes nach `u` jedes Ports.
     let mut je_port: Vec<(GroesseId, f64)> = Vec::with_capacity(ports.len());
     for (&p, mass) in ports.iter().zip(&masse) {
-        let x = loesung.wert(p).ok_or(AntwortFehler::Intern)?;
+        let x = loesung.wert(p).ok_or(AntwortFehler::intern())?;
         let (Some(dl), Some(dr)) = (
             links.ableitung(p).wert(&wert),
             rechts.ableitung(p).wert(&wert),

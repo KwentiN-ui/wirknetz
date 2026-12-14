@@ -510,6 +510,7 @@ button.rollenzahl:hover { border-color: var(--linie); }
 button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .rollenzahl.gesucht { color: #b35c00; font-weight: 600; }
 .rollenzahl.bekannt { color: #2f7d3a; font-weight: 600; }
+.rollenzahl.konstant { color: var(--leise); font-weight: 600; }
 .rollenzahl.variiert { color: var(--akzent); }
 .rollenzahl.bindend { color: #8a5a00; }
 .schnellwahl { display: inline-flex; gap: 0.3rem; align-items: center; margin-left: auto; }

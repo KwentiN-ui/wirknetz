@@ -63,6 +63,7 @@ pub mod formatieren;
 pub mod frage;
 pub mod gliederung;
 pub mod id;
+pub mod innen;
 pub mod kasten;
 pub mod kennlinie;
 pub mod korrektur;
@@ -131,6 +132,7 @@ pub use id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, LaufId,
     Modellebene, TeilId, TypVec, WerkzeugId, ZusatzId,
 };
+pub use innen::Innen;
 pub use kasten::{
     Band, GRENZE_ECKENGROESSEN, GRENZE_KOMBINATIONEN, GRENZE_RECHNUNGEN, KastenFehler,
     Kastenergebnis, Kastenextrem, Kastengroesse, Kastenguete, Kastenstand, Kastenstelle,

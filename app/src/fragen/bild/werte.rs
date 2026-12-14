@@ -18,6 +18,8 @@ pub const KNAPP: f64 = 0.9;
 /// Die Marken eines Vorschlags von „Bestes“, mit vollen Namen.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Marken {
+    /// Die festen Größen der Frage (`fixed`).
+    pub konstant: HashSet<GroesseName>,
     /// Die Größen, die der Vorschlag verändert.
     pub variiert: HashSet<GroesseName>,
     /// Die Nachweise, die ihn begrenzen.
@@ -223,9 +225,10 @@ pub fn knotenwerte(
         let kw = match &k.element {
             Ebenenelement::Groesse(g) => {
                 let mut kw = groesse(w, &g.einheit);
-                kw.marken.variiert = marken
-                    .variiert
-                    .contains(&GroesseName::neu(voll(ort, g.name.als_str())));
+                let n = GroesseName::neu(voll(ort, g.name.als_str()));
+                kw.marken.variiert = marken.variiert.contains(&n);
+                kw.marken.konstant =
+                    matches!(kw.rolle, Some(Rolle::Bekannt(_))) && marken.konstant.contains(&n);
                 Some(kw)
             }
             Ebenenelement::Block(b) => match w {
@@ -263,6 +266,8 @@ pub enum Rollengruppe {
     Gesucht,
     /// Bekannte Größen.
     Bekannt,
+    /// Feste Größen.
+    Konstant,
     /// Nachweise der Frage.
     Nachweise,
     /// Mitgerechnete Größen.
@@ -281,7 +286,8 @@ impl Rollengruppe {
     pub fn trifft(self, g: &Gewaehlt, w: &Knotenwert) -> bool {
         match self {
             Self::Gesucht => matches!(w.rolle, Some(Rolle::Gesucht)),
-            Self::Bekannt => matches!(w.rolle, Some(Rolle::Bekannt(_))),
+            Self::Bekannt => matches!(w.rolle, Some(Rolle::Bekannt(_))) && !w.marken.konstant,
+            Self::Konstant => w.marken.konstant,
             Self::Nachweise => w.rolle.is_none() && matches!(g, Gewaehlt::Block(_)),
             Self::Mitgerechnet => w.marken.mitgerechnet,
             Self::Nicht => w.marken.nicht,
@@ -334,8 +340,10 @@ pub fn betone(
 pub struct Zahlen {
     /// Gesuchte Größen.
     pub gesucht: usize,
-    /// Bekannte Größen.
+    /// Bekannte Größen (ohne feste).
     pub bekannt: usize,
+    /// Feste Größen.
+    pub konstant: usize,
     /// Nachweise der Frage.
     pub nachweise: usize,
     /// Mitgerechnete Größen.
@@ -355,6 +363,7 @@ pub fn zaehle(werte: &Knotenwerte) -> Zahlen {
     for (g, w) in werte {
         match (&w.rolle, g) {
             (Some(Rolle::Gesucht), _) => z.gesucht += 1,
+            (Some(Rolle::Bekannt(_)), _) if w.marken.konstant => z.konstant += 1,
             (Some(Rolle::Bekannt(_)), _) => z.bekannt += 1,
             (_, Gewaehlt::Block(_)) => z.nachweise += 1,
             _ => {}

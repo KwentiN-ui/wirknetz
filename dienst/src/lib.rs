@@ -17,6 +17,7 @@ macro_rules! t {
 }
 
 mod abgleich;
+mod anordnung;
 mod befehl;
 mod bestand;
 mod bestes;
@@ -35,7 +36,6 @@ mod rechengang;
 mod teilform;
 mod text;
 mod verlauf;
-mod weg;
 mod werkzeug;
 mod wirkung;
 

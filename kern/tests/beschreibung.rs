@@ -221,8 +221,8 @@ fn abnahme_3_baustein_aus_genutzter_datei() {
 }
 
 const GESCHACHTELT: &str = "component Innen\n\
-                            quantity x [m]\n\
-                            quantity y [m]\n\
+                            port x [m]\n\
+                            port y [m]\n\
                             block B: y = 2*x\n\
                             end\n\
                             component Aussen\n\

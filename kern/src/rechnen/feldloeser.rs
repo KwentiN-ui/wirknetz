@@ -364,7 +364,7 @@ impl Laufplan {
             },
             Some(Feldinfo::Alg(a)) if m == 0 => Ok(1 + self.ny() + self.nf() + a),
             Some(Feldinfo::Alg(_)) => Err(spaeter()),
-            None => Err(RechenFehler::Intern),
+            None => Err(RechenFehler::intern()),
         }
     }
 }
@@ -892,8 +892,8 @@ impl Feldrechnung {
         let mut laenge = ort_index.len();
         let mut plaene = Vec::new();
         for &l in frage.laeufe() {
-            let laufsystem = system.system(l).ok_or(RechenFehler::Intern)?;
-            let lauf = modell.laeufe().lauf(l).ok_or(RechenFehler::Intern)?;
+            let laufsystem = system.system(l).ok_or(RechenFehler::intern())?;
+            let lauf = modell.laeufe().lauf(l).ok_or(RechenFehler::intern())?;
             let mut felder = HashMap::new();
             let mut zustaende = Vec::new();
             let mut oben = Vec::new();
@@ -917,7 +917,7 @@ impl Feldrechnung {
                                         ableitung: m,
                                     })
                             })
-                            .ok_or(RechenFehler::Intern)?;
+                            .ok_or(RechenFehler::intern())?;
                         zustaende.push(id);
                     }
                     felder.insert(
@@ -949,13 +949,13 @@ impl Feldrechnung {
             };
             for o in 0..plan.breite() {
                 index.insert(
-                    platz_id(laenge + o).ok_or(RechenFehler::Intern)?,
+                    platz_id(laenge + o).ok_or(RechenFehler::intern())?,
                     laenge + o,
                 );
             }
             laenge += plan.breite();
             for &b in laufsystem.feldbloecke() {
-                let block = modell.block(b).ok_or(RechenFehler::Intern)?;
+                let block = modell.block(b).ok_or(RechenFehler::intern())?;
                 let name = modell.blockname_oder_kennung(b);
                 let n_ort = ort_index.len();
                 let formel = |plan: &Laufplan, a: &Ausdruck| {
@@ -977,7 +977,7 @@ impl Feldrechnung {
                             let trifft = fall
                                 .bedingung()
                                 .wahl_trifft(&|a| wahl(a))
-                                .ok_or(RechenFehler::Intern)?
+                                .ok_or(RechenFehler::intern())?
                                 && moeglich.as_ref().is_none_or(|m| m.contains(&nummer));
                             if !trifft {
                                 // Gilt am Ort nie; bei fester Wahl gehören seine Größen
@@ -1013,8 +1013,8 @@ impl Feldrechnung {
                         }
                         let mut formeln = Vec::with_capacity(k.segmente());
                         for seg in 0..k.segmente() {
-                            let ((x0, y0), _) = k.enden(seg).ok_or(RechenFehler::Intern)?;
-                            let m = k.steigung(seg).ok_or(RechenFehler::Intern)?;
+                            let ((x0, y0), _) = k.enden(seg).ok_or(RechenFehler::intern())?;
+                            let m = k.steigung(seg).ok_or(RechenFehler::intern())?;
                             let gerade = Ausdruck::Add(
                                 Box::new(Ausdruck::Zahl(y0)),
                                 Box::new(Ausdruck::Mul(
@@ -1038,7 +1038,7 @@ impl Feldrechnung {
                             formeln,
                         }
                     }
-                    _ => return Err(RechenFehler::Intern),
+                    _ => return Err(RechenFehler::intern()),
                 };
                 plan.bloecke.push((b, blockformel));
             }
@@ -1216,7 +1216,7 @@ impl Feldrechnung {
             let Some(p) = self.plaene.iter().position(|p| p.lauf == l) else {
                 continue;
             };
-            let plan = self.plaene.get_mut(p).ok_or(RechenFehler::Intern)?;
+            let plan = self.plaene.get_mut(p).ok_or(RechenFehler::intern())?;
             if an.groessen().contains(&plan.x) {
                 return Err(spaeter(name, Spaeter::LaufendesIntegral));
             }
@@ -1225,7 +1225,7 @@ impl Feldrechnung {
                 let nr = sprung_nr.entry(feld).or_insert(0);
                 let freiheit = system
                     .system(l)
-                    .ok_or(RechenFehler::Intern)?
+                    .ok_or(RechenFehler::intern())?
                     .freiheiten()
                     .iter()
                     .copied()
@@ -1238,10 +1238,10 @@ impl Feldrechnung {
                             })
                     })
                     .nth(*nr)
-                    .ok_or(RechenFehler::Intern)?;
+                    .ok_or(RechenFehler::intern())?;
                 *nr += 1;
                 let Some(Feldinfo::Zustand { erster, .. }) = plan.felder.get(&feld).copied() else {
-                    return Err(RechenFehler::Intern);
+                    return Err(RechenFehler::intern());
                 };
                 if !plan.spruenge.iter().any(|s| s.freiheit == freiheit) {
                     plan.spruenge.push(Sprungplan {
@@ -1269,11 +1269,11 @@ impl Feldrechnung {
                 let lokal = match modell.feldrolle(g) {
                     Some(Feldrolle::Laufgroesse(l)) if l == plan.lauf => Some(0),
                     Some(Feldrolle::Feld(l)) if l == plan.lauf => Some(plan.platz(g, m, block)?),
-                    Some(_) => return Err(RechenFehler::Intern),
+                    Some(_) => return Err(RechenFehler::intern()),
                     None => None,
                 };
                 if let Some(o) = lokal {
-                    let id = platz_id(plan.basis + o).ok_or(RechenFehler::Intern)?;
+                    let id = platz_id(plan.basis + o).ok_or(RechenFehler::intern())?;
                     return Ok(Some(Ausdruck::Groesse(id)));
                 }
             }
@@ -1299,11 +1299,11 @@ impl Feldrechnung {
     ) -> Result<Formel, RechenFehler> {
         let mut ableitungen = Vec::new();
         for g in a.groessen() {
-            let p = *index.get(&g).ok_or(RechenFehler::Intern)?;
+            let p = *index.get(&g).ok_or(RechenFehler::intern())?;
             let ziel = if p < n_ort {
                 Platz::Skalar(p)
             } else {
-                platz(p).ok_or(RechenFehler::Intern)?
+                platz(p).ok_or(RechenFehler::intern())?
             };
             ableitungen.push((ziel, Programm::aus(&a.ableitung(g), index)?));
         }
@@ -1330,7 +1330,7 @@ impl Feldrechnung {
         for block in teil.bloecke() {
             let vorher = kennzahlen.len();
             let name = frage.blockname(block).to_string();
-            let (links, rechts) = match frage.seiten(block).ok_or(RechenFehler::Intern)? {
+            let (links, rechts) = match frage.seiten(block).ok_or(RechenFehler::intern())? {
                 Seiten::Gleichung(l, r) => (l.clone(), r.clone()),
                 Seiten::Staerke(ports) => {
                     let bezug = super::bezugswerte(frage, block, ports)?;
@@ -1350,18 +1350,18 @@ impl Feldrechnung {
                 let Ausdruck::Feld(k) = x else {
                     return Ok(None);
                 };
-                let l = lauf_in(modell, x).ok_or(RechenFehler::Intern)?;
+                let l = lauf_in(modell, x).ok_or(RechenFehler::intern())?;
                 let plan_nr = self
                     .plaene
                     .iter()
                     .position(|p| p.lauf == l)
-                    .ok_or(RechenFehler::Intern)?;
-                let plan = self.plaene.get(plan_nr).ok_or(RechenFehler::Intern)?;
+                    .ok_or(RechenFehler::intern())?;
+                let plan = self.plaene.get(plan_nr).ok_or(RechenFehler::intern())?;
                 let stelle_von = |an: &Ausdruck| {
                     plan.stellen
                         .iter()
                         .position(|s| s == an)
-                        .ok_or(RechenFehler::Intern)
+                        .ok_or(RechenFehler::intern())
                 };
                 let formel =
                     |a: &Ausdruck| Self::punktformel(modell, plan, &self.index, n_ort, a, &name);
@@ -1429,13 +1429,13 @@ impl Feldrechnung {
                     }
                     Feldknoten::Sprung { feld, .. } => {
                         let Blockkennung::Modell(b) = block else {
-                            return Err(RechenFehler::Intern);
+                            return Err(RechenFehler::intern());
                         };
                         let nr = sprung_nr.entry(*feld).or_insert(0);
                         let system = modell.feldsystem();
                         let freiheit = system
                             .system(l)
-                            .ok_or(RechenFehler::Intern)?
+                            .ok_or(RechenFehler::intern())?
                             .freiheiten()
                             .iter()
                             .copied()
@@ -1448,7 +1448,7 @@ impl Feldrechnung {
                                     })
                             })
                             .nth(*nr)
-                            .ok_or(RechenFehler::Intern)?;
+                            .ok_or(RechenFehler::intern())?;
                         *nr += 1;
                         Kennzahl::Sprung {
                             plan: plan_nr,
@@ -1456,14 +1456,14 @@ impl Feldrechnung {
                         }
                     }
                     Feldknoten::Ableitung { .. } => {
-                        fehler = Some(RechenFehler::Intern);
+                        fehler = Some(RechenFehler::intern());
                         return Ok(Some(x.clone()));
                     }
                 };
                 let position = basis + kennzahlen.len();
                 kennzahlen.push(kennzahl);
                 Ok(Some(Ausdruck::Groesse(
-                    platz_id(position).ok_or(RechenFehler::Intern)?,
+                    platz_id(position).ok_or(RechenFehler::intern())?,
                 )))
             };
             roh.push(abbilde(&rest, &mut ersetze)?);
@@ -1473,7 +1473,7 @@ impl Feldrechnung {
             for (plan_nr, k) in neue_kenn {
                 self.plaene
                     .get_mut(plan_nr)
-                    .ok_or(RechenFehler::Intern)?
+                    .ok_or(RechenFehler::intern())?
                     .kennstellen
                     .push(k);
             }
@@ -1486,7 +1486,7 @@ impl Feldrechnung {
             );
         }
         for k in 0..kennzahlen.len() {
-            let id = platz_id(basis + k).ok_or(RechenFehler::Intern)?;
+            let id = platz_id(basis + k).ok_or(RechenFehler::intern())?;
             self.index.insert(id, basis + k);
         }
         self.laenge = basis + kennzahlen.len();
@@ -2033,17 +2033,17 @@ impl Rechner<'_> {
         k: usize,
         ort_werte: &[f64],
     ) -> Result<Option<f64>, RechenFehler> {
-        let plan = self.plan(nr).ok_or(RechenFehler::Intern)?;
-        let kenn = plan.kennstellen.get(k).ok_or(RechenFehler::Intern)?;
-        let lage = self.lagen.get(&nr).ok_or(RechenFehler::Intern)?;
-        let (gitter, geo) = self.gitter(stand, nr).ok_or(RechenFehler::Intern)?;
+        let plan = self.plan(nr).ok_or(RechenFehler::intern())?;
+        let kenn = plan.kennstellen.get(k).ok_or(RechenFehler::intern())?;
+        let lage = self.lagen.get(&nr).ok_or(RechenFehler::intern())?;
+        let (gitter, geo) = self.gitter(stand, nr).ok_or(RechenFehler::intern())?;
         let n = geo.intervalle();
         let spanne = geo.spanne();
-        let von = *geo.p.first().ok_or(RechenFehler::Intern)?;
+        let von = *geo.p.first().ok_or(RechenFehler::intern())?;
         let mut werte = vec![0.0; self.rechnung.laenge];
         werte
             .get_mut(..ort_werte.len())
-            .ok_or(RechenFehler::Intern)?
+            .ok_or(RechenFehler::intern())?
             .copy_from_slice(ort_werte);
         let mut stapel = Vec::new();
         let gesucht = match kenn.ziel {
@@ -2093,8 +2093,8 @@ impl Rechner<'_> {
             && kn < n
         {
             // Newton-Schritt aus den Knotenwerten.
-            let links = geo.intervall(kn - 1).ok_or(RechenFehler::Intern)?;
-            let rechts = geo.intervall(kn).ok_or(RechenFehler::Intern)?;
+            let links = geo.intervall(kn - 1).ok_or(RechenFehler::intern())?;
+            let rechts = geo.intervall(kn).ok_or(RechenFehler::intern())?;
             let neigung = |i: usize, t: f64, werte: &mut [f64], stapel: &mut Vec<f64>| {
                 let punkt = plan.punkt(geo, gitter, i, t)?;
                 setze_punkt(werte, plan.basis, &punkt.werte)?;
@@ -2108,9 +2108,9 @@ impl Rechner<'_> {
             let (g, dg) = match (kenn.ziel, knoten) {
                 (Kennziel::Extrem(_), Some((_, abl))) => {
                     let (xl, sl) = neigung(kn - 1, 0.75, &mut werte, &mut stapel)
-                        .ok_or(RechenFehler::Intern)?;
+                        .ok_or(RechenFehler::intern())?;
                     let (xr, sr) =
-                        neigung(kn, 0.25, &mut werte, &mut stapel).ok_or(RechenFehler::Intern)?;
+                        neigung(kn, 0.25, &mut werte, &mut stapel).ok_or(RechenFehler::intern())?;
                     (abl, (sr - sl) / (xr - xl))
                 }
                 (Kennziel::Erste(_), Some((wert, abl))) => (wert, abl),
@@ -2139,8 +2139,10 @@ impl Rechner<'_> {
         if knoten.is_some_and(|kn| kn == 0 || kn >= n || geo.netz.bruch_am_knoten(kn).is_some()) {
             return Ok(None);
         }
-        let punkt = plan.punkt(geo, gitter, i, t).ok_or(RechenFehler::Intern)?;
-        let x = *punkt.werte.first().ok_or(RechenFehler::Intern)?;
+        let punkt = plan
+            .punkt(geo, gitter, i, t)
+            .ok_or(RechenFehler::intern())?;
+        let x = *punkt.werte.first().ok_or(RechenFehler::intern())?;
         Ok(Some((x - von) / spanne))
     }
 
@@ -3254,14 +3256,14 @@ impl Feldrechnung {
         werte: &dyn Fn(GroesseId) -> Option<f64>,
         kenn: &[Option<f64>],
     ) -> Result<(Lage, Vec<f64>), RechenFehler> {
-        let plan = self.plaene.get(nr).ok_or(RechenFehler::Intern)?;
+        let plan = self.plaene.get(nr).ok_or(RechenFehler::intern())?;
         let wert_von = |a: &Ausdruck| {
             a.wert(&|g| werte(g))
                 .filter(|w| w.is_finite())
-                .ok_or(RechenFehler::Intern)
+                .ok_or(RechenFehler::intern())
         };
-        let von = wert_von(plan.stellen.first().ok_or(RechenFehler::Intern)?)?;
-        let bis = wert_von(plan.stellen.get(1).ok_or(RechenFehler::Intern)?)?;
+        let von = wert_von(plan.stellen.first().ok_or(RechenFehler::intern())?)?;
+        let bis = wert_von(plan.stellen.get(1).ok_or(RechenFehler::intern())?)?;
         if bis <= von {
             return Err(RechenFehler::Verlauf(Verlaufsgrund::BereichLeer {
                 lauf: plan.name.clone(),
@@ -3310,7 +3312,7 @@ impl Feldrechnung {
                     *letzte = w;
                 }
             }
-            *platz.get_mut(s).ok_or(RechenFehler::Intern)? = traeger.len() - 1;
+            *platz.get_mut(s).ok_or(RechenFehler::intern())? = traeger.len() - 1;
         }
         // Kennstellen zwischen die Stellen einsortieren.
         let mut kennliste: Vec<(usize, f64, f64)> = kenn
@@ -3332,7 +3334,7 @@ impl Feldrechnung {
                 let ort = zusammen.partition_point(|&(_, q)| q < x);
                 zusammen.insert(ort, (Traeger::Kenn { nr: k, anteil }, x));
             }
-            *kplatz.get_mut(k).ok_or(RechenFehler::Intern)? = Some(k);
+            *kplatz.get_mut(k).ok_or(RechenFehler::intern())? = Some(k);
         }
         // Plätze nach dem Einsortieren.
         let traeger: Vec<Traeger> = zusammen.iter().map(|&(t, _)| t).collect();
@@ -3347,7 +3349,7 @@ impl Feldrechnung {
                     p.iter()
                         .position(|&q| (q - w.clamp(von, bis)).abs() <= rand)
                 })
-                .ok_or(RechenFehler::Intern)?;
+                .ok_or(RechenFehler::intern())?;
         }
         for (k, kp) in kplatz.iter_mut().enumerate() {
             if kp.is_some() {
@@ -3471,7 +3473,7 @@ impl Ort<'_, '_> {
         vorlage: Option<&HashMap<LaufId, Gitterloesung>>,
     ) -> Result<usize, RechenFehler> {
         let feldteil = match teil_nr {
-            Some(nr) => Some(rechnung.teile.get(&nr).ok_or(RechenFehler::Intern)?),
+            Some(nr) => Some(rechnung.teile.get(&nr).ok_or(RechenFehler::intern())?),
             None => None,
         };
         let unbekannt: Vec<GroesseId> = teil.map(|t| t.groessen().collect()).unwrap_or_default();
@@ -3498,7 +3500,7 @@ impl Ort<'_, '_> {
         let ort_wert =
             |werte: &[f64], g: GroesseId| index.get(&g).and_then(|&i| werte.get(i)).copied();
         for &nr in &plaene {
-            let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
+            let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
             if self.gitter.contains_key(&plan.lauf) {
                 // Fest: Stellen dürfen nicht von Unbekannten dieses Teils abhängen.
                 if plan
@@ -3541,7 +3543,7 @@ impl Ort<'_, '_> {
                     || v.geometrie.netz.verfahren != Verfahren::Gauss
                     || v.werte.len() != plan.gitterspalten(v.geometrie.intervalle())
                 {
-                    return Err(RechenFehler::Intern);
+                    return Err(RechenFehler::intern());
                 }
                 lage.netz = Arc::clone(&v.geometrie.netz);
                 warm.push((gitter, v.werte.clone()));
@@ -3551,14 +3553,14 @@ impl Ort<'_, '_> {
             gitter += plan.gitterspalten(intervalle);
             for &z in &plan.zustaende {
                 if !unbekannt_menge.contains(&z) {
-                    return Err(RechenFehler::Intern);
+                    return Err(RechenFehler::intern());
                 }
                 freiheiten.insert(z);
             }
             for s in &plan.spruenge {
-                let index = *self.index.get(&s.freiheit).ok_or(RechenFehler::Intern)?;
+                let index = *self.index.get(&s.freiheit).ok_or(RechenFehler::intern())?;
                 if !unbekannt_menge.contains(&s.freiheit) {
-                    return Err(RechenFehler::Intern);
+                    return Err(RechenFehler::intern());
                 }
                 freiheiten.insert(s.freiheit);
                 schwanz.push(Schwanzspalte::Sprung { index });
@@ -3567,7 +3569,7 @@ impl Ort<'_, '_> {
         }
         for &g in &unbekannt {
             if !freiheiten.contains(&g) {
-                let index = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
+                let index = *self.index.get(&g).ok_or(RechenFehler::intern())?;
                 schwanz.push(Schwanzspalte::Skalar { index });
             }
         }
@@ -3584,7 +3586,7 @@ impl Ort<'_, '_> {
             .collect();
         let mut nutzbar = HashMap::new();
         for &(nr, _) in &aktiv {
-            let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
+            let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
             let liste = plan
                 .kennstellen
                 .iter()
@@ -3611,16 +3613,16 @@ impl Ort<'_, '_> {
             geometrie: HashMap::new(),
         };
         for &(nr, versatz) in &aufbau.aktiv {
-            let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
-            let lage = lagen.get(&nr).ok_or(RechenFehler::Intern)?;
+            let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
+            let lage = lagen.get(&nr).ok_or(RechenFehler::intern())?;
             let intervalle = lage.netz.intervalle();
             for (s, z) in plan.zustaende.iter().enumerate() {
-                let y0 = ort_wert(&self.werte, *z).ok_or(RechenFehler::Intern)?;
+                let y0 = ort_wert(&self.werte, *z).ok_or(RechenFehler::intern())?;
                 for i in 0..=intervalle {
                     *stand
                         .gitter
                         .get_mut(versatz + plan.spalte_y(i, s))
-                        .ok_or(RechenFehler::Intern)? = y0;
+                        .ok_or(RechenFehler::intern())? = y0;
                 }
             }
         }
@@ -3652,13 +3654,13 @@ impl Ort<'_, '_> {
         if ist_warm {
             if warm.len() != aufbau.aktiv.len() {
                 self.gitter = fest;
-                return Err(RechenFehler::Intern);
+                return Err(RechenFehler::intern());
             }
             for (versatz, werte) in &warm {
                 let ziel = stand.gitter.get_mut(*versatz..*versatz + werte.len());
                 let Some(ziel) = ziel else {
                     self.gitter = fest;
-                    return Err(RechenFehler::Intern);
+                    return Err(RechenFehler::intern());
                 };
                 ziel.copy_from_slice(werte);
             }
@@ -3666,9 +3668,9 @@ impl Ort<'_, '_> {
         if !ist_warm && !aufbau.aktiv.is_empty() && feldteil.is_some() {
             let mut ziele = Vec::new();
             for &(nr, versatz) in &aufbau.aktiv {
-                let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
+                let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
                 for (s, z) in plan.zustaende.iter().enumerate() {
-                    let y0 = ort_wert(&self.werte, *z).ok_or(RechenFehler::Intern)?;
+                    let y0 = ort_wert(&self.werte, *z).ok_or(RechenFehler::intern())?;
                     ziele.push((versatz + plan.spalte_y(0, s), y0));
                 }
             }
@@ -3759,13 +3761,13 @@ impl Ort<'_, '_> {
         let ort_wert =
             |werte: &[f64], g: GroesseId| index.get(&g).and_then(|&i| werte.get(i)).copied();
         for &(nr, versatz) in &aufbau.aktiv {
-            let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
+            let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
             let geo = stand
                 .geometrie
                 .get(&nr)
-                .ok_or(RechenFehler::Intern)?
+                .ok_or(RechenFehler::intern())?
                 .clone();
-            let lage = lagen.get(&nr).ok_or(RechenFehler::Intern)?.clone();
+            let lage = lagen.get(&nr).ok_or(RechenFehler::intern())?.clone();
             // Zusammengelegte Stellen müssen beisammen geblieben sein.
             let werte = &self.werte;
             let (neu, _) = rechnung.lage(nr, &|g| ort_wert(werte, g), &lage.kennanteile())?;
@@ -3778,13 +3780,13 @@ impl Ort<'_, '_> {
             let werte_gitter = stand
                 .gitter
                 .get(versatz..versatz + n)
-                .ok_or(RechenFehler::Intern)?
+                .ok_or(RechenFehler::intern())?
                 .to_vec();
             for (s, z) in plan.zustaende.iter().enumerate() {
-                let i = *self.index.get(z).ok_or(RechenFehler::Intern)?;
-                *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = *werte_gitter
+                let i = *self.index.get(z).ok_or(RechenFehler::intern())?;
+                *self.werte.get_mut(i).ok_or(RechenFehler::intern())? = *werte_gitter
                     .get(plan.spalte_y(0, s))
-                    .ok_or(RechenFehler::Intern)?;
+                    .ok_or(RechenFehler::intern())?;
             }
             self.gitter.insert(
                 plan.lauf,
@@ -3872,7 +3874,7 @@ impl Ort<'_, '_> {
             let mut treppe = Treppe::neu(aufbau.gitter, aufbau.schwanz.len());
             for ((zeile, r), s) in auswertung.zeilen.iter().zip(&reste).zip(&skalen) {
                 let skaliert: Vec<(usize, f64)> = zeile.iter().map(|&(c, w)| (c, w / s)).collect();
-                treppe.zeile(&skaliert, -r).ok_or(RechenFehler::Intern)?;
+                treppe.zeile(&skaliert, -r).ok_or(RechenFehler::intern())?;
             }
             let mut delta = treppe
                 .loese()
@@ -3927,14 +3929,17 @@ impl Ort<'_, '_> {
                         Schwanzspalte::Skalar { index } => self
                             .masse
                             .get(*index)
-                            .ok_or(RechenFehler::Intern)?
+                            .ok_or(RechenFehler::intern())?
                             .schritt(*x0, d),
                     };
-                    *self.werte.get_mut(s.index()).ok_or(RechenFehler::Intern)? = neu;
+                    *self
+                        .werte
+                        .get_mut(s.index())
+                        .ok_or(RechenFehler::intern())? = neu;
                 }
                 if faktor >= 1.0 && relativ <= SCHRITT_GELOEST {
                     self.geometrie_setzen(rechnung, aufbau, lagen, fest, stand)
-                        .ok_or(RechenFehler::Intern)?;
+                        .ok_or(RechenFehler::intern())?;
                     return Ok(schritt + 1);
                 }
                 // Projektion: Gitter und Bedingungen zu den neuen skalaren Werten neu lösen.
@@ -3997,7 +4002,10 @@ impl Ort<'_, '_> {
             if !angenommen {
                 stand.gitter.clone_from(&gitter_vorher);
                 for (s, x0) in aufbau.schwanz.iter().zip(&schwanz_vorher) {
-                    *self.werte.get_mut(s.index()).ok_or(RechenFehler::Intern)? = *x0;
+                    *self
+                        .werte
+                        .get_mut(s.index())
+                        .ok_or(RechenFehler::intern())? = *x0;
                 }
                 self.geometrie_setzen(rechnung, aufbau, lagen, fest, stand);
                 if groesster <= REST_RAUSCHEN {
@@ -4045,11 +4053,11 @@ impl Ort<'_, '_> {
             // Je geänderter Plan: neue Lage und Bruchstellen (None: gleiche Lage).
             let mut neue: Vec<(usize, Lage, Option<Vec<f64>>)> = Vec::new();
             for &(nr, _) in &aufbau.aktiv {
-                let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
-                let lage = lagen.get(&nr).ok_or(RechenFehler::Intern)?;
+                let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
+                let lage = lagen.get(&nr).ok_or(RechenFehler::intern())?;
                 let fehler = rechner
                     .fehler(stand, nr, &self.werte)
-                    .ok_or(RechenFehler::Intern)?;
+                    .ok_or(RechenFehler::intern())?;
                 let groesster =
                     fehler.iter().fold(
                         0.0_f64,
@@ -4058,7 +4066,10 @@ impl Ort<'_, '_> {
                         },
                     );
                 if groesster > GENAUIGKEIT {
-                    let netz = lage.netz.verfeinere(&fehler).ok_or(RechenFehler::Intern)?;
+                    let netz = lage
+                        .netz
+                        .verfeinere(&fehler)
+                        .ok_or(RechenFehler::intern())?;
                     if runde == HOECHSTE_ANPASSUNGEN || netz.intervalle() > HOECHSTE_INTERVALLE {
                         return Err(RechenFehler::Verlauf(Verlaufsgrund::Ungenau {
                             lauf: plan.name.clone(),
@@ -4095,8 +4106,8 @@ impl Ort<'_, '_> {
                         &|g| index.get(&g).and_then(|&i| werte.get(i)).copied(),
                         &anteile,
                     )?;
-                    let alt_geo = stand.geometrie.get(&nr).ok_or(RechenFehler::Intern)?;
-                    neu.netz = Arc::new(netz_fuer(alt_geo, &p).ok_or(RechenFehler::Intern)?);
+                    let alt_geo = stand.geometrie.get(&nr).ok_or(RechenFehler::intern())?;
+                    neu.netz = Arc::new(netz_fuer(alt_geo, &p).ok_or(RechenFehler::intern())?);
                     neue.push((nr, neu, Some(p)));
                 }
             }
@@ -4108,7 +4119,7 @@ impl Ort<'_, '_> {
             let alt_stand = stand.clone();
             let mut ziele: HashMap<usize, Geometrie> = HashMap::new();
             for (nr, neu, p) in neue {
-                let alt_geo = alt_stand.geometrie.get(&nr).ok_or(RechenFehler::Intern)?;
+                let alt_geo = alt_stand.geometrie.get(&nr).ok_or(RechenFehler::intern())?;
                 ziele.insert(
                     nr,
                     Geometrie {
@@ -4121,31 +4132,36 @@ impl Ort<'_, '_> {
             }
             let mut versatz = 0;
             for (nr, v) in &mut aufbau.aktiv {
-                let plan = rechnung.plaene.get(*nr).ok_or(RechenFehler::Intern)?;
+                let plan = rechnung.plaene.get(*nr).ok_or(RechenFehler::intern())?;
                 *v = versatz;
-                versatz += plan
-                    .gitterspalten(lagen.get(nr).ok_or(RechenFehler::Intern)?.netz.intervalle());
+                versatz += plan.gitterspalten(
+                    lagen
+                        .get(nr)
+                        .ok_or(RechenFehler::intern())?
+                        .netz
+                        .intervalle(),
+                );
             }
             aufbau.gitter = versatz;
             stand.gitter = vec![0.0; versatz];
             for (&(nr, alt_v), &(_, neu_v)) in alt_aufbau.aktiv.iter().zip(&aufbau.aktiv) {
-                let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
-                let alt_geo = alt_stand.geometrie.get(&nr).ok_or(RechenFehler::Intern)?;
+                let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
+                let alt_geo = alt_stand.geometrie.get(&nr).ok_or(RechenFehler::intern())?;
                 let alt_n = plan.gitterspalten(alt_geo.intervalle());
                 let alt_gitter = alt_stand
                     .gitter
                     .get(alt_v..alt_v + alt_n)
-                    .ok_or(RechenFehler::Intern)?;
+                    .ok_or(RechenFehler::intern())?;
                 let neu = match ziele.get(&nr) {
                     Some(ziel) => plan
                         .ueberfuehre(alt_geo, alt_gitter, ziel)
-                        .ok_or(RechenFehler::Intern)?,
+                        .ok_or(RechenFehler::intern())?,
                     None => alt_gitter.to_vec(),
                 };
                 stand
                     .gitter
                     .get_mut(neu_v..neu_v + neu.len())
-                    .ok_or(RechenFehler::Intern)?
+                    .ok_or(RechenFehler::intern())?
                     .copy_from_slice(&neu);
             }
             let uebertragen = stand.clone();
@@ -4161,7 +4177,10 @@ impl Ort<'_, '_> {
                 Err(_) if projektion => {
                     *stand = uebertragen;
                     for (s, x) in aufbau.schwanz.iter().zip(&schwanz) {
-                        *self.werte.get_mut(s.index()).ok_or(RechenFehler::Intern)? = *x;
+                        *self
+                            .werte
+                            .get_mut(s.index())
+                            .ok_or(RechenFehler::intern())? = *x;
                     }
                     schritte += self.feld_newton(
                         rechnung, aufbau, lagen, fest, feldteil, teil, stand, None, true,
@@ -4170,7 +4189,7 @@ impl Ort<'_, '_> {
                 Err(f) => return Err(f),
             }
         }
-        Err(RechenFehler::Intern)
+        Err(RechenFehler::intern())
     }
 
     /// Setzt die Geometrie aller gelesenen Pläne am jetzigen Stand.
@@ -4728,7 +4747,7 @@ impl Feldrechnung {
                 let position = basis + kennzahlen.len();
                 kennzahlen.push(kennzahl);
                 Ok(Some(Ausdruck::Groesse(
-                    platz_id(position).ok_or(RechenFehler::Intern)?,
+                    platz_id(position).ok_or(RechenFehler::intern())?,
                 )))
             };
             let uebersetzt = abbilde(seite, &mut ersetze).ok()?;
@@ -4764,18 +4783,18 @@ impl Feldrechnung {
         x: &Ausdruck,
         k: &Feldknoten,
     ) -> Result<Kennzahl, RechenFehler> {
-        let l = lauf_in(modell, x).ok_or(RechenFehler::Intern)?;
+        let l = lauf_in(modell, x).ok_or(RechenFehler::intern())?;
         let plan_nr = self
             .plaene
             .iter()
             .position(|p| p.lauf == l)
-            .ok_or(RechenFehler::Intern)?;
-        let plan = self.plaene.get(plan_nr).ok_or(RechenFehler::Intern)?;
+            .ok_or(RechenFehler::intern())?;
+        let plan = self.plaene.get(plan_nr).ok_or(RechenFehler::intern())?;
         let stelle_von = |an: &Ausdruck| {
             plan.stellen
                 .iter()
                 .position(|s| s == an)
-                .ok_or(RechenFehler::Intern)
+                .ok_or(RechenFehler::intern())
         };
         let formel =
             |a: &Ausdruck| Feldrechnung::punktformel(modell, plan, &self.index, n_ort, a, "");
@@ -4817,7 +4836,7 @@ impl Feldrechnung {
                 }
             }
             Feldknoten::Sprung { .. } | Feldknoten::Ableitung { .. } => {
-                return Err(RechenFehler::Intern);
+                return Err(RechenFehler::intern());
             }
         };
         Ok(kennzahl)

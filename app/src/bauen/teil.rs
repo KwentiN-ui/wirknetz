@@ -1,5 +1,6 @@
 //! Ein Teil bearbeiten: Name; Größen, die von außen benutzt werden, aber kein Anschluss
-//! sind, im Baustein zum Anschluss machen; auflösen; entfernen.
+//! sind (ein Fehler: von außen geht es nur über Anschlüsse), im Baustein zum Anschluss
+//! machen; auflösen; entfernen.
 
 use dioxus::prelude::*;
 use protokoll::{Befehl, Teilanschluss};
@@ -79,13 +80,13 @@ pub fn TeilBearbeiten(
             if n > 0 {
                 p {
                     button { r#type: "button",
-                        title: t!("Gestrichelte Plätze: Größen, die von außen benutzt werden, ohne dass der Baustein sie als Anschluss zeigt.", "Dashed places: quantities used from outside without the component showing them as a port."),
+                        title: t!("Rot gestrichelte Plätze sind Fehler: Von außen geht es nur über Anschlüsse (`port`). Das macht die benutzten Größen im Baustein zu Anschlüssen.", "Red dashed places are errors: from outside only ports (`port`) are reachable. This makes the used quantities ports in the component."),
                         onclick: zu_anschluessen, "{zu_text}"
                     }
                 }
             }
             if ohne {
-                p { class: "rest", {t!("Der Baustein zeigt noch keine Anschlüsse. Doppelklick auf das Teil öffnet ihn; dort macht der Haken „Anschluss“ an einer Größe sie zum Platz am Rand.", "The component shows no ports yet. Double-click the part to open it; there the “Port” tick on a quantity makes it a place at the edge.")} }
+                p { class: "rest", {t!("Der Baustein hat noch keine Anschlüsse, von außen ist nichts erreichbar. Doppelklick auf das Teil öffnet ihn; dort macht der Haken „Anschluss“ an einer Größe sie zum Platz am Rand.", "The component has no ports yet, nothing is reachable from outside. Double-click the part to open it; there the “Port” tick on a quantity makes it a place at the edge.")} }
             }
             p {
                 button { r#type: "button",

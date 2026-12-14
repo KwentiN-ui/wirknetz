@@ -183,6 +183,8 @@ impl Entwurf {
             Self::Abhaengigkeit { name, groessen } => {
                 let liste: Vec<&str> = groessen.iter().map(|g| g.trim()).collect();
                 format!("block {}: depends {}", name.trim(), liste.join(", "))
+                    .trim_end()
+                    .to_owned()
             }
             Self::Nachweis {
                 name,
