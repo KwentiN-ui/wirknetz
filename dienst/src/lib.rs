@@ -34,6 +34,7 @@ mod lesen;
 mod ordner;
 mod rechengang;
 mod standard;
+mod tabellen;
 mod teilform;
 mod text;
 mod varianten;

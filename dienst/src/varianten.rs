@@ -1,274 +1,376 @@
-//! Die Variantentabellen einer Ebene für den Reiter „Varianten“ (V2): aus dem Text gelesen,
-//! damit jede Zelle so erscheint, wie sie getippt ist, und auch dann, wenn das Modell gerade
-//! einen Fehler hat. Einheiten und Beschreibungen kommen aus dem letzten guten Modell, die
-//! Meldungen des Lesens hängen an ihren Zellen.
+//! Fragen über diskrete Achsen (V3): die Variantensuche des Kerns Schritt für Schritt, mit
+//! einer Obergrenze an Zeit; beim Erreichen kommt die Liste bis dahin, als abgebrochen
+//! gekennzeichnet.
+
+use std::time::{Duration, Instant};
 
 use protokoll::{
-    EbenenFehler, Ebenenwahl, Meldung, Spaltenart, Spaltenwahl, Textstelle, Variantenanfrage,
-    Variantenliste, Variantenspalte, Variantentabelle, Variantenzeile, Variantenzelle,
+    Achsenangabe, Achsenwert, FrageFehler, GroesseName, Kennung, Rolle, VariantenAnfrage,
+    Variantenachse, Variantenantwort, Variantenergebnis, Variantennachweis, Variantenzeile,
 };
-use wirknetz_kern::quelltext::{Quelltext, Variantentext};
-use wirknetz_kern::textstelle::Stelle;
-use wirknetz_kern::{Ebene, Modell};
+use wirknetz_kern::{
+    Achsenart, Achswert, Auslegungsfall, DiskreteAchse, GroesseId, Modell, Suchbereich,
+    Variantenauftrag, Variantengrund, Variantensuche, Variiert, Ziel, lies_zahl,
+};
 
-use crate::Bestand;
+use crate::bestand::Bestand;
+use crate::frage::{Uebersetzer, Vorbereitet, rechen_fehler, struktur_fehler};
 
-fn textstelle(s: &Stelle) -> Textstelle {
-    Textstelle {
-        zeile: s.zeile,
-        spalte: s.spalte,
-        laenge: s.laenge,
-    }
-}
-
-/// Ob die Meldung `m` in der Stelle `s` liegt (gleiche Zeile, Spalte innerhalb).
-fn trifft(m: &Meldung, s: &Stelle) -> bool {
-    m.stelle.zeile == s.zeile
-        && m.stelle.spalte >= s.spalte
-        && m.stelle.spalte <= s.spalte + s.laenge.max(1)
-}
-
-/// Einheit und Beschreibung einer Größe nach ihrem Namen; `None`, wenn das Modell sie nicht
-/// kennt.
-fn groesse<E: Ebene>(m: Option<&Modell<E>>, name: &str) -> Option<(String, String)> {
-    let gefaltet = name.trim().to_lowercase();
-    m.and_then(|m| {
-        m.groessen()
-            .iter()
-            .find(|(_, g)| g.name().to_lowercase() == gefaltet)
-            .map(|(_, g)| {
-                (
-                    g.einheit().trim().to_owned(),
-                    g.beschreibung().unwrap_or_default().to_owned(),
-                )
-            })
-    })
-}
-
-/// Die Größen der Ebene als mögliche Spalten.
-fn spaltenwahl<E: Ebene>(m: Option<&Modell<E>>, tabellen: &[Variantentext]) -> Vec<Spaltenwahl> {
-    let Some(m) = m else {
-        return Vec::new();
-    };
-    let mut liste: Vec<Spaltenwahl> = m
-        .groessen()
-        .iter()
-        // Größen in Teilen haben einen Pfad; Spalte wird nur eine der Ebene.
-        .filter(|(_, g)| !g.name().contains(protokoll::PFAD_TRENNER))
-        .map(|(_, g)| Spaltenwahl {
-            name: g.name().to_owned(),
-            einheit: g.einheit().trim().to_owned(),
-            beschreibung: g.beschreibung().unwrap_or_default().to_owned(),
-            in_tabelle: tabellen
-                .iter()
-                .find(|t| {
-                    t.spalten
-                        .iter()
-                        .any(|s| s.name.eq_ignore_ascii_case(g.name()))
-                })
-                .map(|t| t.name.clone()),
-        })
-        .collect();
-    liste.sort_by_key(|g| g.name.to_lowercase());
-    liste
-}
-
-/// Baut die Tabellen fürs Protokoll.
-fn tabellen<E: Ebene>(
-    texte: &[Variantentext],
-    m: Option<&Modell<E>>,
-    meldungen: &[&Meldung],
-) -> Vec<Variantentabelle> {
-    texte
-        .iter()
-        .map(|t| {
-            let spalten: Vec<Variantenspalte> = t
-                .spalten
-                .iter()
-                .map(|s| {
-                    let andere = texte.iter().find(|o| o.name.eq_ignore_ascii_case(&s.name));
-                    let gefunden = groesse(m, &s.name);
-                    let bekannt = gefunden.is_some();
-                    let (einheit, beschreibung) = gefunden.unwrap_or_default();
-                    let art = match andere {
-                        Some(o) => {
-                            Spaltenart::Tabelle(o.zeilen.iter().map(|z| z.name.clone()).collect())
-                        }
-                        None if m.is_none_or(|m| {
-                            m.groessen()
-                                .iter()
-                                .any(|(_, g)| g.name().eq_ignore_ascii_case(&s.name))
-                        }) =>
-                        {
-                            Spaltenart::Groesse
-                        }
-                        None => Spaltenart::Unbekannt,
-                    };
-                    Variantenspalte {
-                        name: s.name.clone(),
-                        art,
-                        kopfeinheit: s.einheit.clone(),
-                        einheit,
-                        bekannt,
-                        beschreibung,
-                        stelle: textstelle(&s.stelle),
-                    }
-                })
-                .collect();
-            let mut vergeben = vec![false; meldungen.len()];
-            let zeilen = t
-                .zeilen
-                .iter()
-                .map(|z| Variantenzeile {
-                    name: z.name.clone(),
-                    stelle: textstelle(&z.stelle),
-                    zellen: z
-                        .zellen
-                        .iter()
-                        .map(|c| Variantenzelle {
-                            text: c.text.clone(),
-                            stelle: textstelle(&c.stelle),
-                            meldungen: meldungen
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, m)| trifft(m, &c.stelle))
-                                .map(|(i, m)| {
-                                    if let Some(v) = vergeben.get_mut(i) {
-                                        *v = true;
-                                    }
-                                    m.satz.clone()
-                                })
-                                .collect(),
-                        })
-                        .collect(),
-                    braucht: Vec::new(),
-                })
-                .collect();
-            // Was zwischen Kopf und letzter Zeile steht und keiner Zelle gehört.
-            let bis = t
-                .zeilen
-                .last()
-                .map_or(t.zeile, |z| z.stelle.zeile)
-                .max(t.zeile);
-            let rest = meldungen
-                .iter()
-                .zip(&vergeben)
-                .filter(|(m, v)| !**v && (t.zeile..=bis).contains(&m.stelle.zeile))
-                .map(|(m, _)| m.satz.clone())
-                .collect();
-            let bestimmt_von = texte
-                .iter()
-                .find(|o| {
-                    o.spalten
-                        .iter()
-                        .any(|s| s.name.eq_ignore_ascii_case(&t.name))
-                })
-                .map(|o| o.name.clone());
-            Variantentabelle {
-                name: t.name.clone(),
-                zeile: t.zeile,
-                zeilenzahl: t.zeilen.len(),
-                spalten,
-                zeilen,
-                lesbar: t.lesbar,
-                meldungen: rest,
-                am_punkt: None,
-                bestimmt_von,
-            }
-        })
-        .collect()
-}
+/// Vorgabe der Zeitgrenze einer Variantensuche.
+pub const FRIST_VARIANTEN: Duration = Duration::from_secs(20);
 
 impl Bestand {
-    /// Die Variantentabellen einer Ebene, wie sie im Text stehen.
+    /// Die Frage über die Achsen der Anfrage, höchstens [`FRIST_VARIANTEN`] lang.
     ///
     /// # Errors
-    /// Unbekannte Datei, unlesbarer Text oder unbekannter Baustein.
-    pub fn variantentabellen(
+    /// [`FrageFehler`] wie bei [`Bestand::frage`]; eine Achse, die sich nicht bilden lässt,
+    /// oder zu viele Kombinationen als Rechenfehler.
+    pub fn varianten(&self, anfrage: &VariantenAnfrage) -> Result<Variantenantwort, FrageFehler> {
+        self.varianten_mit_frist(anfrage, FRIST_VARIANTEN)
+    }
+
+    /// Wie [`Bestand::varianten`] mit eigener Zeitgrenze.
+    ///
+    /// # Errors
+    /// Wie [`Bestand::varianten`].
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Anfrage übersetzen, rechnen, Antwort übersetzen"
+    )]
+    pub fn varianten_mit_frist(
         &self,
-        anfrage: &Variantenanfrage,
-    ) -> Result<Variantenliste, EbenenFehler> {
-        let datei =
-            self.dateien
-                .get(&anfrage.datei)
-                .ok_or_else(|| EbenenFehler::UnbekannteDatei {
-                    datei: anfrage.datei.clone(),
-                })?;
-        let modell = datei.geladen.as_ref().map(|g| g.modell());
-        // Die Ebene steht in dieser Datei oder in einer genutzten.
-        let (ort, baustein) = match &anfrage.ebene {
-            Ebenenwahl::Oberste => (anfrage.datei.clone(), None),
-            Ebenenwahl::Baustein(b) => {
-                let ort = modell
-                    .and_then(|m| {
-                        let id = m.baustein_id(b.als_str())?;
-                        let nummer = m.baustein(id)?.datei().nummer();
-                        Some(crate::ebene::genutzte_datei(&anfrage.datei, m, nummer))
-                    })
-                    .unwrap_or_else(|| anfrage.datei.clone());
-                (ort, Some(b.als_str()))
-            }
-        };
-        let text = self
-            .dateien
-            .get(&ort)
-            .and_then(|d| d.text())
-            .ok_or_else(|| EbenenFehler::UnbekannteDatei { datei: ort.clone() })?;
-        let q = Quelltext::lies(text);
-        let texte = q
-            .variantentexte(baustein)
-            .map_err(|_| EbenenFehler::UnbekannterBaustein {
-                baustein: protokoll::BausteinName::neu(baustein.unwrap_or_default()),
-            })?;
-        let meldungen: Vec<&Meldung> = datei
-            .meldungen
-            .jetzt()
+        anfrage: &VariantenAnfrage,
+        frist: Duration,
+    ) -> Result<Variantenantwort, FrageFehler> {
+        let beginn = Instant::now();
+        let geladen = self.geladen(&anfrage.frage.modell)?;
+        let modell = geladen.modell();
+        let achsen = anfrage
+            .achsen
             .iter()
-            .filter(|m| m.datei == ort)
-            .collect();
-        let bearbeitbar = ort == anfrage.datei;
-        let (mut tabellen, groessen) = match (baustein, modell) {
-            (Some(b), Some(m)) => {
-                let innen = m
-                    .baustein_id(b)
-                    .and_then(|id| m.baustein(id))
-                    .map(wirknetz_kern::Baustein::beschreibung);
-                (
-                    tabellen(&texte, innen, &meldungen),
-                    spaltenwahl(innen, &texte),
-                )
+            .map(|a| achse(modell, a))
+            .collect::<Result<Vec<_>, _>>()?;
+        // Am Arbeitspunkt steht jede Achse ohne eigenen Wert auf ihrem ersten.
+        let mut frage = anfrage.frage.clone();
+        for (angabe, achse) in anfrage.achsen.iter().zip(&achsen) {
+            match (angabe, achse.wert(0)) {
+                (Achsenangabe::Tabelle { tabelle, .. }, Some(Achswert::Zeile(z))) => {
+                    if !frage.wahlen.iter().any(|w| w.auswahl == *tabelle) {
+                        let zeile = modell
+                            .auswahl_id(tabelle.als_str())
+                            .and_then(|t| modell.auswahl(t))
+                            .and_then(|t| t.zeilenname(z))
+                            .ok_or_else(intern)?;
+                        frage.waehle(protokoll::Wahl {
+                            auswahl: tabelle.clone(),
+                            zeile: protokoll::ZeilenName::neu(zeile),
+                        });
+                    }
+                }
+                (Achsenangabe::Groesse { groesse, .. }, Some(Achswert::Wert(x))) => {
+                    setze_bekannt(&mut frage, groesse, || x.to_string(), false);
+                }
+                _ => return Err(intern()),
             }
-            (_, m) => (tabellen(&texte, m, &meldungen), spaltenwahl(m, &texte)),
-        };
-        // Die Zeile des Arbeitspunkts (Punkte stehen auf der obersten Ebene).
-        let punkt = modell.and_then(|m| match &anfrage.punkt {
-            Some(p) => m.punkte().iter().find(|x| x.name() == p.als_str()),
-            None => m.punkte().first(),
-        });
-        if let (None, Some(m), Some(punkt)) = (baustein, modell, punkt) {
-            for &(a, zeile) in punkt.wahlen() {
-                let Some(auswahl) = m.auswahl(a) else {
-                    continue;
-                };
-                if let Some(t) = tabellen
-                    .iter_mut()
-                    .find(|t| t.name.eq_ignore_ascii_case(auswahl.name()))
-                {
-                    t.am_punkt = auswahl.zeilenname(zeile).map(ToOwned::to_owned);
+        }
+        // Eine stetige optimierte Größe ohne Wert startet nur aus dem Raster: Für die
+        // Prüfung steht ein Platzhalter da, der danach wieder herauskommt.
+        let mut ohne_wert = Vec::new();
+        if let Some(suche) = &anfrage.suche {
+            for o in &suche.optimiert {
+                if setze_bekannt(&mut frage, &o.groesse, || "1".to_owned(), false) {
+                    ohne_wert.push(o.groesse.clone());
                 }
             }
         }
-        if anfrage.kurz {
-            for t in &mut tabellen {
-                t.zeilen = Vec::new();
-                t.spalten = Vec::new();
-            }
+        let (
+            Vorbereitet {
+                geladen,
+                geprueft,
+                mut belegung,
+            },
+            _,
+        ) = self.bereite_vor_mit_zahl(&frage)?;
+        let id = |name: &GroesseName| {
+            geprueft
+                .groesse_id(name.als_str())
+                .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(name.clone())))
+        };
+        for name in &ohne_wert {
+            belegung.entferne(id(name)?);
         }
-        Ok(Variantenliste {
-            tabellen,
-            bearbeitbar,
-            groessen,
-            datei: ort,
+        let auftrag = match &anfrage.suche {
+            None => Variantenauftrag::Bereich,
+            Some(s) => Variantenauftrag::Suche {
+                ziel: s
+                    .ziel
+                    .as_ref()
+                    .map(|(g, r)| {
+                        Ok::<_, FrageFehler>(Ziel {
+                            groesse: id(g)?,
+                            richtung: match r {
+                                protokoll::Zielrichtung::Kleinstes => {
+                                    wirknetz_kern::Zielrichtung::Kleinstes
+                                }
+                                protokoll::Zielrichtung::Groesstes => {
+                                    wirknetz_kern::Zielrichtung::Groesstes
+                                }
+                            },
+                        })
+                    })
+                    .transpose()?,
+                frei: s
+                    .optimiert
+                    .iter()
+                    .map(|o| {
+                        let suchbereich = o
+                            .suchbereich
+                            .map(|b| Suchbereich::neu(b.unten, b.oben))
+                            .transpose()
+                            .map_err(|f| rechnen(&f.to_string()))?;
+                        Ok(Variiert {
+                            groesse: id(&o.groesse)?,
+                            suchbereich,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, FrageFehler>>()?,
+                auslegungsfaelle: s
+                    .auslegungsfaelle
+                    .iter()
+                    .map(|l| {
+                        let werte = l
+                            .werte
+                            .iter()
+                            .map(|(g, text)| {
+                                let x = lies_zahl(&protokoll::dezimalpunkt(text))
+                                    .map_err(|f| rechnen(&f.to_string()))?;
+                                Ok((id(g)?, x))
+                            })
+                            .collect::<Result<Vec<_>, FrageFehler>>()?;
+                        Ok(Auslegungsfall::neu(l.name.clone(), werte))
+                    })
+                    .collect::<Result<Vec<_>, FrageFehler>>()?,
+            },
+        };
+        let mut suche = Variantensuche::neu(&geprueft, &belegung, achsen, auftrag)
+            .map_err(|f| rechnen(&f.to_string()))?;
+        while !suche.ist_fertig() && beginn.elapsed() < frist {
+            suche.schritt();
+        }
+        let liste = suche.abbrechen();
+        let mut t = Uebersetzer::neu(geladen, &geprueft);
+        let einzeln = geprueft.gesucht_einzeln();
+        let gesucht = einzeln
+            .iter()
+            .map(|g| t.g(*g))
+            .collect::<Result<Vec<_>, _>>()?;
+        let nachweise = geprueft
+            .nachweise()
+            .iter()
+            .map(|b| t.b(*b))
+            .collect::<Result<Vec<_>, _>>()?;
+        let frei_ids: Vec<GroesseId> = match liste.auftrag() {
+            Variantenauftrag::Bereich => Vec::new(),
+            Variantenauftrag::Suche { frei, .. } => frei.iter().map(|v| v.groesse).collect(),
+        };
+        let frei = frei_ids
+            .iter()
+            .map(|g| t.g(*g))
+            .collect::<Result<Vec<_>, _>>()?;
+        let wert = |w: Achswert, art: Achsenart| -> Result<Achsenwert, FrageFehler> {
+            match (w, art) {
+                (Achswert::Zeile(z), Achsenart::Tabelle(a)) => {
+                    Ok(Achsenwert::Zeile(protokoll::ZeilenName::neu(
+                        modell
+                            .auswahl(a)
+                            .and_then(|t| t.zeilenname(z))
+                            .ok_or_else(intern)?,
+                    )))
+                }
+                (Achswert::Wert(x), Achsenart::Groesse(_)) => Ok(Achsenwert::Wert(x)),
+                _ => Err(intern()),
+            }
+        };
+        let achsen = liste
+            .achsen()
+            .iter()
+            .map(|a| {
+                Ok(Variantenachse {
+                    name: a.name().to_owned(),
+                    tabelle: matches!(a.art(), Achsenart::Tabelle(_)),
+                    werte: a
+                        .werte()
+                        .into_iter()
+                        .map(|w| wert(w, a.art()))
+                        .collect::<Result<_, FrageFehler>>()?,
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        let varianten = liste
+            .varianten()
+            .iter()
+            .map(|v| {
+                let wahl = v
+                    .wahl()
+                    .iter()
+                    .zip(liste.achsen())
+                    .map(|(w, a)| wert(*w, a.art()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let ergebnis = match v.ergebnis() {
+                    Ok(s) => Ok(Variantenergebnis {
+                        frei: frei_ids
+                            .iter()
+                            .map(|g| {
+                                s.frei()
+                                    .iter()
+                                    .find(|(f, _)| f == g)
+                                    .map_or(f64::NAN, |(_, x)| *x)
+                            })
+                            .collect(),
+                        werte: einzeln
+                            .iter()
+                            .map(|g| s.wert(*g).unwrap_or(f64::NAN))
+                            .collect(),
+                        nachweise: s
+                            .nachweise()
+                            .iter()
+                            .map(|n| Variantennachweis {
+                                wert: crate::verlauf::nachweiswert(&n.wert),
+                                auslegungsfall: n.auslegungsfall,
+                                verletzung: n.verletzung,
+                                haelt: n.haelt(),
+                            })
+                            .collect(),
+                        ziel: s.ziel(),
+                        zulaessig: s.zulaessig(),
+                        groesste_verletzung: s.groesste_verletzung(),
+                    }),
+                    Err(Variantengrund::Struktur(f)) => Err(struktur_fehler(f, Some(modell))),
+                    Err(Variantengrund::Rechnen(f)) => Err(rechen_fehler(f)),
+                    Err(Variantengrund::Suche(f)) => Err(rechnen(&f.to_string())),
+                };
+                Ok(Variantenzeile {
+                    nummer: v.nummer(),
+                    wahl,
+                    ergebnis,
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        let platz = |v: Option<&wirknetz_kern::Variante>| {
+            v.and_then(|v| {
+                liste
+                    .varianten()
+                    .iter()
+                    .position(|w| w.nummer() == v.nummer())
+            })
+        };
+        let beste_je_wert = (0..liste.achsen().len())
+            .map(|k| {
+                liste
+                    .beste_je_wert(k)
+                    .into_iter()
+                    .map(|(_, v)| platz(v))
+                    .collect()
+            })
+            .collect();
+        Ok(Variantenantwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
+            achsen,
+            frei,
+            gesucht,
+            nachweise,
+            kombinationen: liste.kombinationen(),
+            vollstaendig: liste.vollstaendig(),
+            abgebrochen: liste.abgebrochen(),
+            beste: platz(liste.beste()),
+            kleinste_verletzung: platz(liste.kleinste_verletzung()),
+            beste_je_wert,
+            varianten,
+            verzeichnis: t.verzeichnis(),
         })
+    }
+}
+
+/// Die Achse des Kerns zu einer Angabe.
+fn achse(modell: &Modell, angabe: &Achsenangabe) -> Result<DiskreteAchse, FrageFehler> {
+    match angabe {
+        Achsenangabe::Tabelle { tabelle, zeilen } => {
+            let id = modell
+                .auswahl_id(tabelle.als_str())
+                .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Auswahl(tabelle.clone())))?;
+            let t = modell.auswahl(id).ok_or_else(intern)?;
+            let nummern = zeilen
+                .iter()
+                .map(|z| {
+                    t.zeile(z.als_str()).ok_or_else(|| {
+                        FrageFehler::UnbekannteKennung(Kennung::Zeile(protokoll::Wahl {
+                            auswahl: tabelle.clone(),
+                            zeile: z.clone(),
+                        }))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let teilmenge = (!nummern.is_empty()).then_some(nummern);
+            DiskreteAchse::tabelle(modell, id, teilmenge).map_err(|f| rechnen(&f.to_string()))
+        }
+        Achsenangabe::Groesse { groesse, von, bis } => {
+            let id = modell
+                .groesse_id(groesse.als_str())
+                .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(groesse.clone())))?;
+            let g = modell.groesse(id).ok_or_else(intern)?;
+            let spanne = if von.trim().is_empty() && bis.trim().is_empty() {
+                None
+            } else {
+                let text = format!(
+                    "{}..{}",
+                    protokoll::dezimalpunkt(von.trim()),
+                    protokoll::dezimalpunkt(bis.trim())
+                );
+                Some(
+                    wirknetz_kern::wertangabe::lies_spanne(&text, g)
+                        .ok_or_else(|| rechnen(&text))?
+                        .map_err(|f| rechnen(&f.to_string()))?,
+                )
+            };
+            DiskreteAchse::groesse(modell, id, spanne).map_err(|f| rechnen(&f.to_string()))
+        }
+    }
+}
+
+/// Setzt eine Größe der Frage bekannt mit `wert`, wenn sie keinen Wert hat (oder nicht
+/// bekannt ist); `true`, wenn gesetzt. `ersetzen` setzt auch über einen Wert.
+fn setze_bekannt(
+    frage: &mut protokoll::Frage,
+    groesse: &GroesseName,
+    wert: impl FnOnce() -> String,
+    ersetzen: bool,
+) -> bool {
+    if let Some(e) = frage.groessen.iter_mut().find(|e| e.groesse == *groesse) {
+        if let Rolle::Bekannt(text) = &e.rolle
+            && !text.trim().is_empty()
+            && !ersetzen
+        {
+            return false;
+        }
+        e.rolle = Rolle::Bekannt(wert());
+    } else {
+        frage.groessen.push(protokoll::Eintrag {
+            groesse: groesse.clone(),
+            rolle: Rolle::Bekannt(wert()),
+        });
+    }
+    true
+}
+
+fn rechnen(text: &str) -> FrageFehler {
+    FrageFehler::Rechnen {
+        betroffen: crate::frage::betroffen(&[], &[]),
+        text: text.to_owned(),
+    }
+}
+
+fn intern() -> FrageFehler {
+    FrageFehler::Intern {
+        text: "Variantensuche".to_owned(),
     }
 }

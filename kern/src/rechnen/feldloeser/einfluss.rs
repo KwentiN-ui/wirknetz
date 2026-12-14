@@ -327,7 +327,7 @@ impl Ort<'_, '_> {
                 rechnung
                     .plaene
                     .get(*p)
-                    .is_some_and(|plan| self.gitter.contains_key(&plan.lauf))
+                    .is_some_and(|plan| self.gitter.contains_key(&plan.netz))
             })
             .collect();
         if !offen.is_empty() {
@@ -513,7 +513,7 @@ impl Ort<'_, '_> {
                 let plan = rechnung.plaene.get(nr).ok_or_else(intern)?;
                 let laenge = self
                     .gitter
-                    .get(&plan.lauf)
+                    .get(&plan.netz)
                     .map(|g| g.werte.len())
                     .ok_or_else(intern)?;
                 let stueck = x.get(versatz..versatz + laenge).ok_or_else(intern)?;
@@ -569,7 +569,7 @@ impl Ort<'_, '_> {
                 rechnung
                     .plaene
                     .get(*p)
-                    .is_some_and(|plan| self.gitter.contains_key(&plan.lauf))
+                    .is_some_and(|plan| self.gitter.contains_key(&plan.netz))
             })
             .collect();
         let mut kopie = rechnung.clone();
@@ -698,11 +698,10 @@ impl Ort<'_, '_> {
         feld: GroesseId,
     ) -> Option<Vec<Verlaufsableitung>> {
         let modell = self.frage.modell();
-        let Some(crate::feld::Feldrolle::Feld(l)) = modell.feldrolle(feld) else {
-            return None;
-        };
-        let nr = rechnung.plaene.iter().position(|p| p.lauf == l)?;
+        let n = modell.feldsystem().netz_von(feld)?;
+        let nr = rechnung.plaene.iter().position(|p| p.netz == n)?;
         let plan = rechnung.plaene.get(nr)?;
+        let l = plan.lauf;
         let o = plan.platz(feld, 0, "").ok()?;
         let Umgebung {
             aufbau,
@@ -810,16 +809,14 @@ impl Ort<'_, '_> {
     ) -> Option<Vec<Nachweisableitung>> {
         let modell = self.frage.modell();
         // Die Laufgröße: die eines Verlaufs, den eine Seite an der Stelle liest.
-        let l = links
+        let n = links
             .groessen()
             .iter()
             .chain(rechts.groessen().iter())
-            .find_map(|g| match modell.feldrolle(*g) {
-                Some(crate::feld::Feldrolle::Feld(l)) => Some(l),
-                _ => None,
-            })?;
-        let nr = rechnung.plaene.iter().position(|p| p.lauf == l)?;
+            .find_map(|g| modell.feldsystem().netz_von(*g))?;
+        let nr = rechnung.plaene.iter().position(|p| p.netz == n)?;
         let plan = rechnung.plaene.get(nr)?;
+        let l = plan.lauf;
         let n_ort = self.werte.len();
         let formeln: Vec<super::Formel> = [links, rechts]
             .iter()
@@ -971,7 +968,7 @@ impl Ort<'_, '_> {
         let fest = &self.gitter;
         for &nr in aktiv {
             let plan = rechnung.plaene.get(nr).ok_or_else(intern)?;
-            let loesung = fest.get(&plan.lauf).ok_or_else(intern)?;
+            let loesung = fest.get(&plan.netz).ok_or_else(intern)?;
             aktiv_versatz.push((nr, stand.gitter.len()));
             stand.gitter.extend_from_slice(&loesung.werte);
             let mut lage = loesung.lage.clone();
@@ -1011,7 +1008,7 @@ impl Ort<'_, '_> {
         let mut spalte = gitterspalten + schwanz.len();
         for &nr in eingang {
             let plan = rechnung.plaene.get(nr).ok_or_else(intern)?;
-            let loesung = fest.get(&plan.lauf).ok_or_else(intern)?;
+            let loesung = fest.get(&plan.netz).ok_or_else(intern)?;
             eingang_versatz.push((nr, spalte));
             for k in 0..loesung.werte.len() {
                 eingaenge.push(Eingang::Gitter {
@@ -1078,7 +1075,7 @@ impl Ort<'_, '_> {
             stand.geometrie.insert(nr, geo);
         }
         for (nr, plan) in rechnung.plaene.iter().enumerate() {
-            if let (false, Some(g)) = (stand.geometrie.contains_key(&nr), fest.get(&plan.lauf)) {
+            if let (false, Some(g)) = (stand.geometrie.contains_key(&nr), fest.get(&plan.netz)) {
                 stand.geometrie.insert(nr, g.geometrie.clone());
             }
         }

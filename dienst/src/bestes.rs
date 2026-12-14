@@ -5,9 +5,9 @@
 use std::time::{Duration, Instant};
 
 use protokoll::{
-    ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, FrageFehler,
-    Freiwert, GroesseName, Guete, Kennung, Loesbarkeitsgrenze, Nachweiswert, Rand, Randherkunft,
-    Rolle, Suchrand, Verletzt, Vorschlag, Vorschlagsnachweis, Zielrichtung,
+    ARBEITSPUNKT, AuswahlName, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend,
+    FrageFehler, Freiwert, GroesseName, Guete, Kennung, Loesbarkeitsgrenze, Nachweiswert, Rand,
+    Randherkunft, Rolle, Suchrand, Verletzt, Vorschlag, Vorschlagsnachweis, Zielrichtung,
 };
 use wirknetz_kern::{
     Auslegungsfall, Belegung, BestesFrage, GepruefteFrage, GroesseId, Mehrstand, Mehrstart, Ort,
@@ -522,7 +522,10 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
         K::FreieNichtBekannt { name } => BestesFehler::FreieNichtBekannt { groesse: g(name) },
         K::FreieOhneBereich { name } => BestesFehler::FreieOhneBereich { groesse: g(name) },
         K::FreieBereichOffen { name, .. } => BestesFehler::FreieBereichOffen { groesse: g(name) },
-        K::FreieDiskret { name } => BestesFehler::FreieDiskret { groesse: g(name) },
+        K::FreieIstAchse { name, tabelle } => BestesFehler::FreieIstAchse {
+            groesse: g(name),
+            tabelle: tabelle.map(AuswahlName::neu),
+        },
         K::ZielOhneFreie { name } => BestesFehler::ZielOhneFreie { ziel: g(name) },
         K::UnterStaerke { bloecke } => BestesFehler::UnterStaerke {
             bloecke: bloecke.iter().map(kennung).collect(),

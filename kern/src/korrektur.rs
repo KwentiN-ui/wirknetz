@@ -109,6 +109,10 @@ pub enum Ersetzungsart {
     /// Die Spanne einer Laufgröße im Baustein hinter ihrer Einheit: ` 0..L`
     /// ([`crate::feld`]).
     SpanneErgaenzen,
+    /// Eine neue Achse, die hinter einer Teilmenge als Zeile gelesen wurde, in eine eigene
+    /// Zeile desselben Worts: `range Werkstoff = S235, S355, Form` wird `range Werkstoff =
+    /// S235, S355` und darunter `range Form`.
+    NeueAchsenzeile,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -706,6 +710,9 @@ impl Verzeichnis {
             }
             _ => return Vec::new(),
         };
+        if let Fragehindernis::NeueAchseNachTeilmenge { .. } = hindernis {
+            return self.neue_achsenzeile(hinweis.stelle).into_iter().collect();
+        }
         let ganz = match hindernis {
             Fragehindernis::UnbekannteGroesse { .. }
             | Fragehindernis::UnbekannteAuswahl { .. }
@@ -716,6 +723,36 @@ impl Verzeichnis {
             _ => return Vec::new(),
         };
         self.aehnliche_an(hinweis.stelle, ganz, false, quelle)
+    }
+
+    /// Schneidet die Zeile ab dem Komma vor dem Glied an `glied` ab und setzt den Rest in
+    /// eine neue Zeile darunter, mit demselben Einzug und Wort. `None`, wenn vor dem Glied
+    /// kein Komma steht.
+    fn neue_achsenzeile(&self, glied: Stelle) -> Option<Korrektur> {
+        let zeile = self.zeile(glied.zeile)?;
+        let inhalt: Vec<char> = ohne_kommentar(zeile).trim_end().chars().collect();
+        let ab = glied.spalte.checked_sub(1)?;
+        let komma = inhalt.get(..ab)?.iter().rposition(|&c| c == ',')?;
+        let einzug: String = zeile.chars().take_while(|c| c.is_whitespace()).collect();
+        let nach_einzug: String = inhalt.iter().skip(einzug.chars().count()).collect();
+        let wort = nach_einzug.split_whitespace().next()?;
+        // Der Abstand hinter dem Wort wie in der Zeile, damit die Glieder untereinander stehen.
+        let abstand: String = nach_einzug
+            .get(wort.len()..)?
+            .chars()
+            .take_while(|c| c.is_whitespace())
+            .collect();
+        let rest: String = inhalt.get(ab..)?.iter().collect();
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::NeueAchsenzeile,
+            stelle: Stelle {
+                datei: Datei::HAUPT,
+                zeile: glied.zeile,
+                spalte: komma + 1,
+                laenge: inhalt.len() - komma,
+            },
+            text: format!("\n{einzug}{wort}{abstand}{rest}"),
+        })
     }
 
     /// ` 0..L` hinter die Einheit einer Laufgröße ohne Spanne im Baustein.
