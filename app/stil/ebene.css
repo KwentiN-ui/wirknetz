@@ -10,7 +10,8 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .pfad-trenner { color: var(--blass); }
 .ebene-titel { margin-left: 0.8rem; color: var(--leise); }
 .ebene-rahmen { position: relative; flex: 1; min-height: 12rem; border: 1px solid var(--linie); overflow: hidden; }
-.ebene-feld { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; touch-action: none; cursor: grab; background: #fff; }
+.ebene-feld { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; touch-action: none; cursor: default; background: #fff; }
+.ebene-feld.schwenkt { cursor: grabbing; }
 .ebene-feld svg { display: block; pointer-events: none; }
 .ebene-svg { user-select: none; font-size: 12px; }
 .ebene-svg .kante, .ebene-svg polyline { fill: none; stroke: #9aa0a6; stroke-width: 1.2; }

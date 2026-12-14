@@ -419,8 +419,8 @@ pub fn Ebenenansicht(
                 if bearbeiten {
                     werkstatt::SymbolWerkstatt { lage: lage.clone() }
                     p { class: "ebene-hilfe leise",
-                        {t!("N: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: Ansicht verschieben · Umschalt: mehrere wählen · Entf · Strg+Z · Strg+K: suchen · Doppelklick ins Leere: alles zeigen",
-                            "N: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move the view · Shift: select several · Del · Ctrl+Z · Ctrl+K: search · double-click on empty space: show all")}
+                        {t!("N: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: Rahmen wählen · mittlere oder rechte Taste ziehen: Ansicht verschieben · Umschalt: dazu wählen · Entf · Strg+Z · Strg+K: suchen · Doppelklick ins Leere: alles zeigen",
+                            "N: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: box select · drag with middle or right button: move the view · Shift: add to selection · Del · Ctrl+Z · Ctrl+K: search · double-click on empty space: show all")}
                     }
                 }
             }
@@ -554,8 +554,10 @@ struct Druck {
     treffer: Treffer,
     /// Kamera beim Drücken (zum Verschieben).
     kamera: Kamera,
-    /// Beim Bearbeiten: was das Ziehen tut (ohne: schwenken).
+    /// Was Ziehen mit der linken Taste tut: Linie oder Rahmen.
     geste: Option<Geste>,
+    /// Mittlere oder rechte Taste: Ziehen schwenkt die Ansicht.
+    schwenkt: bool,
 }
 
 /// Das Bild einer vorbereiteten Lage: Kamera, Auswahl, Zeiger.
@@ -601,6 +603,12 @@ fn Lagebild(
             .as_ref()
             .filter(|d| d.ziehen.ist_gezogen())
             .and_then(|d| d.geste.clone())
+    });
+    let schwenkt = use_memo(move || {
+        druck
+            .read()
+            .as_ref()
+            .is_some_and(|d| d.schwenkt && d.ziehen.ist_gezogen())
     });
     let sicht = use_memo(move || {
         let (w, h) = mass();
@@ -880,35 +888,41 @@ fn Lagebild(
     let drueck = {
         let treffer_bei = treffer_bei.clone();
         move |e: PointerEvent| {
-            if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
-                return;
-            }
+            use dioxus::html::input_data::MouseButton;
             let p = schirmpunkt(e.data().as_ref());
             let k = *kamera.peek();
-            let t = treffer_bei(p, bearbeiten);
-            let lp = k.zur_lage(p);
-            let geste = if bearbeiten {
-                match &t {
-                    Treffer::Anfasser(n) => Some(Geste::Linie {
-                        von: Quelle::Knoten(*n),
-                        bis: lp,
-                    }),
-                    Treffer::Platz { teil, innen } => Some(Geste::Linie {
-                        von: Quelle::Platz {
-                            teil: *teil,
-                            innen: innen.clone(),
-                        },
-                        bis: lp,
-                    }),
-                    Treffer::Grund if e.modifiers().shift() => {
-                        Some(Geste::Rahmen { start: lp, bis: lp })
-                    }
-                    // Die Anordnung folgt allein aus den Beziehungen: Ein Knoten lässt sich
-                    // nicht verschieben, Ziehen schwenkt das Bild.
-                    Treffer::Knoten(_) | Treffer::Grund => None,
+            // Mittlere oder rechte Taste schwenkt (wie in OMEdit und CAD); die linke wählt.
+            let schwenkt = match e.trigger_button() {
+                Some(MouseButton::Primary) => false,
+                Some(MouseButton::Auxiliary | MouseButton::Secondary) => {
+                    // Kein Einfügen oder Rollen per Mittelklick.
+                    e.prevent_default();
+                    true
                 }
+                _ => return,
+            };
+            let t = if schwenkt {
+                Treffer::Grund
             } else {
-                None
+                treffer_bei(p, bearbeiten)
+            };
+            let lp = k.zur_lage(p);
+            let geste = match &t {
+                _ if schwenkt => None,
+                Treffer::Anfasser(n) if bearbeiten => Some(Geste::Linie {
+                    von: Quelle::Knoten(*n),
+                    bis: lp,
+                }),
+                Treffer::Platz { teil, innen } if bearbeiten => Some(Geste::Linie {
+                    von: Quelle::Platz {
+                        teil: *teil,
+                        innen: innen.clone(),
+                    },
+                    bis: lp,
+                }),
+                // Die Anordnung folgt allein aus den Beziehungen: Ein Knoten lässt sich
+                // nicht verschieben. Links ziehen spannt überall sonst einen Rahmen auf.
+                _ => Some(Geste::Rahmen { start: lp, bis: lp }),
             };
             if ueber.peek().is_some() {
                 ueber.set(None);
@@ -918,6 +932,7 @@ fn Lagebild(
                 treffer: t,
                 kamera: k,
                 geste,
+                schwenkt,
             }));
         }
     };
@@ -933,9 +948,7 @@ fn Lagebild(
                     Some(Geste::Linie { von, .. }) => Some(Geste::Linie { von, bis: lp }),
                     Some(Geste::Rahmen { start, .. }) => Some(Geste::Rahmen { start, bis: lp }),
                     None => {
-                        if z.ist_gezogen()
-                            && matches!(d.treffer, Treffer::Grund | Treffer::Knoten(_))
-                        {
+                        if d.schwenkt && z.ist_gezogen() {
                             kamera.set(d.kamera.geschwenkt(p.x - z.ab.x, p.y - z.ab.y));
                         }
                         None
@@ -969,6 +982,10 @@ fn Lagebild(
             let Some(d) = druck.take() else {
                 return;
             };
+            // Mittlere oder rechte Taste: nur schwenken, nie wählen.
+            if d.schwenkt {
+                return;
+            }
             if d.ziehen.ist_gezogen() {
                 let Some(geste) = d.geste else {
                     return;
@@ -994,10 +1011,14 @@ fn Lagebild(
                         drop(stand);
                         let drin =
                             treffer::im_rahmen(&b.lage, start, bis, |i| b.sichtbar(i, ba, ia));
-                        let neu = auswahl
-                            .peek()
-                            .clone()
-                            .mit(drin.iter().filter_map(|n| b.namen.get(*n).cloned()));
+                        // Mit Umschalt (oder Strg) kommt der Rahmen dazu, sonst ersetzt er.
+                        let m = e.modifiers();
+                        let alt = if m.shift() || m.ctrl() || m.meta() {
+                            auswahl.peek().clone()
+                        } else {
+                            Auswahl::default()
+                        };
+                        let neu = alt.mit(drin.iter().filter_map(|n| b.namen.get(*n).cloned()));
                         auswahl.set(neu);
                     }
                 }
@@ -1080,7 +1101,7 @@ fn Lagebild(
                 div { class: "ablage-hinweis", {t!("Loslassen setzt hier ein Teil ein", "Release to insert a part here")} }
             }
             div {
-                class: "ebene-feld",
+                class: if schwenkt() { "ebene-feld schwenkt" } else { "ebene-feld" },
                 onresize: move |e| {
                     if let Ok(s) = e.get_content_box_size() {
                         let neu = (s.width, s.height);

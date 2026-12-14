@@ -3,8 +3,9 @@
 //! die Ebene und schickt dann im Webview schnelle Folgen von Rad- und Zeigerereignissen an
 //! die Zeichenfläche, wie eine Maus mit hoher Abtastrate. Gemessen wird in Millisekunden:
 //! wie lange das Abschicken aller Ereignisse den Webview blockiert und wann das Bild den
-//! letzten Stand zeigt. Jede Messung geht als Zeile `MESSUNG …` auf die Standardausgabe,
-//! danach `FERTIG`.
+//! letzten Stand zeigt. Geschwenkt wird mit der mittleren Taste; `rahmen` prüft vorab die
+//! Rechteckauswahl mit der linken. Jede Messung geht als Zeile `MESSUNG …` auf die
+//! Standardausgabe, danach `FERTIG`.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -55,7 +56,7 @@ const r = feld.getBoundingClientRect();
 const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
 const vorher = g.getAttribute('transform');
 const zeiger = (typ, x, y, knopf) => feld.dispatchEvent(new PointerEvent(typ, {
-  bubbles: true, clientX: x, clientY: y, button: knopf, buttons: knopf === 0 ? 1 : 0,
+  bubbles: true, clientX: x, clientY: y, button: knopf, buttons: knopf === 1 ? 4 : knopf === 0 ? 1 : 0,
   pointerId: 1, pointerType: 'mouse', isPrimary: true }));
 const t0 = performance.now();
 if (art === 'rad') {
@@ -66,27 +67,40 @@ if (art === 'rad') {
   feld.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true,
     clientX: cx, clientY: cy, deltaY: -53, deltaMode: 0 }));
 } else if (art === 'ziehen') {
-  zeiger('pointerdown', cx, cy, 0);
-  for (let i = 1; i <= n; i++) zeiger('pointermove', cx + i, cy + i / 2, 0);
-  zeiger('pointerup', cx + n, cy + n / 2, 0);
+  // Schwenken mit der mittleren Taste.
+  zeiger('pointerdown', cx, cy, 1);
+  for (let i = 1; i <= n; i++) zeiger('pointermove', cx + i, cy + i / 2, 1);
+  zeiger('pointerup', cx + n, cy + n / 2, 1);
+} else if (art === 'rahmen') {
+  // Links über das ganze Feld ziehen: Rahmen wählt alles darin, die Sicht bleibt stehen.
+  zeiger('pointerdown', r.left + 2, r.top + 2, 0);
+  for (let i = 1; i <= n; i++) {
+    zeiger('pointermove', r.left + 2 + i * (r.width - 4) / n, r.top + 2 + i * (r.height - 4) / n, 0);
+  }
+  zeiger('pointerup', r.right - 2, r.bottom - 2, 0);
+  await new Promise(a => setTimeout(a, 300));
+  dioxus.send(JSON.stringify({ art, gewaehlt: document.querySelectorAll('.ebene-feld .knoten.gewaehlt').length,
+    knoten: document.querySelectorAll('.ebene-feld .knoten').length,
+    bewegt: vorher !== g.getAttribute('transform') }));
+  return;
 } else if (art === 'rad_takt' || art === 'ziehen_takt') {
   // Ein Ereignis je Bild, wie bei echter Bedienung: Zeit vom Ereignis, bis das Bild es zeigt.
   const lies = () => document.querySelector('.ebene-feld svg > g')?.getAttribute('transform');
   const wartezeiten = [];
-  if (art === 'ziehen_takt') zeiger('pointerdown', cx, cy, 0);
+  if (art === 'ziehen_takt') zeiger('pointerdown', cx, cy, 1);
   for (let i = 1; i <= n; i++) {
     const alt = lies(), a = performance.now();
     if (art === 'rad_takt') {
       feld.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true,
         clientX: cx, clientY: cy, deltaY: (i % 2 ? 1 : -1) * 53, deltaMode: 0 }));
     } else {
-      zeiger('pointermove', cx + 5 * i, cy + 2 * i, 0);
+      zeiger('pointermove', cx + 5 * i, cy + 2 * i, 1);
     }
     let k = 0;
     while (lies() === alt && k++ < 60) await new Promise(r => requestAnimationFrame(r));
     wartezeiten.push(performance.now() - a);
   }
-  if (art === 'ziehen_takt') zeiger('pointerup', cx + 5 * n, cy + 2 * n, 0);
+  if (art === 'ziehen_takt') zeiger('pointerup', cx + 5 * n, cy + 2 * n, 1);
   wartezeiten.sort((x, y) => x - y);
   const t = performance.now();
   dioxus.send(JSON.stringify({ art, n, gesamt_ms: +(t - t0).toFixed(1),
@@ -146,6 +160,7 @@ async fn ablauf(f: &Fensterzustand) {
     }
     tokio::time::sleep(Duration::from_millis(1500)).await;
     for (art, n) in [
+        ("rahmen", 20),
         ("rad", 200),
         ("ziehen", 300),
         ("zeigen", 300),
