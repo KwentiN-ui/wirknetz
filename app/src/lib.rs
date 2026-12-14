@@ -49,6 +49,15 @@ const STIL: &str = concat!(
 /// Das Symbol der App (aus `app/symbole/`, Quelle `wirknetz.svg`).
 const SYMBOL: &[u8] = include_bytes!("../symbole/256x256.png");
 
+/// Ob die Webview unter Wayland nativ läuft (`WIRKNETZ_WAYLAND=1`). Ohne den Schalter
+/// gilt die Vorgabe von Dioxus: `XWayland` und `WebKit` ohne DMA-BUF, weil das mit manchen
+/// Treibern sonst leer bleibt. Dieser Umweg kopiert aber jedes Bild über den Prozessor
+/// und kann Zoomen und Schwenken spürbar ruckeln lassen; mit dem Schalter zeichnet `WebKit`
+/// direkt über die Grafikkarte.
+fn wayland_nativ() -> bool {
+    std::env::var_os("WIRKNETZ_WAYLAND").is_some_and(|w| w == "1")
+}
+
 /// Startet die App: Einstellungen lesen, erstes Fenster öffnen. Kehrt erst zurück, wenn
 /// das letzte Fenster zu ist.
 pub fn starte() {
@@ -79,7 +88,8 @@ pub fn starte() {
         // Kein Menü der Webview: Die App hat ihre eigene Kopfleiste.
         .with_menu(None)
         .with_disable_context_menu(true)
-        .with_background_color((255, 255, 255, 255));
+        .with_background_color((255, 255, 255, 255))
+        .with_disable_dma_buf_on_wayland(!wayland_nativ());
     // Das Symbol der App auch im Fenster und in der Taskleiste (unter Windows kommt es
     // zusätzlich aus dem Installer). Lässt es sich nicht lesen, bleibt das Standardsymbol.
     match dioxus::desktop::icon_from_memory::<dioxus::desktop::tao::window::Icon>(SYMBOL) {
