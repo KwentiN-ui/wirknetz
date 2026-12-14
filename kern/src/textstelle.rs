@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn spalten_in_zeichen() {
-        let text = "quantity a [1]\r\nblock Größe: ä = b\n\tx";
+        let text = "quantity a [1] 0..\r\nblock Größe: ä = b\n\tx";
         let karte = Karten::neu([text]);
         let ae = text.find('ä').unwrap();
         let s = karte.stelle(&text[ae..ae + 'ä'.len_utf8()]);

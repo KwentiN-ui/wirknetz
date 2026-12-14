@@ -92,14 +92,14 @@ fn zelle_setzen_aendert_nur_die_zahl() {
 
 #[test]
 fn zelle_behaelt_abstaende_und_kommentar() {
-    let text = "quantity a [1]\nquantity b [1]\ncatalog K: a , b\r\n\tx :  1 ,\t2   # eins\r\n\
+    let text = "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a , b\r\n\tx :  1 ,\t2   # eins\r\n\
                 # dazwischen\r\n\n\ty: 3, 2*pi\r\n";
     let mut q = Quelltext::lies(text);
     q.setze_katalogzelle(None, "K", "x", "b", "2.5").unwrap();
     q.setze_katalogzelle(None, "K", "y", "a", "1/3").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1]\nquantity b [1]\ncatalog K: a , b\r\n\tx :  1 ,\t2.5   # eins\r\n\
+        "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a , b\r\n\tx :  1 ,\t2.5   # eins\r\n\
          # dazwischen\r\n\n\ty: 1/3, 2*pi\r\n"
     );
     modell(&q);
@@ -354,7 +354,7 @@ fn zeile_entfernen_nimmt_die_spalte_aus_der_stufentabelle() {
 
 #[test]
 fn zeile_in_einer_bedingung_bleibt() {
-    let text = "quantity a [1]\nchoice Lager: fest, los\npoint P: Lager = fest, a = 1\n\
+    let text = "quantity a [1] 0..\nchoice Lager: fest, los\npoint P: Lager = fest, a = 1\n\
                 cases F:\n  if Lager is fest: a = 1\n  else: a = 2\n";
     let mut q = Quelltext::lies(text);
     modell(&q);
@@ -381,19 +381,19 @@ fn zeile_in_einer_bedingung_bleibt() {
 
 #[test]
 fn zeile_entfernen_nimmt_den_kommentar_darueber_mit() {
-    let text = "quantity a [1]\ncatalog K: a\n  x: 1\n  # die zweite\n  y: 2\n\n  z: 3\n\npoint P: a = 1\n";
+    let text = "quantity a [1] 0..\ncatalog K: a\n  x: 1\n  # die zweite\n  y: 2\n\n  z: 3\n\npoint P: a = 1\n";
     let mut q = Quelltext::lies(text);
     q.entferne_katalogzeile(None, "K", "y").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1]\ncatalog K: a\n  x: 1\n\n  z: 3\n\npoint P: a = 1\n"
+        "quantity a [1] 0..\ncatalog K: a\n  x: 1\n\n  z: 3\n\npoint P: a = 1\n"
     );
     rund(&q);
     // Die letzte Zeile des Stücks: Die Leerzeile davor steht danach hinter dem Katalog.
     q.entferne_katalogzeile(None, "K", "z").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1]\ncatalog K: a\n  x: 1\n\n\npoint P: a = 1\n"
+        "quantity a [1] 0..\ncatalog K: a\n  x: 1\n\n\npoint P: a = 1\n"
     );
     modell(&q);
     assert_eq!(
@@ -593,8 +593,9 @@ fn ablehnungen_aendern_nichts() {
     assert_eq!(q, vorher);
 
     // Ein Katalog mit einer unvollständigen Zeile wird im Text berichtigt.
-    let mut q =
-        Quelltext::lies("quantity a [1]\nquantity b [1]\ncatalog K: a, b\n  x: 1\n  y: 1, 2\n");
+    let mut q = Quelltext::lies(
+        "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a, b\n  x: 1\n  y: 1, 2\n",
+    );
     let vorher = q.clone();
     assert_eq!(
         q.setze_katalogzelle(None, "K", "y", "a", "3"),
@@ -607,7 +608,7 @@ fn ablehnungen_aendern_nichts() {
 
 #[test]
 fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
-    let text = "quantity a [1]\nquantity b [1]\nchoice Lager : fest,  los  # Art\nsteps S: a over b per Lager\n  per: fest, los\n  upto 1: 2, 3\npoint P: a = 1, Lager = los\n";
+    let text = "quantity a [1] 0..\nquantity b [1] 0..\nchoice Lager : fest,  los  # Art\nsteps S: a over b per Lager\n  per: fest, los\n  upto 1: 2, 3\npoint P: a = 1, Lager = los\n";
     let mut q = Quelltext::lies(text);
     modell(&q);
     q.fuege_katalogzeile_ein(None, "Lager", "schwimmend", &[], Zeilenort::AmEnde, None)
@@ -669,7 +670,7 @@ fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
 
 #[test]
 fn katalog_im_baustein_und_einspaltig() {
-    let text = "component Rohr\n    port d [m]\n    quantity DN [1]\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n";
+    let text = "component Rohr\n    port d [m] 0..\n    quantity DN [1] 0..\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n";
     let mut q = Quelltext::lies(text);
     modell(&q);
     q.fuege_katalogzeile_ein(
@@ -687,7 +688,7 @@ fn katalog_im_baustein_und_einspaltig() {
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "component Rohr\n    port d [m]\n    quantity DN [1]\n    catalog Reihe: d, DN\n        DN25: 0.0285, 25\n        DN40: 0.0431, 40\n        DN50: 54.5e-3, 50\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n"
+        "component Rohr\n    port d [m] 0..\n    quantity DN [1] 0..\n    catalog Reihe: d, DN\n        DN25: 0.0285, 25\n        DN40: 0.0431, 40\n        DN50: 54.5e-3, 50\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n"
     );
     modell(&q);
     // Die Wahl über den Pfad des Teils wird gemeldet.
@@ -805,7 +806,7 @@ fn stellen_der_zellen() {
 #[test]
 fn zeile_umbenennen_nimmt_punkt_frage_und_faelle_mit() {
     let mit_faellen = format!(
-        "{KRAN}\nquantity zuschlag [1]\ncases Zuschlag:\n  if Werkstoff is S355: zuschlag = 1.1\n  else: zuschlag = 1\n"
+        "{KRAN}\nquantity zuschlag [1] 0..\ncases Zuschlag:\n  if Werkstoff is S355: zuschlag = 1.1\n  else: zuschlag = 1\n"
     );
     let mit_faellen = mit_faellen.replace("Werkstoff = S235, Q", "Werkstoff = S355, Q");
     let dateien: BTreeMap<String, String> = [("kran.wn".to_owned(), mit_faellen.clone())]
@@ -867,7 +868,7 @@ fn zeile_umbenennen_nimmt_die_stufentabelle_mit() {
 fn zeile_umbenennen_ueber_dateien() {
     // Der Katalog steht im Baustein einer Bibliothek; ein Punkt einer anderen Datei wählt
     // seine Zeile über den Pfad des Teils.
-    let bibliothek = "component Rohr\n    port d [m]\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\n";
+    let bibliothek = "component Rohr\n    port d [m] 0..\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\n";
     let anlage = "import \"rohre.wn\": *\npart r1: Rohr\npart r2: Rohr\npoint P: r1.Reihe = DN25, r2.Reihe = DN50\n";
     let dateien: BTreeMap<String, String> = [
         ("rohre.wn".to_owned(), bibliothek.to_owned()),
@@ -903,8 +904,9 @@ fn zeile_umbenennen_ueber_dateien() {
 fn befehle_an_der_grossen_kette_lesen_kein_modell() {
     // 33 334 Ringe = 100 002 Blöcke, dazu ein Katalog mit 200 Zeilen und ein Punkt.
     let ringe = 33_334;
-    let mut text =
-        String::from("quantity x0 [1]\nquantity k1 [1]\nquantity k2 [1]\nquantity k3 [1]\n");
+    let mut text = String::from(
+        "quantity x0 [1] 0..\nquantity k1 [1] 0..\nquantity k2 [1] 0..\nquantity k3 [1] 0..\n",
+    );
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(
@@ -978,7 +980,7 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
 /// Werte stehen da, wie sie in der Vorlage getippt sind.
 #[test]
 fn kopie_einer_zeile_behaelt_die_schreibweise() {
-    let text = "quantity a [1]\nquantity b [1]\ncatalog K: a, b\n    x: 2960031000, 1/3\n    \
+    let text = "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a, b\n    x: 2960031000, 1/3\n    \
                 y: 1, 2\n";
     let mut q = Quelltext::lies(text);
     q.fuege_katalogzeile_ein(None, "K", "z", &[], Zeilenort::Nach("x"), None)
@@ -987,7 +989,7 @@ fn kopie_einer_zeile_behaelt_die_schreibweise() {
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1]\nquantity b [1]\ncatalog K: a, b\n    x: 2960031000, 1/3\n    \
+        "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a, b\n    x: 2960031000, 1/3\n    \
          z: 2960031000, 1/3\n    y: 1, 2\n    w: 2960031000, 1/3\n"
     );
     modell(&q);

@@ -40,7 +40,7 @@ quantity c       [N/m]                                  \"Federsteifigkeit\"
 quantity x0      [m]                = x(0)              \"Startpos\"
 quantity v0      [m/s]    -100..100 = der(x)(0)         \"Startgeschwindigkeit\"
 quantity ddx(t)  [m/s^2]            = der(x, 2)         \"Beschleunigung\"
-quantity ddx0    [m/s^2]  0..       = ddx(0)            \"Startbeschleunigung\"
+quantity ddx0    [m/s^2]            = ddx(0)            \"Startbeschleunigung\"
 quantity m       [kg]                                   \"masse\"
 quantity x_max   [m]                = max(x)            \"Größter Ausschlag X\"
 

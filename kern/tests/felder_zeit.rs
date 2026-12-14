@@ -37,11 +37,11 @@ fn wert(los: &Loesung<'_, '_>, m: &Modell, name: &str) -> f64 {
 }
 
 const HOCHLAUF: &str = "domain t [s] 0..t_end \"Zeit\"
-quantity t_end [s] \"betrachtete Dauer\"
-quantity J [kg*m^2] \"Trägheitsmoment\"
-quantity T_k [N*m] \"Kippmoment\"
-quantity omega_0 [1/s] \"Leerlaufdrehzahl\"
-quantity t_95 [s] \"Hochlaufzeit bis 95 %\"
+quantity t_end [s] 0.. \"betrachtete Dauer\"
+quantity J [kg*m^2] 0.. \"Trägheitsmoment\"
+quantity T_k [N*m] 0.. \"Kippmoment\"
+quantity omega_0 [1/s] 0.. \"Leerlaufdrehzahl\"
+quantity t_95 [s] 0.. \"Hochlaufzeit bis 95 %\"
 quantity omega(t) [1/s] \"Winkelgeschwindigkeit\"
 block Bewegung: J*der(omega) = T_k*(1 - omega/omega_0)
 block Stillstand: omega(0) = 0[1/s]
@@ -75,12 +75,12 @@ fn hochlauf_t95_genau_auch_lange() {
 }
 
 const STEIF: &str = "domain t [s] 0..t_end \"Zeit\"
-quantity t_end [s] \"Dauer\"
-quantity T_1 [s] \"schnelle Zeitkonstante\"
-quantity T_2 [s] \"langsame Zeitkonstante\"
-quantity u_end [1] \"schneller Zustand am Ende\"
-quantity v_end [1] \"langsamer Zustand am Ende\"
-quantity flaeche [s] \"Fläche unter u\"
+quantity t_end [s] 0.. \"Dauer\"
+quantity T_1 [s] 0.. \"schnelle Zeitkonstante\"
+quantity T_2 [s] 0.. \"langsame Zeitkonstante\"
+quantity u_end [1] 0.. \"schneller Zustand am Ende\"
+quantity v_end [1] 0.. \"langsamer Zustand am Ende\"
+quantity flaeche [s] 0.. \"Fläche unter u\"
 quantity u(t) [1] \"folgt v schnell\"
 quantity v(t) [1] \"klingt langsam ab\"
 block Schnell: T_1*der(u) = v - u

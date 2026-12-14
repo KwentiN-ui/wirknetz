@@ -306,10 +306,10 @@ fn ablehnungen_aendern_nichts() {
 fn werte_in_teilen_ueber_pfade() {
     let text = "\
 component Feder
-    port c [N/m] \"Steifigkeit\"
+    port c [N/m] 0.. \"Steifigkeit\"
     choice Draht: rund, flach
 end
-quantity F [N] \"Kraft\"
+quantity F [N] 0.. \"Kraft\"
 part f1: Feder
 block Kraft: F = f1.c*0.01[m]
 point P: F = 1[N]
@@ -479,7 +479,7 @@ fn entfernen_und_umbenennen_gehen_ueber_die_bestehenden_wege() {
 fn werte_setzen_an_der_grossen_kette_liest_kein_modell() {
     // 33 334 Ringe = 100 002 Blöcke, der Punkt am Ende nennt 300 Größen.
     let ringe = 33_334;
-    let mut text = String::from("quantity x0 [1]\n");
+    let mut text = String::from("quantity x0 [1] 0..\n");
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(

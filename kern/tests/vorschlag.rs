@@ -274,17 +274,17 @@ fn listen_von_groessen_einheiten_und_merkmale() {
     let v = am_ende(KRAN, "quantity neu [N*");
     assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (15, 2));
 
-    let v = am_ende(KRAN, "quantity neu [m] ");
+    let v = am_ende(KRAN, "quantity neu [m] 0.. ");
     assert_eq!(v.ort, Vorschlagsort::Merkmale);
     assert!(texte(&v).contains(&"integer"));
     // Hinter `=` die Formel der Kurzform: Größen und Funktionen.
-    let v = am_ende(KRAN, "quantity neu [m] = sq");
+    let v = am_ende(KRAN, "quantity neu [m] 0.. = sq");
     assert_eq!(v.ort, Vorschlagsort::Formel);
     assert!(texte(&v).contains(&"sqrt"));
     // Im Namen, in der Beschreibung und im Kommentar schlägt der Kern nichts vor.
     for zeile in [
         "quantity ne",
-        "quantity neu [m] \"Tr",
+        "quantity neu [m] 0.. \"Tr",
         "block X: A = h # und",
         "block Neuer Na",
     ] {
@@ -299,7 +299,7 @@ fn dateien_hinter_nutze_und_bausteine_genutzter_dateien() {
     let dateien: Dateien = [
         ("bibliothek/stufe.wn", STUFE),
         ("modell.wn", KETTE_GETEILT),
-        ("anderes.wn", "quantity x [1]\n"),
+        ("anderes.wn", "quantity x [1] 0..\n"),
     ]
     .into_iter()
     .map(|(p, t)| (p.to_owned(), t.to_owned()))

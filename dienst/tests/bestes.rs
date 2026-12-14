@@ -317,14 +317,14 @@ fn fehler_des_baus() {
 
     let mut a = kran();
     a.optimiert = vec![Optimiert::ohne_bereich(GroesseName::neu("Q"))];
-    assert!(matches!(fehler(a), BestesFehler::FreieOhneBereich { .. }));
+    assert!(matches!(fehler(a), BestesFehler::FreieBereichOffen { .. }));
 
     let mut a = kran();
     a.optimiert = vec![Optimiert::ohne_bereich(GroesseName::neu("sig_y"))];
     assert!(
         matches!(
             fehler(a.clone()),
-            BestesFehler::ZielOhneFreie { .. } | BestesFehler::FreieOhneBereich { .. }
+            BestesFehler::ZielOhneFreie { .. } | BestesFehler::FreieBereichOffen { .. }
         ),
         "{:?}",
         fehler(a)
@@ -372,7 +372,7 @@ fn fehler_des_baus() {
         auslegungsfaelle: vec![],
     };
     let e = fehler(a);
-    assert!(matches!(e, BestesFehler::FreieOhneBereich { .. }), "{e:?}");
+    assert!(matches!(e, BestesFehler::FreieBereichOffen { .. }), "{e:?}");
     assert!(e.to_string().contains("Suchbereich für bw angeben"), "{e}");
 
     // Diskret: n_R ist ganz.

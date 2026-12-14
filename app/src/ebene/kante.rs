@@ -347,7 +347,7 @@ part force:  Force (a = spring.b)
 
     #[test]
     fn block_loest_groesse_aber_formel_sagt_wo() {
-        let text = "quantity a [m]\nquantity b [m]\nquantity c [m]\nblock f: depends a, b, c\nblock g: c = 2 * a\n";
+        let text = "quantity a [m] 0..\nquantity b [m] 0..\nquantity c [m] 0..\nblock f: depends a, b, c\nblock g: c = 2 * a\n";
         let l = lage(text);
         let n = namen(&l);
         let finde = |a: &str, b: &str| {

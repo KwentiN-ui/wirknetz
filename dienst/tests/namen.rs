@@ -103,7 +103,7 @@ fn suche_ohne_gross_und_klein_auch_bei_umlauten() {
 /// Beschreibung, groß wie klein.
 #[test]
 fn suche_faltet_doppelgaenger() {
-    let modell = "quantity μ [1] \"Reibwert µ der Paarung\"\nquantity F [N]\nquantity N [N]\nblock R: F = μ*N\n";
+    let modell = "quantity μ [1] 0.. \"Reibwert µ der Paarung\"\nquantity F [N] 0..\nquantity N [N] 0..\nblock R: F = μ*N\n";
     let b = Bestand::aus_quellen([(ModellName::neu("reibung"), Quelle::Text(modell.into()))]);
     for text in ["µ", "μ", "Μ", "reibwert µ"] {
         let treffer = b

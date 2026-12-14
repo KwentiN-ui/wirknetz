@@ -130,7 +130,7 @@ mod tests {
 
     fn lage() -> Ebenenlage {
         let datei = DateiPfad::neu("t.wn").unwrap();
-        let text = "quantity a [m] \"A\"\nquantity b [m] \"B\"\nblock f: b = 2 * a\n";
+        let text = "quantity a [m] 0.. \"A\"\nquantity b [m] 0.. \"B\"\nblock f: b = 2 * a\n";
         let bestand =
             dienst::Bestand::aus_dateien([(datei.clone(), dienst::Quelle::Text(text.into()))]);
         let anfrage = EbenenAnfrage {

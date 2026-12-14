@@ -13,9 +13,9 @@ use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::verzeichnis::Verzeichnis;
 
 const TEXT: &str = "\
-quantity c [N/mm] de \"Federsteifigkeit\" en \"spring stiffness\"
+quantity c [N/mm] 0.. de \"Federsteifigkeit\" en \"spring stiffness\"
 quantity s [mm] 0..100 \"Weg\"
-quantity F [N] = c*s de \"Kraft\" en \"force\"
+quantity F [N] 0.. = c*s de \"Kraft\" en \"force\"
 quantity z [1] from 1, 2, 3 en \"count\" de \"Anzahl\"
 domain x [m] 0..1 de \"Ort\" en \"position\"
 
@@ -75,7 +75,7 @@ fn fehler_und_korrekturen(text: &str) -> (LeseUrsache, Vec<String>) {
 
 #[test]
 fn fehler_mit_korrektur() {
-    let (u, k) = fehler_und_korrekturen("quantity c [1] fr \"ressort\"\n");
+    let (u, k) = fehler_und_korrekturen("quantity c [1] 0.. fr \"ressort\"\n");
     assert!(matches!(
         u,
         LeseUrsache::Beschreibung(Beschreibungsfehler::UnbekannteSprache { .. })
@@ -83,24 +83,24 @@ fn fehler_mit_korrektur() {
     assert_eq!(
         k,
         [
-            "quantity c [1] de \"ressort\"",
-            "quantity c [1] en \"ressort\""
+            "quantity c [1] 0.. de \"ressort\"",
+            "quantity c [1] 0.. en \"ressort\""
         ]
     );
-    let (u, k) = fehler_und_korrekturen("quantity c [1] de \"a\" de \"b\"\n");
+    let (u, k) = fehler_und_korrekturen("quantity c [1] 0.. de \"a\" de \"b\"\n");
     assert!(matches!(
         u,
         LeseUrsache::Beschreibung(Beschreibungsfehler::DoppelteSprache { .. })
     ));
-    assert_eq!(k, ["quantity c [1] de \"a\" en \"b\""]);
-    let (u, k) = fehler_und_korrekturen("quantity c [1] de \"a\" \"b\"\n");
+    assert_eq!(k, ["quantity c [1] 0.. de \"a\" en \"b\""]);
+    let (u, k) = fehler_und_korrekturen("quantity c [1] 0.. de \"a\" \"b\"\n");
     assert!(matches!(
         u,
         LeseUrsache::Beschreibung(Beschreibungsfehler::Gemischt)
     ));
-    assert_eq!(k, ["quantity c [1] de \"a\" en \"b\""]);
-    let (_, k) = fehler_und_korrekturen("quantity c [1] \"a\" en \"b\"\n");
-    assert_eq!(k, ["quantity c [1] de \"a\" en \"b\""]);
+    assert_eq!(k, ["quantity c [1] 0.. de \"a\" en \"b\""]);
+    let (_, k) = fehler_und_korrekturen("quantity c [1] 0.. \"a\" en \"b\"\n");
+    assert_eq!(k, ["quantity c [1] 0.. de \"a\" en \"b\""]);
 }
 
 #[test]

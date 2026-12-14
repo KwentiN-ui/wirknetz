@@ -7,8 +7,7 @@
 use dienst::{Bestand, Quelle};
 use protokoll::{BausteinName, DateiPfad, Ebenenwahl, EditorOrt, FormelOrt, PruefAnfrage};
 
-const TEXT: &str =
-    "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nblock Druck: p = F/A * S_k\nqua";
+const TEXT: &str = "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nblock Druck: p = F/A * S_k\nqua";
 
 fn bestand() -> (Bestand, DateiPfad) {
     let p = DateiPfad::neu("zylinder.wn").unwrap();
@@ -73,7 +72,7 @@ fn zeilenname_in_anfuehrungszeichen_als_korrektur() {
     let k = b.editor_korrekturen(&PruefAnfrage {
         datei,
         text:
-            "quantity C [N] \"Tragzahl\"\n\ncatalog Lager: C\n    6204: 12700\n    L6206: 20300\n"
+            "quantity C [N] 0.. \"Tragzahl\"\n\ncatalog Lager: C\n    6204: 12700\n    L6206: 20300\n"
                 .into(),
     });
     let titel: Vec<&str> = k.iter().map(|k| k.titel.as_str()).collect();
@@ -88,7 +87,7 @@ fn zeilenname_in_anfuehrungszeichen_als_korrektur() {
 /// als Klick an, an der Katalogzeile wie an einer Stelle, die die Zeile nennt.
 #[test]
 fn zeilenname_in_anfuehrungszeichen_auch_wo_er_genannt_ist() {
-    let text = "quantity C [N] \"Tragzahl\"\ncatalog Lager: C\n    6204: 13500\n    \"6205\": 14800\npoint E: Lager = 6205\n";
+    let text = "quantity C [N] 0.. \"Tragzahl\"\ncatalog Lager: C\n    6204: 13500\n    \"6205\": 14800\npoint E: Lager = 6205\n";
     let datei = DateiPfad::neu("lager.wn").unwrap();
     let b = Bestand::aus_dateien([(datei.clone(), Quelle::Text(text.into()))]);
     let k = b.editor_korrekturen(&PruefAnfrage {
@@ -112,7 +111,7 @@ fn zeilenname_in_anfuehrungszeichen_auch_wo_er_genannt_ist() {
 /// Korrektur ihn überall zugleich.
 #[test]
 fn zeilenname_an_allen_stellen_in_anfuehrungszeichen() {
-    let text = "quantity d [mm] \"Durchmesser\"\ncatalog Lager: d\n    6204: 20\n    6205: 25\npoint A: Lager = 6204\npoint B: Lager = 6204\n";
+    let text = "quantity d [mm] 0.. \"Durchmesser\"\ncatalog Lager: d\n    6204: 20\n    6205: 25\npoint A: Lager = 6204\npoint B: Lager = 6204\n";
     let datei = DateiPfad::neu("lager.wn").unwrap();
     let b = Bestand::aus_dateien([(datei.clone(), Quelle::Text(text.into()))]);
     let k = b.editor_korrekturen(&PruefAnfrage {
@@ -155,7 +154,7 @@ fn wende_an(text: &str, liste: &[protokoll::Editorersetzung]) -> String {
 
 #[test]
 fn formatieren_liefert_ersetzungen_zum_kanonischen_text() {
-    let text = "quantity p [MPa]\nquantity F [N] \"Kraft\"\nquantity Fläche [mm^2]   \"Fläche\"\n\n\nblock Druck:   p=F/Fläche\n";
+    let text = "quantity p [MPa] 0..\nquantity F [N] 0.. \"Kraft\"\nquantity Fläche [mm^2] 0..   \"Fläche\"\n\n\nblock Druck:   p=F/Fläche\n";
     let p = DateiPfad::neu("zylinder.wn").unwrap();
     let b = Bestand::aus_dateien([(p.clone(), Quelle::Text(text.into()))]);
     let liste = b.editor_formatieren(&PruefAnfrage {
@@ -180,7 +179,7 @@ fn formatieren_liefert_ersetzungen_zum_kanonischen_text() {
 /// dessen Größen, oben die des Modells; die Spalte zählt im Feld.
 #[test]
 fn formelfeld_vorschlaege_der_ebene() {
-    const MIT_BAUSTEIN: &str = "quantity rho [kg/m^3] \"Dichte\"\nquantity m [kg]\nblock Masse: m = rho\n\ncomponent Rohr\n    quantity Laenge [m] \"Länge des Rohrs\"\n    quantity Lager [m]\n    block Halb: Laenge = 2*Lager\nend\n";
+    const MIT_BAUSTEIN: &str = "quantity rho [kg/m^3] 0.. \"Dichte\"\nquantity m [kg] 0..\nblock Masse: m = rho\n\ncomponent Rohr\n    quantity Laenge [m] 0.. \"Länge des Rohrs\"\n    quantity Lager [m] 0..\n    block Halb: Laenge = 2*Lager\nend\n";
     let p = DateiPfad::neu("rohr.wn").unwrap();
     let b = Bestand::aus_dateien([(p.clone(), Quelle::Text(MIT_BAUSTEIN.into()))]);
     let frage = |ebene: Ebenenwahl, block: Option<&str>, text: &str| {

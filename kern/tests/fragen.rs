@@ -353,10 +353,10 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
 
 const TRAEGER: &str = "\
 component Traeger
-    port F     [N]   \"Last\"
-    port sig   [Pa]  \"Spannung\"
-    quantity   W     [m^3] \"Widerstandsmoment\"
-    quantity   l     [m]   \"Länge\"
+    port F     [N] 0..   \"Last\"
+    port sig   [Pa] 0..  \"Spannung\"
+    quantity   W     [m^3] 0.. \"Widerstandsmoment\"
+    quantity   l     [m] 0..   \"Länge\"
     block Spannung: sig = F*l/(4*W)
 end
 ";
@@ -364,9 +364,9 @@ end
 const HALLE: &str = "\
 import \"traeger.wn\": *
 
-quantity Last [N]  \"Last\"
-quantity sig  [Pa] \"Spannung\"
-quantity zul  [Pa] \"Zulässige Spannung\"
+quantity Last [N] 0..  \"Last\"
+quantity sig  [Pa] 0.. \"Spannung\"
+quantity zul  [Pa] 0.. \"Zulässige Spannung\"
 
 part t: Traeger (F = Last, sig = sig)
 
@@ -489,7 +489,7 @@ end
         Some("Pruefen2")
     );
     // Auch in der Formel eines eigenen Blocks der Frage und unter `faelle` zieht der Name mit.
-    let mit_block = "quantity k [1]\n".to_owned()
+    let mit_block = "quantity k [1] 0..\n".to_owned()
         + &neu["halle.wn"].replace(
             "    start  Beginn\n",
             "    start  Beginn\n    block  Reserve: k = zul/sig\n    \
@@ -866,7 +866,7 @@ fn schreibfehler_treffen_nur_die_frage() {
     }
     // In einem Baustein steht keine Frage; die Frage einer importierten Datei zählt nicht.
     let im_baustein =
-        "component B\n    quantity x [1]\n    question F\n        find x\n    end\nend\n";
+        "component B\n    quantity x [1] 0..\n    question F\n        find x\n    end\nend\n";
     let gelesen = lies_modell_alles(im_baustein);
     assert!(matches!(
         &gelesen.fehler[0].ursache,
@@ -875,7 +875,7 @@ fn schreibfehler_treffen_nur_die_frage() {
     assert_eq!(gelesen.fehler[0].stelle.zeile, 3);
     let dateien: BTreeMap<String, String> = [(
         "b.wn".to_owned(),
-        "component B\n    quantity x [1]\nend\nquestion F\n    find x\nend\n".to_owned(),
+        "component B\n    quantity x [1] 0..\nend\nquestion F\n    find x\nend\n".to_owned(),
     )]
     .into();
     let gelesen = Quelltext::lies_in("a.wn", "import \"b.wn\": *\n", &dateien).modell();
@@ -969,7 +969,7 @@ fn vorschlaege_im_abschnitt() {
 fn formatierer_richtet_die_frage_aus() {
     let roh = "\
 quantity a [1] 0.1..10
-quantity b [1]
+quantity b [1] 0..
 block B: b=a^2
 question   Klein   \"Kleinstes b\"   # wozu
   known a=2   # Start
@@ -1011,7 +1011,7 @@ end
 #[test]
 fn grosse_kette_liest_mit_frage_gleich_schnell() {
     let ringe = 33_334;
-    let mut text = String::from("quantity x0 [1]\n");
+    let mut text = String::from("quantity x0 [1] 0..\n");
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(

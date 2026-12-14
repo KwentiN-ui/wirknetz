@@ -151,10 +151,10 @@ pub enum Hinweisursache {
         /// Name der Größe.
         groesse: String,
     },
-    /// Ein Wert eines Punkts ist null oder negativ, seine Größe hat aber keinen Bereich und
-    /// ist damit positiv: Eine Frage von diesem Punkt aus ist nicht rechenbar. Die Stelle ist
-    /// der Wert. Der Editor bietet an, hinter der Einheit der Größe einen nach oben offenen
-    /// Bereich zu ergänzen (`0..`, bei einem negativen Wert ab diesem Wert).
+    /// Ein Wert eines Punkts ist null oder negativ, seine Größe hat aber einen Bereich ab
+    /// null und ist damit positiv: Eine Frage von diesem Punkt aus ist nicht rechenbar. Die
+    /// Stelle ist der Wert. Der Editor bietet an, den Bereich der Größe zu entfernen (dann
+    /// ist sie frei).
     PunktwertNichtPositiv {
         /// Name des Punkts.
         punkt: String,
@@ -370,11 +370,11 @@ impl fmt::Display for Hinweisursache {
             } => schreibe!(
                 f,
                 "der Wert {wert} von \"{groesse}\" im Punkt \"{punkt}\" ist nicht positiv; \
-                 ohne Bereich ist \"{groesse}\" positiv, für null und negative Werte braucht \
-                 sie einen Bereich wie `0..`",
+                 der Bereich ab null macht \"{groesse}\" positiv, für null und negative Werte \
+                 den Bereich weglassen",
                 "the value {wert} of \"{groesse}\" in the point \"{punkt}\" is not positive; \
-                 without a range \"{groesse}\" is positive, zero and negative values need a \
-                 range like `0..`"
+                 the range from zero makes \"{groesse}\" positive, for zero and negative values \
+                 leave out the range"
             ),
             Self::KatalogwertAusserhalb {
                 katalog,

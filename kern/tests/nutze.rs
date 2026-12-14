@@ -107,7 +107,7 @@ fn einziger(
     assert_eq!(getroffen, stueck, "{f}");
 }
 
-const NUTZER: &str = "quantity x [m]\npart s: S (x = x)\n";
+const NUTZER: &str = "quantity x [m] 0..\npart s: S (x = x)\n";
 
 #[test]
 fn kreis_aus_zwei_dateien() {
@@ -200,8 +200,11 @@ fn zwei_bausteine_gleichen_namens() {
     let haupt = "import \"a.wn\": *\nimport \"b.wn\": *\n";
     let texte = [
         ("", haupt),
-        ("a.wn", "component S\n  port x [m]\nend\n"),
-        ("b.wn", "# anderer\ncomponent S\n  quantity y [m]\nend\n"),
+        ("a.wn", "component S\n  port x [m] 0..\nend\n"),
+        (
+            "b.wn",
+            "# anderer\ncomponent S\n  quantity y [m] 0..\nend\n",
+        ),
     ];
     let gelesen = alles(haupt, &texte[1..]);
     let ursache = LeseUrsache::Nutze(NutzeFehler::BausteinInZweiDateien {
@@ -216,7 +219,8 @@ fn zwei_bausteine_gleichen_namens() {
 #[test]
 fn derselbe_baustein_ueber_zwei_wege() {
     let haupt = format!("import \"a.wn\": *\nimport \"b/b.wn\": *\n{NUTZER}part a: A\npart b: B\n");
-    let gemeinsam = "component S\n  port x [m]\n  quantity y [m]\n  block B: y = 2*x\nend\n";
+    let gemeinsam =
+        "component S\n  port x [m] 0..\n  quantity y [m] 0..\n  block B: y = 2*x\nend\n";
     let bibliothek = [
         (
             "a.wn",
@@ -259,7 +263,7 @@ fn derselbe_baustein_ueber_zwei_wege() {
 #[test]
 fn fehler_in_der_genutzten_datei() {
     let haupt = format!("import \"lib/s.wn\": *\n{NUTZER}");
-    let s = "component S\n  port x [m]\n  block B: x = 2*zz\nend\n";
+    let s = "component S\n  port x [m] 0..\n  block B: x = 2*zz\nend\n";
     let texte = [("", haupt.as_str()), ("lib/s.wn", s)];
     let gelesen = alles(&haupt, &texte[1..]);
     assert_eq!(gelesen.fehler.len(), 2, "{:?}", gelesen.fehler);
@@ -329,8 +333,8 @@ fn umbenennen_in_der_bibliothek_nennt_die_datei() {
 #[test]
 fn bibliothek_hinzufuegen() {
     use wirknetz_kern::quelltext::{Aenderungsfehler, Einfuegeort};
-    let haupt = "quantity x [m]\n";
-    let s = "component S\n  port x [m]\n  quantity y [m]\n  block B: y = 2*x\nend\n";
+    let haupt = "quantity x [m] 0..\n";
+    let s = "component S\n  port x [m] 0..\n  quantity y [m] 0..\n  block B: y = 2*x\nend\n";
     let bibliothek = quelle(&[("lib/s.wn", s)]);
     let mut quelltext = Quelltext::lies_mit(haupt, &bibliothek);
     // Ohne Quelle ist die Datei nicht geladen, nicht fehlend.
@@ -363,8 +367,8 @@ fn bibliothek_hinzufuegen() {
 
 #[test]
 fn baustein_in_gelesener_datei_und_bibliothek() {
-    let haupt = "import \"a.wn\": *\ncomponent S\n  quantity y [m]\nend\n";
-    let gelesen = alles(haupt, &[("a.wn", "component S\n  port x [m]\nend\n")]);
+    let haupt = "import \"a.wn\": *\ncomponent S\n  quantity y [m] 0..\nend\n";
+    let gelesen = alles(haupt, &[("a.wn", "component S\n  port x [m] 0..\nend\n")]);
     let text = gelesen.fehler[0].ursache.to_string();
     assert!(
         text.ends_with("in \"a.wn\" und in der gelesenen Datei"),

@@ -18,8 +18,8 @@ fn p(t: &str) -> DateiPfad {
 
 const MODELL: &str = "quantity F [N] 1..1000 \"Kraft\"
 quantity A [mm^2] 1..100 \"Fläche\"
-quantity sig [MPa] \"Spannung\"
-quantity sig_zul [MPa] \"zulässig\"
+quantity sig [MPa] 0.. \"Spannung\"
+quantity sig_zul [MPa] 0.. \"zulässig\"
 
 block Spannung: sig = F/A
 block Halt: sig <= sig_zul

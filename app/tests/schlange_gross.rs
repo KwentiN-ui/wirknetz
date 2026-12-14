@@ -15,7 +15,7 @@ use protokoll::{Eintrag, Frage, GroesseName, ModellName, Rolle};
 
 /// Kette wie `kern/tests/gross.rs`: je Ring drei Blöcke.
 fn kette(ringe: usize) -> String {
-    let mut text = String::from("quantity x0 [1]\n");
+    let mut text = String::from("quantity x0 [1] 0..\n");
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(

@@ -837,6 +837,31 @@ impl<E: Ebene> Ausdruck<E> {
         }
     }
 
+    /// `true`, wenn der Ausdruck nach seiner Bauart nie negativ wird: aus positiven Zahlen
+    /// und Größen (`positiv`), Beträgen, Wurzeln und `exp` über Summe, Produkt, Quotient,
+    /// Potenz einer positiven Basis, `min` und `max`. Ein Nachweis mit solchen Seiten ist
+    /// eine Auslastung, auch wenn darin eine Größe mit Vorzeichen steht (`abs(M)/W`).
+    pub(crate) fn ist_positiv(&self, positiv: &dyn Fn(GroesseId<E>) -> bool) -> bool {
+        match self {
+            Zahl(x) => *x > 0.0,
+            ZahlMitEinheit { si, .. } => *si > 0.0,
+            Pi | Fkt(Funktion::Abs | Funktion::Exp | Funktion::Sqrt, _) => true,
+            Groesse(id) => positiv(*id),
+            Neg(_) | Sub(..) | Feld(_) | Fkt(..) => false,
+            Add(a, b) | Mul(a, b) | Div(a, b) | Ext(Extrem::Min, a, b) => {
+                a.ist_positiv(positiv) && b.ist_positiv(positiv)
+            }
+            Ext(Extrem::Max, a, b) => a.ist_positiv(positiv) || b.ist_positiv(positiv),
+            Pot(a, _) => a.ist_positiv(positiv),
+            Zweig { dann, sonst, .. } => dann.ist_positiv(positiv) && sonst.ist_positiv(positiv),
+            Umgerechnet {
+                innen,
+                faktor,
+                versatz,
+            } => *faktor > 0.0 && *versatz >= 0.0 && innen.ist_positiv(positiv),
+        }
+    }
+
     /// Schreibt den Ausdruck mit Namen, in der Schreibweise des Textformats und mit so
     /// wenig Klammern wie nötig: Wieder gelesen ergibt der Text denselben Baum. `name`
     /// übersetzt eine Größe in ihren Namen.

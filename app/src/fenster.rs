@@ -516,7 +516,7 @@ mod tests {
             let mut s = crate::code::sitzung::Sitzung::geladen(
                 datei(),
                 Ordnerstand::ANFANG,
-                "quantity a [m]\n".to_owned(),
+                "quantity a [m] 0..\n".to_owned(),
                 Vec::new(),
                 std::collections::BTreeMap::new(),
             );

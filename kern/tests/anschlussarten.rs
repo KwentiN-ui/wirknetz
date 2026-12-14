@@ -8,7 +8,8 @@
 use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::lesen::lies_modell_alles;
 use wirknetz_kern::{
-    BausteinFehler, Belegung, Frage, GroesseId, LeseUrsache, Modell, Ort, Struktur, lies_modell,
+    BausteinFehler, Belegung, Frage, GroesseId, LeseUrsache, Modell, Ort, Struktur, Wertart,
+    lies_modell,
 };
 
 const ART: &str = "\
@@ -114,9 +115,9 @@ fn art_und_anschluss_werden_gelesen() {
     let arten = modell.anschlussarten();
     assert_eq!(arten.len(), 1);
     assert!(arten[0].hat_fluss());
-    // Ein Fluss ohne Bereich hat Vorzeichen (`..`).
+    // Ein Fluss ohne Bereich hat Vorzeichen.
     let f = id(&modell, "f1.a.F");
-    assert!(modell.groesse(f).unwrap().bereich().is_some());
+    assert_eq!(modell.groesse(f).unwrap().wertart(), Wertart::MitVorzeichen);
     assert!(modell.groesse_id("f1.b.s").is_some());
     assert!(modell.buendel_namens("f1.b").unwrap().ist_offen());
 }
@@ -281,10 +282,11 @@ part rod: Rod (m = mat.m)
 
 #[test]
 fn offener_bereich_auf_beiden_seiten() {
+    // `..` ist dasselbe wie kein Bereich: frei.
     let modell = lies_modell("quantity v [m/s] .. \"Geschwindigkeit\"\n").unwrap();
-    let b = modell.groesse(id(&modell, "v")).unwrap().bereich().unwrap();
-    assert!(b.untere().is_none() && b.obere().is_none());
-    assert!((b.massbreite() - 1.0).abs() < f64::EPSILON);
+    let v = modell.groesse(id(&modell, "v")).unwrap();
+    assert!(v.bereich().is_none());
+    assert_eq!(v.wertart(), Wertart::MitVorzeichen);
 }
 
 #[test]

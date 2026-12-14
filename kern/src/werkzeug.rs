@@ -1272,8 +1272,8 @@ mod tests {
     use crate::{Belegung, Frage, Ort, Struktur, lies_modell, lies_modell_alles};
 
     const PROBE: &str = "\
-quantity d [m] \"Abstand\"
-quantity y [m] \"Ergebnis\"
+quantity d [m] 0.. \"Abstand\"
+quantity y [m] 0.. \"Ergebnis\"
 probe P [mm] \"Punkt\"
     at 2000   # Zeichenlage
     length = d

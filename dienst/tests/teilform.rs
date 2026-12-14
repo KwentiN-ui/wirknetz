@@ -111,9 +111,9 @@ fn kurzstatus_zeigt_kennwerte_aus_dem_punkt_ohne_rechnung() {
     // rechnen, der Wert steht trotzdem im Kurzstatus.
     let text = "\
 component Feder
-    quantity c [N/mm] \"Federrate\"
-    quantity F [N] \"Kraft\"
-    quantity x [mm] \"Weg\"
+    quantity c [N/mm] 0.. \"Federrate\"
+    quantity F [N] 0.. \"Kraft\"
+    quantity x [mm] 0.. \"Weg\"
     block Hooke: F = c*x
 
     symbol
