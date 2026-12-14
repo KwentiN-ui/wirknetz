@@ -212,6 +212,22 @@ pub fn band(k: NachSchluessel) -> Option<Result<(Frage, protokoll::Bandantwort),
     Some(b.map(|b| (frage, b)))
 }
 
+/// Stationäre Werte je Verlauf mit der Frage, für die sie gerechnet sind.
+pub type Stationaer = (Frage, Vec<(GroesseName, f64)>);
+
+/// Die stationären Werte der gesuchten Verläufe über der Zeit (blasse Linie je Verlauf),
+/// mit der Frage, für die sie gerechnet sind.
+#[must_use]
+pub fn stationaer(k: NachSchluessel) -> Option<Result<Stationaer, String>> {
+    let (ordner, frage, _) = k?;
+    let w = ordner
+        .0
+        .bestand()
+        .stationaere_werte(&frage)
+        .map_err(|f| f.to_string());
+    Some(w.map(|w| (frage, w)))
+}
+
 /// Schlüssel der Nachbarwahl: die Frage mit der Größe oder Auswahl.
 pub type WirkungSchluessel = Option<(OrdnerZeiger, protokoll::WirkungAnfrage, Ordnerstand)>;
 

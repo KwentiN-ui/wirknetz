@@ -209,3 +209,23 @@ fn stationaer_stoeren_anfangswerte_nicht() {
         a.ueberzaehlig.nicht_gebraucht
     );
 }
+
+/// Die blasse Linie je Verlauf: die stationäre Antwort derselben Frage mit Spanne.
+#[test]
+fn stationaere_werte_der_verlaeufe() {
+    let b = bestand();
+    let mut f = frage("k.b.s", Some(("0[s]", "2[s]")));
+    f.groessen.push(Eintrag {
+        groesse: GroesseName::neu("s_max"),
+        rolle: Rolle::Gesucht,
+    });
+    let w = b.stationaere_werte(&f).unwrap();
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!((w[0].1 - 500.0).abs() < 1e-6, "{w:?}");
+    // Ohne Spanne gibt es keine Linie.
+    assert!(
+        b.stationaere_werte(&frage("k.b.s", None))
+            .unwrap()
+            .is_empty()
+    );
+}

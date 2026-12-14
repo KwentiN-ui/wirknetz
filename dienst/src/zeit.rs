@@ -9,6 +9,68 @@ use crate::bestand::Bestand;
 use crate::text::{groesse_info, laufrolle};
 
 impl Bestand {
+    /// Die stationären Werte der gesuchten Verläufe über der geteilten Laufgröße einer
+    /// Frage mit Spanne: dieselbe Frage ohne Spanne, die Verläufe als gesucht. Für die
+    /// blasse Linie je Verlauf (eingeschwungener Zustand). Leer ohne Spanne oder ohne
+    /// solche Verläufe; jeder Wert in der Einheit seines Verlaufs.
+    ///
+    /// # Errors
+    /// Unbekanntes Modell oder die stationäre Frage scheitert.
+    pub fn stationaere_werte(&self, frage: &Frage) -> Result<Vec<(GroesseName, f64)>, FrageFehler> {
+        let Some(spanne) = &frage.spanne else {
+            return Ok(Vec::new());
+        };
+        let m = self.geladen(&frage.modell)?.modell();
+        let felder: Vec<GroesseName> = frage
+            .groessen
+            .iter()
+            .filter(|e| e.rolle == Rolle::Gesucht)
+            .filter(|e| {
+                m.groesse_id(e.groesse.als_str()).is_some_and(|id| {
+                    matches!(laufrolle(m, id), protokoll::Laufrolle::Verlauf { lauf }
+                        if lauf == spanne.groesse.als_str())
+                })
+            })
+            .map(|e| e.groesse.clone())
+            .collect();
+        self.stationaer_loesen(frage, &felder)
+    }
+
+    /// Löst `frage` ohne Spanne mit `felder` als einzigen Gesuchten; die Werte, die eine
+    /// Zahl haben.
+    fn stationaer_loesen(
+        &self,
+        frage: &Frage,
+        felder: &[GroesseName],
+    ) -> Result<Vec<(GroesseName, f64)>, FrageFehler> {
+        if felder.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut stationaer = frage.clone();
+        stationaer.spanne = None;
+        for e in &mut stationaer.groessen {
+            if e.rolle == Rolle::Gesucht {
+                e.rolle = Rolle::Frei;
+            }
+        }
+        for f in felder {
+            match stationaer.groessen.iter_mut().find(|e| &e.groesse == f) {
+                Some(e) if !matches!(e.rolle, Rolle::Bekannt(_)) => e.rolle = Rolle::Gesucht,
+                Some(_) => {}
+                None => stationaer.groessen.push(Eintrag {
+                    groesse: f.clone(),
+                    rolle: Rolle::Gesucht,
+                }),
+            }
+        }
+        Ok(self
+            .frage(&stationaer)?
+            .ergebnisse
+            .iter()
+            .filter_map(|e| e.mit_zahl().map(|z| (z.gesucht.clone(), z.wert)))
+            .collect())
+    }
+
     /// Die geteilte Laufgröße ohne Spanne eines Modells mit Speichern, Größen nur mit
     /// Zeitspanne und Anfangswerten; `None`, wenn das Modell keine hat.
     ///
@@ -63,41 +125,13 @@ impl Bestand {
         let Some(zeit) = self.zeitangaben(&frage.modell)? else {
             return Ok(Vec::new());
         };
-        let mut stationaer = frage.clone();
-        stationaer.spanne = None;
-        for e in &mut stationaer.groessen {
-            if e.rolle == Rolle::Gesucht {
-                e.rolle = Rolle::Frei;
-            }
-        }
-        let mut gesucht: Vec<GroesseName> = Vec::new();
-        for a in zeit.anfangswerte.iter().filter(|a| a.ordnung == 0) {
-            if gesucht.contains(&a.verlauf) {
-                continue;
-            }
-            gesucht.push(a.verlauf.clone());
-            match stationaer
-                .groessen
-                .iter_mut()
-                .find(|e| e.groesse == a.verlauf)
-            {
-                Some(e) if !matches!(e.rolle, Rolle::Bekannt(_)) => e.rolle = Rolle::Gesucht,
-                Some(_) => {}
-                None => stationaer.groessen.push(Eintrag {
-                    groesse: a.verlauf.clone(),
-                    rolle: Rolle::Gesucht,
-                }),
-            }
-        }
-        let werte: Vec<(GroesseName, f64)> = if gesucht.is_empty() {
-            Vec::new()
-        } else {
-            self.frage(&stationaer)?
-                .ergebnisse
-                .iter()
-                .filter_map(|e| e.mit_zahl().map(|z| (z.gesucht.clone(), z.wert)))
-                .collect()
-        };
+        let felder: Vec<GroesseName> = zeit
+            .anfangswerte
+            .iter()
+            .filter(|a| a.ordnung == 0)
+            .map(|a| a.verlauf.clone())
+            .collect();
+        let werte = self.stationaer_loesen(frage, &felder)?;
         let m = self.geladen(&frage.modell)?.modell();
         let groesse = |n: &GroesseName| m.groesse_id(n.als_str()).and_then(|id| m.groesse(id));
         Ok(zeit
