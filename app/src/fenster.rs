@@ -189,6 +189,13 @@ pub fn Fenster() -> Element {
     crate::feld::use_vorauswahl();
     // Größe und Lage des Fensters: beim Start prüfen, beim Schließen merken.
     crate::fensterlage::use_fensterlage();
+    // Hell oder dunkel: Titelleiste und Thema des Systems.
+    crate::thema::use_thema();
+    let klasse = if crate::thema::dunkel() {
+        "app dunkel"
+    } else {
+        "app"
+    };
     // Fenstertitel: Datei und Projekt.
     use_effect(move || {
         let titel = match &*zustand.projekt.read() {
@@ -209,7 +216,7 @@ pub fn Fenster() -> Element {
     // Kinder, und Bauteile ohne geänderte Eigenschaften zeigten die alte Sprache).
     rsx! {
         for sprache in std::iter::once(sprache) {
-        div { key: "{sprache.kuerzel()}", class: "app", lang: sprache.kuerzel(),
+        div { key: "{sprache.kuerzel()}", class: klasse, lang: sprache.kuerzel(),
             // Fokussierbar, damit Tasten wie Strg+O hier ankommen, wo im Fenster auch geklickt
             // wurde.
             tabindex: "-1",
@@ -309,7 +316,7 @@ pub fn Fenster() -> Element {
 }
 
 /// Die Kopfleiste: Marke, Projekt, offene Datei (mit der Dateiliste darunter), Vorwahl,
-/// rechts die Sprache.
+/// rechts Hell/Dunkel und die Sprache.
 #[component]
 fn Kopfleiste(dateien_auf: Signal<bool>, finder_auf: Signal<bool>) -> Element {
     let fenster = use_context::<Fensterzustand>();
@@ -319,7 +326,7 @@ fn Kopfleiste(dateien_auf: Signal<bool>, finder_auf: Signal<bool>) -> Element {
     let offen = projekt.read().offen().cloned();
     rsx! {
         header { class: "kopf", role: "banner",
-            span { class: "marke", span { class: "marke-zeichen" } "wirknetz" }
+            span { class: "marke", Logo {} "wirknetz" }
             if let Some(o) = &offen {
                 button {
                     r#type: "button",
@@ -354,7 +361,25 @@ fn Kopfleiste(dateien_auf: Signal<bool>, finder_auf: Signal<bool>) -> Element {
             if offen.is_some() {
                 crate::finder::FinderKnopf { offen: finder_auf }
             }
+            crate::thema::Themawahl {}
             Sprachwahl {}
+        }
+    }
+}
+
+/// Die Welle des Logos (aus `app/symbole/wirknetz.svg`, gerundet, jeder zweite Punkt).
+const LOGO_WELLE: &str = "M9,17.5 10.15,18.21 11.3,20.27 12.45,23.48 13.6,27.52 14.75,32 15.9,36.48 17.05,40.52 18.2,43.73 19.35,45.8 20.5,46.53 21.65,45.87 22.8,43.91 23.95,40.92 25.1,37.26 26.25,33.37 27.4,29.71 28.55,26.62 29.7,24.34 30.85,22.96 32,22.5 33.15,22.96 34.3,24.34 35.45,26.62 36.6,29.71 37.75,33.37 38.9,37.26 40.05,40.92 41.2,43.91 42.35,45.87 43.5,46.53 44.65,45.8 45.8,43.73 46.95,40.52 48.1,36.48 49.25,32 50.4,27.52 51.55,23.48 52.7,20.27 53.85,18.21 55,17.5";
+
+/// Das Logo der App, aus denselben Formen wie `app/symbole/wirknetz.svg`. Die Farben kommen
+/// aus CSS-Variablen (`--logo-*`), im Dunkelmodus hell auf dunkel umgekehrt.
+#[component]
+fn Logo() -> Element {
+    rsx! {
+        svg { class: "logo", view_box: "0 0 64 64", width: "20", height: "20", "aria-hidden": "true",
+            rect { class: "logo-grund", width: "64", height: "64", rx: "14" }
+            path { class: "logo-welle", d: LOGO_WELLE }
+            circle { class: "logo-grund", cx: "43.5", cy: "46.53", r: "10.5" }
+            circle { class: "logo-punkt", cx: "43.5", cy: "46.53", r: "7" }
         }
     }
 }

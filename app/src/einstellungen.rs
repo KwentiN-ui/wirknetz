@@ -1,4 +1,4 @@
-//! Einstellungen, die einen Neustart überleben: Sprache, zuletzt geöffnete Ordner, Größe
+//! Einstellungen, die einen Neustart überleben: Sprache, Thema, zuletzt geöffnete Ordner, Größe
 //! und Lage des Fensters.
 //!
 //! Sie stehen als schlichter Text in `<Konfiguration>/wirknetz/einstellungen.txt`
@@ -11,6 +11,7 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::fensterlage::Fensterlage;
 use crate::sprache::Sprache;
+use crate::thema::Thema;
 
 /// Höchstens so viele zuletzt geöffnete Ordner werden gemerkt.
 pub const ZULETZT_HOECHSTENS: usize = 8;
@@ -20,6 +21,8 @@ pub const ZULETZT_HOECHSTENS: usize = 8;
 pub struct Einstellungen {
     /// Sprache der App.
     pub sprache: Sprache,
+    /// Hell, dunkel oder wie das System.
+    pub thema: Thema,
     /// Zuletzt geöffnete Ordner, der jüngste zuerst, ohne Doppelte.
     pub zuletzt: Vec<PathBuf>,
     /// Größe und Lage des Fensters beim letzten Schließen.
@@ -41,6 +44,11 @@ impl Einstellungen {
                         e.sprache = s;
                     }
                 }
+                "thema" => {
+                    if let Some(t) = Thema::aus_kuerzel(wert) {
+                        e.thema = t;
+                    }
+                }
                 // Der Wert bleibt roh: Pfade dürfen mit Leerzeichen enden.
                 "ordner" if !wert.is_empty() => e.merke_hinten(PathBuf::from(wert)),
                 "fenster" => e.fenster = Fensterlage::aus_text(wert),
@@ -53,7 +61,11 @@ impl Einstellungen {
     /// Der Text der Datei.
     #[must_use]
     pub fn als_text(&self) -> String {
-        let mut text = format!("sprache={}\n", self.sprache.kuerzel());
+        let mut text = format!(
+            "sprache={}\nthema={}\n",
+            self.sprache.kuerzel(),
+            self.thema.kuerzel()
+        );
         if let Some(lage) = &self.fenster {
             text.push_str("fenster=");
             text.push_str(&lage.als_text());
@@ -141,6 +153,7 @@ mod tests {
     fn text_hin_und_zurueck() {
         let mut e = Einstellungen {
             sprache: Sprache::En,
+            thema: Thema::Dunkel,
             zuletzt: Vec::new(),
             fenster: Fensterlage::aus_text("10,20,1000,700,0"),
         };

@@ -3,7 +3,7 @@
 .mitte-reiter { display: flex; gap: 2px; padding: 0.3rem 0.5rem 0; border-bottom: 1px solid var(--linie); background: var(--flaeche); flex: none; }
 .mitte-reiter button { border: 1px solid transparent; border-bottom: 0; border-radius: var(--r-klein) var(--r-klein) 0 0; background: transparent; min-height: 26px; padding: 0 0.85rem; font-size: 13px; font-weight: 600; color: var(--leise); margin-bottom: -1px; }
 .mitte-reiter button:hover { color: var(--text); background: transparent; }
-.mitte-reiter button.aktiv { background: #fff; border-color: var(--linie); color: var(--text); }
+.mitte-reiter button.aktiv { background: var(--grund); border-color: var(--linie); color: var(--text); }
 .mitte-reiter .ungespeichert { color: var(--fehler); }
 .mitte-inhalt { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
@@ -15,7 +15,7 @@
 .speicher.schlecht { color: var(--fehler); }
 .code-hinweis, .veraltet-hinweis { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.3rem 0.6rem; border-radius: var(--r-klein); font-size: 13px; }
 .code-hinweis { background: var(--akzent-leise); border: 1px solid var(--akzent); }
-.veraltet-hinweis { background: #fff4d6; }
+.veraltet-hinweis { background: var(--warn-grund); }
 .code-rumpf { display: flex; flex: 1; min-height: 0; gap: 0.5rem; }
 .code-rumpf > .editor { flex: 1; min-width: 0; }
 
@@ -24,9 +24,9 @@
 .editor .cm-scroller { font-family: var(--mono); font-size: 14px; }
 .editor .wn-eigen { text-decoration: underline wavy var(--fehler); text-decoration-skip-ink: none; }
 .editor .wn-folge { text-decoration: underline dotted var(--warnung); text-decoration-skip-ink: none; }
-.editor .wn-hinweis-leer { text-decoration: underline dotted #6a8caf; text-decoration-skip-ink: none; }
+.editor .wn-hinweis-leer { text-decoration: underline dotted var(--akzent); text-decoration-skip-ink: none; }
 .wn-hinweis { padding: 0.2rem 0.45rem; font-size: 13px; max-width: 28rem; }
-input.wn-umbenennen { font-family: var(--mono); font-size: 13px; padding: 0.1rem 0.3rem; min-height: 0; border: 1px solid var(--akzent); border-radius: var(--r-klein); box-shadow: var(--schatten); background: #fff; }
+input.wn-umbenennen { font-family: var(--mono); font-size: 13px; padding: 0.1rem 0.3rem; min-height: 0; border: 1px solid var(--akzent); border-radius: var(--r-klein); box-shadow: var(--schatten); background: var(--grund); }
 
 .kurzreferenz { flex: 0 0 22rem; overflow: auto; border: 1px solid var(--linie); padding: 0.3rem 0.6rem; font-size: 13px; background: var(--flaeche); }
 .kurzreferenz summary { font-weight: 600; cursor: pointer; margin: 0.3rem 0; }
@@ -34,12 +34,33 @@ input.wn-umbenennen { font-family: var(--mono); font-size: 13px; padding: 0.1rem
 .kurzreferenz li { margin: 0 0 0.6rem; }
 .kurzreferenz .ref-kopf { display: flex; justify-content: space-between; align-items: center; }
 .kurzreferenz p { margin: 0.1rem 0; color: var(--leise); }
-.kurzreferenz pre { margin: 0.1rem 0; padding: 0.2rem 0.4rem; background: #fff; border: 1px solid var(--linie); white-space: pre-wrap; font-size: 12px; font-family: var(--mono); }
+.kurzreferenz pre { margin: 0.1rem 0; padding: 0.2rem 0.4rem; background: var(--grund); border: 1px solid var(--linie); white-space: pre-wrap; font-size: 12px; font-family: var(--mono); }
 /* Signaturhilfe über der Marke: Formen der Funktion, Argument an der Marke hervorgehoben. */
 .wn-signatur { padding: 0.25rem 0.5rem; font-size: 13px; max-width: 34rem; }
-.wn-signatur .wn-form { color: #777; }
+.wn-signatur .wn-form { color: var(--leise); }
 .wn-signatur .wn-form.wn-an { color: inherit; }
 .wn-signatur .wn-code { font-family: var(--mono, monospace); }
 .wn-signatur .wn-argument { font-weight: 600; text-decoration: underline; color: var(--akzent, inherit); }
-.wn-signatur .wn-leise { color: #777; }
-.wn-signatur .wn-argumenttext { margin-top: 0.2rem; border-top: 1px solid #e3e3e3; padding-top: 0.2rem; }
+.wn-signatur .wn-leise { color: var(--leise); }
+.wn-signatur .wn-argumenttext { margin-top: 0.2rem; border-top: 1px solid var(--linie-leise); padding-top: 0.2rem; }
+
+/* CodeMirror bringt ein helles Grundthema mit; im Dunkelmodus auf die Farben der App. */
+.app.dunkel .editor .cm-editor { background: var(--grund); color: var(--text); }
+.app.dunkel .editor .cm-content { caret-color: var(--text); }
+.app.dunkel .editor .cm-cursor, .app.dunkel .editor .cm-dropCursor { border-left-color: var(--text); }
+.app.dunkel .editor .cm-gutters { background: var(--flaeche); color: var(--blass); border-right-color: var(--linie); }
+.app.dunkel .editor .cm-activeLineGutter { background: var(--flaeche-2); color: var(--text); }
+.app.dunkel .editor .cm-activeLine { background: rgba(110,168,247,0.06); }
+.app.dunkel .editor .cm-selectionBackground { background: #33415a; }
+.app.dunkel .editor .cm-focused .cm-selectionBackground, .app.dunkel .editor .cm-content ::selection { background: #2f4a73; }
+.app.dunkel .editor .cm-selectionMatch { background: #34475a; }
+.app.dunkel .editor .cm-matchingBracket { background: #2f4a3a; color: inherit; outline: 1px solid #4c7a5a; }
+.app.dunkel .editor .cm-nonmatchingBracket { background: var(--fehler-grund); }
+.app.dunkel .editor .cm-searchMatch { background: #4a3f17; outline: 1px solid #8a7432; }
+.app.dunkel .editor .cm-foldPlaceholder { background: var(--flaeche-2); border-color: var(--linie); color: var(--leise); }
+.app.dunkel .editor .cm-tooltip { background: var(--flaeche); color: var(--text); border-color: var(--linie); }
+.app.dunkel .editor .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--akzent-voll); color: #fff; }
+.app.dunkel .editor .cm-completionDetail { color: var(--leise); }
+.app.dunkel .editor .cm-panels { background: var(--flaeche); color: var(--text); border-color: var(--linie); }
+.app.dunkel .editor .cm-panels input, .app.dunkel .editor .cm-panels button { background: var(--grund); color: var(--text); border-color: var(--linie); }
+.app.dunkel .editor .cm-lintRange-error, .app.dunkel .editor .cm-diagnostic-error { border-left-color: var(--fehler); }

@@ -18,6 +18,61 @@
   --fehler: #b00020;
   --warnung: #b26a00;
   --hervor: #ffe08a;
+  /* Flächen */
+  --grund: #fff;
+  --grund-2: #fbfcfd;
+  --grund-glas: rgba(255,255,255,0.92);
+  --schleier: rgba(0,0,0,0.18);
+  --linie-stark: #b9c1ca;
+  /* Akzent: voll = Fläche unter weißer Schrift */
+  --akzent-voll: #1f5fbf;
+  --akzent-voll-hover: #174a96;
+  --akzent-hauch: rgba(31,95,191,0.08);
+  --akzent-ring: rgba(31,95,191,0.18);
+  --fehler-grund: #fde7ea;
+  --warn-grund: #fff8e6;
+  --steigt-grund: #eef3ee;
+  /* Bild: Kanten, Striche, Marken */
+  --kante: #9aa0a6;
+  --strich: #333;
+  --symbol-fuellung: #d3d7dd;
+  --orange: #f29900;
+  --lila: #5b3fa0;
+  --lila-grund: #f3f0fb;
+  --heben-grund: #fdf1e2;
+  --heben-strich: #c26a00;
+  /* Rollen und Ampel */
+  --bekannt: #2f7d3a;
+  --gesucht: #b35c00;
+  --bindend: #8a5a00;
+  --knapp: #c48a00;
+  --verletzt: #c0392b;
+  /* Verläufe und Skizze */
+  --geist: #c06a1b;
+  --kurve: #5f6f86;
+  --skizze-raster: #eef0f3;
+  --skizze-achse: #c9ced6;
+  --skizze-flaeche: #dfe8f5;
+  --masslinie: #5f6368;
+  --skizze-bestimmt: #1d1d1f;
+  --skizze-bedingung: #3c4043;
+  /* Anschlussarten */
+  --art-rotation: #7a7f87;
+  --art-translation: #2e9a4b;
+  --art-elektrik: #2a6fdb;
+  --art-waerme: #d23c3c;
+  --art-fluid: #1f9cc9;
+  --art-werkstoff: #8b5a2b;
+  --art-hell: 42%;
+  /* Logo */
+  --logo-grund: #17222f;
+  --logo-welle: #eef3f8;
+  --logo-punkt: #35c2a8;
+  /* Codeansicht */
+  --code-schluessel: #7a3e9d;
+  --code-kommentar: #6a737d;
+  --code-zahl: #005cc5;
+  --code-text: #22863a;
   /* Maße: ein Raster von 4 px, Bedienelemente 28 px hoch */
   --r: 6px;
   --r-klein: 4px;
@@ -29,9 +84,82 @@
   font-size: 14px;
   line-height: 1.4;
   color: var(--text);
-  background: #fff;
+  background: var(--grund);
+  color-scheme: light;
+}
+
+/* Dunkelmodus: dieselben Namen, dunkle Werte. Die Klasse setzt `thema.rs` am Fenster. */
+.app.dunkel {
+  color-scheme: dark;
+  --text: #e3e7ec;
+  --leise: #a3acb7;
+  --blass: #7d8590;
+  --linie: #3d444d;
+  --linie-leise: #30363d;
+  --linie-stark: #5a636e;
+  --flaeche: #262c33;
+  --flaeche-2: #2d343c;
+  --grund: #1b1f24;
+  --grund-2: #20252b;
+  --grund-glas: rgba(27,31,36,0.92);
+  --schleier: rgba(0,0,0,0.5);
+  --akzent: #6ea8f7;
+  --akzent-dunkel: #9cc4ff;
+  --akzent-leise: #1d2d45;
+  --akzent-voll: #2f6bc8;
+  --akzent-voll-hover: #3d7ad6;
+  --akzent-hauch: rgba(110,168,247,0.12);
+  --akzent-ring: rgba(110,168,247,0.3);
+  --steigt: #5cc26a;
+  --senkt: #f07070;
+  --fehler: #ff7b85;
+  --warnung: #e3a33b;
+  --hervor: #6b5414;
+  --fehler-grund: #3d1f24;
+  --warn-grund: #3a2f17;
+  --steigt-grund: #1c3322;
+  --kante: #7d8590;
+  --strich: #c9d1d9;
+  --symbol-fuellung: #4a525c;
+  --orange: #f5a623;
+  --lila: #b39ddb;
+  --lila-grund: #2c2540;
+  --heben-grund: #3a2c1c;
+  --heben-strich: #e0954f;
+  --bekannt: #5cc26a;
+  --gesucht: #f0954a;
+  --bindend: #d9a441;
+  --knapp: #e3b341;
+  --verletzt: #f07070;
+  --geist: #f0954a;
+  --kurve: #9fb0c8;
+  --skizze-raster: #252b32;
+  --skizze-achse: #4a525c;
+  --skizze-flaeche: #23395a;
+  --masslinie: #a3acb7;
+  --skizze-bestimmt: #e3e7ec;
+  --skizze-bedingung: #c9d1d9;
+  --art-rotation: #a3a9b2;
+  --art-translation: #4cc36c;
+  --art-elektrik: #6ea8f7;
+  --art-waerme: #f07070;
+  --art-fluid: #4fc6ee;
+  --art-werkstoff: #c98d55;
+  --art-hell: 62%;
+  --logo-grund: #eef3f8;
+  --logo-welle: #17222f;
+  --logo-punkt: #1f9e86;
+  --code-schluessel: #d2a8ff;
+  --code-kommentar: #8b949e;
+  --code-zahl: #79c0ff;
+  --code-text: #7ee787;
+  --schatten: 0 1px 2px rgba(0,0,0,0.4), 0 4px 12px rgba(0,0,0,0.4);
+  background: var(--grund);
+  color: var(--text);
 }
 * { box-sizing: border-box; }
+/* SVG-Text ist sonst schwarz (fill), unabhängig vom Thema. */
+svg text { fill: var(--text); }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 #main { height: 100%; }
 .app { height: 100vh; display: flex; flex-direction: column; }
@@ -44,33 +172,36 @@ code, .name, .zahl { font-family: var(--mono); }
 p.leer { color: var(--blass); margin: 1rem; }
 
 input, select, button, textarea { font: inherit; color: inherit; }
-input, select, textarea { border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0.2rem 0.45rem; background: #fff; min-height: var(--hoehe); }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px rgba(31,95,191,0.18); }
-button { border: 1px solid var(--linie); border-radius: var(--r-klein); background: #fff; padding: 0.2rem 0.65rem; min-height: var(--hoehe); cursor: pointer; line-height: 1.25; color: var(--text); }
-button:hover { background: var(--flaeche); border-color: #b9c1ca; }
+input, select, textarea { border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0.2rem 0.45rem; background: var(--grund); min-height: var(--hoehe); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px var(--akzent-ring); }
+button { border: 1px solid var(--linie); border-radius: var(--r-klein); background: var(--grund); padding: 0.2rem 0.65rem; min-height: var(--hoehe); cursor: pointer; line-height: 1.25; color: var(--text); }
+button:hover { background: var(--flaeche); border-color: var(--linie-stark); }
 button:disabled { opacity: 0.45; cursor: default; }
-button.primaer { background: var(--akzent); border-color: var(--akzent); color: #fff; font-weight: 600; }
-button.primaer:hover { background: var(--akzent-dunkel); border-color: var(--akzent-dunkel); }
+button.primaer { background: var(--akzent-voll); border-color: var(--akzent-voll); color: #fff; font-weight: 600; }
+button.primaer:hover { background: var(--akzent-voll-hover); border-color: var(--akzent-voll-hover); }
 
 .meldung { padding: 0.4rem 0.6rem; border-radius: 3px; margin: 0.5rem 0; }
 .meldung.hinweis { background: var(--flaeche); }
-.meldung.fehler { background: #fde7ea; color: var(--fehler); }
+.meldung.fehler { background: var(--fehler-grund); color: var(--fehler); }
 
 /* Kopfleiste: Marke, Projekt, Datei, Vorwahl, Sprache in einer Zeile */
-.kopf { display: flex; align-items: center; gap: 0.75rem; height: 44px; padding: 0 0.75rem; border-bottom: 1px solid var(--linie); background: #fff; flex: none; }
+.kopf { display: flex; align-items: center; gap: 0.75rem; height: 44px; padding: 0 0.75rem; border-bottom: 1px solid var(--linie); background: var(--grund); flex: none; }
 .kopf .marke { font-weight: 700; color: var(--text); padding: 0 0.25rem; font-size: 15px; display: flex; align-items: center; gap: 0.45rem; }
-.kopf .marke-zeichen { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--akzent); box-shadow: 4px 4px 0 -1px #7aa6e8; }
+.kopf .logo { flex: none; display: block; }
+.logo .logo-grund { fill: var(--logo-grund); }
+.logo .logo-welle { fill: none; stroke: var(--logo-welle); stroke-width: 7.5; stroke-linecap: round; stroke-linejoin: round; }
+.logo .logo-punkt { fill: var(--logo-punkt); }
 .kopf-rest { flex: 1; }
 .sprachwahl, .vorwahl { display: inline-flex; padding: 2px; border-radius: var(--r); background: var(--flaeche-2); }
 .sprachwahl button { border: 0; border-radius: var(--r-klein); padding: 0 0.5rem; height: 22px; min-height: 0; font-size: 12px; font-weight: 600; background: transparent; color: var(--leise); }
-.sprachwahl button.gewaehlt { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); opacity: 1; }
+.sprachwahl button.gewaehlt { background: var(--grund); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); opacity: 1; }
 .vorwahl button { border: 0; display: inline-flex; align-items: center; height: 26px; min-height: 0; padding: 0 0.85rem; border-radius: var(--r-klein); background: transparent; color: var(--leise); font-weight: 600; font-size: 13px; }
 .vorwahl button:hover { color: var(--text); background: transparent; }
-.vorwahl button.aktiv { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
+.vorwahl button.aktiv { background: var(--grund); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
 
 /* Arbeitsfläche: vier Felder, Seitenfelder zuklappbar. Das Raster setzt Rust (style). */
 .werkbank { display: grid; flex: 1; min-height: 0; }
-.werkbank .feld { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: #fff; }
+.werkbank .feld { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--grund); }
 .werkbank .feld.links { grid-column: 1; grid-row: 1 / span 3; }
 .werkbank .feld.mitte { grid-column: 3; grid-row: 1; overflow: auto; }
 .werkbank .feld.rechts { grid-column: 5; grid-row: 1 / span 3; }
@@ -170,13 +301,13 @@ button.abschnitt-kopf:disabled { opacity: 1; cursor: default; color: var(--text)
 .unterkopf { font-size: 12px; font-weight: 600; color: var(--leise); margin: 0.4rem 0 0.15rem; }
 ul.zusatzbloecke { list-style: none; margin: 0 0 0.3rem; padding: 0; }
 .zusatzblock { padding: 0.2rem 0.3rem; border-radius: var(--r-klein); }
-.zusatzblock.fehler { background: #fde7ea; }
+.zusatzblock.fehler { background: var(--fehler-grund); }
 .zusatztext { white-space: pre-wrap; display: block; font-size: 12px; }
 .lesefehler { color: var(--fehler); font-size: 12px; display: block; }
 textarea.zusatz { width: 100%; font-family: var(--mono); font-size: 12px; }
 ul.optimierte, ul.auslegungsfaelle { list-style: none; margin: 0 0 0.3rem; padding: 0; }
 .optimierzeile { padding: 0.15rem 0.3rem; border-radius: var(--r-klein); }
-.optimierzeile.fehler, ul.auslegungsfaelle li.fehler, .ziel.fehler { background: #fde7ea; }
+.optimierzeile.fehler, ul.auslegungsfaelle li.fehler, .ziel.fehler { background: var(--fehler-grund); }
 .optimierzeile label { display: flex; gap: 0.25rem; align-items: center; cursor: pointer; }
 .suchbereich { margin-left: 1.3rem; flex-wrap: nowrap; }
 input.grenzfeld { width: 5.6rem; min-width: 0; }
@@ -185,7 +316,7 @@ input.schmal { width: 5rem; min-width: 0; }
 .klein-text { font-size: 12px; margin: 0.15rem 0; }
 .fehler-satz { color: var(--fehler); }
 .ziel select.breit { flex: 1; min-width: 0; }
-.vorschlag-oben { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.4rem 0.75rem 0.6rem; margin: 0 0 0.75rem; background: #fbfcfd; }
+.vorschlag-oben { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.4rem 0.75rem 0.6rem; margin: 0 0 0.75rem; background: var(--grund-2); }
 .vorschlag-oben h3 { margin: 0; flex: 1; }
 .vorschlag-oben .rechnet { color: var(--akzent); font-size: 12px; }
 .vorschlag-oben .veraltet { color: var(--warnung); font-size: 12px; }
@@ -194,7 +325,7 @@ input.schmal { width: 5rem; min-width: 0; }
 .vorschlag.unzulaessig .vorschlag-kopf { color: var(--fehler); }
 table.frei { border-collapse: collapse; font-size: 13px; margin: 0.3rem 0; }
 table.frei th, table.frei td { padding: 0.15rem 0.6rem; border-bottom: 1px solid var(--linie-leise); text-align: left; }
-table.frei tr.am-rand { background: #fff8e6; }
+table.frei tr.am-rand { background: var(--warn-grund); }
 .vorschlag h4 { margin: 0.5rem 0 0.2rem; font-size: 13px; }
 .vorschlag ul { margin: 0; padding-left: 1.2rem; font-size: 13px; }
 .knoepfe { margin-top: 0.5rem; }
@@ -210,15 +341,15 @@ ul.gewaehlt li { display: flex; align-items: center; justify-content: space-betw
 .antwort-inhalt.blass { opacity: 0.5; }
 .antwort-reihe { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0.6rem; align-items: flex-start; }
 .antwort-reihe > .ergebnisse, .antwort-reihe > .nachweise { display: contents; }
-.ergebnis { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.45rem 0.7rem; min-width: 11rem; background: #fff; }
+.ergebnis { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.45rem 0.7rem; min-width: 11rem; background: var(--grund); }
 .ergebnis-name { font-size: 12px; color: var(--leise); }
 .ergebnis-wert { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .ergebnis-tendenz { font-size: 13px; }
 .hinweise h3 { margin: 0.75rem 0 0.35rem; }
 /* Nachweise als Karten in einer Reihe neben- statt untereinander. */
-.nachweis-block { border: 1px solid var(--linie); border-radius: var(--r); background: #fff; padding: 0.35rem 0.6rem; flex: 0 1 19rem; min-width: 13rem; }
+.nachweis-block { border: 1px solid var(--linie); border-radius: var(--r); background: var(--grund); padding: 0.35rem 0.6rem; flex: 0 1 19rem; min-width: 13rem; }
 .nachweis-block:has(> .nachweis.massgebend) { background: var(--akzent-leise); }
-.nachweis-block:has(> .nachweis.verletzt) { background: #fde7ea; border-color: var(--senkt); }
+.nachweis-block:has(> .nachweis.verletzt) { background: var(--fehler-grund); border-color: var(--senkt); }
 .nachweis { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name stand" "bahn bahn" "marke marke"; align-items: center; gap: 0.15rem 0.5rem; }
 .nachweis > .nachweis-name { grid-area: name; font-size: 12px; color: var(--leise); }
 .nachweis > .bahn { grid-area: bahn; }
@@ -261,8 +392,8 @@ ul.wechsel { margin: 0; padding-left: 1rem; }
 .schieber-bahn { position: relative; }
 .streifen { position: relative; }
 .streifen-gitter .streifen-naeherung { pointer-events: auto; }
-.streifen-naeherung { position: absolute; right: 0.5rem; top: 0; font-size: 11px; color: var(--warnung); background: #fff8e6; border-radius: var(--r-klein); padding: 0 0.3rem; cursor: help; }
-.fallmarke { position: absolute; top: 0; width: 2px; height: 0.7rem; margin-left: -1px; background: #1f5fbf; opacity: 0.8; pointer-events: auto; cursor: help; }
+.streifen-naeherung { position: absolute; right: 0.5rem; top: 0; font-size: 11px; color: var(--warnung); background: var(--warn-grund); border-radius: var(--r-klein); padding: 0 0.3rem; cursor: help; }
+.fallmarke { position: absolute; top: 0; width: 2px; height: 0.7rem; margin-left: -1px; background: var(--akzent); opacity: 0.8; pointer-events: auto; cursor: help; }
 ul.fehlt { margin: 0.3rem 0; padding-left: 1.2rem; }
 ul.fehlt li { margin: 0.2rem 0; }
 ul.fehlt button, .hinweis button { margin-left: 0.3rem; }
@@ -322,7 +453,7 @@ button.datei-knopf:hover, button.datei-knopf.auf { background: var(--flaeche-2);
 .datei-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .datei-pfeil { color: var(--leise); font-size: 10px; }
 .datei-decke { position: fixed; inset: 0; z-index: 20; }
-.datei-liste { position: absolute; top: calc(100% + 4px); left: 0; z-index: 21; width: 26rem; max-height: 70vh; overflow: auto; padding: 0.5rem; background: #fff; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12); }
+.datei-liste { position: absolute; top: calc(100% + 4px); left: 0; z-index: 21; width: 26rem; max-height: 70vh; overflow: auto; padding: 0.5rem; background: var(--grund); border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12); }
 .app:focus { outline: none; }
 
 /* Verlauf unten (Fragen Teil 3) */
@@ -346,8 +477,8 @@ svg.verlauf-svg .modell { fill: none; stroke: var(--akzent); stroke-width: 2; }
 svg.verlauf-svg .kurzform { fill: none; stroke: var(--leise); stroke-width: 1; stroke-dasharray: 5 4; }
 svg.verlauf-svg .blass { fill: none; stroke: var(--blass); stroke-width: 1.5; opacity: 0.7; }
 svg.verlauf-svg .tragweite { fill: var(--akzent-leise); opacity: 0.6; }
-svg.verlauf-svg .verletzt { fill: #fde7ea; }
-svg.verlauf-svg .bereich-flaeche { fill: #fff3d6; opacity: 0.8; }
+svg.verlauf-svg .verletzt { fill: var(--fehler-grund); }
+svg.verlauf-svg .bereich-flaeche { fill: var(--warn-grund); opacity: 0.8; }
 svg.verlauf-svg .bereich-marke { stroke: var(--warnung); stroke-dasharray: 3 2; }
 svg.verlauf-svg .schlauch { fill: var(--akzent); opacity: 0.15; }
 svg.verlauf-svg .uebergang line { stroke: var(--senkt); stroke-width: 1; }
@@ -358,12 +489,12 @@ svg.verlauf-svg .ende line { stroke: var(--warnung); }
 svg.verlauf-svg .ende text { fill: var(--warnung); }
 svg.verlauf-svg .stufenlinie { fill: none; stroke: var(--akzent); stroke-width: 1; stroke-dasharray: 2 3; }
 svg.verlauf-svg .stufe { fill: var(--akzent); }
-svg.verlauf-svg .ort { fill: var(--akzent-dunkel); stroke: #fff; stroke-width: 1.5; }
+svg.verlauf-svg .ort { fill: var(--akzent-dunkel); stroke: var(--grund); stroke-width: 1.5; }
 svg.verlauf-svg .kreuz { stroke: var(--text); stroke-width: 0.75; stroke-dasharray: 3 3; fill: none; }
-svg.verlauf-svg circle.kreuz { fill: #fff; stroke: var(--text); stroke-dasharray: none; }
+svg.verlauf-svg circle.kreuz { fill: var(--grund); stroke: var(--text); stroke-dasharray: none; }
 svg.verlauf-svg circle.zug { fill: var(--hervor); stroke: var(--text); }
 svg.verlauf-svg .kreuz-text { fill: var(--text); font-weight: 600; }
-svg.verlauf-svg .kreuz-grund { fill: #fff; opacity: 0.85; }
+svg.verlauf-svg .kreuz-grund { fill: var(--grund); opacity: 0.85; }
 .spanne-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.2rem 0; font-size: 12px; }
 input.spanne { width: 6rem; min-height: 24px; }
 .verlauf-details summary { cursor: pointer; font-size: 12px; color: var(--leise); }
@@ -389,7 +520,7 @@ td.eingang:hover { text-decoration: underline; }
 .lauf-flaeche * { pointer-events: none; }
 .lauf-svg { display: block; font-size: 13px; }
 .lauf-svg text { fill: var(--text); }
-.lauf-svg .streifen-grund { fill: #fbfbfc; stroke: var(--linie); stroke-width: 0.6; }
+.lauf-svg .streifen-grund { fill: var(--grund-2); stroke: var(--linie); stroke-width: 0.6; }
 .lauf-svg .streifen-titel { font-weight: 600; }
 .lauf-svg .gesucht .streifen-titel { fill: var(--akzent); }
 .lauf-svg .streifen-einheit, .lauf-svg .skala, .lauf-svg .achse-text, .lauf-svg .grenze-text { fill: var(--leise); font-size: 12px; }
@@ -398,39 +529,39 @@ td.eingang:hover { text-decoration: underline; }
 .lauf-svg .achse, .lauf-svg .teilstrich { stroke: var(--leise); }
 .lauf-svg .null { stroke: var(--leise); stroke-width: 0.8; }
 .lauf-svg .gitter { stroke: var(--linie); stroke-width: 0.5; stroke-opacity: 0.7; }
-.lauf-svg .kurve { fill: none; stroke: #5f6f86; stroke-width: 1.8; stroke-linejoin: round; }
+.lauf-svg .kurve { fill: none; stroke: var(--kurve); stroke-width: 1.8; stroke-linejoin: round; }
 .lauf-svg .gesucht .kurve { stroke: var(--akzent); stroke-width: 2.2; }
-.lauf-svg .kurve-flaeche { fill: #5f6f86; fill-opacity: 0.08; stroke: none; }
+.lauf-svg .kurve-flaeche { fill: var(--kurve); fill-opacity: 0.08; stroke: none; }
 .lauf-svg .gesucht .kurve-flaeche { fill: var(--akzent); fill-opacity: 0.1; }
 .lauf-svg .kurve.blass { stroke: var(--leise); stroke-opacity: 0.35; stroke-width: 1.6; stroke-dasharray: 5 3; }
-.lauf-svg .kurve.geist { stroke: #c06a1b; stroke-width: 1.3; stroke-opacity: 0.85; }
+.lauf-svg .kurve.geist { stroke: var(--geist); stroke-width: 1.3; stroke-opacity: 0.85; }
 .lauf-svg .kurve.geist.plus { stroke-dasharray: 6 3; }
 .lauf-svg .kurve.geist.minus { stroke-dasharray: 1.5 2.5; }
 .lauf-svg .lauf-grenze { stroke: var(--senkt); stroke-width: 1.2; stroke-dasharray: 6 3; }
 .lauf-svg .lauf-bruch { stroke: var(--linie); stroke-width: 1; stroke-dasharray: 2 4; }
-.lauf-svg .lauf-marke circle { fill: #fff; stroke: var(--akzent); stroke-width: 2; }
-.lauf-svg .lauf-marke text { fill: var(--akzent); font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.lauf-svg .lauf-marke circle { fill: var(--grund); stroke: var(--akzent); stroke-width: 2; }
+.lauf-svg .lauf-marke text { fill: var(--akzent); font-weight: 600; paint-order: stroke; stroke: var(--grund); stroke-width: 3px; }
 .lauf-svg .lauf-marke .marke-linie { stroke: var(--akzent); stroke-dasharray: 3 3; }
 .lauf-svg .lauf-marke.verletzt circle, .lauf-svg .lauf-marke.verletzt .marke-linie { stroke: var(--senkt); }
 .lauf-svg .lauf-marke.verletzt text { fill: var(--senkt); }
 .lauf-svg .schema-linie { stroke: var(--text); stroke-width: 4; stroke-linecap: round; }
 .lauf-svg .bedingung-strich { stroke: var(--text); stroke-width: 1.5; }
-.lauf-svg .bedingung-marke { fill: #fff; stroke: var(--text); stroke-width: 1.5; }
+.lauf-svg .bedingung-marke { fill: var(--grund); stroke: var(--text); stroke-width: 1.5; }
 .lauf-svg .wert-fest .bedingung-marke { fill: var(--text); }
 .lauf-svg .bedingung-text { fill: var(--leise); font-size: 12px; }
 .lauf-svg .kreuz { stroke: var(--text); stroke-opacity: 0.45; stroke-width: 1; }
 .lauf-svg .kreuz-punkt { fill: var(--text); }
-.lauf-svg .kreuz-wert, .lauf-svg .kreuz-stelle { font-size: 12.5px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.lauf-svg .kreuz-wert, .lauf-svg .kreuz-stelle { font-size: 12.5px; font-weight: 600; paint-order: stroke; stroke: var(--grund); stroke-width: 3px; }
 .lauf-svg .lauf-band { fill: var(--akzent); fill-opacity: 0.18; stroke: var(--akzent); stroke-opacity: 0.45; stroke-width: 0.8; }
 .lauf-svg .lauf-band.jenseits { fill: var(--senkt); fill-opacity: 0.35; stroke: var(--senkt); stroke-opacity: 0.6; }
 .lauf-band-satz { margin: 0.3rem 0 0; font-size: 0.9rem; max-width: 60rem; }
 .lauf-band-satz .leise { color: var(--leise); }
 .lauf-band-satz .band-muster { display: inline-block; width: 1.4em; height: 0.8em; margin-right: 0.4em; vertical-align: -0.05em; background: var(--akzent); opacity: 0.3; border: 1px solid var(--akzent); }
-.geist-legende { font-size: 0.85rem; color: #c06a1b; margin: 0.2rem 0; }
+.geist-legende { font-size: 0.85rem; color: var(--geist); margin: 0.2rem 0; }
 .geist-wahl { display: flex; flex-wrap: wrap; gap: 0.25rem 0.35rem; align-items: center; font-size: 12px; margin: 0.1rem 0 0.2rem; }
 .geist-chip .beschreibung { margin-right: 0.3em; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: inline-block; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.geist-chip { font-family: var(--mono); border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0 0.35rem; cursor: default; background: #fff; }
-.geist-chip:hover, .geist-chip.an { border-color: #c06a1b; color: #c06a1b; }
+.geist-chip { font-family: var(--mono); border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0 0.35rem; cursor: default; background: var(--grund); }
+.geist-chip:hover, .geist-chip.an { border-color: var(--geist); color: var(--geist); }
 /* Vorschau der Verläufe in der Reihe der Ergebnisse; das ganze Bild steht im Werkzeug. */
 button.lauf-vorschau { text-align: left; font: inherit; color: inherit; cursor: pointer; gap: 0.1rem; }
 button.lauf-vorschau:hover { border-color: var(--akzent); }
@@ -443,7 +574,7 @@ button.lauf-vorschau:hover { border-color: var(--akzent); }
 .vorschau-zeile .spur { display: block; }
 .vorschau-zeile .spur path { fill: none; stroke: var(--akzent); stroke-width: 1.4; }
 .vorschau-wert { font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
-.geist-legende .muster { display: inline-block; width: 1.6em; margin: 0 0.35em 0 0.8em; vertical-align: middle; border-top: 2px dashed #c06a1b; }
+.geist-legende .muster { display: inline-block; width: 1.6em; margin: 0 0.35em 0 0.8em; vertical-align: middle; border-top: 2px dashed var(--geist); }
 .geist-legende .muster.minus { border-top-style: dotted; }
 .geist-legende .muster:first-child { margin-left: 0; }
 
@@ -488,7 +619,7 @@ table.nachbarn td, table.nachbarn th { white-space: nowrap; }
 .spalten-reiter { display: flex; gap: 2px; border-bottom: 1px solid var(--linie); margin: 0 0 0.5rem; }
 .spalten-reiter button { border: 1px solid transparent; border-bottom: 0; border-radius: var(--r-klein) var(--r-klein) 0 0; background: transparent; min-height: 26px; padding: 0 0.85rem; font-size: 13px; font-weight: 600; color: var(--leise); margin-bottom: -1px; }
 .spalten-reiter button:hover { color: var(--text); background: transparent; }
-.spalten-reiter button.aktiv { background: #fff; border-color: var(--linie); color: var(--text); }
+.spalten-reiter button.aktiv { background: var(--grund); border-color: var(--linie); color: var(--text); }
 .spalten-reiter .reiter-marke { color: var(--akzent); }
 /* Fragen Mitte: Antwort oben, darunter die Frage im Ebenenbild. */
 .werkbank .feld.mitte:has(> .fragen-mitte) { overflow: hidden; }
@@ -509,12 +640,12 @@ table.nachbarn td, table.nachbarn th { white-space: nowrap; }
 .rollenzahl { color: var(--leise); }
 button.rollenzahl { white-space: nowrap; font: inherit; background: none; border: 1px solid transparent; border-radius: var(--r-klein); padding: 0 0.3rem; cursor: pointer; }
 button.rollenzahl:hover { border-color: var(--linie); }
-button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
-.rollenzahl.gesucht { color: #b35c00; font-weight: 600; }
-.rollenzahl.bekannt { color: #2f7d3a; font-weight: 600; }
+button.rollenzahl.an { border-color: var(--akzent); background: var(--grund); }
+.rollenzahl.gesucht { color: var(--gesucht); font-weight: 600; }
+.rollenzahl.bekannt { color: var(--bekannt); font-weight: 600; }
 .rollenzahl.konstant { color: var(--leise); font-weight: 600; }
 .rollenzahl.variiert { color: var(--akzent); }
-.rollenzahl.bindend { color: #8a5a00; }
+.rollenzahl.bindend { color: var(--bindend); }
 .schnellwahl { display: inline-flex; gap: 0.3rem; align-items: center; margin-left: auto; }
 
 /* Zahlfeld der Fragen: Hülle nur für Fokusereignisse, ohne eigene Box. */
@@ -522,8 +653,8 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 /* Finder (Strg+K): Knopf in der Kopfleiste, Liste über der Werkbank. */
 .finder-knopf { display: flex; gap: 0.75rem; align-items: center; min-width: 14rem; justify-content: space-between; color: var(--blass); margin-right: 0.5rem; }
 .finder-knopf .taste { font-size: 11px; border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0 0.3rem; }
-.finder-grund { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.18); display: flex; justify-content: center; align-items: flex-start; padding-top: 5rem; }
-.finder { width: min(44rem, 90vw); max-height: 70vh; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--linie); border-radius: var(--r); box-shadow: 0 10px 32px rgba(0, 0, 0, 0.18); padding: 0.5rem; }
+.finder-grund { position: fixed; inset: 0; z-index: 30; background: var(--schleier); display: flex; justify-content: center; align-items: flex-start; padding-top: 5rem; }
+.finder { width: min(44rem, 90vw); max-height: 70vh; display: flex; flex-direction: column; background: var(--grund); border: 1px solid var(--linie); border-radius: var(--r); box-shadow: 0 10px 32px var(--schleier); padding: 0.5rem; }
 .finder-eingabe { width: 100%; font-size: 15px; min-height: 36px; }
 .finder-liste { list-style: none; margin: 0.4rem 0 0; padding: 0; overflow: auto; }
 .finder-treffer { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.5rem; border-radius: var(--r-klein); cursor: pointer; }
@@ -553,9 +684,9 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .sichten { display: flex; gap: 2px; background: var(--flaeche-2); border-radius: var(--r); padding: 2px; }
 .sichten button { flex: 1 1 0; min-width: 0; min-height: 0; padding: 1px 0.1rem; border: 0; border-radius: var(--r-klein); background: transparent; font-size: 12px; line-height: 1.15; color: var(--leise); display: flex; flex-direction: column; align-items: center; }
 .sichten .sicht-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sichten button.aktiv { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(31,35,40,0.12); }
+.sichten button.aktiv { background: var(--grund); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(31,35,40,0.12); }
 .sichten .anzahl { font-size: 11px; }
-.groessen-liste { max-height: min(55vh, 36rem); overflow-y: auto; border: 1px solid var(--linie-leise); border-radius: var(--r-klein) var(--r-klein) 0 0; background: #fff; }
+.groessen-liste { max-height: min(55vh, 36rem); overflow-y: auto; border: 1px solid var(--linie-leise); border-radius: var(--r-klein) var(--r-klein) 0 0; background: var(--grund); }
 .groessen-liste .teilgruppe-kopf { position: sticky; top: 0; z-index: 1; background: var(--flaeche); margin: 0; padding: 0.15rem 0.35rem; }
 .groessen-griff { height: 7px; margin-top: -1px; cursor: ns-resize; border: 1px solid var(--linie-leise); border-top: 0; border-radius: 0 0 var(--r-klein) var(--r-klein); background: linear-gradient(var(--blass), var(--blass)) center / 24px 1px no-repeat, var(--flaeche); }
 .groessen-griff:hover { background-color: var(--flaeche-2); }
@@ -570,9 +701,9 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .gz.frei { opacity: 0.7; }
 .gz.spannweite { border-left-style: dashed; }
 .gz.gewaehlt { background: var(--akzent-leise); box-shadow: inset 0 0 0 1px var(--akzent); }
-.gz.falsch { border-left-color: var(--fehler); background: #fde7ea; }
+.gz.falsch { border-left-color: var(--fehler); background: var(--fehler-grund); }
 .gz-zeile { display: flex; align-items: center; gap: 0.3rem; min-height: 26px; }
-.rollenknopf { flex: none; width: 20px; min-height: 18px; height: 18px; padding: 0; border-radius: 3px; font-size: 11px; font-weight: 700; line-height: 1; border: 1px solid var(--linie); background: #fff; color: var(--leise); }
+.rollenknopf { flex: none; width: 20px; min-height: 18px; height: 18px; padding: 0; border-radius: 3px; font-size: 11px; font-weight: 700; line-height: 1; border: 1px solid var(--linie); background: var(--grund); color: var(--leise); }
 .gz.bekannt .rollenknopf { color: var(--akzent); border-color: var(--akzent); }
 .gz.konstant .rollenknopf { color: var(--leise); background: var(--flaeche-2); }
 .gz.gesucht .rollenknopf { color: var(--steigt); border-color: var(--steigt); }
@@ -583,7 +714,7 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .gz .wertzeile { flex: 0 0 5.8rem; gap: 0.15rem; }
 .gz input.wertfeld { min-height: 22px; height: 22px; padding: 0 0.3rem; font-size: 12px; }
 .gz.konstant input.wertfeld { background: var(--flaeche); border-color: transparent; }
-.gz.konstant input.wertfeld:focus { background: #fff; border-color: var(--akzent); }
+.gz.konstant input.wertfeld:focus { background: var(--grund); border-color: var(--akzent); }
 .gz .einheit { font-size: 11px; }
 .gz .berechnet { flex: none; max-width: 6.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text); font-weight: 600; }
 .gz input.schieber { margin: 0 0 2px 23px; width: calc(100% - 23px); height: 12px; }

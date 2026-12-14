@@ -30,6 +30,7 @@ pub mod fragen;
 pub mod projekt;
 pub mod start;
 pub mod tasten;
+pub mod thema;
 pub mod werkbank;
 pub mod werkzeuge;
 pub mod zeiger;
@@ -87,7 +88,12 @@ pub fn starte() {
         // Kein Menü der Webview: Die App hat ihre eigene Kopfleiste.
         .with_menu(None)
         .with_disable_context_menu(true)
-        .with_background_color((255, 255, 255, 255))
+        // Bis die Seite steht: der Grund des gewählten Themas (bei „System“ hell).
+        .with_background_color(if einstellungen.thema == thema::Thema::Dunkel {
+            (27, 31, 36, 255)
+        } else {
+            (255, 255, 255, 255)
+        })
         .with_disable_dma_buf_on_wayland(!wayland_nativ());
     // Das Symbol der App auch im Fenster und in der Taskleiste (unter Windows kommt es
     // zusätzlich aus dem Installer). Lässt es sich nicht lesen, bleibt das Standardsymbol.

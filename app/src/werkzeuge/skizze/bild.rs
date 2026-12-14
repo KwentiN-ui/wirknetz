@@ -18,16 +18,19 @@ use super::geometrie::{
 };
 use crate::zeiger::{Kamera, Schirmpunkt};
 
+/// Farben als CSS-Variablen (hell/dunkel in `app/stil/app.css`): nur für `style`, nicht
+/// für SVG-Attribute, die keine `var()` kennen.
+///
 /// Farbe: bestimmt.
-pub const BESTIMMT: &str = "#1d1d1f";
+pub const BESTIMMT: &str = "var(--skizze-bestimmt)";
 /// Farbe: frei.
-pub const FREI: &str = "#1565c0";
+pub const FREI: &str = "var(--akzent)";
 /// Farbe: überbestimmt.
-pub const UEBER: &str = "#c62828";
+pub const UEBER: &str = "var(--senkt)";
 /// Farbe: gewählt.
-pub const GEWAEHLT: &str = "#e37400";
+pub const GEWAEHLT: &str = "var(--orange)";
 /// Farbe: Maße und Zeichen ohne Besonderes.
-const BEDINGUNG: &str = "#3c4043";
+const BEDINGUNG: &str = "var(--skizze-bedingung)";
 
 /// Was in der Skizze gewählt oder unter dem Zeiger sein kann (Platz im [`Skizzenbild`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -127,7 +130,7 @@ pub(crate) fn elemente(
                 class: "skizze-element",
                 d,
                 fill: "none",
-                stroke: f,
+                style: "stroke: {f}",
                 stroke_width: dick,
                 stroke_dasharray: strich,
                 stroke_linecap: "round",
@@ -157,7 +160,7 @@ pub(crate) fn punkte(
     rsx! {
         for (i, q, f, r, name) in liste {
             g { key: "{i}", class: "skizze-punkt",
-                circle { cx: q.x, cy: q.y, r, fill: f, stroke: "#fff", stroke_width: 1.2 }
+                circle { cx: q.x, cy: q.y, r, style: "fill: {f}; stroke: var(--grund)", stroke_width: 1.2 }
                 text { class: "skizze-punktname", x: q.x + 6.0, y: q.y - 6.0, "{name}" }
             }
         }
@@ -187,9 +190,9 @@ pub(crate) fn schwerpunkt(b: &Skizzenbild, l: &[Skizzenlage], k: Kamera) -> Elem
                 line { class: "skizze-hauptachse", x1: m.x - dx, y1: m.y - dy, x2: m.x + dx, y2: m.y + dy }
                 text { class: "skizze-achsname", x: m.x + dx + 3.0, y: m.y + dy, "{n}" }
             }
-            circle { cx: m.x, cy: m.y, r: 5, fill: "none", stroke: "#2e7d32", stroke_width: 1.5 }
-            line { x1: m.x - 9.0, x2: m.x + 9.0, y1: m.y, y2: m.y, stroke: "#2e7d32", stroke_width: 1.5 }
-            line { x1: m.x, x2: m.x, y1: m.y - 9.0, y2: m.y + 9.0, stroke: "#2e7d32", stroke_width: 1.5 }
+            circle { cx: m.x, cy: m.y, r: 5, fill: "none", style: "stroke: var(--steigt)", stroke_width: 1.5 }
+            line { x1: m.x - 9.0, x2: m.x + 9.0, y1: m.y, y2: m.y, style: "stroke: var(--steigt)", stroke_width: 1.5 }
+            line { x1: m.x, x2: m.x, y1: m.y - 9.0, y2: m.y + 9.0, style: "stroke: var(--steigt)", stroke_width: 1.5 }
         }
     }
 }
@@ -467,15 +470,15 @@ pub(crate) fn bedingungen(
                 }
                 line { class: "skizze-masslinie", x1: m.a.x, y1: m.a.y, x2: m.e.x, y2: m.e.y }
                 path { class: "skizze-pfeil", d: pfeile }
-                rect { class: "skizze-massfeld", x: mitte.x - hb, y: mitte.y - hh, width: 2.0 * hb, height: 2.0 * hh, rx: 3, stroke: f }
-                text { class: "skizze-masstext", x: mitte.x, y: mitte.y + 4.0, fill: f, "{m.text}" }
+                rect { class: "skizze-massfeld", x: mitte.x - hb, y: mitte.y - hh, width: 2.0 * hb, height: 2.0 * hh, rx: 3, style: "stroke: {f}" }
+                text { class: "skizze-masstext", x: mitte.x, y: mitte.y + 4.0, style: "fill: {f}", "{m.text}" }
             }
         }
         for (i, (z, f)) in marken.enumerate() {
             g { key: "z{i}", class: "skizze-zeichen",
                 title { "{z.wort}" }
-                rect { x: z.ort.x, y: z.ort.y, width: ZEICHEN_GROESSE, height: ZEICHEN_GROESSE, rx: 3, stroke: f }
-                text { x: z.ort.x + ZEICHEN_GROESSE / 2.0, y: z.ort.y + 11.0, fill: f, "{z.zeichen}" }
+                rect { x: z.ort.x, y: z.ort.y, width: ZEICHEN_GROESSE, height: ZEICHEN_GROESSE, rx: 3, style: "stroke: {f}" }
+                text { x: z.ort.x + ZEICHEN_GROESSE / 2.0, y: z.ort.y + 11.0, style: "fill: {f}", "{z.zeichen}" }
             }
         }
     }
