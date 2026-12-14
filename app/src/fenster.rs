@@ -157,6 +157,8 @@ pub fn Fenster() -> Element {
     // Die Dateiliste unter dem Dateinamen in der Kopfleiste (Klick oder Strg+O). Liegt
     // hier oben, damit Strg+O überall im Fenster wirkt.
     let mut dateien_auf = use_signal(|| false);
+    // Der Finder (Strg+K), ebenso überall im Fenster.
+    let mut finder_auf = use_signal(|| false);
     // Das Wurzel-Element, das die Tasten fängt (Fokus zurück nach einem Formular).
     let mut wurzel = use_context_provider(|| crate::tasten::Wurzel(Signal::new(None)));
     use_hook(move || {
@@ -212,6 +214,17 @@ pub fn Fenster() -> Element {
                         }
                         offen
                     }
+                    crate::tasten::Kuerzel::Finden => {
+                        if offen {
+                            dateien_auf.set(false);
+                            finder_auf.set(true);
+                        }
+                        offen
+                    }
+                    crate::tasten::Kuerzel::Abbrechen if finder_auf() => {
+                        finder_auf.set(false);
+                        true
+                    }
                     crate::tasten::Kuerzel::Rueckgaengig => {
                         crate::aendern::rueckgaengig(zustand);
                         true
@@ -237,7 +250,10 @@ pub fn Fenster() -> Element {
                 }
             },
             style { {crate::STIL} }
-            Kopfleiste { dateien_auf }
+            Kopfleiste { dateien_auf, finder_auf }
+            if offen && finder_auf() {
+                crate::finder::Finder { offen: finder_auf }
+            }
             if offen {
                 {
                     // Jede Vorwahl liefert ihre Felder aus ihrem eigenen Modul.
@@ -270,7 +286,7 @@ pub fn Fenster() -> Element {
 /// Die Kopfleiste: Marke, Projekt, offene Datei (mit der Dateiliste darunter), Vorwahl,
 /// rechts die Sprache.
 #[component]
-fn Kopfleiste(dateien_auf: Signal<bool>) -> Element {
+fn Kopfleiste(dateien_auf: Signal<bool>, finder_auf: Signal<bool>) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let mut vorwahl = fenster.vorwahl;
     let mut projekt = fenster.projekt;
@@ -310,6 +326,9 @@ fn Kopfleiste(dateien_auf: Signal<bool>) -> Element {
                 }
             }
             span { class: "kopf-rest" }
+            if offen.is_some() {
+                crate::finder::FinderKnopf { offen: finder_auf }
+            }
             Sprachwahl {}
         }
     }

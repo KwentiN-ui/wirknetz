@@ -100,6 +100,7 @@ pub fn taste(fenster: Fensterzustand, k: Kuerzel) -> bool {
         Kuerzel::ZuBaustein => zu_baustein(fenster),
         Kuerzel::Abbrechen => abbrechen(fenster),
         Kuerzel::DateiWaehlen
+        | Kuerzel::Finden
         | Kuerzel::Rueckgaengig
         | Kuerzel::Wiederholen
         | Kuerzel::Werkzeug(_) => false,

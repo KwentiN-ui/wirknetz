@@ -189,6 +189,23 @@ impl Kamera {
     }
 }
 
+impl Kamera {
+    /// Mit `kasten` (Lage) in der Mitte einer Fläche von `breite` × `hoehe` Pixeln; der Zoom
+    /// bleibt, ist aber mindestens `mindestens` (damit ein gesuchtes Element lesbar ist).
+    #[must_use]
+    pub fn mittig_auf(self, kasten: &Kasten, breite: f64, hoehe: f64, mindestens: f64) -> Self {
+        let zoom = self.bereich.begrenzt(self.zoom.max(mindestens));
+        Self {
+            versatz: Schirmpunkt {
+                x: breite / 2.0 - (kasten.x + kasten.breite / 2.0) * zoom,
+                y: hoehe / 2.0 - (kasten.y + kasten.hoehe / 2.0) * zoom,
+            },
+            zoom,
+            ..self
+        }
+    }
+}
+
 /// Zoomfaktor für `schritte` Raddrehung (positiv = vom Nutzer weg = hinein).
 #[must_use]
 pub fn radfaktor(schritte: f64) -> f64 {

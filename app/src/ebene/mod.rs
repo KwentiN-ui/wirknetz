@@ -541,6 +541,7 @@ fn Lagebild(
         if w < 1.0
             || h < 1.0
             || stand.kamera_steht
+            || stand.hinfahren.is_some()
             || stand.ort != lage.0.ort
             || offen.as_ref() != Some(&lage.0.offen)
         {
@@ -550,6 +551,36 @@ fn Lagebild(
         let kaesten: Vec<Kasten> = lage.0.lage.knoten.iter().map(|k| k.kasten).collect();
         kamera.set(eingepasst(&kaesten, w, h));
         ebene.with_mut(|e| e.kamera_steht = true);
+    }));
+    // Zu einem gesuchten Element fahren (Finder), sobald das Bild seiner Ebene da ist.
+    use_effect(use_reactive!(|lage| {
+        let (w, h) = mass();
+        let stand = ebene.read();
+        let Some(ziel) = stand.hinfahren.clone() else {
+            return;
+        };
+        let offen = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
+        if w < 1.0 || h < 1.0 || stand.ort != lage.0.ort || offen.as_ref() != Some(&lage.0.offen) {
+            return;
+        }
+        drop(stand);
+        let kasten = lage
+            .0
+            .namen
+            .iter()
+            .position(|n| *n == ziel)
+            .and_then(|i| lage.0.lage.knoten.get(i))
+            .map(|k| k.kasten);
+        if let Some(kasten) = kasten {
+            let neu = kamera.peek().mittig_auf(&kasten, w, h, LESBAR);
+            kamera.set(neu);
+        }
+        ebene.with_mut(|e| {
+            e.hinfahren = None;
+            if kasten.is_some() {
+                e.kamera_steht = true;
+            }
+        });
     }));
     let b = &lage.0;
     let k = kamera();
