@@ -717,19 +717,17 @@ fn eins(
             Ok(einzeln(q, Some(format!("groesse:{name}"))))
         }
         Befehl::BlockAnlegen { name, groessen } => {
-            if groessen.is_empty() {
-                return Err(abgelehnt(t!(
-                    "Ein Block braucht mindestens eine Größe",
-                    "A block needs at least one quantity"
-                )));
-            }
+            // Ohne Größen ein leerer Block (`depends` ohne Liste): Größen, Formel und Name
+            // kommen danach in den Eigenschaften.
             let name = if name.trim().is_empty() {
                 // Vorgabe aus den Größen, damit nicht jeder Block gleich heißt.
                 [
-                    Some(t!(
-                        format!("Zusammenhang {}", groessen.join(" ")),
-                        format!("Relation {}", groessen.join(" "))
-                    )),
+                    (!groessen.is_empty()).then(|| {
+                        t!(
+                            format!("Zusammenhang {}", groessen.join(" ")),
+                            format!("Relation {}", groessen.join(" "))
+                        )
+                    }),
                     Some(t!("Zusammenhang", "Relation").to_owned()),
                 ]
                 .into_iter()

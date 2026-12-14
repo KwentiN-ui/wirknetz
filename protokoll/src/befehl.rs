@@ -65,11 +65,13 @@ pub enum Befehl {
         /// Angaben.
         angaben: Groessenangaben,
     },
-    /// Einen Block als Abhängigkeit zwischen Größen anlegen (ein gezogener Block).
+    /// Einen Block als Abhängigkeit zwischen Größen anlegen (ein gezogener Block). Ohne
+    /// Größen ein leerer Block (`depends` ohne Liste), der in den Eigenschaften Größen,
+    /// Formel und Namen bekommt.
     BlockAnlegen {
         /// Wunschname; leer: „Zusammenhang“.
         name: String,
-        /// Die beteiligten Größen.
+        /// Die beteiligten Größen; leer: ein leerer Block.
         groessen: Vec<String>,
     },
     /// Einen Nachweis `links <= rechts` anlegen.

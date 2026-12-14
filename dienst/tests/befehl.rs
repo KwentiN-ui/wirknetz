@@ -80,6 +80,52 @@ fn angaben(name: &str) -> Groessenangaben {
 }
 
 #[test]
+fn leerer_block_anlegen_und_verbinden() {
+    let (ord, _) = ordner();
+    // „+ Block“ ohne Auswahl: ein leerer Block; eine Linie gibt ihm die erste Größe.
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::BlockAnlegen {
+            name: String::new(),
+            groessen: Vec::new(),
+        },
+    );
+    let Befehlsergebnis::Gespeichert { waehle, .. } = erg else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(waehle.as_deref(), Some("block:Zusammenhang"));
+    // Die Zeilen ohne die Spalten des Formatierers.
+    let zeilen = |ord| -> Vec<String> {
+        text(ord, "m.wn")
+            .lines()
+            .map(|z| z.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
+    };
+    assert!(
+        zeilen(&ord).contains(&"block Zusammenhang: depends".to_owned()),
+        "{:?}",
+        zeilen(&ord)
+    );
+    befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Verbinden {
+            block: "Zusammenhang".to_owned(),
+            groesse: "A".to_owned(),
+            loesen: false,
+        },
+    );
+    assert!(
+        zeilen(&ord).contains(&"block Zusammenhang: depends A".to_owned()),
+        "{:?}",
+        zeilen(&ord)
+    );
+}
+
+#[test]
 fn groesse_und_block_anlegen_verbinden_heben() {
     let (ord, _) = ordner();
     let erg = befehl(

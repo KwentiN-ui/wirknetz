@@ -58,8 +58,7 @@ pub fn Bauleiste() -> Element {
                 {t!("+ Laufgröße", "+ Domain")}
             }
             button { r#type: "button",
-                title: t!("Block aus den gewählten Größen (B); auch: Linie vom Anfasser einer Größe zu einer anderen ziehen", "Block from the selected quantities (B); also: drag a line from one quantity's handle to another"),
-                disabled: groessen == 0,
+                title: t!("Neuer Block (B), rechts benennen und konfigurieren; mit gewählten Größen hängt er an ihnen. Auch: Linie vom Anfasser einer Größe zu einer anderen ziehen", "New block (B), name and configure it on the right; with selected quantities it attaches to them. Also: drag a line from one quantity's handle to another"),
                 onclick: move |_| { let _ = aktion::block_aus_wahl(fenster); },
                 {t!("+ Block", "+ Block")}
             }
@@ -122,7 +121,6 @@ pub fn Bilddialog() -> Element {
         None => rsx! {},
         Some(Dialog::NeueGroesse(v)) => rsx! { NeueGroesse { vorbelegt: v } },
         Some(Dialog::NeuesTeil) => rsx! { NeuesTeil {} },
-        Some(Dialog::Formel { groessen }) => rsx! { Formel { groessen } },
     }
 }
 
@@ -255,42 +253,6 @@ fn NeuesTeil() -> Element {
                 {t!(" Anschlüsse an gleichnamige Größen hängen", " Attach ports to quantities of the same name")}
             }
             div { class: "knoepfe",
-                button { r#type: "button", onclick: move |_| schliessen(&fenster), {t!("Abbrechen", "Cancel")} }
-            }
-        }
-    }
-}
-
-/// Formel für einen Block zwischen Verläufen.
-#[component]
-fn Formel(groessen: Vec<String>) -> Element {
-    let fenster = use_context::<Fensterzustand>();
-    let formel = use_signal(|| match groessen.as_slice() {
-        [a, b] => format!("{a} = der({b})"),
-        _ => String::new(),
-    });
-    let setzen = move || {
-        let f = formel.peek().trim().to_owned();
-        if !f.is_empty() {
-            aktion::formelblock(fenster, f);
-        }
-    };
-    rsx! {
-        div { class: "bilddialog", role: "dialog",
-            h4 { {t!("Block mit Formel", "Block with formula")} }
-            p { class: "leise",
-                {t!("Zwischen Verläufen gibt es keine Abhängigkeit ohne Formel. Größen: ", "Between fields there is no dependency without a formula. Quantities: ")}
-                span { class: "mono", {groessen.join(", ")} }
-            }
-            Eingabefeld { wert: formel, class: "mono", fokus: true,
-                onkeydown: move |e: KeyboardEvent| {
-                    if e.key() == Key::Enter {
-                        setzen();
-                    }
-                },
-            }
-            div { class: "knoepfe",
-                button { r#type: "button", class: "haupt", onclick: move |_| setzen(), {t!("Anlegen", "Create")} }
                 button { r#type: "button", onclick: move |_| schliessen(&fenster), {t!("Abbrechen", "Cancel")} }
             }
         }

@@ -14,6 +14,56 @@ use crate::arbeit::im_hintergrund;
 use crate::feld::{Eingabefeld, Feldart, Wertfeld};
 use crate::fenster::Fensterzustand;
 
+thread_local! {
+    /// Bis wann der nächste Block in den Eigenschaften seine Formel mit Fokus öffnet, mit
+    /// der Vorlage dafür (nach „Block mit ihr anlegen“ oder einem Block zwischen Verläufen;
+    /// bis das neue Bild da ist, baut sich die Karte mehrmals auf).
+    static FORMEL_FOKUS: std::cell::RefCell<Option<(std::time::Instant, String)>> =
+        const { std::cell::RefCell::new(None) };
+    /// Bis wann der nächste Block den Fokus in sein Namensfeld legt (nach „+ Block“).
+    static NAME_FOKUS: std::cell::Cell<Option<std::time::Instant>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Wie lange ein Fokuswunsch für den nächsten Block gilt.
+const FOKUS_SEKUNDEN: f64 = 4.0;
+
+/// Der nächste Block öffnet seine Formel mit Fokus, vorbelegt mit `vorlage` (leer: aus
+/// seinen Größen).
+pub fn formel_fokus_setzen(vorlage: String) {
+    NAME_FOKUS.with(|f| f.set(None));
+    FORMEL_FOKUS.with(|f| *f.borrow_mut() = Some((std::time::Instant::now(), vorlage)));
+}
+
+/// Ob ein neuer Block seine Formel gleich mit Fokus öffnen soll, mit der Vorlage.
+fn formel_fokus_gewuenscht() -> Option<String> {
+    FORMEL_FOKUS.with(|f| {
+        f.borrow()
+            .as_ref()
+            .filter(|(t, _)| t.elapsed().as_secs_f64() < FOKUS_SEKUNDEN)
+            .map(|(_, v)| v.clone())
+    })
+}
+
+/// Der nächste Block legt den Fokus in sein Namensfeld, der Name ist markiert.
+pub fn name_fokus_setzen() {
+    FORMEL_FOKUS.with(|f| *f.borrow_mut() = None);
+    NAME_FOKUS.with(|f| f.set(Some(std::time::Instant::now())));
+}
+
+/// Ob das Namensfeld eines neuen Blocks den Fokus nehmen soll.
+fn name_fokus_gewuenscht() -> bool {
+    NAME_FOKUS.with(|f| {
+        f.get()
+            .is_some_and(|t| t.elapsed().as_secs_f64() < FOKUS_SEKUNDEN)
+    })
+}
+
+/// Der Name ist getippt: Ein Neuaufbau der Karte holt den Fokus nicht mehr zurück.
+fn name_fokus_erledigt() {
+    NAME_FOKUS.with(|f| f.set(None));
+}
+
 /// Das Formular eines Blocks.
 #[component]
 pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element {
@@ -26,14 +76,23 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
     let groessen: Vec<String> = Blockstufe::aus_text(&blk.formel)
         .map(|s| s.groessen())
         .unwrap_or_default();
-    // Nach „Block mit ihr anlegen“ steht der Fokus gleich in der Formel.
-    let gewuenscht = jetzt != Some(Stufe::Formel) && super::groesse::formel_fokus_gewuenscht();
+    // Nach „Block mit ihr anlegen“ oder einem Block zwischen Verläufen steht der Fokus gleich
+    // in der Formel; nach „+ Block“ im Namen.
+    let vorlage = if jetzt == Some(Stufe::Formel) {
+        None
+    } else {
+        formel_fokus_gewuenscht()
+    };
+    let gewuenscht = vorlage.is_some();
+    let name_fokus = !gewuenscht && name_fokus_gewuenscht();
     let mut formel_offen = use_signal(|| jetzt == Some(Stufe::Formel) || gewuenscht);
+    // „Formel“ geklickt: Das Feld erscheint mit dem Fokus, Tippen geht hinein.
+    let mut formel_geklickt = use_signal(|| false);
     let mut formel = use_signal(|| {
         if jetzt == Some(Stufe::Formel) {
             blk.formel.clone()
         } else {
-            String::new()
+            vorlage.clone().unwrap_or_default()
         }
     });
     let setze = {
@@ -123,13 +182,20 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
                         }
                     }
                     formel_offen.set(true);
+                    formel_geklickt.set(true);
                 }
             }
         }
     };
     // Zuletzt übergeben (anfangs die Formel im Modell): Eingabe, Knopf und Verlassen senden
     // dieselbe Formel nur einmal.
-    let mut formel_gesendet = use_signal(|| formel.peek().clone());
+    let mut formel_gesendet = use_signal(|| {
+        if jetzt == Some(Stufe::Formel) {
+            formel.peek().clone()
+        } else {
+            String::new()
+        }
+    });
     let formel_los = use_callback({
         let setze = setze.clone();
         move |()| {
@@ -193,7 +259,8 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
     rsx! {
         div { class: "bearbeiten",
             label { class: "eigenschaft-feld", span { {t!("Name", "Name")} }
-                Namensfeld { karte: karte.clone(), art: "block", name: name.clone() }
+                Namensfeld { karte: karte.clone(), art: "block", name: name.clone(),
+                    fokus: name_fokus, ongetippt: move |()| name_fokus_erledigt() }
             }
             if in_groesse {
                 p {
@@ -230,7 +297,7 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
                 label { class: "eigenschaft-feld formel",
                     span { {t!("Formel", "Formula")} }
                     span { class: "formel-zeile",
-                        Formelfeld { wert: formel, stelle, los: formel_los, fokus: gewuenscht, beim_verlassen: true,
+                        Formelfeld { wert: formel, stelle, los: formel_los, fokus: gewuenscht || formel_geklickt(), beim_verlassen: true,
                             platzhalter: t!("z. B. P = M*om oder tau <= tau_zul", "e.g. P = M*om or tau <= tau_zul").to_owned() }
                         button { r#type: "button", onclick: move |_| formel_los.call(()), {t!("übernehmen", "apply")} }
                     }

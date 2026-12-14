@@ -553,10 +553,22 @@ fn Platzzeile(karte: Karte, teil: String, a: protokoll::Teilanschluss) -> Elemen
 
 /// Name eines Elements, änderbar: Eingabe oder Verlassen des Felds benennt um, überall.
 #[component]
-pub fn Namensfeld(karte: Karte, art: &'static str, name: String) -> Element {
+pub fn Namensfeld(
+    karte: Karte,
+    art: &'static str,
+    name: String,
+    /// Beim Einhängen den Fokus nehmen und den Namen markieren (ein neuer Block).
+    #[props(default)]
+    fokus: bool,
+    /// Beim ersten Tippen oder Übernehmen.
+    ongetippt: Option<EventHandler<()>>,
+) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let wert = use_signal(|| name.clone());
     let los = move || {
+        if let Some(h) = ongetippt {
+            h.call(());
+        }
         let neu = wert.peek().trim().to_owned();
         if neu.is_empty() || neu == name {
             return;
@@ -576,8 +588,22 @@ pub fn Namensfeld(karte: Karte, art: &'static str, name: String) -> Element {
     };
     let los2 = los.clone();
     let los3 = los;
+    let id = if fokus { NAMENSFELD_NEU } else { "" };
     rsx! {
-        Eingabefeld { wert, class: "name-feld mono",
+        Eingabefeld { wert, class: "name-feld mono", id,
+            oneingabe: move |_| {
+                if let Some(h) = ongetippt {
+                    h.call(());
+                }
+            },
+            onmounted: move |_| {
+                if fokus {
+                    // Fokus und Markierung: Tippen ersetzt den vorgegebenen Namen.
+                    let _ = document::eval(&format!(
+                        "const e = document.getElementById('{NAMENSFELD_NEU}'); if (e) {{ e.focus(); e.select(); }}"
+                    ));
+                }
+            },
             onchange: move |()| los2(),
             onkeydown: move |e: KeyboardEvent| {
                 if e.key() == Key::Enter {
@@ -588,6 +614,9 @@ pub fn Namensfeld(karte: Karte, art: &'static str, name: String) -> Element {
         }
     }
 }
+
+/// Id des Namensfelds, das beim Einhängen den Fokus nimmt (es gibt höchstens eins).
+const NAMENSFELD_NEU: &str = "namensfeld-neu";
 
 /// Ein Textfeld der Karte, das bei Änderung (Verlassen oder Eingabe) `los` ruft.
 #[component]
