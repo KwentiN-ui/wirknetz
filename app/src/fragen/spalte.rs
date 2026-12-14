@@ -117,6 +117,7 @@ fn Gespeicherte() -> Element {
         |k| k.map(daten::gespeicherte),
     );
     let mut formular = use_signal(|| false);
+    let mut umbenennen = use_signal(|| false);
     let Some(stand) = lage.stand() else {
         return rsx! {};
     };
@@ -145,6 +146,9 @@ fn Gespeicherte() -> Element {
         }
     };
     let gewaehlt = stand.gespeichert.clone().unwrap_or_default();
+    // Umbenennen und Entfernen nur für eine Frage, die es in der Datei gibt (nach
+    // Rückgängig kann der gemerkte Name fehlen).
+    let vorhanden = fragen.iter().any(|f| f.name == gewaehlt);
     rsx! {
         div { class: "gespeichert",
             div { class: "zeile",
@@ -175,6 +179,63 @@ fn Gespeicherte() -> Element {
                     disabled: stand.ist_leer(),
                     onclick: move |_| formular.set(!formular()),
                     {t!("speichern …", "save …")}
+                }
+                if vorhanden {
+                    button {
+                        r#type: "button",
+                        class: "klein",
+                        title: t!("Die gespeicherte Frage umbenennen", "Rename the saved question"),
+                        onclick: move |_| umbenennen.set(!umbenennen()),
+                        "✎"
+                    }
+                    button {
+                        r#type: "button",
+                        class: "klein",
+                        title: t!("Die gespeicherte Frage aus der Datei entfernen (Strg+Z holt sie zurück)", "Remove the saved question from the file (Ctrl+Z brings it back)"),
+                        onclick: {
+                            let name = gewaehlt.clone();
+                            move |_| {
+                                let befehl = Befehl::Entfernen(vec![format!("frage:{name}")]);
+                                lage.befehl(
+                                    befehl,
+                                    t!(
+                                        format!("Frage „{name}“ entfernt (Strg+Z holt sie zurück)."),
+                                        format!("Question “{name}” removed (Ctrl+Z brings it back).")
+                                    ),
+                                    move || lage.aendere(|s| s.gespeichert = None),
+                                );
+                            }
+                        },
+                        "✕"
+                    }
+                }
+            }
+            if umbenennen() && vorhanden {
+                div { class: "zeile",
+                    crate::feld::Umbenennfeld {
+                        text: gewaehlt.clone(),
+                        class: "breit",
+                        onfertig: {
+                            let alt = gewaehlt.clone();
+                            move |neu: String| {
+                                umbenennen.set(false);
+                                let neu = neu.trim().replace(char::is_whitespace, "_");
+                                if neu.is_empty() || neu == alt {
+                                    return;
+                                }
+                                let befehl = Befehl::Umbenennen {
+                                    element: format!("frage:{alt}"),
+                                    neu: neu.clone(),
+                                };
+                                let text = t!(
+                                    format!("Frage „{alt}“ heißt jetzt „{neu}“."),
+                                    format!("Question “{alt}” is now “{neu}”.")
+                                );
+                                lage.befehl(befehl, text, move || lage.aendere(move |s| s.gespeichert = Some(neu)));
+                            }
+                        },
+                        onabbruch: move |()| umbenennen.set(false),
+                    }
                 }
             }
             if geaendert == Some(true) {
