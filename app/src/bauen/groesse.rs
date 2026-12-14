@@ -143,7 +143,9 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
     let mut rolle = use_signal(|| Rollenwahl::von(&g.lauf));
     let (von0, bis0) = match &g.lauf {
         Laufrolle::Laufgroesse { von, bis } => (von.clone(), bis.clone()),
-        Laufrolle::Keine | Laufrolle::Verlauf { .. } => ("0".to_owned(), String::new()),
+        Laufrolle::Keine | Laufrolle::Geteilt | Laufrolle::Verlauf { .. } => {
+            ("0".to_owned(), String::new())
+        }
     };
     let von = use_signal(|| von0);
     let bis = use_signal(|| bis0);

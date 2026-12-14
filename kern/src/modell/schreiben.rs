@@ -87,6 +87,13 @@ pub(crate) fn lauf_text(g: &Groesse, angabe: &crate::entwurf::Laufangabe) -> Str
             }
             text
         }
+        crate::entwurf::Laufangabe::Geteilt => {
+            let mut text = format!("domain {} [{}]", g.name, g.einheit);
+            if let Some(beschreibung) = &g.beschreibung {
+                let _ = write!(text, " {}", beschreibung.geschrieben());
+            }
+            text
+        }
         crate::entwurf::Laufangabe::Feld { lauf } => {
             let mut feld = g.clone();
             feld.name = format!("{}({})", g.name, lauf.trim());
@@ -261,13 +268,16 @@ impl<E: Ebene> Modell<E> {
         let rolle = self.laeufe.rolle(id)?;
         let lauf = self.laeufe.lauf(rolle.lauf())?;
         Some(match rolle {
-            crate::feld::Feldrolle::Laufgroesse(_) => {
-                let [von, bis] = lauf.grenztexte();
-                crate::entwurf::Laufangabe::Laufgroesse {
-                    von: von.to_owned(),
-                    bis: bis.to_owned(),
+            crate::feld::Feldrolle::Laufgroesse(_) => match lauf.spanne() {
+                Some(spanne) => {
+                    let [von, bis] = spanne.grenztexte();
+                    crate::entwurf::Laufangabe::Laufgroesse {
+                        von: von.to_owned(),
+                        bis: bis.to_owned(),
+                    }
                 }
-            }
+                None => crate::entwurf::Laufangabe::Geteilt,
+            },
             crate::feld::Feldrolle::Feld(_) => crate::entwurf::Laufangabe::Feld {
                 lauf: self.groessenname(lauf.groesse()).to_owned(),
             },

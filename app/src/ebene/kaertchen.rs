@@ -44,6 +44,10 @@ pub(crate) fn kaertchen(element: &Ebenenelement) -> Element {
                     format!("Laufgröße von {von} bis {bis}"),
                     format!("Domain from {von} to {bis}")
                 )),
+                Laufrolle::Geteilt => angaben.push(t!(
+                    "Geteilte Laufgröße, die Spanne gibt die Frage".to_owned(),
+                    "Shared domain, the question gives the span".to_owned()
+                )),
                 Laufrolle::Verlauf { lauf } => angaben.push(t!(
                     format!("Verlauf über {lauf}"),
                     format!("Field over {lauf}")

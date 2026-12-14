@@ -1943,6 +1943,27 @@ impl ModellBauer {
         self.groesse_anlegen(groesse, None)
     }
 
+    /// Die Größe der geteilten Laufgröße `lauf` in diesem Modell: die schon angelegte mit
+    /// derselben Herkunft, sonst eine neue unter dem Namen `name`.
+    ///
+    /// # Errors
+    /// Ungültiger oder schon vergebener Name.
+    pub(crate) fn geteilter_lauf(
+        &mut self,
+        lauf: &Arc<crate::feld::GeteilterLauf>,
+        name: &str,
+    ) -> Result<GroesseId, ModellFehler> {
+        if let Some(id) = self.modell.laeufe.geteilt_von(lauf.herkunft()) {
+            return Ok(id);
+        }
+        let id = self.groesse(lauf.groesse().umbenannt(name.to_owned()))?;
+        self.modell
+            .laeufe
+            .lauf_anlegen(crate::feld::Lauf::neu_geteilt(id, Arc::clone(lauf)))
+            .ok_or(ModellFehler::ZuVieleEintraege)?;
+        Ok(id)
+    }
+
     /// Legt eine Größe an, deren Name schon geprüft ist (direkt im Modell) oder ein Pfad ist
     /// (in einem Teil).
     fn groesse_anlegen(
@@ -2157,11 +2178,16 @@ impl ModellBauer {
                 .ok_or(ModellFehler::ZuVieleEintraege)?;
             let mut neue_laeufe = Vec::new();
             for (alt, lauf) in laeufe.alle().iter() {
-                let id = self
-                    .modell
-                    .laeufe
-                    .lauf_anlegen(lauf.clone())
-                    .ok_or(ModellFehler::ZuVieleEintraege)?;
+                // Eine geteilte ist schon die Laufgröße außen (`lies_teil` hat sie gebunden).
+                let id = match (lauf.geteilt(), self.modell.laeufe.rolle(lauf.groesse())) {
+                    (Some(_), Some(crate::feld::Feldrolle::Laufgroesse(aussen))) => aussen,
+                    (Some(_), _) => return Err(ModellFehler::ZuVieleEintraege),
+                    (None, _) => self
+                        .modell
+                        .laeufe
+                        .lauf_anlegen(lauf.clone())
+                        .ok_or(ModellFehler::ZuVieleEintraege)?,
+                };
                 neue_laeufe.push((alt, id));
             }
             for (alt, id) in neue_laeufe {
@@ -2917,7 +2943,10 @@ impl ModellBauer {
         }
         self.modell
             .laeufe
-            .lauf_anlegen(crate::feld::Lauf::neu(groesse, von, bis, texte))
+            .lauf_anlegen(crate::feld::Lauf::eigen(
+                groesse,
+                crate::feld::Laufspanne::neu(von, bis, texte),
+            ))
             .ok_or(ModellFehler::DoppelteGroesse { name: lauf_name })
     }
 
@@ -2930,11 +2959,7 @@ impl ModellBauer {
     pub fn feld(&mut self, feld: GroesseId, lauf: GroesseId) -> Result<(), ModellFehler> {
         let g = self.pruefe_kennung(feld)?;
         let feld_name = g.name.clone();
-        if g.anschluss {
-            return Err(ModellFehler::Feld(Box::new(
-                crate::feld::FeldFehler::FeldAlsAnschluss { feld: feld_name },
-            )));
-        }
+        let anschluss = g.anschluss;
         let lauf_name = self.pruefe_kennung(lauf)?.name.clone();
         let Some(crate::feld::Feldrolle::Laufgroesse(l)) = self.modell.laeufe.rolle(lauf) else {
             return Err(ModellFehler::Feld(Box::new(
@@ -2944,11 +2969,31 @@ impl ModellBauer {
                 },
             )));
         };
+        // Nur ein Verlauf über einer geteilten Laufgröße verlässt sein Teil.
+        let geteilt = self
+            .modell
+            .laeufe
+            .lauf(l)
+            .is_some_and(|x| x.geteilt().is_some());
+        if anschluss && !geteilt {
+            return Err(ModellFehler::Feld(Box::new(
+                crate::feld::FeldFehler::FeldAlsAnschluss {
+                    feld: feld_name,
+                    lauf: lauf_name,
+                },
+            )));
+        }
         if self.modell.laeufe.feld_anlegen(feld, l) {
             Ok(())
         } else {
             Err(ModellFehler::DoppelteGroesse { name: feld_name })
         }
+    }
+
+    /// Eine schon angelegte Laufgröße.
+    #[must_use]
+    pub(crate) fn lauf_von(&self, lauf: crate::id::LaufId) -> Option<&crate::feld::Lauf> {
+        self.modell.laeufe.lauf(lauf)
     }
 
     /// Rolle einer schon angelegten Größe für Verläufe.
@@ -3393,6 +3438,18 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn laeufe(&self) -> &crate::feld::Laeufe<E> {
         &self.laeufe
+    }
+
+    /// Ob `name` eine geteilte Laufgröße dieses Netzes ist (`domain Time [s]`).
+    #[must_use]
+    pub fn ist_geteilte_laufgroesse(&self, name: &str) -> bool {
+        self.groesse_id(name)
+            .and_then(|g| self.laeufe.rolle(g))
+            .and_then(|r| match r {
+                crate::feld::Feldrolle::Laufgroesse(l) => self.laeufe.lauf(l),
+                crate::feld::Feldrolle::Feld(_) => None,
+            })
+            .is_some_and(|l| l.geteilt().is_some())
     }
 
     /// Rolle einer Größe für Verläufe; `None` für eine gewöhnliche Größe.

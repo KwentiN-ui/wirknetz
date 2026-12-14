@@ -105,6 +105,8 @@ pub enum Laufrolle {
         /// Obere Grenze als Text.
         bis: String,
     },
+    /// Eine geteilte Laufgröße ohne Spanne (`domain Time [s]`): die Frage gibt die Spanne.
+    Geteilt,
     /// Ein Verlauf über der Laufgröße dieses Namens (`x(t)`).
     Verlauf {
         /// Name der Laufgröße.
@@ -120,7 +122,7 @@ impl Laufrolle {
         match self {
             Self::Verlauf { lauf } => format!("{name}({lauf})"),
             Self::Laufgroesse { von, bis } => format!("{name} ∈ {von} … {bis}"),
-            Self::Keine => name.to_owned(),
+            Self::Geteilt | Self::Keine => name.to_owned(),
         }
     }
 }

@@ -894,6 +894,11 @@ impl Feldrechnung {
         for &l in frage.laeufe() {
             let laufsystem = system.system(l).ok_or(RechenFehler::intern())?;
             let lauf = modell.laeufe().lauf(l).ok_or(RechenFehler::intern())?;
+            let spanne = lauf.spanne().ok_or_else(|| {
+                RechenFehler::Verlauf(Verlaufsgrund::OhneSpanne {
+                    lauf: modell.name_oder_kennung(lauf.groesse()),
+                })
+            })?;
             let mut felder = HashMap::new();
             let mut zustaende = Vec::new();
             let mut oben = Vec::new();
@@ -941,7 +946,7 @@ impl Feldrechnung {
                 alg,
                 basis: laenge,
                 bloecke: Vec::new(),
-                stellen: vec![lauf.von().clone(), lauf.bis().clone()],
+                stellen: vec![spanne.von().clone(), spanne.bis().clone()],
                 stellen_block: vec![String::new(), String::new()],
                 stellen_knick: vec![false, false],
                 spruenge: Vec::new(),

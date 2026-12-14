@@ -42,6 +42,7 @@ pub(crate) fn laufrolle<E: Ebene>(netz: &Modell<E>, id: GroesseId<E>) -> protoko
         Some(Laufangabe::Laufgroesse { von, bis }) => {
             protokoll::Laufrolle::Laufgroesse { von, bis }
         }
+        Some(Laufangabe::Geteilt) => protokoll::Laufrolle::Geteilt,
         Some(Laufangabe::Feld { lauf }) => protokoll::Laufrolle::Verlauf { lauf },
     }
 }

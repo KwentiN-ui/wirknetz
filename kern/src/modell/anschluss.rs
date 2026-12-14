@@ -114,6 +114,10 @@ impl<E: Ebene> Modell<E> {
         for (id, teil) in self.teile.iter() {
             let netz = bausteine.get(teil.baustein_id).map(Baustein::beschreibung);
             for (innen, aussen_id) in &teil.gleichgesetzt {
+                // Die geteilte Laufgröße (`Time`) bindet der Leser selbst; sie ist kein Zugriff.
+                if netz.is_some_and(|n| n.ist_geteilte_laufgroesse(innen)) {
+                    continue;
+                }
                 if let Some(g) = netz.and_then(|n| n.groesse_id(innen)) {
                     zugriffe.push((id, teil.baustein_id, g, Nutzer::Uebergabe(id)));
                 }

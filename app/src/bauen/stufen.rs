@@ -343,7 +343,7 @@ impl Rollenwahl {
     pub fn von(r: &Laufrolle) -> Self {
         match r {
             Laufrolle::Keine => Self::Zahl,
-            Laufrolle::Laufgroesse { .. } => Self::Lauf,
+            Laufrolle::Laufgroesse { .. } | Laufrolle::Geteilt => Self::Lauf,
             Laufrolle::Verlauf { lauf } => Self::Verlauf(lauf.clone()),
         }
     }
@@ -496,7 +496,7 @@ fn ableitung_zwischen(
         return None;
     };
     match &a.lauf {
-        Laufrolle::Laufgroesse { .. } => return None,
+        Laufrolle::Laufgroesse { .. } | Laufrolle::Geteilt => return None,
         Laufrolle::Verlauf { lauf: anderer } if anderer != lauf => return None,
         Laufrolle::Verlauf { .. } | Laufrolle::Keine => {}
     }
