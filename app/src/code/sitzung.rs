@@ -256,14 +256,16 @@ pub struct Editormeldung {
     pub satz: String,
 }
 
-/// Die Meldungen der Datei `datei` als Unterstreichungen im Text `text`. Leise Hinweise
-/// vom Bauen (oft richtig) bleiben weg.
+/// Die Meldungen der Datei `datei` als Unterstreichungen im Text `text`. Die einzige
+/// Quelle der Unterstreichungen: Der Editor erfindet keine eigenen, also steht alles, was er
+/// zeigt, mit gleicher Art auch in der Meldungsliste. Nur Größen in einem Block (oft
+/// gewollt) bleiben weg ([`protokoll::Bauhinweisart::im_editor`]).
 #[must_use]
 pub fn editormeldungen(text: &str, datei: &DateiPfad, meldungen: &[Meldung]) -> Vec<Editormeldung> {
     meldungen
         .iter()
         .filter(|m| &m.datei == datei)
-        .filter(|m| !m.bau.as_ref().is_some_and(|b| b.art.leise()))
+        .filter(|m| m.bau.as_ref().is_none_or(|b| b.art.im_editor()))
         .map(|m| {
             let b = utf16_bereich(text, m.stelle.zeile, m.stelle.spalte, m.stelle.laenge);
             Editormeldung {
@@ -322,6 +324,49 @@ pub fn zeile_der_ebene(u: &Dateiuebersicht, ebene: &BausteinName) -> Option<usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Der Editor zeigt nur, was auch in der Meldungsliste steht, mit gleicher Art: Eine
+    /// fehlende Beschreibung ist ein Hinweis, eine Größe in einem Block bleibt weg.
+    #[test]
+    fn editor_zeigt_meldungen_mit_gleicher_art() {
+        use protokoll::{Bauhinweis, Bauhinweisart, Textstelle};
+        let datei = DateiPfad::neu("a.wn").unwrap();
+        let meldung = |zeile, art| Meldung {
+            datei: datei.clone(),
+            stelle: Textstelle {
+                zeile,
+                spalte: 10,
+                laenge: 1,
+            },
+            art: Meldungsart::Hinweis,
+            satz: format!("{zeile}"),
+            bau: Some(Bauhinweis {
+                element: "groesse:a".into(),
+                baustein: None,
+                art,
+            }),
+        };
+        let text = "quantity a [m]\nquantity b [m]\n";
+        let im_editor = editormeldungen(
+            text,
+            &datei,
+            &[
+                meldung(1, Bauhinweisart::BeschreibungFehlt),
+                meldung(
+                    2,
+                    Bauhinweisart::GroesseInEinemBlock {
+                        block: "B".into(),
+                        katalog: None,
+                    },
+                ),
+            ],
+        );
+        assert_eq!(im_editor.len(), 1);
+        assert_eq!(
+            (im_editor[0].art, im_editor[0].satz.as_str()),
+            ("hinweis", "1")
+        );
+    }
 
     #[test]
     fn umrechnung_mit_umlaut_und_zeichen_ausserhalb_der_grundebene() {

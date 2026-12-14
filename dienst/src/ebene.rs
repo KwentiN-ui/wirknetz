@@ -2069,7 +2069,8 @@ fn bauzustand(
             protokoll::Bauhinweisart::GroesseInEinemBlock { block, .. } => {
                 z.in_einem_block.push((name.to_owned(), block.clone()));
             }
-            protokoll::Bauhinweisart::BausteinOhneVerwendung => {}
+            protokoll::Bauhinweisart::BausteinOhneVerwendung
+            | protokoll::Bauhinweisart::BeschreibungFehlt => {}
         }
     }
     z
