@@ -601,7 +601,6 @@ impl Verzeichnis {
                 liste.extend(self.importnamen(s));
             }
             LeseUrsache::UnbekannteZeile { wort } => {
-                liste.extend(self.alter_import(s, wort));
                 liste.extend(self.englisch(s, wort, &ZEILENANFAENGE));
             }
             LeseUrsache::Frage(FragenFehler::UnbekanntesWort { wort }) => {

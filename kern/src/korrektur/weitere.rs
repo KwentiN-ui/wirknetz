@@ -426,30 +426,6 @@ impl Verzeichnis {
         })
     }
 
-    /// Eine alte Zeile `import "pfad": …` (oder `nutze "pfad"`) als `import "pfad": *`.
-    pub(super) fn alter_import(&self, s: Stelle, wort: &str) -> Option<Korrektur> {
-        if !matches!(wort.to_lowercase().as_str(), "use" | "nutze") {
-            return None;
-        }
-        let (stueck, davor) = self.stueck(s)?;
-        let zeile = self.zeile(s.zeile)?;
-        let ganz = ohne_kommentar(zeile).trim_end();
-        let rest = ganz.get(davor.len() + stueck.len()..)?;
-        let zeile = crate::bibliothek::zerlege_import(rest).ok()?;
-        let text = match zeile.namen {
-            Err(_) => format!("{}{rest}: *", crate::bibliothek::IMPORT),
-            Ok(_) => format!("{}{rest}", crate::bibliothek::IMPORT),
-        };
-        Some(Korrektur::Ersetze {
-            art: Ersetzungsart::Schreibweise,
-            stelle: Stelle {
-                laenge: ganz.get(davor.len()..)?.chars().count(),
-                ..s
-            },
-            text,
-        })
-    }
-
     /// Hinter dem Pfad einer `import`-Zeile ohne Namen: `: *` und je Baustein der Datei
     /// (höchstens drei) `: Name`.
     pub(super) fn importnamen(&self, s: Stelle) -> Vec<Korrektur> {

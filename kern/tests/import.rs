@@ -145,7 +145,7 @@ fn unbekannter_name_mit_korrektur() {
 }
 
 #[test]
-fn ohne_namen_und_altes_use() {
+fn ohne_namen() {
     let haupt = "import \"getriebe.wn\"\n";
     let gelesen = lies(haupt);
     let fehler = &gelesen.fehler[0];
@@ -164,17 +164,6 @@ fn ohne_namen_und_altes_use() {
         })
         .collect();
     assert_eq!(texte, [": *", ": Welle", ": Stufe", ": Lager"]);
-
-    let alt = "use \"getriebe.wn\"\n";
-    let gelesen = lies(alt);
-    let v = Verzeichnis::neu("haupt.wn", alt, &dateien(alt));
-    let korrekturen = v.korrekturen(&gelesen.fehler[0], &dateien(alt));
-    assert!(
-        korrekturen.iter().any(
-            |k| matches!(k, Korrektur::Ersetze { text, .. } if text == "import \"getriebe.wn\": *")
-        ),
-        "{korrekturen:?}"
-    );
 }
 
 #[test]
