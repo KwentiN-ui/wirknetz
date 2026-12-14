@@ -25,6 +25,8 @@ notify = { version = "=8.2.2", default-features = false, features = ["macos_fsev
 dioxus = { version = "=0.7.10", default-features = false }
 rfd = { version = "=0.17.2" }
 dirs = { version = "=6.0.0" }
+# Projektdatei wirknetz.toml (platte): lesen mit Stellen, schreiben ohne Verlust von Kommentaren.
+toml_edit = { version = "=0.25.21" }
 # Modell und Struktur in einem gezählten Verweis (M18 A1), nur im Dienst; fällt weg,
 # sobald die Struktur des Kerns ihr Modell besitzt.
 self_cell = { version = "=1.3.0" }

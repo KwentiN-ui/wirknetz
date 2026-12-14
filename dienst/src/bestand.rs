@@ -9,8 +9,8 @@ use std::sync::Arc;
 use protokoll::{
     AuswahlInfo, BlockInfo, BlockName, DateiPfad, Dateiart, FrageFehler, Gleichsetzung,
     GroesseInfo, GroesseName, Kennung, LadeFehler, Liste, Meldung, ModellEintrag, ModellName,
-    ModellZustand, Modellgueltigkeit, Ordnerstand, PunktInfo, PunktName, PunktWert, Rechenstand,
-    Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
+    ModellZustand, Modellgueltigkeit, Ordnerstand, Projektdatei, PunktInfo, PunktName, PunktWert,
+    Rechenstand, Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
 };
 
 use wirknetz_kern::{BlockId, GroesseId, Inhalt, Modell, Struktur, TeilId};
@@ -201,6 +201,8 @@ impl Datei {
 pub struct Bestand {
     pub(crate) stand: Ordnerstand,
     pub(crate) dateien: BTreeMap<DateiPfad, Arc<Datei>>,
+    /// Was die Projektdatei `wirknetz.toml` einbindet und was an ihr falsch ist.
+    pub(crate) projekt: Arc<Beide<Projektdatei>>,
 }
 
 impl Bestand {
@@ -218,11 +220,12 @@ impl Bestand {
 
     /// Baut einen Bestand aus den Dateien des Modellordners, am Stand
     /// [`Ordnerstand::ANFANG`]. Dazu kommen die Dateien der Standardbibliothek unter
-    /// `@std/…`; ein Ordner `@std` im Modellordner zählt nicht.
+    /// `@std/…`; eine übergebene Datei unter `@std/` zählt nicht. Dateien eigener
+    /// Bibliotheken (`@name/…`) liest die Platte und gibt sie hier mit.
     pub fn aus_dateien(dateien: impl IntoIterator<Item = (DateiPfad, Quelle)>) -> Self {
         let inhalte: BTreeMap<DateiPfad, Dateiinhalt> = dateien
             .into_iter()
-            .filter(|(pfad, _)| pfad.bibliothek().is_none())
+            .filter(|(pfad, _)| pfad.bibliothek() != Some(protokoll::STD_NAME))
             .map(|(pfad, q)| {
                 let inhalt = match q {
                     Quelle::Text(t) => Dateiinhalt::Text(t.into()),
@@ -255,6 +258,7 @@ impl Bestand {
         Self {
             stand: Ordnerstand::ANFANG,
             dateien,
+            projekt: Arc::default(),
         }
     }
 
@@ -262,6 +266,21 @@ impl Bestand {
     #[must_use]
     pub fn stand(&self) -> Ordnerstand {
         self.stand
+    }
+
+    /// Derselbe Bestand mit der gelesenen Projektdatei, am selben Stand (beim Öffnen).
+    #[must_use]
+    pub fn mit_projekt(self, projekt: Beide<Projektdatei>) -> Self {
+        Self {
+            projekt: Arc::new(projekt),
+            ..self
+        }
+    }
+
+    /// Was die Projektdatei `wirknetz.toml` einbindet, mit ihren Meldungen.
+    #[must_use]
+    pub fn projekt(&self) -> &Projektdatei {
+        self.projekt.jetzt()
     }
 
     /// Modellliste (Anfrage 1): die Modelle unter ihrem Pfad ohne Endung. Ein Modell mit

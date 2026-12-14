@@ -132,6 +132,14 @@ pub enum NutzeFehler {
         /// Der Name, wie er dasteht.
         name: String,
     },
+    /// Die Quelle kennt keine Datei der Bibliothek `@name/` am Anfang des Pfads: Das
+    /// Projekt nennt sie nicht.
+    BibliothekUnbekannt {
+        /// Der Pfad, wie er dasteht.
+        pfad: String,
+        /// Die Namen der Bibliotheken, die die Quelle kennt, sortiert.
+        bekannte: Vec<String>,
+    },
     /// Die Quelle kennt die Datei nicht.
     DateiFehlt {
         /// Der Pfad relativ zum Ordner der gelesenen Datei.
@@ -208,6 +216,19 @@ impl fmt::Display for NutzeFehler {
                 "\"{name}\" wird in dieser Datei zweimal importiert; einen mit `as` umbenennen",
                 "\"{name}\" is imported twice in this file; rename one with `as`"
             ),
+            Self::BibliothekUnbekannt { pfad, bekannte } => {
+                let name = bibliothek_von(pfad).unwrap_or_default();
+                let liste = bekannte
+                    .iter()
+                    .map(|b| format!("@{b}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                schreibe!(
+                    f,
+                    "Die Bibliothek `@{name}` ist in diesem Projekt nicht eingetragen; in wirknetz.toml unter [libraries] eintragen: {name} = {{ path = \"../{name}\" }}. Bekannt: {liste}",
+                    "the library `@{name}` is not registered in this project; add it to wirknetz.toml under [libraries]: {name} = {{ path = \"../{name}\" }}. Known: {liste}"
+                )
+            }
             Self::DateiFehlt { pfad } if bibliothek_von(pfad).is_some() => schreibe!(
                 f,
                 "Datei \"{pfad}\" gibt es nicht; die Bibliothek `@{}` kennt sie nicht",
@@ -382,6 +403,22 @@ pub fn import_ziel(datei: &str, pfad: &str) -> Option<String> {
 #[must_use]
 pub fn import_pfad(datei: &str, ziel: &str) -> String {
     relativ(&ordner_von(datei), ziel)
+}
+
+/// Die Namen aller Bibliotheken, die die Quelle kennt, wenn der Pfad in eine Bibliothek
+/// führt, die nicht darunter ist; sonst `None` (auch wenn die Quelle ihre Dateien nicht
+/// aufzählen kann).
+fn unbekannte_bibliothek(pfad: &str, quelle: &dyn Quelle) -> Option<Vec<String>> {
+    let name = bibliothek_von(pfad)?;
+    let pfade = quelle.pfade();
+    let mut bekannte: Vec<String> = pfade
+        .iter()
+        .filter_map(|p| bibliothek_von(p))
+        .map(ToOwned::to_owned)
+        .collect();
+    bekannte.sort();
+    bekannte.dedup();
+    (!pfade.is_empty() && !bekannte.iter().any(|b| b == name)).then_some(bekannte)
 }
 
 /// Ob `name` als Name einer Bibliothek taugt: ein Bezeichner aus ASCII-Buchstaben,
@@ -871,7 +908,10 @@ pub(crate) fn lade_in<'t>(
         }
         let Some(inhalt) = quelle.text(&pfad) else {
             let ursache = match fehlend {
-                Fehlend::Fehlt => NutzeFehler::DateiFehlt { pfad },
+                Fehlend::Fehlt => match unbekannte_bibliothek(&pfad, quelle) {
+                    Some(bekannte) => NutzeFehler::BibliothekUnbekannt { pfad, bekannte },
+                    None => NutzeFehler::DateiFehlt { pfad },
+                },
                 Fehlend::NichtGeladen => NutzeFehler::DateiNichtGeladen { pfad },
             };
             ladung.fehler.push(fehler(ursache));

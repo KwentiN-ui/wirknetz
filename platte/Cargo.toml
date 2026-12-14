@@ -11,6 +11,8 @@ rust-version.workspace = true
 dienst.workspace = true
 protokoll.workspace = true
 notify.workspace = true
+toml_edit.workspace = true
+wirknetz-sprache.workspace = true
 
 [lints]
 workspace = true

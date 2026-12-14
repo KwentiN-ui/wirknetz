@@ -4,40 +4,124 @@
 
 #![forbid(unsafe_code)]
 
+/// Wählt den Text in der Sprache des Fadens: `t!("Ordner", "Folder")`.
+macro_rules! t {
+    ($de:expr, $en:expr $(,)?) => {
+        wirknetz_sprache::de_en!(wirknetz_sprache::jetzt(); $de, $en)
+    };
+}
+
+mod projekt;
+
+pub use projekt::{
+    Projektlage, deute, eintragspfad, lies_projekt, loese_auf, projektdatei, trage_aus, trage_ein,
+};
+
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use dienst::{Ablage, Ordner, Quelle};
+use dienst::{Ablage, Bestand, Ordner, Quelle};
 use notify::{RecursiveMode, Watcher as _};
-use protokoll::DateiPfad;
+use protokoll::{Bibliotheksname, DateiPfad};
 
 /// Wie lange nach dem letzten Ereignis gewartet wird, bevor der Ordner abgeglichen wird:
 /// Editoren schreiben oft in mehreren Schritten.
 const ENTPRELLEN: Duration = Duration::from_millis(150);
 
 /// Liest alle `.wn` des Modellordners, auch in Unterordnern (versteckte Ordner und
-/// Dateien ausgenommen). Eine unlesbare Datei wird als solche geführt.
+/// Dateien ausgenommen), und die der Bibliotheken aus `wirknetz.toml` unter `@name/…`.
+/// Eine unlesbare Datei wird als solche geführt.
 ///
 /// # Errors
 /// Nur wenn der Ordner selbst nicht lesbar ist.
 pub fn lies_ordner(wurzel: &Path) -> std::io::Result<Vec<(DateiPfad, Quelle)>> {
-    Ok(lies_ordner_pfade(wurzel)?
+    let orte = Dateiorte::neu(wurzel, &lies_projekt(wurzel));
+    Ok(orte
+        .alle_pfade()?
         .into_iter()
-        .map(|p| {
-            let mut ziel = wurzel.to_path_buf();
-            ziel.extend(p.glieder());
-            let quelle = lies_datei(&ziel);
-            (p, quelle)
+        .filter_map(|p| {
+            let quelle = lies_datei(&orte.ort(&p)?);
+            Some((p, quelle))
         })
         .collect())
 }
 
-/// Die Pfade aller `.wn` des Modellordners, sortiert.
-fn lies_ordner_pfade(wurzel: &Path) -> std::io::Result<Vec<DateiPfad>> {
+/// Wo die Dateien des Bestands auf der Platte liegen: im Modellordner, oder unter
+/// `@name/…` im Ordner einer Bibliothek aus `wirknetz.toml`.
+struct Dateiorte {
+    wurzel: PathBuf,
+    bibliotheken: Vec<(Bibliotheksname, PathBuf)>,
+}
+
+impl Dateiorte {
+    fn neu(wurzel: &Path, lage: &Projektlage) -> Self {
+        Self {
+            wurzel: wurzel.to_path_buf(),
+            bibliotheken: lage.ordner.clone(),
+        }
+    }
+
+    /// Die Datei auf der Platte; `None` für die eingebettete Standardbibliothek und eine
+    /// Bibliothek, die die Projektdatei nicht (mehr) nennt.
+    fn ort(&self, pfad: &DateiPfad) -> Option<PathBuf> {
+        let mut ziel = match pfad.bibliothek() {
+            None => self.wurzel.clone(),
+            Some(name) => self
+                .bibliotheken
+                .iter()
+                .find(|(n, _)| n.als_str() == name)?
+                .1
+                .clone(),
+        };
+        ziel.extend(pfad.in_bibliothek().split('/'));
+        Some(ziel)
+    }
+
+    /// Bibliotheksordner, die im Modellordner liegen: Ihre Dateien zählen nur unter
+    /// `@name/…`.
+    fn ausgenommen(&self) -> Vec<PathBuf> {
+        let wurzel = echt(&self.wurzel);
+        self.bibliotheken
+            .iter()
+            .map(|(_, o)| echt(o))
+            .filter(|o| o.starts_with(&wurzel) && *o != wurzel)
+            .collect()
+    }
+
+    /// Die Pfade aller `.wn` des Modellordners und der Bibliotheken, sortiert. Eine
+    /// unlesbare Bibliothek fehlt einfach.
+    ///
+    /// # Errors
+    /// Nur wenn der Modellordner selbst nicht lesbar ist.
+    fn alle_pfade(&self) -> std::io::Result<Vec<DateiPfad>> {
+        let mut pfade = lies_ordner_pfade(&self.wurzel, &self.ausgenommen())?;
+        for (name, ordner) in &self.bibliotheken {
+            let Ok(dateien) = lies_ordner_pfade(ordner, &[]) else {
+                continue;
+            };
+            pfade.extend(
+                dateien
+                    .iter()
+                    .filter_map(|d| DateiPfad::neu(&format!("@{name}/{d}")).ok()),
+            );
+        }
+        pfade.sort();
+        Ok(pfade)
+    }
+}
+
+/// Der Pfad ohne Verweise und `..`, wenn er sich auflösen lässt.
+fn echt(pfad: &Path) -> PathBuf {
+    std::fs::canonicalize(pfad).unwrap_or_else(|_| pfad.to_path_buf())
+}
+
+/// Die Pfade aller `.wn` unter `wurzel`, sortiert; Ordner in `ausgenommen` (aufgelöst)
+/// und Ordner, die mit `@` beginnen (das ist der Platz der Bibliotheken), nicht.
+fn lies_ordner_pfade(wurzel: &Path, ausgenommen: &[PathBuf]) -> std::io::Result<Vec<DateiPfad>> {
     let mut dateien = Vec::new();
     let mut offen = vec![wurzel.to_path_buf()];
     let mut erster = true;
@@ -54,11 +138,11 @@ fn lies_ordner_pfade(wurzel: &Path) -> std::io::Result<Vec<DateiPfad>> {
                 continue;
             };
             if eintrag.file_type().is_ok_and(|t| t.is_dir()) {
-                if !relativ
+                let versteckt = relativ
                     .rsplit('/')
                     .next()
-                    .is_some_and(|n| n.starts_with('.'))
-                {
+                    .is_some_and(|n| n.starts_with('.') || n.starts_with('@'));
+                if !versteckt && (ausgenommen.is_empty() || !ausgenommen.contains(&echt(&pfad))) {
                     offen.push(pfad);
                 }
                 continue;
@@ -96,8 +180,10 @@ fn lies_datei(pfad: &Path) -> Quelle {
 /// # Errors
 /// Nur wenn das Verzeichnis selbst nicht lesbar ist.
 pub fn lade_ordner(wurzel: &Path) -> std::io::Result<Ordner> {
-    Ok(Ordner::neu(
-        lies_ordner(wurzel)?,
+    let lage = lies_projekt(wurzel);
+    let bestand = Bestand::aus_dateien(lies_ordner(wurzel)?).mit_projekt(lage.datei);
+    Ok(Ordner::aus_bestand(
+        bestand,
         Box::new(Platte::neu(wurzel.to_path_buf())),
     ))
 }
@@ -169,23 +255,34 @@ impl Ablage for Platte {
     }
 }
 
-/// Gleicht den Ordner mit der Platte ab: jede Datei, deren Text sich geändert hat, wird
-/// wie ein gesetzter Text aufgenommen, verschwundene fallen weg. Das Echo eigener
-/// Schreibvorgänge ändert nichts. Jede Datei wird erst unter der Sperre des Ordners gelesen,
-/// damit ein gleichzeitiges Setzen nicht von einem älteren Text überholt wird. Gibt zurück,
-/// ob sich der Stand geändert hat.
+/// Gleicht den Ordner mit der Platte ab: erst die Projektdatei `wirknetz.toml`, dann jede
+/// Datei des Modellordners und der Bibliotheken. Eine Datei, deren Text sich geändert hat,
+/// wird wie ein gesetzter Text aufgenommen, verschwundene fallen weg (auch alle einer
+/// Bibliothek, die die Projektdatei nicht mehr nennt). Das Echo eigener Schreibvorgänge
+/// ändert nichts. Jede Datei wird erst unter der Sperre des Ordners gelesen, damit ein
+/// gleichzeitiges Setzen nicht von einem älteren Text überholt wird. Gibt zurück, ob sich
+/// der Stand geändert hat.
 pub fn gleiche_ab(ordner: &Ordner, wurzel: &Path) -> bool {
-    let Ok(dateien) = lies_ordner_pfade(wurzel) else {
+    gleiche_ab_mit(ordner, wurzel, lies_projekt(wurzel))
+}
+
+fn gleiche_ab_mit(ordner: &Ordner, wurzel: &Path, lage: Projektlage) -> bool {
+    let orte = Dateiorte::neu(wurzel, &lage);
+    let Ok(dateien) = orte.alle_pfade() else {
         return false;
     };
+    let mut geaendert = ordner.setze_projekt(lage.datei).is_some();
     let mut alle: BTreeSet<DateiPfad> = dateien.into_iter().collect();
     alle.extend(ordner.bestand().pfade());
-    let mut geaendert = false;
     for pfad in alle {
-        let mut ziel = wurzel.to_path_buf();
-        ziel.extend(pfad.glieder());
+        let ziel = orte.ort(&pfad);
+        if ziel.is_none() && pfad.bibliothek() == Some(protokoll::STD_NAME) {
+            continue;
+        }
         geaendert |= ordner
-            .von_aussen_mit(&pfad, || ziel.is_file().then(|| lies_datei(&ziel)))
+            .von_aussen_mit(&pfad, || {
+                ziel.filter(|z| z.is_file()).map(|z| lies_datei(&z))
+            })
             .is_some();
     }
     geaendert
@@ -194,7 +291,39 @@ pub fn gleiche_ab(ordner: &Ordner, wurzel: &Path) -> bool {
 /// Eine laufende Beobachtung des Modellordners. Fällt sie weg, endet die Beobachtung und
 /// mit ihr der Faden, der entprellt und abgleicht.
 pub struct Beobachtung {
-    _beobachter: notify::RecommendedWatcher,
+    _beobachter: Arc<Mutex<Beobachter>>,
+}
+
+/// Der Beobachter und die Ordner der Bibliotheken, die er außer dem Modellordner sieht.
+struct Beobachter {
+    wache: notify::RecommendedWatcher,
+    bibliotheken: Vec<PathBuf>,
+}
+
+impl Beobachter {
+    /// Beobachtet genau die Ordner der Bibliotheken in `lage`, die nicht schon im
+    /// Modellordner liegen. Ein Ordner, der sich nicht beobachten lässt, bleibt ohne.
+    fn folge(&mut self, wurzel: &Path, lage: &Projektlage) {
+        let wurzel = echt(wurzel);
+        let neu: Vec<PathBuf> = lage
+            .ordner
+            .iter()
+            .map(|(_, o)| echt(o))
+            .filter(|o| !o.starts_with(&wurzel))
+            .collect();
+        for alt in self.bibliotheken.iter().filter(|o| !neu.contains(o)) {
+            let _ = self.wache.unwatch(alt);
+        }
+        let mut beobachtet = Vec::new();
+        for o in neu {
+            if self.bibliotheken.contains(&o)
+                || self.wache.watch(&o, RecursiveMode::Recursive).is_ok()
+            {
+                beobachtet.push(o);
+            }
+        }
+        self.bibliotheken = beobachtet;
+    }
 }
 
 /// Beobachtet den Modellordner und gleicht ihn nach jeder Ruhe von [`ENTPRELLEN`] ab.
@@ -221,6 +350,13 @@ pub fn beobachte(
             }
         })?;
     beobachter.watch(&wurzel, RecursiveMode::Recursive)?;
+    let mut beobachter = Beobachter {
+        wache: beobachter,
+        bibliotheken: Vec::new(),
+    };
+    beobachter.folge(&wurzel, &lies_projekt(&wurzel));
+    let beobachter = Arc::new(Mutex::new(beobachter));
+    let schwach: Weak<Mutex<Beobachter>> = Arc::downgrade(&beobachter);
     // Der Faden endet, sobald der Beobachter (und mit ihm der Sender) wegfällt.
     std::thread::Builder::new()
         .name("wirknetz-beobachtung".to_owned())
@@ -234,7 +370,15 @@ pub fn beobachte(
                         Err(RecvTimeoutError::Timeout) => break,
                     }
                 }
-                if gleiche_ab(&ordner, &wurzel) {
+                let lage = lies_projekt(&wurzel);
+                match schwach.upgrade() {
+                    Some(b) => b
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .folge(&wurzel, &lage),
+                    None => return,
+                }
+                if gleiche_ab_mit(&ordner, &wurzel, lage) {
                     geaendert();
                 }
             }

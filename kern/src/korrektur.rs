@@ -241,7 +241,9 @@ fn nennt_unbekanntes(ursache: &LeseUrsache) -> bool {
                     | BausteinFehler::GleichsetzenAussenUnbekannt { .. },
             )
             | LeseUrsache::Nutze(
-                NutzeFehler::DateiFehlt { .. } | NutzeFehler::UnbekannterBaustein { .. }
+                NutzeFehler::DateiFehlt { .. }
+                    | NutzeFehler::UnbekannterBaustein { .. }
+                    | NutzeFehler::BibliothekUnbekannt { .. }
             )
             | LeseUrsache::Frage(FragenFehler::UnbekanntesWort { .. })
     )
@@ -369,6 +371,38 @@ impl Verzeichnis {
                 .collect();
         }
         Vec::new()
+    }
+
+    /// Zu einem Pfad in eine Bibliothek, die das Projekt nicht nennt: derselbe Pfad in
+    /// jeder bekannten Bibliothek, die die Datei hat.
+    fn andere_bibliothek(
+        &self,
+        stelle: Stelle,
+        pfad: &str,
+        bekannte: &[String],
+        quelle: &dyn Quelle,
+    ) -> Vec<Korrektur> {
+        let Some((stueck, _)) = self.stueck(stelle) else {
+            return Vec::new();
+        };
+        let Some(rest) = pfad
+            .strip_prefix('@')
+            .and_then(|p| p.split_once('/'))
+            .map(|(_, r)| r)
+        else {
+            return Vec::new();
+        };
+        let pfade = quelle.pfade();
+        bekannte
+            .iter()
+            .map(|b| format!("@{b}/{rest}"))
+            .filter(|neu| pfade.contains(neu))
+            .map(|neu| Korrektur::Ersetze {
+                art: Ersetzungsart::Datei,
+                stelle,
+                text: stueck.replace(pfad, &neu),
+            })
+            .collect()
     }
 
     /// Ähnliche Zeilen zu einem unbekannten Zeilennamen in Anführungszeichen: unter den
@@ -815,6 +849,11 @@ impl Verzeichnis {
                 stelle: fehler.stelle,
                 text: ersatz.clone(),
             });
+        }
+        if let LeseUrsache::Nutze(NutzeFehler::BibliothekUnbekannt { pfad, bekannte }) =
+            &fehler.ursache
+        {
+            liste.extend(self.andere_bibliothek(fehler.stelle, pfad, bekannte, quelle));
         }
         liste.extend(self.aus_der_zeile(fehler));
         if nennt_unbekanntes(&fehler.ursache) {
