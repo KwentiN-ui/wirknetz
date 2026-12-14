@@ -172,10 +172,9 @@ pub fn FrageBild() -> Element {
     use_rechnung_in(
         move || {
             let o = lage.offen()?;
+            // Auch eine unfertige Frage zeigt ihre Rollen im Bild: Der Dienst markiert
+            // bekannt, gesucht und „nicht in der Frage“ ohne Antwort.
             let s = lage.stand()?;
-            if !s.frage.sucht_etwas() {
-                return None;
-            }
             Some((
                 o.ordner,
                 o.datei,
@@ -189,7 +188,11 @@ pub fn FrageBild() -> Element {
     );
     let werte = use_memo(move || {
         let ort = fenster.ebene.read().ort.ort();
-        let marken = super::bestes::marken(&lage);
+        let mut marken = super::bestes::marken(&lage);
+        marken.konstant = lage
+            .stand()
+            .map(|s| s.frage.konstanten.into_iter().collect())
+            .unwrap_or_default();
         let mut w = match &*z.rechnung.ergebnis.read() {
             Abfrage::Da(Some(bild)) => match &bild.inhalt {
                 Ebeneninhalt::Lage(l) => werte::knotenwerte(
@@ -240,6 +243,7 @@ fn Rollenzahlen(werte: Memo<Knotenwerte>, betont: Signal<Option<werte::Rollengru
     let teile: Vec<(R, &str, String, &str)> = [
         (R::Gesucht, z.gesucht, "rollenzahl gesucht", t!(format!("? {} gesucht", z.gesucht), format!("? {} sought", z.gesucht)), t!("Gesucht: die Antwort nennt ihren Wert", "Sought: the answer gives its value")),
         (R::Bekannt, z.bekannt, "rollenzahl bekannt", t!(format!("▶ {} bekannt", z.bekannt), format!("▶ {} known", z.bekannt)), t!("Bekannt: ihr Wert steht in der Frage", "Known: its value is in the question")),
+        (R::Konstant, z.konstant, "rollenzahl konstant", t!(format!("■ {} konstant", z.konstant), format!("■ {} fixed", z.konstant)), t!("Konstant: fester Wert der Frage, ohne Schieber", "Fixed: given value of the question, no slider")),
         (R::Nachweise, z.nachweise, "rollenzahl nachweis", t!(format!("{} Nachweise", z.nachweise), format!("{} checks", z.nachweise)), t!("Nachweise der Frage mit Ampel", "Checks of the question with traffic light")),
         (R::Mitgerechnet, z.mitgerechnet, "rollenzahl mitgerechnet", t!(format!("{} mitgerechnet", z.mitgerechnet), format!("{} computed along", z.mitgerechnet)), t!("Liegen auf dem Weg zur Antwort und bekommen dabei einen Wert, ohne dass die Frage sie nennt", "Lie on the way to the answer and get a value there without the question naming them")),
         (R::Nicht, z.nicht, "rollenzahl nicht", t!(format!("{} nicht in der Frage", z.nicht), format!("{} not in the question", z.nicht)), t!("Gestrichelt: anklicken, dann hier aufnehmen", "Dashed: click one, then add it here")),

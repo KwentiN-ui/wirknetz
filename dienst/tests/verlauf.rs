@@ -331,3 +331,62 @@ fn verlauf_ueber_groesse_mit_gesuchtem_feld() {
     assert!(v.punkte.iter().all(|p| p.werte.len() == 1));
     assert!(v.punkte.len() > 150, "nur {} Punkte", v.punkte.len());
 }
+
+/// Wie oben mit einem Verlauf über der Zeit (Anfangswertaufgabe, Feder-Masse-Schwinger):
+/// Verlauf über c mit gesuchtem `x(t)` gab vor dem Fix „innerer Fehler beim Rechnen“.
+#[test]
+fn verlauf_ueber_groesse_mit_gesuchtem_zeitverlauf() {
+    const SCHWINGER: &str = "domain t [s] 0..t_max \"zeit\"
+quantity x(t) [m] \"Position\"
+quantity t_max [s] \"Simulationszeit\"
+quantity c [N/m] \"Federsteifigkeit\"
+quantity x0 [m] = x(0) \"Startposition\"
+quantity ddx(t) [m/s^2] = der(x, 2) \"Beschleunigung\"
+quantity dx0 [m/s] 0.. = der(x) (0) \"Startgeschwindigkeit\"
+quantity m [kg] \"Masse\"
+quantity f0 [1/s] = sqrt(c/m)/(2*pi) \"Eigenfrequenz\"
+block Kraefte: c*x = -m*ddx
+";
+    let bestand =
+        Bestand::aus_quellen([(ModellName::neu("schwinger"), Quelle::Text(SCHWINGER.into()))]);
+    let bekannt = [
+        ("t_max", "10[s]"),
+        ("c", "1[N/m]"),
+        ("x0", "1[m]"),
+        ("dx0", "0[m/s]"),
+        ("m", "1[kg]"),
+    ];
+    let mut groessen: Vec<Eintrag> = bekannt
+        .iter()
+        .map(|(n, w)| Eintrag {
+            groesse: GroesseName::neu(*n),
+            rolle: Rolle::Bekannt((*w).to_owned()),
+        })
+        .collect();
+    for g in ["f0", "x"] {
+        groessen.push(Eintrag {
+            groesse: GroesseName::neu(g),
+            rolle: Rolle::Gesucht,
+        });
+    }
+    let frage = Frage {
+        modell: ModellName::neu("schwinger"),
+        groessen,
+        nachweise: Vec::new(),
+        start: None,
+        zusatz: vec![],
+        wahlen: vec![],
+        bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
+    };
+    let v = bestand
+        .verlauf(&VerlaufAnfrage {
+            frage,
+            ueber: GroesseName::neu("c"),
+            spanne: None,
+        })
+        .unwrap();
+    assert_eq!(v.gesucht, vec![GroesseName::neu("f0")]);
+    assert!(v.punkte.len() > 150, "nur {} Punkte", v.punkte.len());
+}

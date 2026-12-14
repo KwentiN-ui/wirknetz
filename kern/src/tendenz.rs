@@ -191,12 +191,12 @@ impl GepruefteFrage<'_> {
     /// ihrem Weg. Linear im Ausschnitt je gesuchter Größe und je Nachweis.
     ///
     /// # Errors
-    /// [`RechenFehler::Intern`], wenn die Frage in sich nicht stimmt (kommt nicht vor).
+    /// [`RechenFehler::intern()`], wenn die Frage in sich nicht stimmt (kommt nicht vor).
     pub fn teilung(&self) -> Result<Teilung, RechenFehler> {
         let schwach_auf = |ziele: &[GroesseId]| -> Result<Vec<Blockkennung>, RechenFehler> {
             Ok(self
                 .bloecke_auf_den_wegen(ziele)
-                .ok_or(RechenFehler::Intern)?
+                .ok_or(RechenFehler::intern())?
                 .into_iter()
                 .filter(|&b| self.ist_schwach(b))
                 .collect())
@@ -222,7 +222,7 @@ impl GepruefteFrage<'_> {
             }
         }
         for &block in self.nachweise() {
-            let (_, unbekannt) = self.nachweisports(block).ok_or(RechenFehler::Intern)?;
+            let (_, unbekannt) = self.nachweisports(block).ok_or(RechenFehler::intern())?;
             let wegen = if schwach_im_ausschnitt {
                 schwach_auf(&unbekannt)?
             } else {
@@ -248,7 +248,7 @@ impl GepruefteFrage<'_> {
     /// (geliehen, ohne Kopie); `None`, wenn sie nichts zu lösen hat.
     ///
     /// # Errors
-    /// [`RechenFehler::Intern`], wenn die Teilung nicht zu dieser Frage gehört.
+    /// [`RechenFehler::intern()`], wenn die Teilung nicht zu dieser Frage gehört.
     pub fn teilfrage(&self, teilung: &Teilung) -> Result<Option<Cow<'_, Self>>, RechenFehler> {
         if !teilung.hat_teilfrage() {
             return Ok(None);
@@ -259,7 +259,7 @@ impl GepruefteFrage<'_> {
         let nachweise: Vec<Blockkennung> = teilung.bewertbar().collect();
         self.eingeschraenkt(&teilung.mit_zahl, &nachweise)
             .map(|f| Some(Cow::Owned(f)))
-            .ok_or(RechenFehler::Intern)
+            .ok_or(RechenFehler::intern())
     }
 }
 
@@ -297,7 +297,7 @@ impl Fruehantwort {
     /// hat), ohne selbst zu lösen.
     ///
     /// # Errors
-    /// [`RechenFehler::Intern`], wenn die Lösung nicht zur Teilfrage der `teilung` gehört.
+    /// [`RechenFehler::intern()`], wenn die Lösung nicht zur Teilfrage der `teilung` gehört.
     pub fn aus_loesung(
         frage: &GepruefteFrage<'_>,
         teilung: &Teilung,
@@ -307,14 +307,14 @@ impl Fruehantwort {
         let mut nachweise = Vec::new();
         let mut bezug = None;
         if let Some(loesung) = loesung {
-            let antwort = Antwort::aus(loesung).map_err(|_| RechenFehler::Intern)?;
+            let antwort = Antwort::aus(loesung).map_err(|_| RechenFehler::intern())?;
             bezug = antwort.bezug().map(str::to_owned);
             for e in antwort.ergebnisse() {
                 zahlen.insert(e.gesucht(), e.clone());
             }
             nachweise = antwort.nachweise().to_vec();
         } else if teilung.hat_teilfrage() {
-            return Err(RechenFehler::Intern);
+            return Err(RechenFehler::intern());
         }
         let mut tendenzen_von: HashMap<GroesseId, OhneZahl> = HashMap::new();
         if !teilung.ohne_zahl.is_empty() {
@@ -346,7 +346,7 @@ impl Fruehantwort {
                     .remove(g)
                     .map(Fruehergebnis::MitZahl)
                     .or_else(|| tendenzen_von.remove(g).map(Fruehergebnis::OhneZahl))
-                    .ok_or(RechenFehler::Intern)
+                    .ok_or(RechenFehler::intern())
             })
             .collect::<Result<_, _>>()?;
         let nicht_bewertbar = teilung

@@ -3570,12 +3570,8 @@ mod tests {
 
     #[test]
     fn fehler_leerer_block() {
-        let f = fehler(&format!("{KOPF}\nblock Leer: depends\n"));
-        assert_eq!(f.stelle.zeile, 4);
-        assert!(matches!(
-            f.ursache,
-            LeseUrsache::Modell(ModellFehler::LeererBlock { .. })
-        ));
+        // Eine leere Abhängigkeit ist ein frisch angelegter Block und kein Fehler.
+        assert!(lies_modell(&format!("{KOPF}\nblock Leer: depends\n")).is_ok());
         let f = fehler(&format!("{KOPF}block Konstant: 1 = 1\n"));
         assert_eq!(f.stelle.zeile, 3);
         assert!(matches!(

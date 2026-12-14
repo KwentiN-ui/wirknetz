@@ -22,6 +22,7 @@ pub use mehrstart::{
     PUNKTE_JE_GROESSE, Startart, Startausgang, Tal, Zielwert,
 };
 
+use crate::innen::Innen;
 use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
@@ -293,7 +294,16 @@ pub enum BestesFehler {
         fehler: RechenFehler,
     },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
-    Intern,
+    Intern(crate::innen::Innen),
+}
+
+impl BestesFehler {
+    /// Ein innerer Fehler an der Stelle des Aufrufs.
+    #[must_use]
+    #[track_caller]
+    pub fn intern() -> Self {
+        Self::Intern(Innen::hier())
+    }
 }
 
 impl fmt::Display for BestesFehler {
@@ -432,10 +442,10 @@ impl fmt::Display for BestesFehler {
                 "keiner der {starts} Starts ist lösbar; der erste: {erster}",
                 "none of the {starts} starts is solvable; the first: {erster}"
             ),
-            Self::Intern => schreibe!(
+            Self::Intern(stelle) => schreibe!(
                 f,
-                "innerer Fehler bei der Suche",
-                "internal error during the search"
+                "innerer Fehler bei der Suche: eine Annahme im Programm hielt nicht (an {stelle}). Das liegt an wirknetz, nicht am Modell; bitte mit dem Modell melden",
+                "internal error during the search: an assumption in the program did not hold (at {stelle}). This is a bug in wirknetz, not in the model; please report it with the model"
             ),
         }
     }
@@ -462,7 +472,7 @@ impl Error for BestesFehler {
             | Self::KeinAuslegungsfall
             | Self::AuslegungsfallBelegtFreie { .. }
             | Self::AuslegungsfallBelegtUnbekannte { .. }
-            | Self::Intern => None,
+            | Self::Intern(_) => None,
         }
     }
 }
@@ -553,7 +563,7 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
             if !frage.bekannt().contains(&g) {
                 return Err(BestesFehler::FreieNichtBekannt { name: name(g) });
             }
-            let groesse = frage.groesse(g).ok_or(BestesFehler::Intern)?;
+            let groesse = frage.groesse(g).ok_or(BestesFehler::intern())?;
             suchgrenzen(groesse.bereich(), suchbereich, || name(g))?;
             let diskret = match groesse.wertemenge() {
                 Wertemenge::Stetig => false,
@@ -566,7 +576,7 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
         // Struktur: Blöcke auf dem Weg zum Ziel und zu den unbekannten Größen der Nachweise.
         let weg_ziel = frage
             .bloecke_auf_dem_weg(ziel.groesse)
-            .ok_or(BestesFehler::Intern)?;
+            .ok_or(BestesFehler::intern())?;
         let wirkt = weg_ziel
             .iter()
             .flat_map(|&b| frage.ports(b))
@@ -585,14 +595,14 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
                     bloecke.extend(
                         frage
                             .bloecke_auf_dem_weg(port)
-                            .ok_or(BestesFehler::Intern)?,
+                            .ok_or(BestesFehler::intern())?,
                     );
                 }
             }
         }
         let mut schwach: Vec<Blockkennung> = Vec::new();
         for b in bloecke {
-            let form = frage.wissensform(b).ok_or(BestesFehler::Intern)?;
+            let form = frage.wissensform(b).ok_or(BestesFehler::intern())?;
             if form < Wissensform::Staerke && !schwach.contains(&b) {
                 schwach.push(b);
             }
@@ -933,7 +943,7 @@ fn bereich_aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Option<(Gro
         | RechenFehler::ZeileUnbestimmt { .. }
         | RechenFehler::Verlauf(_)
         | RechenFehler::Umgeklappt { .. }
-        | RechenFehler::Intern => None,
+        | RechenFehler::Intern(_) => None,
     }
 }
 
@@ -1115,7 +1125,7 @@ enum Probefehler {
 impl From<AntwortFehler> for Probefehler {
     fn from(fehler: AntwortFehler) -> Self {
         match fehler {
-            AntwortFehler::Intern => Self::Intern,
+            AntwortFehler::Intern(_) => Self::Intern,
         }
     }
 }
@@ -1155,7 +1165,7 @@ impl<'f, 'm> Suche<'f, 'm> {
         let mut masse = Vec::with_capacity(frage.frei.len());
         let mut start = Vec::with_capacity(frage.frei.len());
         for (&g, &suchbereich) in frage.frei.iter().zip(&frage.suchbereiche) {
-            let groesse = frage.frage.groesse(g).ok_or(BestesFehler::Intern)?;
+            let groesse = frage.frage.groesse(g).ok_or(BestesFehler::intern())?;
             let ((x0, h0), (x1, h1)) = suchgrenzen(groesse.bereich(), suchbereich, || {
                 frage.frage.name_oder_kennung(g)
             })?;
@@ -1201,7 +1211,7 @@ impl<'f, 'm> Suche<'f, 'm> {
             }
             Probefehler::Rechnen(_, e) => BestesFehler::Arbeitspunkt(e),
             Probefehler::Nachweis(e) => BestesFehler::NachweisAmArbeitspunkt(e),
-            Probefehler::Intern => BestesFehler::Intern,
+            Probefehler::Intern => BestesFehler::intern(),
         })?;
         Ok(Self {
             ziel_vorher: aktuell.ziel,

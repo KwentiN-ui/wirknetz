@@ -149,10 +149,12 @@ pub fn linien(lage: &Ebenenlage) -> Vec<Linie> {
                 protokoll::platzenden((&a.element, &a.plaetze), (&b.element, &b.plaetze), &v.art);
             let ma = pa.map_or_else(|| mitte(&a.kasten), |p| punkt(p.x, p.y));
             let mb = pb.map_or_else(|| mitte(&b.kasten), |p| punkt(p.x, p.y));
-            let mut punkte = Vec::with_capacity(v.weg.len() + 2);
-            punkte.push(ma);
-            punkte.extend(v.weg.iter().map(|w| punkt(w.x, w.y)));
-            punkte.push(mb);
+            // Der Dienst legt den ganzen Zug; ohne Weg die gerade Linie.
+            let punkte: Vec<Lagepunkt> = if v.weg.len() >= 2 {
+                v.weg.iter().map(|w| punkt(w.x, w.y)).collect()
+            } else {
+                vec![ma, mb]
+            };
             let umfang = umfang_punkte(&punkte)?;
             Some(Linie {
                 a: v.a.stelle(),
@@ -318,7 +320,7 @@ pub fn innen(lage: &Ebenenlage) -> Vec<bool> {
 pub const fn abzweig_klasse(art: Abzweigart) -> &'static str {
     match art {
         Abzweigart::Uebergabe => "abzweig uebergabe",
-        Abzweigart::Teilgroesse => "abzweig",
+        Abzweigart::Kante => "abzweig",
     }
 }
 

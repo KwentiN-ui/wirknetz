@@ -21,11 +21,6 @@ pub enum Dialog {
     NeueGroesse(Vorbelegt),
     /// Ein Teil eines Bausteins einsetzen: Liste der Bausteine.
     NeuesTeil,
-    /// Ein Block zwischen Verläufen braucht eine Formel.
-    Formel {
-        /// Die Größen, zwischen denen er steht.
-        groessen: Vec<String>,
-    },
 }
 
 /// Was das Formular einer neuen Größe mitbringt, wenn ein Vorschlag es öffnet („Größe x
@@ -225,7 +220,11 @@ pub fn aufloesen(fenster: Fensterzustand, teil: String) {
     }
 }
 
-/// Ein Block aus den gewählten Größen; zwischen Verläufen fragt ein Formular die Formel.
+/// „+ Block“ (B): legt sofort einen Block an und wählt ihn; Name, Formel, Art und alles
+/// Weitere kommen in den Eigenschaften. Ohne gewählte Größen ist er leer, der Name steht
+/// markiert im Fokus. Mit gewählten Größen hängt er an ihnen (eine Abhängigkeit); sind
+/// Verläufe darunter, öffnet er gleich seine Formel, denn zwischen Verläufen gibt es keine
+/// Abhängigkeit ohne Formel.
 #[must_use]
 pub fn block_aus_wahl(fenster: Fensterzustand) -> bool {
     let Some(b) = gezeigt(&fenster) else {
@@ -242,26 +241,26 @@ pub fn block_aus_wahl(fenster: Fensterzustand) -> bool {
             }
         })
         .collect();
-    if groessen.is_empty() {
-        let mut a = fenster.aendern;
-        a.with_mut(|a| {
-            a.melde(
-                t!(
-                    "Für einen Block erst Größen wählen (Umschalt+Klick nimmt weitere dazu), oder eine Linie vom Anfasser einer Größe zu einer anderen ziehen.",
-                    "For a block, first select quantities (Shift+click adds more), or drag a line from one quantity's handle to another."
-                ),
-                false,
-            );
-        });
-        return true;
-    }
     let namen: Vec<String> = groessen.iter().map(|g| g.name.to_string()).collect();
     if groessen
         .iter()
         .any(|g| g.lauf != protokoll::Laufrolle::Keine)
     {
-        return oeffne(fenster, Dialog::Formel { groessen: namen });
+        block_mit_formel(fenster, &namen);
+        return true;
     }
+    crate::bauen::block::name_fokus_setzen();
+    let text = if namen.is_empty() {
+        t!(
+            "Block angelegt: rechts Name und Formel eintragen; Größen per Linie anhängen (Strg+Z nimmt ihn zurück)",
+            "Block created: enter name and formula on the right; attach quantities by a line (Ctrl+Z takes it back)"
+        )
+    } else {
+        t!(
+            "Block angelegt: eine Abhängigkeit. Rechts benennen, heben oder eine Formel schreiben.",
+            "Block created: a dependency. On the right, name it, raise it or write a formula."
+        )
+    };
     aendern::fuehre(
         fenster,
         ziel(&b.0),
@@ -269,12 +268,35 @@ pub fn block_aus_wahl(fenster: Fensterzustand) -> bool {
             name: String::new(),
             groessen: namen,
         },
-        t!(
-            "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
-            "Block created: a dependency. On the right it can be named and raised."
-        ),
+        text,
     );
     true
+}
+
+/// Ein Block zwischen Verläufen (gewählt oder per Linie verbunden): legt einen leeren Block an
+/// und öffnet rechts seine Formel mit Fokus, vorbelegt aus den Größen (zwei: `a = der(b)`).
+pub fn block_mit_formel(fenster: Fensterzustand, groessen: &[String]) {
+    let Some(b) = gezeigt(&fenster) else {
+        return;
+    };
+    let vorlage = match groessen {
+        [a, b] => format!("{a} = der({b})"),
+        [a, ..] => format!("{a} = "),
+        [] => String::new(),
+    };
+    crate::bauen::block::formel_fokus_setzen(vorlage);
+    aendern::fuehre(
+        fenster,
+        ziel(&b.0),
+        Befehl::BlockAnlegen {
+            name: String::new(),
+            groessen: Vec::new(),
+        },
+        t!(
+            "Block angelegt: zwischen Verläufen rechts die Formel eintragen (Strg+Z nimmt ihn zurück)",
+            "Block created: between fields, enter the formula on the right (Ctrl+Z takes it back)"
+        ),
+    );
 }
 
 /// Legt eine Größe an; `dann` folgt im selben Schritt.
@@ -319,25 +341,6 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
             "Teil eingesetzt: Plätze am Rand mit Größen verbinden; Doppelklick öffnet es",
             "Part inserted: connect the places at its edge to quantities; double-click opens it"
         ),
-    );
-}
-
-/// Legt einen Block mit der Formel `formel` an.
-pub fn formelblock(fenster: Fensterzustand, formel: String) {
-    let Some(b) = gezeigt(&fenster) else {
-        return;
-    };
-    let mut ebene = fenster.ebene;
-    ebene.with_mut(|e| e.dialog = None);
-    crate::tasten::fokus_zurueck();
-    aendern::fuehre(
-        fenster,
-        ziel(&b.0),
-        Befehl::FormelblockAnlegen {
-            name: String::new(),
-            formel,
-        },
-        t!("Block mit Formel angelegt", "Block with formula created"),
     );
 }
 

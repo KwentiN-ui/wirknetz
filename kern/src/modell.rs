@@ -1601,6 +1601,8 @@ pub(crate) fn pruefe_blockname(name: &str) -> Result<String, ModellFehler> {
 }
 
 /// Prüft den Inhalt eines Blocks: mindestens eine Größe, keine doppelt, endliche Exponenten.
+/// Nur eine Abhängigkeit darf leer sein (`block B: depends`): ein frisch angelegter Block,
+/// dessen Größen und Formel erst noch kommen; er sagt nichts.
 /// `name_von` gibt den Namen einer Größe für die Meldung, `None` bei fremder Kennung.
 pub(crate) fn pruefe_inhalt<'a>(
     block: &str,
@@ -1608,7 +1610,7 @@ pub(crate) fn pruefe_inhalt<'a>(
     name_von: &dyn Fn(GroesseId) -> Option<&'a str>,
 ) -> Result<(), ModellFehler> {
     let alle = inhalt.alle_ports();
-    if alle.is_empty() {
+    if alle.is_empty() && !matches!(inhalt, Inhalt::Abhaengigkeit { .. }) {
         return Err(ModellFehler::LeererBlock {
             name: block.to_owned(),
         });
@@ -3615,8 +3617,14 @@ mod tests {
             bauer.groesse(Groesse::neu("pi", "1")),
             Err(ModellFehler::ReservierterName { .. })
         ));
+        // Eine leere Abhängigkeit ist ein frisch angelegter Block; leere Formen sonst nicht.
+        assert!(
+            bauer
+                .block("leer", Inhalt::Abhaengigkeit { ports: vec![] })
+                .is_ok()
+        );
         assert!(matches!(
-            bauer.block("leer", Inhalt::Abhaengigkeit { ports: vec![] }),
+            bauer.block("leere_staerke", Inhalt::Staerke { ports: vec![] }),
             Err(ModellFehler::LeererBlock { .. })
         ));
         assert!(matches!(
