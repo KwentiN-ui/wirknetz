@@ -482,6 +482,9 @@ pub struct Symbol {
     plaetze: Vec<Anschlussplatz>,
     groessen: HashMap<String, GroesseId<Bausteinebene>>,
     abschnitt: Option<Abschnitt>,
+    /// Je Glied eines Anschlusses mit Art das erste Glied: Der Platz des Anschlusses gilt
+    /// für alle seine Glieder.
+    glieder: HashMap<GroesseId<Bausteinebene>, GroesseId<Bausteinebene>>,
 }
 
 impl Symbol {
@@ -502,6 +505,7 @@ impl Symbol {
     /// Der Platz eines Anschlusses; `None`, wenn der Text keinen nennt.
     #[must_use]
     pub fn platz(&self, anschluss: GroesseId<Bausteinebene>) -> Option<Feldpunkt> {
+        let anschluss = self.glieder.get(&anschluss).copied().unwrap_or(anschluss);
         self.plaetze
             .iter()
             .find(|p| p.anschluss == anschluss)
@@ -969,6 +973,31 @@ pub(crate) fn lies_symbolzeile(inhalt: &str) -> Result<Symbolzeile<'_>, Roh<'_>>
     Ok(Symbolzeile::Form(form))
 }
 
+/// Die Größe, an der ein Platz im Symbol hängt: ein Anschluss oder, bei einem
+/// Anschluss mit Art (`port a: Flange`), dessen erstes Glied. Die Glieder
+/// werden dann alle auf dieses erste abgebildet.
+fn platz_anschluss(
+    netz: &Modell,
+    name: &str,
+    glieder: &mut HashMap<GroesseId<Bausteinebene>, GroesseId<Bausteinebene>>,
+) -> Option<GroesseId<Bausteinebene>> {
+    if let Some(buendel) = netz.buendel_namens(name).filter(|b| b.teil().is_none()) {
+        let erstes = buendel.glieder().first()?.auf::<Bausteinebene>();
+        for g in buendel.glieder() {
+            glieder.insert(g.auf::<Bausteinebene>(), erstes);
+        }
+        return Some(erstes);
+    }
+    match netz.bildelement(Bildart::Groesse, name) {
+        Some(Bildelement::Groesse(id))
+            if netz.groesse(id).is_some_and(crate::Groesse::ist_anschluss) =>
+        {
+            Some(id.auf::<Bausteinebene>())
+        }
+        _ => None,
+    }
+}
+
 /// Liest das Symbol eines Bausteins aus seinem Abschnitt und löst die Namen in seinem
 /// Netz auf. Unlesbare Zeilen sind Lesefehler; mit `hinweise` werden ein Platz ohne
 /// Anschluss, ein doppelter Platz und ein Platzhalter ohne Größe als Hinweis vermerkt
@@ -987,6 +1016,7 @@ pub(crate) fn lies_symbol(
         formen: Vec::with_capacity(abschnitt.zeilen.len()),
         plaetze: Vec::new(),
         groessen: HashMap::new(),
+        glieder: HashMap::new(),
         abschnitt: Some(Abschnitt {
             datei: kopf.datei,
             zeilen: Spanne {
@@ -1027,14 +1057,7 @@ pub(crate) fn lies_symbol(
                 symbol.formen.push(Symbolform { form, stelle });
             }
             Symbolzeile::Platz { name, ort } => {
-                let anschluss = match netz.bildelement(Bildart::Groesse, name) {
-                    Some(Bildelement::Groesse(id))
-                        if netz.groesse(id).is_some_and(crate::Groesse::ist_anschluss) =>
-                    {
-                        Some(id.auf::<Bausteinebene>())
-                    }
-                    _ => None,
-                };
+                let anschluss = platz_anschluss(netz, name, &mut symbol.glieder);
                 let Some(anschluss) = anschluss else {
                     if hinweise {
                         sammler.hinweis(Hinweis {

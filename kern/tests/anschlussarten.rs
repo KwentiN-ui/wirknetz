@@ -502,3 +502,24 @@ question Dehnung\n    known fix.s0 = 0[m], f1.c = 1000[N/m], f1.b.F = 100[N]\n  
         gelesen.hinweise
     );
 }
+
+#[test]
+fn symbol_mit_platz_fuer_anschluss_mit_art() {
+    let text = format!(
+        "{ART}component Spring\n    port a: Flange\n    port b: Flange\n    quantity c [N/m] \"c\"\n    block Balance: a.F + b.F = 0\n    block Hooke: b.F = c*(b.s - a.s)\n    symbol\n        port a: -100, 0\n        port b: 100, 0\n    end\nend\npart f: Spring\n"
+    );
+    let gelesen = lies_modell_alles(&text);
+    assert!(
+        !gelesen
+            .hinweise
+            .iter()
+            .any(|h| matches!(h.ursache, Hinweisursache::SymbolOhneAnschluss { .. })),
+        "{:?}",
+        gelesen.hinweise
+    );
+    let modell = gelesen.modell.unwrap();
+    let (_, baustein) = modell.bausteine().iter().next().unwrap();
+    for (id, _) in baustein.anschluesse() {
+        assert!(baustein.symbol().platz(id).is_some());
+    }
+}
