@@ -508,7 +508,7 @@ pub fn Knotenbild(
                 let m = mitte(&k);
                 let (rx, oy) = symbol_rechts_oben(s, knoten.drehung);
                 let massstab = k.breite / 200.0;
-                (m.x + rx * massstab + 10.0, m.y + oy * massstab - 6.0)
+                (m.x + rx * massstab + 9.0, m.y + oy * massstab - 1.0)
             }
             _ => (k.x + k.breite - 2.0, k.y + 13.0),
         };
@@ -1039,13 +1039,30 @@ pub fn symbol_unten(symbol: &Symbolbild) -> i32 {
         .unwrap_or(0)
 }
 
-/// Rechte und obere Kante des Gezeichneten eines Symbols nach seiner Drehung, ohne Texte
-/// (Feldeinheiten um die Mitte).
+/// Rechte und obere Kante des Körpers eines Symbols nach seiner Drehung (Feldeinheiten um
+/// die Mitte): ohne Texte und ohne Zuleitungen, die Linien zu einem Platz am Rand des Felds.
 fn symbol_rechts_oben(symbol: &Symbolbild, drehung: protokoll::Drehung) -> (f64, f64) {
-    symbol
+    let zuleitung = |f: &&Symbolform| match f {
+        Symbolform::Linie { punkte } => {
+            let plaetze: Vec<_> = symbol.plaetze.iter().map(|(_, o)| *o).collect();
+            punkte.iter().any(|p| plaetze.contains(p))
+        }
+        _ => false,
+    };
+    let koerper: Vec<&Symbolform> = symbol
         .formen
         .iter()
         .filter(|f| !matches!(f, Symbolform::Text { .. }))
+        .collect();
+    let ohne_zuleitung: Vec<&Symbolform> =
+        koerper.iter().copied().filter(|f| !zuleitung(f)).collect();
+    let formen = if ohne_zuleitung.is_empty() {
+        koerper
+    } else {
+        ohne_zuleitung
+    };
+    formen
+        .into_iter()
         .flat_map(|f| {
             let ((x0, y0), (x1, y1)) = super::werkstatt::formen::umriss(f);
             [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
