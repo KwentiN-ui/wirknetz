@@ -132,6 +132,16 @@ impl Karte {
             .collect()
     }
 
+    /// Die Größen der Ebene, deren Kurzform den Verlauf `feld` an einzelnen Stellen liest
+    /// (`quantity x0 [m] = x(0)`): Randbedingungen in einer Zeile.
+    #[must_use]
+    pub fn randgroessen(&self, feld: &str) -> Vec<GroesseInfo> {
+        self.groessen()
+            .into_iter()
+            .filter(|g| g.randbedingung_fuer.iter().any(|f| f.als_str() == feld))
+            .collect()
+    }
+
     /// Auswahlen und Kataloge der Ebene.
     #[must_use]
     pub fn kataloge(&self) -> Vec<Katalogkurz> {

@@ -641,8 +641,8 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
         }
     );
     assert_eq!(rolle("F"), Laufrolle::Keine);
-    // Randbedingung eines Verlaufs: Größe v0 und Block `v(0) = v0` in einem Schritt; ist
-    // v0 vergeben, nimmt der Dienst den nächsten freien Namen und nennt ihn im Block.
+    // Randbedingung eines Verlaufs mit neuer Größe: die Kurzform `quantity v0 [m/s] = v(0)`
+    // in einem Schritt; ist v0 vergeben, nimmt der Dienst den nächsten freien Namen.
     let mut v0 = angaben("v0");
     v0.einheit = "m/s".to_owned();
     let rand = |ordnung: u8, rechts: &str, neu: Option<protokoll::Groessenangaben>| {
@@ -667,11 +667,11 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     let t = text(&ord, "m.wn");
     assert!(
         t.lines()
-            .any(|z| z.starts_with("quantity v0") && z.contains("[m/s]")),
+            .any(|z| z.starts_with("quantity v0") && z.contains("[m/s]") && z.contains("= v(0)")),
         "{t}"
     );
-    assert!(t.contains("v(0) = v0"), "{t}");
-    // Das Bild nennt den Block als Randbedingung von v.
+    assert!(!t.contains("block Rand"), "{t}");
+    // Das Bild nennt die Größe als Randbedingung von v.
     let bild = ord
         .bestand()
         .ebene(&EbenenAnfrage {
@@ -690,13 +690,15 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
         .knoten
         .iter()
         .filter_map(|k| match &k.element {
-            Ebenenelement::Block(b) if b.randbedingung_fuer.iter().any(|g| g.als_str() == "v") => {
-                Some(b.formel.clone())
+            Ebenenelement::Groesse(g)
+                if g.randbedingung_fuer.iter().any(|f| f.als_str() == "v") =>
+            {
+                Some(g.name.to_string())
             }
             _ => None,
         })
         .collect();
-    assert_eq!(raender, vec!["v(0) = v0".to_owned()]);
+    assert_eq!(raender, vec!["v0".to_owned()]);
     let erg = befehl(
         &ord,
         "m.wn",
@@ -709,7 +711,8 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     );
     let t = text(&ord, "m.wn");
     assert!(
-        t.contains("quantity v02") && t.contains("v(0) = v02"),
+        t.lines()
+            .any(|z| z.starts_with("quantity v02") && z.contains("= v(0)")),
         "{t}"
     );
     // Eine Ableitung mit vorhandener Größe rechts: kein neuer Name.

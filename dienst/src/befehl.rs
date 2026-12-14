@@ -854,13 +854,16 @@ fn eins(
         } => {
             let feld = feld.trim();
             let stelle = stelle.trim();
-            let mut rechts = rechts.trim().to_owned();
+            let rechts = rechts.trim();
             if feld.is_empty() || stelle.is_empty() || rechts.is_empty() {
                 return Err(abgelehnt(t!(
                     "Die Bedingung braucht eine Stelle und eine rechte Seite",
                     "The condition needs a position and a right-hand side"
                 )));
             }
+            let links = randstelle(feld, *ordnung, stelle);
+            // Eine neue Größe rechts bekommt die Bedingung als Kurzform ihrer Zeile:
+            // `quantity x0 [m] = x(0)` statt eines eigenen Blocks.
             if let Some(angaben) = neu {
                 let wunsch = angaben.name.trim();
                 let name = q
@@ -871,14 +874,19 @@ fn eins(
                             format!("“{wunsch}” is not a valid name")
                         ))
                     })?;
-                if rechts == wunsch {
-                    rechts.clone_from(&name);
-                }
                 let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
                 q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g))
                     .map_err(|f| aus_kern(&f))?;
+                let p = q.finde(Elementart::Groesse, &name, ebene).ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("Die neue Größe „{name}“ fehlt"),
+                        format!("The new quantity “{name}” is missing")
+                    ))
+                })?;
+                q.setze_groessenformel(p, Some(&links))
+                    .map_err(|f| aus_kern(&f))?;
+                return Ok(einzeln(q, Some(format!("groesse:{feld}"))));
             }
-            let links = randstelle(feld, *ordnung, stelle);
             let block = [
                 t!(format!("Rand {links}"), format!("Boundary {links}")),
                 t!(format!("Rand {feld}"), format!("Boundary {feld}")),

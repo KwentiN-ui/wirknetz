@@ -568,6 +568,7 @@ mod tests {
             anschluss: false,
             lauf: protokoll::Laufrolle::Keine,
             formel: None,
+            randbedingung_fuer: Vec::new(),
         }))
     }
 

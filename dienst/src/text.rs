@@ -66,6 +66,7 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
         anschluss: groesse.ist_anschluss(),
         lauf: protokoll::Laufrolle::Keine,
         formel: None,
+        randbedingung_fuer: Vec::new(),
     }
 }
 
@@ -73,6 +74,24 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
 /// sie sich schreibt; `None` ohne.
 pub(crate) fn groessenformel<E: Ebene>(modell: &Modell<E>, g: GroesseId<E>) -> Option<String> {
     modell.formeltext(g).map(str::to_owned)
+}
+
+/// Die Verläufe, die die Formel der Kurzform einer Größe an einzelnen Stellen liest
+/// (`quantity x0 [m] = x(0)`); leer ohne Formel.
+pub(crate) fn randbedingung_der_formel<E: Ebene>(
+    modell: &Modell<E>,
+    g: GroesseId<E>,
+) -> Vec<GroesseName> {
+    modell
+        .formel_der_groesse(g)
+        .and_then(|b| modell.block(b))
+        .map(|b| {
+            wirknetz_kern::feld::stellenfelder(b.inhalt())
+                .into_iter()
+                .map(|f| GroesseName::neu(modell.name(f).unwrap_or("?")))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Eine Wahl auf der Leitung, `None` bei fremder Kennung.
