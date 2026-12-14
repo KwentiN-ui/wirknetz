@@ -2869,8 +2869,12 @@ fn groesse_mit_einheit<'a>(name: &str, rest: &'a str) -> Result<(Groesse, &'a st
 }
 
 /// Der Bereich `von..bis` einer Zeile `quantity`; eine Seite darf fehlen: `0..` ist nach
-/// oben offen, `..50` nach unten.
-fn lies_groessenbereich<'a>(wort: &'a str, von: &str, bis: &str) -> Result<Bereich, Roh<'a>> {
+/// oben offen, `..50` nach unten. `..` ist dasselbe wie kein Bereich (`None`).
+fn lies_groessenbereich<'a>(
+    wort: &'a str,
+    von: &str,
+    bis: &str,
+) -> Result<Option<Bereich>, Roh<'a>> {
     let unlesbar = || {
         roh(
             wort,
@@ -2887,12 +2891,13 @@ fn lies_groessenbereich<'a>(wort: &'a str, von: &str, bis: &str) -> Result<Berei
         }
     };
     if von.is_empty() && bis.is_empty() {
-        // `..`: beide Seiten offen, mit Vorzeichen.
-        return Ok(Bereich::frei());
+        // `..`: beide Seiten offen, mit Vorzeichen wie ohne Bereich.
+        return Ok(None);
     }
     Bereich::aus_grenzen(grenze(von)?, grenze(bis)?)
         .ok_or_else(unlesbar)?
         .an(wort)
+        .map(Some)
 }
 
 /// Liest den Rest einer `quantity`-Zeile; gibt dazu ihre Stücke.
@@ -2926,7 +2931,9 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
 
     let (wort, danach) = erstes_wort(rest);
     if let Some((von, bis)) = wort.split_once("..") {
-        groesse = groesse.mit_bereich(lies_groessenbereich(wort, von, bis)?);
+        if let Some(bereich) = lies_groessenbereich(wort, von, bis)? {
+            groesse = groesse.mit_bereich(bereich);
+        }
         teile.bereich = Some(wort);
         rest = danach;
     }
@@ -3488,13 +3495,13 @@ mod tests {
         lies_modell(text).unwrap_err()
     }
 
-    const KOPF: &str = "quantity a [1]\nquantity b [1]\n";
+    const KOPF: &str = "quantity a [1] 0..\nquantity b [1] 0..\n";
 
     #[test]
     fn liest_groesse_mit_allen_teilen() {
         let modell = lies_modell(
             "# Kommentar\n\nquantity h_1 [mm] 2..30 \"Höhe # mit Raute\" # Rest\n\
-             quantity S [N]\nquantity t [K] 1..2\nquantity u [N/mm^2]\n",
+             quantity S [N]\nquantity t [K] 1..2\nquantity u [N/mm^2] 0..\n",
         )
         .unwrap();
         let h = modell.groesse(modell.groesse_id("h_1").unwrap()).unwrap();
@@ -3510,7 +3517,7 @@ mod tests {
     #[test]
     fn liest_alle_fuenf_inhalte() {
         let text = format!(
-            "{KOPF}quantity c [1]\n\
+            "{KOPF}quantity c [1] 0..\n\
              block Gleichung eins: a*b = c\n\
              block Ungleichung: a <= 2*b\n\
              block Abh: depends a, c\n\
@@ -3579,13 +3586,14 @@ mod tests {
 
     #[test]
     fn groessen_duerfen_nach_den_bloecken_stehen() {
-        let modell = lies_modell("block B: a = 2*b\nquantity a [m]\nquantity b [m]\n").unwrap();
+        let modell =
+            lies_modell("block B: a = 2*b\nquantity a [m] 0..\nquantity b [m] 0..\n").unwrap();
         assert_eq!(modell.bloecke().len(), 1);
     }
 
     #[test]
     fn fehler_doppelte_groesse() {
-        let f = fehler("quantity a [m]\n\nquantity a [s]\n");
+        let f = fehler("quantity a [m] 0..\n\nquantity a [s] 0..\n");
         assert_eq!(f.stelle.zeile, 3);
         assert!(matches!(
             f.ursache,
@@ -3609,7 +3617,7 @@ mod tests {
 
     #[test]
     fn punktwert_braucht_einheit_und_wird_umgerechnet() {
-        let kopf = "quantity F [N]\nquantity L [m]\nquantity u [1]\n";
+        let kopf = "quantity F [N] 0..\nquantity L [m] 0..\nquantity u [1] 0..\n";
         let m = lies_modell(&format!("{kopf}point P: F = 2[kN], L = 300[mm], u = 3\n"));
         let m = m.ok();
         let p = m.as_ref().and_then(|m| m.punkt("P"));
@@ -3673,7 +3681,7 @@ mod tests {
 
     #[test]
     fn fehler_bereich_verkehrt() {
-        let f = fehler("quantity a [m]\nquantity b [m] 5..1\n");
+        let f = fehler("quantity a [m] 0..\nquantity b [m] 5..1\n");
         assert_eq!(f.stelle.zeile, 2);
         assert!(matches!(
             f.ursache,
@@ -3705,7 +3713,7 @@ mod tests {
             (1, LeseUrsache::EinheitFehlt)
         ));
         assert!(matches!(
-            zeile_und("quantity a [ ]"),
+            zeile_und("quantity a [ ] 0.."),
             (1, LeseUrsache::EinheitLeer)
         ));
         assert!(matches!(
@@ -3713,11 +3721,11 @@ mod tests {
             (1, LeseUrsache::BereichUnlesbar { .. })
         ));
         assert!(matches!(
-            zeile_und("quantity a [m] \"offen"),
+            zeile_und("quantity a [m] 0.. \"offen"),
             (1, LeseUrsache::BeschreibungOffen)
         ));
         assert!(matches!(
-            zeile_und("quantity a [m] zuviel"),
+            zeile_und("quantity a [m] 0.. zuviel"),
             (1, LeseUrsache::UnerwarteterText { .. })
         ));
         assert!(matches!(

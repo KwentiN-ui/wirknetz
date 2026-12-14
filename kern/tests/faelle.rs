@@ -194,7 +194,7 @@ fn abnahme_3_sprung_an_der_linienlast_200() {
     relativ((unten[1] - 1.0) / (oben[1] - 1.0), 1.67, 1e-12, "KV");
 }
 
-const EPS: &str = "quantity epsa [1]\nquantity epsb [1]\nquantity Yeps [1]\n\
+const EPS: &str = "quantity epsa [1] 0..\nquantity epsb [1] 0..\nquantity Yeps [1] 0..\n\
 cases Y:\n  if epsb < 1: Yeps = 0.2 + 0.8/epsa\n  else: Yeps = 1/epsa\n";
 
 #[test]
@@ -222,7 +222,7 @@ fn abnahme_4_kleiner_fallblock() {
     }
 }
 
-const B: &str = "quantity x [1]\nquantity y [1]\nquantity s [1]\n\
+const B: &str = "quantity x [1] 0..\nquantity y [1] 0..\nquantity s [1] 0..\n\
 cases B:\n  if x < 2: y = x\n  else: y = 2*x - 2\nblock Summe: x + y = s\n";
 
 #[test]
@@ -260,7 +260,7 @@ fn abnahme_5_fall_mit_unbekannter_in_der_bedingung() {
 #[test]
 fn abnahme_6_sprung_zwischen_faellen() {
     let modell = lies_modell(
-        "quantity x [1] 0..20\nquantity y [1] -20..20\nquantity s [1]\n\
+        "quantity x [1] 0..20\nquantity y [1] -20..20\nquantity s [1] 0..\n\
          cases S:\n  if x < 1: y = 0\n  else: y = 10\nblock Summe: x + y = s\n",
     )
     .unwrap();
@@ -281,7 +281,7 @@ fn abnahme_6_sprung_zwischen_faellen() {
 #[test]
 fn abnahme_7_stufen_ohne_sonst_ueber_der_letzten_grenze() {
     let modell = lies_modell(
-        "quantity q [1]\nquantity f [1]\nsteps F: f over q\n  upto 1: 2\n  upto 2: 3\n",
+        "quantity q [1] 0..\nquantity f [1] 0..\nsteps F: f over q\n  upto 1: 2\n  upto 2: 3\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -333,7 +333,7 @@ fn stufentabelle_erkennbar() {
     );
     // Mit sonst, und ein von Hand geschriebener Fallblock gleicher Wirkung ist keine Tabelle.
     let modell = lies_modell(
-        "quantity q [1]\nquantity f [1]\nsteps F: f over q\n  upto 1: 2\n  else: 3\n\
+        "quantity q [1] 0..\nquantity f [1] 0..\nsteps F: f over q\n  upto 1: 2\n  else: 3\n\
          cases G:\n  if q <= 1: f = 2\n  else: f = 3\n",
     )
     .unwrap();
@@ -524,7 +524,7 @@ fn abnahme_9_rechengang_im_fall() {
 
 #[test]
 fn abnahme_10_lesefehler() {
-    let kopf = "quantity x [1]\nquantity y [1]\n";
+    let kopf = "quantity x [1] 0..\nquantity y [1] 0..\n";
     for (text, zeile, pruefe) in [
         (
             "cases F:\n  else: y = 1\n  if x < 1: y = 2\n",
@@ -579,7 +579,7 @@ fn abnahme_10_lesefehler() {
         (5, &LeseUrsache::SonstNichtZuletzt)
     );
     let modell = lies_modell(&format!(
-        "{kopf}quantity z [1]\ncases F:\n  if x >= 1 and x*2 > z: y = 2\n  else: y = 3\n"
+        "{kopf}quantity z [1] 0..\ncases F:\n  if x >= 1 and x*2 > z: y = 2\n  else: y = 3\n"
     ))
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -594,8 +594,8 @@ fn abnahme_10_lesefehler() {
 fn abnahme_11_baustein_zusatzblock_und_abgleich() {
     // Fallblock in einem Baustein.
     let modell = lies_modell(
-        "component Stufe\n  port q [1]\n  port f [1]\n  steps F: f over q\n    upto 1: 2\n    else: 3\nend\n\
-         quantity a [1]\nquantity b [1]\npart s1: Stufe (q = a, f = b)\n",
+        "component Stufe\n  port q [1] 0..\n  port f [1] 0..\n  steps F: f over q\n    upto 1: 2\n    else: 3\nend\n\
+         quantity a [1] 0..\nquantity b [1] 0..\npart s1: Stufe (q = a, f = b)\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -607,7 +607,7 @@ fn abnahme_11_baustein_zusatzblock_und_abgleich() {
     }
 
     // Fallblock als Zusatzblock.
-    let modell = lies_modell("quantity x [1]\nquantity y [1]\n").unwrap();
+    let modell = lies_modell("quantity x [1] 0..\nquantity y [1] 0..\n").unwrap();
     let zusatz =
         Zusatzblock::lies(&modell, "cases Z:\n  if x < 1: y = 2*x\n  else: y = x").unwrap();
     assert!(zusatz.als_modellzeile().starts_with("cases Z:"));
@@ -626,7 +626,7 @@ fn abnahme_11_baustein_zusatzblock_und_abgleich() {
 
     // Der Abgleich nimmt keine Fallblöcke.
     let modell = lies_modell(
-        "quantity e [1]\nquantity g [1]\nquantity c [1]\n\
+        "quantity e [1] 0..\nquantity g [1] 0..\nquantity c [1] 0..\n\
          cases G:\n  if e < 1: g = c*e\n  else: g = c\n\
          data D: e, g\nrow D: 0.5, 1\nrow D: 2, 2\n",
     )
@@ -645,7 +645,7 @@ fn abnahme_11_baustein_zusatzblock_und_abgleich() {
 
 /// Kette `y_i = 2*y_(i-1) - y_(i-1)/2 ...` ohne Fallblock: `y_i^2 = y_(i-1)`.
 fn kette(anzahl: usize) -> String {
-    let mut text = String::from("quantity y0 [1]\n");
+    let mut text = String::from("quantity y0 [1] 0..\n");
     for i in 1..=anzahl {
         let _ = writeln!(text, "quantity y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
     }

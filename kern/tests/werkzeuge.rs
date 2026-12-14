@@ -17,7 +17,7 @@ use wirknetz_kern::{
 };
 
 const SKIZZE: &str = "\
-quantity b [mm] \"Breite\"
+quantity b [mm] 0.. \"Breite\"
 
 sketch Profil [mm]   \"Winkel\"
     point A 0,   0   # Ursprung
@@ -144,7 +144,7 @@ fn ergebnisfunktionen_vorschlagen() {
     // Hinter der geschlossenen Klammer wieder Größen und Funktionen.
     assert!(texte(&vorschlag("block X: b = area(Profil)/")).len() > 1);
     // Ohne Skizze keine Ergebnisfunktionen.
-    let ohne = Verzeichnis::neu("", "quantity b [mm] \"B\"\nblock X: b = ", &KeineQuelle)
+    let ohne = Verzeichnis::neu("", "quantity b [mm] 0.. \"B\"\nblock X: b = ", &KeineQuelle)
         .vorschlaege(
             Textort {
                 zeile: 2,
@@ -186,9 +186,9 @@ fn fehler_in_der_skizze() {
 
 /// Das Rechteckrohr aus dem Konzept (4.2): außen b × h, Wand t.
 const ROHR: &str = "\
-quantity b [mm] \"Breite\"
-quantity h [mm] \"Höhe\"
-quantity t [mm] \"Wanddicke\"
+quantity b [mm] 0.. \"Breite\"
+quantity h [mm] 0.. \"Höhe\"
+quantity t [mm] 0.. \"Wanddicke\"
 
 sketch Profil [mm] \"Rechteckrohr\"
     point A   0,   0
@@ -350,7 +350,7 @@ fn freiheitsgrade_der_skizze() {
 #[test]
 fn unerfuellbar_nennt_die_bedingung() {
     let text = "\
-quantity x [mm] \"Spitze\"
+quantity x [mm] 0.. \"Spitze\"
 sketch Dreieck [mm]
     point A 0, 0
     point B 10, 0
@@ -375,8 +375,8 @@ block Spitze: x = Dreieck.C.y
 #[test]
 fn randpunkte_von_kreisen() {
     let rohr = "\
-quantity b [mm] \"Außenradius\"
-quantity r [mm] \"Innenradius\"
+quantity b [mm] 0.. \"Außenradius\"
+quantity r [mm] 0.. \"Innenradius\"
 sketch P [mm]
     point M 0, 0
     point R 30, 0
@@ -388,8 +388,8 @@ sketch P [mm]
 end
 ";
     let platte = "\
-quantity b [mm] \"Breite\"
-quantity d [mm] \"Lochdurchmesser\"
+quantity b [mm] 0.. \"Breite\"
+quantity d [mm] 0.. \"Lochdurchmesser\"
 sketch P [mm]
     point A 0, 0
     point B 80, 0
@@ -437,10 +437,10 @@ end
 fn rohr_mit_werten() -> String {
     format!(
         "{ROHR}\
-quantity A [mm^2] \"Fläche\"
-quantity I [mm^4] \"Flächenmoment\"
-quantity Iz [mm^4] \"Flächenmoment z\"
-quantity e [mm] \"Diagonale\"
+quantity A [mm^2] 0.. \"Fläche\"
+quantity I [mm^4] 0.. \"Flächenmoment\"
+quantity Iz [mm^4] 0.. \"Flächenmoment z\"
+quantity e [mm] 0.. \"Diagonale\"
 block Flaeche: A = area(Profil)
 block Moment: I = inertia_x(Profil)
 block Moment_z: Iz = inertia_y(Profil)
@@ -489,8 +489,8 @@ fn querschnittswerte() {
     assert!(relativ(w[5], i_soll / (h / 2.0)) < 1e-14, "{w:?}");
 
     let rohr = "\
-quantity D [mm] \"Außendurchmesser\"
-quantity d [mm] \"Innendurchmesser\"
+quantity D [mm] 0.. \"Außendurchmesser\"
+quantity d [mm] 0.. \"Innendurchmesser\"
 sketch R [mm]
     point M 0, 0
     point P 30, 0
@@ -522,9 +522,9 @@ end
     assert!(relativ(w[3], pi * (gd + kd)) < 1e-14, "{w:?}");
 
     let l_profil = "\
-quantity b [mm] \"Schenkel unten\"
-quantity h [mm] \"Schenkel oben\"
-quantity t [mm] \"Dicke\"
+quantity b [mm] 0.. \"Schenkel unten\"
+quantity h [mm] 0.. \"Schenkel oben\"
+quantity t [mm] 0.. \"Dicke\"
 sketch L [mm]
     point A 0, 0
     point B 60, 0
@@ -636,7 +636,7 @@ fn einfluss_und_umkehr() {
 #[test]
 fn boegen_und_konturfehler() {
     let halbkreis = "\
-quantity r [mm] \"Radius\"
+quantity r [mm] 0.. \"Radius\"
 sketch H [mm]
     point M 0, 0
     point P 20, 0
@@ -760,7 +760,7 @@ fn befehle_am_werkzeug() {
         28
     );
     assert!(
-        q.fuege_werkzeugzeile_ein("Profil", "quantity x [m]")
+        q.fuege_werkzeugzeile_ein("Profil", "quantity x [m] 0..")
             .is_err()
     );
     q.setze_bedingungswert("Profil", 28, "t").unwrap();
@@ -1009,7 +1009,7 @@ fn werkzeug_umbenennen() {
     use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
 
     let text = format!(
-        "{}\nquantity zc [mm] \"Höhe der Ecke C\"\nblock Ecke: zc = Profil.C.y\n",
+        "{}\nquantity zc [mm] 0.. \"Höhe der Ecke C\"\nblock Ecke: zc = Profil.C.y\n",
         include_str!("../../modelle/rechteckrohr.wn")
     );
     let dateien: BTreeMap<String, String> = BTreeMap::from([("rohr.wn".to_owned(), text.clone())]);
@@ -1065,15 +1065,15 @@ fn werte_um_einen_punkt() {
     use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
 
     let text = "\
-quantity b [mm] \"Breite\"
-quantity h [mm] \"Höhe\"
-quantity A [mm^2] \"eine Größe, die wie ein Punkt heißt\"
-quantity IyA [mm^4] \"um A\"
-quantity IzA [mm^4] \"um A, z\"
+quantity b [mm] 0.. \"Breite\"
+quantity h [mm] 0.. \"Höhe\"
+quantity A [mm^2] 0.. \"eine Größe, die wie ein Punkt heißt\"
+quantity IyA [mm^4] 0.. \"um A\"
+quantity IzA [mm^4] 0.. \"um A, z\"
 quantity IyzB [mm^4] ..1e12 \"Deviation um B\"
-quantity cyA [mm] \"Schwerpunkt von A aus\"
-quantity I1A [mm^4] \"Hauptmoment um A\"
-quantity IyC [mm^4] \"um C, mit Pfad\"
+quantity cyA [mm] 0.. \"Schwerpunkt von A aus\"
+quantity I1A [mm^4] 0.. \"Hauptmoment um A\"
+quantity IyC [mm^4] 0.. \"um C, mit Pfad\"
 sketch R [mm]
     point A 0, 0
     point B 60, 0

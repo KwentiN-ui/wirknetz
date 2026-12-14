@@ -110,6 +110,8 @@ async fn ablauf(f: &Fensterzustand, wert: String) {
         Abfrage::Da(None) | Abfrage::Laeuft | Abfrage::Ausgefallen => None,
     })
     .await;
+    // Auf neun Stellen gerundet: Der Löser trifft 6 bis auf Rundungsreste.
+    let b = (b * 1e9).round() / 1e9;
     melde(&format!("ANTWORT b = {b}"));
     // Zeit für ein Bildschirmfoto des Skripts.
     tokio::time::sleep(Duration::from_secs(2)).await;

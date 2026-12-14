@@ -140,7 +140,7 @@ fn echte_unbestimmtheit_bleibt_ein_fehler() {
 
 /// Kette `x0 = k`, `x_i = 1.001 * x_(i-1)`, gesucht das letzte Glied.
 fn kette(glieder: usize) -> Modell {
-    let mut text = String::from("quantity k [1]\nquantity x0 [1]\nblock K: x0 = k\n");
+    let mut text = String::from("quantity k [1] 0..\nquantity x0 [1] 0..\nblock K: x0 = k\n");
     for i in 1..=glieder {
         let p = i - 1;
         writeln!(text, "quantity x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();

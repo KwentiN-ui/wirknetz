@@ -1275,14 +1275,14 @@ pub(crate) fn nachweiswert(
     block: Blockkennung,
     loesung: &Loesung<'_, '_>,
 ) -> Nachweiswert {
-    let mit_abstand = frage
-        .ports(block)
-        .into_iter()
-        .any(|g| frage.groesse(g).map(Groesse::wertart) == Some(Wertart::MitVorzeichen));
+    let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
+        return Nachweiswert::NichtBewertbar;
+    };
+    // Gleiche Regel wie die Antwort: Auslastung, wenn beide Seiten positiv gebaut sind.
+    let Some(mit_abstand) = crate::antwort::seiten_mit_abstand(loesung, links, rechts) else {
+        return Nachweiswert::NichtBewertbar;
+    };
     let seiten = || {
-        let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
-            return None;
-        };
         // Über Verläufe: Kennzahlen oder die ungünstigste Stelle.
         let (l, r) = if let Some(seiten) = loesung.seiten_im_verlauf(links, rechts, !mit_abstand) {
             seiten.map(|(l, r, _)| (l, r))?
@@ -1354,7 +1354,7 @@ fn weite(
     name: &dyn Fn() -> String,
     x0: f64,
 ) -> Result<Weite, VerlaufFehler> {
-    let wertart = groesse.map_or(Wertart::Positiv, Groesse::wertart);
+    let wertart = groesse.map_or(Wertart::MitVorzeichen, Groesse::wertart);
     let bereich = groesse.and_then(Groesse::bereich);
     let unpassend = || VerlaufFehler::SpanneUnpassend {
         name: name(),
@@ -1393,7 +1393,8 @@ fn weite(
             Ok(weite)
         }
         (Wertart::MitVorzeichen, Spanne::Vorgabe | Spanne::Werte { .. }) => {
-            let b = bereich.ok_or(VerlaufFehler::intern())?;
+            // Ohne Bereich frei: Maßbreite 1 in der Einheit der Größe.
+            let b = bereich.unwrap_or(crate::modell::Bereich::frei());
             let (von, bis) = match auftrag.spanne {
                 Spanne::Werte { von, bis } => (von, bis),
                 Spanne::Vorgabe | Spanne::Faktoren { .. } => b.spanne_um(x0),

@@ -154,8 +154,8 @@ mod tests {
         let w = Path::new("/home/q/Modelle mit Leerzeichen");
         let d = DateiPfad::neu("unter/messgerät.wn").unwrap();
         let e = Entwurf {
-            basis: "quantity ä [m]\r\n".to_owned(),
-            text: "quantity ä [m]\r\nblock x\n".to_owned(),
+            basis: "quantity ä [m] 0..\r\n".to_owned(),
+            text: "quantity ä [m] 0..\r\nblock x\n".to_owned(),
         };
         assert_eq!(aus_text(&als_text(w, &d, &e), w, &d), Some(e.clone()));
         // Anderes Projekt oder andere Datei: kein Entwurf.

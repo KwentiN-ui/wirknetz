@@ -156,7 +156,7 @@ fn zusatzblock_mit_umlauten() {
 /// Fall 3: Zeile und Stelle (in Zeichen) eines Lesefehlers hinter einem Umlaut.
 #[test]
 fn lesefehler_hinter_umlaut() {
-    let kopf = "quantity Rückenhöhe [m]\nquantity b [m]\n";
+    let kopf = "quantity Rückenhöhe [m] 0..\nquantity b [m] 0..\n";
     let fehler = lies_modell(&format!("{kopf}block X: Rückenhöhe = 2*gibtsnicht\n")).unwrap_err();
     assert_eq!(fehler.stelle.zeile, 3);
     let LeseUrsache::Formel { fehler: f, .. } = &fehler.ursache else {
@@ -220,7 +220,7 @@ fn kombinierendes_zeichen_wird_abgewiesen() {
         ),
         "{fehler:?}"
     );
-    let modell = lies_modell("quantity a [1]\n").unwrap();
+    let modell = lies_modell("quantity a [1] 0..\n").unwrap();
     assert!(matches!(
         Zusatzblock::lies(&modell, &format!("{zerlegt}: a = 2")),
         Err(ZusatzFehler::ZusammengesetztesZeichen { .. })
@@ -260,7 +260,7 @@ fn namensregeln_und_schluesselwoerter() {
         );
     }
     let modell = lies_modell(
-        "quantity σ_zul [1]\nquantity Zähnezahl [1]\nquantity η [1]\n\
+        "quantity σ_zul [1] 0..\nquantity Zähnezahl [1] 0..\nquantity η [1] 0..\n\
          block A: η = σ_zul*Zähnezahl\nblock B: depends η, σ_zul\nblock C: scaling η^1 * Zähnezahl^-1\n\
          data R: σ_zul, η\nuncertainty R: 1, -\nrow R: 2, 3\nuncertainty Q: 1\n",
     );
@@ -270,7 +270,7 @@ fn namensregeln_und_schluesselwoerter() {
         LeseUrsache::UnbekannteDatenreihe { .. }
     ));
     let modell = lies_modell(
-        "quantity σ_zul [1]\nquantity Zähnezahl [1]\nquantity η [1]\n\
+        "quantity σ_zul [1] 0..\nquantity Zähnezahl [1] 0..\nquantity η [1] 0..\n\
          block A: η = σ_zul*Zähnezahl\nblock B: depends η, σ_zul\nblock C: scaling η^1 * Zähnezahl^-1\n\
          data R: σ_zul, η\nuncertainty R: 1, -\nrow R: 2, 3\n",
     )
@@ -290,7 +290,7 @@ fn doppelgaenger_sind_ein_name() {
     let my = '\u{3bc}';
     // Angelegt mit Mikro (AltGr+M), in der Formel mit My.
     let modell = lies_modell(&format!(
-        "quantity {mikro} [1]\nquantity y [1]\nblock A: y = 2*{my}\n\
+        "quantity {mikro} [1]\nquantity y [1] 0..\nblock A: y = 2*{my}\n\
          point P{mikro}: {my} = 1, y = 2\ndata R{my}: {mikro}, y\nrow R{mikro}: 1, 2\n"
     ))
     .unwrap();
@@ -336,7 +336,8 @@ fn formelzeichen_aus_unterlagen() {
     ] {
         assert_eq!(lies_zahl(text), Ok(wert), "{text}");
     }
-    let modell = lies_modell("quantity a [1]\nquantity y [1]\nblock A: y = 2\u{22c5}a\u{2212}1\n");
+    let modell =
+        lies_modell("quantity a [1] 0..\nquantity y [1] 0..\nblock A: y = 2\u{22c5}a\u{2212}1\n");
     assert!(modell.is_ok(), "{modell:?}");
     // Stellen bleiben in Zeichen: "2·\u{a0}x", der Name beginnt an Zeichen 3.
     assert_eq!(

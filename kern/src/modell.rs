@@ -42,15 +42,16 @@ pub use uebergabe::{Anhang, Uebergabe, Uebergaben, Uebergeben};
 
 /// Wertart einer Größe: ob sie nur positive Werte hat oder auch null und negative.
 ///
-/// Eine Größe ist [`Wertart::MitVorzeichen`] genau dann, wenn ihr Bereich eine untere
-/// Grenze von null oder darunter hat oder nach unten offen ist; ohne Bereich ist sie
-/// [`Wertart::Positiv`]. Der Löser rechnet positive Größen in `ln x`, Größen mit Vorzeichen
-/// in `x` bezogen auf die Maßbreite ihres Bereichs ([`Bereich::massbreite`]).
+/// Eine Größe ist [`Wertart::Positiv`] genau dann, wenn ihr Bereich eine untere Grenze von
+/// null oder darüber hat (`0..`, `2..5`); ohne Bereich, nach unten offen oder mit negativer
+/// unterer Grenze ist sie [`Wertart::MitVorzeichen`]. Eine positive Größe erreicht die
+/// Grenze null nie. Der Löser rechnet positive Größen in `ln x`, Größen mit Vorzeichen in
+/// `x` bezogen auf die Maßbreite ihres Bereichs ([`Bereich::massbreite`], ohne Bereich 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Wertart {
-    /// Nur positive Werte (der Normalfall).
+    /// Nur Werte über null: Bereich ab null oder darüber.
     Positiv,
-    /// Auch null und negative Werte; der Bereich gibt den Maßstab.
+    /// Jedes Vorzeichen (der Normalfall ohne Bereich); der Bereich gibt den Maßstab.
     MitVorzeichen,
 }
 
@@ -58,9 +59,9 @@ pub enum Wertart {
 /// ([`Bereich::neu`]), `0..` (nach oben offen, [`Bereich::ab`]) oder `..50` (nach unten
 /// offen, [`Bereich::bis`]). Mindestens eine Grenze ist immer da.
 ///
-/// Geschlossen gilt mit positiver unterer Grenze `untere <= obere` (Wertart positiv), sonst
-/// `untere < obere` (Wertart mit Vorzeichen). Ein nach unten offener Bereich hat immer die
-/// Wertart mit Vorzeichen.
+/// Geschlossen gilt mit positiver unterer Grenze `untere <= obere`, sonst `untere < obere`.
+/// Ab einer unteren Grenze von null ist die Wertart positiv (die Null selbst gehört dann
+/// nicht dazu); ein nach unten offener Bereich hat immer die Wertart mit Vorzeichen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bereich {
     untere: Option<f64>,
@@ -145,7 +146,7 @@ impl Bereich {
     #[must_use]
     pub fn wertart(&self) -> Wertart {
         match self.untere {
-            Some(u) if u > 0.0 => Wertart::Positiv,
+            Some(u) if u >= 0.0 => Wertart::Positiv,
             _ => Wertart::MitVorzeichen,
         }
     }
@@ -212,14 +213,15 @@ impl Bereich {
     }
 
     /// Wo der Löser ohne Wert startet. Geschlossen die Mitte im Maß der Wertart:
-    /// geometrisches Mittel der Grenzen für positive Größen, arithmetisches für Größen mit
-    /// Vorzeichen. Mit einer offenen Seite eine [`Bereich::massbreite`] von der vorhandenen
+    /// geometrisches Mittel der Grenzen für positive Größen (ab null die halbe obere
+    /// Grenze), arithmetisches für Größen mit Vorzeichen. Mit einer offenen Seite eine [`Bereich::massbreite`] von der vorhandenen
     /// Grenze in die offene Richtung: `0..` startet bei 1, `5..` bei 10, `..50` bei 0.
     #[must_use]
     pub fn mitte(&self) -> f64 {
         match (self.untere, self.obere) {
             (Some(u), Some(o)) => match self.wertart() {
-                Wertart::Positiv => (u * o).sqrt(),
+                Wertart::Positiv if u > 0.0 => (u * o).sqrt(),
+                Wertart::Positiv => 0.5 * o,
                 Wertart::MitVorzeichen => 0.5 * (u + o),
             },
             (Some(u), None) => u + self.massbreite(),
@@ -597,11 +599,11 @@ impl Groesse {
         self.bereich
     }
 
-    /// Wertart: mit Vorzeichen genau dann, wenn der Bereich eine untere Grenze von null
-    /// oder darunter hat.
+    /// Wertart: positiv genau dann, wenn der Bereich eine untere Grenze von null oder
+    /// darüber hat; ohne Bereich mit Vorzeichen.
     #[must_use]
     pub fn wertart(&self) -> Wertart {
-        self.bereich.map_or(Wertart::Positiv, |b| b.wertart())
+        self.bereich.map_or(Wertart::MitVorzeichen, |b| b.wertart())
     }
 
     /// Beschreibung, falls angegeben.
@@ -1422,8 +1424,8 @@ impl fmt::Display for ModellFehler {
             ),
             Self::StaerkeMitVorzeichen { block, groesse } => schreibe!(
                 f,
-                "Block \"{block}\": Größe \"{groesse}\" hat ein Vorzeichen, eine Stärke verbindet nur positive Größen",
-                "block \"{block}\": quantity \"{groesse}\" has a sign, a scaling only connects positive quantities"
+                "Block \"{block}\": Größe \"{groesse}\" hat ein Vorzeichen, eine Stärke verbindet nur positive Größen; ihr einen Bereich ab null geben (`0..`)",
+                "block \"{block}\": quantity \"{groesse}\" has a sign, a scaling only connects positive quantities; give it a range from zero (`0..`)"
             ),
             Self::GanzOhneBereich { .. }
             | Self::MengeLeer { .. }
@@ -1705,7 +1707,8 @@ pub(crate) fn pruefe_staerke<'a>(
     Ok(())
 }
 
-/// Prüft die Wertemenge einer Größe; eine Liste ohne Bereich gibt ihm ihre Enden.
+/// Prüft die Wertemenge einer Größe; eine Liste ohne Bereich gibt ihm ihre Enden (außer
+/// ab null).
 pub(crate) fn pruefe_wertemenge(groesse: &mut Groesse) -> Result<(), ModellFehler> {
     let name = || groesse.name.clone();
     match &groesse.wertemenge {
@@ -1746,6 +1749,8 @@ pub(crate) fn pruefe_wertemenge(groesse: &mut Groesse) -> Result<(), ModellFehle
                         });
                     }
                 }
+                // Eine Liste ab null bleibt frei: Als Bereich `0..` wäre die Null nicht dabei.
+                None if erster == 0.0 => {}
                 None => groesse.bereich = Some(Bereich::neu(erster, letzter)?),
             }
             Ok(())
@@ -2866,7 +2871,9 @@ impl ModellBauer {
             .ok_or(ModellFehler::FremdeDatenreihe { reihe })?;
         // Werte in der Wertart ihrer Spalte, Unschärfen immer positiv.
         let zahlen = zeile.iter().zip(&eintrag.spalten).flat_map(|(z, g)| {
-            let wertart = groessen.get(*g).map_or(Wertart::Positiv, Groesse::wertart);
+            let wertart = groessen
+                .get(*g)
+                .map_or(Wertart::MitVorzeichen, Groesse::wertart);
             std::iter::once((z.wert, wertart)).chain(z.unschaerfe.map(|u| (u, Wertart::Positiv)))
         });
         pruefe_daten(&eintrag.name, eintrag.spalten.len(), zahlen, zeile.len())?;
@@ -3331,7 +3338,7 @@ impl Modell {
     }
 
     /// Die Hinweise zu Punktwerten außerhalb des Bereichs oder der Wertemenge ihrer
-    /// Größe und zu Werten von null oder darunter einer Größe ohne Bereich, je an der Stelle
+    /// Größe und zu Werten von null oder darunter einer Größe mit Bereich ab null, je an der Stelle
     /// des Werts. Ein solcher Punkt ist kein Fehler: Er darf
     /// bewusst außerhalb liegen.
     pub(crate) fn hinweise_an_punktwerten(&self) -> Vec<crate::bild::Hinweis> {
@@ -3344,7 +3351,10 @@ impl Modell {
                 let (Some(groesse), Some(wert)) = (self.groesse(id), punkt.wert(id)) else {
                     continue;
                 };
-                if groesse.bereich().is_none() && wert <= 0.0 {
+                if groesse.wertart() == Wertart::Positiv
+                    && wert <= 0.0
+                    && groesse.bereich().and_then(|b| b.untere()) == Some(0.0)
+                {
                     let name = self
                         .stelle(Element::Groesse(id))
                         .filter(|f| f.teile.is_empty() && f.name.datei == Datei::HAUPT)
@@ -3697,7 +3707,10 @@ mod tests {
         let mut bauer = ModellBauer::neu();
         let ids = namen
             .iter()
-            .map(|n| bauer.groesse(Groesse::neu(*n, "1")).unwrap())
+            .map(|n| {
+                let positiv = Groesse::neu(*n, "1").mit_bereich(Bereich::ab(0.0).unwrap());
+                bauer.groesse(positiv).unwrap()
+            })
             .collect();
         (bauer, ids)
     }

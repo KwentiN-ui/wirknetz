@@ -222,7 +222,7 @@ fn baustein_aus_genutzter_datei() {
 
 const WAHL: &str = "\
 choice Werkstoff: S235, S355
-quantity sig [Pa] \"Spannung\"
+quantity sig [Pa] 0.. \"Spannung\"
 quantity x [1] 0.1..10
 catalog Profil: sig
     IPE100: 1e6
@@ -311,7 +311,7 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
 fn auskunft_in_einer_datei_mit_fehlern() {
     // Die zweite Zeile ist unlesbar, die dritte nennt eine unbekannte Größe, die letzte
     // ist unfertig; was sich erkennen lässt, hat trotzdem seine Auskunft.
-    let text = "quantity a [m] \"Länge\"\ngrosse b [m]\nblock B: a = 2*c\nblock C: a + \n";
+    let text = "quantity a [m] 0.. \"Länge\"\ngrosse b [m]\nblock B: a = 2*c\nblock C: a + \n";
     let q = Quelltext::lies(text);
     assert!(q.modell().fehler.len() >= 3);
     let v = q.verzeichnis();
@@ -327,7 +327,7 @@ fn auskunft_in_einer_datei_mit_fehlern() {
 }
 
 fn kette_als_text(ringe: usize) -> String {
-    let mut text = String::from("quantity x0 [1]\n");
+    let mut text = String::from("quantity x0 [1] 0..\n");
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(
@@ -512,7 +512,7 @@ fn gliederung_von_kran_und_kette() {
 
 #[test]
 fn gliederung_einer_datei_mit_fehlern() {
-    let text = "# Kopf\n\n\ncomponent B\n  quantity a [m]\n  was soll das\n\nquantity b [m]\nblock : a = b\nend zu viel";
+    let text = "# Kopf\n\n\ncomponent B\n  quantity a [m] 0..\n  was soll das\n\nquantity b [m] 0..\nblock : a = b\nend zu viel";
     let g = Quelltext::lies(text).gliederung();
     deckt(&g, 1, 10);
     let mut aus = String::new();
@@ -523,7 +523,7 @@ fn gliederung_einer_datei_mit_fehlern() {
          7-7 Leerzeilen \n  8-8 Groesse b\n  9-9 Unlesbar \n"
     );
     // Ohne `ende` reicht der Baustein bis zum Ende der Datei.
-    let g = Quelltext::lies("component B\nquantity a [m]\n").gliederung();
+    let g = Quelltext::lies("component B\nquantity a [m] 0..\n").gliederung();
     assert_eq!(g.len(), 1);
     assert_eq!((g[0].zeilen.erste, g[0].zeilen.letzte), (1, 2));
     assert_eq!(g[0].kinder.len(), 1);
