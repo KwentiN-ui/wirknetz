@@ -16,7 +16,7 @@ use protokoll::{
     Knoten, KnotenArt, KnotenNr, Lage, Rahmen, TeilName, TeilPfad, pfad_aus,
 };
 use wirknetz_kern::{
-    AuswahlId, Belegung, Blockkennung, GepruefteFrage, GroesseId, Inhalt, Modell, Struktur, TeilId,
+    AuswahlId, Belegung, Blockkennung, GepruefteFrage, GroesseId, Modell, Struktur, TeilId,
 };
 
 /// Breite einer Spalte.
@@ -186,10 +186,9 @@ impl<'a, 'm> Bild<'a, 'm> {
         for (i, teil) in frage.teile().iter().enumerate() {
             for &(b, g) in teil.paare() {
                 if let Blockkennung::Modell(id) = b
-                    && let Some(Inhalt::Katalogspalte { auswahl, .. }) =
-                        modell.block(id).map(wirknetz_kern::Block::inhalt)
+                    && let Some(katalog) = modell.katalog_von(id)
                 {
-                    aus_katalog.insert(g, *auswahl);
+                    aus_katalog.insert(g, katalog.auswahl());
                     schritt.insert(Element::Groesse(g), i + 1);
                     continue;
                 }

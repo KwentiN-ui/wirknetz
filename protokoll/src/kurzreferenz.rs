@@ -411,6 +411,17 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             },
             Eintrag {
                 titel: zwei!(
+                    "Variantentabelle mit Formeln",
+                    "Variant table with formulas"
+                ),
+                satz: zwei!(
+                    "Eine Zelle darf eine Formel sein; die gewählte Zeile setzt Spalte = Zelle.",
+                    "A cell may be a formula; the chosen row sets column = cell."
+                ),
+                text: "variants Form: A, I\n  Rohr: area(Rohr), inertia_x(Rohr)\n  Kreis: area(Kreis), inertia_x(Kreis)",
+            },
+            Eintrag {
+                titel: zwei!(
                     "Variantentabelle ohne Spalten",
                     "Variant table without columns"
                 ),

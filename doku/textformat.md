@@ -395,24 +395,31 @@ variants Gewinde: d, A_s [mm^2]
 
 Eine Frage wählt eine Zeile mit `known Werkstoff = S355`, ein Punkt mit `Werkstoff = S355`.
 
-Ein Fallblock kann nach der Zeile einer Tabelle unterscheiden (`if Form is Rohr: …`). Wählt
-die Frage die Zeile fest (`known` oder Punkt), gehören Fälle anderer Zeilen nicht zur Frage,
-ebenso alles, was nur sie brauchen. So schaltet eine Tabelle etwa zwischen Skizzen um, und
-die Frage braucht nur die Maße der gewählten:
+Eine Zelle darf auch eine **Formel** über Größen des Modells sein, mit Funktionen von
+Skizzen und Verläufen. Dann gilt die Gleichung `Spalte = Zelle` der gewählten Zeile. Wählt
+die Frage die Zeile fest (`known` oder Punkt), gehört nur ihre Zelle zur Frage, ebenso
+alles, was nur sie braucht. So schaltet eine Tabelle etwa zwischen Skizzen um, und die Frage
+braucht nur die Maße der gewählten:
 
 ```text
-variants Form
-    Rohr
-    Kreis
-
-cases Flächenmoment:
-    if Form is Rohr: I = inertia_y(Rohr)
-    else:            I = inertia_y(Kreis)
+variants Form: A, I
+    Rechteck: area(Rechteck), inertia_x(Rechteck)
+    Rohr:     area(Rohr),     inertia_x(Rohr)
+    Kreis:    area(Kreis),    inertia_x(Kreis)
 ```
 
-Ohne feste Wahl kann jeder Fall gelten, und die Frage braucht alles, was die Fälle nennen.
+- Eine Spalte darf Zahlen und Formeln mischen. Eine blanke Zahl gilt auch dann in der
+  Einheit des Kopfs; eine Formel trägt ihre Einheiten selbst und wird wie jede Gleichung
+  auf Einheiten geprüft.
+- Einfluss, Rechengang und der Vergleich mit anderen Zeilen gehen durch die Zelle der
+  gewählten Zeile.
+
+Ohne feste Wahl kann jede Zeile gelten, und die Frage braucht alles, was die Zellen nennen.
 Der Vergleich mit anderen Zeilen prüft die Frage je Zeile neu und sagt, was einer Zeile
 fehlt. Ein Beispiel ist [`modelle/kragarm_formen.wn`](../modelle/kragarm_formen.wn).
+
+Ein Fallblock kann ebenso nach der Zeile einer Tabelle unterscheiden
+(`if Form is Rohr: …`); für eine Größe je Zeile ist die Spalte kürzer.
 
 Bis Dezember 2026 hießen Tabellen ohne Spalten `choice Name: a, b` und mit Spalten
 `catalog`, die Wahl in der Frage `pick`. Diese Wörter werden nicht mehr gelesen; der Editor
