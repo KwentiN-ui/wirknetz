@@ -167,3 +167,89 @@ fn fortschritt_und_abbruch() {
     assert_eq!(a.kombinationen, 3);
     assert_eq!(a.varianten.len(), 1);
 }
+
+const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
+
+/// Werkstoff mal Radzahl mit stetiger Suche über Höhe und Breite: Jede zulässige Zeile nennt,
+/// was ihr Ziel begrenzt; die beste als gewöhnliche Frage gestellt gibt dasselbe Ziel.
+#[test]
+fn kran_bindend_und_als_frage() {
+    let b = Bestand::aus_quellen([(ModellName::neu("kran"), Quelle::Text(KRAN.into()))]);
+    let mut frage = Frage::leer(ModellName::neu("kran"));
+    for (n, w) in [
+        ("Q", "10000"),
+        ("L", "22"),
+        ("HK", "1"),
+        ("v_h", "0.13"),
+        ("H_max", "2"),
+        ("R_zul", "80000"),
+        ("t_w", "0.005757585914120929"),
+        ("t_f", "0.0058645107948606685"),
+        ("a", "2"),
+        ("D_R", "0.4"),
+        ("h", "1"),
+        ("b", "0.5"),
+    ] {
+        frage.groessen.push(Eintrag {
+            groesse: GroesseName::neu(n),
+            rolle: Rolle::Bekannt(w.into()),
+        });
+    }
+    for g in ["K", "eta_R"] {
+        frage.groessen.push(Eintrag {
+            groesse: GroesseName::neu(g),
+            rolle: Rolle::Gesucht,
+        });
+    }
+    frage.nachweise.push(BlockName::neu("Radlast zulaessig"));
+    frage.start = Some(protokoll::PunktName::neu("Beispielkran"));
+    let bereich = |unten, oben| Some(protokoll::Bereich { unten, oben });
+    let anfrage = VariantenAnfrage {
+        frage,
+        achsen: vec![
+            Achsenangabe::Tabelle {
+                tabelle: AuswahlName::neu("Werkstoff"),
+                zeilen: Vec::new(),
+            },
+            Achsenangabe::Groesse {
+                groesse: GroesseName::neu("n_R"),
+                von: "1".into(),
+                bis: "4".into(),
+            },
+        ],
+        suche: Some(Suchvorgabe {
+            ziel: Some((GroesseName::neu("K"), protokoll::Zielrichtung::Kleinstes)),
+            optimiert: vec![
+                protokoll::Optimiert {
+                    groesse: GroesseName::neu("h"),
+                    suchbereich: bereich(0.8, 1.5),
+                },
+                protokoll::Optimiert {
+                    groesse: GroesseName::neu("b"),
+                    suchbereich: bereich(0.3, 0.8),
+                },
+            ],
+            auslegungsfaelle: vec![protokoll::Auslegungsfall {
+                name: "schwer".into(),
+                werte: vec![(GroesseName::neu("Q"), "12500".into())],
+            }],
+        }),
+    };
+    let a = b.varianten(&anfrage).unwrap_or_else(|f| panic!("{f:?}"));
+    assert_eq!(a.kombinationen, 12);
+    let beste = &a.varianten[a.beste.unwrap()];
+    let e = beste.ergebnis.as_ref().unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(!e.bindend.is_empty(), "{e:?}");
+    let gestellt = b
+        .variante_als_frage(&anfrage, beste.nummer)
+        .unwrap_or_else(|f| panic!("{f:?}"));
+    let antwort = b.frage(&gestellt).unwrap_or_else(|f| panic!("{f:?}"));
+    let k = antwort
+        .mit_zahl()
+        .find(|w| w.gesucht.als_str() == "K")
+        .unwrap()
+        .wert;
+    let ziel = e.ziel.unwrap();
+    assert!((k - ziel).abs() <= 1e-9 * ziel, "{k} != {ziel}");
+    assert!(b.variante_als_frage(&anfrage, 12).is_err());
+}

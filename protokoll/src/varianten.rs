@@ -98,6 +98,11 @@ pub struct Variantenergebnis {
     /// Größte Verletzung (wie [`Variantennachweis::verletzung`]); `None`, wenn ein
     /// Nachweis nicht bewertbar ist.
     pub groesste_verletzung: Option<f64>,
+    /// Was das Ziel dieser Zeile begrenzt (wie in [`crate::BestesAntwort`]): Nachweise an
+    /// ihrer Grenze, optimierte Größen am Rand der Suche. Leer ohne stetige Suche oder
+    /// wenn die Suche nicht konvergierte.
+    #[serde(default)]
+    pub bindend: Vec<crate::Bindend>,
 }
 
 /// Eine Kombination der Liste.
