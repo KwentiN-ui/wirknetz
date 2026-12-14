@@ -1413,7 +1413,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     for roh in bausteine.iter().filter(|b| b.art == Rohart::Anschlussart) {
         sammler.neuer_bereich();
         let vorher = sammler.anzahl();
-        let art = baustein::lies_art(roh, sammler)?;
+        let art = baustein::lies_art(roh, &vorlagen, sammler)?;
         match art {
             Some(art) if !roh.kaputt && sammler.anzahl() == vorher => vorlagen.art_ablegen(art),
             _ => sammler.baustein_fehlt(&roh.name),
