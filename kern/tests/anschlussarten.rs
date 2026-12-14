@@ -440,3 +440,65 @@ part aussen: FixedTemperature (a = luft.b)
     assert!((werte[0] - 150.0).abs() < 1e-6, "{}", werte[0]);
     assert!((werte[1] - 285.0).abs() < 1e-6, "{}", werte[1]);
 }
+
+#[test]
+fn zwei_ebenen_mit_parallelen_federn() {
+    // Ein Baustein mit zwei parallelen Federn zwischen seinen Anschlüssen, außen zweimal in
+    // Reihe: prüft das Vorzeichen des Durchreichens über die Ebenen.
+    let text = format!(
+        "{ART}{BAUSTEINE}\
+component Parallel
+    port a: Flange
+    port b: Flange
+    part i1: Spring (a = a, b = b)
+    part i2: Spring (a = a, b = b)
+end
+part fix:  Fixed
+part p1:   Parallel (a = fix.a)
+part p2:   Parallel (a = p1.b)
+part last: Force    (a = p2.b)
+"
+    );
+    let modell = lies_modell(&text).unwrap();
+    let werte = loese(
+        &modell,
+        &[
+            ("fix.s0", 0.0),
+            ("p1.i1.c", 1000.0),
+            ("p1.i2.c", 1000.0),
+            ("p2.i1.c", 1000.0),
+            ("p2.i2.c", 1000.0),
+            ("last.F", 100.0),
+        ],
+        &[
+            "p1.b.s",
+            "p2.b.s",
+            "p1.a.F",
+            "p2.a.F",
+            "p2.b.F",
+            "p2.i1.b.F",
+        ],
+    );
+    let soll = [0.05, 0.1, -100.0, -100.0, 100.0, 50.0];
+    for (ist, soll) in werte.iter().zip(soll) {
+        assert!((ist - soll).abs() < 1e-9, "{werte:?}");
+    }
+}
+
+#[test]
+fn last_aus_der_frage_ist_nicht_offen() {
+    let text = format!(
+        "{ART}{BAUSTEINE}part fix: Fixed\npart f1: Spring (a = fix.a)\n\
+question Dehnung\n    known fix.s0 = 0[m], f1.c = 1000[N/m], f1.b.F = 100[N]\n    find f1.b.s\nend\n"
+    );
+    let gelesen = lies_modell_alles(&text);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    assert!(
+        !gelesen
+            .hinweise
+            .iter()
+            .any(|h| matches!(h.ursache, Hinweisursache::AnschlussOffen { .. })),
+        "{:?}",
+        gelesen.hinweise
+    );
+}
