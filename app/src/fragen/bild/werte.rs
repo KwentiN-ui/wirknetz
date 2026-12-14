@@ -247,6 +247,79 @@ pub fn knotenwerte(
     aus
 }
 
+/// Eine Rollenzahl der Leiste: Ein Klick hebt ihre Knoten hervor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rollengruppe {
+    /// Gesuchte Größen.
+    Gesucht,
+    /// Bekannte Größen.
+    Bekannt,
+    /// Nachweise der Frage.
+    Nachweise,
+    /// Mitgerechnete Größen.
+    Mitgerechnet,
+    /// Größen außerhalb der Frage.
+    Nicht,
+    /// Vom Vorschlag veränderte Größen.
+    Variiert,
+    /// Bindende Nachweise.
+    Bindend,
+}
+
+impl Rollengruppe {
+    /// Ob der Knoten `g` mit `w` zu dieser Gruppe gehört (dieselbe Regel wie [`zaehle`]).
+    #[must_use]
+    pub fn trifft(self, g: &Gewaehlt, w: &Knotenwert) -> bool {
+        match self {
+            Self::Gesucht => matches!(w.rolle, Some(Rolle::Gesucht)),
+            Self::Bekannt => matches!(w.rolle, Some(Rolle::Bekannt(_))),
+            Self::Nachweise => w.rolle.is_none() && matches!(g, Gewaehlt::Block(_)),
+            Self::Mitgerechnet => w.marken.mitgerechnet,
+            Self::Nicht => w.marken.nicht,
+            Self::Variiert => w.marken.variiert,
+            Self::Bindend => w.marken.bindend,
+        }
+    }
+}
+
+/// Was aus der Antwort beim Überfahren im Bild hervortritt (volle Namen).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hervor {
+    /// Eine Größe (gesucht oder bekannt).
+    Groesse(GroesseName),
+    /// Ein Block, etwa ein Nachweis.
+    Block(BlockName),
+}
+
+impl Hervor {
+    /// Ob der Knoten `g` der Ebene an `ort` dieses Element ist.
+    #[must_use]
+    pub fn trifft(&self, g: &Gewaehlt, ort: Option<&TeilPfad>) -> bool {
+        match (self, g) {
+            (Self::Groesse(n), Gewaehlt::Groesse(k)) => n.als_str() == voll(ort, k.als_str()),
+            (Self::Block(n), Gewaehlt::Block(k)) => n.als_str() == voll(ort, k.name().als_str()),
+            _ => false,
+        }
+    }
+}
+
+/// Setzt die Marke `betont`: Überfahren in der Antwort (`hervor`) geht vor der Rollenzahl
+/// (`gruppe`). Ohne beides ist nichts betont.
+pub fn betone(
+    werte: &mut Knotenwerte,
+    gruppe: Option<Rollengruppe>,
+    hervor: Option<&Hervor>,
+    ort: Option<&TeilPfad>,
+) {
+    for (g, w) in werte.iter_mut() {
+        w.marken.betont = match (hervor, gruppe) {
+            (Some(h), _) => h.trifft(g, ort),
+            (None, Some(r)) => r.trifft(g, w),
+            (None, None) => false,
+        };
+    }
+}
+
 /// Wie viele Knoten welche Rolle haben, für die Leiste über dem Bild.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Zahlen {
@@ -288,6 +361,42 @@ pub fn zaehle(werte: &Knotenwerte) -> Zahlen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn knoten(rolle: Option<Rolle>, nicht: bool) -> Knotenwert {
+        let mut w = Knotenwert {
+            rolle,
+            ..Knotenwert::default()
+        };
+        w.marken.nicht = nicht;
+        w
+    }
+
+    #[test]
+    fn rollenzahl_und_ueberfahren_heben_hervor() {
+        let s = Gewaehlt::Groesse(GroesseName::neu("S"));
+        let m = Gewaehlt::Groesse(GroesseName::neu("m"));
+        let n = Gewaehlt::Block(Blockkennung::Modell(BlockName::neu("Spannung")));
+        let mut werte = Knotenwerte::new();
+        werte.insert(s.clone(), knoten(Some(Rolle::Gesucht), false));
+        werte.insert(m.clone(), knoten(None, true));
+        werte.insert(n.clone(), knoten(None, false));
+        betone(&mut werte, Some(Rollengruppe::Nicht), None, None);
+        assert!(werte[&m].marken.betont && !werte[&s].marken.betont);
+        betone(&mut werte, Some(Rollengruppe::Nachweise), None, None);
+        assert!(werte[&n].marken.betont && !werte[&m].marken.betont);
+        // Überfahren geht vor; in einem Teil zählt der volle Name.
+        let h = Hervor::Groesse(GroesseName::neu("T.S"));
+        let ort = TeilPfad::neu("T");
+        betone(
+            &mut werte,
+            Some(Rollengruppe::Nachweise),
+            Some(&h),
+            Some(&ort),
+        );
+        assert!(werte[&s].marken.betont && !werte[&n].marken.betont);
+        betone(&mut werte, None, None, None);
+        assert!(werte.values().all(|w| !w.marken.betont));
+    }
 
     #[test]
     fn ampel_nach_auslastung() {

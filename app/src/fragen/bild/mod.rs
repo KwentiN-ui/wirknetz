@@ -43,7 +43,7 @@ fn hole((ordner, datei, _, ort, frage): Schluessel) -> Option<Ebenenbild> {
 /// Kleinste Höhe des Bilds beim Ziehen am Trenner, in Pixeln.
 pub const BILD_MIN_PX: f64 = 220.0;
 /// So viel Höhe bleibt der Antwort mindestens, in Pixeln.
-pub const ANTWORT_MIN_PX: f64 = 90.0;
+pub const ANTWORT_MIN_PX: f64 = 120.0;
 
 /// Höhe des Bilds nach dem Ziehen am Trenner: Nach oben ziehen macht das Bild größer. Das
 /// Bild bleibt mindestens [`BILD_MIN_PX`] hoch und lässt der Antwort [`ANTWORT_MIN_PX`]
@@ -61,6 +61,10 @@ pub struct Bildzustand {
     pub an: Signal<bool>,
     /// Vom Nutzer gezogene Höhe des Bilds in Pixeln (`None`: Aufteilung nach Inhalt).
     pub hoehe: Signal<Option<f64>>,
+    /// Die Rollenzahl, deren Knoten hervortreten (ein zweiter Klick nimmt es zurück).
+    pub betont: Signal<Option<werte::Rollengruppe>>,
+    /// Was in der Antwort gerade überfahren wird.
+    pub hervor: Signal<Option<werte::Hervor>>,
     /// Die Werte zum Bild.
     rechnung: Rechnung<Option<Ebenenbild>>,
 }
@@ -72,6 +76,8 @@ impl Bildzustand {
         Self {
             an: Signal::new(true),
             hoehe: Signal::new(None),
+            betont: Signal::new(None),
+            hervor: Signal::new(None),
             rechnung: Rechnung::neu(),
         }
     }
@@ -184,7 +190,7 @@ pub fn FrageBild() -> Element {
     let werte = use_memo(move || {
         let ort = fenster.ebene.read().ort.ort();
         let marken = super::bestes::marken(&lage);
-        match &*z.rechnung.ergebnis.read() {
+        let mut w = match &*z.rechnung.ergebnis.read() {
             Abfrage::Da(Some(bild)) => match &bild.inhalt {
                 Ebeneninhalt::Lage(l) => werte::knotenwerte(
                     l,
@@ -195,7 +201,9 @@ pub fn FrageBild() -> Element {
                 _ => Knotenwerte::new(),
             },
             _ => Knotenwerte::new(),
-        }
+        };
+        werte::betone(&mut w, (z.betont)(), z.hervor.read().as_ref(), ort.as_ref());
+        w
     });
     let mut an = z.an;
     rsx! {
@@ -210,7 +218,7 @@ pub fn FrageBild() -> Element {
                     {t!("Im Bild", "In the picture")}
                 }
                 if an() {
-                    Rollenzahlen { werte }
+                    Rollenzahlen { werte, betont: z.betont }
                     Schnellwahl {}
                 }
             }
@@ -223,26 +231,39 @@ pub fn FrageBild() -> Element {
     }
 }
 
-/// Wie viele Größen welche Rolle haben, und was die Marken des Vorschlags bedeuten.
+/// Wie viele Größen welche Rolle haben, und was die Marken des Vorschlags bedeuten. Ein Klick
+/// auf eine Zahl hebt ihre Knoten im Bild hervor, ein zweiter nimmt es zurück.
 #[component]
-fn Rollenzahlen(werte: Memo<Knotenwerte>) -> Element {
+fn Rollenzahlen(werte: Memo<Knotenwerte>, betont: Signal<Option<werte::Rollengruppe>>) -> Element {
+    use werte::Rollengruppe as R;
     let z = werte::zaehle(&werte.read());
-    let teile: Vec<(&str, String, &str)> = [
-        (z.gesucht, "rollenzahl gesucht", t!(format!("? {} gesucht", z.gesucht), format!("? {} sought", z.gesucht)), t!("Gesucht: die Antwort nennt ihren Wert", "Sought: the answer gives its value")),
-        (z.bekannt, "rollenzahl bekannt", t!(format!("▶ {} bekannt", z.bekannt), format!("▶ {} known", z.bekannt)), t!("Bekannt: ihr Wert steht in der Frage", "Known: its value is in the question")),
-        (z.nachweise, "rollenzahl nachweis", t!(format!("{} Nachweise", z.nachweise), format!("{} checks", z.nachweise)), t!("Nachweise der Frage mit Ampel", "Checks of the question with traffic light")),
-        (z.mitgerechnet, "rollenzahl mitgerechnet", t!(format!("{} mitgerechnet", z.mitgerechnet), format!("{} computed along", z.mitgerechnet)), t!("Liegen auf dem Weg zur Antwort und bekommen dabei einen Wert, ohne dass die Frage sie nennt", "Lie on the way to the answer and get a value there without the question naming them")),
-        (z.nicht, "rollenzahl nicht", t!(format!("{} nicht in der Frage", z.nicht), format!("{} not in the question", z.nicht)), t!("Gestrichelt: anklicken, dann hier aufnehmen", "Dashed: click one, then add it here")),
-        (z.variiert, "rollenzahl variiert", t!(format!("{} vom Vorschlag verändert", z.variiert), format!("{} changed by the proposal", z.variiert)), t!("Die Suche nach dem Besten verändert diese Größen", "The search for the best changes these quantities")),
-        (z.bindend, "rollenzahl bindend", t!(format!("{} bindend", z.bindend), format!("{} binding", z.bindend)), t!("Diese Nachweise begrenzen den Vorschlag", "These checks limit the proposal")),
+    let teile: Vec<(R, &str, String, &str)> = [
+        (R::Gesucht, z.gesucht, "rollenzahl gesucht", t!(format!("? {} gesucht", z.gesucht), format!("? {} sought", z.gesucht)), t!("Gesucht: die Antwort nennt ihren Wert", "Sought: the answer gives its value")),
+        (R::Bekannt, z.bekannt, "rollenzahl bekannt", t!(format!("▶ {} bekannt", z.bekannt), format!("▶ {} known", z.bekannt)), t!("Bekannt: ihr Wert steht in der Frage", "Known: its value is in the question")),
+        (R::Nachweise, z.nachweise, "rollenzahl nachweis", t!(format!("{} Nachweise", z.nachweise), format!("{} checks", z.nachweise)), t!("Nachweise der Frage mit Ampel", "Checks of the question with traffic light")),
+        (R::Mitgerechnet, z.mitgerechnet, "rollenzahl mitgerechnet", t!(format!("{} mitgerechnet", z.mitgerechnet), format!("{} computed along", z.mitgerechnet)), t!("Liegen auf dem Weg zur Antwort und bekommen dabei einen Wert, ohne dass die Frage sie nennt", "Lie on the way to the answer and get a value there without the question naming them")),
+        (R::Nicht, z.nicht, "rollenzahl nicht", t!(format!("{} nicht in der Frage", z.nicht), format!("{} not in the question", z.nicht)), t!("Gestrichelt: anklicken, dann hier aufnehmen", "Dashed: click one, then add it here")),
+        (R::Variiert, z.variiert, "rollenzahl variiert", t!(format!("{} vom Vorschlag verändert", z.variiert), format!("{} changed by the proposal", z.variiert)), t!("Die Suche nach dem Besten verändert diese Größen", "The search for the best changes these quantities")),
+        (R::Bindend, z.bindend, "rollenzahl bindend", t!(format!("{} bindend", z.bindend), format!("{} binding", z.bindend)), t!("Diese Nachweise begrenzen den Vorschlag", "These checks limit the proposal")),
     ]
     .into_iter()
-    .filter(|(n, ..)| *n > 0)
-    .map(|(_, k, text, titel)| (k, text, titel))
+    .filter(|(_, n, ..)| *n > 0)
+    .map(|(r, _, k, text, titel)| (r, k, text, titel))
     .collect();
+    let an = betont();
+    let klick = t!(
+        " · Klick hebt sie im Bild hervor",
+        " · click to highlight them in the picture"
+    );
     rsx! {
-        for (k, text, titel) in teile {
-            span { class: k, title: titel, "{text}" }
+        for (r, k, text, titel) in teile {
+            button {
+                r#type: "button",
+                class: if an == Some(r) { format!("{k} an") } else { k.to_owned() },
+                title: "{titel}{klick}",
+                onclick: move |_| betont.set(if *betont.peek() == Some(r) { None } else { Some(r) }),
+                "{text}"
+            }
         }
     }
 }

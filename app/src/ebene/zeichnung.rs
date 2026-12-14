@@ -117,6 +117,8 @@ pub struct Fragemarken {
     pub variiert: bool,
     /// Ein Nachweis, der den Vorschlag begrenzt (`bindend`).
     pub bindend: bool,
+    /// Hervorgehoben aus der Leiste oder der Antwort (`betont`; die übrigen treten zurück).
+    pub betont: bool,
 }
 
 impl Fragemarken {
@@ -128,6 +130,7 @@ impl Fragemarken {
             (self.mitgerechnet, " frage-mitgerechnet"),
             (self.variiert, " variiert"),
             (self.bindend, " bindend"),
+            (self.betont, " betont"),
         ]
         .iter()
         .filter(|(an, _)| *an)

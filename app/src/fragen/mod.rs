@@ -48,8 +48,6 @@ pub struct Fragenzustand {
     /// Die letzte gültige Antwort mit ihrer Datei; scheitert eine neue, bleibt sie blass
     /// stehen.
     pub gute: Signal<Option<(DateiPfad, Antwort)>>,
-    /// Rückmeldung des letzten Befehls (Speichern, Punkt anlegen): `Ok` Erfolg, `Err` Grund.
-    pub rueckmeldung: Signal<Option<Result<String, String>>>,
     /// Der rechte Reiter (Werkzeug).
     pub werkzeug: Signal<werkzeuge::Werkzeug>,
     /// Werte der Gesuchten beim Beginn einer Geste am Schieber; die Antwort zeigt die
@@ -84,7 +82,6 @@ impl Fragenzustand {
             fragen: Signal::new(Fragen::default()),
             antwort: Rechnung::neu(),
             gute: Signal::new(None),
-            rueckmeldung: Signal::new(None),
             werkzeug: Signal::new(werkzeuge::Werkzeug::default()),
             bezug: Signal::new(None),
             unschaerfe: Rechnung::neu(),
@@ -208,8 +205,9 @@ impl Fragelage {
         }
     }
 
-    /// Führt einen Befehl an der offenen Datei aus und meldet das Ergebnis; danach fragen
-    /// alle Ansichten neu (neuer Stand des Ordners), und `danach` läuft.
+    /// Führt einen Befehl auf der obersten Ebene der offenen Datei aus, über
+    /// [`crate::aendern`]: mit Rückgängig, Rückmeldung wie im Bauen, und danach fragen alle
+    /// Ansichten neu (neuer Stand des Ordners). `danach` läuft nur, wenn er gespeichert wurde.
     pub fn befehl(
         self,
         befehl: protokoll::Befehl,
@@ -219,32 +217,11 @@ impl Fragelage {
         let Some(o) = self.offen() else {
             return;
         };
-        let mut stand = self.fenster.stand;
-        let mut rueckmeldung = self.fenster.fragen.rueckmeldung;
-        rueckmeldung.set(None);
-        // Das Bauteil, das den Befehl gibt (etwa ein Formular), verschwindet oft gleich
-        // danach; der Befehl muss es überleben.
-        let _ = dioxus::dioxus_core::spawn_forever(async move {
-            let ordner = o.ordner.clone();
-            let ergebnis =
-                crate::arbeit::im_hintergrund(move || daten::befehl(&ordner, o.datei, befehl))
-                    .await;
-            match ergebnis.map(daten::ergebnis_text) {
-                Some(Ok(neu)) => {
-                    if let Some(n) = neu {
-                        stand.set(n);
-                    }
-                    danach();
-                    rueckmeldung.set(Some(Ok(erfolg)));
-                }
-                Some(Err(grund)) => rueckmeldung.set(Some(Err(grund))),
-                None => rueckmeldung.set(Some(Err(t!(
-                    "Der Befehl brach ab.",
-                    "The command aborted."
-                )
-                .to_owned()))),
-            }
-        });
+        let ziel = crate::aendern::Ziel {
+            datei: o.datei,
+            ebene: protokoll::Ebenenwahl::Oberste,
+        };
+        crate::aendern::fuehre_dann(self.fenster, ziel, befehl, erfolg, danach);
     }
 }
 

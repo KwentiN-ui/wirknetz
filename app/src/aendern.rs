@@ -220,6 +220,29 @@ pub fn fuehre(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: imp
     );
 }
 
+/// Wie [`fuehre`]; `danach` läuft nur, wenn der Befehl gespeichert wurde (etwa: die eben
+/// gespeicherte Frage als gewählte merken).
+pub fn fuehre_dann(
+    fenster: Fensterzustand,
+    ziel: Ziel,
+    befehl: Befehl,
+    erledigt: impl Into<String>,
+    danach: impl FnOnce() + 'static,
+) {
+    if gesperrt(&fenster) {
+        return;
+    }
+    sende_dann(
+        &fenster,
+        ziel,
+        befehl,
+        Richtung::Neu,
+        erledigt.into(),
+        false,
+        Some(Box::new(danach)),
+    );
+}
+
 /// Fragt `dienst`, was `befehl` täte, ohne zu speichern, und legt es als Vorschau ab (Ja
 /// führt aus, Nein verwirft). Eine Ablehnung kommt als Rückmeldung.
 pub fn pruefe(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: impl Into<String>) {
@@ -404,6 +427,21 @@ fn sende(
     erledigt: String,
     nochmal: bool,
 ) {
+    sende_dann(fenster, ziel, befehl, richtung, erledigt, nochmal, None);
+}
+
+/// Was nach einem gespeicherten Befehl noch laufen soll.
+type Danach = Option<Box<dyn FnOnce()>>;
+
+fn sende_dann(
+    fenster: &Fensterzustand,
+    ziel: Ziel,
+    befehl: Befehl,
+    richtung: Richtung,
+    erledigt: String,
+    nochmal: bool,
+    danach: Danach,
+) {
     let Some(ordner) = ordner(fenster) else {
         return;
     };
@@ -456,6 +494,9 @@ fn sende(
                     a.geschichte.gespeichert(richtung, aenderungen);
                     a.melde_mit(text, false, angebote, Some(ziel));
                 });
+                if let Some(d) = danach {
+                    d();
+                }
             }
             Some(Ok(Befehlsergebnis::Veraltet { stand: neu })) => {
                 stand.set(neu);
@@ -466,7 +507,7 @@ fn sende(
                     });
                 } else {
                     // Einmal auf dem neuen Stand versuchen (etwa nach dem Speichern von außen).
-                    sende(&fenster, ziel, befehl, richtung, erledigt, true);
+                    sende_dann(&fenster, ziel, befehl, richtung, erledigt, true, danach);
                 }
             }
             Some(Ok(Befehlsergebnis::Abgelehnt {
