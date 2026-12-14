@@ -168,12 +168,7 @@ fn kran_bindend_und_als_frage() {
     }
     frage.nachweise.push(BlockName::neu("Radlast zulaessig"));
     frage.start = Some(protokoll::PunktName::neu("Beispielkran"));
-    let bereich = |unten, oben| {
-        Some(protokoll::Bereich {
-            unten,
-            oben,
-        })
-    };
+    let bereich = |unten, oben| Some(protokoll::Bereich { unten, oben });
     let anfrage = VariantenAnfrage {
         frage,
         achsen: vec![
