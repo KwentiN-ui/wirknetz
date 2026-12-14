@@ -40,7 +40,7 @@ pub(crate) fn eintraege(modell: &Modell) -> Vec<WerkzeugEintrag> {
         .map(|w| WerkzeugEintrag {
             art: art(w.kopf.art),
             name: w.kopf.name.clone(),
-            beschreibung: w.kopf.beschreibung.clone(),
+            beschreibung: w.kopf.beschreibung.as_ref().map(|b| b.jetzt().to_owned()),
         })
         .collect()
 }
@@ -95,7 +95,11 @@ pub(crate) fn knoteninfo(modell: &Modell, eintrag: &Werkzeugeintrag) -> protokol
     protokoll::WerkzeugInfo {
         art: art(eintrag.kopf.art),
         name: eintrag.kopf.name.clone(),
-        beschreibung: eintrag.kopf.beschreibung.clone(),
+        beschreibung: eintrag
+            .kopf
+            .beschreibung
+            .as_ref()
+            .map(|b| b.jetzt().to_owned()),
         umriss,
     }
 }
@@ -729,7 +733,7 @@ impl Bestand {
                 art: art(eintrag.kopf.art),
                 name: eintrag.kopf.name.clone(),
                 einheit: eintrag.kopf.einheit.clone(),
-                beschreibung: eintrag.kopf.beschreibung.clone(),
+                beschreibung: eintrag.kopf.beschreibung.as_ref().map(|b| b.jetzt().to_owned()),
                 zeile: kopfzeile,
                 zeilen,
             },

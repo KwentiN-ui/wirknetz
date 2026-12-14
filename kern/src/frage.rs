@@ -41,6 +41,7 @@
 //! aus dem Text zurück ([`crate::quelltext::Quelltext::frage_entwurf`]), auch für eine
 //! Frage, die nicht stellbar ist.
 
+use crate::mehrsprachig::Beschreibung;
 use std::error::Error;
 use std::fmt;
 
@@ -810,7 +811,7 @@ impl Fragestellung {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GespeicherteFrage {
     name: String,
-    beschreibung: Option<String>,
+    beschreibung: Option<Beschreibung>,
     fundort: Fundort,
     eintraege: Vec<Frageeintrag>,
     hindernisse: Vec<Hinweis>,
@@ -824,10 +825,16 @@ impl GespeicherteFrage {
         &self.name
     }
 
-    /// Die Beschreibung hinter dem Namen.
+    /// Die Beschreibung hinter dem Namen, in der Sprache von [`wirknetz_sprache::jetzt`].
     #[must_use]
     pub fn beschreibung(&self) -> Option<&str> {
-        self.beschreibung.as_deref()
+        self.beschreibung.as_ref().map(Beschreibung::jetzt)
+    }
+
+    /// Die Beschreibung hinter dem Namen mit allen Sprachen.
+    #[must_use]
+    pub fn beschreibungen(&self) -> Option<&Beschreibung> {
+        self.beschreibung.as_ref()
     }
 
     /// Wo die Frage steht: ihr Name und die Zeilen von `question` bis `end`.
@@ -1075,8 +1082,9 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
     })
 }
 
-/// Name und Beschreibung aus dem Rest der Kopfzeile `question Name "Beschreibung"`.
-pub(crate) fn lies_kopf(rest: &str) -> Result<(&str, Option<&str>), Roh<'_>> {
+/// Name und Beschreibung aus dem Rest der Kopfzeile `question Name "Beschreibung"` (auch
+/// mehrsprachig, `de "…" en "…"`).
+pub(crate) fn lies_kopf(rest: &str) -> Result<(&str, Option<Beschreibung>), Roh<'_>> {
     let rest = rest.trim_start();
     let (name, danach) = erstes_wort(rest);
     if name.is_empty() {
@@ -1091,7 +1099,8 @@ pub(crate) fn lies_kopf(rest: &str) -> Result<(&str, Option<&str>), Roh<'_>> {
         None => (name, danach),
     };
     pruefe_groessenname(name).an(name)?;
-    let Some(text) = danach.strip_prefix('"') else {
+    let danach = danach.trim();
+    let Some((beschreibung, uebrig)) = crate::lesen::lies_beschreibung(danach)? else {
         if danach.is_empty() {
             return Ok((name, None));
         }
@@ -1102,9 +1111,6 @@ pub(crate) fn lies_kopf(rest: &str) -> Result<(&str, Option<&str>), Roh<'_>> {
             },
         ));
     };
-    let (beschreibung, uebrig) = text
-        .split_once('"')
-        .ok_or_else(|| roh(danach, LeseUrsache::BeschreibungOffen))?;
     let uebrig = uebrig.trim();
     if !uebrig.is_empty() {
         return Err(roh(
@@ -1920,7 +1926,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
 fn lies_frage(
     roh_frage: &RohFrage<'_>,
     name: &str,
-    beschreibung: Option<&str>,
+    beschreibung: Option<Beschreibung>,
     modell: &Modell,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<Option<GespeicherteFrage>, Abbruch> {
@@ -2063,7 +2069,7 @@ fn lies_frage(
     hindernisse.sort_by_key(|h| h.stelle);
     Ok(Some(GespeicherteFrage {
         name: name.to_owned(),
-        beschreibung: beschreibung.map(str::to_owned),
+        beschreibung,
         fundort: Fundort {
             name: sammler.karten.stelle(name),
             zeilen: Spanne {
@@ -2162,8 +2168,8 @@ pub(crate) fn lies_fragen(
 pub struct Frageentwurf {
     /// Name der Frage.
     pub name: String,
-    /// Beschreibung hinter dem Namen.
-    pub beschreibung: Option<String>,
+    /// Beschreibung hinter dem Namen (auch je Sprache).
+    pub beschreibung: Option<Beschreibung>,
     /// Bekannte Größen (Name oder Pfad) mit ihrem Wert als Text, so wie er im Text stehen
     /// soll (`50e3` bleibt `50e3`).
     pub bekannt: Vec<(String, String)>,
@@ -2306,7 +2312,11 @@ impl Frageentwurf {
             liste.iter().flat_map(|(a, b)| [a.as_str(), b.as_str()])
         }
         let mut texte: Vec<&str> = vec![self.name.as_str()];
-        texte.extend(self.beschreibung.as_deref());
+        texte.extend(
+            self.beschreibung
+                .iter()
+                .flat_map(|b| b.texte().map(|(_, t)| t)),
+        );
         texte.extend(paare(&self.bekannt));
         for (groesse, bereich) in &self.bereiche {
             texte.push(groesse);
@@ -2458,9 +2468,8 @@ impl Frageentwurf {
             .unwrap_or(0);
         let mut text = format!("{FRAGE} {}", self.name.trim());
         if let Some(beschreibung) = &self.beschreibung {
-            text.push_str(" \"");
-            text.push_str(beschreibung);
-            text.push('"');
+            text.push(' ');
+            text.push_str(&beschreibung.geschrieben());
         }
         text.push_str(zeilenende);
         for (wort, rest, darunter) in zeilen {
@@ -2497,7 +2506,7 @@ impl Frageentwurf {
         let (name, beschreibung) = lies_kopf(rest).ok()?;
         let mut entwurf = Self {
             name: name.to_owned(),
-            beschreibung: beschreibung.map(str::to_owned),
+            beschreibung,
             ..Self::default()
         };
         let text_paare = |paare: Vec<Paar<'_>>| -> Vec<(String, String)> {
@@ -2625,8 +2634,22 @@ mod tests {
     #[test]
     fn kopf_mit_und_ohne_beschreibung() {
         assert_eq!(lies_kopf("A").unwrap(), ("A", None));
-        assert_eq!(lies_kopf("A \"x # y\"").unwrap(), ("A", Some("x # y")));
-        assert_eq!(lies_kopf("A\"x\"").unwrap(), ("A", Some("x")));
+        assert_eq!(
+            lies_kopf("A \"x # y\"").unwrap(),
+            ("A", Some(Beschreibung::from("x # y")))
+        );
+        assert_eq!(
+            lies_kopf("A\"x\"").unwrap(),
+            ("A", Some(Beschreibung::from("x")))
+        );
+        assert_eq!(
+            lies_kopf("A de \"x\" en \"y\"")
+                .unwrap()
+                .1
+                .unwrap()
+                .in_sprache(crate::mehrsprachig::Sprache::En),
+            "y"
+        );
         assert!(lies_kopf("A b").is_err());
         assert!(lies_kopf("A \"x").is_err());
         assert!(lies_kopf("").is_err());

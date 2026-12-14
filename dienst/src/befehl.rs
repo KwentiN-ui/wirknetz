@@ -1030,6 +1030,18 @@ fn eins(
             if let Some(m) = alt_menge {
                 g = g.mit_wertemenge(m);
             }
+            // Eine Beschreibung je Sprache: nur die Sprache der Oberfläche ändern.
+            let alt = q.stueck(p).and_then(|s| {
+                wirknetz_kern::mehrsprachig::in_zeile(
+                    s.text().split('#').next().unwrap_or_default(),
+                )
+            });
+            if let Some(alt @ wirknetz_kern::mehrsprachig::Beschreibung::Je(_)) = alt {
+                let text = angaben.beschreibung.trim().replace('"', "'");
+                if !text.is_empty() {
+                    g = g.mit_beschreibung(alt.mit(wirknetz_sprache::jetzt(), &text));
+                }
+            }
             let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
             let text = format!("{}{}", einzug(&q, p), entwurf.text());
             // Die Formel der Kurzform bleibt stehen.

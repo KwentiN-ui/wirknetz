@@ -322,6 +322,73 @@ impl Verzeichnis {
     }
 
     /// Das schließende Zeichen hinter der Stelle einfügen.
+    /// Korrekturen einer Sprachkennung ([`crate::mehrsprachig::Beschreibungsfehler`]):
+    /// eine unbekannte oder doppelte durch eine andere bekannte ersetzen; bei einem Text
+    /// ohne Kennung neben Texten mit Kennung vor ihm eine einfügen.
+    pub(super) fn sprachkennungen(
+        &self,
+        s: Stelle,
+        fehler: &crate::mehrsprachig::Beschreibungsfehler,
+    ) -> Vec<Korrektur> {
+        use crate::mehrsprachig::{Beschreibungsfehler, Sprache};
+        let Some(zeichen) = self.zeichen(s.zeile) else {
+            return Vec::new();
+        };
+        let stueck: String = zeichen
+            .iter()
+            .skip(s.spalte.saturating_sub(1))
+            .take(s.laenge)
+            .collect();
+        // Die Kennungen, die in der Zeile schon vor einem Text stehen.
+        let zeile: String = zeichen.iter().collect();
+        let schon: Vec<&str> = Sprache::ALLE
+            .iter()
+            .map(|sp| sp.kuerzel())
+            .filter(|k| zeile.contains(&format!("{k} \"")))
+            .collect();
+        let frei = Sprache::ALLE
+            .iter()
+            .map(|sp| sp.kuerzel())
+            .filter(|k| !schon.contains(k));
+        let korrektur = |stelle: Stelle, text: String| Korrektur::Ersetze {
+            art: Ersetzungsart::Sprachkennung,
+            stelle,
+            text,
+        };
+        match fehler {
+            Beschreibungsfehler::UnbekannteSprache { .. }
+            | Beschreibungsfehler::DoppelteSprache { .. } => {
+                frei.map(|k| korrektur(s, k.to_owned())).collect()
+            }
+            Beschreibungsfehler::Gemischt => {
+                // Vor dem Text ohne Kennung: das Stück selbst oder, steht der Fehler an
+                // einer Kennung, der Text davor.
+                let spalte = if stueck.starts_with('"') {
+                    s.spalte
+                } else {
+                    let vorher: Vec<usize> = zeichen
+                        .iter()
+                        .take(s.spalte.saturating_sub(1))
+                        .enumerate()
+                        .filter(|(_, z)| **z == '"')
+                        .map(|(i, _)| i)
+                        .collect();
+                    match vorher.len().checked_sub(2).and_then(|i| vorher.get(i)) {
+                        Some(i) => i + 1,
+                        None => return Vec::new(),
+                    }
+                };
+                let stelle = Stelle {
+                    spalte,
+                    laenge: 0,
+                    ..s
+                };
+                frei.map(|k| korrektur(stelle, format!("{k} "))).collect()
+            }
+            Beschreibungsfehler::Offen => Vec::new(),
+        }
+    }
+
     pub(super) fn schliessen(s: Stelle, zeichen: &str) -> Korrektur {
         Korrektur::Ersetze {
             art: Ersetzungsart::Schliessen,

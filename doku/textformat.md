@@ -45,6 +45,37 @@ Suche, Vorzeichen).
 
 `integer` lässt nur ganze Zahlen zu, `from` nur die Werte einer Liste.
 
+### Beschreibungen in mehreren Sprachen
+
+Überall, wo eine Beschreibung `"…"` steht (`quantity`, `port`, `domain`, `flow`,
+Werkzeugabschnitte, `question`), darf statt des einen Texts ein Wörterbuch stehen: vor jedem
+Text eine Sprachkennung.
+
+```text
+quantity c [N/mm] de "Federsteifigkeit" en "spring stiffness"
+```
+
+Bekannt sind `de` und `en`. Ein einzelner Text ohne Kennung gilt für alle Sprachen. Eine
+unbekannte oder doppelte Kennung und ein Text ohne Kennung neben Texten mit Kennung sind Fehler;
+die Korrektur setzt eine Kennung. Die App zeigt den Text in der Sprache der Oberfläche
+(Rückfall: die erste Sprache). Ändert man eine Beschreibung in der App, ändert sich nur der
+Eintrag dieser Sprache.
+
+Die Beschreibung eines Bausteins sind die `#`-Zeilen direkt über `component`. Zeilen
+`# de: …` und `# en: …` sind die Fassungen je Sprache, Zeilen ohne Kennung gelten für alle:
+
+```text
+# Zylindrische Schraubendruckfeder, DIN EN 13906-1, statisch.
+# de: Druckfeder aus Runddraht
+# en: compression spring of round wire
+component CompressionSpring
+```
+
+Anders als bei `"…"` ist das Mischen hier gewollt: Ein Kommentar kann einen gemeinsamen Teil
+haben (Norm, Quelle, Formelzeichen), der nicht übersetzt werden muss. Die App zeigt zuerst die
+Zeilen ohne Kennung und darunter die Zeilen der Sprache der Oberfläche; im Beispiel auf Deutsch
+„Zylindrische Schraubendruckfeder, DIN EN 13906-1, statisch.“ und „Druckfeder aus Runddraht“.
+
 ### Bereich und Vorzeichen
 
 Ohne Bereich ist eine Größe **positiv**: Der Kern rechnet sie in `ln x`, ihre Einflüsse sind

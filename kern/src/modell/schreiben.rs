@@ -64,7 +64,7 @@ pub(crate) fn groesse_text(g: &Groesse) -> String {
         }
     }
     if let Some(beschreibung) = &g.beschreibung {
-        let _ = write!(text, " \"{beschreibung}\"");
+        let _ = write!(text, " {}", beschreibung.geschrieben());
     }
     text
 }
@@ -83,7 +83,7 @@ pub(crate) fn lauf_text(g: &Groesse, angabe: &crate::entwurf::Laufangabe) -> Str
                 bis.trim()
             );
             if let Some(beschreibung) = &g.beschreibung {
-                let _ = write!(text, " \"{beschreibung}\"");
+                let _ = write!(text, " {}", beschreibung.geschrieben());
             }
             text
         }

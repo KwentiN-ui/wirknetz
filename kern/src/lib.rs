@@ -69,6 +69,7 @@ pub mod kasten;
 pub mod kennlinie;
 pub mod korrektur;
 pub mod lesen;
+pub mod mehrsprachig;
 pub mod modell;
 pub mod quelltext;
 pub mod rechengang;
