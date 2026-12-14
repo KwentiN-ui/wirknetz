@@ -33,14 +33,29 @@ impl Bestand {
     ///
     /// # Errors
     /// Wie [`Bestand::varianten`].
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Anfrage übersetzen, rechnen, Antwort übersetzen"
-    )]
     pub fn varianten_mit_frist(
         &self,
         anfrage: &VariantenAnfrage,
         frist: Duration,
+    ) -> Result<Variantenantwort, FrageFehler> {
+        self.varianten_mit(anfrage, frist, &mut |_, _| true)
+    }
+
+    /// Wie [`Bestand::varianten_mit_frist`], dazu nach jedem Schritt `melde(fertig, alle)`;
+    /// gibt es `false`, hört die Suche auf und die Liste bis dahin kommt als abgebrochen
+    /// (für Fortschritt und „Abbrechen“ in der Oberfläche).
+    ///
+    /// # Errors
+    /// Wie [`Bestand::varianten`].
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Anfrage übersetzen, rechnen, Antwort übersetzen"
+    )]
+    pub fn varianten_mit(
+        &self,
+        anfrage: &VariantenAnfrage,
+        frist: Duration,
+        melde: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Variantenantwort, FrageFehler> {
         let beginn = Instant::now();
         let geladen = self.geladen(&anfrage.frage.modell)?;
@@ -156,6 +171,9 @@ impl Bestand {
             .map_err(|f| rechnen(&f.to_string()))?;
         while !suche.ist_fertig() && beginn.elapsed() < frist {
             suche.schritt();
+            if !melde(suche.fertig(), suche.kombinationen()) {
+                break;
+            }
         }
         let liste = suche.abbrechen();
         let mut t = Uebersetzer::neu(geladen, &geprueft);

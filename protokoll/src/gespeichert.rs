@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::bestes::Suchvorgabe;
 use crate::datei::DateiPfad;
 use crate::frage::{Frage, Rolle};
-use crate::kennung::ModellName;
+use crate::kennung::{GroesseName, ModellName};
 
 /// Anfrage der gespeicherten Fragen einer Datei.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,7 +72,16 @@ impl GespeicherteFrage {
         let paare = self.abfrage.iter().map(|(k, w)| (k.as_str(), w.as_str()));
         let gespeichert = Frage::aus_abfrage(modell.clone(), paare.clone());
         let gespeichert_vorgabe = Suchvorgabe::aus_abfrage(paare);
-        vergleichbar(&gespeichert) == vergleichbar(frage) && gespeichert_vorgabe == *vorgabe
+        // Der Wert einer Achse am Arbeitspunkt (die gewählte Variante) gehört nicht zur
+        // gespeicherten Frage.
+        let optimiert: Vec<GroesseName> = vorgabe
+            .optimiert
+            .iter()
+            .map(|o| o.groesse.clone())
+            .collect();
+        vergleichbar(&gespeichert.ohne_achsenwerte(&optimiert))
+            == vergleichbar(&frage.ohne_achsenwerte(&optimiert))
+            && gespeichert_vorgabe == *vorgabe
     }
 }
 

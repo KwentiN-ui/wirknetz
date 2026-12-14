@@ -55,6 +55,7 @@ fn frage_a() -> Frage {
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     }
 }
 
@@ -245,6 +246,7 @@ fn frueh_endend_mit_zweitem_lauf() {
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     };
     let v = b
         .verlauf(&VerlaufAnfrage {
@@ -322,6 +324,7 @@ fn verlauf_ueber_groesse_mit_gesuchtem_feld() {
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     };
     let v = bestand
         .verlauf(&VerlaufAnfrage {
@@ -383,6 +386,7 @@ block Kraefte: c*x = -m*ddx
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     };
     let v = bestand
         .verlauf(&VerlaufAnfrage {

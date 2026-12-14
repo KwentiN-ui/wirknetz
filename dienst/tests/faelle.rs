@@ -66,6 +66,7 @@ fn frage(modell: &str, bekannt: &[(&str, &str)], gesucht: &[&str], start: Option
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     }
 }
 

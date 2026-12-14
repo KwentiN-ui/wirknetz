@@ -294,3 +294,87 @@ fn frage_ueber_bereich_kommt_als_dieselbe_adresse_zurueck() {
         "{k} {g}"
     );
 }
+
+const MIT_TABELLE: &str = "quantity F [N] 1..1000 \"Kraft\"
+quantity A [mm^2] 1..100 \"Fläche\"
+quantity n [1] 1..4 integer \"Zahl der Stäbe\"
+quantity sig [MPa] 0.. \"Spannung\"
+quantity sig_zul [MPa] 0.. \"zulässig\"
+quantity preis [1/mm^2] 0.. \"Preis\"
+quantity K [1] 0.. \"Kosten\"
+
+block Spannung: sig = F/(n*A)
+block Halt: sig <= sig_zul
+block Kosten: K = preis*n*A
+
+variants Werkstoff: sig_zul [MPa], preis [1/mm^2]
+    S235: 235, 1.0
+    S355: 355, 1.15
+    S460: 460, 1.35
+";
+
+/// V4: Achsen unter `range` und `optimize` kommen als eigene Paare der Adresse
+/// (`suchtabelle`, `achsenzeile`, `suchgroesse`) zurück, nicht als stetiger Bereich;
+/// gespeichert stehen sie im Text unter `optimize`.
+#[test]
+fn frage_mit_achsen_kommt_als_dieselbe_adresse_zurueck() {
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(MIT_TABELLE.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let adresse = paare(&[
+        ("bekannt", "F:600"),
+        ("bekannt", "A:2"),
+        ("gesucht", "K"),
+        ("nachweis", "Halt"),
+        ("suchtabelle", "Werkstoff"),
+        ("achsenzeile", "Werkstoff:S235"),
+        ("achsenzeile", "Werkstoff:S355"),
+        ("suchgroesse", "n:1..3"),
+        ("ziel", "K:kleinstes"),
+    ]);
+    let modell = ModellName::neu("m");
+    let roh = || adresse.iter().map(|(k, w)| (k.as_str(), w.as_str()));
+    let frage = protokoll::Frage::aus_abfrage(modell.clone(), roh());
+    assert_eq!(frage.achsen.len(), 2, "{frage:?}");
+    assert_eq!(
+        protokoll::Frage::aus_abfrage(
+            modell.clone(),
+            frage.als_abfrage().iter().map(|(k, w)| (*k, w.as_str()))
+        ),
+        frage
+    );
+    let b = befehl(
+        &ord,
+        Befehl::FrageSpeichern {
+            name: "Achsen".to_owned(),
+            beschreibung: String::new(),
+            abfrage: adresse.clone(),
+            ersetzen: false,
+        },
+    );
+    assert!(gespeichert(&b), "{b:?}");
+    let t = text(&ord);
+    assert!(t.contains("optimize"), "{t}");
+    assert!(t.contains("S235"), "{t}");
+    assert!(!t.contains("range"), "{t}");
+    let liste = fragen(&ord);
+    let achsen = liste.iter().find(|f| f.name == "Achsen").unwrap();
+    assert!(achsen.stellbar, "{achsen:?}");
+    assert!(
+        !achsen.abfrage.iter().any(|(k, _)| k == "variiert"),
+        "{:?}",
+        achsen.abfrage
+    );
+    // Eine gewählte Variante am Arbeitspunkt macht sie nicht zu einer anderen Frage.
+    let mut am_ort = frage.clone();
+    am_ort.waehle(protokoll::Wahl {
+        auswahl: protokoll::AuswahlName::neu("Werkstoff"),
+        zeile: protokoll::ZeilenName::neu("S355"),
+    });
+    assert!(
+        achsen.gleich(&modell, &am_ort, &Suchvorgabe::aus_abfrage(roh())),
+        "zurück: {:?}",
+        achsen.abfrage
+    );
+}

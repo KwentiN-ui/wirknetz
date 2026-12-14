@@ -61,6 +61,41 @@ pub struct Frage {
     /// In der Adresse `spanne=Time:0[s]..2[s]`.
     #[serde(default)]
     pub spanne: Option<Bereichsangabe>,
+    /// Diskrete Achsen (V4): Variantentabellen und Größen mit Wertemenge unter `range`
+    /// oder `optimize`, in der Reihenfolge der Frage (die letzte läuft am schnellsten).
+    /// Ihr Wert am Arbeitspunkt (Wahl der Tabelle, Wert der Größe) steht wie sonst unter
+    /// [`Frage::wahlen`] und [`Frage::groessen`]; [`Frage::ohne_achsenwerte`] nimmt ihn
+    /// heraus. In der Adresse `bereichstabelle=Form`, `suchgroesse=n_R:2..8`,
+    /// `achsenzeile=Form:Rohr`.
+    #[serde(default)]
+    pub achsen: Vec<Frageachse>,
+}
+
+/// Eine diskrete Achse der Frage: über einen Bereich (`range`, jede Kombination wird
+/// gerechnet) oder gesucht (`optimize`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Frageachse {
+    /// Tabelle mit Zeilen oder Größe mit Spanne.
+    pub angabe: crate::Achsenangabe,
+    /// `true` unter `optimize`, `false` unter `range`.
+    pub suche: bool,
+}
+
+impl Frageachse {
+    /// Name der Tabelle oder Größe.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match &self.angabe {
+            crate::Achsenangabe::Tabelle { tabelle, .. } => tabelle.als_str(),
+            crate::Achsenangabe::Groesse { groesse, .. } => groesse.als_str(),
+        }
+    }
+
+    /// `true` für eine Variantentabelle.
+    #[must_use]
+    pub const fn ist_tabelle(&self) -> bool {
+        matches!(self.angabe, crate::Achsenangabe::Tabelle { .. })
+    }
 }
 
 /// Eine bekannte Größe über einer Spanne, die Grenzen als Text wie eingegeben; beide leer
@@ -128,6 +163,17 @@ pub const STREUT: &str = "streut";
 pub const SPANNE: &str = "spanne";
 /// Schlüssel einer festen Größe (mehrfach), Wert der Name.
 pub const KONSTANT: &str = "konstant";
+/// Schlüssel einer Tabelle unter `range` (mehrfach), Wert der Name.
+pub const BEREICHSTABELLE: &str = "bereichstabelle";
+/// Schlüssel einer Tabelle unter `optimize` (mehrfach), Wert der Name.
+pub const SUCHTABELLE: &str = "suchtabelle";
+/// Schlüssel einer Größe mit Wertemenge unter `range`, Wert `n_R:2..8` oder `n_R`.
+pub const BEREICHSGROESSE: &str = "bereichsgroesse";
+/// Schlüssel einer Größe mit Wertemenge unter `optimize`, Wert wie [`BEREICHSGROESSE`].
+pub const SUCHGROESSE: &str = "suchgroesse";
+/// Schlüssel einer Zeile der Teilmenge einer Tabellenachse (mehrfach), Wert `Form:Rohr`.
+/// Ohne solche Zeilen läuft die Achse über alle Zeilen.
+pub const ACHSENZEILE: &str = "achsenzeile";
 
 impl Frage {
     /// Leere Frage an ein Modell.
@@ -144,7 +190,49 @@ impl Frage {
             streuungen: Vec::new(),
             konstanten: Vec::new(),
             spanne: None,
+            achsen: Vec::new(),
         }
+    }
+
+    /// Die Achse einer Tabelle oder Größe, wenn sie eine ist.
+    #[must_use]
+    pub fn achse(&self, name: &str) -> Option<&Frageachse> {
+        self.achsen.iter().find(|a| a.name() == name)
+    }
+
+    /// `true`, wenn die Frage über diskrete Achsen geht (Antwort als Variantentabelle).
+    #[must_use]
+    pub fn hat_achsen(&self) -> bool {
+        !self.achsen.is_empty()
+    }
+
+    /// Die Frage ohne die Werte der Achsen am Arbeitspunkt: keine Wahl einer Tabellenachse,
+    /// keine Zahl einer Größenachse und keiner der `optimiert` genannten Größen. So
+    /// gespeichert oder verglichen, hängt sie nicht davon ab, welche Variante gerade der
+    /// Arbeitspunkt ist; die Variantentabelle rechnet mit ihr.
+    #[must_use]
+    pub fn ohne_achsenwerte(&self, optimiert: &[GroesseName]) -> Self {
+        let mut f = self.clone();
+        if f.achsen.is_empty() {
+            return f;
+        }
+        let achsen = f.achsen.clone();
+        f.wahlen.retain(|w| {
+            !achsen
+                .iter()
+                .any(|a| a.ist_tabelle() && a.name() == w.auswahl.als_str())
+        });
+        f.groessen.retain(|e| {
+            !achsen
+                .iter()
+                .any(|a| !a.ist_tabelle() && a.name() == e.groesse.als_str())
+        });
+        for e in &mut f.groessen {
+            if optimiert.contains(&e.groesse) {
+                e.rolle = Rolle::Bekannt(String::new());
+            }
+        }
+        f
     }
 
     /// Die Spanne einer streuenden Größe.
@@ -205,6 +293,36 @@ impl Frage {
         paare.extend(self.spanne.iter().map(|b| (SPANNE, b.als_wert())));
         paare.extend(self.streuungen.iter().map(|b| (STREUT, b.als_wert())));
         paare.extend(self.konstanten.iter().map(|g| (KONSTANT, g.to_string())));
+        for a in &self.achsen {
+            match &a.angabe {
+                crate::Achsenangabe::Tabelle { tabelle, zeilen } => {
+                    let k = if a.suche {
+                        SUCHTABELLE
+                    } else {
+                        BEREICHSTABELLE
+                    };
+                    paare.push((k, tabelle.to_string()));
+                    paare.extend(
+                        zeilen
+                            .iter()
+                            .map(|z| (ACHSENZEILE, format!("{tabelle}:{z}"))),
+                    );
+                }
+                crate::Achsenangabe::Groesse { groesse, von, bis } => {
+                    let k = if a.suche {
+                        SUCHGROESSE
+                    } else {
+                        BEREICHSGROESSE
+                    };
+                    let b = Bereichsangabe {
+                        groesse: groesse.clone(),
+                        von: von.clone(),
+                        bis: bis.clone(),
+                    };
+                    paare.push((k, b.als_wert()));
+                }
+            }
+        }
         paare.extend(self.zusatz.iter().map(|z| (ZUSATZ, z.clone())));
         paare.extend(
             self.wahlen
@@ -274,6 +392,46 @@ impl Frage {
                     let b = Bereichsangabe::aus_wert(wert);
                     if !b.groesse.als_str().is_empty() && frage.bereich(&b.groesse).is_none() {
                         frage.bereiche.push(b);
+                    }
+                }
+                BEREICHSTABELLE | SUCHTABELLE => {
+                    let name = wert.trim();
+                    if !name.is_empty() && frage.achse(name).is_none() {
+                        frage.achsen.push(Frageachse {
+                            angabe: crate::Achsenangabe::Tabelle {
+                                tabelle: crate::AuswahlName::neu(name),
+                                zeilen: Vec::new(),
+                            },
+                            suche: schluessel == SUCHTABELLE,
+                        });
+                    }
+                }
+                BEREICHSGROESSE | SUCHGROESSE => {
+                    let b = Bereichsangabe::aus_wert(wert);
+                    if !b.groesse.als_str().is_empty() && frage.achse(b.groesse.als_str()).is_none()
+                    {
+                        frage.achsen.push(Frageachse {
+                            angabe: crate::Achsenangabe::Groesse {
+                                groesse: b.groesse,
+                                von: b.von,
+                                bis: b.bis,
+                            },
+                            suche: schluessel == SUCHGROESSE,
+                        });
+                    }
+                }
+                ACHSENZEILE => {
+                    if let Some((tabelle, zeile)) = wert.split_once(':') {
+                        let zeile = crate::ZeilenName::neu(zeile.trim());
+                        if let Some(Frageachse {
+                            angabe: crate::Achsenangabe::Tabelle { tabelle: t, zeilen },
+                            ..
+                        }) = frage.achsen.iter_mut().find(|a| a.name() == tabelle.trim())
+                            && *t == crate::AuswahlName::neu(tabelle.trim())
+                            && !zeilen.contains(&zeile)
+                        {
+                            zeilen.push(zeile);
+                        }
                     }
                 }
                 _ => {}
@@ -432,6 +590,7 @@ mod tests {
             streuungen: vec![Bereichsangabe::aus_wert("E:200e9..215e9")],
             konstanten: vec![GroesseName::neu("S")],
             spanne: None,
+            achsen: Vec::new(),
         };
         let paare = frage.als_abfrage();
         let zurueck = Frage::aus_abfrage(
