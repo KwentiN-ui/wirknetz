@@ -199,6 +199,11 @@ fn hat_feldknoten(a: &Ausdruck) -> bool {
 /// Stellen nennt außer ihnen nur gewöhnliche Größen (`a.s = s0` am Festpunkt), oder
 /// Verläufe, die schon fest stehen. Ihre Ableitungen sind 0; so wird ein Festpunkt am
 /// Dämpfer kein Zustand ohne Anfangswert.
+///
+/// Das ist exakt, keine Näherung: Gewöhnliche Größen haben über die Spanne einen Wert, also
+/// hat die Gleichung an jeder Stelle dieselben Lösungen, und der Verlauf ist konstant. Es
+/// ist der häufigste Fall von Bindungen an Zustände (K10); verwandte Fälle wie eine
+/// Wegvorgabe über `Time` bleiben K10.
 fn feste_verlaeufe(modell: &Modell, offen: &[LaufId]) -> HashSet<GroesseId> {
     let mut fest: HashSet<GroesseId> = HashSet::new();
     loop {

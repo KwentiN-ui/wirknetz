@@ -282,7 +282,8 @@ fn unschaerfe_in_beiden_faellen() {
 #[test]
 fn bestes_in_beiden_faellen() {
     let m = mit_fragen();
-    // Die Suche über die Zeit rechnet viele Verläufe: nur im Release-Lauf.
+    // Die Suche über die Zeit rechnet viele Verläufe (im Debug-Lauf über 60 s): nur im
+    // Release-Lauf, den die CI auch für jeden PR fährt (Job „Tests (release)“).
     let faelle: &[(&str, &str, f64)] = if cfg!(debug_assertions) {
         &[("Steifste", "k.c", 0.4)]
     } else {
@@ -331,4 +332,27 @@ fn zeit_in_formel_braucht_spanne() {
     assert!(s.nur_mit_spanne().contains(&s.groesse_id("u").unwrap()));
     let frage = Frage::aus_namen(s, &["w"], &["u"]).unwrap();
     assert!(Struktur::neu(s).pruefe(&frage).is_err());
+}
+
+/// Anfangswerte stehen bei `Time = 0`: Eine Spanne ohne 0 meldet der Kern wie jede Stelle
+/// außerhalb.
+#[test]
+fn spanne_ohne_null() {
+    let gelesen = modell(SCHWINGER);
+    let m = gelesen.zeitlich();
+    let spanne = Zeitspanne::lies(gelesen, "Time", "1[s]", "2[s]").unwrap();
+    let namen: Vec<&str> = WERTE.iter().map(|(n, _)| *n).collect();
+    let mut b = Belegung::neu();
+    for (n, w) in WERTE {
+        b.setze(m.groesse_id(n).unwrap(), w);
+    }
+    let frage = Frage::aus_namen(m, &namen, &["s_max"])
+        .unwrap()
+        .mit_spanne(&spanne, &mut b)
+        .unwrap();
+    let struktur = Struktur::neu(m);
+    let gf = struktur.pruefe(&frage).unwrap();
+    let fehler = Ort::neu(&gf, &b).unwrap().loese().unwrap_err();
+    // „die Stelle 0 liegt nicht im Bereich 1..2“
+    assert!(fehler.to_string().contains("1..2"), "{fehler}");
 }
