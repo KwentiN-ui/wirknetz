@@ -307,3 +307,53 @@ quantity V_brücke [V] = resistor.n.v - resistor3.n.v \"Voltmeter\"
         "{werte:?}"
     );
 }
+
+/// Dieselbe Brücke mit `V_brücke [V] 0..`: Hinter dem Abgleich würde die Spannung negativ.
+/// Die Seite endet und nennt `V_brücke` am unteren Rand, statt stumm leer zu bleiben.
+#[test]
+fn bruecke_positiv_nennt_den_rand() {
+    use wirknetz_kern::{Belegung, Ende, Frage, Rand, Verlaufsfrage, verlauf};
+    let text = format!(
+        "{GLEICHSTROM}\n{}",
+        "\
+part resistor: Resistor
+part resistor2: Resistor (p = resistor.n)
+part resistor3: Resistor (p = resistor.p)
+part resistor4: Resistor (p = resistor3.n, n = resistor2.n)
+part voltageSource: VoltageSource (p = resistor3.p, n = resistor4.n)
+part ground: Ground (p = voltageSource.p)
+quantity V_brücke [V] 0.. = resistor.n.v - resistor3.n.v \"Voltmeter\"
+"
+    );
+    let m = modell(&text);
+    let bekannt = [
+        ("resistor.R", 900.0),
+        ("resistor2.R", 1000.0),
+        ("resistor3.R", 1000.0),
+        ("resistor4.R", 1000.0),
+        ("voltageSource.U", 10.0),
+    ];
+    let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
+    let struktur = Struktur::neu(&m);
+    let frage = struktur
+        .pruefe(&Frage::aus_namen(&m, &namen, &["V_brücke"]).unwrap())
+        .unwrap();
+    let mut belegung = Belegung::neu();
+    for (n, w) in bekannt {
+        belegung.setze(m.groesse_id(n).unwrap(), w);
+    }
+    let r1 = m.groesse_id("resistor.R").unwrap();
+    let ziel = m.groesse_id("V_brücke").unwrap();
+    let v = verlauf(&frage, &belegung, &Verlaufsfrage::neu(r1)).unwrap();
+    assert_eq!(v.ende_unten(), &Ende::Vollstaendig, "{:?}", v.ende_unten());
+    let am_rand = match v.ende_oben().clone() {
+        Ende::AstEndet { am_rand, .. } | Ende::NichtLoesbar { am_rand, .. } => am_rand,
+        andere => panic!("{andere:?}"),
+    };
+    assert!(
+        am_rand
+            .iter()
+            .any(|r| r.groesse() == ziel && r.rand() == Rand::Unten),
+        "{am_rand:?}"
+    );
+}
