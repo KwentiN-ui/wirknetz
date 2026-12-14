@@ -441,29 +441,39 @@ fn block(b: &BlockInfo, k: Kasten) -> Element {
     let h = k.breite / 2.0 - 5.0;
     let name = b.name.to_string();
     rsx! {
-        {blockform(b.form, m, h)}
+        {blockform(b.form, m, h, halbe_hoehe(&k))}
         text { x: m.x, y: m.y + 4.0, text_anchor: "middle", {kurz_auf(&name, zeichen_in(2.0 * h))} }
     }
 }
 
-/// Umriss eines Blocks nach seiner Form um die Mitte `m` mit der halben Breite `h`:
-/// Fallblock mit abgeschrägten Ecken, Kennlinie mit runden Ecken und Knick, Waage,
-/// Abhängigkeit (Ellipse), Stärke (doppelter Rahmen), sonst ein Rechteck.
-pub(crate) fn blockform(form: BlockForm, m: Lagepunkt, h: f64) -> Element {
+/// Halbe Höhe der Form eines Blocks im Kasten `k`: mindestens 14, mit vielen Linien (der
+/// Dienst macht den Kasten dann höher) entsprechend mehr.
+fn halbe_hoehe(k: &Kasten) -> f64 {
+    (k.hoehe / 2.0 - 6.0).max(14.0)
+}
+
+/// Umriss eines Blocks nach seiner Form um die Mitte `m` mit der halben Breite `h` und der
+/// halben Höhe `v`: Fallblock mit abgeschrägten Ecken, Kennlinie mit runden Ecken und
+/// Knick, Waage, Abhängigkeit (Ellipse), Stärke (doppelter Rahmen), sonst ein Rechteck.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Geometrie: Mitte, halbe Maße"
+)]
+pub(crate) fn blockform(form: BlockForm, m: Lagepunkt, h: f64, v: f64) -> Element {
     let (x, y) = (m.x, m.y);
     match form {
         BlockForm::Fallblock => rsx! {
             g { class: "fall",
                 polygon { points: format!(
                     "{:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
-                    x - h, y, x - h + 10.0, y - 14.0, x + h - 10.0, y - 14.0,
-                    x + h, y, x + h - 10.0, y + 14.0, x - h + 10.0, y + 14.0
+                    x - h, y, x - h + 10.0, y - v, x + h - 10.0, y - v,
+                    x + h, y, x + h - 10.0, y + v, x - h + 10.0, y + v
                 ) }
             }
         },
         BlockForm::Kennlinie => rsx! {
             g { class: "kennlinie",
-                rect { x: x - h, y: y - 14.0, width: 2.0 * h, height: 28, rx: 8 }
+                rect { x: x - h, y: y - v, width: 2.0 * h, height: 2.0 * v, rx: 8 }
                 polyline { class: "knick", points: format!(
                     "{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
                     x - h + 4.0, y + 8.0, x - h + 10.0, y + 4.0, x - h + 16.0, y - 8.0
@@ -472,22 +482,22 @@ pub(crate) fn blockform(form: BlockForm, m: Lagepunkt, h: f64) -> Element {
         },
         BlockForm::Waage => rsx! {
             g { class: "waage heben",
-                rect { x: x - h, y: y - 14.0, width: 2.0 * h, height: 28, rx: 14 }
-                line { class: "teiler", x1: x - h + 6.0, y1: y - 14.0, x2: x - h + 6.0, y2: y + 14.0 }
-                line { class: "teiler", x1: x + h - 6.0, y1: y - 14.0, x2: x + h - 6.0, y2: y + 14.0 }
+                rect { x: x - h, y: y - v, width: 2.0 * h, height: 2.0 * v, rx: 14 }
+                line { class: "teiler", x1: x - h + 6.0, y1: y - v, x2: x - h + 6.0, y2: y + v }
+                line { class: "teiler", x1: x + h - 6.0, y1: y - v, x2: x + h - 6.0, y2: y + v }
             }
         },
         BlockForm::Abhaengigkeit => rsx! {
-            g { class: "abhaengig heben", ellipse { cx: x, cy: y, rx: h + 2.0, ry: 16 } }
+            g { class: "abhaengig heben", ellipse { cx: x, cy: y, rx: h + 2.0, ry: v + 2.0 } }
         },
         BlockForm::Staerke => rsx! {
             g { class: "staerke",
-                rect { x: x - h, y: y - 14.0, width: 2.0 * h, height: 28 }
-                rect { class: "innen", x: x - h + 4.0, y: y - 10.0, width: 2.0 * h - 8.0, height: 20 }
+                rect { x: x - h, y: y - v, width: 2.0 * h, height: 2.0 * v }
+                rect { class: "innen", x: x - h + 4.0, y: y - v + 4.0, width: 2.0 * h - 8.0, height: 2.0 * v - 8.0 }
             }
         },
         BlockForm::Gleichung | BlockForm::Ungleichung | BlockForm::Katalog => rsx! {
-            rect { x: x - h, y: y - 14.0, width: 2.0 * h, height: 28 }
+            rect { x: x - h, y: y - v, width: 2.0 * h, height: 2.0 * v }
         },
     }
 }
