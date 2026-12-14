@@ -376,13 +376,14 @@ mod tests {
             );
         }
         let mut teile = String::from(
-            "component Glied\nquantity x [1] \"x\"\nquantity y [1] \"y\"\nblock R: y^2 = x\nend\n\
+            "component Glied\nport x [1] \"x\"\nport y [1] \"y\"\nblock R: y^2 = x\nend\n\
              quantity x0 [1] \"x\"\npart g1: Glied (x = x0)\n",
         );
         for i in 2..=ANZAHL {
             let _ = writeln!(teile, "part g{i}: Glied (x = g{}.y)", i - 1);
         }
-        for (art, text, erwartet) in [("flach", &flach, 2), ("Teile", &teile, 2)] {
+        // In den Teilen sind x und y Anschlüsse: Sie bekommen keinen Hinweis.
+        for (art, text, erwartet) in [("flach", &flach, 2), ("Teile", &teile, 0)] {
             let lesen = median(
                 (0..5)
                     .map(|_| {

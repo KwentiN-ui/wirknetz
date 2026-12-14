@@ -89,7 +89,7 @@ impl Baustein {
     }
 
     /// Ob die gelesene Datei den Baustein sieht: er steht in ihr oder in einer Datei, die
-    /// sie selbst mit `use` nennt (nicht mittelbar, wie beim Lesen).
+    /// sie selbst mit `import` nennt (nicht mittelbar, wie beim Lesen).
     #[must_use]
     pub fn sichtbar(&self) -> bool {
         self.sichtbar

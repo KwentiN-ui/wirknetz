@@ -7,13 +7,15 @@
 //!
 //! - Ein unbekannter Name (Größe, Auswahl, Wert, Baustein, Datenreihe, Funktion, auch als
 //!   Glied eines Pfads `s1.n` und in den Klammern eines Teils), ein unbekannter
-//!   Zeilenanfang und eine unbekannte Datei hinter `use`: höchstens
+//!   Zeilenanfang und eine unbekannte Datei hinter `import`: höchstens
 //!   [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle gültig ist
 //!   ([`Verzeichnis::vorschlaege`]), die ähnlichsten zuerst.
 //! - Ein Komma zwischen zwei Ziffern, wo eine Zahl steht: der Dezimalpunkt.
 //! - Ein Baustein ohne `end`: die Zeile `end`.
 //! - Werte ohne Einheit in einer Zeile: dieselben Werte mit der Einheit ihrer Größe.
 //! - `port` außerhalb eines Bausteins: `quantity`.
+//! - Ein Zugriff von außen auf eine Größe, die kein Anschluss ist: `port` statt `quantity`
+//!   in ihrer Zeile im Baustein, wenn er in der gelesenen Datei steht.
 //! - Eine unbekannte Größe auf der Ebene der Datei oder in einem ihrer Bausteine: die
 //!   Größe anlegen ([`Korrektur::Anlegen`]), mit Einheit `[1]` und leerer Beschreibung,
 //!   hinter der letzten Größe des Sichtbereichs.
@@ -24,7 +26,7 @@
 //!   `quantity`-Zeile auch als Beschreibung in Anführungszeichen); `end` außerhalb eines
 //!   Bausteins entfernen; Formelzeichen aus dem Formelsatz (`×`, `·`, `−`, `≤`, `²`, …)
 //!   umschreiben; Buchstabe und kombinierendes Zeichen zusammensetzen; die Grenzen eines
-//!   verkehrten Bereichs tauschen; `\` im Pfad hinter `use` als `/`; ein altes deutsches
+//!   verkehrten Bereichs tauschen; `\` im Pfad hinter `import` als `/`; ein altes deutsches
 //!   Schlüsselwort am Zeilenanfang durch das englische; das fehlende `end` eines
 //!   Abschnitts `symbol`, `question` oder eines Werkzeugs.
 //!
@@ -63,7 +65,7 @@ pub enum Ersetzungsart {
     AehnlicherName,
     /// Ein ähnliches Schlüsselwort am Anfang der Zeile.
     Zeilenanfang,
-    /// Eine ähnliche Datei hinter `use`.
+    /// Eine ähnliche Datei hinter `import`.
     Datei,
     /// Dezimalpunkt statt Komma.
     Dezimalpunkt,
@@ -94,6 +96,8 @@ pub enum Ersetzungsart {
     Zusammensetzen,
     /// Die Grenzen eines verkehrten Bereichs tauschen: `5..1` wird `1..5`.
     GrenzenTauschen,
+    /// Die fehlenden Namen hinter dem Pfad einer `import`-Zeile: `: *` oder `: Baustein`.
+    Importnamen,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -228,7 +232,9 @@ fn nennt_unbekanntes(ursache: &LeseUrsache) -> bool {
                     | BausteinFehler::GleichsetzenInnenUnbekannt { .. }
                     | BausteinFehler::GleichsetzenAussenUnbekannt { .. },
             )
-            | LeseUrsache::Nutze(NutzeFehler::DateiFehlt { .. })
+            | LeseUrsache::Nutze(
+                NutzeFehler::DateiFehlt { .. } | NutzeFehler::UnbekannterBaustein { .. }
+            )
             | LeseUrsache::Frage(FragenFehler::UnbekanntesWort { .. })
     )
 }
@@ -593,6 +599,9 @@ impl Verzeichnis {
             LeseUrsache::Nutze(NutzeFehler::UngueltigerPfad { .. }) => {
                 liste.extend(self.schraegstriche(s));
             }
+            LeseUrsache::Nutze(NutzeFehler::NamenFehlen { .. }) => {
+                liste.extend(self.importnamen(s));
+            }
             LeseUrsache::UnbekannteZeile { wort } => {
                 liste.extend(self.englisch(s, wort, &ZEILENANFAENGE));
             }
@@ -693,10 +702,31 @@ impl Verzeichnis {
         })
     }
 
+    /// `port` statt `quantity` am Anfang der Zeile `nummer`, in der die Größe angelegt ist;
+    /// `None` in einer genutzten Datei oder wenn die Zeile nicht mit `quantity` beginnt.
+    fn zum_anschluss(&self, (datei, nummer): (Datei, usize)) -> Option<Korrektur> {
+        if datei != Datei::HAUPT {
+            return None;
+        }
+        let zeile = self.zeile(nummer)?;
+        let einzug = zeile.chars().take_while(|c| c.is_whitespace()).count();
+        let (wort, _) = erstes_wort(zeile.trim_start());
+        (wort == "quantity").then(|| Korrektur::Ersetze {
+            art: Ersetzungsart::Zeilenanfang,
+            stelle: Stelle {
+                datei: Datei::HAUPT,
+                zeile: nummer,
+                spalte: einzug + 1,
+                laenge: wort.chars().count(),
+            },
+            text: "port".to_owned(),
+        })
+    }
+
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe
     /// [`crate::korrektur`]: erst die Ersetzungen, die ähnlichste zuerst, dann das
     /// Anlegen. Leer, wenn der Kern nichts vorschlagen kann oder der Fehler in einer
-    /// genutzten Datei steht. `quelle` nennt die Dateien für `use`.
+    /// genutzten Datei steht. `quelle` nennt die Dateien für `import`.
     #[must_use]
     pub fn korrekturen(&self, fehler: &LeseFehler, quelle: &dyn Quelle) -> Vec<Korrektur> {
         if fehler.stelle.datei != Datei::HAUPT {
@@ -715,6 +745,13 @@ impl Verzeichnis {
                 stelle: fehler.stelle,
                 text: "quantity".to_owned(),
             });
+        }
+        if let LeseUrsache::KeinAnschluss {
+            angelegt: Some(angelegt),
+            ..
+        } = &fehler.ursache
+        {
+            liste.extend(self.zum_anschluss(*angelegt));
         }
         if let LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { name }) =
             &fehler.ursache

@@ -18,7 +18,7 @@ const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 
 /// Eine zweite Datei, die dieselbe Bibliothek nutzt, mit einer eigenen Größe `n`.
 const ZWEITE: &str = "\
-use \"bibliothek/stufe.wn\"
+import \"bibliothek/stufe.wn\": *
 # n bleibt, Stufe im Kommentar auch
 quantity n [1/s] \"Drehzahl am Eingang\"
 quantity m_ges [kg] \"Masse\"
@@ -28,29 +28,35 @@ block Masse: m_ges = 100[kg/m]*g.a + n*0
 
 /// Eine Bibliothek im Unterordner, die eine zweite nutzt, und ihr Nutzer: zwei Ebenen.
 const GETRIEBE: &str = "\
-use \"stufe.wn\"
+import \"stufe.wn\": *
 component Getriebe
     quantity i [1] \"Übersetzung\"
-    part a: Stufe
+    port n [1/s] \"Drehzahl\"
+    part a: Stufe (n = n)
     block Uebersetzung: i = a.u*a.n/a.n
 end
 ";
 const DOPPELT: &str = "\
-use \"bibliothek/getriebe.wn\"
+import \"bibliothek/getriebe.wn\": *
 quantity x [1/s] \"Drehzahl\"
 part g: Getriebe
-block Drehzahl: x = g.a.n
+block Drehzahl: x = g.n
 point P: g.a.n = 25[1/s]
 ";
 
 type Dateien = BTreeMap<String, String>;
+
+/// Die Stufe mit dem Achsabstand `a` als Anschluss: Die zweite Datei nennt `g.a`.
+fn stufe_mit_a() -> String {
+    STUFE.replace("    quantity a ", "    port a ")
+}
 
 fn ordner() -> Dateien {
     [
         ("modell.wn", KETTE_GETEILT),
         ("zweite.wn", ZWEITE),
         ("doppelt.wn", DOPPELT),
-        ("bibliothek/stufe.wn", STUFE),
+        ("bibliothek/stufe.wn", stufe_mit_a().as_str()),
         ("bibliothek/getriebe.wn", GETRIEBE),
     ]
     .into_iter()
@@ -155,7 +161,7 @@ fn baustein_einer_bibliothek() {
         [
             ("bibliothek/getriebe.wn", 1),
             ("bibliothek/stufe.wn", 1),
-            ("modell.wn", 2),
+            ("modell.wn", 3),
             ("zweite.wn", 1)
         ]
     );
@@ -195,8 +201,9 @@ fn groesse_eines_bausteins() {
     assert!(zweite.contains("part g: Stufe (drehzahl = n)"));
     assert!(zweite.contains("100[kg/m]*g.a + n*0"));
     assert!(zweite.contains("# n bleibt"));
-    // Über zwei Ebenen und im Baustein, der die Stufe einsetzt.
-    assert!(neu.get("doppelt.wn").unwrap().contains("x = g.a.drehzahl"));
+    // Über zwei Ebenen (der Punkt) und im Baustein, der die Stufe einsetzt; der Block
+    // nennt den Anschluss des Getriebes und bleibt.
+    assert!(neu.get("doppelt.wn").unwrap().contains("x = g.n"));
     assert!(
         neu.get("doppelt.wn")
             .unwrap()
@@ -205,10 +212,15 @@ fn groesse_eines_bausteins() {
     assert!(
         neu.get("bibliothek/getriebe.wn")
             .unwrap()
+            .contains("part a: Stufe (drehzahl = n)")
+    );
+    assert!(
+        neu.get("bibliothek/getriebe.wn")
+            .unwrap()
             .contains("i = a.u*a.drehzahl/a.drehzahl")
     );
     let stufe = neu.get("bibliothek/stufe.wn").unwrap();
-    assert!(stufe.contains("quantity drehzahl "));
+    assert!(stufe.contains("port drehzahl "));
     assert!(stufe.contains("v = d1*pi*drehzahl"));
 
     // Die Größe der Ebene der zweiten Datei: nur diese Datei.
@@ -223,14 +235,10 @@ fn groesse_eines_bausteins() {
 #[test]
 fn hindernisse_aendern_nichts() {
     let dateien = ordner();
-    let n = ziel(&dateien, "bibliothek/stufe.wn", "quantity n ", "n ", 0);
+    let n = ziel(&dateien, "bibliothek/stufe.wn", "port n ", "n ", 0);
     // Im Baustein vergeben.
     let h = hindernisse(benenne_um(&dateien, &n, "u").unwrap_err());
-    let zeile = STUFE
-        .lines()
-        .position(|z| z.contains("quantity u "))
-        .unwrap()
-        + 1;
+    let zeile = STUFE.lines().position(|z| z.contains("port u ")).unwrap() + 1;
     assert!(
         matches!(h.as_slice(), [Hindernis::NameVergeben { datei, stelle }]
         if datei == "bibliothek/stufe.wn" && stelle.zeile == zeile)
@@ -305,7 +313,7 @@ fn datei_eines_nutze() {
         pfad: "bibliothek/stufe.wn".to_owned(),
     };
     assert_eq!(
-        ziel(&dateien, "modell.wn", "use \"", "bibliothek/stufe.wn", 0),
+        ziel(&dateien, "modell.wn", "import \"", "bibliothek/stufe.wn", 0),
         datei
     );
     let umbenannt = benenne_um(&dateien, &datei, "teile/zahnrad.wn").unwrap();
@@ -329,7 +337,7 @@ fn datei_eines_nutze() {
     assert!(
         neu.get("bibliothek/getriebe.wn")
             .unwrap()
-            .starts_with("use \"../teile/zahnrad.wn\"\n")
+            .starts_with("import \"../teile/zahnrad.wn\": *\n")
     );
 
     // Die Bibliothek im Unterordner nutzt die zweite jetzt mit `../`: Als gelesene Datei
@@ -340,7 +348,7 @@ fn datei_eines_nutze() {
         geaendert(&umbenannt),
         [
             ("bibliothek/getriebe.wn", 1),
-            ("modell.wn", 2),
+            ("modell.wn", 3),
             ("teile/zahnrad.wn", 1),
             ("zweite.wn", 1)
         ]
@@ -378,7 +386,7 @@ component Traeger
 end
 ";
     let nutzer = "\
-use \"traeger.wn\"
+import \"traeger.wn\": *
 part t: Traeger
 point P: t.Werkstoff = S235, t.Guete = fein
 ";
@@ -433,7 +441,7 @@ fn zeitmass() {
         .map(|i| (format!("modell{i:02}.wn"), KETTE_GETEILT.to_owned()))
         .collect();
     dateien.insert("bibliothek/stufe.wn".to_owned(), STUFE.to_owned());
-    let n = ziel(&dateien, "bibliothek/stufe.wn", "quantity n ", "n ", 0);
+    let n = ziel(&dateien, "bibliothek/stufe.wn", "port n ", "n ", 0);
     let beginn = Instant::now();
     let umbenannt = benenne_um(&dateien, &n, "drehzahl").unwrap();
     let dauer = beginn.elapsed();

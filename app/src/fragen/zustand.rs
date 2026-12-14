@@ -809,6 +809,7 @@ mod tests {
             anschluss: false,
             lauf: protokoll::Laufrolle::Keine,
             formel: None,
+            randbedingung_fuer: Vec::new(),
         };
         let punkt = PunktInfo {
             name: PunktName::neu("Bezug"),

@@ -207,6 +207,8 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
     // Ziehen am Trenner: Bewegung und Loslassen hört die ganze Fläche (der Zeiger verlässt den
     // schmalen Trenner gleich).
     let mut zug = use_signal(|| None::<Zug>);
+    // Das Ziehen eines Bausteins aus der Bibliothek hört ebenfalls die ganze Fläche.
+    let fenster = try_use_context::<crate::fenster::Fensterzustand>();
     let beginne = move |feld: Feld| {
         move |e: Event<PointerData>| {
             e.prevent_default();
@@ -220,6 +222,10 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
         }
     };
     let ziehe = move |e: Event<PointerData>| {
+        if let Some(f) = fenster {
+            let p = e.client_coordinates();
+            crate::bauen::bibliothek::bewegt(f, p.x, p.y);
+        }
         let Some(z) = *zug.peek() else {
             return;
         };
@@ -238,8 +244,18 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
     rsx! {
         div { class: klasse_flaeche, style: f.raster(),
             onpointermove: ziehe,
-            onpointerup: move |_| zug.set(None),
-            onpointerleave: move |_| zug.set(None),
+            onpointerup: move |_| {
+                zug.set(None);
+                if let Some(f) = fenster {
+                    crate::bauen::bibliothek::ende(f);
+                }
+            },
+            onpointerleave: move |_| {
+                zug.set(None);
+                if let Some(f) = fenster {
+                    crate::bauen::bibliothek::ende(f);
+                }
+            },
             section { class: klasse(Feld::Links, "links"),
                 div { class: "feld-kopf",
                     span { class: "feld-titel", "{props.titel_links}" }
@@ -264,6 +280,9 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
                     button { r#type: "button", class: "klappe", title: klapptitel, onclick: klappe(Feld::Unten), "{f.zeichen(Feld::Unten)}" }
                 }
                 div { class: "feld-inhalt", {props.unten} }
+            }
+            if fenster.is_some() {
+                crate::bauen::bibliothek::Geist {}
             }
         }
     }

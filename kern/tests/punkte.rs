@@ -306,7 +306,7 @@ fn ablehnungen_aendern_nichts() {
 fn werte_in_teilen_ueber_pfade() {
     let text = "\
 component Feder
-    quantity c [N/m] \"Steifigkeit\"
+    port c [N/m] \"Steifigkeit\"
     choice Draht: rund, flach
 end
 quantity F [N] \"Kraft\"

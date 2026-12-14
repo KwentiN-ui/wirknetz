@@ -362,7 +362,7 @@ end
 ";
 
 const HALLE: &str = "\
-use \"traeger.wn\"
+import \"traeger.wn\": *
 
 quantity Last [N]  \"Last\"
 quantity sig  [Pa] \"Spannung\"
@@ -864,7 +864,7 @@ fn schreibfehler_treffen_nur_die_frage() {
         assert_eq!(fehler.len(), 1, "{fehler:?}");
         assert_eq!(fehler[0].1, LeseUrsache::Frage(ursache));
     }
-    // In einem Baustein und in einer genutzten Datei steht keine Frage.
+    // In einem Baustein steht keine Frage; die Frage einer importierten Datei zählt nicht.
     let im_baustein =
         "component B\n    quantity x [1]\n    question F\n        find x\n    end\nend\n";
     let gelesen = lies_modell_alles(im_baustein);
@@ -878,8 +878,8 @@ fn schreibfehler_treffen_nur_die_frage() {
         "component B\n    quantity x [1]\nend\nquestion F\n    find x\nend\n".to_owned(),
     )]
     .into();
-    let gelesen = Quelltext::lies_in("a.wn", "use \"b.wn\"\n", &dateien).modell();
-    assert!(!gelesen.fehler.is_empty());
+    let gelesen = Quelltext::lies_in("a.wn", "import \"b.wn\": *\n", &dateien).modell();
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
 
     // Wunsch der Durchsicht von Teil 1: ein Punktwert außerhalb des Bereichs ist ein Hinweis.
     let text = MESSGERAET.replace("b_min = 0.030[m]\n", "b_min = 0.030[m], w = 0.5[m]\n");

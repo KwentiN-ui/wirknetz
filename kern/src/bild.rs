@@ -79,7 +79,7 @@ impl Bildart {
     }
 
     /// Die Art des Eintrags für ein Element des Quelltexts; `None` für Elemente, die nicht
-    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `use`), und für Werkzeuge: Deren
+    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `import`), und für Werkzeuge: Deren
     /// Art steht erst im Wort der Kopfzeile, siehe [`crate::quelltext::Stueck::bildart`].
     #[must_use]
     pub fn von_elementart(art: Elementart) -> Option<Self> {
@@ -124,17 +124,6 @@ pub struct Abschnitt {
 /// Warum ein Hinweis steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hinweisursache {
-    /// Ein Baustein hat Anschlüsse, und eine Verwendung greift an ihnen vorbei auf eine
-    /// Größe zu, die kein Anschluss ist. Die Stelle ist das Element, das zugreift (der
-    /// Block oder das Teil mit der Übergabe). Punkte geben keinen Hinweis.
-    VorbeiAmAnschluss {
-        /// Der Baustein.
-        baustein: String,
-        /// Das Teil, in das zugegriffen wird.
-        teil: String,
-        /// Die Größe im Baustein, die kein Anschluss ist.
-        groesse: String,
-    },
     /// Eine Zeile `port` im Abschnitt `symbol` nennt eine Größe, die kein Anschluss
     /// des Bausteins ist (oder die es nicht gibt).
     SymbolOhneAnschluss {
@@ -335,15 +324,6 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "{werkzeug}: die Kontur ist zwischen {von} und {bis} offen und zählt nicht zur Fläche",
                 "{werkzeug}: the contour is open between {von} and {bis} and does not count towards the area"
-            ),
-            Self::VorbeiAmAnschluss {
-                baustein,
-                teil,
-                groesse,
-            } => schreibe!(
-                f,
-                "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\", der Anschlüsse hat",
-                "\"{teil}.{groesse}\" is not a port of the component \"{baustein}\", which has ports"
             ),
             Self::SymbolOhneAnschluss { name } => schreibe!(
                 f,

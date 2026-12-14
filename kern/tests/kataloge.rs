@@ -868,7 +868,7 @@ fn zeile_umbenennen_ueber_dateien() {
     // Der Katalog steht im Baustein einer Bibliothek; ein Punkt einer anderen Datei wählt
     // seine Zeile über den Pfad des Teils.
     let bibliothek = "component Rohr\n    port d [m]\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\n";
-    let anlage = "use \"rohre.wn\"\npart r1: Rohr\npart r2: Rohr\npoint P: r1.Reihe = DN25, r2.Reihe = DN50\n";
+    let anlage = "import \"rohre.wn\": *\npart r1: Rohr\npart r2: Rohr\npoint P: r1.Reihe = DN25, r2.Reihe = DN50\n";
     let dateien: BTreeMap<String, String> = [
         ("rohre.wn".to_owned(), bibliothek.to_owned()),
         ("anlage.wn".to_owned(), anlage.to_owned()),

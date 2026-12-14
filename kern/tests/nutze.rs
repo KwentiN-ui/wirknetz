@@ -1,4 +1,4 @@
-//! M16 Teil 3: Bausteine aus anderen Dateien (`nutze`): geteilte Kette, Fehler mit Datei
+//! Bausteine aus anderen Dateien (`import`): geteilte Kette, Fehler mit Datei
 //! und Stelle.
 #![expect(
     clippy::unwrap_used,
@@ -111,11 +111,11 @@ const NUTZER: &str = "quantity x [m]\npart s: S (x = x)\n";
 
 #[test]
 fn kreis_aus_zwei_dateien() {
-    let haupt = "use \"lib/a.wn\"\n";
+    let haupt = "import \"lib/a.wn\": *\n";
     let texte = [
         ("", haupt),
-        ("lib/a.wn", "use \"b.wn\"\n"),
-        ("lib/b.wn", "# b nutzt a\nuse \"./a.wn\"\n"),
+        ("lib/a.wn", "import \"b.wn\": *\n"),
+        ("lib/b.wn", "# b nutzt a\nimport \"./a.wn\": *\n"),
     ];
     let gelesen = alles(haupt, &texte[1..]);
     let kreis = NutzeFehler::Kreis {
@@ -133,7 +133,7 @@ fn kreis_aus_zwei_dateien() {
 
 #[test]
 fn fehlende_datei() {
-    let haupt = format!("use \"fehlt.wn\"\n{NUTZER}");
+    let haupt = format!("import \"fehlt.wn\": *\n{NUTZER}");
     let texte = [("", haupt.as_str())];
     let gelesen = alles(&haupt, &[]);
     // Der Teil nennt einen Baustein, den es ohne die Datei nicht gibt.
@@ -152,8 +152,8 @@ fn fehlende_datei() {
 
 #[test]
 fn punkte_ueber_die_wurzel() {
-    let haupt = "use \"lib/a.wn\"\n";
-    let texte = [("", haupt), ("lib/a.wn", "use \"../../b.wn\"\n")];
+    let haupt = "import \"lib/a.wn\": *\n";
+    let texte = [("", haupt), ("lib/a.wn", "import \"../../b.wn\": *\n")];
     let gelesen = alles(haupt, &texte[1..]);
     let ursache = LeseUrsache::Nutze(NutzeFehler::UeberDieWurzel {
         pfad: "../../b.wn".into(),
@@ -163,43 +163,32 @@ fn punkte_ueber_die_wurzel() {
     // Absolute Pfade und `\` sind ungültig, ein Pfad ohne Anführungszeichen fehlt.
     for (zeile, ursache) in [
         (
-            "use \"/b.wn\"",
+            "import \"/b.wn\": *",
             NutzeFehler::UngueltigerPfad {
                 pfad: "/b.wn".into(),
             },
         ),
         (
-            "use \"lib\\b.wn\"",
+            "import \"lib\\b.wn\": *",
             NutzeFehler::UngueltigerPfad {
                 pfad: "lib\\b.wn".into(),
             },
         ),
-        ("use b.wn", NutzeFehler::PfadFehlt),
+        ("import b.wn", NutzeFehler::PfadFehlt),
     ] {
         let fehler = lies_modell(zeile).unwrap_err();
         assert_eq!(fehler.ursache, LeseUrsache::Nutze(ursache), "{zeile}");
         assert_eq!(
             fehler.stelle.spalte,
-            if zeile.contains('"') { 6 } else { 5 }
+            if zeile.contains('"') { 9 } else { 8 }
         );
     }
 }
 
 #[test]
-fn genutzte_datei_nur_mit_bausteinen() {
-    let haupt = "use \"a.wn\"\n";
-    let a = "component S\n  quantity x [m]\nend\n\n  quantity y [m]\n";
-    let texte = [("", haupt), ("a.wn", a)];
-    let gelesen = alles(haupt, &texte[1..]);
-    let ursache = LeseUrsache::Nutze(NutzeFehler::NurBausteine {
-        wort: "quantity".into(),
-    });
-    einziger(&gelesen, &texte, &ursache, "a.wn", 5, "quantity");
-    // Der Baustein selbst ist heil.
-    assert!(gelesen.modell.is_some());
-
-    // `nutze` in einem Baustein ist verboten.
-    let fehler = lies_modell("component S\n  use \"a.wn\"\nend\n").unwrap_err();
+fn import_in_baustein_verboten() {
+    // `import` in einem Baustein ist verboten.
+    let fehler = lies_modell("component S\n  import \"a.wn\": *\nend\n").unwrap_err();
     assert!(matches!(
         fehler.ursache,
         LeseUrsache::Baustein(BausteinFehler::VerbotenImBaustein { .. })
@@ -208,10 +197,10 @@ fn genutzte_datei_nur_mit_bausteinen() {
 
 #[test]
 fn zwei_bausteine_gleichen_namens() {
-    let haupt = "use \"a.wn\"\nuse \"b.wn\"\n";
+    let haupt = "import \"a.wn\": *\nimport \"b.wn\": *\n";
     let texte = [
         ("", haupt),
-        ("a.wn", "component S\n  quantity x [m]\nend\n"),
+        ("a.wn", "component S\n  port x [m]\nend\n"),
         ("b.wn", "# anderer\ncomponent S\n  quantity y [m]\nend\n"),
     ];
     let gelesen = alles(haupt, &texte[1..]);
@@ -219,22 +208,23 @@ fn zwei_bausteine_gleichen_namens() {
         name: "S".into(),
         dateien: Box::new(["a.wn".into(), "b.wn".into()]),
     });
-    einziger(&gelesen, &texte, &ursache, "b.wn", 2, "S");
+    // Gemeldet an der zweiten Zeile import, die ihn holt.
+    einziger(&gelesen, &texte, &ursache, "", 2, "b.wn");
     assert!(ursache.to_string().contains("\"a.wn\" und in \"b.wn\""));
 }
 
 #[test]
 fn derselbe_baustein_ueber_zwei_wege() {
-    let haupt = format!("use \"a.wn\"\nuse \"b/b.wn\"\n{NUTZER}part a: A\npart b: B\n");
-    let gemeinsam = "component S\n  quantity x [m]\n  quantity y [m]\n  block B: y = 2*x\nend\n";
+    let haupt = format!("import \"a.wn\": *\nimport \"b/b.wn\": *\n{NUTZER}part a: A\npart b: B\n");
+    let gemeinsam = "component S\n  port x [m]\n  quantity y [m]\n  block B: y = 2*x\nend\n";
     let bibliothek = [
         (
             "a.wn",
-            "use \"gemeinsam.wn\"\ncomponent A\n  part s: S\nend\n",
+            "import \"gemeinsam.wn\": *\ncomponent A\n  part s: S\nend\n",
         ),
         (
             "b/b.wn",
-            "use \"../gemeinsam.wn\"\ncomponent B\n  part s: S\nend\n",
+            "import \"../gemeinsam.wn\": *\ncomponent B\n  part s: S\nend\n",
         ),
         ("gemeinsam.wn", gemeinsam),
     ];
@@ -246,7 +236,10 @@ fn derselbe_baustein_ueber_zwei_wege() {
         LeseUrsache::Baustein(BausteinFehler::UnbekannterBaustein { name: "S".into() })
     );
 
-    let haupt = haupt.replace("use \"a.wn\"", "use \"a.wn\"\nuse \"gemeinsam.wn\"");
+    let haupt = haupt.replace(
+        "import \"a.wn\": *",
+        "import \"a.wn\": *\nimport \"gemeinsam.wn\": *",
+    );
     let modell = lies_modell_mit(&haupt, &quelle(&bibliothek)).unwrap();
     // gemeinsam.wn ist einmal gelesen, S ist ein Baustein.
     let mut dateien = modell.dateien().to_vec();
@@ -265,8 +258,8 @@ fn derselbe_baustein_ueber_zwei_wege() {
 
 #[test]
 fn fehler_in_der_genutzten_datei() {
-    let haupt = format!("use \"lib/s.wn\"\n{NUTZER}");
-    let s = "component S\n  quantity x [m]\n  block B: x = 2*zz\nend\n";
+    let haupt = format!("import \"lib/s.wn\": *\n{NUTZER}");
+    let s = "component S\n  port x [m]\n  block B: x = 2*zz\nend\n";
     let texte = [("", haupt.as_str()), ("lib/s.wn", s)];
     let gelesen = alles(&haupt, &texte[1..]);
     assert_eq!(gelesen.fehler.len(), 2, "{:?}", gelesen.fehler);
@@ -337,13 +330,13 @@ fn umbenennen_in_der_bibliothek_nennt_die_datei() {
 fn bibliothek_hinzufuegen() {
     use wirknetz_kern::quelltext::{Aenderungsfehler, Einfuegeort};
     let haupt = "quantity x [m]\n";
-    let s = "component S\n  quantity x [m]\n  quantity y [m]\n  block B: y = 2*x\nend\n";
+    let s = "component S\n  port x [m]\n  quantity y [m]\n  block B: y = 2*x\nend\n";
     let bibliothek = quelle(&[("lib/s.wn", s)]);
     let mut quelltext = Quelltext::lies_mit(haupt, &bibliothek);
     // Ohne Quelle ist die Datei nicht geladen, nicht fehlend.
     let ohne = quelltext
         .clone()
-        .fuege_ein(Einfuegeort::Dateiende, "use \"lib/s.wn\"");
+        .fuege_ein(Einfuegeort::Dateiende, "import \"lib/s.wn\": *");
     let Err(Aenderungsfehler::Lesen(fehler)) = ohne else {
         panic!("{ohne:?}");
     };
@@ -354,7 +347,11 @@ fn bibliothek_hinzufuegen() {
         })
     );
     quelltext
-        .fuege_ein_mit(Einfuegeort::Dateiende, "use \"lib/s.wn\"", &bibliothek)
+        .fuege_ein_mit(
+            Einfuegeort::Dateiende,
+            "import \"lib/s.wn\": *",
+            &bibliothek,
+        )
         .unwrap();
     quelltext
         .fuege_ein(Einfuegeort::Dateiende, "part s: S (x = x)")
@@ -366,8 +363,8 @@ fn bibliothek_hinzufuegen() {
 
 #[test]
 fn baustein_in_gelesener_datei_und_bibliothek() {
-    let haupt = "use \"a.wn\"\ncomponent S\n  quantity y [m]\nend\n";
-    let gelesen = alles(haupt, &[("a.wn", "component S\n  quantity x [m]\nend\n")]);
+    let haupt = "import \"a.wn\": *\ncomponent S\n  quantity y [m]\nend\n";
+    let gelesen = alles(haupt, &[("a.wn", "component S\n  port x [m]\nend\n")]);
     let text = gelesen.fehler[0].ursache.to_string();
     assert!(
         text.ends_with("in \"a.wn\" und in der gelesenen Datei"),

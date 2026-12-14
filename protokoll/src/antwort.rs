@@ -85,6 +85,10 @@ pub struct GroesseInfo {
     /// der Größe eine trägt: Die Ebene zeigt sie im Knoten statt eines eigenen Blocks.
     #[serde(default)]
     pub formel: Option<String>,
+    /// Die Verläufe, die die Formel der Kurzform an einzelnen Stellen liest
+    /// (`quantity x0 [m] = x(0)`): Für sie ist die Größe eine Randbedingung.
+    #[serde(default)]
+    pub randbedingung_fuer: Vec<GroesseName>,
 }
 
 /// Die Rolle einer Größe für Verläufe (Konzept `konzept_dgl.md`).

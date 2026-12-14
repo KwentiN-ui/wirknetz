@@ -11,7 +11,7 @@
 //!   sie an, wenn noch keine da ist,
 //! - [`Quelltext::trenne`] nimmt eine Übergabe weg,
 //! - [`Quelltext::fuege_teil_ein`] setzt ein Teil ein, dessen Baustein in einer anderen
-//!   Datei liegt, und schreibt die `use`-Zeile dazu.
+//!   Datei liegt, und schreibt die `import`-Zeile dazu.
 //!
 //! Verbinden und Trennen lesen kein Modell und sind linear in der Länge des Texts. Sie
 //! prüfen, dass die Ebene, das Teil und beide Namen da sind, dass Größe zu Größe und
@@ -35,7 +35,8 @@ use super::{
 use crate::ausdruck::gefaltet;
 use crate::baustein::lies_teil_kopf;
 use crate::bibliothek::{
-    Fehlend, NutzeFehler, Quelle, Verbund, lade_in, loese_auf, ordner_von, relativ,
+    Fehlend, Namen, NutzeFehler, Quelle, Verbund, lade_in, loese_auf, ordner_von, relativ,
+    zerlege_import,
 };
 use crate::entwurf::Entwurf;
 use crate::lesen::{Fehlerart, LeseFehler, LeseUrsache, erstes_wort, lies_groesse, ohne_kommentar};
@@ -88,8 +89,8 @@ pub struct Getrennt {
 pub struct Eingesetzt {
     /// Platz des neuen Teils.
     pub platz: Platz,
-    /// Der Pfad der neuen `use`-Zeile, wie er im Text steht; `None`, wenn die Datei den
-    /// Baustein schon sah.
+    /// Der Pfad der `import`-Zeile, die neu ist oder den Baustein dazubekam, wie er im
+    /// Text steht; `None`, wenn die Datei den Baustein schon sah.
     pub nutze: Option<String>,
 }
 
@@ -579,9 +580,10 @@ impl Quelltext {
 
     /// Fügt ein Teil aus einem Entwurf ein wie [`Quelltext::fuege_entwurf_ein`], für einen
     /// Baustein, der in der Datei `datei` liegt (Pfad ab der Wurzel von `quelle`, wie der
-    /// eigene Pfad aus [`Quelltext::lies_in`]): Nutzt diese Datei `datei` noch nicht,
-    /// kommt die Zeile `use "…"` dazu, mit dem Pfad relativ zum Ordner dieser Datei
-    /// (`../bibliothek/stufe.wn`). Sie steht hinter der letzten `use`-Zeile; gibt es
+    /// eigene Pfad aus [`Quelltext::lies_in`]): Holt diese Datei den Baustein noch nicht,
+    /// kommt sein Name an ihre `import`-Zeile für `datei` oder eine neue Zeile
+    /// `import "…": Baustein` dazu, mit dem Pfad relativ zum Ordner dieser Datei
+    /// (`../bibliothek/stufe.wn`). Sie steht hinter der letzten `import`-Zeile; gibt es
     /// keine, am Dateianfang hinter dem Kopfkommentar (Kommentarzeilen, denen eine
     /// Leerzeile folgt), von beidem durch eine Leerzeile getrennt. Beides ist eine
     /// Änderung, ein Stand. Liegt der Baustein in dieser Datei selbst, ist es
@@ -601,27 +603,74 @@ impl Quelltext {
     ) -> Result<Eingesetzt, Aenderungsfehler> {
         let mut neu = self.clone();
         let mut nutze = None;
-        if !datei.is_empty() && datei != self.pfad && !self.nutzt(datei) {
-            let pfad = relativ(&ordner_von(&self.pfad), datei);
-            neu.fuege_nutze_ein(&pfad, quelle)?;
-            nutze = Some(pfad);
+        if let Entwurf::Teil { baustein, .. } = entwurf
+            && !datei.is_empty()
+            && datei != self.pfad
+            && !self.importiert(datei, baustein)
+        {
+            nutze = Some(neu.importiere(datei, baustein, quelle)?);
         }
         let platz = neu.fuege_entwurf_ein(ebene, entwurf)?;
         *self = neu;
         Ok(Eingesetzt { platz, nutze })
     }
 
-    /// Ob eine `use`-Zeile dieser Datei die Datei `datei` (Pfad ab der Wurzel) nennt.
-    pub(super) fn nutzt(&self, datei: &str) -> bool {
+    /// Ob eine `import`-Zeile dieser Datei den Baustein `baustein` aus der Datei `datei`
+    /// (Pfad ab der Wurzel) holt, mit Namen oder mit `*`.
+    pub(super) fn importiert(&self, datei: &str, baustein: &str) -> bool {
+        let gesucht = gefaltet(baustein);
+        self.importzeilen(datei).any(|(_, stueck)| {
+            let inhalt = ohne_kommentar(stueck.text.trim_end_matches(['\n', '\r'])).trim();
+            zerlege_import(erstes_wort(inhalt).1).is_ok_and(|z| match z.namen {
+                Ok(Namen::Alle) => true,
+                Ok(Namen::Liste(namen)) => namen.iter().any(|n| gefaltet(n) == gesucht),
+                Err(_) => false,
+            })
+        })
+    }
+
+    /// Die `import`-Zeilen außerhalb von Bausteinen, die die Datei `datei` (Pfad ab der
+    /// Wurzel) nennen, mit ihrem Platz.
+    fn importzeilen<'s>(&'s self, datei: &'s str) -> impl Iterator<Item = (usize, &'s Stueck)> {
         let ordner = ordner_von(&self.pfad);
-        self.nutze_zeilen().any(|(_, stueck)| {
+        self.nutze_zeilen().filter(move |(_, stueck)| {
             let inhalt = ohne_kommentar(stueck.text.trim_end_matches(['\n', '\r'])).trim();
             let pfad = kopfname_stueck(Elementart::Nutze, erstes_wort(inhalt).1);
             loese_auf(&ordner, pfad).is_ok_and(|p| p == datei)
         })
     }
 
-    /// Die `use`-Zeilen außerhalb von Bausteinen mit ihrem Platz.
+    /// Holt den Baustein `baustein` aus der Datei `datei` (Pfad ab der Wurzel von
+    /// `quelle`): Hat die Datei schon eine `import`-Zeile mit Namen für sie, kommt der
+    /// Name hinten dazu, sonst eine neue Zeile `import "…": Baustein`
+    /// ([`Quelltext::fuege_import_ein`]). Gibt den Pfad, wie er in der Zeile steht.
+    pub(super) fn importiere(
+        &mut self,
+        datei: &str,
+        baustein: &str,
+        quelle: &dyn Quelle,
+    ) -> Result<String, Aenderungsfehler> {
+        let pfad = relativ(&ordner_von(&self.pfad), datei);
+        let zeile = self.importzeilen(datei).find_map(|(platz, stueck)| {
+            let roh = stueck.text.trim_end_matches(['\n', '\r']);
+            let inhalt = ohne_kommentar(roh).trim_end();
+            let z = zerlege_import(erstes_wort(inhalt.trim_start()).1).ok()?;
+            matches!(z.namen, Ok(Namen::Liste(_))).then(|| {
+                let ende = roh.get(inhalt.len()..).unwrap_or_default();
+                let zeilenende = stueck.text.get(roh.len()..).unwrap_or_default();
+                (platz, format!("{inhalt}, {baustein}{ende}{zeilenende}"))
+            })
+        });
+        if let Some((platz, text)) = zeile {
+            let stuecke = gliedere(&rohzeilen(&text), None);
+            self.setze(platz, platz + 1, stuecke, Some(quelle))?;
+        } else {
+            self.fuege_import_ein(&pfad, baustein, quelle)?;
+        }
+        Ok(pfad)
+    }
+
+    /// Die `import`-Zeilen außerhalb von Bausteinen mit ihrem Platz.
     fn nutze_zeilen(&self) -> impl DoubleEndedIterator<Item = (usize, &Stueck)> {
         self.stuecke.iter().enumerate().filter(|(_, s)| {
             s.schluessel()
@@ -629,20 +678,21 @@ impl Quelltext {
         })
     }
 
-    /// Fügt die Zeile `use "pfad"` ein und lädt die Datei aus `quelle`.
-    pub(super) fn fuege_nutze_ein(
+    /// Fügt die Zeile `import "pfad": baustein` ein und lädt die Datei aus `quelle`.
+    pub(super) fn fuege_import_ein(
         &mut self,
         pfad: &str,
+        baustein: &str,
         quelle: &dyn Quelle,
     ) -> Result<(), Aenderungsfehler> {
         let zeilenende = self.zeilenende;
-        let zeile = format!("use \"{pfad}\"{zeilenende}");
+        let zeile = format!("import \"{pfad}\": {baustein}{zeilenende}");
         let leer = |i: usize| {
             self.stuecke
                 .get(i)
                 .is_none_or(|s| s.art == Stueckart::Leerzeile)
         };
-        // Hinter die letzte `nutze`-Zeile; sonst hinter den Kopfkommentar.
+        // Hinter die letzte `import`-Zeile; sonst hinter den Kopfkommentar.
         let (stelle, davor, danach) = if let Some((letzte, _)) = self.nutze_zeilen().next_back() {
             (letzte + 1, false, false)
         } else {
@@ -672,7 +722,7 @@ impl Quelltext {
             if let Some(davor) = neu.stuecke.get_mut(stelle - 1) {
                 davor.text.push_str(zeilenende);
             }
-            neu.fuege_nutze_ein(pfad, quelle)?;
+            neu.fuege_import_ein(pfad, baustein, quelle)?;
             *self = neu;
             return Ok(());
         }

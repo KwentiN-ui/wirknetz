@@ -53,7 +53,7 @@ fn balken_liefert_laufbild() {
             ("h", "0.1"),
             ("sig_zul", "160e6"),
         ],
-        &["f", "w", "M"],
+        &["f", "w", "M", "V"],
         &["Nachweis Durchbiegung", "Nachweis Spannung"],
     );
     let a = b.frage(&f).unwrap();
@@ -65,15 +65,15 @@ fn balken_liefert_laufbild() {
     };
     assert_eq!(bild.lauf.als_str(), "x");
     let namen: Vec<&str> = bild.kurven.iter().map(|k| k.feld.als_str()).collect();
-    assert_eq!(&namen[..2], ["w", "M"], "gesuchte zuerst: {namen:?}");
-    assert_eq!(namen.len(), 4, "alle Verläufe von x: {namen:?}");
-    assert!(bild.kurven.iter().all(|k| k.werte.len() == bild.x.len()));
-    // Kette der Ableitungen: w, phi, M, V.
-    let stufe = |n: &str| bild.kurve(&GroesseName::neu(n)).unwrap().stufe;
     assert_eq!(
-        [stufe("w"), stufe("phi"), stufe("M"), stufe("V")],
-        [Some(0), Some(1), Some(2), Some(3)]
+        namen,
+        ["w", "M", "V"],
+        "nur die gesuchten Verläufe: {namen:?}"
     );
+    assert!(bild.kurven.iter().all(|k| k.werte.len() == bild.x.len()));
+    // Kette der Ableitungen: w, phi, M, V (phi nicht gesucht, also nicht im Bild).
+    let stufe = |n: &str| bild.kurve(&GroesseName::neu(n)).unwrap().stufe;
+    assert_eq!([stufe("w"), stufe("V")], [Some(0), Some(3)]);
     assert_eq!(bild.bereich(), Some((0.0, 2.0)));
     // Bruchstelle an der Einzellast.
     assert!(
@@ -148,6 +148,38 @@ fn balken_liefert_laufbild() {
     let warm = durchbiegung(&b.frage(&f).unwrap()).unwrap();
     assert!(bei_h12 < kalt);
     assert!((warm / kalt - 1.0).abs() < 1e-9, "warm {warm}, kalt {kalt}");
+}
+
+/// Ohne gesuchten Verlauf kein Laufbild, außer ein Nachweis der Frage gilt für alle
+/// Stellen: Dann steht nur er im Bild.
+#[test]
+fn balken_zeigt_nur_gesuchte_verlaeufe() {
+    let b = Bestand::aus_quellen([(
+        ModellName::neu("balken"),
+        Quelle::Text(include_str!("../../modelle/balken.wn").to_owned()),
+    )]);
+    let bekannt = [
+        ("q", "10000"),
+        ("F", "20000"),
+        ("a", "1.2"),
+        ("L", "2"),
+        ("E", "210e9"),
+        ("b", "0.05"),
+        ("h", "0.1"),
+        ("sig_zul", "160e6"),
+    ];
+    let a = b.frage(&frage(&bekannt, &["f"], &[])).unwrap();
+    assert!(a.laeufe.is_empty(), "{:?}", a.laeufe);
+    let a = b
+        .frage(&frage(&bekannt, &["f"], &["Nachweis Spannung"]))
+        .unwrap();
+    let [bild] = a.laeufe.as_slice() else {
+        panic!("ein Laufbild erwartet: {:?}", a.laeufe.len());
+    };
+    assert!(bild.kurven.is_empty());
+    assert!(bild.marken.is_empty());
+    assert_eq!(bild.nachweise.len(), 1);
+    assert!(bild.nachweise[0].werte.iter().any(|w| w.is_finite()));
 }
 
 fn durchbiegung(a: &protokoll::Antwort) -> Option<f64> {

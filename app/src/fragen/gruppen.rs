@@ -291,6 +291,7 @@ mod tests {
             anschluss: false,
             lauf: Laufrolle::Keine,
             formel: None,
+            randbedingung_fuer: Vec::new(),
         }
     }
 
