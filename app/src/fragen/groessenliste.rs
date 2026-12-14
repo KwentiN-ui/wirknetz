@@ -196,7 +196,11 @@ pub fn Groessen(
         let beschreibung = info(&e.groesse).map(|i| i.beschreibung).unwrap_or_default();
         sicht.zeigt(wahl) && passt(&filter, e.groesse.als_str(), &beschreibung)
     };
-    let alle_gruppen = super::gruppen::gruppen(&stand);
+    let teile = angaben
+        .as_ref()
+        .map(|a| a.teile.clone())
+        .unwrap_or_default();
+    let alle_gruppen = super::gruppen::gruppen(&stand, &teile);
     let gruppiert = super::gruppen::gruppiert(&alle_gruppen);
     let zu = zu_gruppen.read().clone();
     let mut zeilen: Vec<(Option<String>, Option<protokoll::Eintrag>)> = Vec::new();
@@ -206,7 +210,7 @@ pub fn Groessen(
             .frage
             .groessen
             .iter()
-            .filter(|e| super::gruppen::gruppe_von(e.groesse.als_str()) == gr.as_str())
+            .filter(|e| teile.gruppe(e.groesse.als_str()) == gr.as_str())
             .filter(|e| gezeigt(e))
             .cloned()
             .collect();
@@ -279,6 +283,7 @@ pub fn Groessen(
                             gruppe: gr.clone(),
                             stand: stand.clone(),
                             punkte: punkte.clone(),
+                            teile: teile.clone(),
                             zu: zu.contains(&gr),
                             onumklappen: move |()| {
                                 let gr = gr.clone();
@@ -292,6 +297,7 @@ pub fn Groessen(
                             stand: stand.clone(),
                             eintrag: e.clone(),
                             info: info(&e.groesse),
+                            gruppe: teile.gruppe(e.groesse.als_str()).to_owned(),
                             menue,
                             einheitfehler,
                         }
@@ -434,6 +440,8 @@ fn Zeile(
     stand: Fragestand,
     eintrag: protokoll::Eintrag,
     info: Option<GroesseInfo>,
+    /// Das Teil, unter dessen Kopf die Zeile steht (leer oben).
+    gruppe: String,
     menue: Signal<Option<GroesseName>>,
     einheitfehler: Signal<HashMap<GroesseName, String>>,
 ) -> Element {
@@ -474,10 +482,12 @@ fn Zeile(
     } else {
         format!("{beschreibung} ({zeichen})")
     };
-    // Unter dem Kopf eines Teils genügt der Name im Teil (`T` statt `s1.T`).
+    // Unter dem Kopf eines Teils genügt der Name im Teil (`T` statt `s1.T`, `a.F` am
+    // Anschluss `a`).
     let kurz = zeichen
-        .rsplit_once(protokoll::PFAD_TRENNER)
-        .map_or(zeichen.as_str(), |(_, k)| k)
+        .strip_prefix(gruppe.as_str())
+        .and_then(|k| k.strip_prefix(protokoll::PFAD_TRENNER))
+        .unwrap_or(zeichen.as_str())
         .to_owned();
     let offen = menue.read().as_ref() == Some(&g);
     let meldung = einheitfehler.read().get(&g).cloned();

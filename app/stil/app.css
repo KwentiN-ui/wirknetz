@@ -540,7 +540,7 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .teilgruppe-umklappen { border: 0; background: transparent; padding: 0; font-weight: 600; min-height: 0; }
 .teilgruppe-summe { font-size: 12px; }
 .teilgruppe-umklappen { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.teilgruppe-summe { white-space: nowrap; }
+.teilgruppe-summe { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; }
 .teilrolle { margin-left: auto; flex: none; }
 .teilrolle-knopf { font-size: 11px; min-height: 0; padding: 0 0.35rem; line-height: 1.5; color: var(--leise); }
 .teilrolle-knopf:not(:disabled):hover { color: var(--text); }
