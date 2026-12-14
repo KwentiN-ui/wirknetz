@@ -1517,6 +1517,61 @@ pub enum Verlaufsgrund {
         /// Zahl der Intervalle beim Abbruch.
         intervalle: usize,
     },
+    /// Die Bedingungen an einer Stelle legen dieselben Werte doppelt fest (über die
+    /// Gleichungen), andere Werte dort bleiben offen: etwa `x(0)` und `der(x, 2)(0)` für
+    /// `m der(x, 2) + c x = 0`, die Geschwindigkeit am Anfang fehlt. Widersprechen sich die
+    /// Werte, gibt es keine Lösung; passen sie zusammen, unendlich viele.
+    BedingungenDoppelt(Box<DoppelteBedingungen>),
+}
+
+/// Was an einer Stelle doppelt und was offen ist ([`Verlaufsgrund::BedingungenDoppelt`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoppelteBedingungen {
+    /// Die Laufgröße.
+    pub lauf: String,
+    /// Wo die Bedingungen stehen.
+    pub stelle: Randstelle,
+    /// Die Blöcke der Bedingungen, die zusammen zu viel festlegen.
+    pub bedingungen: Vec<String>,
+    /// Die Feldblöcke, über die ein Wert aus anderen folgt.
+    pub ueber: Vec<String>,
+    /// Werte an der Stelle, die eine Bedingung vorgibt, obwohl sie aus den übrigen
+    /// folgen (etwa `ddx(0)`).
+    pub abgeleitet: Vec<String>,
+    /// Werte an der Stelle, die keine Bedingung festlegt (etwa `der(x)(0)`).
+    pub offen: Vec<String>,
+}
+
+/// Wo Bedingungen an einen Verlauf stehen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Randstelle {
+    /// Untere Grenze der Laufgröße.
+    Anfang,
+    /// Obere Grenze der Laufgröße.
+    Ende,
+    /// Eine Stelle dazwischen, wie geschrieben.
+    Innen(String),
+}
+
+/// Zählt Namen auf: `„a“, „b“ und „c“` bzw. `"a", "b" and "c"`.
+fn aufzaehlen(namen: &[String], anfuehren: bool) -> String {
+    let de = matches!(wirknetz_sprache::jetzt(), wirknetz_sprache::Sprache::De);
+    let teile: Vec<String> = namen
+        .iter()
+        .map(|n| match (anfuehren, de) {
+            (false, _) => n.clone(),
+            (true, true) => format!("„{n}“"),
+            (true, false) => format!("\"{n}\""),
+        })
+        .collect();
+    match teile.split_last() {
+        None => String::new(),
+        Some((letzter, [])) => letzter.clone(),
+        Some((letzter, rest)) => {
+            let und = if de { "und" } else { "and" };
+            format!("{} {und} {letzter}", rest.join(", "))
+        }
+    }
 }
 
 /// Was der Löser für Verläufe noch nicht kann.
@@ -1635,6 +1690,83 @@ impl fmt::Display for Verlaufsgrund {
                 f,
                 "der Verlauf über {lauf} erreicht mit {intervalle} Intervallen nur die relative Genauigkeit {erreicht:.1e} (Ziel 1e-8)",
                 "the field over {lauf} only reaches a relative accuracy of {erreicht:.1e} with {intervalle} intervals (target 1e-8)"
+            ),
+            Self::BedingungenDoppelt(d) => d.fmt(f),
+        }
+    }
+}
+
+impl fmt::Display for DoppelteBedingungen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let DoppelteBedingungen {
+            lauf,
+            stelle,
+            bedingungen,
+            ueber,
+            abgeleitet,
+            offen,
+        } = self;
+        let wo = match stelle {
+            Randstelle::Anfang => {
+                formatiere!("am Anfang von {lauf}", "at the start of {lauf}")
+            }
+            Randstelle::Ende => formatiere!("am Ende von {lauf}", "at the end of {lauf}"),
+            Randstelle::Innen(a) => formatiere!("bei {lauf} = {a}", "at {lauf} = {a}"),
+        };
+        let eine = bedingungen.len() == 1;
+        let bedingungen = aufzaehlen(bedingungen, true);
+        let offen = aufzaehlen(offen, false);
+        let a = aufzaehlen(abgeleitet, false);
+        if eine {
+            schreibe!(
+                f,
+                "{wo} legt {bedingungen} einen Wert fest, den die Gleichungen schon bestimmen",
+                "{wo}, {bedingungen} fixes a value the equations already determine"
+            )?;
+        } else {
+            schreibe!(
+                f,
+                "{wo} legen {bedingungen} dieselben Werte doppelt fest",
+                "{wo}, {bedingungen} fix the same values twice"
+            )?;
+        }
+        if !a.is_empty() {
+            let u = aufzaehlen(ueber, true);
+            schreibe!(
+                f,
+                ": {a} folgt über {u} schon aus den übrigen Werten",
+                ": {a} already follows from the other values through {u}"
+            )?;
+        }
+        if !offen.is_empty() {
+            schreibe!(
+                f,
+                ", dafür legt nichts {offen} fest",
+                ", while nothing fixes {offen}"
+            )?;
+        }
+        match (offen.is_empty(), a.is_empty()) {
+            (false, false) => {
+                schreibe!(
+                    f,
+                    ". Gib {offen} vor statt {a}",
+                    ". Give {offen} instead of {a}"
+                )
+            }
+            (false, true) => schreibe!(
+                f,
+                ". Gib {offen} vor statt einer dieser Bedingungen",
+                ". Give {offen} instead of one of these conditions"
+            ),
+            (true, false) => schreibe!(
+                f,
+                ". Gib statt {a} einen Wert vor, der nicht daraus folgt",
+                ". Instead of {a}, give a value that does not follow from them"
+            ),
+            (true, true) => schreibe!(
+                f,
+                ". Gib statt einer dieser Bedingungen einen anderen Wert vor",
+                ". Give another value instead of one of these conditions"
             ),
         }
     }

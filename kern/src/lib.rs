@@ -120,8 +120,8 @@ pub use fall::{
     Stufenspalten, Stufentabelle, Vergleichsart,
 };
 pub use feld::{
-    Blockart, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, Laeufe, Lauf, Laufsystem, Spaeter,
-    Systemfehler, Typ, Typfehler, Verlaufsgrund,
+    Blockart, DoppelteBedingungen, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, Laeufe, Lauf,
+    Laufsystem, Randstelle, Spaeter, Systemfehler, Typ, Typfehler, Verlaufsgrund,
 };
 pub use frage::{
     Frageeintrag, Frageentwurf, Fragehindernis, Frageinhalt, FragenFehler, Fragestellung,

@@ -45,6 +45,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+mod bedingungen;
 mod einfluss;
 mod marsch;
 
@@ -3475,6 +3476,13 @@ impl Ort<'_, '_> {
         };
         let unbekannt: Vec<GroesseId> = teil.map(|t| t.groessen().collect()).unwrap_or_default();
         let unbekannt_menge: HashSet<GroesseId> = unbekannt.iter().copied().collect();
+        if let Some(t) = feldteil {
+            let dicht: HashSet<usize> = unbekannt
+                .iter()
+                .filter_map(|g| self.index.get(g).copied())
+                .collect();
+            self.pruefe_bedingungen(rechnung, t, &dicht)?;
+        }
         // Aktive Pläne: gelesen und noch ohne Gitter.
         let mut plaene: Vec<usize> = feldteil.map(|t| t.plaene.clone()).unwrap_or_default();
         plaene.extend(nur);
