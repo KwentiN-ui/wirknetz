@@ -1,6 +1,6 @@
 //! Zeichnen und Bedingen in der Skizze, ohne Oberfläche: Was ein Klick fängt, welche
 //! Zeilen ein Linienzug, Bogen oder Kreis ergibt und welche Bedingung eine Auswahl
-//! zulässt (aus der Leptos-Oberfläche übernommen, dort schon rein und getestet). Die Zeilen gehen über [`protokoll::Werkzeugbefehl::ZeilenEinfuegen`] in den
+//! zulässt; alles reine Funktionen mit Tests. Die Zeilen gehen über [`protokoll::Werkzeugbefehl::ZeilenEinfuegen`] in den
 //! Text; der Kern legt jede an den Platz ihrer Gruppe.
 
 #![expect(

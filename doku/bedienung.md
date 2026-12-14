@@ -1,13 +1,16 @@
 # Bedienung
 
-Nach dem Start (siehe [README](../README.md#bauen-und-starten)) zeigt
-<http://127.0.0.1:3000> die Modelle des Ordners. Jedes Modell öffnet sich in der
-**Werkbank**. Sie hat zwei Vorwahlen, **Bauen** und **Fragen**, und vier Felder: links eine
+Nach dem Start (siehe [README](../README.md#installieren)) öffnet wirknetz den zuletzt
+geöffneten Projektordner oder zeigt die Startseite: „Projekt öffnen“ und die zuletzt
+geöffneten Ordner. Ein Projekt ist ein Ordner mit `.wn`-Dateien. Oben in der Kopfleiste
+stehen das Projekt, die offene Datei (Klick oder **Strg+O** wählt eine andere oder legt eine
+neue an) und der Umschalter Deutsch/Englisch. Jede Datei öffnet sich in der **Werkbank**. Sie hat zwei Vorwahlen, **Bauen** und **Fragen**, und vier Felder: links eine
 Spalte, in der Mitte das Modell, rechts eine hohe Spalte und unten eine breite Zeile. Jedes
 Feld lässt sich zuklappen, die Breiten lassen sich ziehen.
 
-Alles, was die Ansicht zeigt (Vorwahl, Ebene, Frage, gewählter Reiter), steht in der Adresse.
-Ein Link oder ein Lesezeichen bringt also genau diesen Stand zurück.
+Was die Ansicht zeigt (Vorwahl, Ebene, Frage, gewählter Reiter), merkt sich das Fenster je
+Datei, solange es offen ist. Die Frage selbst bleibt über einen Neustart, wenn man sie als
+`question` in der Datei speichert.
 
 **Strg+K** öffnet die Suche über allen Größen, Blöcken, Teilen und Dateien. Die Suche ist
 unscharf, kleine Tippfehler macht sie mit. In einer Frage nimmt sie den Treffer direkt als
@@ -15,10 +18,10 @@ gesucht, bekannt oder Nachweis auf.
 
 ## Bauen
 
-![Bauen im Bild](bilder/02_bauen_im_bild.png)
+![Bauen im Bild](bilder/02_bauen_ebene.png)
 
-Links liegen die Dateien des Modellordners, mit Fehlerzahl je Datei und den Teilen einer
-Datei als Unterpunkten. In der Mitte stehen drei Ansichten derselben Datei:
+Links steht der **Aufbau** der Datei: oberste Ebene, Teile, Bausteine, Werkzeuge (etwa
+Skizzen) und gespeicherte Fragen. In der Mitte stehen drei Ansichten derselben Datei:
 
 - **Ebene**: das Bild des Modells. Größen sind runde Kästen, Blöcke eckige, Nachweise
   farbig, Teile zeigen das Symbol ihres Bausteins. Gebaut wird mit Gesten:
@@ -30,6 +33,8 @@ Datei als Unterpunkten. In der Mitte stehen drei Ansichten derselben Datei:
   - `Entf` entfernt, **Strg+Z** nimmt jede Änderung zurück.
   - Ein Doppelklick auf ein Teil öffnet seine Ebene. Die Leiste über dem Bild führt zurück.
   - „Aufräumen“ ordnet das Bild neu an.
+![Der Text der Datei](bilder/03_code.png)
+
 - **Code**: der Text der Datei in einem Editor mit Vorschlägen beim Tippen,
   Unterstreichungen an Fehlern samt Korrekturvorschlag und einer **Kurzreferenz** des
   Formats zum Einfügen. Gespeichert wird nach einer Tipp-Pause, sobald der Text keinen
@@ -37,6 +42,10 @@ Datei als Unterpunkten. In der Mitte stehen drei Ansichten derselben Datei:
 - **Punkte**: eine Tabelle mit den Größen als Zeilen und den Punkten des Modells als
   Spalten. Darunter stehen die Kataloge mit ihren Zeilen. Zellen, Zeilen und Spalten lassen
   sich direkt ändern.
+
+Eine **Skizze** (Abschnitt `sketch`) öffnet sich mit Doppelklick in ihrem eigenen Werkzeug:
+Punkte, Linien, Bögen und Kreise zeichnen, Bedingungen setzen, Maße an Größen binden. Ihre
+Ergebnisse (Fläche, Flächenmomente …) sind im Modell Größen wie alle anderen.
 
 Rechts zeigt **Eigenschaften** das gewählte Element: Name, Einheit, Art, Bereich, Formel. Ohne
 Wahl steht dort eine Bilanz der Ebene (wie viele Größen, Gleichungen und Nachweise, wie viele
@@ -48,13 +57,14 @@ Werkbank Änderungen an der Datei von außen sofort.
 
 ## Fragen
 
-![Eine Frage mit Antwort](bilder/06_gespeicherte_frage.png)
+![Eine Frage mit Antwort](bilder/01_frage_mit_bild.png)
 
 Eine Frage sagt, welche Größen **bekannt** (mit Wert) und welche **gesucht** sind, und welche
 **Nachweise** die Antwort prüfen soll. So stellt man sie:
 
-- links in der Spalte **Frage**: Größe suchen, Rolle wählen, Wert eintragen,
-- oder im Bild eine Größe anklicken,
+- links in der Spalte **Frage**: Größe suchen, Rolle wählen, Wert eintragen; bei Teilen
+  auch für alle Größen eines Teils auf einmal,
+- oder im Bild unter der Antwort eine Größe anklicken,
 - oder über **Strg+K**,
 - oder aus den Vorschlägen, wenn das Modell gespeicherte Fragen mitbringt.
 
@@ -67,33 +77,37 @@ und schlägt vor, welche Größe man noch bekannt geben könnte.
 
 ### Die Antwort
 
-Oben stehen die gesuchten Werte und der **maßgebende Nachweis**. Im Bild stehen die Werte an
-den Größen, an jedem Nachweis ein Balken mit seiner Auslastung. Rechts gibt es fünf Reiter:
+Oben stehen die gesuchten Werte und die **Nachweise** mit ihrer Auslastung, darunter das Bild
+der Ebene mit den Rollen und Werten der Frage. Rechts unter **Werkzeuge** gibt es vier
+Reiter, links neben „Frage“ den Reiter **Bestes**:
 
 | Reiter | Inhalt |
 | --- | --- |
 | **Einfluss** | Matrix der lokalen Exponenten: Um wie viel Prozent ändert sich jede gesuchte Größe, wenn ein Eingang um 1 % steigt? Das ist der Kern der Intuition: Was groß ist, treibt das Ergebnis. |
-| **Nachweise** | Auslastung jedes Nachweises; 100 % ist die Grenze. |
+| **Reichweite** | Wie weit sich jeder Eingang bewegen lässt, bis ein Nachweis kippt. |
 | **Rechengang** | Wie die Zahl entsteht, Block für Block mit eingesetzten Werten und dem Potenzgesetz am Arbeitspunkt. |
-| **Bestes** | Vorschlag der Optimierung: Ziel und erlaubte Größen stehen in der Frage unter „Optimierung“, alle Nachweise werden eingehalten, auch über mehrere Auslegungsfälle. |
 | **Rechnung** | Was gerechnet wurde: Ausschnitt des Modells, Startwerte, gewählte Fälle, Hinweise. |
 
-Unten zeigt der **Verlauf** eine gesuchte Größe über einem Eingang, mit den Grenzen der
-Nachweise als Flächen. Den Punkt im Verlauf kann man ziehen. Den Verlauf öffnet ein Klick auf
-eine Zeile in „Einfluss“ oder auf eine bekannte Größe.
+**Bestes** schlägt einen Arbeitspunkt vor: Ziel und optimierte Größen mit Suchbereich
+wählen, alle Nachweise werden eingehalten, auch über mehrere Auslegungsfälle. „als
+Arbeitspunkt übernehmen“ setzt die Werte in die Frage.
 
-Die Ansicht **Rechenweg** in der Mitte zeigt den Ausschnitt des Modells, den die Frage
-braucht: von den bekannten Größen links Schritt für Schritt zu den gesuchten.
+![Bestes](bilder/05_bestes.png)
+
+Unten zeigt der **Verlauf** alle gesuchten Größen über einem Eingang, mit den Grenzen der
+Nachweise. Das Fadenkreuz nennt die Werte, ein Klick setzt den Eingang dorthin. Hat das
+Modell Verläufe über einen Ort oder die Zeit (`domain`, `field`), zeigt die Antwort sie als
+Kurven, mit Band, wenn Eingänge unsicher sind oder über einem Bereich liegen.
+
+![Verläufe über x](bilder/07_verlauf_ueber_x.png)
 
 ### Streuung und Bereiche
 
-![Streubereich](bilder/07_streubereich.png)
+![Bereich und Streuung](bilder/06_bereich_und_streuung.png)
 
 Ist eine Größe im Modell `unsicher`, zeigt die Antwort zu jedem Wert, wie weit er streut, und
 in „Einfluss“, welcher Eingang wie viel zur Streuung beiträgt. Ein Nachweis ist dann
 entweder sicher, nur am Wert oder gar nicht erfüllt.
-
-![Frage über einen Bereich](bilder/08_frage_ueber_bereich.png)
 
 Eine bekannte Größe kann statt eines Werts einen **Bereich** bekommen (Rolle „über
 Bereich“). wirknetz sucht dann die schlechteste Stelle jedes Nachweises im ganzen Bereich.
@@ -102,7 +116,8 @@ Bereich“). wirknetz sucht dann die schlechteste Stelle jedes Nachweises im gan
 ### Kataloge und ganze Zahlen
 
 Hat eine Frage einen Katalog (Werkstoff, Normteil), rechnet wirknetz jede Zeile durch und
-zeigt das Ergebnis je Zeile, oder man wählt eine Zeile fest. Größen, die nur ganze Werte oder
+zeigt das Ergebnis je Zeile samt der ersten Zeile, die alle Nachweise erfüllt, oder man
+wählt eine Zeile fest. Größen, die nur ganze Werte oder
 Werte einer Reihe annehmen, rechnet die Antwort stetig und nennt die Nachbarn.
 
 ### Frühe Auslegung
@@ -112,6 +127,6 @@ Antwort Tendenzen (steigt oder fällt) statt Zahlen und sagt, was für Zahlen no
 
 ## Abgleich mit Messdaten
 
-Hat ein Modell eine Datenreihe (`daten`), führt „Abgleich mit einer Datenreihe“ in der Frage
-zu einer eigenen Seite. Dort legt man fest, welche Spalten gemessen und welche Größen
-anzupassen sind, und wirknetz passt diese Größen an die Messungen an.
+Datenreihen (`daten`) liest der Kern, und der Dienst kann Größen an Messungen anpassen. Die
+Desktop-App hat dafür noch keine Ansicht; das Anpassen geht bis dahin in einem externen
+Werkzeug.

@@ -1,6 +1,5 @@
 //! Zeichnen der Knoten des Ebenenbilds als SVG aus Rust: Größe, Block, Auswahl/Katalog,
-//! Teil (Kasten mit Plätzen oder Symbol) und Werkzeug, wie in der Leptos-Oberfläche
-//! (`OMEdit` als Vorbild). Die Bauteile bekommen nur Werte; was gewählt ist und wo der Zeiger
+//! Teil (Kasten mit Plätzen oder Symbol) und Werkzeug (`OMEdit` als Vorbild). Die Bauteile bekommen nur Werte; was gewählt ist und wo der Zeiger
 //! steht, rechnet das Bild. Ereignisse hängen nicht an den Formen: Treffer prüft
 //! [`super::treffer`].
 

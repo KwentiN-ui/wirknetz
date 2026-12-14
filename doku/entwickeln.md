@@ -2,11 +2,13 @@
 
 ## Grundsätze
 
-- **Gerechnet wird nur auf dem Server.** Der Kern (`kern`) und der Dienst (`dienst`) kommen
-  nie in die WASM-Datei des Browsers. Die CI prüft das am Abhängigkeitsbaum von `browser`. Nur der
-  kleine Einheitenleser (`einheit`) darf hinein: Er rechnet Eingaben wie `3 mm` um.
+- **Die Ansicht wartet nie.** Die App ruft `dienst` direkt auf, immer auf einem Arbeitsfaden;
+  gerechnet wird nie im Faden der Oberfläche.
+- **Blitz-tauglich.** Kein `web-sys`, kein JavaScript außer in `app/src/code/` (Codeansicht),
+  Eingaben über `app::feld`, Zeichnen und Ziehen in Rust, schlichtes CSS. So kann die App
+  später auf Dioxus Native wechseln.
 - **Die Ansicht zeigt nie alles.** Keine Liste, deren Länge mit dem Modell wächst, wird
-  vollständig gezeichnet. Listen kommen begrenzt vom Server und nennen ihre Gesamtzahl.
+  vollständig gezeichnet. Listen kommen begrenzt vom Dienst und nennen ihre Gesamtzahl.
   Modelle mit Tausenden Größen sollen flüssig bleiben.
 - **Keine Panik außerhalb von Tests.** `unwrap`, `expect`, `panic!`, Indexzugriff mit `[]`,
   `todo!`, `unimplemented!` und `unreachable!` sind per Clippy verboten, `unsafe` ebenso.
@@ -18,7 +20,7 @@
 - **Jeder Text für Menschen steht deutsch und englisch** (Crate `sprache`). Kern, Protokoll
   und Dienst schreiben Meldungen mit `t!(de, en)` und `schreibe!(f, de, en, …)` (im Kern
   auch `formatiere!` und `schreibe_zeile!`); die Sprache kommt aus `wirknetz_sprache::jetzt()`,
-  die der Server je Anfrage mit `mit` setzt. Fehlt eine Übersetzung, baut der Code nicht.
+  die die App setzt (oder `mit` für einen Abschnitt). Fehlt eine Übersetzung, baut der Code nicht.
   Was der Dienst aufhebt (Meldungen einer Datei), hält er als `Beide<T>` in jeder Sprache.
   Code liest nie den Satz einer Meldung, um etwas zu entscheiden, sondern ihre Art.
 
@@ -30,8 +32,7 @@ cargo clippy --all-targets
 cargo fmt --all --check
 ```
 
-Seit es die Desktop-App (`app`) gibt, braucht der Bau des ganzen Arbeitsbereichs unter
-Linux die Bibliotheken der Webview:
+Der Bau des ganzen Arbeitsbereichs braucht unter Linux die Bibliotheken der Webview:
 
 ```sh
 sudo apt install libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev
@@ -41,9 +42,8 @@ Unter Windows ist nichts nötig (WebView2 gehört zu Windows 10 und 11).
 
 ## Desktop-App bauen und starten
 
-Die neue Oberfläche ist eine Desktop-App in Dioxus (Crate `app`, Programm `wirknetz`). Sie
-rechnet selbst, ohne Server und ohne Browser. Bauen und starten, unter Linux und Windows
-gleich:
+Die Oberfläche ist eine Desktop-App in Dioxus (Crate `app`, Programm `wirknetz`). Sie
+rechnet selbst, ohne Netz. Bauen und starten, unter Linux und Windows gleich:
 
 ```sh
 cargo run -p app --release                 # leeres Fenster, Ordner wählen
@@ -51,8 +51,8 @@ cargo run -p app --release -- modelle      # mit diesem Ordner als Projekt
 cargo run -p app --release -- modelle/kran_zahlen.wn   # Ordner der Datei, Datei offen
 ```
 
-Ohne Argument öffnet die App den zuletzt geöffneten Ordner, sonst die Startseite. Sprache
-und zuletzt geöffnete Ordner stehen in `einstellungen.txt` im Konfigurationsverzeichnis
+Ohne Argument öffnet die App den zuletzt geöffneten Ordner, sonst die Startseite. Sprache,
+zuletzt geöffnete Ordner sowie Größe und Lage des Fensters (`app/src/fensterlage.rs`) stehen in `einstellungen.txt` im Konfigurationsverzeichnis
 (`~/.config/wirknetz/`, unter Windows `%APPDATA%\wirknetz\`).
 
 Aufbau der App: Der Zustand eines Fensters (`Fensterzustand` in `app/src/fenster.rs`:
@@ -63,8 +63,7 @@ Stand des Ordners, Antworten auf ältere Schlüssel werden verworfen. Logik der 
 reine Funktionen schreiben, damit sie ohne Fenster testbar ist.
 
 Installer (Windows-MSI, Linux-AppImage) baut der Workflow **Installer** (Actions →
-Installer → Run workflow, auf jedem Zweig; die Dateien liegen danach als Artefakte am Lauf).
-Der Release-Workflow hängt beide an jedes Release. Lokal geht es mit der Dioxus-CLI in der
+Installer → Run workflow, auf jedem Zweig; die Dateien liegen danach als Artefakte am Lauf). Lokal geht es mit der Dioxus-CLI in der
 Version aus `.github/workflows/installer.yml`:
 
 ```sh
@@ -81,8 +80,15 @@ signiert: Windows warnt beim ersten Start (SmartScreen, „Weitere Informationen
 „Trotzdem ausführen"). Die AppImage ordnet `.wn` erst zu, wenn sie ins System eingebunden
 ist (etwa mit AppImageLauncher).
 
-Die Leptos-Oberfläche (`oberflaeche`, `browser`, `server`) bleibt bis zum Ende des Neubaus
-lauffähig und unverändert.
+## Release
+
+Actions → **Release** → Run workflow, Stufe patch, minor oder major. Der Workflow erhöht die
+Version des Arbeitsbereichs, baut je System ein portables Archiv (`wirknetz` + `modelle/` +
+LICENSE + README) und die Installer, und erst wenn alles gebaut ist, committet er die
+Version auf main, setzt den Tag `vX.Y.Z` und legt das GitHub Release mit allen vier Dateien
+an. Schlägt ein Bau fehl, bleibt main unberührt. Mit Haken **Probelauf** oder auf einem
+anderen Zweig als main baut er nur (Dateien als Artefakte des Laufs) und veröffentlicht
+nichts. Die alte Leptos-Oberfläche mit Server liegt zum Nachschlagen in Commit `8a521c3`.
 
 ## Tests
 
@@ -152,34 +158,15 @@ Was je Werkzeug verschieden ist, steht in einem `enum` je Art im gemeinsamen Ums
    `ziehe_werkzeug`. Kopf, Zeilen, Ergebnisse mit Werten, Meldungen an Zeilen,
    Bindungen, Freiheitsgrade und das Lösen nahe der Zeichnung sind gemeinsam. Die
    Wertquelle (Zeichnung oder eine gespeicherte Frage) ist es auch.
-3. **Oberfläche**: ein Modul mit der Arbeitsfläche (Vorbild `oberflaeche/src/skizze.rs`)
-   und ein `Registereintrag`: Name, Symbol, Knöpfe der Werkzeugleiste (Modus, Handlung,
-   Schalter, je mit Taste) und `flaeche`. Dazu ein Zweig in `werkzeugrahmen::eintrag`.
+3. **App** (`app/src/werkzeuge/`): ein Zweig in `eintrag(art)` (Name, Symbol, Fläche,
+   Leiste, Tasten) und in `Sicht` (was das Werkzeug im Fenster behält), dazu ein Modul mit
+   der Arbeitsfläche (Vorbild `app/src/werkzeuge/skizze/`). Der Compiler zeigt den Rest.
 
-Der Rahmen (`oberflaeche/src/werkzeugrahmen.rs`) bringt für alle Werkzeuge mit:
-
-- den Reiter in der Werkbank (`?ansicht=werkzeug&werkzeug=Name`) und den Eintrag im Baum,
-- den Kopf mit Titel, Einheit, Beschreibung und Freiheitsgraden,
-- die Wertquelle,
-- Rückgängig und Wiederholen über den Text (Strg+Z, Strg+Y),
-- die Werkzeugleiste mit Tasten,
-- den Dialog „Maß binden“ (`Werkzeugkontext::binden`). Er bindet an eine Größe oder legt
-  eine neue an.
-- die Ergebnisliste (Beschreibung vor dem Formelzeichen) und die gebundenen Größen,
-- die Meldungen des Kerns an den gewählten Zeilen.
-
-Die Arbeitsfläche schickt alles über den `Werkzeugkontext`: `sende`, `sende_alle`, `ziehe`
-und `ziehen_vorbei`. Sie meldet ihre möglichen Handlungen (`moeglich`) und die gewählten
-Zeilen (`gewaehlt`).
-
-## Entwickeln mit Neuladen
-
-```sh
-cargo leptos watch
-```
-
-baut bei jeder Änderung neu (Server auf <http://127.0.0.1:3000>). Liegt `target/site/pkg`
-neben dem Aufruf, liefert der Server WASM und CSS von dort statt aus der eingebetteten Kopie.
+Der Rahmen (`app/src/werkzeuge/mod.rs`) bringt für alle Werkzeuge mit: Kopf mit Name,
+Bestimmtheit und Wertquelle (Zeichnung, Frage, Punkt), Rückgängig und Wiederholen über den
+Text, die Werkzeugliste, Ergebnisse und Bindungen (Beschreibung vor dem Formelzeichen), den
+Dialog „Maß setzen oder binden“ (`binden.rs`) und die Meldungen des Kerns an den Zeilen.
+Jede Geste ist ein `Werkzeugbefehl` über `aendern::fuehre`.
 
 ## Codeansicht (CodeMirror)
 

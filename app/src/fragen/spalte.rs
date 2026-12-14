@@ -880,8 +880,7 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
         |k| k.map(daten::suche_nachweise),
     );
     // Nachweise, die sich mit der Frage zusätzlich auswerten lassen: ein Klick nimmt sie auf
-    // (die alte Oberfläche nahm sie bei jeder neuen Gestalt von selbst auf; hier ändert sich
-    // die Frage nur auf Klick).
+    // (nicht von selbst: die Frage ändert sich nur auf Klick).
     let passend = use_abfrage(
         move || {
             let s = lage.stand()?;

@@ -5,7 +5,7 @@ ein Gefühl dafür geben, wie in einem verzweigten Modell Ursache und Wirkung zu
 Welche Größe treibt das Ergebnis, welcher Nachweis wird knapp, was passiert, wenn ich hier
 etwas ändere? Die Physik ist kompliziert genug, also soll das Werkzeug dabei nicht im Weg stehen.
 
-![Eine Frage an das Modell eines Seilkraft-Messgeräts: links die Frage, in der Mitte das Bild des Modells mit Werten und Auslastung der Nachweise, rechts der Einfluss jedes Eingangs auf jede gesuchte Größe](doku/bilder/06_gespeicherte_frage.png)
+![Eine Frage an das Modell einer zweistufigen Getriebekette: links die Frage mit Schiebern, in der Mitte Ergebnis, Nachweis und das Bild des Modells mit Werten, rechts der Einfluss jedes Eingangs auf die gesuchte Größe](doku/bilder/01_frage_mit_bild.png)
 
 ## Die Idee
 
@@ -67,7 +67,7 @@ question Auslegung "Durchmesser für die Last bei gewählter Spannung"
 end
 ```
 
-Mehr dazu in [doku/textformat.md](doku/textformat.md). Die Oberfläche schreibt dasselbe
+Mehr dazu in [doku/textformat.md](doku/textformat.md). Die App schreibt dasselbe
 Format: Was im Bild gebaut wird, steht danach als lesbarer Text in der Datei, und eine Datei,
 die im Editor geändert wird, erscheint sofort im Bild.
 
@@ -75,82 +75,75 @@ die im Editor geändert wird, erscheint sofort im Bild.
 
 | | |
 | --- | --- |
-| ![Bauen im Bild: Größen und Blöcke eines Brückenkrans als Netz](doku/bilder/02_bauen_im_bild.png) | ![Teile mit eigenem Symbol und Anschlüssen](doku/bilder/03_teile_mit_symbol.png) |
-| **Bauen im Bild**: Größen und Blöcke eines Brückenkrans als Netz | **Teile** aus Bausteinen, mit Symbol und Anschlüssen |
-| ![Punkte und Kataloge als Tabelle](doku/bilder/05_punkte_und_kataloge_im_gitter.png) | ![Einstieg ohne Frage mit Vorschlägen](doku/bilder/01_einstieg_vorschlaege.png) |
-| **Punkte und Kataloge** als Tabelle bearbeiten | **Einstieg**: Vorschläge, was man das Modell fragen kann |
-| ![Streubereich einer Antwort mit unsicheren Eingängen](doku/bilder/07_streubereich.png) | ![Frage über einen Bereich: wo ist ein Nachweis nicht erfüllt](doku/bilder/08_frage_ueber_bereich.png) |
-| **Streuung**: Band der Antwort bei unsicherem Werkstoff | **Frage über einen Bereich**: die schlechteste Stelle eines Nachweises |
+| ![Bauen im Bild: Teile mit Anschlüssen und Größen einer Getriebekette](doku/bilder/02_bauen_ebene.png) | ![Der Text der Datei im Editor](doku/bilder/03_code.png) |
+| **Bauen im Bild**: Größen, Blöcke und Teile mit Anschlüssen | **Code**: derselbe Stand als Text, mit Vorschlägen und Kurzreferenz |
+| ![Punkte als Tabelle](doku/bilder/04_punkte.png) | ![Vorschlag der Optimierung](doku/bilder/05_bestes.png) |
+| **Punkte und Kataloge** als Tabelle bearbeiten | **Bestes**: Vorschlag unter allen Nachweisen |
+| ![Frage über einen Bereich mit Streuung](doku/bilder/06_bereich_und_streuung.png) | ![Verläufe über den Ort eines Balkens mit Band](doku/bilder/07_verlauf_ueber_x.png) |
+| **Bereich und Streuung**: die schlechteste Stelle eines Nachweises | **Verläufe über x**: Biegelinie eines Balkens mit Band der unsicheren Eingänge |
 
-## Bauen und Starten
+## Installieren
 
-wirknetz ist in Rust geschrieben. Die Oberfläche läuft im Browser (Leptos, als WebAssembly),
-gerechnet wird ausschließlich auf einem lokalen Server: ein natives Programm, das die
-Modelldateien eines Ordners liest, beobachtet und schreibt. Der Browser bekommt nur den
-Ausschnitt, den er anzeigt.
+wirknetz ist eine Desktop-App für Windows und Linux. Unter
+[Releases](https://github.com/KwentiN-ui/wirknetz/releases) liegen je Version:
 
-Voraussetzung ist [`rustup`](https://rustup.rs). Die passende Toolchain (Rust 1.97) steht in
-`rust-toolchain.toml` und wird beim ersten Aufruf von selbst geholt.
+- **Windows**: `Wirknetz_<Version>_x64.msi` installieren. Der Installer ist nicht
+  signiert; Windows warnt beim ersten Start (SmartScreen: „Weitere Informationen“ →
+  „Trotzdem ausführen“). Danach öffnet ein Doppelklick auf eine `.wn`-Datei wirknetz.
+- **Linux**: `wirknetz_<Version>_x86_64.AppImage` ausführbar machen (`chmod +x`) und starten.
+  Mit AppImageLauncher eingebunden, öffnet sie auch `.wn`-Dateien.
+- **Portabel**: `wirknetz-<Version>-windows-x86_64.zip` bzw. `…-linux-x86_64.tar.gz`
+  entpacken; darin liegen das Programm `wirknetz`, die Beispielmodelle `modelle/`, LICENSE
+  und README. Unter Linux braucht das Programm WebKitGTK 4.1 und GTK 3 (unter Debian/Ubuntu
+  `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`), die AppImage bringt sie mit.
 
-**Fertig gebaut:** Unter [Releases](https://github.com/KwentiN-ui/wirknetz/releases) liegt
-wirknetz für Linux und Windows. Archiv entpacken und `starten.sh` bzw. `starten.cmd`
-ausführen; der Server startet mit den Beispielmodellen auf <http://127.0.0.1:3000>.
-
-**Selbst bauen unter Linux und macOS:**
-
-```sh
-./starten.sh
-```
-
-Das Skript installiert beim ersten Mal `cargo-leptos` 0.3.12 und das WASM-Ziel, baut alles
-und startet den Server mit den Beispielmodellen aus `modelle/` auf <http://127.0.0.1:3000>.
-Weitere Argumente gehen an den Server, etwa `./starten.sh --adresse 127.0.0.1:8080`.
-
-**Windows** (PowerShell), oder Schritt für Schritt auf jedem System:
+**Aus den Quellen** mit [`rustup`](https://rustup.rs) (die Toolchain aus
+`rust-toolchain.toml` holt Cargo beim ersten Aufruf selbst). Unter Linux zuerst
+`sudo apt install libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev`, unter Windows ist nichts
+nötig (WebView2 gehört zu Windows 10 und 11):
 
 ```sh
-cargo install cargo-leptos --version 0.3.12 --locked   # einmalig
-rustup target add wasm32-unknown-unknown               # einmalig
-cargo leptos build --release --precompress
-./target/release/wirknetz-server --modelle modelle
+cargo run -p app --release -- modelle
 ```
 
-Der Server bettet WASM, CSS und Editor ein. `target/release/wirknetz-server` läuft danach
-auch allein, an jedem Ort und mit jedem Modellordner:
+## Projekte
+
+Ein Projekt ist ein **Ordner mit `.wn`-Dateien** (auch in Unterordnern, Bibliotheken mit
+Bausteinen eingeschlossen). wirknetz öffnet ihn, liest alle Dateien und schreibt jede
+Änderung sofort als Text zurück. Ändert sich eine Datei von außen, etwa durch `git pull`
+oder einen anderen Editor, übernimmt die App den neuen Stand. So lassen sich Projekte
+einfach mit **git** versionieren, vergleichen und zusammenführen: Es gibt keine Datenbank
+und keine Binärdateien.
 
 ```text
-wirknetz-server --modelle <Ordner> [--adresse 127.0.0.1:3000] [--nur-lesen]
+wirknetz                    # zuletzt geöffneter Ordner, sonst die Startseite
+wirknetz pfad/zum/projekt   # diesen Ordner öffnen
+wirknetz pfad/modell.wn     # den Ordner der Datei öffnen, die Datei vorn
 ```
 
-- `--modelle`: Ordner mit `.wn`-Dateien (auch in Unterordnern). Änderungen an den Dateien
-  von außen, etwa aus einem anderen Editor, übernimmt der Server sofort.
-- `--adresse`: Adresse und Port, Vorgabe `127.0.0.1:3000`.
-- `--nur-lesen`: Die Oberfläche kann nichts speichern.
+Die Startseite nennt die zuletzt geöffneten Ordner. Sprache (Deutsch/Englisch), diese Liste
+sowie Größe und Lage des Fensters stehen in `einstellungen.txt` im Konfigurationsverzeichnis
+(`~/.config/wirknetz/`, unter Windows `%APPDATA%\wirknetz\`).
 
-> [!WARNING]
-> Der Server hat keine Anmeldung und schreibt in den Modellordner. Er hört daher
-> standardmäßig nur auf `127.0.0.1`. Bitte nicht ohne Schutz auf eine öffentliche Adresse
-> legen.
-
-Wie man mit der Oberfläche arbeitet, steht in [doku/bedienung.md](doku/bedienung.md).
+Wie man mit der App arbeitet, steht in [doku/bedienung.md](doku/bedienung.md).
 
 ## Aufbau
 
 | Crate | Aufgabe |
 | --- | --- |
 | `kern` | Rechenkern: Formeln, Modell, Textformat, Strukturanalyse, Rechnen, Antwort, Optimierung. Keine Ein- und Ausgabe. |
-| `einheit` | Einheiten lesen, Dimension, Umrechnung. Ohne Kern, damit auch der Browser `3 mm` umrechnen kann. |
-| `protokoll` | Datentypen auf der Leitung zwischen Server und Browser (serde), ohne Kern. |
-| `dienst` | Hält die Modelle, übersetzt Protokoll in Kern-Aufrufe und zurück, rechnet die Lage des Bilds. Nur nativ. |
-| `oberflaeche` | Leptos-Komponenten und Server-Funktionen. |
-| `browser` | Einstieg für die Hydration im Browser (WASM). Kern und Dienst kommen darin nicht vor. |
-| `server` | Programm `wirknetz-server`: axum, Leptos-Routen, eingebettete Dateien, Modellordner. |
+| `einheit` | Einheiten lesen, Dimension, Umrechnung. Ohne Kern. |
+| `sprache` | Texte für Menschen in Deutsch und Englisch (`t!(de, en)`). |
+| `protokoll` | Datentypen zwischen App und Dienst, ohne Kern. |
+| `dienst` | Hält die Dateien eines Projekts, übersetzt Protokoll in Kern-Aufrufe und zurück, rechnet die Lage des Bilds. |
+| `platte` | Der Projektordner auf der Platte: lesen, über eine Zwischendatei schreiben, beobachten. |
+| `app` | Die Desktop-App (Dioxus), Programm `wirknetz`. Ruft `dienst` direkt auf, ohne Netz. |
 
 Weiteres im Verzeichnis `doku/`:
 
 - [doku/textformat.md](doku/textformat.md): das Textformat `.wn`
-- [doku/bedienung.md](doku/bedienung.md): die Oberfläche
-- [doku/entwickeln.md](doku/entwickeln.md): Regeln im Code, Tests, CI und Klickfolgen im Browser
+- [doku/bedienung.md](doku/bedienung.md): die App
+- [doku/entwickeln.md](doku/entwickeln.md): Regeln im Code, Tests, CI, Installer und Release
 
 ## Lizenz
 

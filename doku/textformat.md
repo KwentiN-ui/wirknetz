@@ -361,7 +361,7 @@ Formen sind `rect`, `ellipse`, `line`, `polygon` und `text`; `rect`, `ellipse` u
 ## Lage im Bild
 
 Wo die Elemente einer Ebene im Bild stehen, steht im Abschnitt `layout`. Die Oberfläche
-schreibt ihn beim Verschieben selbst. Fehlt er, ordnet der Server das Bild selbst an. Das
+schreibt ihn beim Verschieben selbst. Fehlt er, ordnet die App das Bild selbst an. Das
 Modell rechnet mit und ohne Abschnitt gleich.
 
 ```text

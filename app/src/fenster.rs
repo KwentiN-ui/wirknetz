@@ -1,7 +1,7 @@
 //! Ein Fenster der App: sein Zustand und sein Aufbau (Kopfleiste über der Arbeitsfläche).
 //!
-//! Was in der Leptos-Oberfläche in der Adresse stand (Vorwahl, offene Datei, Auswahl), ist
-//! hier ein typisierter Zustand je Fenster ([`Fensterzustand`]). Er liegt über dem Wechsel
+//! Vorwahl, offene Datei, Auswahl und alles Weitere, was die Ansicht zeigt, ist ein
+//! typisierter Zustand je Fenster ([`Fensterzustand`]). Er liegt über dem Wechsel
 //! der Sprache, der alles darunter neu zeichnet: Was einen Sprachwechsel überleben soll,
 //! gehört hierher, nicht in lokale Signale einer Ansicht.
 
@@ -178,6 +178,8 @@ pub fn Fenster() -> Element {
             oeffne(zustand, ziel);
         }
     });
+    // Größe und Lage des Fensters: beim Start prüfen, beim Schließen merken.
+    crate::fensterlage::use_fensterlage();
     // Fenstertitel: Datei und Projekt.
     use_effect(move || {
         let titel = match &*zustand.projekt.read() {

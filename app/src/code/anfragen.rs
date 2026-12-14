@@ -1,7 +1,6 @@
 //! Was der Editor beim Tippen selbst fragt (Vorschläge, Auskunft, Korrekturen,
-//! Formatieren, Schlüsselwörter) und wie `dienst` es beantwortet. Dieselben Anfragen, die
-//! in der Leptos-Oberfläche als `/api/editor_…` über HTTP gingen; hier ein direkter Aufruf
-//! auf einem Arbeitsfaden.
+//! Formatieren, Schlüsselwörter) und wie `dienst` es beantwortet: ein direkter Aufruf auf
+//! einem Arbeitsfaden.
 
 use dienst::Bestand;
 use protokoll::{EditorOrt, PruefAnfrage};

@@ -1,5 +1,4 @@
-/* Werkzeuge und Skizze (app/src/werkzeuge). Aus stil/wirknetz.css der Leptos-Oberfläche
-   übernommen. Formen sind für den Zeiger durchsichtig: EINE Fläche nimmt die Ereignisse ab,
+/* Werkzeuge und Skizze (app/src/werkzeuge). Formen sind für den Zeiger durchsichtig: EINE Fläche nimmt die Ereignisse ab,
    Treffer rechnet Rust. */
 .werkzeug-ansicht { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .werkzeug-kopf { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--linie); flex-wrap: nowrap; min-width: 0; }
