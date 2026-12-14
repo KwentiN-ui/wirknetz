@@ -311,6 +311,16 @@ pub enum Aenderungsfehler {
         /// Der Name auf der Ebene.
         aussen: String,
     },
+    /// Ein Anschluss mit Art (`port a: Flange`) soll etwas anderem als einem Anschluss
+    /// derselben Art gleichgesetzt werden; `None` steht für eine Größe ohne Art.
+    AnschlussartUngleich {
+        /// Der Name im Baustein (oder der Anschluss des ersten Teils).
+        innen: String,
+        /// Der Name auf der Ebene (oder der Anschluss des zweiten Teils).
+        aussen: String,
+        /// Die Art innen und die außen.
+        arten: Box<[Option<String>; 2]>,
+    },
     /// Die Größe im Baustein und die Größe, der sie gleichgesetzt werden soll, haben
     /// verschiedene Einheiten.
     EinheitUngleich {
@@ -566,6 +576,30 @@ impl fmt::Display for Aenderungsfehler {
                 "\"{innen}\" und \"{aussen}\": eine Größe und eine Auswahl lassen sich nicht gleichsetzen",
                 "\"{innen}\" and \"{aussen}\": a quantity and a choice cannot be equated"
             ),
+            Self::AnschlussartUngleich {
+                innen,
+                aussen,
+                arten,
+            } => {
+                let [art_innen, art_aussen] = arten.as_ref();
+                match (art_innen, art_aussen) {
+                    (Some(a), Some(b)) => schreibe!(
+                        f,
+                        "\"{innen}\" ist ein Anschluss der Art {a}, \"{aussen}\" einer der Art {b}; nur gleiche Arten lassen sich verbinden",
+                        "\"{innen}\" is a connector of kind {a}, \"{aussen}\" one of kind {b}; only equal kinds can be connected"
+                    ),
+                    (Some(a), None) | (None, Some(a)) => schreibe!(
+                        f,
+                        "\"{innen}\" und \"{aussen}\": ein Anschluss der Art {a} lässt sich nur mit einem Anschluss derselben Art verbinden",
+                        "\"{innen}\" and \"{aussen}\": a connector of kind {a} can only be connected to a connector of the same kind"
+                    ),
+                    (None, None) => schreibe!(
+                        f,
+                        "\"{innen}\" und \"{aussen}\" lassen sich nicht verbinden",
+                        "\"{innen}\" and \"{aussen}\" cannot be connected"
+                    ),
+                }
+            }
             Self::EinheitUngleich {
                 innen,
                 aussen,

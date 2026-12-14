@@ -265,6 +265,23 @@ impl From<Aenderungsfehler> for Umbaufehler {
 /// und seine Stellen mit ihrer Länge.
 type Aussenpfad = (String, usize, Vec<(Stelle, usize)>);
 
+/// Ein Anschluss mit Art eines Teils der Menge, den eine Übergabe außen nennt.
+#[derive(Clone)]
+struct Durchreichen {
+    /// Der Pfad, wie er dasteht (`f2.b`).
+    geschrieben: String,
+    /// Seine Länge in Zeichen.
+    laenge: usize,
+    /// Der Platz des Teils der Menge.
+    teil: usize,
+    /// Der Anschluss im Teil, wie er dasteht (`b`).
+    glied: String,
+    /// Art und Beschreibung hinter dem Doppelpunkt seiner Zeile.
+    hinter: String,
+    /// Wo der Pfad außen steht, mit Länge.
+    stellen: Vec<(Stelle, usize)>,
+}
+
 /// Eine Ersetzung in einer Zeile: Spalte (ab 1, in Zeichen), Länge in Zeichen, neuer Text.
 type Ersetzung = (usize, usize, String);
 
@@ -412,6 +429,49 @@ impl<'q> Lage<'q> {
     /// Ob das Stück ein Punkt oder eine Frage ist: Sie nennen eine Größe im Baustein über
     /// einen Pfad und machen sie nicht zum Anschluss (Punkte und Fragen gehen nicht durch
     /// den Rand eines Teils).
+    /// Ob das Vorkommen `nummer` an der Stelle `stelle` in der Teilzeile `quelle` außen
+    /// eine Übergabe an einen Anschluss mit Art des Teils `ziel` der Menge ist, den das
+    /// Teil selbst noch nicht übergeben bekommt: Dann reicht der neue Baustein ihn durch.
+    fn durchzureichen(
+        &self,
+        quelle: usize,
+        ziel: usize,
+        nummer: usize,
+        stelle: Stelle,
+    ) -> Option<Durchreichen> {
+        if self.schluessel(quelle)?.art != Elementart::Teil {
+            return None;
+        }
+        let glieder = self.weitere_glieder(nummer);
+        let [glied] = glieder.as_slice() else {
+            return None;
+        };
+        let eintrag = self.v.eintraege.get(glied.eintrag)?;
+        let hinter = self.v.hinter_anschlussart(eintrag)?.to_owned();
+        let laenge = stelle.laenge + 1 + glied.stelle.laenge;
+        let geschrieben: String = self
+            .v
+            .zeile(stelle.zeile)?
+            .chars()
+            .skip(stelle.spalte.saturating_sub(1))
+            .take(laenge)
+            .collect();
+        let (_, name) = geschrieben.split_once('.')?;
+        let text = &self.q.stuecke.get(ziel)?.text;
+        let zeile = Teilzeile::lies(text)?;
+        if zeile.aussen(text, &gefaltet(name)).is_some() {
+            return None;
+        }
+        Some(Durchreichen {
+            glied: name.to_owned(),
+            geschrieben,
+            laenge,
+            teil: ziel,
+            hinter,
+            stellen: Vec::new(),
+        })
+    }
+
     fn weich(&self, stueck: usize) -> bool {
         self.schluessel(stueck)
             .is_some_and(|k| matches!(k.art, Elementart::Punkt | Elementart::Frage))
@@ -583,6 +643,13 @@ impl Quelltext {
     ///   dasselbe (als Kopie ihrer Zeile).
     /// - Nennt etwas in der Menge eine Größe eines Teils außerhalb (`s2.n`), entsteht im
     ///   Baustein ein Anschluss `s2_n`, dem der Pfad übergeben wird.
+    ///   Ist `n` ein Anschluss mit Art (`port n: Flange`), ist es der neue Anschluss auch.
+    /// - Übergibt ein Teil außerhalb einen Anschluss mit Art eines Teils der Menge
+    ///   (`last (a = f2.b)`), reicht der Baustein ihn durch: eigener Anschluss `f2_b`
+    ///   derselben Art, innen dem Teil übergeben (`f2 (b = f2_b)`), außen über das neue
+    ///   Teil genannt (`a = gruppe.f2_b`). Das neue Teil steht dann, wo das erste Teil der
+    ///   Menge stand. Übergibt das Teil der Menge diesen Anschluss schon selbst, bleibt es
+    ///   ein Hindernis wie unten.
     /// - Punkte, die in ein Teil der Menge zeigen (`s1.T`), führen danach durch das neue Teil
     ///   (`gruppe.s1.T`). Nennt ein Block oder eine Übergabe außerhalb eine Größe eines Teils
     ///   der Menge, ist das ein Hindernis: Der Zugriff
@@ -687,6 +754,9 @@ impl Quelltext {
         // Pfade aus der Menge in Teile außerhalb: gefalteter Pfad, wie er dasteht, die
         // Zeile des Anschlusses ohne Namen (über den Eintrag der Größe) und die Stellen.
         let mut pfade: BTreeMap<String, Aussenpfad> = BTreeMap::new();
+        // Übergaben von außen an einen Anschluss mit Art eines Teils der Menge (`a = f2.b`):
+        // Der Baustein reicht ihn als eigenen Anschluss derselben Art durch.
+        let mut durch: BTreeMap<String, Durchreichen> = BTreeMap::new();
         // Pfade von anderen Ebenen dieser Datei auf etwas in der Menge.
         let mut fremd: Vec<(usize, Stelle)> = Vec::new();
         // Verweise von außen (nicht aus Punkten) in Teile der Menge.
@@ -760,6 +830,19 @@ impl Quelltext {
                     name: eintrag.name.clone(),
                     stelle: vorkommen.stelle,
                 }),
+                ((false, true), Info::Teil { .. })
+                    if let Some(weiter) =
+                        lage.durchzureichen(quelle, ziel, nummer, vorkommen.stelle) =>
+                {
+                    durch
+                        .entry(gefaltet(&weiter.geschrieben).into_owned())
+                        .or_insert_with(|| Durchreichen {
+                            stellen: Vec::new(),
+                            ..weiter.clone()
+                        })
+                        .stellen
+                        .push((vorkommen.stelle, weiter.laenge));
+                }
                 ((false, true), Info::Teil { .. }) => {
                     ersetzungen.setze(vorkommen.stelle, 0, format!("{teil}."));
                     umgeschrieben.push(vorkommen.stelle);
@@ -823,15 +906,44 @@ impl Quelltext {
         for (geschrieben, groesse, stellen) in pfade.into_values() {
             let neuer = frei(&geschrieben.replace('.', "_"), &innen_vergeben);
             innen_vergeben.insert(gefaltet(&neuer).into_owned());
-            let Some(vorlage) = v.eintraege.get(groesse).and_then(|e| v.groesse(e)) else {
+            let Some(eintrag) = v.eintraege.get(groesse) else {
                 continue;
             };
-            let zeile = groesse_text(&vorlage.umbenannt(neuer.clone()).mit_anschluss(true));
+            // Ein Anschluss mit Art wird ein Anschluss derselben Art.
+            let zeile = if let Some(hinter) = v.hinter_anschlussart(eintrag) {
+                format!("port {neuer}: {hinter}")
+            } else {
+                let Some(vorlage) = v.groesse(eintrag) else {
+                    continue;
+                };
+                groesse_text(&vorlage.umbenannt(neuer.clone()).mit_anschluss(true))
+            };
             let _ = write!(kopfzeilen, "{EINRUECKUNG}{zeile}{zeilenende}");
             for (stelle, laenge) in stellen {
                 ersetzungen.setze(stelle, laenge, neuer.clone());
             }
             uebergaben.push((neuer, geschrieben));
+        }
+        // Durchgereichte Anschlüsse mit Art: eigener Anschluss, innen an das Teil gebunden,
+        // außen über das neue Teil genannt.
+        let mut innen_binden: HashMap<usize, Vec<(String, String)>> = HashMap::new();
+        let durchgereicht = !durch.is_empty();
+        for weiter in durch.into_values() {
+            let neuer = frei(&weiter.geschrieben.replace('.', "_"), &innen_vergeben);
+            innen_vergeben.insert(gefaltet(&neuer).into_owned());
+            let _ = write!(
+                kopfzeilen,
+                "{EINRUECKUNG}port {neuer}: {}{zeilenende}",
+                weiter.hinter
+            );
+            for (stelle, laenge) in weiter.stellen {
+                ersetzungen.setze(stelle, laenge, format!("{teil}.{neuer}"));
+                umgeschrieben.push(stelle);
+            }
+            innen_binden
+                .entry(weiter.teil)
+                .or_default()
+                .push((weiter.glied, neuer));
         }
         // Die Kopie einer Zeile der Ebene als Anschluss (Größe) oder unverändert (Auswahl).
         let kopie = |platz: usize| -> Option<(String, String)> {
@@ -914,7 +1026,13 @@ impl Quelltext {
                 hinein(&stueck_text(kommentar), &mut rumpf);
                 entfernt.insert(kommentar);
             }
-            hinein(&stueck_text(*platz), &mut rumpf);
+            let mut text = stueck_text(*platz);
+            for (glied, neuer) in innen_binden.get(platz).into_iter().flatten() {
+                if let Some(zeile) = Teilzeile::lies(&text) {
+                    text = zeile.mit(&text, glied, neuer);
+                }
+            }
+            hinein(&text, &mut rumpf);
             if !rumpf.ends_with('\n') {
                 rumpf.push_str(zeilenende);
             }
@@ -989,19 +1107,27 @@ impl Quelltext {
                     && lage.schluessel(*p).is_some_and(|k| arten.contains(&k.art))
             })
         };
-        let ort_teil = letztes(&[Elementart::Teil])
-            .or_else(|| letztes(&[Elementart::Groesse, Elementart::Auswahl]))
-            .map_or_else(
-                || {
-                    let erstes = wandert
-                        .first()
-                        .or(gewaehlt.first())
-                        .copied()
-                        .unwrap_or(ort_baustein);
-                    lage.kommentare_ueber(erstes).start
-                },
-                |p| p + 1,
-            )
+        // Nennen Teile außen einen durchgereichten Anschluss, muss das neue Teil vor ihnen
+        // stehen (ein Teil nennt nur Teile vor ihm): dort, wo das erste Teil der Menge stand.
+        let erstes_teil = wandert
+            .iter()
+            .copied()
+            .find(|p| {
+                lage.schluessel(*p)
+                    .is_some_and(|k| k.art == Elementart::Teil)
+            })
+            .filter(|_| durchgereicht);
+        let ort_teil = erstes_teil
+            .or_else(|| letztes(&[Elementart::Teil]).map(|p| p + 1))
+            .or_else(|| letztes(&[Elementart::Groesse, Elementart::Auswahl]).map(|p| p + 1))
+            .unwrap_or_else(|| {
+                let erstes = wandert
+                    .first()
+                    .or(gewaehlt.first())
+                    .copied()
+                    .unwrap_or(ort_baustein);
+                lage.kommentare_ueber(erstes).start
+            })
             .max(ort_baustein);
 
         // Der neue Text.
