@@ -38,7 +38,7 @@ impl Lesung {
     }
 }
 
-/// Die Texte des Modellordners für `use`, aus Sicht der gelesenen Datei: Pfade relativ
+/// Die Texte des Modellordners für `import`, aus Sicht der gelesenen Datei: Pfade relativ
 /// zu ihrem Ordner.
 pub(crate) struct Ordnerquelle<'a> {
     pub(crate) ordner: &'a str,
@@ -63,7 +63,7 @@ impl wirknetz_kern::Quelle for Ordnerquelle<'_> {
     }
 }
 
-/// Liest die Datei `pfad` mit dem Text `text`; `use` findet die anderen Dateien in
+/// Liest die Datei `pfad` mit dem Text `text`; `import` findet die anderen Dateien in
 /// `texte` (der Text von `pfad` selbst darf dort fehlen oder veraltet sein).
 pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &str>) -> Lesung {
     let quelle = Ordnerquelle {
@@ -331,7 +331,7 @@ fn bauhinweis(
 }
 
 /// Bibliothek, wenn der Text mindestens einen Baustein und außerhalb von Bausteinen nur
-/// `use` hat; sonst Modell (auch leer).
+/// `import` hat; sonst Modell (auch leer).
 fn art(text: &str) -> Dateiart {
     let quelltext = Quelltext::lies(text);
     let mut bausteine = false;

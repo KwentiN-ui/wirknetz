@@ -359,10 +359,7 @@ pub(crate) fn zerlege_import(rest: &str) -> Result<Importzeile<'_>, (&str, Nutze
     Ok(Importzeile { pfad, namen })
 }
 
-fn lies_namen<'t>(
-    liste: &'t str,
-    pfad: &'t str,
-) -> Result<Namen<'t>, (&'t str, NutzeFehler)> {
+fn lies_namen<'t>(liste: &'t str, pfad: &'t str) -> Result<Namen<'t>, (&'t str, NutzeFehler)> {
     if liste.trim() == "*" {
         return Ok(Namen::Alle);
     }
@@ -395,13 +392,17 @@ fn lies_namen<'t>(
     Ok(Namen::Liste(namen))
 }
 
+/// Die Namen einer `import`-Zeile als Bytes in der Datei (`None` für `*`), oder ein Fehler
+/// an einem Stück.
+type Namensstuecke = Result<Option<Vec<(String, usize, usize)>>, (usize, usize, NutzeFehler)>;
+
 /// Eine `import`-Zeile einer Datei: das Stück des Pfads, der aufgelöste Pfad und die
 /// Namen als Bytes in der Datei.
 struct Verweis {
     von: usize,
     bis: usize,
     pfad: Result<String, NutzeFehler>,
-    namen: Result<Option<Vec<(String, usize, usize)>>, (usize, usize, NutzeFehler)>,
+    namen: Namensstuecke,
     /// Die Datei, auf die er zeigt, sobald sie geladen ist.
     ziel: Option<usize>,
 }
@@ -477,7 +478,11 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
                         }
                     }
                     Err((stueck, f)) => {
-                        let stueck = if stueck.is_empty() { zeile.wort } else { stueck };
+                        let stueck = if stueck.is_empty() {
+                            zeile.wort
+                        } else {
+                            stueck
+                        };
                         let von = versatz(text, stueck);
                         Verweis {
                             von,
@@ -595,6 +600,10 @@ impl Quelle for Verbund<'_> {
 /// Pfad `pfad` unter der Wurzel von `quelle`: Ihre `import`-Zeilen gelten relativ zu ihrem
 /// Ordner, und alle Pfade der Ladung zählen ab der Wurzel. Ohne Pfad liegt die Datei in
 /// der Wurzel. Danach stehen je Datei die importierten Bausteine und die gebrauchten fest.
+#[expect(
+    clippy::too_many_lines,
+    reason = "eine Tiefensuche, je Verweis ein Fall"
+)]
 pub(crate) fn lade_in<'t>(
     text: &'t str,
     pfad: &str,
@@ -736,7 +745,12 @@ fn verknuepfe(ladung: &mut Ladung<'_>, verweise: &[Vec<Verweis>]) {
             let mut neue: Vec<(String, usize, usize, Option<usize>, String)> = Vec::new();
             match &verweis.namen {
                 Ok(None) => {
-                    for e in ladung.dateien.get(ziel).map(|g| &g.eigene[..]).unwrap_or_default() {
+                    for e in ladung
+                        .dateien
+                        .get(ziel)
+                        .map(|g| &g.eigene[..])
+                        .unwrap_or_default()
+                    {
                         neue.push((
                             e.gefaltet.clone(),
                             verweis.von,
@@ -776,10 +790,12 @@ fn verknuepfe(ladung: &mut Ladung<'_>, verweise: &[Vec<Verweis>]) {
                     None => eigener.then(|| [pfad_von(fund), pfad_von(datei)]),
                 };
                 if let Some(zwei) = zwei {
-                    ladung.fehler.push(fehler(NutzeFehler::BausteinInZweiDateien {
-                        name: g,
-                        dateien: Box::new(zwei),
-                    }));
+                    ladung
+                        .fehler
+                        .push(fehler(NutzeFehler::BausteinInZweiDateien {
+                            name: g,
+                            dateien: Box::new(zwei),
+                        }));
                     continue;
                 }
                 importiert.insert(g, fund);

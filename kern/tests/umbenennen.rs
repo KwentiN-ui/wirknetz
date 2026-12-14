@@ -155,7 +155,7 @@ fn baustein_einer_bibliothek() {
         [
             ("bibliothek/getriebe.wn", 1),
             ("bibliothek/stufe.wn", 1),
-            ("modell.wn", 2),
+            ("modell.wn", 3),
             ("zweite.wn", 1)
         ]
     );
@@ -340,7 +340,7 @@ fn datei_eines_nutze() {
         geaendert(&umbenannt),
         [
             ("bibliothek/getriebe.wn", 1),
-            ("modell.wn", 2),
+            ("modell.wn", 3),
             ("teile/zahnrad.wn", 1),
             ("zweite.wn", 1)
         ]

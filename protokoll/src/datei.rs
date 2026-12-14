@@ -186,7 +186,7 @@ impl fmt::Display for Ordnerstand {
 pub enum Dateiart {
     /// Ein Modell: Es hat Elemente außerhalb von Bausteinen (oder ist leer).
     Modell,
-    /// Eine Bibliothek: nur Bausteine und `use`.
+    /// Eine Bibliothek: nur Bausteine und `import`.
     Bibliothek,
     /// Die Datei war nicht lesbar; Meldung des Betriebssystems.
     Unlesbar {
@@ -331,7 +331,7 @@ pub struct DateiText {
 /// Einen Text prüfen, ohne ihn zu speichern.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PruefAnfrage {
-    /// Die Datei, für die der Text gedacht ist (bestimmt, wo `use` sucht).
+    /// Die Datei, für die der Text gedacht ist (bestimmt, wo `import` sucht).
     pub datei: DateiPfad,
     /// Der Text.
     pub text: String,

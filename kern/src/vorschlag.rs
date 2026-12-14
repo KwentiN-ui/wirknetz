@@ -1170,7 +1170,9 @@ impl Verzeichnis {
                 let Some(text) = text else { return nichts };
                 let namen = bausteine_in(text)
                     .into_iter()
-                    .filter(|n| !schon.contains(&gefaltet(n).into_owned()) || gefaltet(n) == gefaltet(glied))
+                    .filter(|n| {
+                        !schon.contains(&gefaltet(n).into_owned()) || gefaltet(n) == gefaltet(glied)
+                    })
                     .map(|n| Vorschlag::wort(Vorschlagsart::Baustein, &n))
                     .collect();
                 return fertig(Vorschlagsort::Bausteine, namen);

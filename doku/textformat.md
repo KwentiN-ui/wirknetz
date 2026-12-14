@@ -327,11 +327,21 @@ part s1: Stufe (T_an = T_motor)
 part s2: Stufe (T_an = s1.T_ab, T_ab = T_rad)
 ```
 
-Bausteine aus anderen Dateien des Modellordners holt `use`:
+Bausteine aus anderen Dateien des Modellordners holt `import`, mit ihren Namen oder mit `*`
+für alle eigenen Bausteine der Datei:
 
 ```text
-use "bibliothek/stufe.wn"
+import "bibliothek/stufe.wn": Stufe, Getriebe
+import "lager.wn": *
 ```
+
+Die andere Datei darf ein ganzes Modell sein, mit eigenen Größen, Blöcken, Punkten und Fragen.
+Von ihr zählen nur die genannten Bausteine und die, die diese als Teile brauchen; der Rest der
+Datei wird nicht gelesen, auch seine Fehler nicht. Der Pfad gilt relativ zur importierenden
+Datei. Eine Datei sieht ihre eigenen Bausteine und die, die sie selbst importiert: Was eine
+importierte Datei ihrerseits importiert, muss man mit Namen nochmal holen, wenn man es selbst
+als Teil einsetzen will. Mit Namen geht das auch über eine Datei, die den Baustein ihrerseits
+importiert; `*` holt nur die eigenen. Dateien, die sich im Kreis importieren, sind ein Fehler.
 
 ### Symbol eines Bausteins
 
@@ -529,7 +539,7 @@ Beschreibungen, Kommentare und Text in Anführungszeichen unverändert.
 | `ueber` | `over` | `lastfall` | `designcase` |
 | `baustein` | `component` | `bild` | (entfallen) |
 | `teil` | `part` | `rechteck` | `rect` |
-| `nutze` | `use` | `linie` | `line` |
+| `nutze` | `import` | `linie` | `line` |
 | `ende` | `end` | `vieleck` | `polygon` |
 | `punkt` | `point` | `gefuellt` | `filled` |
 | `daten` | `data` | `{baustein}` | `{component}` |

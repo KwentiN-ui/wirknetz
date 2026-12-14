@@ -439,12 +439,12 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "part s1: Stufe (T = T_an)",
             },
             Eintrag {
-                titel: zwei!("Andere Datei nutzen", "Use another file"),
+                titel: zwei!("Bausteine importieren", "Import components"),
                 satz: zwei!(
-                    "Bausteine aus einer Bibliotheksdatei des Ordners.",
-                    "Components from a library file of the folder."
+                    "Bausteine aus einer anderen Datei des Ordners, auch aus einem Modell; `*` holt alle.",
+                    "Components from another file of the folder, also from a model; `*` imports all."
                 ),
-                text: "import \"bibliothek/stufe.wn\": *",
+                text: "import \"bibliothek/stufe.wn\": Stufe, Getriebe",
             },
             Eintrag {
                 titel: zwei!("Symbol", "Symbol"),

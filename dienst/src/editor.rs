@@ -35,7 +35,7 @@ const KORREKTUREN_JE_MELDUNG: usize = 4;
 impl Bestand {
     /// Die Ersetzungen, die den Text des Editors formatieren (Regeln in
     /// [`wirknetz_kern::formatieren`]); leer, wenn er schon formatiert ist. Stücke mit eigenem
-    /// Lesefehler bleiben, wie sie sind. `use` gilt wie beim Speichern ab dem Ordner der
+    /// Lesefehler bleiben, wie sie sind. `import` gilt wie beim Speichern ab dem Ordner der
     /// Datei.
     #[must_use]
     pub fn editor_formatieren(&self, anfrage: &PruefAnfrage) -> Vec<Editorersetzung> {

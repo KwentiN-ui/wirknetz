@@ -1,9 +1,4 @@
 //! Gezielter Import: `import "datei.wn": A, B` holt Bausteine auch aus ganzen Modellen.
-#![expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "Tests: Abbruch bei verletzter Annahme"
-)]
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -111,7 +106,8 @@ fn baustein_aus_ganzem_modell() {
 #[test]
 fn eigener_baustein_gleichen_namens_wie_ein_nicht_importierter() {
     // getriebe.wn hat ein Lager; die gelesene Datei hat ihr eigenes und holt nur Stufe.
-    let haupt = "import \"getriebe.wn\": Stufe\ncomponent Lager\n    port G [N]\nend\npart l: Lager\n";
+    let haupt =
+        "import \"getriebe.wn\": Stufe\ncomponent Lager\n    port G [N]\nend\npart l: Lager\n";
     let gelesen = lies(haupt);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(gelesen.modell.unwrap().groesse_id("l.G").is_some());
@@ -186,7 +182,13 @@ fn vervollstaendigung_auskunft_und_umbenennen() {
     let haupt = "import \"getriebe.wn\": Stufe, \npart s1: Stufe\n";
     let alle = dateien(haupt);
     let v = Verzeichnis::neu("haupt.wn", haupt, &alle);
-    let vorschlaege = v.vorschlaege(Textort { zeile: 1, spalte: 30 }, &alle);
+    let vorschlaege = v.vorschlaege(
+        Textort {
+            zeile: 1,
+            spalte: 30,
+        },
+        &alle,
+    );
     assert_eq!(vorschlaege.ort, Vorschlagsort::Bausteine);
     let namen: Vec<&str> = vorschlaege.liste.iter().map(|k| k.text.as_str()).collect();
     assert_eq!(namen, ["Welle", "Lager", "Fehlerhaft"]);
@@ -196,11 +198,17 @@ fn vervollstaendigung_auskunft_und_umbenennen() {
     let haupt = "import \"getriebe.wn\": Stufe\npart s1: Stufe\n";
     let mut alle = dateien(haupt);
     let sauber = GETRIEBE
-        .replace("component Fehlerhaft\n    block B: x = gibtsnicht\nend\n", "")
+        .replace(
+            "component Fehlerhaft\n    block B: x = gibtsnicht\nend\n",
+            "",
+        )
         .replace("block kaputt: M0 = unbekannt\n", "");
     alle.insert("getriebe.wn".into(), sauber);
     let v = Verzeichnis::neu("haupt.wn", haupt, &alle);
-    let Auskunft::Name(n) = v.auskunft(Textort { zeile: 1, spalte: 25 }) else {
+    let Auskunft::Name(n) = v.auskunft(Textort {
+        zeile: 1,
+        spalte: 25,
+    }) else {
         panic!("kein Name");
     };
     assert_eq!(n.verwendungen.len(), 2, "{:?}", n.verwendungen);
@@ -212,7 +220,10 @@ fn vervollstaendigung_auskunft_und_umbenennen() {
         .iter()
         .map(|d| (d.pfad.as_str(), d.text.as_str()))
         .collect();
-    assert_eq!(neu["haupt.wn"], "import \"getriebe.wn\": Gang\npart s1: Gang\n");
+    assert_eq!(
+        neu["haupt.wn"],
+        "import \"getriebe.wn\": Gang\npart s1: Gang\n"
+    );
     assert!(neu["getriebe.wn"].contains("component Gang"));
     assert!(neu["getriebe.wn"].contains("part s: Gang (M_an"));
 }
@@ -249,8 +260,14 @@ fn einsetzen_ergaenzt_die_zeile() {
 #[test]
 fn kreis_ueber_modelle() {
     let q: HashMap<String, String> = [
-        ("a.wn".to_owned(), "import \"b.wn\": B\ncomponent A\nend\n".to_owned()),
-        ("b.wn".to_owned(), "import \"a.wn\": A\ncomponent B\nend\n".to_owned()),
+        (
+            "a.wn".to_owned(),
+            "import \"b.wn\": B\ncomponent A\nend\n".to_owned(),
+        ),
+        (
+            "b.wn".to_owned(),
+            "import \"a.wn\": A\ncomponent B\nend\n".to_owned(),
+        ),
     ]
     .into();
     let gelesen = lies_modell_alles_mit("import \"a.wn\": A\n", &q);

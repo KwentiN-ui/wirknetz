@@ -2252,9 +2252,10 @@ impl Bestand {
 
     /// Verwendungen des Bausteins `name` aus der Datei `ort` in allen Modellen des
     /// Ordners, die des Modells der Datei `zuerst` zuerst.
-    /// `liste` und dazu die Bausteine der Bibliotheken des Ordners, die die Datei `ort`
-    /// noch nicht kennt: Beim Einsetzen kommt die `use`-Zeile dazu. Ohne Dateien, die
-    /// `ort` (mittelbar) nutzen, sonst entstünde ein Kreis.
+    /// `liste` und dazu die eigenen Bausteine der übrigen Dateien des Ordners (Bibliotheken
+    /// und Modelle), die die Datei `ort` noch nicht kennt: Beim Einsetzen kommt der Name in
+    /// die `import`-Zeile. Ohne Dateien, die `ort` (mittelbar) importieren, sonst entstünde
+    /// ein Kreis.
     fn mit_weiteren(
         &self,
         ort: &DateiPfad,
@@ -2263,8 +2264,8 @@ impl Bestand {
         let mut dateien: Vec<(&DateiPfad, &Datei)> = self
             .dateien
             .iter()
-            // Nur Bibliotheken: Eine genutzte Datei darf nur Bausteine und `use` enthalten.
-            .filter(|(p, d)| *p != ort && matches!(d.art, Dateiart::Bibliothek))
+            // Auch aus Modellen: `import` holt nur die genannten Bausteine.
+            .filter(|(p, d)| *p != ort && !matches!(d.art, Dateiart::Unlesbar { .. }))
             .map(|(p, d)| (p, d.as_ref()))
             .collect();
         dateien.sort_by_key(|(p, _)| *p);
@@ -2273,10 +2274,7 @@ impl Bestand {
                 continue;
             };
             let m = g.modell();
-            let nutzt_ort = m
-                .bausteine()
-                .iter()
-                .any(|(_, b)| genutzte_datei(pfad, m, b.datei().nummer()) == *ort);
+            let nutzt_ort = (1..m.dateien().len()).any(|i| genutzte_datei(pfad, m, i) == *ort);
             if nutzt_ort {
                 continue;
             }

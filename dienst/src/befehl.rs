@@ -678,7 +678,7 @@ fn eins(
             format!("{datei} is not readable")
         ))
     })?;
-    // Ab der Wurzel des Ordners gelesen: `use` mit `..` und neue `use`-Zeilen gehen
+    // Ab der Wurzel des Ordners gelesen: `import` mit `..` und neue `import`-Zeilen gehen
     // dann über Unterordner hinweg, ein Kreis wird erkannt.
     let wurzel = Ordnerquelle { ordner: "", texte };
     let mut q = Quelltext::lies_in(datei.als_str(), text, &wurzel);
@@ -1300,8 +1300,12 @@ fn eins(
             let mut a = einzeln(q, Some(format!("teil:{name}")));
             if let Some(n) = eingesetzt.nutze {
                 a.hinweis = t!(
-                    format!("Dazu die Zeile import \"{n}\": * am Dateianfang."),
-                    format!("This needs the line import \"{n}\": * at the start of the file.")
+                    format!(
+                        "Dazu holt die Zeile import \"{n}\" am Dateianfang den Baustein {baustein}."
+                    ),
+                    format!(
+                        "The line import \"{n}\" at the start of the file now gets component {baustein}."
+                    )
                 );
             }
             Ok(a)

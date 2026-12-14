@@ -9,7 +9,7 @@ use crate::{DateiPfad, Ebenenwahl};
 /// gespeichert und nicht fehlerfrei sein).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditorOrt {
-    /// Die Datei, für die der Text gedacht ist (bestimmt, wo `use` sucht).
+    /// Die Datei, für die der Text gedacht ist (bestimmt, wo `import` sucht).
     pub datei: DateiPfad,
     /// Der Text, wie er im Editor steht.
     pub text: String,

@@ -236,7 +236,10 @@ fn derselbe_baustein_ueber_zwei_wege() {
         LeseUrsache::Baustein(BausteinFehler::UnbekannterBaustein { name: "S".into() })
     );
 
-    let haupt = haupt.replace("import \"a.wn\": *", "import \"a.wn\": *\nimport \"gemeinsam.wn\": *");
+    let haupt = haupt.replace(
+        "import \"a.wn\": *",
+        "import \"a.wn\": *\nimport \"gemeinsam.wn\": *",
+    );
     let modell = lies_modell_mit(&haupt, &quelle(&bibliothek)).unwrap();
     // gemeinsam.wn ist einmal gelesen, S ist ein Baustein.
     let mut dateien = modell.dateien().to_vec();
@@ -344,7 +347,11 @@ fn bibliothek_hinzufuegen() {
         })
     );
     quelltext
-        .fuege_ein_mit(Einfuegeort::Dateiende, "import \"lib/s.wn\": *", &bibliothek)
+        .fuege_ein_mit(
+            Einfuegeort::Dateiende,
+            "import \"lib/s.wn\": *",
+            &bibliothek,
+        )
         .unwrap();
     quelltext
         .fuege_ein(Einfuegeort::Dateiende, "part s: S (x = x)")
