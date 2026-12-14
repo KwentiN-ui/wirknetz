@@ -371,7 +371,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
             ],
         },
     ] {
-        q.fuege_entwurf_ein(None, &entwurf, None).unwrap();
+        q.fuege_entwurf_ein(None, &entwurf).unwrap();
     }
     let text = q.schreibe();
     assert!(text.contains("\"A 8x7x32\": 1\n"), "{text}");

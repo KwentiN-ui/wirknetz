@@ -1,10 +1,11 @@
-//! Befehle aus dem Bild einer Ebene (GUI Scheibe 2): Lage ziehen, Größen und Blöcke
-//! anlegen, verbinden, heben, ändern, umbenennen, entfernen.
+//! Befehle aus dem Bild einer Ebene (GUI Scheibe 2): Größen und Blöcke anlegen, verbinden,
+//! heben, ändern, umbenennen, entfernen.
 //!
 //! Jeder Befehl ist eine Änderung von einem Stand zum nächsten. Die App setzt keinen
 //! Modelltext zusammen: Er schickt einen typisierten Befehl, der Dienst lässt ihn den Kern
 //! am Quelltext ausführen und speichert nur, wenn die Datei danach keinen eigenen Fehler
-//! hat. Der Text bleibt die einzige Wahrheit, auch für die Lage.
+//! hat. Der Text bleibt die einzige Wahrheit. Wo die Elemente im Bild liegen, steht nicht
+//! im Text: Der Dienst ordnet jede Ebene allein aus den Beziehungen an.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,17 +14,6 @@ use crate::{DateiPfad, Ebenenwahl, Meldung, Neugelesen, Ordnerstand};
 /// Ein Element einer Ebene in der Schreibweise der Adresse: `groesse:d1`, `block:Umfangskraft`,
 /// `auswahl:Werkstoff`, `teil:s1`.
 pub type Elementwahl = String;
-
-/// Ein Element und der Ort seiner Mitte im Bild, in den ganzen Bildpunkten des Texts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Ortwunsch {
-    /// Das Element (`art:name`).
-    pub element: Elementwahl,
-    /// Waagrecht.
-    pub x: i32,
-    /// Senkrecht.
-    pub y: i32,
-}
 
 /// Was eine neue oder geänderte Größe angibt. Leere Felder bleiben weg.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -69,17 +59,11 @@ pub enum Blockstufe {
 /// Ein Befehl an eine Ebene.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Befehl {
-    /// Lage setzen für diese Elemente (in einem Zug).
-    Lage(Vec<Ortwunsch>),
-    /// Lage der ganzen Ebene entfernen: Der Dienst ordnet wieder selbst an.
-    NeuAnordnen,
-    /// Eine Größe anlegen, mit Ort. Ist der Name vergeben, nimmt der Dienst den nächsten
+    /// Eine Größe anlegen. Ist der Name vergeben, nimmt der Dienst den nächsten
     /// freien (`x2`, …).
     GroesseAnlegen {
         /// Angaben.
         angaben: Groessenangaben,
-        /// Ort der Mitte.
-        ort: Option<(i32, i32)>,
     },
     /// Einen Block als Abhängigkeit zwischen Größen anlegen (ein gezogener Block).
     BlockAnlegen {
@@ -87,8 +71,6 @@ pub enum Befehl {
         name: String,
         /// Die beteiligten Größen.
         groessen: Vec<String>,
-        /// Ort der Mitte.
-        ort: Option<(i32, i32)>,
     },
     /// Einen Nachweis `links <= rechts` anlegen.
     NachweisAnlegen {
@@ -98,8 +80,6 @@ pub enum Befehl {
         links: String,
         /// Rechte Seite.
         rechts: String,
-        /// Ort der Mitte.
-        ort: Option<(i32, i32)>,
     },
     /// Einen Block mit einer Formel anlegen (`v = der(x)`), etwa zwischen Verläufen, die
     /// keine Abhängigkeit kennen. Ohne Namen nennt der Dienst den Block nach der
@@ -109,8 +89,6 @@ pub enum Befehl {
         name: String,
         /// Die Formel, wie der Nutzer sie schreibt.
         formel: String,
-        /// Ort der Mitte.
-        ort: Option<(i32, i32)>,
     },
     /// Eine Randbedingung eines Verlaufs anlegen: den Block `feld(stelle) = rechts`, mit
     /// einer Ableitung `der(feld, ordnung)(stelle) = rechts`. Mit `neu` legt der Dienst im
@@ -210,7 +188,7 @@ pub enum Befehl {
         /// Der neue Name.
         neu: String,
     },
-    /// Elemente entfernen, mit ihren Lagezeilen.
+    /// Elemente entfernen.
     Entfernen(Vec<Elementwahl>),
     /// Ein Befehl an ein Werkzeug (Skizze …) der Datei; Rückgängig wie bei jedem Befehl.
     Werkzeug {
@@ -249,8 +227,6 @@ pub enum Befehl {
         /// ([`crate::Bausteinwahl::aus`]): Die `use`-Zeile kommt dazu, wenn nötig.
         #[serde(default)]
         datei: Option<DateiPfad>,
-        /// Ort der Mitte.
-        ort: Option<(i32, i32)>,
     },
     /// Eine Größe eines Teils mit einer Größe der Ebene gleichsetzen (Übergabe); was dort
     /// übergeben war, wird ersetzt.
@@ -269,8 +245,6 @@ pub enum Befehl {
         a: (String, String),
         /// Teil und Größe im Baustein des zweiten.
         b: (String, String),
-        /// Ort einer neuen Größe.
-        ort: Option<(i32, i32)>,
     },
     /// Einen Platz eines Teils nach außen führen: eine neue Größe der Ebene mit Einheit,
     /// Art und Beschreibung der Größe im Baustein anlegen (Name wie innen, sonst der nächste
@@ -280,8 +254,6 @@ pub enum Befehl {
         teil: String,
         /// Die Größe in seinem Baustein.
         innen: String,
-        /// Ort der neuen Größe.
-        ort: Option<(i32, i32)>,
     },
     /// Die Übergabe einer Größe eines Teils entfernen.
     Trennen {
@@ -360,8 +332,7 @@ pub enum Befehl {
         /// Was hin soll.
         neu: String,
     },
-    /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
-    /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
+    /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig.
     Mehrere(Vec<Befehl>),
     /// Dateien zurücksetzen (Rückgängig): Jede muss noch ihren Text `nachher` haben und
     /// bekommt `vorher` zurück, alle in einem Zug. Für Wiederholen vertauscht die App

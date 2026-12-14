@@ -12,7 +12,6 @@
 //! die Bauteile hier verdrahten nur.
 
 pub mod aktion;
-pub mod aufraeumen;
 pub mod bearbeiten;
 pub mod geometrie;
 pub mod kaertchen;
@@ -420,8 +419,8 @@ pub fn Ebenenansicht(
                 if bearbeiten {
                     werkstatt::SymbolWerkstatt { lage: lage.clone() }
                     p { class: "ebene-hilfe leise",
-                        {t!("N: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z · Strg+K: suchen · Doppelklick ins Leere: alles zeigen",
-                            "N: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move · Shift: select several · Del · Ctrl+Z · Ctrl+K: search · double-click on empty space: show all")}
+                        {t!("N: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: Ansicht verschieben · Umschalt: mehrere wählen · Entf · Strg+Z · Strg+K: suchen · Doppelklick ins Leere: alles zeigen",
+                            "N: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move the view · Shift: select several · Del · Ctrl+Z · Ctrl+K: search · double-click on empty space: show all")}
                     }
                 }
             }
@@ -559,23 +558,6 @@ struct Druck {
     geste: Option<Geste>,
 }
 
-/// Eine Verschiebung, deren Befehl läuft: Das Bild zeigt sie, bis das neue Bild da ist
-/// oder der Befehl abgelehnt wurde.
-#[derive(Debug, Clone, PartialEq)]
-struct Vorlaeufig {
-    /// Auf welchem Bild (Zeiger der geteilten Lage).
-    bild: usize,
-    /// Stand der Ablehnungen beim Loslassen.
-    abgelehnt: u64,
-    gruppe: Vec<usize>,
-    weg: (f64, f64),
-}
-
-/// Ein Wert, der als Zahl für einen Vergleich der Identität taugt.
-fn bildnummer(b: &Geteilt<Bildlage>) -> usize {
-    Arc::as_ptr(&b.0) as usize
-}
-
 /// Das Bild einer vorbereiteten Lage: Kamera, Auswahl, Zeiger.
 #[component]
 fn Lagebild(
@@ -591,7 +573,6 @@ fn Lagebild(
         mut aendern,
         ..
     } = fenster;
-    let mut vorlaeufig = use_signal(|| None::<Vorlaeufig>);
     // Das gezeigte Bild für Knöpfe und Tasten.
     use_effect(use_reactive!(|lage| {
         if ebene.peek().gezeigt.as_ref() != Some(&lage) {
@@ -717,8 +698,6 @@ fn Lagebild(
     let ohne_verwendung: BTreeSet<&str> =
         b.bau.ohne_verwendung.iter().map(String::as_str).collect();
 
-    // Verschiebung beim Ziehen oder bis das neue Bild da ist.
-    let abgelehnt = aendern.read().abgelehnt;
     // Was die letzte Ablehnung nennt, leuchtet im Bild.
     let zeige: BTreeSet<usize> = {
         let a = aendern.read();
@@ -734,19 +713,6 @@ fn Lagebild(
         .as_ref()
         .filter(|d| d.ziehen.ist_gezogen())
         .and_then(|d| d.geste.clone());
-    let verschoben: Option<(Vec<usize>, (f64, f64))> = match &geste {
-        Some(Geste::Verschieben { gruppe, weg, .. }) => Some((gruppe.clone(), *weg)),
-        _ => vorlaeufig
-            .read()
-            .as_ref()
-            .filter(|v| v.bild == bildnummer(&lage) && v.abgelehnt == abgelehnt)
-            .map(|v| (v.gruppe.clone(), v.weg)),
-    };
-    let versatz = |i: usize| {
-        verschoben
-            .as_ref()
-            .and_then(|(g, w)| g.contains(&i).then_some(*w))
-    };
     let werte_jetzt = werte.as_ref().map(|w| w.read());
     let wert_von = |i: usize| {
         let w = werte_jetzt.as_ref()?;
@@ -769,7 +735,6 @@ fn Lagebild(
                 bearbeitbar: bearbeiten,
                 einfach: ohne_schrift,
                 ohne_verwendung: matches!(&kn.element, Ebenenelement::Groesse(g) if ohne_verwendung.contains(g.name.als_str())),
-                versatz: versatz(i),
             };
             (i, zustand, wert_von(i))
         })
@@ -791,7 +756,7 @@ fn Lagebild(
         .map(|l| {
             (
                 linienklasse(l.a, l.b, l.art.klasse()),
-                l.zug(versatz(l.a), versatz(l.b)),
+                geometrie::zug(&l.punkte),
             )
         })
         .collect();
@@ -901,7 +866,7 @@ fn Lagebild(
                 height: (start.y - bis.y).abs(),
             }
         }),
-        Some(Geste::Verschieben { .. }) | None => None,
+        None => None,
     };
 
     // Zeiger: eine Fläche nimmt alles ab; Treffer rechnet Rust.
@@ -918,7 +883,6 @@ fn Lagebild(
     };
     let drueck = {
         let treffer_bei = treffer_bei.clone();
-        let lage = lage.clone();
         move |e: PointerEvent| {
             if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
                 return;
@@ -940,19 +904,12 @@ fn Lagebild(
                         },
                         bis: lp,
                     }),
-                    Treffer::Knoten(n) => {
-                        let gewaehlt: Vec<usize> =
-                            lage.0.gewaehlte(&auswahl.peek()).into_iter().collect();
-                        Some(Geste::Verschieben {
-                            gruppe: bearbeiten::gruppe(*n, &gewaehlt),
-                            start: lp,
-                            weg: (0.0, 0.0),
-                        })
-                    }
                     Treffer::Grund if e.modifiers().shift() => {
                         Some(Geste::Rahmen { start: lp, bis: lp })
                     }
-                    Treffer::Grund => None,
+                    // Die Anordnung folgt allein aus den Beziehungen: Ein Knoten lässt sich
+                    // nicht verschieben, Ziehen schwenkt das Bild.
+                    Treffer::Knoten(_) | Treffer::Grund => None,
                 }
             } else {
                 None
@@ -977,15 +934,12 @@ fn Lagebild(
                 let z = d.ziehen.nach(p);
                 let lp = kamera.peek().zur_lage(p);
                 let geste = match d.geste.clone() {
-                    Some(Geste::Verschieben { gruppe, start, .. }) => Some(Geste::Verschieben {
-                        gruppe,
-                        start,
-                        weg: (lp.x - start.x, lp.y - start.y),
-                    }),
                     Some(Geste::Linie { von, .. }) => Some(Geste::Linie { von, bis: lp }),
                     Some(Geste::Rahmen { start, .. }) => Some(Geste::Rahmen { start, bis: lp }),
                     None => {
-                        if z.ist_gezogen() && d.treffer == Treffer::Grund {
+                        if z.ist_gezogen()
+                            && matches!(d.treffer, Treffer::Grund | Treffer::Knoten(_))
+                        {
                             kamera.set(d.kamera.geschwenkt(p.x - z.ab.x, p.y - z.ab.y));
                         }
                         None
@@ -1020,31 +974,15 @@ fn Lagebild(
                 };
                 let b = &lage.0;
                 match geste {
-                    Geste::Verschieben { gruppe, weg, .. } => {
-                        vorlaeufig.set(Some(Vorlaeufig {
-                            bild: bildnummer(&lage),
-                            abgelehnt: aendern.peek().abgelehnt,
-                            gruppe: gruppe.clone(),
-                            weg,
-                        }));
-                        crate::aendern::fuehre(
-                            fenster,
-                            aktion::ziel(b),
-                            protokoll::Befehl::Lage(bearbeiten::orte(&b.lage, &gruppe, weg)),
-                            t!("Lage gespeichert", "Layout saved"),
-                        );
-                    }
                     Geste::Linie { von, bis } => {
                         let ziel = treffer_bei(schirmpunkt(e.data().as_ref()), true);
                         match bearbeiten::linie_los(&b.lage, &von, &ziel, bis) {
                             Ergebnis::Befehl { befehl, text } => {
                                 crate::aendern::fuehre(fenster, aktion::ziel(b), befehl, text);
                             }
-                            Ergebnis::Formel { groessen, ort } => {
-                                let _ = aktion::oeffne(
-                                    fenster,
-                                    aktion::Dialog::Formel { groessen, ort },
-                                );
+                            Ergebnis::Formel { groessen } => {
+                                let _ =
+                                    aktion::oeffne(fenster, aktion::Dialog::Formel { groessen });
                             }
                             Ergebnis::Hinweis(text) => aendern.with_mut(|a| a.melde(text, false)),
                             Ergebnis::Nichts => {}

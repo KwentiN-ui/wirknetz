@@ -122,7 +122,7 @@ fn Formular(
                     menge: None,
                 };
                 (
-                    Befehl::Mehrere(vec![Befehl::GroesseAnlegen { angaben, ort: None }, setze]),
+                    Befehl::Mehrere(vec![Befehl::GroesseAnlegen { angaben }, setze]),
                     t!(
                         "Größe angelegt und gebunden (Strg+Z nimmt beides zurück)",
                         "Quantity created and bound (Ctrl+Z takes both back)"

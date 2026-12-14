@@ -72,7 +72,7 @@ pub fn BauSatz(karte: Karte, name: String) -> Element {
                         fuehre(
                             fenster,
                             &karte,
-                            Befehl::BlockAnlegen { name: String::new(), groessen: vec![name.clone()], ort: None },
+                            Befehl::BlockAnlegen { name: String::new(), groessen: vec![name.clone()] },
                             t!("Block angelegt. Weitere Größen per Linie vom Rand anhängen.", "Block created. Attach further quantities by a line from the edge."),
                         );
                     },
@@ -124,7 +124,6 @@ fn Formelblocksatz(karte: Karte, vorschlag: Option<String>) -> Element {
             Befehl::FormelblockAnlegen {
                 name: String::new(),
                 formel: f,
-                ort: None,
             },
             t!("Block mit Formel angelegt", "Block with formula created"),
         );
@@ -292,7 +291,6 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                     name: String::new(),
                     links: name.clone(),
                     rechts: r,
-                    ort: None,
                 },
                 t!("Nachweis angelegt", "Check created"),
             );

@@ -113,9 +113,7 @@ pub use bestes::{
     Zielrichtung, Zielwert,
 };
 pub use bibliothek::{NutzeFehler, Quelle};
-pub use bild::{
-    Abschnitt, BildFehler, Bildart, Bildelement, Hinweis, Hinweisursache, Lage, Lageeintrag,
-};
+pub use bild::{Abschnitt, Bildart, Bildelement, Hinweis, Hinweisursache};
 pub use einheit::{Bruch, Dimension, Einheit, EinheitFehler, Umrechnung};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,

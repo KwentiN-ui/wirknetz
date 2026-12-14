@@ -374,13 +374,11 @@ impl Bestand {
 }
 
 /// Ob der Kern zu einem Hinweis Korrekturen geben kann: Namen in gespeicherten Fragen,
-/// doppelte und verwaiste Einträge in `layout` und `symbol`, in der gelesenen Datei.
+/// doppelte und verwaiste Plätze in `symbol`, in der gelesenen Datei.
 fn hat_korrekturen(h: &wirknetz_kern::bild::Hinweis) -> bool {
     matches!(
         h.ursache,
         Hinweisursache::Frage { .. }
-            | Hinweisursache::BildDoppelt { .. }
-            | Hinweisursache::BildOhneElement { .. }
             | Hinweisursache::SymbolDoppelt { .. }
             | Hinweisursache::SymbolOhneAnschluss { .. }
             | Hinweisursache::PunktwertNichtPositiv { .. }

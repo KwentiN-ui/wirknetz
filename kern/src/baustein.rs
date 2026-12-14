@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::Sicht;
-use crate::bild::{BILD, BildFehler, RohBild};
+use crate::bild::RohBild;
 use crate::frage::{FRAGE, FragenFehler, RohFrage};
 use crate::id::{AuswahlId, BausteinId, Bausteinebene, GroesseId, Kennung, TypVec};
 use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, roh};
@@ -347,8 +347,6 @@ pub(crate) struct RohBaustein<'a> {
     pub(crate) ende: usize,
     /// Die Zeilen zwischen `component` und `end`.
     pub(crate) zeilen: Vec<Zeile<'a>>,
-    /// Sein Abschnitt `layout`.
-    pub(crate) bild: RohBild<'a>,
     /// Sein Abschnitt `symbol`.
     pub(crate) symbol: RohBild<'a>,
     /// Seine Werkzeugabschnitte.
@@ -364,8 +362,6 @@ pub(crate) struct Gliederung<'a> {
     pub(crate) bausteine: Vec<RohBaustein<'a>>,
     /// Zeilen außerhalb aller Bausteine.
     pub(crate) wurzel: Vec<Zeile<'a>>,
-    /// Der Abschnitt `layout` außerhalb aller Bausteine.
-    pub(crate) bild: RohBild<'a>,
     /// Die Abschnitte `question` außerhalb aller Bausteine, in der Reihenfolge der Datei.
     pub(crate) fragen: Vec<RohFrage<'a>>,
     /// Die Werkzeugabschnitte außerhalb aller Bausteine, in der Reihenfolge der Datei.
@@ -379,8 +375,6 @@ pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
 /// Die Abschnitte, die bis zu ihrem `end` reichen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Abschnittsart {
-    /// `layout`: die Lage der Elemente einer Ebene.
-    Bild,
     /// `symbol`: das Symbol eines Bausteins.
     Symbol,
 }
@@ -388,7 +382,6 @@ enum Abschnittsart {
 impl Abschnittsart {
     fn von(wort_normal: &str) -> Option<Self> {
         match wort_normal {
-            BILD => Some(Self::Bild),
             SYMBOL => Some(Self::Symbol),
             _ => None,
         }
@@ -396,21 +389,18 @@ impl Abschnittsart {
 
     fn zweiter(self) -> LeseUrsache {
         match self {
-            Self::Bild => BildFehler::ZweiterAbschnitt.into(),
             Self::Symbol => SymbolFehler::ZweiterAbschnitt.into(),
         }
     }
 
     fn ende_fehlt(self) -> LeseUrsache {
         match self {
-            Self::Bild => BildFehler::EndeFehlt.into(),
             Self::Symbol => SymbolFehler::EndeFehlt.into(),
         }
     }
 
     fn als_name(self) -> LeseUrsache {
         match self {
-            Self::Bild => BildFehler::AlsName.into(),
             Self::Symbol => SymbolFehler::AlsName.into(),
         }
     }
@@ -420,7 +410,7 @@ impl Abschnittsart {
 /// derselben Art und ein `symbol` außerhalb eines Bausteins zählen nicht) und seine Art.
 type Offen<'a> = (Zeile<'a>, bool, Abschnittsart);
 
-/// Nimmt eine Zeile, die zu einem Abschnitt `layout` oder `symbol` gehört: seine Kopfzeile,
+/// Nimmt eine Zeile, die zu einem Abschnitt `symbol` gehört: seine Kopfzeile,
 /// seine Zeilen und sein `end`. `offen` ist der offene Abschnitt, `goal` der Abschnitt
 /// dieser Art an der Ebene (`None`: Die Ebene hat keinen solchen, das ist `symbol`
 /// außerhalb eines Bausteins). `false`, wenn die Zeile nicht dazugehört: Vor `component`
@@ -494,7 +484,6 @@ pub(crate) fn gliedere<'a>(
     let mut gliederung = Gliederung {
         bausteine: Vec::new(),
         wurzel: Vec::new(),
-        bild: RohBild::default(),
         fragen: Vec::new(),
         werkzeuge: Vec::new(),
     };
@@ -503,7 +492,7 @@ pub(crate) fn gliedere<'a>(
     // Der offene Baustein und ob er ein zweiter gleichen Namens ist.
     let mut offen: Option<(RohBaustein<'a>, bool)> = None;
     let mut namen = HashSet::new();
-    // Der offene Abschnitt `bild` oder `symbol`, siehe `nimm_abschnittszeile`.
+    // Der offene Abschnitt `symbol`, siehe `nimm_abschnittszeile`.
     let mut im_abschnitt: Option<Offen<'a>> = None;
     // Die offene Frage und ob sie zählt (in einem Baustein zählt sie nicht).
     let mut offene_frage: Option<(RohFrage<'a>, bool)> = None;
@@ -632,7 +621,7 @@ pub(crate) fn gliedere<'a>(
             && zeile.rest.starts_with(':')
             && let Some(art) = Abschnittsart::von(wort_normal)
         {
-            // Gemeint ist eine Zeile namens `bild` (etwa in einem Katalog), kein Abschnitt:
+            // Gemeint ist eine Zeile namens `symbol` (etwa in einem Katalog), kein Abschnitt:
             // ein Fehler an der Zeile, und was folgt, wird gelesen wie ohne sie.
             sammler.melde(roh(zeile.wort, art.als_name()))?;
             continue;
@@ -642,15 +631,10 @@ pub(crate) fn gliedere<'a>(
             .or_else(|| Abschnittsart::von(wort_normal));
         if let Some(art) = art {
             let ziel = match (&mut offen, art) {
-                (Some((baustein, _)), Abschnittsart::Bild) => {
-                    baustein.ende = zeile.nummer;
-                    Some(&mut baustein.bild)
-                }
                 (Some((baustein, _)), Abschnittsart::Symbol) => {
                     baustein.ende = zeile.nummer;
                     Some(&mut baustein.symbol)
                 }
-                (None, Abschnittsart::Bild) => Some(&mut gliederung.bild),
                 (None, Abschnittsart::Symbol) => None,
             };
             if nimm_abschnittszeile(zeile, wort_normal, &mut im_abschnitt, ziel, sammler)? {
@@ -699,7 +683,6 @@ pub(crate) fn gliedere<'a>(
                         zeile: zeile.nummer,
                         ende: zeile.nummer,
                         zeilen: Vec::new(),
-                        bild: RohBild::default(),
                         symbol: RohBild::default(),
                         werkzeuge: Vec::new(),
                         kaputt,

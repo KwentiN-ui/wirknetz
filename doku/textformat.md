@@ -355,25 +355,16 @@ end
 Formen sind `rect`, `ellipse`, `line`, `polygon` und `text`; `rect`, `ellipse` und
 `polygon` wahlweise `filled`.
 
-## Lage im Bild
+## Anordnung im Bild
 
-Wo die Elemente einer Ebene im Bild stehen, steht im Abschnitt `layout`. Die Oberfläche
-schreibt ihn beim Verschieben selbst. Fehlt er, ordnet die App das Bild selbst an. Das
-Modell rechnet mit und ohne Abschnitt gleich.
+Wo die Elemente einer Ebene im Bild stehen, steht nicht im Text. Die App ordnet das Bild
+immer selbst aus den Beziehungen der Elemente an: derselbe Text gibt dasselbe Bild. Einen
+Abschnitt für eine eigene Anordnung gibt es nicht; ein alter Abschnitt `layout` ist ein
+Lesefehler und wird von Hand entfernt.
 
-```text
-layout
-    quantity F:      40, 480
-    block Spannung:  200, 480
-    part s1:         400, 300
-    sketch Profil:   300, 200
-end
-```
-
-Ein Werkzeug wie eine Skizze steht mit seinem Wort (`sketch`) im Abschnitt; im Bild ist es
-ein Knoten, verbunden mit den Größen, die seine Bedingungen nennen, und den Blöcken, die
-seine Ergebnisse (`area(Profil)`) oder Koordinaten (`Profil.C.y`) nutzen. Seine inneren
-Größen und Blöcke haben keine eigene Zeile.
+Ein Werkzeug wie eine Skizze ist im Bild ein Knoten, verbunden mit den Größen, die seine
+Bedingungen nennen, und den Blöcken, die seine Ergebnisse (`area(Profil)`) oder Koordinaten
+(`Profil.C.y`) nutzen. Seine inneren Größen und Blöcke erscheinen nicht einzeln.
 
 ## Gespeicherte Fragen
 
@@ -515,8 +506,8 @@ Getriebestufen und eine Kette aus Getriebestufen). Kleinere Modelle für einzeln
 liegen in [`pruefung/modelle/`](../pruefung/modelle).
 
 Die vollständige und verbindliche Beschreibung steht in den Kommentaren des Kerns, vor allem
-in `kern/src/lesen.rs` (Größen, Blöcke, Tabellen, Bausteine), `kern/src/frage.rs` (Fragen),
-`kern/src/bild.rs` (Lage) und `kern/src/symbol.rs` (Symbole).
+in `kern/src/lesen.rs` (Größen, Blöcke, Tabellen, Bausteine), `kern/src/frage.rs` (Fragen)
+und `kern/src/symbol.rs` (Symbole).
 
 ## Deutsche Schlüsselwörter (bis Dezember 2026)
 
@@ -536,7 +527,7 @@ Beschreibungen, Kommentare und Text in Anführungszeichen unverändert.
 | `bis` / `je` | `upto` / `per` | `kleinstes` / `groesstes` | `min` / `max` |
 | `kennlinie` | `curve` | `optimiere` | `optimize` |
 | `ueber` | `over` | `lastfall` | `designcase` |
-| `baustein` | `component` | `bild` | `layout` |
+| `baustein` | `component` | `bild` | (entfallen) |
 | `teil` | `part` | `rechteck` | `rect` |
 | `nutze` | `use` | `linie` | `line` |
 | `ende` | `end` | `vieleck` | `polygon` |

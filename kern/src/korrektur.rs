@@ -26,12 +26,12 @@
 //!   umschreiben; Buchstabe und kombinierendes Zeichen zusammensetzen; die Grenzen eines
 //!   verkehrten Bereichs tauschen; `\` im Pfad hinter `use` als `/`; ein altes deutsches
 //!   Schlüsselwort am Zeilenanfang durch das englische; das fehlende `end` eines
-//!   Abschnitts `layout`, `symbol`, `question` oder eines Werkzeugs.
+//!   Abschnitts `symbol`, `question` oder eines Werkzeugs.
 //!
 //! [`Verzeichnis::korrekturen_zu_hinweis`] gibt dasselbe zu einem Hinweis: ähnliche Namen
 //! für einen Namen, den eine gespeicherte Frage nennt und den es nicht gibt; die Zeile
-//! entfernen für einen zweiten Eintrag in `layout` oder `symbol` (der erste gilt) und für
-//! einen Eintrag, dessen Element es nicht gibt (in `layout` zuerst ähnliche Namen); für einen Punktwert von null oder darunter einer
+//! entfernen für einen zweiten Platz in `symbol` (der erste gilt) und für einen Platz,
+//! der kein Anschluss ist; für einen Punktwert von null oder darunter einer
 //! Größe ohne Bereich den Bereich `0..` hinter ihrer Einheit.
 //!
 //! Zu einem Folgefehler ([`Fehlerart::Folge`]) gibt es nichts anzulegen: Das Element steht
@@ -555,35 +555,10 @@ impl Verzeichnis {
         })
     }
 
-    /// Ähnliche Namen für den Namen `name`, der in der Zeile der Stelle steht (ein
-    /// Eintrag im Abschnitt `layout` oder `symbol`, dessen Stelle die ganze Zeile ist).
-    fn namen_im_eintrag(&self, stelle: Stelle, name: &str, quelle: &dyn Quelle) -> Vec<Korrektur> {
-        let Some((stueck, _)) = self.stueck(stelle) else {
-            return Vec::new();
-        };
-        // Der Name als ganzes Wort im Eintrag.
-        let ist_name = |z: char| ist_wortzeichen(z) || z == '.';
-        let Some(byte) = stueck.match_indices(name).map(|(i, _)| i).find(|i| {
-            let davor = stueck.get(..*i).and_then(|v| v.chars().next_back());
-            let danach = stueck.get(i + name.len()..).and_then(|v| v.chars().next());
-            !davor.is_some_and(ist_name) && !danach.is_some_and(ist_name)
-        }) else {
-            return Vec::new();
-        };
-        let vor = stueck.get(..byte).map_or(0, |v| v.chars().count());
-        let ort = Stelle {
-            spalte: stelle.spalte + vor,
-            laenge: name.chars().count(),
-            ..stelle
-        };
-        self.aehnliche_an(ort, false, false, quelle)
-    }
-
     /// Korrekturen, die nur aus der Art des Fehlers und dem Text seiner Zeile folgen
     /// ([`weitere`]).
     fn aus_der_zeile(&self, fehler: &LeseFehler) -> Vec<Korrektur> {
         use crate::ModellFehler;
-        use crate::bild::BildFehler;
         use crate::frage::Fragewort;
         use crate::lesen::ZEILENANFAENGE;
         use crate::symbol::{FORMEN, SymbolFehler};
@@ -628,8 +603,7 @@ impl Verzeichnis {
             LeseUrsache::Symbol(SymbolFehler::UnbekannteForm { wort }) => {
                 liste.extend(self.englisch(s, wort, &FORMEN));
             }
-            LeseUrsache::Bild(BildFehler::EndeFehlt)
-            | LeseUrsache::Symbol(SymbolFehler::EndeFehlt)
+            LeseUrsache::Symbol(SymbolFehler::EndeFehlt)
             | LeseUrsache::Frage(FragenFehler::EndeFehlt)
             | LeseUrsache::Werkzeug(WerkzeugFehler::Rahmen(Rahmenfehler::EndeFehlt { .. })) => {
                 liste.extend(self.abschnittsende(s.zeile));
@@ -645,10 +619,9 @@ impl Verzeichnis {
     /// Die Korrekturvorschläge zu einem Hinweis der gelesenen Datei: Nennt eine Frage
     /// einen Namen, den es nicht gibt (Größe, Nachweis, Punkt, Auswahl, Zeile einer
     /// Auswahl), höchstens [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle
-    /// gültig ist, die ähnlichsten zuerst. Ein zweiter Eintrag in `layout` oder `symbol`
-    /// (der erste gilt) und ein `port` im Symbol, das kein Anschluss ist: die Zeile
-    /// entfernen. Ein Eintrag in `layout` für ein Element, das es nicht gibt: ähnliche
-    /// Namen ohne Eintrag, dann die Zeile entfernen. Zu jedem anderen Hinweis nichts.
+    /// gültig ist, die ähnlichsten zuerst. Ein zweiter Platz in `symbol` (der erste gilt)
+    /// und ein `port` im Symbol, das kein Anschluss ist: die Zeile entfernen. Zu jedem
+    /// anderen Hinweis nichts.
     #[must_use]
     pub fn korrekturen_zu_hinweis(&self, hinweis: &Hinweis, quelle: &dyn Quelle) -> Vec<Korrektur> {
         if hinweis.stelle.datei != Datei::HAUPT {
@@ -656,22 +629,12 @@ impl Verzeichnis {
         }
         let hindernis = match &hinweis.ursache {
             Hinweisursache::Frage { hindernis, .. } => hindernis,
-            // Der erste Eintrag gilt: Der zweite kann weg, ohne dass sich etwas ändert. Im
-            // Symbol wären ähnliche Namen oft Größen, die auch keine Anschlüsse sind.
-            Hinweisursache::BildDoppelt { .. }
-            | Hinweisursache::SymbolDoppelt { .. }
-            | Hinweisursache::SymbolOhneAnschluss { .. } => {
+            // Der erste Platz gilt: Der zweite kann weg, ohne dass sich etwas ändert.
+            // Ähnliche Namen wären oft Größen, die auch keine Anschlüsse sind.
+            Hinweisursache::SymbolDoppelt { .. } | Hinweisursache::SymbolOhneAnschluss { .. } => {
                 return vec![Korrektur::ZeileEntfernen {
                     zeile: hinweis.stelle.zeile,
                 }];
-            }
-            // Ein Eintrag für ein Element, das es nicht gibt: vertippt oder übrig.
-            Hinweisursache::BildOhneElement { name, .. } => {
-                let mut liste = self.namen_im_eintrag(hinweis.stelle, name, quelle);
-                liste.push(Korrektur::ZeileEntfernen {
-                    zeile: hinweis.stelle.zeile,
-                });
-                return liste;
             }
             Hinweisursache::PunktwertNichtPositiv {
                 wert,

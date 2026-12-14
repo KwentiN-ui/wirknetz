@@ -89,7 +89,7 @@ mod feld;
 /// Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser Liste: Die Meldung
 /// [`LeseUrsache::UnbekannteZeile`] und [`crate::vorschlag`] nehmen sie von hier. Zeilen
 /// unter `cases` und `steps` beginnen dazu mit `if`, `per`, `upto` oder `else`.
-pub const ZEILENANFAENGE: [&str; 20] = [
+pub const ZEILENANFAENGE: [&str; 19] = [
     "quantity",
     "domain",
     "port",
@@ -107,7 +107,6 @@ pub const ZEILENANFAENGE: [&str; 20] = [
     "use",
     "component",
     "question",
-    "layout",
     "symbol",
     "end",
 ];
@@ -170,7 +169,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ausdruck::{self, Ausdruck, FormelFehler, gefaltet, lies_zahl};
 use crate::baustein::{self, BausteinFehler, RohBaustein, Vorlagen};
 use crate::bibliothek::{self, Fehlend, KeineQuelle, Ladung, NutzeFehler, Quelle};
-use crate::bild::{BildFehler, Hinweis, RohBild, lies_lage};
+use crate::bild::Hinweis;
 use crate::fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Stufe, Stufengrenze, Stufenspalten,
     Stufentabelle, Vergleichsart,
@@ -397,8 +396,6 @@ pub enum LeseUrsache {
     Baustein(BausteinFehler),
     /// Fehler an `use` und genutzten Dateien.
     Nutze(NutzeFehler),
-    /// Fehler am Abschnitt `layout`.
-    Bild(BildFehler),
     /// Fehler am Abschnitt `symbol`.
     Symbol(SymbolFehler),
     /// Fehler in einem Werkzeugabschnitt ([`crate::werkzeug`]).
@@ -470,7 +467,6 @@ impl LeseUrsache {
             | Self::Modell(_)
             | Self::Baustein(_)
             | Self::Nutze(_)
-            | Self::Bild(_)
             | Self::Symbol(_)
             | Self::Werkzeug(_)
             | Self::Frage(_)
@@ -756,7 +752,6 @@ impl fmt::Display for LeseUrsache {
             Self::Modell(fehler) => write!(f, "{fehler}"),
             Self::Baustein(fehler) => write!(f, "{fehler}"),
             Self::Nutze(fehler) => write!(f, "{fehler}"),
-            Self::Bild(fehler) => write!(f, "{fehler}"),
             Self::Symbol(fehler) => write!(f, "{fehler}"),
             Self::Werkzeug(fehler) => write!(f, "{fehler}"),
             Self::Frage(fehler) => write!(f, "{fehler}"),
@@ -784,7 +779,6 @@ impl Error for LeseFehler {
             LeseUrsache::Modell(fehler) => Some(fehler),
             LeseUrsache::Baustein(fehler) => Some(fehler),
             LeseUrsache::Nutze(fehler) => Some(fehler),
-            LeseUrsache::Bild(fehler) => Some(fehler),
             LeseUrsache::Symbol(fehler) => Some(fehler),
             LeseUrsache::Werkzeug(fehler) => Some(fehler),
             LeseUrsache::Frage(fehler) => Some(fehler),
@@ -1252,12 +1246,11 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
     }
 }
 
-/// Die Bausteine aller Dateien, die Zeilen der gelesenen Datei außerhalb von Bausteinen
-/// und ihr Abschnitt `layout` dort.
+/// Die Bausteine aller Dateien, die Zeilen der gelesenen Datei außerhalb von Bausteinen,
+/// ihre Fragen und ihre Werkzeuge dort.
 type Gegliedert<'a> = (
     Vec<RohBaustein<'a>>,
     Vec<Zeile<'a>>,
-    RohBild<'a>,
     Vec<RohFrage<'a>>,
     Vec<RohWerkzeug<'a>>,
 );
@@ -1273,7 +1266,6 @@ fn gliedere_alle<'a>(
     let mut bausteine: Vec<RohBaustein<'a>> = Vec::new();
     let mut herkunft: HashMap<String, usize> = HashMap::new();
     let mut wurzel = Vec::new();
-    let mut bild = RohBild::default();
     let mut fragen = Vec::new();
     let mut werkzeuge = Vec::new();
     for &nummer in &ladung.reihenfolge {
@@ -1284,7 +1276,6 @@ fn gliedere_alle<'a>(
         let gliederung = baustein::gliedere(&zeilen, sammler)?;
         if nummer == Datei::HAUPT.nummer() {
             wurzel = gliederung.wurzel;
-            bild = gliederung.bild;
             fragen = gliederung.fragen;
             werkzeuge = gliederung.werkzeuge;
         } else {
@@ -1301,14 +1292,6 @@ fn gliedere_alle<'a>(
                     frage.kopf.wort,
                     NutzeFehler::NurBausteine {
                         wort: frage.kopf.wort.to_owned(),
-                    },
-                ))?;
-            }
-            if let Some(kopf) = &gliederung.bild.kopf {
-                sammler.melde(roh(
-                    kopf.wort,
-                    NutzeFehler::NurBausteine {
-                        wort: kopf.wort.to_owned(),
                     },
                 ))?;
             }
@@ -1343,7 +1326,7 @@ fn gliedere_alle<'a>(
             bausteine.push(gelesen);
         }
     }
-    Ok((bausteine, wurzel, bild, fragen, werkzeuge))
+    Ok((bausteine, wurzel, fragen, werkzeuge))
 }
 
 fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell, Abbruch> {
@@ -1355,7 +1338,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
             .unwrap_or_default();
         sammler.melde(roh(stueck, fehler.ursache.clone()))?;
     }
-    let (mut bausteine, wurzel, bild, fragen, werkzeuge) = gliedere_alle(ladung, sammler)?;
+    let (mut bausteine, wurzel, fragen, werkzeuge) = gliedere_alle(ladung, sammler)?;
     let sicht = ladung.sicht();
     baustein::pruefe_kreise(&mut bausteine, &sicht, sammler)?;
     let mut vorlagen = Vorlagen::neu(&bausteine, sicht);
@@ -1374,11 +1357,9 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         )?;
         sammler.verdorben = verdorben;
         let fundort = sammler.fundort(roh.name_stueck, roh.zeile, roh.ende);
-        // Die Lage ändert nichts am Baustein: Ihre Fehler lassen ihn bestehen.
+        // Das Symbol ändert nichts am Baustein: Seine Fehler lassen ihn bestehen.
         let fehlerhaft = roh.kaputt || sammler.anzahl() > vorher;
-        let mut netz = bauer.fertig();
-        let lage = lies_lage(&roh.bild, &netz, !fehlerhaft, sammler)?;
-        netz.setze_lage(lage);
+        let netz = bauer.fertig();
         let symbol = lies_symbol(&roh.symbol, &netz, !fehlerhaft, sammler)?;
         if fehlerhaft || !vorlagen.ablegen(&roh.name, netz, fundort, symbol) {
             sammler.baustein_fehlt(&roh.name);
@@ -1396,8 +1377,6 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     lies_bereich(&wurzel, &werkzeuge, false, &mut bauer, &vorlagen, sammler)?;
     let ganz = sammler.anzahl() == vorher;
     let mut modell = bauer.fertig();
-    let lage = lies_lage(&bild, &modell, ganz, sammler)?;
-    modell.setze_lage(lage);
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
     modell.setze_bausteine(vorlagen.in_bausteine());
     if ganz {
@@ -1802,7 +1781,6 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "steps"
             | "curve"
             | "component"
-            | "layout"
             | "symbol"
             | "question"
             | "end"

@@ -13,14 +13,3 @@ question Beschleunigung "dnjdnaasdasd"
     find  a
     start Punkt
 end
-
-layout
-    quantity t:     80, 248
-    quantity x:     72, 96
-    quantity t_end: 476, 160
-    quantity v:     272, 32
-    quantity a:     476, 32
-    quantity v0:    476, 96
-    quantity x0:    272, 96
-    quantity x_end: 272, 160
-end

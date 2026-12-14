@@ -28,7 +28,7 @@ mod absenken;
 mod anschluss;
 mod bauhinweise;
 mod beschreibung;
-mod lage;
+mod bildelemente;
 mod schreiben;
 mod uebergabe;
 pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
@@ -2973,8 +2973,6 @@ pub struct Modell<E: Ebene = Modellebene> {
     auswahl_namen: HashMap<String, AuswahlId<E>>,
     kataloge: Vec<Katalog<E>>,
     fundorte: Fundorte,
-    /// Die Lage der Elemente dieser Ebene aus dem Abschnitt `layout`.
-    lage: crate::bild::Lage<E>,
     /// Die gespeicherten Fragen der gelesenen Datei; leer in der Beschreibung eines
     /// Bausteins.
     fragen: Vec<crate::frage::GespeicherteFrage>,

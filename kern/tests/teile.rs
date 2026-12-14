@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use wirknetz_kern::bild::Bildort;
 use wirknetz_kern::entwurf::Entwurf;
 use wirknetz_kern::quelltext::{Aenderungsfehler, Quelltext, Teilgroesse};
 use wirknetz_kern::{
@@ -58,7 +57,7 @@ fn haengt_an(m: &Modell, teil: &str, innen: &str) -> Option<String> {
 
 fn neue_groesse(q: &mut Quelltext, name: &str) {
     let groesse = Groesse::neu(name, "N*m").mit_beschreibung("Moment der Zwischenwelle");
-    q.fuege_entwurf_ein(None, &Entwurf::Groesse(groesse), None)
+    q.fuege_entwurf_ein(None, &Entwurf::Groesse(groesse))
         .unwrap();
 }
 
@@ -148,7 +147,7 @@ fn zwei_teile_verbinden() {
         teil: "s2",
         groesse: "T",
     };
-    let verbindung = q.verbinde_teile(None, a, b, None).unwrap();
+    let verbindung = q.verbinde_teile(None, a, b).unwrap();
     assert_eq!(verbindung.groesse, "T");
     assert_eq!(verbindung.ersetzt, None);
     let platz = verbindung.angelegt.unwrap();
@@ -159,7 +158,6 @@ fn zwei_teile_verbinden() {
     let text = q.schreibe();
     assert!(text.contains("part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, T = T)\n"));
     assert!(text.contains("x_max = x_max, n = n2, T = T)\n"));
-    assert!(!text.contains("layout"));
     assert_eq!(text.lines().count(), KETTE.lines().count() + 1);
     let m = modell(&q);
     assert_eq!(m.groesse_id("s1.T"), m.groesse_id("s2.T"));
@@ -170,24 +168,16 @@ fn zwei_teile_verbinden() {
     );
     assert_eq!(m.uebergaben().groesse(m.groesse_id("T").unwrap()).len(), 2);
 
-    // Mit Ort: die Lagezeile der neuen Größe dazu.
-    let ort = Bildort { x: 250, y: 90 };
     let u = |teil| Teilgroesse { teil, groesse: "u" };
-    let verbindung = q.verbinde_teile(None, u("s1"), u("s2"), Some(ort)).unwrap();
+    let verbindung = q.verbinde_teile(None, u("s1"), u("s2")).unwrap();
     assert_eq!(verbindung.groesse, "u");
-    assert!(
-        q.schreibe()
-            .ends_with("\nlayout\n    quantity u: 250, 90\nend\n")
-    );
     let alpha = |teil| Teilgroesse {
         teil,
         groesse: "alpha",
     };
     // Beide hängen schon an derselben Größe: nichts ändert sich.
     let vorher = q.clone();
-    let verbindung = q
-        .verbinde_teile(None, alpha("s1"), alpha("s2"), Some(ort))
-        .unwrap();
+    let verbindung = q.verbinde_teile(None, alpha("s1"), alpha("s2")).unwrap();
     assert_eq!(
         (verbindung.groesse.as_str(), verbindung.angelegt),
         ("alpha", None)
@@ -197,7 +187,7 @@ fn zwei_teile_verbinden() {
     // Eine hängt schon: die andere hängt dazu, in beiden Richtungen.
     let n = |teil| Teilgroesse { teil, groesse: "n" };
     let mut q = Quelltext::lies(KETTE);
-    let verbindung = q.verbinde_teile(None, n("s1"), n("s2"), Some(ort)).unwrap();
+    let verbindung = q.verbinde_teile(None, n("s1"), n("s2")).unwrap();
     assert_eq!(
         (verbindung.groesse.as_str(), verbindung.angelegt),
         ("n2", None)
@@ -209,7 +199,7 @@ fn zwei_teile_verbinden() {
     );
     assert!(q.schreibe().contains("part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)\n"));
     let mut q = Quelltext::lies(KETTE);
-    q.verbinde_teile(None, n("s2"), n("s1"), None).unwrap();
+    q.verbinde_teile(None, n("s2"), n("s1")).unwrap();
     assert!(q.schreibe().contains("x_max = x_max, n = n2)\npart s2"));
 
     // Beide hängen an verschiedenen Größen: die zweite kommt zur Größe der ersten.
@@ -219,7 +209,7 @@ fn zwei_teile_verbinden() {
     q.verbinde(None, "s1", "T", "T2").unwrap();
     q.verbinde(None, "s2", "T", "T3").unwrap();
     let t = |teil| Teilgroesse { teil, groesse: "T" };
-    let verbindung = q.verbinde_teile(None, t("s1"), t("s2"), None).unwrap();
+    let verbindung = q.verbinde_teile(None, t("s1"), t("s2")).unwrap();
     assert_eq!(verbindung.groesse, "T2");
     assert_eq!(verbindung.ersetzt.as_deref(), Some("T3"));
     let m = modell(&q);
@@ -232,9 +222,7 @@ fn teile_in_einem_baustein_und_zeilenenden() {
     let text = "component Rad\r\n    quantity d [m] \"Durchmesser\"\r\nend\r\n\r\ncomponent Paar\r\n    part r1: Rad   # Ritzel\r\n    part r2: Rad\r\nend\r\n\r\npart p: Paar\r\n";
     let mut q = Quelltext::lies(text);
     let d = |teil| Teilgroesse { teil, groesse: "d" };
-    let verbindung = q
-        .verbinde_teile(Some("Paar"), d("r1"), d("r2"), None)
-        .unwrap();
+    let verbindung = q.verbinde_teile(Some("Paar"), d("r1"), d("r2")).unwrap();
     assert_eq!(verbindung.groesse, "d");
     assert_eq!(
         q.schreibe(),
@@ -301,7 +289,7 @@ fn ablehnungen_lassen_den_text_unveraendert() {
     );
     let t = |teil| Teilgroesse { teil, groesse: "T" };
     assert_eq!(
-        q.verbinde_teile(None, t("s1"), t("s9"), None),
+        q.verbinde_teile(None, t("s1"), t("s9")),
         Err(unbekannt("s9"))
     );
     assert_eq!(q, vorher);
@@ -327,11 +315,11 @@ fn ablehnungen_lassen_den_text_unveraendert() {
     );
     let an = |teil, groesse| Teilgroesse { teil, groesse };
     assert_eq!(
-        q.verbinde_teile(None, an("s1", "T"), an("s2", "u"), None),
+        q.verbinde_teile(None, an("s1", "T"), an("s2", "u")),
         Err(ungleich("T", "u", ["N*m", "1"]))
     );
     assert_eq!(
-        q.verbinde_teile(None, an("s2", "n"), an("s1", "T"), None),
+        q.verbinde_teile(None, an("s2", "n"), an("s1", "T")),
         Err(ungleich("T", "n2", ["N*m", "1/s"]))
     );
     assert_eq!(q, vorher);
@@ -352,7 +340,7 @@ fn ablehnungen_lassen_den_text_unveraendert() {
     ));
     let w = |teil| Teilgroesse { teil, groesse: "w" };
     assert_eq!(
-        q.verbinde_teile(None, w("t"), w("u"), None),
+        q.verbinde_teile(None, w("t"), w("u")),
         Err(Aenderungsfehler::NurGroessen { name: "w".into() })
     );
     assert_eq!(
@@ -364,7 +352,7 @@ fn ablehnungen_lassen_den_text_unveraendert() {
     assert_eq!(q.schreibe(), text);
     // Eine Auswahl an eine Auswahl, und zwei Teile über die bestehende.
     q.verbinde(None, "t", "w", "v").unwrap();
-    let verbindung = q.verbinde_teile(None, w("t"), w("u"), None).unwrap();
+    let verbindung = q.verbinde_teile(None, w("t"), w("u")).unwrap();
     assert_eq!(verbindung.groesse, "v");
     assert!(
         q.schreibe()
@@ -398,7 +386,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     let alt = "quantity x [1]\n";
     let mut q = Quelltext::lies_in("modell.wn", alt, &ordner);
     let eingesetzt = q
-        .fuege_teil_ein(None, &teil("s1"), None, STUFE_WN, &ordner)
+        .fuege_teil_ein(None, &teil("s1"), STUFE_WN, &ordner)
         .unwrap();
     assert_eq!(eingesetzt.nutze.as_deref(), Some("bibliothek/stufe.wn"));
     assert_eq!(
@@ -413,7 +401,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     assert!(m.groesse_id("s1.sigH1").is_some());
     // Das zweite Teil braucht keine Zeile mehr.
     let eingesetzt = q
-        .fuege_teil_ein(None, &teil("s2"), None, STUFE_WN, &ordner)
+        .fuege_teil_ein(None, &teil("s2"), STUFE_WN, &ordner)
         .unwrap();
     assert_eq!(eingesetzt.nutze, None);
     assert_eq!(q.schreibe().matches("use").count(), 1);
@@ -422,7 +410,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     let alt = "# Ein Versuch.\n# Zweite Zeile.\n\nquantity x [1]\n";
     let mut q = Quelltext::lies_in("projekte/neu.wn", alt, &ordner);
     let eingesetzt = q
-        .fuege_teil_ein(None, &teil("s1"), None, STUFE_WN, &ordner)
+        .fuege_teil_ein(None, &teil("s1"), STUFE_WN, &ordner)
         .unwrap();
     assert_eq!(eingesetzt.nutze.as_deref(), Some("../bibliothek/stufe.wn"));
     assert_eq!(
@@ -433,7 +421,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
 
     // Ein Kommentar direkt über dem ersten Element gehört zu ihm, nicht an den Kopf.
     let mut q = Quelltext::lies_in("a.wn", "# zu x\r\nquantity x [1]\r\n", &ordner);
-    q.fuege_teil_ein(None, &teil("s1"), None, STUFE_WN, &ordner)
+    q.fuege_teil_ein(None, &teil("s1"), STUFE_WN, &ordner)
         .unwrap();
     assert_eq!(
         q.schreibe(),
@@ -448,7 +436,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
         "component Leer\nend\n".into(),
     );
     let mut q = Quelltext::lies_in("modell.wn", alt, &ordner2);
-    q.fuege_teil_ein(None, &teil("s1"), None, STUFE_WN, &ordner2)
+    q.fuege_teil_ein(None, &teil("s1"), STUFE_WN, &ordner2)
         .unwrap();
     assert_eq!(
         q.schreibe(),
@@ -458,7 +446,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     // Der Baustein liegt in der Datei selbst: wie `fuege_entwurf_ein`.
     let mut q = Quelltext::lies_in("kette.wn", KETTE, &ordner);
     let eingesetzt = q
-        .fuege_teil_ein(None, &teil("s3"), None, "kette.wn", &ordner)
+        .fuege_teil_ein(None, &teil("s3"), "kette.wn", &ordner)
         .unwrap();
     assert_eq!(eingesetzt.nutze, None);
     assert_eq!(q.schreibe().lines().count(), KETTE.lines().count() + 1);
@@ -467,7 +455,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     let mut q = Quelltext::lies_in("projekte/neu.wn", "quantity x [1]\n", &ordner);
     let vorher = q.clone();
     let fehler = q
-        .fuege_teil_ein(None, &teil("s1"), None, "bibliothek/kreis.wn", &ordner)
+        .fuege_teil_ein(None, &teil("s1"), "bibliothek/kreis.wn", &ordner)
         .unwrap_err();
     let Aenderungsfehler::Lesen(fehler) = fehler else {
         panic!("{fehler:?}");
@@ -477,7 +465,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
         "{fehler:?}"
     );
     let fehler = q
-        .fuege_teil_ein(None, &teil("s1"), None, "bibliothek/fehlt.wn", &ordner)
+        .fuege_teil_ein(None, &teil("s1"), "bibliothek/fehlt.wn", &ordner)
         .unwrap_err();
     assert!(
         matches!(
@@ -494,7 +482,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
         uebergaben: Vec::new(),
     };
     assert!(matches!(
-        q.fuege_teil_ein(None, &anderer, None, STUFE_WN, &ordner),
+        q.fuege_teil_ein(None, &anderer, STUFE_WN, &ordner),
         Err(Aenderungsfehler::Lesen(_))
     ));
     assert_eq!(q, vorher);
@@ -564,7 +552,7 @@ fn zeit_an_der_grossen_kette() {
         groesse: "ab",
     };
     let zwei = miss(&|q| {
-        let v = q.verbinde_teile(None, aus("g1"), aus("g2"), None).unwrap();
+        let v = q.verbinde_teile(None, aus("g1"), aus("g2")).unwrap();
         assert!(v.angelegt.is_some());
     });
     let trennen = miss(&|q| {
@@ -581,7 +569,7 @@ fn zeit_an_der_grossen_kette() {
     }
     // Was die Befehle schreiben, liest sich ohne Fehler.
     let mut q = q;
-    q.verbinde_teile(None, aus("g1"), aus("g2"), None).unwrap();
+    q.verbinde_teile(None, aus("g1"), aus("g2")).unwrap();
     q.verbinde(None, "g2", "ein", "x20000").unwrap();
     assert!(lies_modell_alles(&q.schreibe()).fehler.is_empty());
 }

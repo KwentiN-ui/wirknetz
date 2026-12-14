@@ -1,26 +1,11 @@
-//! Die Lage im Bild als Teil des Modells: die Elemente einer Ebene und ihr Ort aus dem
-//! Abschnitt `layout` ([`crate::bild`]).
+//! Die Elemente, die im Bild einer Ebene liegen ([`crate::bild`]).
 
 use super::{Inhalt, Modell};
 use crate::ausdruck::gefaltet;
-use crate::bild::{Bildart, Bildelement, Lage};
+use crate::bild::{Bildart, Bildelement};
 use crate::id::{Ebene, Kennung, WerkzeugId};
 
 impl<E: Ebene> Modell<E> {
-    /// Die Lage der Elemente dieser Ebene, wie sie im Abschnitt `layout` steht: für das
-    /// Modell die oberste Ebene der gelesenen Datei, für die Beschreibung eines Bausteins
-    /// ([`crate::Baustein::beschreibung`]) dessen Ebene, auch wenn er aus einer genutzten
-    /// Datei stammt. Leer ohne Abschnitt und für ein Modell aus dem
-    /// [`super::ModellBauer`].
-    #[must_use]
-    pub fn lage(&self) -> &Lage<E> {
-        &self.lage
-    }
-
-    pub(crate) fn setze_lage(&mut self, lage: Lage<E>) {
-        self.lage = lage;
-    }
-
     /// Die Elemente, die im Bild dieser Ebene liegen: die Größen, Auswahlen und Kataloge,
     /// Teile und Blöcke, die die Ebene selbst anlegt, in dieser Folge und je Art in der
     /// Reihenfolge der Kennungen. Was in Teilen steckt, gehört zur Ebene ihres Bausteins;
@@ -62,17 +47,8 @@ impl<E: Ebene> Modell<E> {
             .chain(werkzeuge)
     }
 
-    /// Die Elemente dieser Ebene, für die der Text keinen Ort nennt, in der Folge von
-    /// [`Modell::bildelemente`]. Für sie ordnet die Oberfläche selbst an.
-    #[must_use]
-    pub fn ohne_ort(&self) -> Vec<Bildelement<E>> {
-        self.bildelemente()
-            .filter(|e| self.lage.ort(*e).is_none())
-            .collect()
-    }
-
-    /// Art und Name, unter denen ein Element im Abschnitt `layout` steht; `None` für eine
-    /// fremde Kennung.
+    /// Art und Name eines Elements, wie sein Wort und sein Name im Text stehen; `None` für
+    /// eine fremde Kennung.
     #[must_use]
     pub fn bildname(&self, element: Bildelement<E>) -> Option<(Bildart, &str)> {
         match element {
@@ -94,8 +70,7 @@ impl<E: Ebene> Modell<E> {
         }
     }
 
-    /// Das Element dieser Ebene mit dieser Art und diesem Namen (für Teile siehe
-    /// [`crate::bild::lies_lage`], das ihre Namen einmal sammelt).
+    /// Das Element dieser Ebene mit dieser Art und diesem Namen.
     pub(crate) fn bildelement(&self, art: Bildart, name: &str) -> Option<Bildelement<E>> {
         match art {
             Bildart::Groesse => {

@@ -1,5 +1,5 @@
 //! Was Knöpfe und Tasten am gezeigten Ebenenbild tun: anlegen, löschen, zusammenfassen,
-//! auflösen, neu anordnen. Jede Aktion wird ein Befehl über [`crate::aendern`]; das Bild,
+//! auflösen. Jede Aktion wird ein Befehl über [`crate::aendern`]; das Bild,
 //! auf dem sie wirkt, steht in [`super::Ebenenstand::gezeigt`].
 
 use dioxus::prelude::*;
@@ -8,14 +8,11 @@ use protokoll::{
 };
 
 use super::Bildlage;
-use super::bearbeiten::{freier_platz, mit_festhalten, ort};
-use super::geometrie::{mitte, punkt};
 use super::zeichnung::Geteilt;
 use crate::aendern::{self, Ziel};
 use crate::auswahl::{Auswahl, Gewaehlt};
 use crate::fenster::Fensterzustand;
 use crate::tasten::Kuerzel;
-use crate::zeiger::{Lagepunkt, Schirmpunkt};
 
 /// Ein offenes Formular am Bild.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,8 +25,6 @@ pub enum Dialog {
     Formel {
         /// Die Größen, zwischen denen er steht.
         groessen: Vec<String>,
-        /// Sein Ort.
-        ort: (i32, i32),
     },
 }
 
@@ -83,15 +78,6 @@ pub fn ziel(b: &Bildlage) -> Ziel {
 fn gezeigt(fenster: &Fensterzustand) -> Option<Geteilt<Bildlage>> {
     let stand = fenster.ebene.peek();
     stand.gezeigt.clone().filter(|b| b.0.ort == stand.ort)
-}
-
-/// Die Mitte des Blickfelds in der Lage.
-fn blickmitte(fenster: &Fensterzustand) -> Lagepunkt {
-    let (w, h) = fenster.ebene.peek().flaeche;
-    fenster.kamera.peek().zur_lage(Schirmpunkt {
-        x: w / 2.0,
-        y: h / 2.0,
-    })
 }
 
 /// Die gewählten Knoten des Bilds.
@@ -246,12 +232,12 @@ pub fn block_aus_wahl(fenster: Fensterzustand) -> bool {
         return false;
     };
     let lage = &b.0.lage;
-    let groessen: Vec<(&protokoll::GroesseInfo, Lagepunkt)> = gewaehlte(&fenster, &b.0)
+    let groessen: Vec<&protokoll::GroesseInfo> = gewaehlte(&fenster, &b.0)
         .into_iter()
         .filter_map(|n| {
             let k = lage.knoten.get(n)?;
             match &k.element {
-                Ebenenelement::Groesse(g) => Some((g, mitte(&k.kasten))),
+                Ebenenelement::Groesse(g) => Some(g),
                 _ => None,
             }
         })
@@ -269,36 +255,20 @@ pub fn block_aus_wahl(fenster: Fensterzustand) -> bool {
         });
         return true;
     }
-    let n = f64::from(u32::try_from(groessen.len()).unwrap_or(u32::MAX));
-    let (sx, sy) = groessen
-        .iter()
-        .fold((0.0, 0.0), |(x, y), (_, p)| (x + p.x, y + p.y));
-    let m = freier_platz(lage, punkt(sx / n, sy / n), (80.0, 26.0), None);
-    let o = ort(lage, m);
-    let namen: Vec<String> = groessen.iter().map(|(g, _)| g.name.to_string()).collect();
+    let namen: Vec<String> = groessen.iter().map(|g| g.name.to_string()).collect();
     if groessen
         .iter()
-        .any(|(g, _)| g.lauf != protokoll::Laufrolle::Keine)
+        .any(|g| g.lauf != protokoll::Laufrolle::Keine)
     {
-        return oeffne(
-            fenster,
-            Dialog::Formel {
-                groessen: namen,
-                ort: o,
-            },
-        );
+        return oeffne(fenster, Dialog::Formel { groessen: namen });
     }
     aendern::fuehre(
         fenster,
         ziel(&b.0),
-        mit_festhalten(
-            lage,
-            Befehl::BlockAnlegen {
-                name: String::new(),
-                groessen: namen,
-                ort: Some(o),
-            },
-        ),
+        Befehl::BlockAnlegen {
+            name: String::new(),
+            groessen: namen,
+        },
         t!(
             "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
             "Block created: a dependency. On the right it can be named and raised."
@@ -307,61 +277,44 @@ pub fn block_aus_wahl(fenster: Fensterzustand) -> bool {
     true
 }
 
-/// Ein freier Ort nahe der Mitte des Blickfelds, für etwas Neues.
-fn neuer_ort(fenster: &Fensterzustand, b: &Bildlage) -> (i32, i32) {
-    let m = freier_platz(&b.lage, blickmitte(fenster), (70.0, 22.0), None);
-    ort(&b.lage, m)
-}
-
-/// Legt eine Größe in der Mitte des Blickfelds an; `dann` folgt im selben Schritt.
+/// Legt eine Größe an; `dann` folgt im selben Schritt.
 pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben, dann: Vec<Befehl>) {
     let Some(b) = gezeigt(&fenster) else {
         return;
     };
-    let o = neuer_ort(&fenster, &b.0);
     let mut ebene = fenster.ebene;
     ebene.with_mut(|e| e.dialog = None);
     crate::tasten::fokus_zurueck();
+    let anlegen = Befehl::GroesseAnlegen { angaben };
     aendern::fuehre(
         fenster,
         ziel(&b.0),
-        mit_festhalten(&b.0.lage, {
-            let anlegen = Befehl::GroesseAnlegen {
-                angaben,
-                ort: Some(o),
-            };
-            if dann.is_empty() {
-                anlegen
-            } else {
-                Befehl::Mehrere(std::iter::once(anlegen).chain(dann).collect())
-            }
-        }),
+        if dann.is_empty() {
+            anlegen
+        } else {
+            Befehl::Mehrere(std::iter::once(anlegen).chain(dann).collect())
+        },
         t!("Größe angelegt", "Quantity created"),
     );
 }
 
-/// Setzt ein Teil des Bausteins `wahl` in der Mitte des Blickfelds ein.
+/// Setzt ein Teil des Bausteins `wahl` ein.
 pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: bool) {
     let Some(b) = gezeigt(&fenster) else {
         return;
     };
-    let o = neuer_ort(&fenster, &b.0);
     let mut ebene = fenster.ebene;
     ebene.with_mut(|e| e.dialog = None);
     crate::tasten::fokus_zurueck();
     aendern::fuehre(
         fenster,
         ziel(&b.0),
-        mit_festhalten(
-            &b.0.lage,
-            Befehl::TeilAnlegen {
-                baustein: wahl.name.to_string(),
-                name: String::new(),
-                gleichnamige,
-                datei: wahl.aus.clone(),
-                ort: Some(o),
-            },
-        ),
+        Befehl::TeilAnlegen {
+            baustein: wahl.name.to_string(),
+            name: String::new(),
+            gleichnamige,
+            datei: wahl.aus.clone(),
+        },
         t!(
             "Teil eingesetzt: Plätze am Rand mit Größen verbinden; Doppelklick öffnet es",
             "Part inserted: connect the places at its edge to quantities; double-click opens it"
@@ -369,8 +322,8 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
     );
 }
 
-/// Legt einen Block mit der Formel `formel` an `ort` an.
-pub fn formelblock(fenster: Fensterzustand, formel: String, o: (i32, i32)) {
+/// Legt einen Block mit der Formel `formel` an.
+pub fn formelblock(fenster: Fensterzustand, formel: String) {
     let Some(b) = gezeigt(&fenster) else {
         return;
     };
@@ -380,14 +333,10 @@ pub fn formelblock(fenster: Fensterzustand, formel: String, o: (i32, i32)) {
     aendern::fuehre(
         fenster,
         ziel(&b.0),
-        mit_festhalten(
-            &b.0.lage,
-            Befehl::FormelblockAnlegen {
-                name: String::new(),
-                formel,
-                ort: Some(o),
-            },
-        ),
+        Befehl::FormelblockAnlegen {
+            name: String::new(),
+            formel,
+        },
         t!("Block mit Formel angelegt", "Block with formula created"),
     );
 }
@@ -421,13 +370,10 @@ pub fn katalog_anlegen(fenster: Fensterzustand) {
     aendern::fuehre(
         fenster,
         ziel(&b.0),
-        mit_festhalten(
-            &b.0.lage,
-            Befehl::Katalog(Katalogaenderung::Neu {
-                name: String::new(),
-                spalten,
-            }),
-        ),
+        Befehl::Katalog(Katalogaenderung::Neu {
+            name: String::new(),
+            spalten,
+        }),
         text,
     );
 }
@@ -445,51 +391,5 @@ pub fn skizze_anlegen(fenster: Fensterzustand) {
             name: t!("Skizze", "Sketch").to_owned(),
         },
         t!("Skizze angelegt", "Sketch created"),
-    );
-}
-
-/// Die Lage im Text verwerfen: `dienst` ordnet wieder selbst an.
-pub fn neu_anordnen(fenster: Fensterzustand) {
-    if let Some(b) = gezeigt(&fenster) {
-        aendern::fuehre(
-            fenster,
-            ziel(&b.0),
-            Befehl::NeuAnordnen,
-            t!(
-                "Neu angeordnet (Strg+Z holt die Lage zurück)",
-                "Rearranged (Ctrl+Z brings the layout back)"
-            ),
-        );
-    }
-}
-
-/// Aufräumen: Überschneidungen lösen und ferne Blöcke zu ihren Größen holen.
-pub fn aufraeumen(fenster: Fensterzustand) {
-    let Some(b) = gezeigt(&fenster) else {
-        return;
-    };
-    let v = super::aufraeumen::versaetze(&b.0.lage, &b.0.nachbarn);
-    if v.is_empty() {
-        let mut aendern = fenster.aendern;
-        aendern.with_mut(|a| {
-            a.melde(
-                t!(
-                    "Nichts zu tun: nichts überdeckt sich, jeder Block liegt bei seinen Größen.",
-                    "Nothing to do: nothing overlaps, every block lies near its quantities."
-                ),
-                false,
-            );
-        });
-        return;
-    }
-    let n = v.len();
-    aendern::fuehre(
-        fenster,
-        ziel(&b.0),
-        Befehl::Lage(super::bearbeiten::orte_versetzt(&b.0.lage, &v)),
-        t!(
-            format!("Aufgeräumt: {n} Knoten gerückt (Strg+Z holt die Lage zurück)"),
-            format!("Tidied up: {n} nodes moved (Ctrl+Z brings the layout back)")
-        ),
     );
 }
