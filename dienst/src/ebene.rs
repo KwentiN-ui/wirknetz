@@ -203,6 +203,24 @@ fn teilanschluesse<E: Ebene>(
     liste
 }
 
+/// Der eigene Anschluss mit Art (`port a: Flange`), dessen Glied die Größe `g` ist.
+fn glied_von<E: Ebene>(netz: &Modell<E>, g: GroesseId<E>) -> Option<Box<protokoll::Gliedvon>> {
+    let b = netz
+        .buendel()
+        .iter()
+        .find(|b| b.teil().is_none() && b.glieder().contains(&g))?;
+    Some(Box::new(protokoll::Gliedvon {
+        anschluss: b.name().to_owned(),
+        art: b.art().name().to_owned(),
+        glieder: b
+            .glieder()
+            .iter()
+            .filter_map(|x| netz.name(*x))
+            .map(GroesseName::neu)
+            .collect(),
+    }))
+}
+
 /// Die Anschlüsse mit Art des Teils `t`: Name im Baustein (`a`) und Bündel.
 fn teilbuendel<'n, E: Ebene>(
     netz: &'n Modell<E>,
@@ -475,6 +493,7 @@ fn zeichne<E: Ebene>(
                     lauf,
                     formel,
                     randbedingung_fuer: crate::text::randbedingung_der_formel(netz, g),
+                    glied_von: glied_von(netz, g),
                     ..groesse_angaben(groesse, Herkunft::direkt(groesse.name()))
                 }),
                 zeilen: z,

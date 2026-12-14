@@ -403,6 +403,40 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
     }
 }
 
+/// Ein Glied eines Anschlusses mit Art (`a.s` von `port a: Flange`): nur zum Lesen. Einheit,
+/// Bereich und Beschreibung kommen aus der Art; ein eigener Haken „Anschluss“ würde die Art
+/// zerreißen, außen zeigt jedes Teil nur den Platz `a`.
+#[component]
+pub fn GliedEinesAnschlusses(von: protokoll::Gliedvon) -> Element {
+    let glieder = von
+        .glieder
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    rsx! {
+        div { class: "bearbeiten",
+            p { class: "eigenschaft-feld",
+                span { {t!("Anschluss", "Port")} }
+                span { {t!(
+                    format!("Teil von Anschluss {} ({})", von.anschluss, von.art),
+                    format!("part of port {} ({})", von.anschluss, von.art)
+                )} }
+            }
+            p { class: "rest", {t!(
+                format!(
+                    "Jedes Teil zeigt außen einen Platz {} für alle Glieder ({glieder}). Einheit, Bereich und Beschreibung kommen aus connector {}; ändern lässt sich das dort, den Anschluss selbst in der Zeile port {}: {}.",
+                    von.anschluss, von.art, von.anschluss, von.art
+                ),
+                format!(
+                    "Every part shows one place {} for all members ({glieder}). Unit, range and description come from connector {}; change them there, and the port itself in the line port {}: {}.",
+                    von.anschluss, von.art, von.anschluss, von.art
+                )
+            )} }
+        }
+    }
+}
+
 /// Was eine Größe mit den Katalogen der Ebene zu tun hat: aus welchem sie kommt, oder in
 /// welchen (bestehenden oder neuen) sie als Spalte gehen kann.
 #[component]

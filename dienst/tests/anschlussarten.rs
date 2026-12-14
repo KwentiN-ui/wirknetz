@@ -138,3 +138,21 @@ fn eigener_anschluss_im_baustein() {
         "{ziel:?}"
     );
 }
+
+/// Die Glieder eines eigenen Anschlusses mit Art sagen, zu welchem Anschluss sie gehören.
+#[test]
+fn glieder_kennen_ihren_anschluss() {
+    let l = lage(Ebenenwahl::Baustein(BausteinName::neu("Pair")));
+    let glied = l
+        .knoten
+        .iter()
+        .find_map(|k| match &k.element {
+            Ebenenelement::Groesse(g) if g.name.als_str() == "a.F" => Some(g),
+            _ => None,
+        })
+        .unwrap();
+    let von = glied.glied_von.as_ref().unwrap();
+    assert_eq!((von.anschluss.as_str(), von.art.as_str()), ("a", "Flange"));
+    let glieder: Vec<&str> = von.glieder.iter().map(|g| g.als_str()).collect();
+    assert_eq!(glieder, ["a.s", "a.F"]);
+}

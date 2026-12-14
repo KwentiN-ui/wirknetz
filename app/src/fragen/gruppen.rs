@@ -292,6 +292,7 @@ mod tests {
             lauf: Laufrolle::Keine,
             formel: None,
             randbedingung_fuer: Vec::new(),
+            glied_von: None,
         }
     }
 

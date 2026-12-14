@@ -569,6 +569,7 @@ mod tests {
             lauf: protokoll::Laufrolle::Keine,
             formel: None,
             randbedingung_fuer: Vec::new(),
+            glied_von: None,
         }))
     }
 
