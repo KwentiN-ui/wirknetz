@@ -14,9 +14,11 @@ use protokoll::{
     DateiPfad, GroesseInfo, GroesseName, Liste, Optimiert, PunktInfo, Rolle, Zielrichtung,
 };
 
+use super::zahlfeld::Zahlfeld;
 use super::{Fragelage, Fragestand, daten};
 use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
 use crate::eingabe::{Umgerechnet, in_einheit};
+use crate::feld::Eingabefeld;
 use crate::format;
 
 /// Ergebnis einer Suche mit der Anfrage, auf die es antwortet.
@@ -72,6 +74,33 @@ fn gezeigt(lage: &Fragelage) -> Option<(BestesAnfrage, Result<BestesAntwort, Bes
     }
 }
 
+/// Die Marken des gezeigten Vorschlags im Ebenenbild: was er verändert, was ihn begrenzt.
+pub fn marken(lage: &Fragelage) -> super::bild::werte::Marken {
+    let mut m = super::bild::werte::Marken::default();
+    let Some((_, Ok(a))) = gezeigt(lage) else {
+        return m;
+    };
+    let bindend: &[Bindend] = match &a.ergebnis {
+        BestesErgebnis::Gefunden { bindend, .. } => bindend,
+        _ => &[],
+    };
+    m.variiert = a
+        .ergebnis
+        .vorschlag()
+        .frei
+        .iter()
+        .map(|f| f.groesse.clone())
+        .collect();
+    m.bindend = bindend
+        .iter()
+        .filter_map(|b| match b {
+            Bindend::Nachweis { block, .. } => Some(block.clone()),
+            _ => None,
+        })
+        .collect();
+    m
+}
+
 /// Der Fehler der gezeigten Suche, falls sie scheiterte.
 fn fehler(lage: &Fragelage) -> Option<BestesFehler> {
     gezeigt(lage).and_then(|(_, e)| e.err())
@@ -86,32 +115,21 @@ fn Grenzfeld(
     platzhalter: String,
     setze: EventHandler<Option<f64>>,
 ) -> Element {
-    let mut text = use_signal(|| None::<String>);
     let mut fehler = use_signal(|| None::<String>);
     // Außerhalb der Bearbeitung in handlicher Einheit wie das Wertfeld (200 GPa).
-    let mut fokus = use_signal(|| false);
-    let gezeigt = text().unwrap_or_else(|| {
-        wert.map(|x| {
-            let roh = vorgabe::feldtext(x);
-            let handlich = (!fokus())
-                .then(|| super::lesen::handlich(&roh, &einheit))
-                .flatten();
-            handlich.unwrap_or_else(|| crate::sprache::dezimal(&roh))
-        })
-        .unwrap_or_default()
-    });
+    let roh = wert
+        .map(|x| crate::sprache::dezimal(&vorgabe::feldtext(x)))
+        .unwrap_or_default();
+    let handlich = wert.and_then(|x| super::lesen::handlich(&vorgabe::feldtext(x), &einheit));
     rsx! {
-        input {
+        Zahlfeld {
             class: if fehler().is_some() { "grenzfeld falsch" } else { "grenzfeld" },
-            value: "{gezeigt}",
-            placeholder: "{platzhalter}",
-            title: fehler().unwrap_or_default(),
-            onfocus: move |_| fokus.set(true),
-            onblur: move |_| fokus.set(false),
-            oninput: move |e| text.set(Some(e.value())),
-            onkeydown: move |e: KeyboardEvent| crate::tasten::im_feld(&e),
-            onchange: move |e: Event<FormData>| {
-                let t = e.value();
+            roh,
+            handlich,
+            platzhalter,
+            titel: fehler().unwrap_or_default(),
+            festhalten: fehler().is_some(),
+            onchange: move |t: String| {
                 let zahl = match in_einheit(&t, &einheit) {
                     Umgerechnet::Zahl(z) => protokoll::dezimalpunkt(&z).trim().parse::<f64>().ok(),
                     Umgerechnet::OhneEinheit => protokoll::dezimalpunkt(&t).trim().parse::<f64>().ok(),
@@ -122,7 +140,6 @@ fn Grenzfeld(
                 };
                 if t.trim().is_empty() || zahl.is_some_and(f64::is_finite) {
                     fehler.set(None);
-                    text.set(None);
                     setze.call(zahl);
                 } else {
                     fehler.set(Some(t!("keine Zahl", "not a number").to_owned()));
@@ -413,20 +430,12 @@ fn Auslegungsfaelle(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
             p { class: "fehler-satz klein-text", "{f}" }
         }
         div { class: "zeile",
-            input {
-                class: "schmal",
-                placeholder: t!("Name", "Name"),
-                value: "{name}",
-                oninput: move |e| name.set(e.value()),
-                onkeydown: move |e: KeyboardEvent| crate::tasten::im_feld(&e),
-            }
-            input {
+            Eingabefeld { wert: name, class: "schmal", platzhalter: t!("Name", "Name") }
+            Eingabefeld {
+                wert: werte,
                 class: "breit",
-                placeholder: "Q=16000, L=26",
-                value: "{werte}",
-                oninput: move |e| werte.set(e.value()),
+                platzhalter: "Q=16000, L=26",
                 onkeydown: move |e: KeyboardEvent| {
-                    crate::tasten::im_feld(&e);
                     if e.key() == Key::Enter {
                         e.prevent_default();
                         hinzu();

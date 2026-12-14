@@ -1,0 +1,258 @@
+//! Die Frage im Ebenenbild (Teil 5): unter der Antwort die offene Ebene mit Rolle und Wert
+//! je Knoten, Ampeln an den Nachweisen und den Marken eines Vorschlags von „Bestes“. Die
+//! Leiste darüber zählt die Rollen und nimmt die gewählte Größe als gesucht oder bekannt
+//! auf (Schnellwahl über die gemeinsame Auswahl).
+//!
+//! Die Werte rechnet der Dienst zum Bild (`EbenenAnfrage::frage`); das Bild selbst zeichnet
+//! [`crate::ebene::Ebenenansicht`], hier wird nur zugeordnet.
+
+pub mod werte;
+
+use dioxus::prelude::*;
+use protokoll::{
+    BlockName, DateiPfad, EbenenAnfrage, Ebenenbild, Ebeneninhalt, Elementwert, Frage, GroesseName,
+    Ordnerstand, Rolle,
+};
+
+use super::Fragelage;
+use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
+use crate::auswahl::Gewaehlt;
+use crate::ebene::{Ebenenansicht, Ebenenort, Knotenwerte};
+use crate::fenster::Fensterzustand;
+use crate::projekt::OrdnerZeiger;
+
+/// Schlüssel der Werte zum Bild.
+type Schluessel = (OrdnerZeiger, DateiPfad, Ordnerstand, Ebenenort, Frage);
+
+/// Das Bild der Ebene mit den Werten der Frage (`None`: kein gutes Bild).
+fn hole((ordner, datei, _, ort, frage): Schluessel) -> Option<Ebenenbild> {
+    ordner
+        .0
+        .bestand()
+        .ebene_ganz(&EbenenAnfrage {
+            datei,
+            ebene: ort.wahl(),
+            fenster: None,
+            frage: Some(frage),
+            um: None,
+            punkt: None,
+        })
+        .ok()
+}
+
+/// Ob die Frage im Bild unter der Antwort steht (Zustand im Fenster).
+#[derive(Clone, Copy)]
+pub struct Bildzustand {
+    /// Bild gezeigt.
+    pub an: Signal<bool>,
+    /// Die Werte zum Bild.
+    rechnung: Rechnung<Option<Ebenenbild>>,
+}
+
+impl Bildzustand {
+    /// Gezeigt, noch ohne Werte.
+    #[must_use]
+    pub fn neu() -> Self {
+        Self {
+            an: Signal::new(true),
+            rechnung: Rechnung::neu(),
+        }
+    }
+}
+
+/// Die Ebene unter der Antwort, mit Leiste.
+#[component]
+pub fn FrageBild() -> Element {
+    let lage = Fragelage::hole();
+    let fenster = use_context::<Fensterzustand>();
+    let z = lage.zustand().bild;
+    use_rechnung_in(
+        move || {
+            let o = lage.offen()?;
+            let s = lage.stand()?;
+            if !s.frage.sucht_etwas() {
+                return None;
+            }
+            Some((
+                o.ordner,
+                o.datei,
+                lage.ordnerstand(),
+                fenster.ebene.read().ort.clone(),
+                s.frage,
+            ))
+        },
+        |k| k.and_then(hole),
+        z.rechnung,
+    );
+    let werte = use_memo(move || {
+        let ort = fenster.ebene.read().ort.ort();
+        let marken = super::bestes::marken(&lage);
+        match &*z.rechnung.ergebnis.read() {
+            Abfrage::Da(Some(bild)) => match &bild.inhalt {
+                Ebeneninhalt::Lage(l) => werte::knotenwerte(
+                    l,
+                    werte::werte_hier(bild, ort.as_ref()),
+                    ort.as_ref(),
+                    &marken,
+                ),
+                _ => Knotenwerte::new(),
+            },
+            _ => Knotenwerte::new(),
+        }
+    });
+    let mut an = z.an;
+    rsx! {
+        div { class: if an() { "frage-bild" } else { "frage-bild zu" },
+            div { class: "frage-bild-leiste",
+                button {
+                    r#type: "button",
+                    class: "klein",
+                    title: t!("Die Ebene mit den Rollen und Werten der Frage zeigen oder verbergen", "Show or hide the level with the question's roles and values"),
+                    onclick: move |_| an.toggle(),
+                    if an() { "▾ " } else { "▸ " }
+                    {t!("Im Bild", "In the picture")}
+                }
+                if an() {
+                    Rollenzahlen { werte }
+                    Schnellwahl {}
+                }
+            }
+            if an() {
+                div { class: "frage-bild-flaeche",
+                    Ebenenansicht { werte: Some(ReadSignal::from(werte)) }
+                }
+            }
+        }
+    }
+}
+
+/// Wie viele Größen welche Rolle haben, und was die Marken des Vorschlags bedeuten.
+#[component]
+fn Rollenzahlen(werte: Memo<Knotenwerte>) -> Element {
+    let z = werte::zaehle(&werte.read());
+    let teile: Vec<(&str, String, &str)> = [
+        (z.gesucht, "rollenzahl gesucht", t!(format!("? {} gesucht", z.gesucht), format!("? {} sought", z.gesucht)), t!("Gesucht: die Antwort nennt ihren Wert", "Sought: the answer gives its value")),
+        (z.bekannt, "rollenzahl bekannt", t!(format!("▶ {} bekannt", z.bekannt), format!("▶ {} known", z.bekannt)), t!("Bekannt: ihr Wert steht in der Frage", "Known: its value is in the question")),
+        (z.nachweise, "rollenzahl nachweis", t!(format!("{} Nachweise", z.nachweise), format!("{} checks", z.nachweise)), t!("Nachweise der Frage mit Ampel", "Checks of the question with traffic light")),
+        (z.mitgerechnet, "rollenzahl mitgerechnet", t!(format!("{} mitgerechnet", z.mitgerechnet), format!("{} computed along", z.mitgerechnet)), t!("Liegen auf dem Weg zur Antwort und bekommen dabei einen Wert, ohne dass die Frage sie nennt", "Lie on the way to the answer and get a value there without the question naming them")),
+        (z.nicht, "rollenzahl nicht", t!(format!("{} nicht in der Frage", z.nicht), format!("{} not in the question", z.nicht)), t!("Gestrichelt: anklicken, dann hier aufnehmen", "Dashed: click one, then add it here")),
+        (z.variiert, "rollenzahl variiert", t!(format!("{} vom Vorschlag verändert", z.variiert), format!("{} changed by the proposal", z.variiert)), t!("Die Suche nach dem Besten verändert diese Größen", "The search for the best changes these quantities")),
+        (z.bindend, "rollenzahl bindend", t!(format!("{} bindend", z.bindend), format!("{} binding", z.bindend)), t!("Diese Nachweise begrenzen den Vorschlag", "These checks limit the proposal")),
+    ]
+    .into_iter()
+    .filter(|(n, ..)| *n > 0)
+    .map(|(_, k, text, titel)| (k, text, titel))
+    .collect();
+    rsx! {
+        for (k, text, titel) in teile {
+            span { class: k, title: titel, "{text}" }
+        }
+    }
+}
+
+/// Schnellwahl für das gewählte Element: eine Größe als gesucht oder bekannt aufnehmen
+/// oder aus der Frage nehmen, einen Nachweis aufnehmen oder herausnehmen.
+#[component]
+fn Schnellwahl() -> Element {
+    let lage = Fragelage::hole();
+    let fenster = use_context::<Fensterzustand>();
+    let z = lage.zustand().bild;
+    let Some(stand) = lage.stand() else {
+        return rsx! {};
+    };
+    let gewaehlt = match fenster.auswahl.read().elemente() {
+        [g] => g.clone(),
+        _ => return rsx! {},
+    };
+    let ort = fenster.ebene.read().ort.ort();
+    match gewaehlt {
+        Gewaehlt::Groesse(g) => {
+            let name = GroesseName::neu(werte::voll(ort.as_ref(), g.als_str()));
+            let rolle = stand.eintrag(&name).map(|e| e.rolle.clone());
+            // Ein Wert für „bekannt“: was die Größe zuletzt bekam.
+            let zwischen = match &*z.rechnung.ergebnis.read() {
+                Abfrage::Da(Some(bild)) => wert_von(bild, ort.as_ref(), &g),
+                _ => None,
+            };
+            let setze = move |r: Option<Rolle>| {
+                let n = name.clone();
+                move |_| {
+                    let (n, r) = (n.clone(), r.clone());
+                    lage.aendere(move |s| match r {
+                        Some(r) => s.nimm_auf(n, r),
+                        None => s.entferne(&n),
+                    });
+                }
+            };
+            rsx! {
+                span { class: "schnellwahl",
+                    span { class: "zeichen", "{g}" }
+                    if !matches!(rolle, Some(Rolle::Gesucht)) {
+                        button { r#type: "button", class: "klein", onclick: setze(Some(Rolle::Gesucht)), {t!("? gesucht", "? sought")} }
+                    }
+                    if !matches!(rolle, Some(Rolle::Bekannt(_))) {
+                        button { r#type: "button", class: "klein", onclick: setze(Some(Rolle::Bekannt(zwischen.unwrap_or_default()))), {t!("▶ bekannt", "▶ known")} }
+                    }
+                    if rolle.is_some() {
+                        button { r#type: "button", class: "klein", onclick: setze(None), {t!("aus der Frage", "remove")} }
+                    }
+                }
+            }
+        }
+        Gewaehlt::Block(b) => {
+            let name = BlockName::neu(werte::voll(ort.as_ref(), b.name().als_str()));
+            if b.ist_zusatz() {
+                return rsx! {};
+            }
+            let drin = stand.frage.nachweise.contains(&name);
+            let ist_nachweis = matches!(
+                fenster.ebene.read().gezeigt.as_ref().and_then(|l| {
+                    l.0.namen.iter().position(|n| *n == Gewaehlt::Block(b.clone())).and_then(|i| l.0.lage.knoten.get(i))
+                }).map(|k| &k.element),
+                Some(protokoll::Ebenenelement::Block(info)) if info.form == protokoll::BlockForm::Ungleichung
+            );
+            if !ist_nachweis {
+                return rsx! {};
+            }
+            rsx! {
+                span { class: "schnellwahl",
+                    span { class: "zeichen", "{b}" }
+                    button {
+                        r#type: "button",
+                        class: "klein",
+                        onclick: move |_| {
+                            let n = name.clone();
+                            lage.aendere(move |s| if drin { s.entferne_nachweis(&n) } else { s.nimm_nachweis(n) });
+                        },
+                        if drin { {t!("Nachweis aus der Frage", "remove check")} } else { {t!("als Nachweis aufnehmen", "add as check")} }
+                    }
+                }
+            }
+        }
+        _ => rsx! {},
+    }
+}
+
+/// Der Wert, den die Größe `g` (Name auf der Ebene) beim Lösen bekam, als Text.
+fn wert_von(
+    bild: &Ebenenbild,
+    ort: Option<&protokoll::TeilPfad>,
+    g: &GroesseName,
+) -> Option<String> {
+    let Ebeneninhalt::Lage(l) = &bild.inhalt else {
+        return None;
+    };
+    let i = l.knoten.iter().position(
+        |k| matches!(&k.element, protokoll::Ebenenelement::Groesse(info) if &info.name == g),
+    )?;
+    let h = werte::werte_hier(bild, ort)?;
+    h.werte
+        .iter()
+        .find(|(nr, _)| nr.stelle() == i)
+        .and_then(|(_, w)| match w {
+            Elementwert::Zwischen { wert } | Elementwert::Gesucht { wert: Some(wert) } => {
+                Some(super::zustand::rund(*wert))
+            }
+            _ => None,
+        })
+}

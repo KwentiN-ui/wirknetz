@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use protokoll::{Befehl, FrageFehler};
 
 use super::{Fragelage, Fragestand};
+use crate::feld::{Eingabefeld, Feldart};
 
 /// Der Befehl, der einen Zusatzblock aus einer Zeile als Block in die Datei schreibt: eine
 /// Ungleichung als Nachweis, sonst als Formelblock. `None` für einen Block aus mehreren
@@ -84,15 +85,12 @@ fn Zusatzbloecke(stand: Fragestand) -> Element {
                 }
             }
         }
-        textarea {
+        Eingabefeld {
+            wert: eingabe,
+            art: Feldart::Mehrzeilig(if protokoll::zusatz_ist_mehrzeilig(&eingabe()) { 5 } else { 2 }),
             class: "zusatz",
-            rows: if protokoll::zusatz_ist_mehrzeilig(&eingabe()) { "5" } else { "2" },
-            spellcheck: "false",
-            placeholder: t!("Name: Formel, z. B. Verhaeltnis: h = 0.175*b; Ungleichung mit <= wird Nachweis; mehrzeilig wie in der Datei: cases, steps oder curve …", "Name: formula, e.g. Ratio: h = 0.175*b; an inequality with <= can be a check; several lines as in the file: cases, steps or curve …"),
-            value: "{eingabe}",
-            oninput: move |e| eingabe.set(e.value()),
+            platzhalter: t!("Name: Formel, z. B. Verhaeltnis: h = 0.175*b; Ungleichung mit <= wird Nachweis; mehrzeilig wie in der Datei: cases, steps oder curve …", "Name: formula, e.g. Ratio: h = 0.175*b; an inequality with <= can be a check; several lines as in the file: cases, steps or curve …"),
             onkeydown: move |e: KeyboardEvent| {
-                crate::tasten::im_feld(&e);
                 // Eingabe legt an; in einem Block aus mehreren Zeilen erst Strg+Eingabe.
                 let mehrzeilig = protokoll::zusatz_ist_mehrzeilig(&eingabe.peek());
                 if e.key() == Key::Enter && (e.modifiers().ctrl() || !mehrzeilig) {
@@ -232,14 +230,11 @@ fn Zusatzgroessen(stand: Fragestand) -> Element {
             }
         }
         div { class: "zeile",
-            input {
+            Eingabefeld {
+                wert: eingabe,
                 class: "breit",
-                spellcheck: "false",
-                placeholder: t!("Name [Einheit] von..bis, z. B. vol [m^3] 0..", "Name [unit] from..to, e.g. vol [m^3] 0.."),
-                value: "{eingabe}",
-                oninput: move |e| eingabe.set(e.value()),
+                platzhalter: t!("Name [Einheit] von..bis, z. B. vol [m^3] 0..", "Name [unit] from..to, e.g. vol [m^3] 0.."),
                 onkeydown: move |e: KeyboardEvent| {
-                    crate::tasten::im_feld(&e);
                     if e.key() == Key::Enter {
                         e.prevent_default();
                         hinzu();

@@ -98,6 +98,42 @@ pub struct Knotenwert {
     pub ampel: Option<Ampel>,
     /// Hinweis beim Überfahren (etwa ein Wirkungssatz).
     pub titel: Option<String>,
+    /// Weitere Marken der Frage (Klassen am Knoten).
+    pub marken: Fragemarken,
+}
+
+/// Marken einer Frage am Knoten, je eine Klasse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "unabhängige Marken, je eine Klasse"
+)]
+pub struct Fragemarken {
+    /// Eine Größe, die die Frage nicht einbezieht (`frage-nicht`).
+    pub nicht: bool,
+    /// Auf dem Weg zur Antwort mitgerechnet (`frage-mitgerechnet`).
+    pub mitgerechnet: bool,
+    /// Vom Vorschlag von „Bestes“ verändert (`variiert`).
+    pub variiert: bool,
+    /// Ein Nachweis, der den Vorschlag begrenzt (`bindend`).
+    pub bindend: bool,
+}
+
+impl Fragemarken {
+    /// Die Klassen, jede mit führendem Leerzeichen.
+    #[must_use]
+    pub fn klassen(self) -> String {
+        [
+            (self.nicht, " frage-nicht"),
+            (self.mitgerechnet, " frage-mitgerechnet"),
+            (self.variiert, " variiert"),
+            (self.bindend, " bindend"),
+        ]
+        .iter()
+        .filter(|(an, _)| *an)
+        .map(|(_, k)| *k)
+        .collect()
+    }
 }
 
 /// Werte einer Frage je Element der offenen Ebene.
@@ -261,8 +297,11 @@ pub fn Knotenbild(
             klasse.push_str(wort);
         }
     }
-    if let Some(a) = wert.as_ref().and_then(|w| w.ampel) {
-        klasse.push_str(a.klasse());
+    if let Some(w) = wert.as_ref() {
+        if let Some(a) = w.ampel {
+            klasse.push_str(a.klasse());
+        }
+        klasse.push_str(&w.marken.klassen());
     }
     let transform = zustand
         .versatz
