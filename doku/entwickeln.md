@@ -51,11 +51,10 @@ cargo run -p app --release -- modelle      # mit diesem Ordner als Projekt
 cargo run -p app --release -- modelle/kran_zahlen.wn   # Ordner der Datei, Datei offen
 ```
 
-Ruckelt das Bild unter Linux mit Wayland (Zoomen, Schwenken), hilft oft
-`WIRKNETZ_WAYLAND=1 cargo run -p app --release`: Ohne den Schalter läuft die Webview wie von
-Dioxus vorgegeben über XWayland und ohne DMA-BUF (sicher, aber jedes Bild geht über den
-Prozessor); mit ihm nativ unter Wayland über die Grafikkarte. Bleibt das Fenster damit leer,
-den Schalter weglassen.
+Unter Linux läuft die App nativ unter Wayland (WebKit zeichnet über die Grafikkarte).
+Bleibt das Fenster mit einem alten Treiber leer, startet `WIRKNETZ_X11=1 cargo run -p app
+--release` sie wie die Vorgabe von Dioxus über XWayland und ohne DMA-BUF. Ohne
+Wayland-Sitzung nimmt GTK von selbst X11.
 
 Ohne Argument öffnet die App den zuletzt geöffneten Ordner, sonst die Startseite. Sprache,
 zuletzt geöffnete Ordner sowie Größe und Lage des Fensters (`app/src/fensterlage.rs`) stehen in `einstellungen.txt` im Konfigurationsverzeichnis
