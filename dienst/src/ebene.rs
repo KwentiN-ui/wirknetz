@@ -27,7 +27,7 @@ use wirknetz_kern::{
 };
 
 use crate::Bestand;
-use crate::bestand::Datei;
+use crate::bestand::{Datei, Dateiinhalt};
 use crate::bild::teil_pfad;
 use crate::text::{auswahl_info, block_angaben, groesse_angaben};
 
@@ -2291,7 +2291,16 @@ impl Bestand {
                     name: BausteinName::neu(b.name()),
                     anschluesse: b.anschluesse().map(|(_, g)| g.name().to_owned()).collect(),
                     aus: Some(pfad.clone()),
+                    beschreibung: String::new(),
+                    symbol: symbolbild(b),
                 });
+            }
+        }
+        // Die Beschreibung aus dem Text der Datei, in der der Baustein steht.
+        for w in &mut liste {
+            let datei = w.aus.as_ref().unwrap_or(ort);
+            if let Some(Dateiinhalt::Text(text)) = self.dateien.get(datei).map(|d| &d.inhalt) {
+                w.beschreibung = kommentar_ueber(text, w.name.als_str());
             }
         }
         liste
@@ -2360,6 +2369,8 @@ fn einsetzbar(
                 name: BausteinName::neu(b.name()),
                 anschluesse: b.anschluesse().map(|(_, g)| g.name().to_owned()).collect(),
                 aus: (datei != *ort).then_some(datei),
+                beschreibung: String::new(),
+                symbol: symbolbild(b),
             }
         })
         .collect();
@@ -2367,6 +2378,30 @@ fn einsetzbar(
         (a.aus.is_some(), a.name.als_str()).cmp(&(b.aus.is_some(), b.name.als_str()))
     });
     liste
+}
+
+/// Die Kommentarzeilen direkt über der Kopfzeile `component name` in `text`, ohne `#` und
+/// ohne Leerraum am Rand, mit Zeilenumbrüchen verbunden; leer, wenn keine darüber stehen.
+fn kommentar_ueber(text: &str, name: &str) -> String {
+    let zeilen: Vec<&str> = text.lines().collect();
+    let kopf = zeilen.iter().position(|z| {
+        let mut w = z.split_whitespace();
+        w.next() == Some("component") && w.next() == Some(name)
+    });
+    let Some(kopf) = kopf else {
+        return String::new();
+    };
+    let mut oben: Vec<&str> = zeilen
+        .get(..kopf)
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .map(|z| z.trim())
+        .take_while(|z| z.starts_with('#'))
+        .map(|z| z.trim_start_matches('#').trim())
+        .collect();
+    oben.reverse();
+    oben.join("\n").trim().to_owned()
 }
 
 /// Die Bausteine, die in der Datei `datei` selbst stehen (nicht in genutzten).
@@ -2911,5 +2946,21 @@ impl Bestand {
             in_teilen,
             nachweise_in_teilen,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kommentar_ueber;
+
+    #[test]
+    fn beschreibung_aus_kommentar_ueber_dem_baustein() {
+        let text = "# Kopf der Datei\n\n# Stirnradstufe\n#   nach DIN 3990\ncomponent Stufe\nend\ncomponent Welle\nend\n";
+        assert_eq!(
+            kommentar_ueber(text, "Stufe"),
+            "Stirnradstufe\nnach DIN 3990"
+        );
+        assert_eq!(kommentar_ueber(text, "Welle"), "");
+        assert_eq!(kommentar_ueber(text, "Lager"), "");
     }
 }
