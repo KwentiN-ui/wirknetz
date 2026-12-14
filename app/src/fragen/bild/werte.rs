@@ -60,12 +60,21 @@ pub fn ampel(zustand: Option<Zustand>, auslastung: Option<f64>) -> Option<Ampel>
     }
 }
 
+/// Ein bekannter Wert wie die Antwort ihn zeigt (Dezimalzeichen der Sprache, vier
+/// Stellen); Text mit eigener Einheit oder Formel bleibt, wie er steht.
+fn bekannt_text(wert: &str, einheit: &str) -> String {
+    match protokoll::dezimalpunkt(wert).trim().parse::<f64>() {
+        Ok(x) => format::mit_einheit(x, einheit, 4),
+        Err(_) => wert.to_owned(),
+    }
+}
+
 /// Wert und Rolle einer Größe.
 fn groesse(w: Option<&Elementwert>, einheit: &str) -> Knotenwert {
     let mit = |x: f64| format::mit_einheit(x, einheit, 4);
     match w {
         Some(Elementwert::Bekannt { wert }) => Knotenwert {
-            text: super::super::lesen::handlich(wert, einheit).unwrap_or_else(|| wert.clone()),
+            text: bekannt_text(wert, einheit),
             rolle: Some(Rolle::Bekannt(wert.clone())),
             titel: Some(
                 t!(
@@ -361,6 +370,15 @@ pub fn zaehle(werte: &Knotenwerte) -> Zahlen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bekannte_werte_gerundet_wie_in_der_antwort() {
+        let t = bekannt_text("0.3490658503988659", "");
+        assert!(t.starts_with('0') && t.ends_with("3491"), "{t}");
+        assert!(bekannt_text("1200", "MPa").ends_with("MPa"));
+        // Mit eigener Einheit bleibt der Text.
+        assert_eq!(bekannt_text("20 cm", "m"), "20 cm");
+    }
 
     fn knoten(rolle: Option<Rolle>, nicht: bool) -> Knotenwert {
         let mut w = Knotenwert {

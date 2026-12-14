@@ -522,7 +522,20 @@ pub fn einheit_schoen(einheit: &str) -> String {
                         break;
                     }
                 }
-                if let Ok(n) = zahl.parse::<i32>() {
+                // Gebrochene Hochzahl (`MPa^0.5`): wie geschrieben, nicht halb hochgestellt.
+                if zeichen.peek() == Some(&'.') {
+                    zahl.push('.');
+                    zeichen.next();
+                    while let Some(&z) = zeichen.peek() {
+                        if !z.is_ascii_digit() {
+                            break;
+                        }
+                        zahl.push(z);
+                        zeichen.next();
+                    }
+                    aus.push('^');
+                    aus.push_str(&zahl);
+                } else if let Ok(n) = zahl.parse::<i32>() {
                     aus.push_str(&hochgestellt(n));
                 } else {
                     aus.push('^');
@@ -713,6 +726,7 @@ mod tests {
         assert_eq!(mit_einheit(0.5, "m", 4), "0,5 m");
         assert_eq!(mit_einheit(1500.0, "N*m", 4), "1500 N·m");
         assert_eq!(einheit_schoen("m^-1"), "m⁻¹");
+        assert_eq!(einheit_schoen("1000*MPa^0.5"), "1000·MPa^0.5");
         assert_eq!(mit_einheit(79.34e6, "kg", 4), "79,34·10⁶ kg");
         assert_eq!(mit_einheit(4.5e-6, "m", 3), "4,5 µm");
         assert_eq!(mit_einheit(-2.5e5, "", 3), "-250·10³");

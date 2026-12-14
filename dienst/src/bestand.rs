@@ -49,6 +49,8 @@ pub(crate) struct Geladen {
     /// Gerechnete Lagen der Ebenen dieses Modells; sie hängen nur vom Modell ab und
     /// gelten, solange es gilt.
     pub(crate) lagen: crate::ebene::Lagen,
+    /// Was der Finder durchsucht; einmal je Modell gezeichnet.
+    pub(crate) findliste: std::sync::OnceLock<Vec<crate::ebene::Findzeile>>,
     /// Gelöste Verläufe der zuletzt gerechneten Frage als warmer Start der nächsten
     /// (Ziehen); der Schlüssel ist der Aufbau der Frage.
     pub(crate) vorlage: std::sync::Mutex<Option<(String, wirknetz_kern::Vorlage)>>,
@@ -105,6 +107,7 @@ impl Geladen {
             suchtext_groessen,
             suchtext_nachweise,
             lagen: crate::ebene::Lagen::default(),
+            findliste: std::sync::OnceLock::new(),
             vorlage: std::sync::Mutex::new(None),
         }
     }
