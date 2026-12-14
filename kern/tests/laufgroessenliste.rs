@@ -64,3 +64,35 @@ fn zwei_laufgroessen_noch_nicht() {
         g.fehler
     );
 }
+
+/// Die Klammer hält nur das erste Wort zusammen: Frage-Zeilen, die nach dem Schlüsselwort
+/// Klammern mit Leerzeichen tragen, lesen sich wie bisher.
+#[test]
+fn klammern_in_fragezeilen() {
+    let text = format!(
+        "{BALKEN}question Ende
+    known L = 2[m], q = 0.1[1/m]
+    find   w_L
+end
+question Stelle
+    known L = 2[m], q = 0.1[1/m]
+    find   w(L, x), w_L
+end
+"
+    )
+    .replace("DER", "der(w, x, 2)");
+    let g = lies_modell_alles(&text);
+    assert!(g.fehler.is_empty(), "{:#?}", g.fehler);
+    let m = g.modell.unwrap();
+    let ende = m.frage("Ende").unwrap();
+    assert!(ende.ist_stellbar(), "{:#?}", ende.hindernisse());
+    assert_eq!(ende.stellung().unwrap().frage().gesucht().len(), 1);
+    // Der Eintrag mit Klammer bleibt ein Eintrag an seiner Stelle.
+    let stelle = m.frage("Stelle").unwrap();
+    let [hindernis] = stelle.hindernisse() else {
+        panic!("{:#?}", stelle.hindernisse());
+    };
+    let text = format!("{hindernis:?}");
+    assert!(text.contains("\"w(L, x)\""), "{text}");
+    assert_eq!(hindernis.stelle.spalte, 12, "{text}");
+}
