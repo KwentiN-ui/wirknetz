@@ -11,8 +11,8 @@ use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 
 use super::{Komponente, Unterbestimmt};
-use crate::feld::{self, Blockart, Feldfreiheit, Feldrolle, Systemfehler};
-use crate::id::{BlockId, GroesseId, LaufId};
+use crate::feld::{self, Blockart, Feldbedarf, Feldfreiheit, Feldrolle, Systemfehler, Teilnetz};
+use crate::id::{BlockId, GroesseId};
 use crate::modell::{Block, Modell};
 use crate::zusatz::{Blockkennung, Blockname};
 
@@ -235,32 +235,25 @@ pub(super) fn ports(
     match system.blockart(id) {
         Blockart::Gewoehnlich => eigene,
         Blockart::Feldblock(_) => Vec::new(),
-        Blockart::Bezug(laeufe) => {
+        Blockart::Bezug(_) => {
             let mut menge: BTreeSet<GroesseId> = eigene
                 .into_iter()
                 .filter(|g| modell.feldrolle(*g).is_none())
                 .collect();
-            for l in laeufe {
-                if let Some(s) = system.system(l) {
-                    menge.extend(s.freiheiten());
-                    menge.extend(s.skalare());
-                }
-            }
+            let bedarf = system.bedarf_von_block(id);
+            menge.extend(system.freiheiten_von(&bedarf));
+            menge.extend(system.skalare_von(&bedarf));
             let _ = block;
             menge.into_iter().collect()
         }
     }
 }
 
-/// Die Laufgrößen, deren Verläufe ein Block liest oder bestimmt.
-pub(crate) fn laeufe_von(modell: &Modell, block: Blockkennung) -> Vec<LaufId> {
+/// Was ein Block an Verläufen liest oder bestimmt: Teilnetze mit ihren Stufen.
+pub(crate) fn bedarf_von(modell: &Modell, block: Blockkennung) -> Feldbedarf {
     match block {
-        Blockkennung::Modell(b) => match modell.feldsystem().blockart(b) {
-            Blockart::Gewoehnlich => Vec::new(),
-            Blockart::Feldblock(l) => vec![l],
-            Blockart::Bezug(ls) => ls,
-        },
-        Blockkennung::Zusatz(_) => Vec::new(),
+        Blockkennung::Modell(b) => modell.feldsystem().bedarf_von_block(b),
+        Blockkennung::Zusatz(_) => Feldbedarf::default(),
     }
 }
 
@@ -277,70 +270,106 @@ pub(crate) fn freiheitsname(modell: &Modell, id: GroesseId) -> Option<String> {
 }
 
 /// Prüft die Frage auf Verläufe: Bekannte dürfen keine sein; gesuchte Verläufe werden
-/// durch die freien Werte und unbekannten Größen ihrer Laufgröße ersetzt. Gibt die neuen
-/// Ziele (ohne Verläufe) und die Laufgrößen, die die Frage braucht.
+/// durch die freien Werte und unbekannten Größen der Stufen ersetzt, die sie bestimmen.
+/// Gibt die neuen Ziele (ohne Verläufe) und was die Frage an Verläufen braucht.
 pub(super) fn ziele(
     modell: &Modell,
     bekannt: &HashSet<GroesseId>,
     gesucht: &[GroesseId],
-) -> Result<(Vec<GroesseId>, Vec<LaufId>), Box<Verlaufsfehler>> {
+) -> Result<(Vec<GroesseId>, Feldbedarf), Box<Verlaufsfehler>> {
     let name = |g: GroesseId| modell.name_oder_kennung(g);
     if let Some(&g) = bekannt.iter().find(|g| modell.feldrolle(**g).is_some()) {
         return Err(Box::new(Verlaufsfehler::Bekannt { name: name(g) }));
     }
     let mut ziele = Vec::with_capacity(gesucht.len());
-    let mut laeufe = Vec::new();
+    let mut felder = Vec::new();
     for &g in gesucht {
         match modell.feldrolle(g) {
             None => ziele.push(g),
             Some(Feldrolle::Laufgroesse(_)) => {
                 return Err(Box::new(Verlaufsfehler::LaufGesucht { name: name(g) }));
             }
-            Some(Feldrolle::Feld(l)) => {
-                if !laeufe.contains(&l) {
-                    laeufe.push(l);
-                }
-            }
+            Some(Feldrolle::Feld(_)) => felder.push(g),
         }
     }
-    for &l in &laeufe {
-        ziele.extend(lauf_ziele(modell, bekannt, l));
-    }
-    Ok((ziele, laeufe))
+    let bedarf = modell.feldsystem().bedarf_von_feldern(felder);
+    ziele.extend(bedarf_ziele(modell, bekannt, &bedarf));
+    Ok((ziele, bedarf))
 }
 
-/// Die Ziele, die ein Verlauf mitbringt: seine freien Werte und unbekannten Größen.
-pub(super) fn lauf_ziele(
+/// Die Ziele, die ein Bedarf an Verläufen mitbringt: die freien Werte und unbekannten
+/// Größen seiner Stufen.
+pub(super) fn bedarf_ziele(
     modell: &Modell,
     bekannt: &HashSet<GroesseId>,
-    lauf: LaufId,
+    bedarf: &Feldbedarf,
 ) -> Vec<GroesseId> {
-    modell
-        .feldsystem()
-        .system(lauf)
-        .map(|s| {
-            s.freiheiten()
-                .iter()
-                .chain(s.skalare().iter().filter(|g| !bekannt.contains(g)))
-                .copied()
-                .collect()
-        })
-        .unwrap_or_default()
+    let system = modell.feldsystem();
+    let mut ziele = system.freiheiten_von(bedarf);
+    ziele.extend(
+        system
+            .skalare_von(bedarf)
+            .into_iter()
+            .filter(|g| !bekannt.contains(g)),
+    );
+    ziele
 }
 
-/// Prüft die Feldblöcke der Laufgrößen, die die Frage braucht.
+/// Ob die freien Werte eines gebrauchten Teilnetzes auf mehrere Teile verteilt sind: Der
+/// Löser rechnet ein Teilnetz in einem Plan, den ein Teil ganz festlegen muss.
+pub(super) fn verteilt(modell: &Modell, bedarf: &Feldbedarf, teile: &[super::Teil]) -> bool {
+    let system = modell.feldsystem();
+    let mut teil_von: std::collections::HashMap<GroesseId, usize> =
+        std::collections::HashMap::new();
+    for (i, t) in teile.iter().enumerate() {
+        for g in t.groessen() {
+            teil_von.insert(g, i);
+        }
+    }
+    bedarf.netze().any(|(netz, stufen)| {
+        let mut teile_hier = system
+            .freiheiten_in(netz, stufen)
+            .into_iter()
+            .filter_map(|f| teil_von.get(&f).copied());
+        teile_hier
+            .next()
+            .is_some_and(|erster| teile_hier.any(|t| t != erster))
+    })
+}
+
+/// Name der Laufgröße eines Teilnetzes für Meldungen.
+fn laufname(modell: &Modell, netz: Teilnetz) -> String {
+    modell
+        .feldsystem()
+        .netz(netz)
+        .and_then(|s| modell.laeufe().lauf(s.lauf()))
+        .map_or_else(
+            || format!("{netz:?}"),
+            |x| modell.name_oder_kennung(x.groesse()),
+        )
+}
+
+/// Prüft die Feldblöcke der Teilnetze, die die Frage braucht, und je Laufgröße das
+/// Teilnetz ohne Verlauf (Feldblöcke, die keinen Verlauf nennen).
 pub(super) fn pruefe_systeme(
     modell: &Modell,
-    laeufe: &[LaufId],
+    bedarf: &Feldbedarf,
 ) -> Result<(), Box<Verlaufsfehler>> {
     let name = |g: GroesseId| modell.name_oder_kennung(g);
     let namen = |gs: &[GroesseId]| gs.iter().map(|g| name(*g)).collect::<Vec<_>>();
-    for &l in laeufe {
-        let lauf = modell
-            .laeufe()
-            .lauf(l)
-            .map_or_else(|| format!("{l:?}"), |x| name(x.groesse()));
-        let Some(fehler) = modell.feldsystem().system(l).and_then(|s| s.fehler()) else {
+    let system = modell.feldsystem();
+    let mut netze: Vec<Teilnetz> = bedarf.netze().map(|(n, _)| n).collect();
+    let leere: Vec<Teilnetz> = netze
+        .iter()
+        .filter_map(|n| system.netz(*n))
+        .filter_map(|s| system.leeres_netz(s.lauf()))
+        .collect();
+    netze.extend(leere);
+    netze.sort_unstable();
+    netze.dedup();
+    for n in netze {
+        let lauf = laufname(modell, n);
+        let Some(fehler) = system.netz(n).and_then(|s| s.fehler()) else {
             continue;
         };
         return Err(Box::new(match fehler {
@@ -385,14 +414,11 @@ pub(super) fn unbestimmt(
         .iter()
         .chain(frei)
         .find_map(|g| system.freiheit(*g))?;
-    let l = freiheit.lauf();
-    let laufsystem = system.system(l)?;
+    let netz = freiheit.netz();
+    let laufsystem = system.netz(netz)?;
     let komponente: &Komponente = &lage.komponente;
     let name = |g: GroesseId| modell.name_oder_kennung(g);
-    let lauf = modell
-        .laeufe()
-        .lauf(l)
-        .map_or_else(|| format!("{l:?}"), |x| name(x.groesse()));
+    let lauf = laufname(modell, netz);
     // Gegeben: die Blöcke, die freien Werten dieser Laufgröße zugeordnet sind.
     let mut gegeben = Vec::new();
     let mut genannt: HashSet<GroesseId> = HashSet::new();
@@ -445,10 +471,22 @@ pub(super) fn unbestimmt(
             genannt.extend(block.ports());
         }
     }
+    // Nur die Stufen, die die Frage braucht: die freien Werte des Teilnetzes in der Lage.
+    let frei_hier: Vec<GroesseId> = komponente
+        .groessen
+        .iter()
+        .copied()
+        .filter(|g| laufsystem.freiheiten().contains(g))
+        .collect();
+    let felder_hier: HashSet<GroesseId> = frei_hier
+        .iter()
+        .filter_map(|g| system.freiheit(*g))
+        .map(Feldfreiheit::feld)
+        .collect();
     let mut ohne = Vec::new();
     let mut weitere = Vec::new();
     for &(feld, ordnung) in laufsystem.felder() {
-        if ordnung == 0 {
+        if ordnung == 0 || !felder_hier.contains(&feld) {
             continue;
         }
         if genannt.contains(&feld) {
@@ -459,7 +497,7 @@ pub(super) fn unbestimmt(
     }
     Some(Verlaufsfehler::Unbestimmt {
         lauf,
-        braucht: laufsystem.braucht() + offene_skalare.len(),
+        braucht: frei_hier.len() + offene_skalare.len(),
         gegeben,
         ohne,
         weitere,

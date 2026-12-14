@@ -1,190 +1,136 @@
-//! Reiter „Varianten“ (V2): Vertrag zwischen App und Dienst für das Lesen der Tabellen einer
-//! Ebene und die Befehle Einheit im Kopf, Zeile verschieben und Einfügen.
-#![expect(
-    clippy::unwrap_used,
-    reason = "Tests dürfen bei verletzter Annahme abbrechen"
-)]
+//! V3: Vertrag der Frage über diskrete Achsen zwischen Dienst und App. Die Antwort nennt
+//! Achsen, Kombinationen in Aufzählreihenfolge und den Grund einer Kombination ohne
+//! Ergebnis.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-
-use dienst::{Ablage, Ordner, Quelle};
+use dienst::{Bestand, Quelle};
 use protokoll::{
-    Befehl, BefehlAnfrage, Befehlsergebnis, DateiPfad, Ebenenwahl, Katalogaenderung, PunktName,
-    Spaltenart, Variantenanfrage, Variantenliste,
+    Achsenangabe, Achsenwert, AuswahlName, BlockName, Eintrag, Frage, GroesseName, ModellName,
+    Rolle, Suchvorgabe, VariantenAnfrage, ZeilenName,
 };
 
-#[derive(Clone, Default)]
-struct Speicher(Arc<Mutex<BTreeMap<DateiPfad, String>>>);
+const FORMEN: &str = include_str!("../../modelle/kragarm_formen.wn");
 
-impl Ablage for Speicher {
-    fn schreibe(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()> {
-        self.0.lock().unwrap().insert(pfad.clone(), text.to_owned());
-        Ok(())
+fn frage() -> Frage {
+    let mut f = Frage::leer(ModellName::neu("formen"));
+    for (n, w) in [
+        ("F", "1000"),
+        ("L", "1.5"),
+        ("E", "210e9"),
+        ("b", "80"),
+        ("h", "50"),
+        ("t", "4"),
+    ] {
+        f.groessen.push(Eintrag {
+            groesse: GroesseName::neu(n),
+            rolle: Rolle::Bekannt(w.into()),
+        });
     }
-    fn lege_an(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()> {
-        self.schreibe(pfad, text)
+    for g in ["f", "m"] {
+        f.groessen.push(Eintrag {
+            groesse: GroesseName::neu(g),
+            rolle: Rolle::Gesucht,
+        });
     }
-}
-
-fn p(t: &str) -> DateiPfad {
-    DateiPfad::neu(t).unwrap()
-}
-
-const MODELL: &str = "quantity E [Pa] 0.. \"E-Modul\"\nquantity Re [Pa] 0.. \"Streckgrenze\"\n\nvariants Werkstoff: E [GPa], Re [MPa]\n    S235: 210, 235\n    S355: 210, 355\n\nvariants Schmierung\n    Fett\n    Oel\n\npoint P1: Werkstoff = S355, Schmierung = Oel\n";
-
-fn ordner() -> Ordner {
-    Ordner::neu(
-        [(p("m.wn"), Quelle::Text(MODELL.to_owned()))],
-        Box::new(Speicher::default()),
-    )
-}
-
-fn tabellen(ord: &Ordner) -> Variantenliste {
-    ord.bestand()
-        .variantentabellen(&Variantenanfrage {
-            datei: p("m.wn"),
-            ebene: Ebenenwahl::Oberste,
-            punkt: Some(PunktName::neu("P1")),
-            kurz: false,
-        })
-        .unwrap()
-}
-
-fn aendere(ord: &Ordner, a: Katalogaenderung) -> Befehlsergebnis {
-    ord.befehl(&BefehlAnfrage {
-        datei: p("m.wn"),
-        ebene: Ebenenwahl::Oberste,
-        stand: ord.stand(),
-        befehl: Befehl::Katalog(a),
-        nur_vorschau: false,
-    })
-    .unwrap()
+    f
 }
 
 #[test]
-fn liest_tabellen_mit_einheiten_stellen_und_zeile_des_punkts() {
-    let ord = ordner();
-    let l = tabellen(&ord);
-    assert!(l.bearbeitbar);
-    let w = &l.tabellen[0];
-    assert_eq!(w.name, "Werkstoff");
-    assert_eq!(w.spalten[1].kopfeinheit.as_deref(), Some("MPa"));
-    assert_eq!(w.spalten[1].einheit, "Pa");
-    assert_eq!(w.spalten[1].beschreibung, "Streckgrenze");
-    assert_eq!(w.spalten[1].art, Spaltenart::Groesse);
-    assert_eq!(w.zeilen[1].zellen[1].text, "355");
-    assert_eq!(w.zeilen[1].zellen[1].stelle.zeile, 6);
-    assert_eq!(w.am_punkt.as_deref(), Some("S355"));
-    let s = &l.tabellen[1];
-    assert!(s.spalten.is_empty());
-    assert_eq!(s.zeilen.len(), 2);
-    assert_eq!(s.am_punkt.as_deref(), Some("Oel"));
-    assert!(
-        l.groessen
-            .iter()
-            .any(|g| g.name == "Re" && g.in_tabelle.as_deref() == Some("Werkstoff"))
-    );
-}
-
-#[test]
-fn einheit_im_kopf_rechnet_blanke_zahlen_um() {
-    let ord = ordner();
-    let r = aendere(
-        &ord,
-        Katalogaenderung::Spalteneinheit {
-            katalog: "Werkstoff".to_owned(),
-            spalte: "Re".to_owned(),
-            einheit: "GPa".to_owned(),
-        },
-    );
-    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
-    let w = &tabellen(&ord).tabellen[0];
-    assert_eq!(w.spalten[1].kopfeinheit.as_deref(), Some("GPa"));
-    assert_eq!(w.zeilen[0].zellen[1].text, "0.235");
-    // Ohne Einheit im Kopf gilt die der Größe (Pa).
-    aendere(
-        &ord,
-        Katalogaenderung::Spalteneinheit {
-            katalog: "Werkstoff".to_owned(),
-            spalte: "Re".to_owned(),
-            einheit: String::new(),
-        },
-    );
-    let w = &tabellen(&ord).tabellen[0];
-    assert_eq!(w.spalten[1].kopfeinheit, None);
-    assert_eq!(w.zeilen[1].zellen[1].text, "355000000");
-}
-
-#[test]
-fn verschiebt_zeilen_auch_an_den_anfang() {
-    let ord = ordner();
-    aendere(
-        &ord,
-        Katalogaenderung::ZeileVerschieben {
-            katalog: "Schmierung".to_owned(),
-            zeile: "Oel".to_owned(),
-            nach: None,
-        },
-    );
-    let namen: Vec<String> = tabellen(&ord).tabellen[1]
-        .zeilen
-        .iter()
-        .map(|z| z.name.clone())
-        .collect();
-    assert_eq!(namen, ["Oel", "Fett"]);
-}
-
-#[test]
-fn einfuegen_setzt_zellen_und_legt_neue_zeilen_an() {
-    let ord = ordner();
-    let r = aendere(
-        &ord,
-        Katalogaenderung::Einfuegen {
-            katalog: "Werkstoff".to_owned(),
-            zeile: Some("S355".to_owned()),
-            spalte: 1,
-            zellen: vec![
-                vec!["360".to_owned()],
-                vec!["240,5".to_owned(), "99".to_owned()],
-            ],
-            namen: false,
-        },
-    );
-    let Befehlsergebnis::Gespeichert { nachsatz, .. } = r else {
-        panic!("{r:?}");
+fn formen_mal_werkstoffe() {
+    let b = Bestand::aus_quellen([(ModellName::neu("formen"), Quelle::Text(FORMEN.into()))]);
+    let anfrage = VariantenAnfrage {
+        frage: frage(),
+        achsen: vec![
+            Achsenangabe::Tabelle {
+                tabelle: AuswahlName::neu("Form"),
+                zeilen: vec![ZeilenName::neu("Rohr"), ZeilenName::neu("Kreis")],
+            },
+            Achsenangabe::Tabelle {
+                tabelle: AuswahlName::neu("Werkstoff"),
+                zeilen: Vec::new(),
+            },
+        ],
+        suche: None,
     };
-    assert!(!nachsatz.hinweis.is_empty());
-    let w = &tabellen(&ord).tabellen[0];
-    assert_eq!(w.zeilen.len(), 3);
-    assert_eq!(w.zeilen[1].zellen[1].text, "360");
-    // Neue Zeile: E aus der Zeile davor, Re aus der Zwischenablage mit Dezimalpunkt.
-    assert_eq!(w.zeilen[2].zellen[0].text, "210");
-    assert_eq!(w.zeilen[2].zellen[1].text, "240.5");
+    let a = b.varianten(&anfrage).unwrap_or_else(|f| panic!("{f:?}"));
+    assert_eq!(a.kombinationen, 6);
+    assert!(a.vollstaendig && !a.abgebrochen);
+    assert_eq!(a.achsen[0].werte.len(), 2);
+    assert_eq!(a.achsen[1].werte.len(), 3);
+    assert_eq!(a.gesucht.len(), 2);
+    assert_eq!(a.beste, None);
+    let erste = &a.varianten[0];
+    assert_eq!(
+        erste.wahl,
+        [
+            Achsenwert::Zeile(ZeilenName::neu("Rohr")),
+            Achsenwert::Zeile(ZeilenName::neu("Stahl"))
+        ]
+    );
+    let e = erste.ergebnis.as_ref().unwrap_or_else(|f| panic!("{f:?}"));
+    // Rohr 80×50×4: A = 976 mm², m = 7850 · 976e-6 · 1.5 kg.
+    let m = e.werte[1];
+    assert!((m / (7850.0 * 976e-6 * 1.5) - 1.0).abs() < 1e-9, "{m}");
+    // Dem Kreis fehlt der Durchmesser: Die Kombination nennt den Grund.
+    for v in &a.varianten[3..] {
+        assert!(v.ergebnis.is_err(), "{v:?}");
+    }
 }
 
+const LAGER: &str = "\
+quantity C [kN] 0..     \"Tragzahl\"
+quantity C_erf [kN] 0.. \"Erforderliche Tragzahl\"
+quantity P [kN] 0..     \"Lagerlast\"
+quantity L10 [1] 0..    \"Lebensdauer\"
+block Erforderlich: C_erf = P*L10^(1/3)
+block Haelt:        C >= C_erf
+variants Lager: C [kN]
+    \"6204\": 13.5
+    \"6205\": 14.8
+    \"6206\": 20.3
+    \"6207\": 27
+";
+
+/// Suche ohne Ziel über eine Tabelle: Die beste ist die erste Zeile, die hält, die Liste
+/// steht in Aufzählreihenfolge.
 #[test]
-fn einfuegen_mit_namen_aendert_bekannte_und_legt_neue_an() {
-    let ord = ordner();
-    let r = aendere(
-        &ord,
-        Katalogaenderung::Einfuegen {
-            katalog: "Werkstoff".to_owned(),
-            zeile: None,
-            spalte: 0,
-            zellen: vec![
-                vec!["S355".to_owned(), "205".to_owned(), "350".to_owned()],
-                vec!["S460".to_owned(), "210".to_owned(), "460".to_owned()],
-            ],
-            namen: true,
-        },
-    );
-    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
-    let w = &tabellen(&ord).tabellen[0];
-    let namen: Vec<&str> = w.zeilen.iter().map(|z| z.name.as_str()).collect();
-    assert_eq!(namen, ["S235", "S355", "S460"]);
-    assert_eq!(w.zeilen[1].zellen[0].text, "205");
-    assert_eq!(w.zeilen[2].zellen[1].text, "460");
+fn erste_passende_zeile() {
+    let b = Bestand::aus_quellen([(ModellName::neu("lager"), Quelle::Text(LAGER.into()))]);
+    let mut frage = Frage::leer(ModellName::neu("lager"));
+    for (n, w) in [("P", "2"), ("L10", "500")] {
+        frage.groessen.push(Eintrag {
+            groesse: GroesseName::neu(n),
+            rolle: Rolle::Bekannt(w.into()),
+        });
+    }
+    frage.groessen.push(Eintrag {
+        groesse: GroesseName::neu("C_erf"),
+        rolle: Rolle::Gesucht,
+    });
+    frage.nachweise.push(BlockName::neu("Haelt"));
+    let anfrage = VariantenAnfrage {
+        frage,
+        achsen: vec![Achsenangabe::Tabelle {
+            tabelle: AuswahlName::neu("Lager"),
+            zeilen: Vec::new(),
+        }],
+        suche: Some(Suchvorgabe::default()),
+    };
+    let a = b.varianten(&anfrage).unwrap_or_else(|f| panic!("{f:?}"));
+    assert_eq!(a.kombinationen, 4);
+    let nummern: Vec<usize> = a.varianten.iter().map(|v| v.nummer).collect();
+    assert_eq!(nummern, [0, 1, 2, 3]);
+    assert_eq!(a.beste, Some(2));
+    let haelt: Vec<bool> = a
+        .varianten
+        .iter()
+        .map(|v| v.ergebnis.as_ref().is_ok_and(|e| e.zulaessig))
+        .collect();
+    assert_eq!(haelt, [false, false, true, true]);
+    let e = a.varianten[0]
+        .ergebnis
+        .as_ref()
+        .unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(e.nachweise[0].verletzung.is_some_and(|v| v > 0.0));
 }
 
 #[test]

@@ -1,138 +1,147 @@
-//! Die Variantentabellen einer Ebene für den Reiter „Varianten“ in Bauen (V2): Kopf, Zeilen
-//! und Zellen so, wie sie im Text stehen, mit Einheiten, Stellen und Meldungen je Zelle.
-//! Geändert wird über [`crate::Befehl::Katalog`].
+//! Fragen über diskrete Achsen (V3): jede Kombination von Zeilen der Variantentabellen und
+//! Werten von Größen mit Wertemenge, als Variantenliste.
 
 use serde::{Deserialize, Serialize};
 
-use crate::datei::{DateiPfad, Textstelle};
-use crate::ebene::Ebenenwahl;
-use crate::kennung::PunktName;
+use crate::kennung::{AuswahlName, GroesseName, ZeilenName};
+use crate::{Blockkennung, Frage, FrageFehler, Nachweiswert, Suchvorgabe, Verzeichnis};
 
-/// Anfrage der Variantentabellen einer Ebene.
+/// Eine diskrete Achse der Frage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Variantenanfrage {
-    /// Die Datei.
-    pub datei: DateiPfad,
-    /// Die Ebene.
-    pub ebene: Ebenenwahl,
-    /// Der Arbeitspunkt: Je Tabelle steht dabei, welche Zeile er wählt; `None`: der erste
-    /// Punkt der Datei.
-    pub punkt: Option<PunktName>,
-    /// Nur Namen und Zahl der Zeilen (für die Liste im Aufbau), ohne Zeilen und Spalten.
+pub enum Achsenangabe {
+    /// Zeilen einer Variantentabelle; leer heißt alle, in Tabellenreihenfolge, sonst diese
+    /// in der angegebenen Reihenfolge.
+    Tabelle {
+        /// Die Tabelle.
+        tabelle: AuswahlName,
+        /// Die Teilmenge der Zeilen.
+        zeilen: Vec<ZeilenName>,
+    },
+    /// Werte einer Größe mit Wertemenge (`integer`, `from …`) in einer Spanne; beide
+    /// Grenzen leer heißt die ganze Menge im Bereich des Modells. Grenzen als Text wie
+    /// eingegeben (Zahl in der Einheit der Größe, oder mit Einheit in Klammern).
+    Groesse {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Untere Grenze.
+        von: String,
+        /// Obere Grenze.
+        bis: String,
+    },
+}
+
+/// Anfrage: die Frage über diskrete Achsen. Ohne [`VariantenAnfrage::suche`] ist es eine
+/// Frage über einen Bereich (`range`): je Kombination die gelöste Frage. Die Frage am
+/// Arbeitspunkt braucht für jede Achse keinen eigenen Wert: Fehlt er, setzt der Dienst den
+/// ersten Wert der Achse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VariantenAnfrage {
+    /// Die Frage am Arbeitspunkt.
+    pub frage: Frage,
+    /// Die Achsen; die letzte läuft am schnellsten.
+    pub achsen: Vec<Achsenangabe>,
+    /// Die Suche nach dem Besten über die Achsen (`optimize`), mit Ziel (ohne: die erste
+    /// passende Kombination), stetigen optimierten Größen und Auslegungsfällen.
     #[serde(default)]
-    pub kurz: bool,
+    pub suche: Option<Suchvorgabe>,
 }
 
-/// Was eine Spalte einer Variantentabelle ist.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Spaltenart {
-    /// Eine Größe: Die Zelle ist ein Ausdruck.
-    Groesse,
-    /// Eine andere Tabelle: Die Zelle ist einer ihrer Zeilennamen.
-    Tabelle(Vec<String>),
-    /// Weder Größe noch Tabelle der Ebene (ein Lesefehler).
-    Unbekannt,
+/// Ein Wert auf einer Achse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Achsenwert {
+    /// Eine Zeile der Tabelle.
+    Zeile(ZeilenName),
+    /// Ein Wert der Größe, in ihrer Einheit.
+    Wert(f64),
 }
 
-/// Eine Spalte einer Variantentabelle.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Variantenspalte {
-    /// Name der Größe oder Tabelle, wie im Kopf.
+/// Eine Achse der Antwort mit ihren Werten.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Variantenachse {
+    /// Name der Tabelle oder Größe.
     pub name: String,
-    /// Was die Spalte ist.
-    pub art: Spaltenart,
-    /// Die Einheit im Kopf (`Re [MPa]`), `None` ohne.
-    pub kopfeinheit: Option<String>,
-    /// Die Einheit der Größe (leer: ohne Einheit, keine Größe oder unbekannt).
-    pub einheit: String,
-    /// Ob Einheit und Beschreibung aus dem Modell kommen (ohne gutes Modell nicht).
-    pub bekannt: bool,
-    /// Beschreibung der Größe, leer ohne.
-    pub beschreibung: String,
-    /// Stelle im Kopf.
-    pub stelle: Textstelle,
+    /// `true` für eine Tabelle.
+    pub tabelle: bool,
+    /// Die Werte in der Reihenfolge der Achse.
+    pub werte: Vec<Achsenwert>,
 }
 
-impl Variantenspalte {
-    /// Die Einheit, in der blanke Zahlen der Spalte stehen: die im Kopf, sonst die der
-    /// Größe.
-    #[must_use]
-    pub fn zahleneinheit(&self) -> &str {
-        self.kopfeinheit.as_deref().unwrap_or(&self.einheit)
-    }
+/// Ein Nachweis einer Kombination im maßgebenden Auslegungsfall.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Variantennachweis {
+    /// Auslastung oder Abstand.
+    pub wert: Nachweiswert,
+    /// Der maßgebende Auslegungsfall, ab 0 (0 ist der Arbeitspunkt).
+    pub auslegungsfall: usize,
+    /// Verletzung ohne Einheit, positiv heißt verletzt (`ln` der Auslastung, sonst der
+    /// Abstand bezogen auf die Seiten); `None`, wenn nicht bewertbar.
+    pub verletzung: Option<f64>,
+    /// Ob der Nachweis hält.
+    pub haelt: bool,
 }
 
-/// Eine Zelle einer Variantentabelle.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Variantenzelle {
-    /// Der Text, wie er dasteht.
-    pub text: String,
-    /// Stelle im Text.
-    pub stelle: Textstelle,
-    /// Die Meldungen des Lesens an dieser Zelle (Einheit passt nicht, unbekannter Name …).
-    pub meldungen: Vec<String>,
+/// Was eine Kombination ergab.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Variantenergebnis {
+    /// Werte der stetig optimierten Größen, in der Reihenfolge von
+    /// [`Variantenantwort::frei`].
+    pub frei: Vec<f64>,
+    /// Werte der gesuchten Größen im Arbeitspunkt, in der Reihenfolge von
+    /// [`Variantenantwort::gesucht`].
+    pub werte: Vec<f64>,
+    /// Je Nachweis sein Stand, in der Reihenfolge von [`Variantenantwort::nachweise`].
+    pub nachweise: Vec<Variantennachweis>,
+    /// Wert des Ziels, wenn die Suche eins hat.
+    pub ziel: Option<f64>,
+    /// Ob alle Nachweise in allen Auslegungsfällen halten.
+    pub zulaessig: bool,
+    /// Größte Verletzung (wie [`Variantennachweis::verletzung`]); `None`, wenn ein
+    /// Nachweis nicht bewertbar ist.
+    pub groesste_verletzung: Option<f64>,
 }
 
-/// Eine Zeile einer Variantentabelle.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Eine Kombination der Liste.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Variantenzeile {
-    /// Der Name ohne Anführungszeichen.
-    pub name: String,
-    /// Stelle des Namens.
-    pub stelle: Textstelle,
-    /// Je Spalte eine Zelle.
-    pub zellen: Vec<Variantenzelle>,
-    /// Die Größen, die nur diese Zeile verlangt (aus dem Kern; leer, solange er sie nicht
-    /// kennt).
-    pub braucht: Vec<String>,
+    /// Nummer in Aufzählreihenfolge, ab 0.
+    pub nummer: usize,
+    /// Je Achse ihr Wert.
+    pub wahl: Vec<Achsenwert>,
+    /// Das Ergebnis, sonst der Grund (etwa „mit Form = Kreis: d fehlt“).
+    pub ergebnis: Result<Variantenergebnis, FrageFehler>,
 }
 
-/// Eine Variantentabelle einer Ebene.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Variantentabelle {
-    /// Name.
-    pub name: String,
-    /// Zeile des Kopfs im Text, ab 1.
-    pub zeile: usize,
-    /// Die Spalten; leer für eine Tabelle ohne Spalten (die frühere `choice`).
-    pub spalten: Vec<Variantenspalte>,
-    /// Die Zeilen in der Reihenfolge des Texts (leer bei [`Variantenanfrage::kurz`]).
-    pub zeilen: Vec<Variantenzeile>,
-    /// Die Zahl der Zeilen.
-    pub zeilenzahl: usize,
-    /// Ob sich der Text als Tabelle lesen ließ (sonst sind die Zeilen leer).
-    pub lesbar: bool,
-    /// Die Meldungen des Lesens an der Tabelle, die keiner Zelle gehören.
-    pub meldungen: Vec<String>,
-    /// Die Zeile, die der Arbeitspunkt wählt.
-    pub am_punkt: Option<String>,
-    /// Die Tabelle, die diese über eine Spalte bestimmt (dann ist sie in der Frage nicht
-    /// frei).
-    pub bestimmt_von: Option<String>,
-}
-
-/// Die Variantentabellen einer Ebene.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Variantenliste {
-    /// Die Tabellen in der Reihenfolge des Texts.
-    pub tabellen: Vec<Variantentabelle>,
-    /// Ob sie sich hier bearbeiten lassen (die Ebene steht in der Datei selbst).
-    pub bearbeitbar: bool,
-    /// Die Größen der Ebene (für eine neue Spalte), nach Namen.
-    pub groessen: Vec<Spaltenwahl>,
-    /// Die Datei, in der die Ebene steht (für den Sprung in den Code).
-    pub datei: DateiPfad,
-}
-
-/// Eine Größe, die Spalte werden kann.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Spaltenwahl {
-    /// Name.
-    pub name: String,
-    /// Einheit, leer ohne.
-    pub einheit: String,
-    /// Beschreibung, leer ohne.
-    pub beschreibung: String,
-    /// Die Tabelle, deren Spalte sie schon ist (eine Größe ist Spalte höchstens einer).
-    pub in_tabelle: Option<String>,
+/// Die Antwort über diskrete Achsen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Variantenantwort {
+    /// Stand des Modellordners, auf dem gerechnet ist.
+    pub rechenstand: crate::Rechenstand,
+    /// Die Achsen.
+    pub achsen: Vec<Variantenachse>,
+    /// Die stetig optimierten Größen (leer über einen Bereich).
+    pub frei: Vec<GroesseName>,
+    /// Die gesuchten Größen mit einer Zahl.
+    pub gesucht: Vec<GroesseName>,
+    /// Die Nachweise.
+    pub nachweise: Vec<Blockkennung>,
+    /// Die gerechneten Kombinationen: über einen Bereich und ohne Ziel in
+    /// Aufzählreihenfolge, mit Ziel als Rangliste (zulässige nach dem Ziel, dann
+    /// unzulässige nach kleinster größter Verletzung, dann die ohne Ergebnis).
+    pub varianten: Vec<Variantenzeile>,
+    /// Zahl aller Kombinationen.
+    pub kombinationen: usize,
+    /// Ob jede Kombination gerechnet wurde ("vollständig aufgezählt").
+    pub vollstaendig: bool,
+    /// Ob die Rechnung abgebrochen wurde (Zeitgrenze).
+    pub abgebrochen: bool,
+    /// Bei der Suche: Platz der besten Kombination in [`Variantenantwort::varianten`]
+    /// (mit Ziel die beste zulässige, ohne Ziel die erste zulässige).
+    pub beste: Option<usize>,
+    /// Platz der unzulässigen Kombination mit der kleinsten größten Verletzung.
+    pub kleinste_verletzung: Option<usize>,
+    /// Je Achse und Wert der Platz der besten zulässigen Kombination mit diesem Wert (für
+    /// ein Säulenbild je Achse).
+    pub beste_je_wert: Vec<Vec<Option<usize>>>,
+    /// Einheiten und Beschreibungen der genannten Größen.
+    pub verzeichnis: Verzeichnis,
 }

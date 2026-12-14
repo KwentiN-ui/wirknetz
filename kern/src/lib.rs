@@ -81,6 +81,7 @@ pub mod tendenz;
 pub mod textstelle;
 pub mod umbenennen;
 pub mod unschaerfe;
+pub mod varianten;
 pub mod verlauf;
 pub mod verlaufsband;
 pub mod verzeichnis;
@@ -125,9 +126,9 @@ pub use fall::{
     Stufenspalten, Stufentabelle, Vergleichsart,
 };
 pub use feld::{
-    Blockart, DoppelteBedingungen, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, GeteilterLauf,
-    Laeufe, Lauf, Laufart, Laufherkunft, Laufspanne, Laufsystem, Randstelle, Spaeter, Systemfehler,
-    Typ, Typfehler, Verlaufsgrund,
+    Blockart, DoppelteBedingungen, FeldFehler, Feldbedarf, Feldfreiheit, Feldrolle, Feldsystem,
+    GeteilterLauf, Laeufe, Lauf, Laufart, Laufherkunft, Laufspanne, Netzausschnitt, Netzstufe,
+    Netzsystem, Randstelle, Spaeter, Systemfehler, Teilnetz, Typ, Typfehler, Verlaufsgrund,
 };
 pub use frage::{
     Frageeintrag, Frageentwurf, Fragehindernis, Frageinhalt, FragenFehler, Fragestellung,
@@ -178,6 +179,11 @@ pub use tendenz::{Fruehantwort, Fruehergebnis, Nachweisteilung, OhneZahl, Teilun
 pub use unschaerfe::{
     Bandzustand, Schlauchpunkt, Schlauchsuche, Unschaerfeantwort, Unschaerfesuche, Unsichere,
     unschaerfe,
+};
+pub use varianten::{
+    AchsenFehler, Achsenart, Achswert, DiskreteAchse, GRENZE_AUFZAEHLEN, GRENZE_VARIANTEN,
+    Nachweisstand, TOLERANZ_ZULAESSIG, Variante, VariantenFehler, Variantenauftrag, Variantengrund,
+    Variantenliste, Variantenschritt, Variantenstand, Variantensuche,
 };
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
