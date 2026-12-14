@@ -413,6 +413,35 @@ Braucht eine Datei einen Baustein, den die gelesene unter einem Alias holt, selb
 eigenen Namen (als Teil eines anderen ihrer Bausteine), und hat die gelesene Datei einen eigenen
 Baustein dieses Namens, ist das der Fehler „Baustein steht in zwei Dateien“.
 
+### Eigene Bibliotheken
+
+Eigene Bibliotheken bindet ein Projekt über die Datei `wirknetz.toml` an der Wurzel des
+Projektordners ein; sie ist wahlweise vorhanden. Es gibt keine globalen Suchpfade: Welche
+Bibliotheken ein Projekt nutzt, steht im Projekt selbst.
+
+```toml
+# Bibliotheken dieses Projekts. Dateien sprechen sie als @name/… an.
+[libraries]
+hydraulik = { path = "../hydraulik" }
+werkstatt = { path = "C:/Users/quentin/wirknetz/werkstatt" }
+```
+
+Eine Bibliothek ist ein Ordner mit `.wn`-Dateien (auch in Unterordnern, ohne versteckte).
+Dateien des Projekts schreiben `import "@hydraulik/ventile.wn": Drossel`. Der Name ist ein
+Bezeichner aus Buchstaben, Ziffern und `_`; `std` ist reserviert. `path` gilt relativ zum Ordner
+von `wirknetz.toml` oder absolut, `/` und `\` trennen beide. Bekannt ist nur `path`; `git` und
+`rev` sind für später vorgesehen und bis dahin eine Meldung. Ein Fehler in der Datei (Syntax,
+Name, fehlender Ordner, unbekannter Schlüssel) ist eine Meldung mit Zeile und Spalte und
+verhindert nichts: Es gelten die gültigen Einträge.
+
+Dateien einer eigenen Bibliothek sind im Projekt schreibgeschützt wie `@std/`; zum Ändern die
+Bibliothek als eigenes Projekt öffnen oder „Als Kopie übernehmen“. Ändert sich eine Datei der
+Bibliothek auf der Platte, liest die App neu. Liegt der Ordner einer Bibliothek im Projektordner,
+zählen seine Dateien nur unter `@name/…`. Eine Bibliothek darf `@std/` und sich selbst relativ
+importieren; eine andere benannte Bibliothek nur, wenn das Projekt sie auch nennt. Nennt eine
+`import`-Zeile eine Bibliothek, die das Projekt nicht kennt, sagt die Meldung, wie man sie
+einträgt, und die Korrektur bietet dieselbe Datei in einer bekannten Bibliothek an.
+
 ### Anschlussarten mit Fluss
 
 Ein physikalischer Anschluss sind oft mehrere Größen (Weg und Kraft, Spannung und Strom, sieben

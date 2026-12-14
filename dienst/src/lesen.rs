@@ -71,6 +71,21 @@ impl wirknetz_kern::Quelle for Ordnerquelle<'_> {
         let pfad = self.pfad(pfad)?;
         self.texte.get(&pfad).map(|t| (*t).to_owned())
     }
+
+    /// Die Dateien unter dem Ordner (ohne ihn davor) und alle der Bibliotheken: für
+    /// Vorschläge hinter `import` und die Meldung zu einer Bibliothek, die das Projekt
+    /// nicht nennt.
+    fn pfade(&self) -> Vec<String> {
+        self.texte
+            .keys()
+            .filter_map(|p| {
+                if p.bibliothek().is_some() {
+                    return Some(p.als_str().to_owned());
+                }
+                p.als_str().strip_prefix(self.ordner).map(ToOwned::to_owned)
+            })
+            .collect()
+    }
 }
 
 /// Liest die Datei `pfad` mit dem Text `text`; `import` findet die anderen Dateien in

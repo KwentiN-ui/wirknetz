@@ -452,3 +452,39 @@ fn standardbibliothek_pfade() {
         quelltext.schreibe()
     );
 }
+
+/// Eine Bibliothek, die das Projekt nicht nennt (S3): Die Meldung sagt, wie man sie in
+/// `wirknetz.toml` einträgt, und die Korrektur bietet dieselbe Datei in einer bekannten.
+#[test]
+fn unbekannte_bibliothek_nennt_die_bekannten() {
+    let haupt = "import \"@foo/v.wn\": V\n";
+    let dateien = BTreeMap::from([
+        ("haupt.wn".to_owned(), haupt.to_owned()),
+        ("@std/x.wn".to_owned(), String::new()),
+        (
+            "@werk/v.wn".to_owned(),
+            "component V\n    port a [m] \"a\"\nend\n".to_owned(),
+        ),
+    ]);
+    let gelesen = wirknetz_kern::lies_modell_alles_in(haupt, "haupt.wn", &dateien);
+    let [fehler] = gelesen.fehler.as_slice() else {
+        panic!("{:?}", gelesen.fehler);
+    };
+    assert_eq!(
+        fehler.ursache,
+        LeseUrsache::Nutze(NutzeFehler::BibliothekUnbekannt {
+            pfad: "@foo/v.wn".into(),
+            bekannte: vec!["std".into(), "werk".into()],
+        })
+    );
+    let v = Verzeichnis::neu("haupt.wn", haupt, &dateien);
+    let texte: Vec<String> = v
+        .korrekturen(fehler, &dateien)
+        .into_iter()
+        .filter_map(|k| match k {
+            Korrektur::Ersetze { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texte, ["@werk/v.wn"]);
+}

@@ -1,8 +1,9 @@
 //! Die eingebettete Standardbibliothek: Die Dateien aus `bibliothek/` an der Wurzel des
 //! Repos liegen im Bestand unter `@std/…` (siehe `build.rs`). Sie sind schreibgeschützt;
 //! „Als Kopie übernehmen“ ([`crate::Ordner::uebernimm_kopie`]) holt eine Datei in den
-//! Modellordner. Der Dienst führt je Bibliotheksname eine Quelle; heute nur `std`
-//! (eingebettet), später eigene Bibliotheken aus der Projektdatei.
+//! Modellordner. Eigene Bibliotheken aus der Projektdatei `wirknetz.toml` liest die Platte
+//! (`wirknetz-platte`) und gibt ihre Dateien unter `@name/…` wie Dateien des Modellordners
+//! in den Bestand; der Dienst selbst liest keine Dateien.
 
 use protokoll::DateiPfad;
 

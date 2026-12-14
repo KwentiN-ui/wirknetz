@@ -14,7 +14,7 @@ use protokoll::{
     Aenderung, Angelegt, AnlegeAnfrage, AnlegeFehler, Befehl, BefehlAnfrage, Befehlsergebnis,
     DateiEintrag, DateiFehler, DateiPfad, DateiText, Dateiliste, Folgevorschlag, Gesetzt,
     Groessenangaben, KopieAnfrage, Kopiert, MeldungsAnfrage, Meldungsart, Modellmeldungen,
-    Neugelesen, Ordnerstand, PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
+    Neugelesen, Ordnerstand, Projektdatei, PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
 };
 
 use crate::befehl;
@@ -436,6 +436,28 @@ impl Ordner {
         })
     }
 
+    /// Nimmt die gelesene Projektdatei auf (in jeder Sprache gelesen, wegen der
+    /// Meldungen). Ändert sie sich, steigt der Stand. Die Dateien der Bibliotheken bringt
+    /// die Platte danach mit [`Ordner::von_aussen_mit`].
+    pub fn setze_projekt(
+        &self,
+        projekt: wirknetz_sprache::Beide<Projektdatei>,
+    ) -> Option<Ordnerstand> {
+        let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
+        let alt = self.bestand();
+        if *alt.projekt == projekt {
+            return None;
+        }
+        let neu = Bestand {
+            stand: alt.stand.naechster(),
+            dateien: alt.dateien.clone(),
+            projekt: Arc::new(projekt),
+        };
+        let stand = neu.stand;
+        self.ersetze(neu);
+        Some(stand)
+    }
+
     /// Nimmt eine Änderung von außen auf (ein anderer Editor, Git): wie ein gesetzter Text,
     /// aber auch mit Fehlern (dann bleibt das letzte gute Modell und die Datei trägt
     /// Fehler). `None` heißt: Die Datei ist verschwunden. Gibt den neuen Stand, oder
@@ -452,7 +474,8 @@ impl Ordner {
         pfad: &DateiPfad,
         lies: impl FnOnce() -> Option<Quelle>,
     ) -> Option<Ordnerstand> {
-        if pfad.bibliothek().is_some() {
+        // Die Standardbibliothek ist eingebettet; eigene Bibliotheken liest die Platte.
+        if pfad.bibliothek() == Some(protokoll::STD_NAME) {
             return None;
         }
         let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
@@ -520,6 +543,7 @@ impl Bestand {
         let neu = Self {
             stand: self.stand.naechster(),
             dateien,
+            projekt: Arc::clone(&self.projekt),
         };
         let mut betroffen: BTreeSet<&DateiPfad> = self
             .dateien
@@ -562,6 +586,7 @@ impl Bestand {
         let neu = Self {
             stand: self.stand.naechster(),
             dateien,
+            projekt: Arc::clone(&self.projekt),
         };
         let betroffen: BTreeSet<&DateiPfad> = self
             .dateien
@@ -735,6 +760,17 @@ fn stelle_importe_um(
 
 /// Warum eine Datei einer Bibliothek sich nicht ändern lässt.
 pub(crate) fn schreibgeschuetzt(pfad: &DateiPfad) -> String {
+    let name = pfad.bibliothek().unwrap_or_default();
+    if name != protokoll::STD_NAME {
+        return t!(
+            format!(
+                "{pfad} gehört zur Bibliothek @{name} und ist in diesem Projekt schreibgeschützt. Zum Ändern „Als Kopie übernehmen“ oder ihren Ordner als Projekt öffnen."
+            ),
+            format!(
+                "{pfad} belongs to the library @{name} and is read-only in this project. To change it, use “Copy into project” or open its folder as a project."
+            )
+        );
+    }
     t!(
         format!(
             "{pfad} gehört zur Standardbibliothek und ist schreibgeschützt. Zum Ändern „Als Kopie übernehmen“."
