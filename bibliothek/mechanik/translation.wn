@@ -269,7 +269,6 @@ end
 
 question Step de "Wie weit schwingt die Masse nach dem Kraftsprung über?" en "how far does the mass overshoot after the force step?"
     span  Time = 0[s]..2[s]
-    known ground.s0 = 0[mm], rod.E = 210[GPa], rod.A = 100[mm^2], rod.L = 1000[mm], k1.c = 1[N/mm], k2.c = 1[N/mm], k3.c = 1[N/mm], pull.F = 100[N]
     known post.s0 = 0[mm], k.c = 0.2[N/mm], dd.d = 8[N*s/m], m1.m = 2[kg], step.F = 100[N], m1.s_0 = 0[mm], m1.v_0 = 0[m/s]
     find  s_max, t_max
     start Example

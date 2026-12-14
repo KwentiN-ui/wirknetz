@@ -946,7 +946,7 @@ impl Rechner<'_, '_> {
             t: self.achse.t(faktor),
             punkt: self.punkt(faktor, x, loesung)?,
             belegung: loesung.belegung(),
-            vorlage: (!self.frage.laeufe().is_empty()).then(|| loesung.vorlage()),
+            vorlage: (!self.frage.bedarf().is_empty()).then(|| loesung.vorlage()),
             ziele,
         })
     }

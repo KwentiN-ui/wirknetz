@@ -30,7 +30,9 @@ fn balken_liest_laufgroesse_verlaeufe_und_blockarten() {
     assert_eq!(art("Lager rechts"), Blockart::Bezug(vec![l]));
     assert_eq!(art("Größte Durchbiegung"), Blockart::Bezug(vec![l]));
     assert_eq!(art("Flächenmoment"), Blockart::Gewoehnlich);
-    let system = m.feldsystem().system(l).unwrap();
+    let mut netze = m.feldsystem().netze_von_lauf(l);
+    let (_, system) = netze.next().unwrap();
+    assert!(netze.next().is_none(), "ein Teilnetz");
     // Vier Zustände und ein Sprung.
     assert_eq!(system.braucht(), 5);
     assert!(system.fehler().is_none(), "{:?}", system.fehler());
@@ -68,10 +70,10 @@ const BEKANNT: [&str; 8] = ["q", "F", "a", "L", "E", "b", "h", "sig_zul"];
 fn balken_struktur_zaehlt_bedingungen() {
     let m = modell(BALKEN);
     let frage = pruefe(&m, &BEKANNT, &["f", "w", "M"]).unwrap();
-    assert_eq!(frage.laeufe().len(), 1);
+    assert_eq!(frage.bedarf().netze().count(), 1);
     // Umkehrfrage: f bekannt, h gesucht.
     let frage = pruefe(&m, &["q", "F", "a", "L", "E", "b", "f"], &["h"]).unwrap();
-    assert_eq!(frage.laeufe().len(), 1);
+    assert_eq!(frage.bedarf().netze().count(), 1);
     // Ohne Gelenk rechts fehlt eine Bedingung, an M oder V oder eine weitere an w, phi.
     let ohne: String = BALKEN
         .lines()
@@ -187,7 +189,7 @@ fn first_mit_vergleich_in_einem_block() {
                     block Hochlaufzeit: t_95 = first(omega >= 0.95*omega_0)\n";
     let m = modell(hochlauf);
     let frage = pruefe(&m, &["t_end", "omega_0", "tau"], &["t_95"]).unwrap();
-    assert_eq!(frage.laeufe().len(), 1);
+    assert_eq!(frage.bedarf().netze().count(), 1);
     // Umkehrfrage: die Zeit bekannt, die Zeitkonstante gesucht.
     pruefe(&m, &["t_end", "omega_0", "t_95"], &["tau"]).unwrap();
 
@@ -195,7 +197,7 @@ fn first_mit_vergleich_in_einem_block() {
         format!("{BALKEN}\nquantity xs [m]\nblock Erste Stelle: xs = first(w <= -1[mm])\n");
     let m = modell(&balken);
     let frage = pruefe(&m, &BEKANNT, &["xs"]).unwrap();
-    assert_eq!(frage.laeufe().len(), 1);
+    assert_eq!(frage.bedarf().netze().count(), 1);
 }
 
 /// Entwürfe für Laufgröße und Verlauf (Oberfläche legt sie im Bild an): Der Text liest

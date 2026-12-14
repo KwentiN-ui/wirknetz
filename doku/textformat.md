@@ -329,6 +329,14 @@ Zahl wird bekannt, eine Formel wie `0[s]..t_end` ein Zusatzblock `Time.end = t_e
 Anfangswerte stehen bei `Time = 0`; eine Spanne, die 0 nicht enthält, meldet der Kern wie
 jede Stelle außerhalb.
 
+Eine Spannenfrage braucht nur die Werte der Verläufe auf ihrem Weg. Verläufe, die kein
+Feldblock und kein Formelteil wie `max(a - b)` verbindet, bilden getrennte **Teilnetze**;
+in einem Teilnetz braucht ein Verlauf nur die Verläufe, von denen er abhängt. Zwei
+Beispielnetze in einer Datei (ein Spannungsteiler und ein RC-Glied) sind getrennte
+Teilnetze: Die Frage nach der Kondensatorspannung kennt nur Quelle, Widerstand und
+Kondensator des RC-Glieds. Hängen RC- und RL-Glied an derselben Quelle, braucht die
+Spannung am Kondensator die Spule trotzdem nicht; nur der Strom aus der Quelle braucht beide.
+
 **Ohne `span` ist die Frage stationär:**
 
 | Im Text | stationär |

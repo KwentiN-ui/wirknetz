@@ -36,6 +36,7 @@ use std::fmt;
 use crate::antwort::{Einfluss, Wirkform};
 use crate::ausdruck::{Ausdruck, Extrem, Funktion};
 use crate::fall::{Bedingung, Faelle, Fallwahl, Vergleichsart};
+use crate::feld::Teilnetz;
 use crate::id::{AuswahlId, GroesseId, LaufId};
 use crate::kennlinie::{Kennlinie, Segmentwahl};
 use crate::modell::{Bereich, Groesse, Punkt, Rand, StaerkePort, Wertart};
@@ -1377,7 +1378,7 @@ impl Gleichungszeile {
 /// [`Ort::mit_vorlage`]).
 #[derive(Debug, Clone)]
 pub struct Vorlage {
-    gitter: std::sync::Arc<HashMap<LaufId, feldloeser::Gitterloesung>>,
+    gitter: std::sync::Arc<HashMap<Teilnetz, feldloeser::Gitterloesung>>,
     /// Werte aller Größen der Lösung.
     werte: std::sync::Arc<HashMap<GroesseId, f64>>,
 }
@@ -1401,11 +1402,11 @@ pub struct Ort<'f, 'm> {
     /// Abweichende Werte von Katalogspalten ([`Belegung::setze_katalogwert`]).
     katalogwerte: Vec<(GroesseId, f64)>,
     /// Gelöste Gitter der Verläufe je Laufgröße.
-    gitter: HashMap<LaufId, feldloeser::Gitterloesung>,
+    gitter: HashMap<Teilnetz, feldloeser::Gitterloesung>,
     /// Die übersetzten Verläufe der Frage, sobald gelöst wird.
     feld: Option<std::sync::Arc<feldloeser::Feldrechnung>>,
     /// Gelöste Gitter einer vorigen Lösung als Start ([`Ort::mit_vorlage`]).
-    vorlage: Option<std::sync::Arc<HashMap<LaufId, feldloeser::Gitterloesung>>>,
+    vorlage: Option<std::sync::Arc<HashMap<Teilnetz, feldloeser::Gitterloesung>>>,
     /// Ohne Einfluss der Verläufe lösen ([`Ort::ohne_einfluss`]).
     ohne_einfluss: bool,
 }
@@ -1863,7 +1864,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     pub fn loese(mut self) -> Result<Loesung<'f, 'm>, RechenFehler> {
         LOESUNGEN.with(|zahl| zahl.set(zahl.get().saturating_add(1)));
         let frage = self.frage;
-        let rechnung = if frage.laeufe().is_empty() {
+        let rechnung = if frage.bedarf().is_empty() {
             None
         } else {
             Some(std::sync::Arc::new(feldloeser::Feldrechnung::neu(
