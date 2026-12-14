@@ -80,9 +80,9 @@ pub use bild::{
 };
 pub use datei::{
     Angelegt, AnlegeAnfrage, AnlegeFehler, Bauhinweis, Bauhinweisart, DateiEintrag, DateiFehler,
-    DateiPfad, DateiText, Dateiart, Dateiliste, ENDUNG, Gesetzt, Meldung, MeldungsAnfrage,
-    Meldungsart, Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand, PfadFehler,
-    PruefAnfrage, Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
+    DateiPfad, DateiText, Dateiart, Dateiliste, ENDUNG, Gesetzt, KopieAnfrage, Kopiert, Meldung,
+    MeldungsAnfrage, Meldungsart, Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand,
+    PfadFehler, PruefAnfrage, Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
 };
 pub use diskret::{
     AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,

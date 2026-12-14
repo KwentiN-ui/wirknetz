@@ -115,7 +115,9 @@ pub use bestes::{
     Suchbereich, SuchbereichFehler, Suche, Suchort, Suchstand, Tal, Variiert, Verletzt, Ziel,
     Zielrichtung, Zielwert,
 };
-pub use bibliothek::{NutzeFehler, Quelle, STD, bibliothek_von, ist_bibliotheksname};
+pub use bibliothek::{
+    NutzeFehler, Quelle, STD, bibliothek_von, import_pfad, import_ziel, ist_bibliotheksname,
+};
 pub use bild::{Abschnitt, Bildart, Bildelement, Hinweis, Hinweisursache};
 pub use einheit::{Bruch, Dimension, Einheit, EinheitFehler, Umrechnung};
 pub use fall::{

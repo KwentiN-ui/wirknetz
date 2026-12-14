@@ -47,13 +47,22 @@ pub(crate) struct Ordnerquelle<'a> {
 
 impl Ordnerquelle<'_> {
     fn pfad(&self, relativ: &str) -> Option<DateiPfad> {
-        DateiPfad::neu(&format!("{}{relativ}", self.ordner)).ok()
+        im_ordner(self.ordner, relativ)
     }
 }
 
 /// Die Datei, die `gelesen` mit `import "<relativ>": …` meint, als Pfad im Modellordner.
 pub(crate) fn im_ordner_von(gelesen: &DateiPfad, relativ: &str) -> Option<DateiPfad> {
-    DateiPfad::neu(&format!("{}{relativ}", gelesen.ordner())).ok()
+    im_ordner(gelesen.ordner(), relativ)
+}
+
+/// `relativ` im Ordner `ordner`; ein Pfad in einer Bibliothek (`@std/…`) gilt ab der
+/// Wurzel, gleich aus welchem Ordner.
+fn im_ordner(ordner: &str, relativ: &str) -> Option<DateiPfad> {
+    if wirknetz_kern::bibliothek_von(relativ).is_some() {
+        return DateiPfad::neu(relativ).ok();
+    }
+    DateiPfad::neu(&format!("{ordner}{relativ}")).ok()
 }
 
 impl wirknetz_kern::Quelle for Ordnerquelle<'_> {

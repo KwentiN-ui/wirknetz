@@ -1,5 +1,5 @@
-# Rechenkern. Läuft nur, wenn sich der Kern (mit Einheiten und Sprache), die Modelle oder
-# der Bau ändern; Änderungen nur an App und Oberfläche lösen ihn nicht aus. Protokoll
+# Rechenkern. Läuft nur, wenn sich der Kern (mit Einheiten und Sprache), die Modelle, die
+# Standardbibliothek (`bibliothek/`, Vertrag in kern/tests/bibliothek_vertrag.rs) oder der Bau ändern; Änderungen nur an App und Oberfläche lösen ihn nicht aus. Protokoll
 # und Dienst werden dabei nur gebaut (`cargo check`), damit ein Kern-PR deren Bau nicht unbemerkt bricht.
 #
 # Drei Jobs laufen gleichzeitig: Format und Clippy, die Tests im Debug-Profil (mit
@@ -16,6 +16,7 @@ on:
       - "einheit/**"
       - "sprache/**"
       - "modelle/**"
+      - "bibliothek/**"
       - "pruefung/modelle/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -28,6 +29,7 @@ on:
       - "einheit/**"
       - "sprache/**"
       - "modelle/**"
+      - "bibliothek/**"
       - "pruefung/modelle/**"
       - "Cargo.toml"
       - "Cargo.lock"

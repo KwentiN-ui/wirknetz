@@ -336,6 +336,7 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
             name: String::new(),
             gleichnamige,
             datei: wahl.aus.clone(),
+            beispiel_in: None,
         },
         t!(
             "Teil eingesetzt: Plätze am Rand mit Größen verbinden; Doppelklick öffnet es",

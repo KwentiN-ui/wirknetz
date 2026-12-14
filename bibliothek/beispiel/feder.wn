@@ -1,0 +1,36 @@
+# de: Rahmenbeispiel der Standardbibliothek: zylindrische Schraubendruckfeder aus Runddraht,
+# de: statisch, nach DIN EN 13906-1. Zeigt Beschreibungen je Sprache, Beispielpunkt und Frage.
+# en: Frame example of the standard library: cylindrical helical compression spring of round
+# en: wire, static, after DIN EN 13906-1. Shows descriptions per language, example point and question.
+component CompressionSpring
+    port F       [N]   de "Federkraft" en "spring force"
+    port s       [mm]  de "Federweg" en "spring travel"
+    port d       [mm]  0.2..20 de "Drahtdurchmesser" en "wire diameter"
+    port D       [mm]  2..200 de "mittlerer Windungsdurchmesser" en "mean coil diameter"
+    port n       [1]   2..30 de "federnde Windungen" en "active coils"
+    port G       [GPa] de "Schubmodul" en "shear modulus"
+    port tau_zul [MPa] de "zulässige Schubspannung" en "permissible shear stress"
+    quantity c   [N/mm] de "Federrate" en "spring rate"
+    quantity w   [1]    de "Wickelverhältnis" en "spring index"
+    quantity k   [1]    de "Spannungsbeiwert nach Bergsträsser" en "Bergsträsser stress factor"
+    quantity tau [MPa]  de "korrigierte Schubspannung" en "corrected shear stress"
+    block Rate:          c = G*d^4/(8*D^3*n)
+    block Hooke:         F = c*s
+    block Index:         w = D/d
+    block Bergstraesser: k = (w + 0.5)/(w - 0.75)
+    block Stress:        tau = k*8*F*D/(pi*d^3)
+    block Check stress:  tau <= tau_zul
+    block Check index:   w >= 4
+    point Example: F = 200[N], s = 10[mm], d = 2.5[mm], D = 20[mm], n = 8, G = 81.5[GPa], tau_zul = 700[MPa]
+end
+
+part feder: CompressionSpring
+
+point Beispiel: feder.F = 200[N], feder.s = 10[mm], feder.d = 2.5[mm], feder.D = 20[mm], feder.n = 8, feder.G = 81.5[GPa], feder.tau_zul = 700[MPa]
+
+question Auslegen de "Welcher Draht gibt 20 N/mm mit 8 Windungen?" en "Which wire gives 20 N/mm with 8 coils?"
+    known feder.F = 200[N], feder.s = 10[mm], feder.D = 20[mm], feder.n = 8, feder.G = 81.5[GPa], feder.tau_zul = 700[MPa]
+    find  feder.d, feder.tau
+    checks feder.Check stress, feder.Check index
+    start Beispiel
+end

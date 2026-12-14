@@ -1158,6 +1158,7 @@ fn baustein_aus_einem_modell_einsetzen() {
             name: String::new(),
             gleichnamige: false,
             datei: welle.aus.clone(),
+            beispiel_in: None,
         },
     );
     assert!(
