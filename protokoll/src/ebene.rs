@@ -482,7 +482,7 @@ pub struct Platzlage {
     pub links: bool,
 }
 
-/// Zwischenpunkt einer Verbindung, die um fremde Kästen herumführt.
+/// Punkt im Linienzug einer Verbindung.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Wegpunkt {
     /// Waagrecht.
@@ -500,9 +500,9 @@ pub struct Verbindung {
     pub b: KnotenNr,
     /// Art.
     pub art: Verbindungsart,
-    /// Leer: gerade Linie von Mitte zu Mitte. Sonst ein Linienzug von der Mitte von `a`
-    /// über diese Punkte zur Mitte von `b`, weil die gerade Linie einen fremden Kasten
-    /// kreuzen würde.
+    /// Der ganze Linienzug vom Rand von `a` (oder seinem Platz) zum Rand von `b`, nur
+    /// waagrechte und senkrechte Stücke. Leer: gerade Linie von Mitte zu Mitte (nur, wenn
+    /// der Dienst keinen Weg legen konnte).
     pub weg: Vec<Wegpunkt>,
 }
 
@@ -545,8 +545,8 @@ pub struct Abzweig {
 pub enum Abzweigart {
     /// Übergaben an Teile (wie [`Verbindungsart::Uebergabe`]).
     Uebergabe,
-    /// Blöcke, die eine Größe eines Teils verwenden (wie [`Verbindungsart::Teilgroesse`]).
-    Teilgroesse,
+    /// Alle anderen Linien (Blöcke an Größen, Kataloge, Auswahlen).
+    Kante,
 }
 
 /// Eine Verbindung aus dem Fenster hinaus: das Element drinnen und der Kasten des
