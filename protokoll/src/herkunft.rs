@@ -1,7 +1,7 @@
 //! Herkunft von Größen und Blöcken aus Teilen und der Baum der Teile eines Modells.
 //!
-//! Der Browser zerlegt keinen Namen am Punkt: Pfad und Name im Baustein kommen getrennt
-//! vom Server.
+//! Die App zerlegt keinen Namen am Punkt: Pfad und Name im Baustein kommen getrennt
+//! vom Dienst.
 
 use serde::{Deserialize, Serialize};
 
@@ -9,9 +9,6 @@ use crate::kennung::{GroesseName, TeilName, TeilPfad};
 
 /// Trennzeichen zwischen den Teilen eines Pfads.
 pub const PFAD_TRENNER: char = '.';
-
-/// Schlüssel der aufgeklappten Teile des Blockbilds in der Adresse (`offen=s1`, mehrfach).
-pub const OFFEN_SCHLUESSEL: &str = "offen";
 
 /// Woher eine Größe oder ein Block stammt.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

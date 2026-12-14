@@ -1,11 +1,11 @@
-//! Datentypen, die zwischen Server und Browser über die Leitung gehen.
+//! Datentypen zwischen der App und dem Dienst.
 //!
-//! Das Protokoll kennt den Rechenkern nicht. Kennungen auf der Leitung sind die Namen aus
-//! dem Modell, jeweils als eigener Typ ([`GroesseName`], [`BlockName`], ...). Der Server
-//! prüft jede Kennung gegen das Modell, bevor er damit rechnet.
+//! Das Protokoll kennt den Rechenkern nicht. Kennungen sind die Namen aus dem Modell,
+//! jeweils als eigener Typ ([`GroesseName`], [`BlockName`], ...). Der Dienst prüft jede
+//! Kennung gegen das Modell, bevor er damit rechnet.
 //!
-//! Richtung Server gehen Zahlen als Text, so wie eingegeben; der Server liest sie mit der
-//! Zahlenregel des Kerns. Richtung Browser gehen Zahlen als `f64`.
+//! Richtung Dienst gehen Zahlen als Text, so wie eingegeben; der Dienst liest sie mit der
+//! Zahlenregel des Kerns. Richtung App gehen Zahlen als `f64`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -71,8 +71,8 @@ pub use befehl::{
 pub use bestes::{
     ARBEITSPUNKT, AUSLEGUNGSFALL_SCHLUESSEL, Auslegungsfall, BestesAnfrage, BestesAntwort,
     BestesErgebnis, BestesFehler, Bindend, Freiwert, Guete, Loesbarkeitsgrenze, Optimiert,
-    Randherkunft, SUCHE_SCHLUESSEL, Suchrand, Suchvorgabe, VARIIERT_SCHLUESSEL, Verletzt,
-    Vorschlag, Vorschlagsnachweis, ZIEL_SCHLUESSEL, Zielrichtung,
+    Randherkunft, Suchrand, Suchvorgabe, VARIIERT_SCHLUESSEL, Verletzt, Vorschlag,
+    Vorschlagsnachweis, ZIEL_SCHLUESSEL, Zielrichtung,
 };
 pub use bild::{
     BildAnfrage, BildRolle, Blockbild, KATALOG_ZEILEN_BILD, Kante, Kasten, Knoten, KnotenArt,
@@ -105,27 +105,25 @@ pub use editor::{
     Editorvorschlag, FormelOrt,
 };
 pub use fall::{
-    Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
-    Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,
-    StuetzpunktAnfrage, StufenInfo, Stufenzeile, Vergleichsart,
+    Bedingung, Belegt, Blockinhalt, FallInfo, Fallpruefung, Fallstand, Fallvergleich, Fallwahl,
+    KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt, StuetzpunktAnfrage,
+    StufenInfo, Stufenzeile, Vergleichsart,
 };
 pub use fehler::{Betroffen, Fehlt, FrageFehler, Kennung};
 pub use frage::{
-    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, FRAGE_SCHLUESSEL, Frage, Rolle, SuchAnfrage,
-    dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
+    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, Frage, Rolle, SuchAnfrage, dezimalpunkt,
+    zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 pub use frueh::{
     Fruehergebnis, Kennzeichnung, NichtBewertet, OhneZahl, Tendenz, Tendenzzeile, Wissensform,
 };
-pub use gespeichert::{
-    Fragehindernis, Fragekorrektur, FragenAnfrage, GESPEICHERT_SCHLUESSEL, GespeicherteFrage,
-};
+pub use gespeichert::{Fragehindernis, Fragekorrektur, FragenAnfrage, GespeicherteFrage};
 pub use gitter::{
     Einstieg, Einstiegsluecke, Fragevorschlag, GITTER_ALLE_BIS, GitterAnfrage, Gitterart,
     Gitterkatalog, Gitterpunkt, Gitterzeile, Gitterzelle, Katalogaenderung, Katalogzeilenort,
     Punktgitter, Punktsetzung,
 };
-pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
+pub use herkunft::{Gleichsetzung, Herkunft, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kasten::{
     Bandzustand, BereichAnfrage, Bereichsantwort, Kastenbaender, Kastenextrem, Kastenguete,
     Kastenstelle, SchlauchAnfrage, Schlauchantwort, UnschaerfeAnfrage, Unschaerfeantwort, Zielband,
@@ -141,15 +139,15 @@ pub use lauf::{
     Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
 };
 pub use rechengang::{
-    Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,
-    RechengangAnfrage, RechengangAntwort, Schritt, Term,
+    Eingesetzt, Formel, FormelStueck, Grund, Gueltigkeit, Naeherung, Paar, RechengangAnfrage,
+    RechengangAntwort, Schritt, Term,
 };
 pub use teilform::{Teilauswahl, Teilfeld, Teilform, TeilformAnfrage, Teilnachweis};
 pub use verlauf::{
     AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,
-    Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL, VerlaufAnfrage,
-    VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL, Wahlpunkt,
-    Wahlstand, WahlverlaufAnfrage, WahlverlaufAntwort,
+    Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde,
+    VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL, Wahlpunkt, Wahlstand, WahlverlaufAnfrage,
+    WahlverlaufAntwort,
 };
 pub use werkzeug::{
     Bestimmtheit, Masswert, Skizzenbedingung, Skizzenbefehl, Skizzenbezug, Skizzenbild,
@@ -159,8 +157,8 @@ pub use werkzeug::{
     ZiehAnfrage, ZiehAntwort,
 };
 
-/// Höchstzahl der Einträge einer Liste auf der Leitung. Keine Liste, deren Länge mit dem
-/// Modell wächst, geht unbegrenzt zum Browser.
+/// Höchstzahl der Einträge einer Liste. Keine Liste, deren Länge mit dem Modell wächst,
+/// geht unbegrenzt an die App.
 pub const HOECHSTENS: usize = 50;
 
 /// Höchstzahl der Knoten eines Blockbilds. Größere Ausschnitte kommen ohne Bild.

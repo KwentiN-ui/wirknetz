@@ -1,6 +1,6 @@
 [package]
 name = "dienst"
-description = "Zustand des Servers: übersetzt Protokoll-Anfragen in Kern-Aufrufe, rechnet die Lage des Blockbilds"
+description = "Zustand des Modellordners: übersetzt Protokoll-Anfragen in Kern-Aufrufe, rechnet die Lage des Blockbilds"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

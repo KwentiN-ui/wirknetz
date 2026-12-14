@@ -1,7 +1,7 @@
 //! Dateien des Modellordners: Pfade, Stände, Text holen, prüfen und setzen, Meldungen
 //! (Meilenstein 18, Teil A).
 //!
-//! Grundsätze: Der Text ist die einzige Wahrheit, der Server hält ihn. Ein
+//! Grundsätze: Der Text ist die einzige Wahrheit, der Dienst hält ihn. Ein
 //! [`Ordnerstand`] ist der Zustand aller Dateien des Modellordners; jede Änderung nennt
 //! den Stand, auf dem getippt wurde, eine veraltete wird abgelehnt. Gespeichert wird eine
 //! Datei ohne eigenen Lesefehler; Folgefehler in Modellen, die sie nutzen, verhindern das
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::kennung::ModellName;
 
-/// Endung der Dateien, die der Server führt.
+/// Endung der Dateien, die der Dienst führt.
 pub const ENDUNG: &str = ".wn";
 
 /// Pfad einer Datei relativ zum Modellordner, mit `/` auch unter Windows, Endung `.wn`.
@@ -36,7 +36,7 @@ pub enum PfadFehler {
     Glied,
     /// Enthält `\`, `:` oder ein Steuerzeichen.
     Zeichen,
-    /// Ein Glied beginnt mit `.` (versteckte Datei oder Zwischendatei des Servers).
+    /// Ein Glied beginnt mit `.` (versteckte Datei oder Zwischendatei des Dienstes).
     Versteckt,
 }
 
@@ -160,12 +160,12 @@ impl fmt::Display for DateiPfad {
 }
 
 /// Stand des Modellordners: steigt mit jeder gespeicherten Änderung, gleich von wo. Nur der
-/// Server zählt ihn weiter; der Browser vergleicht und gibt ihn zurück.
+/// Dienst zählt ihn weiter; die App vergleicht und gibt ihn zurück.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Ordnerstand(u64);
 
 impl Ordnerstand {
-    /// Der Stand beim Start des Servers.
+    /// Der Stand beim Start des Dienstes.
     pub const ANFANG: Self = Self(0);
 
     /// Der nächste Stand.
@@ -385,7 +385,7 @@ pub enum Gesetzt {
         /// Der aktuelle Stand.
         stand: Ordnerstand,
     },
-    /// Nicht geschrieben: Der Server läuft nur lesend (`--nur-lesen`).
+    /// Nicht geschrieben: Der Ordner ist nur lesend geöffnet.
     NurLesen,
 }
 
@@ -406,12 +406,12 @@ pub enum AnlegeFehler {
         /// Der Pfad.
         pfad: DateiPfad,
     },
-    /// Der Server konnte nicht schreiben; Meldung des Betriebssystems.
+    /// Der Dienst konnte nicht schreiben; Meldung des Betriebssystems.
     Schreiben {
         /// Die Meldung.
         text: String,
     },
-    /// Der Server läuft nur lesend (`--nur-lesen`).
+    /// Der Ordner ist nur lesend geöffnet.
     NurLesen,
 }
 
@@ -428,8 +428,8 @@ impl fmt::Display for AnlegeFehler {
                 "Writing failed: {text}"
             ),
             Self::NurLesen => f.write_str(t!(
-                "Der Server läuft nur lesend; nichts wird angelegt",
-                "The server runs read-only; nothing is created"
+                "Der Ordner ist nur lesend geöffnet; nichts wird angelegt",
+                "The folder is open read-only; nothing is created"
             )),
         }
     }
@@ -457,7 +457,7 @@ pub enum DateiFehler {
         /// Die Meldung.
         text: String,
     },
-    /// Der Server konnte nicht schreiben; Meldung des Betriebssystems. Nichts geändert.
+    /// Der Dienst konnte nicht schreiben; Meldung des Betriebssystems. Nichts geändert.
     Schreiben {
         /// Die Meldung.
         text: String,

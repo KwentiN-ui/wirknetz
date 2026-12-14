@@ -20,7 +20,7 @@ pub struct EditorOrt {
 }
 
 /// Ein Formelfeld der Oberfläche (etwa die Formel eines Blocks in den Eigenschaften): Der
-/// Server setzt das Feld an seinen Platz im Text der Datei und fragt dort nach Vorschlägen,
+/// Dienst setzt das Feld an seinen Platz im Text der Datei und fragt dort nach Vorschlägen,
 /// als stünde die Schreibmarke im Code-Editor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FormelOrt {

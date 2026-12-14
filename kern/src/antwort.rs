@@ -2,7 +2,7 @@
 //! Reichweite.
 //!
 //! Eine [`Antwort`] entsteht aus einer [`Loesung`] und enthält nur Kennungen und Zahlen.
-//! Darstellung und Texte für Menschen sind Sache von Server und Oberfläche.
+//! Darstellung und Texte für Menschen sind Sache von Dienst und App.
 //!
 //! - **Ergebnis**: je Paar aus gesuchter Größe `z` und bekannter Größe `x`, die auf `z` wirkt,
 //!   der [`Einfluss`] und seine [`Richtung`]. Seine [`Wirkform`] folgt aus den Wertarten:

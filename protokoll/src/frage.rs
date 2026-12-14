@@ -1,4 +1,4 @@
-//! Anfragen des Browsers.
+//! Anfragen der App.
 
 use serde::{Deserialize, Serialize};
 
@@ -115,20 +115,6 @@ const ZUSATZGROESSE: &str = "zusatzgroesse";
 /// Schlüssel einer Größe über einem Bereich (mehrfach), Wert `Q:1000..5000`.
 pub const BEREICH_SCHLUESSEL: &str = "bereich";
 
-/// Alle Schlüssel, mit denen eine Frage im Abfrageteil steht; was sonst dort steht (Ansicht,
-/// Auswahl, Verlauf), gehört nicht zur Frage.
-pub const FRAGE_SCHLUESSEL: [&str; 9] = [
-    BEKANNT,
-    BEREICH_SCHLUESSEL,
-    GESUCHT,
-    FREI,
-    NACHWEIS,
-    START,
-    ZUSATZ,
-    WAHL,
-    ZUSATZGROESSE,
-];
-
 impl Frage {
     /// Leere Frage an ein Modell.
     #[must_use]
@@ -207,7 +193,7 @@ impl Frage {
     }
 
     /// Liest die Frage aus den Paaren des Abfrageteils. Unbekannte Schlüssel werden
-    /// übergangen; ob die Namen im Modell stehen, prüft der Server.
+    /// übergangen; ob die Namen im Modell stehen, prüft der Dienst.
     #[must_use]
     pub fn aus_abfrage<'a>(
         modell: ModellName,
@@ -251,7 +237,7 @@ impl Frage {
             }
         }
         // Eine Größe über einem Bereich ist bekannt; fehlt ihr Wert in der Adresse, wählt
-        // ihn der Server (Startpunkt oder Mitte der Spanne).
+        // ihn der Dienst (Startpunkt oder Mitte der Spanne).
         for b in &frage.bereiche {
             if !frage.groessen.iter().any(|e| e.groesse == b.groesse) {
                 frage.groessen.push(Eintrag {
@@ -266,7 +252,7 @@ impl Frage {
 
 /// Name eines Zusatzblocks aus seiner Eingabe `Name: Formel` oder `faelle Name:` bzw.
 /// `steps Name: y over x` mit Zeilen darunter, `None` ohne Doppelpunkt oder ohne Namen.
-/// Den Zusatzblock selbst liest der Server.
+/// Den Zusatzblock selbst liest der Dienst.
 #[must_use]
 pub fn zusatz_name(eingabe: &str) -> Option<&str> {
     let (name, _) = eingabe.split_once(':')?;

@@ -1,6 +1,6 @@
 [package]
 name = "wirknetz-sprache"
-description = "Sprache der Oberfläche und der Meldungen von wirknetz (Deutsch, Englisch); ohne Abhängigkeiten, auch im Browser"
+description = "Sprache der Oberfläche und der Meldungen von wirknetz (Deutsch, Englisch); ohne Abhängigkeiten"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

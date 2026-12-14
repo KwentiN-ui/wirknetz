@@ -7,10 +7,6 @@ use serde::{Deserialize, Serialize};
 use crate::antwort::{Bereich, Liste, NachweisStand};
 use crate::kennung::{Blockkennung, FallName, GroesseName};
 
-/// Schlüssel der aufgeklappten Fallblöcke im Abfrageteil der Arbeitsseite, Wert der Name
-/// des Blocks (mehrfach).
-pub const FALL_SCHLUESSEL: &str = "fall";
-
 /// Art eines Vergleichs in der Bedingung eines Falls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Vergleichsart {
@@ -91,7 +87,7 @@ pub struct Stuetzpunkt {
 /// Höchstzahl der gezeichneten Stützpunkte einer Kennlinie ([`KennlinieInfo::skizze`]).
 pub const SKIZZE_PUNKTE: usize = 200;
 
-/// Was der Browser über eine Kennlinie `y over x` zeigt. Die Stützpunkte selbst kommen nur
+/// Was die App über eine Kennlinie `y over x` zeigt. Die Stützpunkte selbst kommen nur
 /// auf eigene Anfrage ([`StuetzpunktAnfrage`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KennlinieInfo {
@@ -105,7 +101,7 @@ pub struct KennlinieInfo {
     pub wertebereich: Bereich,
     /// Zahl der Stützpunkte.
     pub punkte: usize,
-    /// Höchstens [`SKIZZE_PUNKTE`] Punkte zum Zeichnen, vom Server ausgedünnt; erster und
+    /// Höchstens [`SKIZZE_PUNKTE`] Punkte zum Zeichnen, vom Dienst ausgedünnt; erster und
     /// letzter Stützpunkt sind immer dabei.
     pub skizze: Vec<Stuetzpunkt>,
 }

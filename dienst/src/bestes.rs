@@ -1,5 +1,5 @@
 //! Frageart "Bestes" (Meilenstein 15, Raster von Starts aus M15c): die Suche des Kerns von
-//! mehreren Starts aus Schritt für Schritt im Server, mit einer Obergrenze an Zeit. Das Ergebnis ist ein Vorschlag für einen neuen
+//! mehreren Starts aus Schritt für Schritt im Dienst, mit einer Obergrenze an Zeit. Das Ergebnis ist ein Vorschlag für einen neuen
 //! Arbeitspunkt.
 
 use std::time::{Duration, Instant};

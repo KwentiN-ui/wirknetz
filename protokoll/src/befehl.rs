@@ -1,7 +1,7 @@
 //! Befehle aus dem Bild einer Ebene (GUI Scheibe 2): Lage ziehen, Größen und Blöcke
 //! anlegen, verbinden, heben, ändern, umbenennen, entfernen.
 //!
-//! Jeder Befehl ist eine Änderung von einem Stand zum nächsten. Der Browser setzt keinen
+//! Jeder Befehl ist eine Änderung von einem Stand zum nächsten. Die App setzt keinen
 //! Modelltext zusammen: Er schickt einen typisierten Befehl, der Dienst lässt ihn den Kern
 //! am Quelltext ausführen und speichert nur, wenn die Datei danach keinen eigenen Fehler
 //! hat. Der Text bleibt die einzige Wahrheit, auch für die Lage.
@@ -360,7 +360,7 @@ pub enum Befehl {
     /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
     Mehrere(Vec<Befehl>),
     /// Dateien zurücksetzen (Rückgängig): Jede muss noch ihren Text `nachher` haben und
-    /// bekommt `vorher` zurück, alle in einem Zug. Für Wiederholen vertauscht der Browser
+    /// bekommt `vorher` zurück, alle in einem Zug. Für Wiederholen vertauscht die App
     /// beide.
     Zuruecksetzen(Vec<Aenderung>),
 }
@@ -430,7 +430,7 @@ pub enum Befehlsergebnis {
         #[serde(default)]
         zeige: Vec<Elementwahl>,
     },
-    /// Nicht ausgeführt: Der Server läuft nur lesend.
+    /// Nicht ausgeführt: Der Dienst läuft nur lesend.
     NurLesen,
     /// Antwort auf [`BefehlAnfrage::nur_vorschau`]: Der Befehl ginge, ohne Fehler; nichts
     /// ist gespeichert.

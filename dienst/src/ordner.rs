@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use protokoll::{
     Aenderung, Angelegt, AnlegeAnfrage, AnlegeFehler, Art, Befehl, BefehlAnfrage, Befehlsergebnis,
-    DateiEintrag, DateiFehler, DateiPfad, DateiText, Dateiart, Dateiliste, Folgevorschlag, Gesetzt,
+    DateiEintrag, DateiFehler, DateiPfad, DateiText, Dateiliste, Folgevorschlag, Gesetzt,
     Groessenangaben, MeldungsAnfrage, Meldungsart, Modellmeldungen, Neugelesen, Ordnerstand,
     PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
 };
@@ -21,7 +21,7 @@ use crate::befehl;
 use crate::bestand::{Bestand, Datei, Dateiinhalt, Quelle};
 use crate::lesen::{Lesung, lies};
 
-/// Wohin der Ordner schreibt. Der Server schreibt auf die Platte (erst in eine Datei
+/// Wohin der Ordner schreibt. Der Dienst schreibt auf die Platte (erst in eine Datei
 /// daneben, dann umbenennen); Tests halten die Texte im Speicher.
 pub trait Ablage: Send + Sync {
     /// Schreibt den ganzen Text einer bestehenden Datei.
@@ -37,7 +37,7 @@ pub trait Ablage: Send + Sync {
     fn lege_an(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()>;
 }
 
-/// Eine Ablage, die nichts schreibt: Jeder Versuch ist ein Fehler. Für einen Server ohne
+/// Eine Ablage, die nichts schreibt: Jeder Versuch ist ein Fehler. Für einen Ordner ohne
 /// Schreibrecht und für Tests, die nur lesen.
 pub struct KeineAblage;
 
@@ -578,14 +578,6 @@ impl Bestand {
     #[must_use]
     pub fn pfade(&self) -> Vec<DateiPfad> {
         self.dateien.keys().cloned().collect()
-    }
-
-    /// Ob eine Datei eine Bibliothek ist.
-    #[must_use]
-    pub fn ist_bibliothek(&self, pfad: &DateiPfad) -> bool {
-        self.dateien
-            .get(pfad)
-            .is_some_and(|d| d.art == Dateiart::Bibliothek)
     }
 }
 

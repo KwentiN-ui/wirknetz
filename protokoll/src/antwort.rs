@@ -1,4 +1,4 @@
-//! Antworten des Servers.
+//! Antworten des Dienstes.
 
 use serde::{Deserialize, Serialize};
 
@@ -68,7 +68,7 @@ pub enum Art {
     Folgt,
 }
 
-/// Was der Browser über eine Größe zeigt.
+/// Was die App über eine Größe zeigt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GroesseInfo {
     /// Name.
@@ -239,7 +239,7 @@ pub enum BlockForm {
     Katalog,
 }
 
-/// Was der Browser über einen Block zeigt.
+/// Was die App über einen Block zeigt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BlockInfo {
     /// Name, mit Herkunft (Modell oder Zusatzblock).
@@ -298,7 +298,7 @@ pub enum LadeFehler {
     },
 }
 
-/// Zustand eines Modells auf dem Server.
+/// Zustand eines Modells im Dienst.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModellZustand {
     /// Geladen und bereit für Fragen.
@@ -326,7 +326,7 @@ pub struct ModellEintrag {
 /// Ein Wert eines Punkts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PunktWert {
-    /// Die Größe mit ihren Angaben, damit der Browser sie ohne Nachladen in die Frage
+    /// Die Größe mit ihren Angaben, damit die App sie ohne Nachladen in die Frage
     /// übernehmen kann.
     pub groesse: GroesseInfo,
     /// Ihr Wert.
@@ -570,7 +570,7 @@ pub struct Ausschnitt {
 }
 
 /// Name, Einheit, Beschreibung und Formeltext aller Größen und Blöcke, die die Antwort
-/// nennt, damit der Browser nichts nachladen muss.
+/// nennt, damit die App nichts nachladen muss.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Verzeichnis {
     /// Größen.

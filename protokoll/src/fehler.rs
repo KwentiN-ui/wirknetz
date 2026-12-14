@@ -75,7 +75,7 @@ pub struct Fehlt {
 /// Text aus dem Kern, damit die Oberfläche das Feld markieren kann.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum FrageFehler {
-    /// Das Modell ist auf dem Server, aber nicht geladen.
+    /// Das Modell ist im Dienst, aber nicht geladen.
     ModellNichtGeladen {
         /// Das Modell.
         modell: ModellName,
@@ -227,7 +227,7 @@ pub enum FrageFehler {
         /// Text des Kerns.
         text: String,
     },
-    /// Fehler des Servers selbst, nicht der Frage.
+    /// Fehler des Dienstes selbst, nicht der Frage.
     Intern {
         /// Meldung.
         text: String,

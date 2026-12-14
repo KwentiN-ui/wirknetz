@@ -44,7 +44,7 @@ const TEIL: (f64, f64) = (160.0, 56.0);
 const AUSWAHL_BREITE: f64 = 150.0;
 /// Höhe einer Zeile der Tabelle eines Katalogs.
 const KATALOG_ZEILE: f64 = 15.0;
-/// Größte Breite eines Kastens; was darüber hinausgeht, kürzt der Browser (der volle Name
+/// Größte Breite eines Kastens; was darüber hinausgeht, kürzt die App (der volle Name
 /// steht im Hinweis).
 const GROESSTE_BREITE: f64 = 280.0;
 /// Was eine Form links und rechts innerhalb ihres Kastens frei lässt: Größe, Block.
@@ -58,8 +58,8 @@ fn nach_text(grund: (f64, f64), zeichen: usize, einzug: f64) -> (f64, f64) {
     (grund.0.max(breite), grund.1)
 }
 
-/// Kasten einer Größe: Die Beschreibung steht darin über dem Zeichen; sehr lange kürzt der
-/// Browser (die ganze steht im Kärtchen).
+/// Kasten einer Größe: Die Beschreibung steht darin über dem Zeichen; sehr lange kürzt die
+/// App (die ganze steht im Kärtchen).
 fn groesse_masse(
     g: &wirknetz_kern::Groesse,
     rolle: &protokoll::Laufrolle,
@@ -2086,7 +2086,7 @@ impl Bestand {
     }
 
     /// Wie [`Bestand::ebene`], aber ohne die Grenze [`GRENZE_BILD`] für Elemente im
-    /// Fenster (die gilt nur für die Übertragung zum Browser): bis [`GRENZE_EBENE`]
+    /// Fenster (die gilt nur für die Übertragung zur App): bis [`GRENZE_EBENE`]
     /// Elemente kommt die ganze Lage. Für Oberflächen im selben Prozess, die selbst nur
     /// zeichnen, was im Blickfeld liegt.
     ///
