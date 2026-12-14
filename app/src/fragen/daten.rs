@@ -107,6 +107,7 @@ pub fn angaben((ordner, g, _): AngabenSchluessel) -> Result<Angaben, FrageFehler
 pub type AntwortSchluessel = (OrdnerZeiger, Frage, Ordnerstand);
 
 /// Die Antwort auf eine Frage; `None`, wenn sie nichts sucht.
+#[must_use]
 pub fn antwort((ordner, frage, _): AntwortSchluessel) -> Option<Result<Antwort, FrageFehler>> {
     frage
         .sucht_etwas()
@@ -118,6 +119,7 @@ pub fn antwort((ordner, frage, _): AntwortSchluessel) -> Option<Result<Antwort, 
 pub type NachSchluessel = Option<(OrdnerZeiger, Frage, Ordnerstand)>;
 
 /// Die Unschärfe einer Antwort (unsichere bekannte Größen durchlaufen ihren Bereich).
+#[must_use]
 pub fn unschaerfe(k: NachSchluessel) -> Option<Result<protokoll::Unschaerfeantwort, String>> {
     let (ordner, frage, _) = k?;
     Some(
@@ -130,6 +132,7 @@ pub fn unschaerfe(k: NachSchluessel) -> Option<Result<protokoll::Unschaerfeantwo
 }
 
 /// Die Antwort über die Bereiche der Frage.
+#[must_use]
 pub fn bereich(k: NachSchluessel) -> Option<Result<protokoll::Bereichsantwort, String>> {
     let (ordner, frage, _) = k?;
     Some(
@@ -145,6 +148,7 @@ pub fn bereich(k: NachSchluessel) -> Option<Result<protokoll::Bereichsantwort, S
 pub type VerlaufSchluessel = Option<(OrdnerZeiger, protokoll::VerlaufAnfrage, Ordnerstand)>;
 
 /// Der Verlauf einer Frage über einer bekannten Größe.
+#[must_use]
 pub fn verlauf(k: VerlaufSchluessel) -> Option<Result<protokoll::VerlaufAntwort, FrageFehler>> {
     let (ordner, anfrage, _) = k?;
     Some(ordner.0.bestand().verlauf(&anfrage))
@@ -154,6 +158,7 @@ pub fn verlauf(k: VerlaufSchluessel) -> Option<Result<protokoll::VerlaufAntwort,
 pub type SchlauchSchluessel = Option<(OrdnerZeiger, protokoll::SchlauchAnfrage, Ordnerstand)>;
 
 /// Der Streubereich (Schlauch) um die Kurven eines Verlaufs.
+#[must_use]
 pub fn schlauch(k: SchlauchSchluessel) -> Option<Result<protokoll::Schlauchantwort, String>> {
     let (ordner, anfrage, _) = k?;
     Some(
@@ -169,6 +174,7 @@ pub fn schlauch(k: SchlauchSchluessel) -> Option<Result<protokoll::Schlauchantwo
 pub type GeisterSchluessel = Option<(OrdnerZeiger, protokoll::GeisterAnfrage, Ordnerstand)>;
 
 /// Die Verläufe über x mit der bekannten Größe ±10 %.
+#[must_use]
 pub fn geister(k: GeisterSchluessel) -> Option<Result<protokoll::Geisterantwort, String>> {
     let (ordner, anfrage, _) = k?;
     Some(
@@ -181,6 +187,7 @@ pub fn geister(k: GeisterSchluessel) -> Option<Result<protokoll::Geisterantwort,
 }
 
 /// Das Band um die Verläufe über x, mit der Frage, für die es gilt.
+#[must_use]
 pub fn band(k: NachSchluessel) -> Option<Result<(Frage, protokoll::Bandantwort), String>> {
     let (ordner, frage, _) = k?;
     let b = ordner
@@ -197,6 +204,7 @@ pub fn band(k: NachSchluessel) -> Option<Result<(Frage, protokoll::Bandantwort),
 pub type WirkungSchluessel = Option<(OrdnerZeiger, protokoll::WirkungAnfrage, Ordnerstand)>;
 
 /// Was die Nachbarwahl einer Größe mit Wertemenge oder einer Auswahl ändert.
+#[must_use]
 pub fn wirkung(k: WirkungSchluessel) -> Option<Result<protokoll::WirkungAntwort, String>> {
     let (ordner, anfrage, _) = k?;
     Some(
@@ -212,6 +220,7 @@ pub fn wirkung(k: WirkungSchluessel) -> Option<Result<protokoll::WirkungAntwort,
 pub type WahlverlaufSchluessel = Option<(OrdnerZeiger, protokoll::WahlverlaufAnfrage, Ordnerstand)>;
 
 /// Der Verlauf über die Zeilen einer Auswahl.
+#[must_use]
 pub fn wahlverlauf(
     k: WahlverlaufSchluessel,
 ) -> Option<Result<protokoll::WahlverlaufAntwort, String>> {
@@ -229,6 +238,9 @@ pub fn wahlverlauf(
 pub type SuchSchluessel = (OrdnerZeiger, SuchAnfrage, Ordnerstand);
 
 /// Größen zu einem Suchtext.
+///
+/// # Errors
+/// Unbekanntes Modell.
 pub fn suche_groessen(
     (ordner, anfrage, _): SuchSchluessel,
 ) -> Result<Liste<GroesseInfo>, FrageFehler> {
@@ -236,6 +248,9 @@ pub fn suche_groessen(
 }
 
 /// Nachweise (Ungleichungen) zu einem Suchtext.
+///
+/// # Errors
+/// Unbekanntes Modell.
 pub fn suche_nachweise(
     (ordner, anfrage, _): SuchSchluessel,
 ) -> Result<Liste<BlockInfo>, FrageFehler> {
@@ -285,6 +300,9 @@ pub fn suchanfrage(frage: &Frage, text: &str, art: Option<Art>) -> SuchAnfrage {
 pub type DateiSchluessel = (OrdnerZeiger, DateiPfad, Ordnerstand);
 
 /// Die gespeicherten Fragen einer Datei.
+///
+/// # Errors
+/// Die Datei gibt es nicht (mehr) oder sie ist nicht lesbar.
 pub fn gespeicherte(
     (ordner, datei, _): DateiSchluessel,
 ) -> Result<Vec<GespeicherteFrage>, EbenenFehler> {
@@ -295,6 +313,9 @@ pub fn gespeicherte(
 }
 
 /// Vorschläge für eine leere Frage.
+///
+/// # Errors
+/// Die Datei gibt es nicht (mehr) oder sie ist nicht lesbar.
 pub fn einstieg((ordner, datei, _): DateiSchluessel) -> Result<Einstieg, EbenenFehler> {
     ordner.0.bestand().einstieg(&FragenAnfrage { datei })
 }

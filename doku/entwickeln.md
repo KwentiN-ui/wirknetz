@@ -87,14 +87,27 @@ lauffähig und unverändert.
 ## Tests
 
 ```sh
-cargo test -p wirknetz-kern                                     # Rechenkern
-cargo test -p protokoll -p dienst -p oberflaeche -p server     # Verträge und Seiten
+cargo test -p wirknetz-kern                      # Rechenkern
+cargo test -p protokoll -p dienst                # Verträge zwischen Kern und Dienst
+cargo test -p app -p wirknetz-platte             # Regeln der App, Verträge App/Dienst, Platte
+app/pruefung/rauchtest.sh [bild.png]             # App mit Fenster unter Xvfb (nur Linux)
 ```
 
 Getestet wird gezielt: die Verträge zwischen den Crates und wichtiges Verhalten, keine
-Nebensächlichkeiten. Beide Workflows in `.github/workflows/` haben Pfadfilter. Eine Änderung
-nur an der Oberfläche startet die Tests des Kerns nicht. Eine Änderung am Kern prüft auch den
-Bau von Protokoll, Dienst und Server.
+Nebensächlichkeiten. Für die App in drei Schichten:
+
+1. Reine Regeln als Unit-Tests neben dem Code (Treffer, Formen, Geschichte, Fragestand …);
+   was Signale braucht, prüft ein `VirtualDom` ohne Fenster (`fenster.rs`: Datei- und
+   Projektwechsel, Sperre bei Fehlern im Code).
+2. `app/tests/vertraege.rs`: je Arbeitsgang dieselben `dienst`-Aufrufe wie die Ansichten
+   (öffnen, großes Modell, Befehl mit Rückgängig über Dateien, Frage, Bestes, Skizze).
+3. Ein Rauchtest mit Fenster (`app/examples/rauchprobe.rs`): startet die App, öffnet ein
+   Modell, wartet auf die Ebene und eine Antwort, beendet sich.
+
+Die Workflows in `.github/workflows/` haben Pfadfilter: `ci.yml` (Kern), `dienst.yml`
+(Protokoll, Dienst, Zeitgrenzen im Release-Profil), `app.yml` (App und Platte; Windows nur bei
+Änderungen an App oder Bau). Eine Änderung nur an der App startet die Tests des Kerns nie;
+eine Änderung am Kern prüft auch die Verträge von Dienst und App.
 
 ## Ein neues Werkzeug anlegen
 
@@ -174,7 +187,10 @@ Der Editor der Codeansicht ist JavaScript und liegt gebündelt als `server/edito
 Bauen und Server brauchen deshalb kein Node. Wie man ihn nach einer Änderung neu bündelt,
 steht in [`oberflaeche/editor/README.md`](../oberflaeche/editor/README.md).
 
-## Klickfolgen im Browser
+## Klickfolgen im Browser (alte Oberfläche)
+
+Die Klickfolgen gehören zur alten Oberfläche und entfallen mit ihr; die App prüfen die Tests
+oben.
 
 `pruefung/*.js` sind Klickfolgen mit Playwright gegen einen laufenden Server. Sie klicken
 wie ein Mensch und melden Panik, Seitenfehler, Konsolenfehler und Fehlermeldungen. Sie laufen

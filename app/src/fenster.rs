@@ -75,6 +75,24 @@ pub struct Fensterzustand {
 }
 
 impl Fensterzustand {
+    /// Leer, ohne Projekt. Kein Hook: legt die Signale im Besitz des Aufrufers an.
+    #[must_use]
+    pub fn neu() -> Self {
+        Self {
+            projekt: Signal::new(Projektzustand::Keins),
+            stand: Signal::new(Ordnerstand::ANFANG),
+            vorwahl: Signal::new(Vorwahl::default()),
+            felder: Signal::new(Felder::default()),
+            auswahl: Signal::new(Auswahl::default()),
+            kamera: Signal::new(Kamera::default()),
+            ebene: Signal::new(Ebenenstand::default()),
+            fragen: crate::fragen::Fragenzustand::neu(),
+            aendern: Signal::new(crate::aendern::Aenderungsstand::default()),
+            code: crate::code::Codestand::neu(),
+            werkzeug: crate::werkzeuge::Werkzeugzustand::neu(),
+        }
+    }
+
     /// Setzt zurück, was zur offenen Datei gehört (Auswahl, Kamera, Ebene). `projekt.rs` ruft das
     /// bei jedem Wechsel der Datei oder des Projekts.
     pub fn datei_gewechselt(self) {
@@ -106,6 +124,8 @@ impl Fensterzustand {
     /// `projekt.rs` ruft das beim Öffnen eines Projekts, die Kopfleiste beim Schließen.
     pub fn projekt_gewechselt(self) {
         self.datei_gewechselt();
+        // Fragen gelten je Datei; eine gleichnamige Datei im neuen Projekt ist eine andere.
+        self.fragen.projekt_gewechselt();
         let mut aendern = self.aendern;
         aendern.with_mut(|a| {
             a.geschichte = crate::aendern::Geschichte::default();
@@ -141,18 +161,10 @@ pub struct Start(pub Option<Startziel>);
 /// zeichnet alles darunter neu; der Zustand des Fensters bleibt, weil er hier oben liegt.
 #[component]
 pub fn Fenster() -> Element {
-    let zustand = use_context_provider(|| Fensterzustand {
-        projekt: Signal::new(Projektzustand::Keins),
-        stand: Signal::new(Ordnerstand::ANFANG),
-        vorwahl: Signal::new(Vorwahl::default()),
-        felder: Signal::new(Felder::default()),
-        auswahl: Signal::new(Auswahl::default()),
-        kamera: Signal::new(Kamera::default()),
-        ebene: Signal::new(Ebenenstand::default()),
-        fragen: crate::fragen::Fragenzustand::neu(),
-        aendern: Signal::new(crate::aendern::Aenderungsstand::default()),
-        code: crate::code::Codestand::neu(),
-        werkzeug: crate::werkzeuge::Werkzeugzustand::neu(),
+    // Einen Zustand von oben (die Rauchprobe in `app/examples/`) übernehmen, sonst einen neuen.
+    let zustand = use_hook(|| {
+        try_consume_context::<Fensterzustand>()
+            .unwrap_or_else(|| provide_context(Fensterzustand::neu()))
     });
     // Die Dateiliste unter dem Dateinamen in der Kopfleiste (Klick oder Strg+O). Liegt
     // hier oben, damit Strg+O überall im Fenster wirkt.
@@ -373,5 +385,129 @@ fn Dateiknopf(auf: Signal<bool>) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::dioxus_core::{ScopeId, VirtualDom};
+    use protokoll::{Aenderung, Befehl, DateiPfad, Ebenenwahl, GroesseName, Rolle};
+
+    use super::*;
+    use crate::aendern::{Richtung, Ziel};
+    use crate::auswahl::Gewaehlt;
+
+    fn leer() -> Element {
+        rsx! {}
+    }
+
+    /// Ein Fensterzustand ohne Fenster: Signale brauchen nur eine laufende Dioxus-Umgebung.
+    fn im_fenster(pruefe: impl FnOnce(Fensterzustand)) {
+        let mut dom = VirtualDom::new(leer);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::ROOT, || pruefe(Fensterzustand::neu()));
+    }
+
+    fn datei() -> DateiPfad {
+        DateiPfad::neu("modell.wn").unwrap()
+    }
+
+    /// Füllt alles, was zur offenen Datei oder zum Projekt gehört.
+    fn fuelle(f: &Fensterzustand) {
+        let Fensterzustand {
+            mut auswahl,
+            mut ebene,
+            mut aendern,
+            fragen,
+            ..
+        } = *f;
+        auswahl.set(Auswahl::nur(Gewaehlt::Groesse(GroesseName::neu("a"))));
+        ebene.with_mut(|e| e.bloecke_aus = true);
+        aendern.with_mut(|a| {
+            a.geschichte.gespeichert(
+                Richtung::Neu,
+                vec![Aenderung {
+                    datei: datei(),
+                    vorher: "alt".into(),
+                    nachher: "neu".into(),
+                }],
+            );
+            a.melde("erledigt", false);
+        });
+        let mut fragen_je_datei = fragen.fragen;
+        fragen_je_datei.with_mut(|x| {
+            x.fuer(&datei())
+                .nimm_auf(GroesseName::neu("a"), Rolle::Gesucht);
+        });
+    }
+
+    #[test]
+    fn dateiwechsel_behaelt_geschichte_und_fragen() {
+        im_fenster(|f| {
+            fuelle(&f);
+            f.datei_gewechselt();
+            assert!(f.auswahl.peek().ist_leer());
+            assert!(!f.ebene.peek().bloecke_aus);
+            assert!(f.aendern.peek().meldung.is_none());
+            // Rückgängig über Dateien: Die Schritte bleiben, `dienst` prüft den Text je Datei.
+            assert!(f.aendern.peek().geschichte.kann_zurueck());
+            assert!(!f.fragen.fragen.peek().von(&datei()).ist_leer());
+        });
+    }
+
+    #[test]
+    fn projektwechsel_raeumt_alles_der_dateien_weg() {
+        im_fenster(|f| {
+            fuelle(&f);
+            f.projekt_gewechselt();
+            assert!(f.auswahl.peek().ist_leer());
+            assert!(!f.ebene.peek().bloecke_aus);
+            let a = f.aendern.peek();
+            assert!(!a.geschichte.kann_zurueck());
+            assert!(a.meldung.is_none());
+            // Eine gleichnamige Datei im neuen Projekt bekommt nicht die alte Frage.
+            assert!(f.fragen.fragen.peek().von(&datei()).ist_leer());
+        });
+    }
+
+    #[test]
+    fn code_mit_fehlern_sperrt_befehle_an_die_dateien() {
+        im_fenster(|f| {
+            let mut s = crate::code::sitzung::Sitzung::geladen(
+                datei(),
+                Ordnerstand::ANFANG,
+                "quantity a [m]\n".to_owned(),
+                Vec::new(),
+                std::collections::BTreeMap::new(),
+            );
+            "quantity a [m\n".clone_into(&mut s.getippt);
+            let _ = s.gesetzt(
+                "quantity a [m\n",
+                Ok(protokoll::Gesetzt::EigeneFehler {
+                    meldungen: Vec::new(),
+                }),
+            );
+            let mut sitzung = f.code.sitzung;
+            sitzung.set(Some(s));
+            assert!(f.code.sperrt());
+            let ziel = Ziel {
+                datei: datei(),
+                ebene: Ebenenwahl::Oberste,
+            };
+            let befehl = Befehl::Entfernen(vec!["groesse:a".into()]);
+            crate::aendern::fuehre(f, ziel, befehl, "entfernt");
+            let a = f.aendern.peek();
+            let m = a.meldung.as_ref().expect("Rückmeldung zur Sperre");
+            assert!(m.fehler);
+            assert!(!a.laeuft, "kein Befehl darf losgehen");
+            drop(a);
+            // Gespeichert (oder verworfen) gibt die Dateien wieder frei.
+            sitzung.with_mut(|s| {
+                if let Some(s) = s {
+                    s.gespeichert.clone_from(&s.getippt);
+                }
+            });
+            assert!(!f.code.sperrt());
+        });
     }
 }
