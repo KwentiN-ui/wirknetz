@@ -146,6 +146,16 @@ fn Gespeicherte() -> Element {
             }
         }
     };
+    // „zurückholen“ nach „leeren“, solange die Frage an dieselbe Datei leer geblieben ist.
+    let zurueck = stand.ist_leer()
+        && stand.gespeichert.is_none()
+        && lage
+            .zustand()
+            .geleert
+            .read()
+            .as_ref()
+            .zip(lage.offen())
+            .is_some_and(|((d, _), o)| *d == o.datei);
     let gewaehlt = stand.gespeichert.clone().unwrap_or_default();
     // Umbenennen und Entfernen nur für eine Frage, die es in der Datei gibt (nach
     // Rückgängig kann der gemerkte Name fehlen).
@@ -180,6 +190,40 @@ fn Gespeicherte() -> Element {
                     disabled: stand.ist_leer(),
                     onclick: move |_| formular.set(!formular()),
                     {t!("speichern …", "save …")}
+                }
+                if zurueck {
+                    button {
+                        r#type: "button",
+                        class: "klein",
+                        title: t!("Die Frage von vor dem Leeren zurückholen", "Bring back the question from before clearing"),
+                        onclick: move |_| {
+                            let mut geleert = lage.zustand().geleert;
+                            if let Some((_, alt)) = geleert.take() {
+                                lage.aendere(move |s| *s = alt);
+                            }
+                        },
+                        {t!("↶ zurückholen", "↶ bring back")}
+                    }
+                } else {
+                    button {
+                        r#type: "button",
+                        class: "klein",
+                        disabled: stand.ist_leer() && stand.gespeichert.is_none(),
+                        title: t!("Neue Frage: alle Größen, Nachweise und Wahlen heraus (zurückholen geht danach)", "New question: take out all quantities, checks and picks (you can bring it back afterwards)"),
+                        onclick: {
+                            let modell = stand.frage.modell.clone();
+                            move |_| {
+                                let modell = modell.clone();
+                                let (Some(o), Some(alt)) = (lage.offen(), lage.stand_jetzt()) else {
+                                    return;
+                                };
+                                let mut geleert = lage.zustand().geleert;
+                                geleert.set(Some((o.datei, alt)));
+                                lage.aendere(move |s| *s = Fragestand::leer(modell));
+                            }
+                        },
+                        {t!("leeren", "clear")}
+                    }
                 }
                 if vorhanden {
                     button {
