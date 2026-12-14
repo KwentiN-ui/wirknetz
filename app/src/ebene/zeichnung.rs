@@ -116,6 +116,8 @@ pub struct Fragemarken {
     pub bindend: bool,
     /// Hervorgehoben aus der Leiste oder der Antwort (`betont`; die übrigen treten zurück).
     pub betont: bool,
+    /// Bekannt mit festem Wert (`fixed`, `frage-konstant`).
+    pub konstant: bool,
 }
 
 impl Fragemarken {
@@ -128,6 +130,7 @@ impl Fragemarken {
             (self.variiert, " variiert"),
             (self.bindend, " bindend"),
             (self.betont, " betont"),
+            (self.konstant, " frage-konstant"),
         ]
         .iter()
         .filter(|(an, _)| *an)
@@ -344,6 +347,9 @@ pub fn Knotenbild(
     });
     let wertbild = wert.map(|w| {
         let rolle = match &w.rolle {
+            Some(protokoll::Rolle::Bekannt(_)) if w.marken.konstant => {
+                Some(("rolle konstant", "■"))
+            }
             Some(protokoll::Rolle::Bekannt(_)) => Some(("rolle bekannt", "▶")),
             Some(protokoll::Rolle::Gesucht) => Some(("rolle gesucht", "?")),
             Some(protokoll::Rolle::Frei) => Some(("rolle frei", "○")),
