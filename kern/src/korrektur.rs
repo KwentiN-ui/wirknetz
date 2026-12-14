@@ -106,6 +106,9 @@ pub enum Ersetzungsart {
     /// Den Fluss eines offenen Anschlusses null setzen: ein Block hinter der Zeile des
     /// Teils ([`crate::anschlussart`]).
     FlussNull,
+    /// Die Spanne einer Laufgröße im Baustein hinter ihrer Einheit: ` 0..L`
+    /// ([`crate::feld`]).
+    SpanneErgaenzen,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -616,6 +619,7 @@ impl Verzeichnis {
         match &fehler.ursache {
             LeseUrsache::Beschreibung(f) => liste.extend(self.sprachkennungen(s, f)),
             LeseUrsache::EinheitLeer => liste.extend(self.einheit_eins(s.zeile)),
+            LeseUrsache::LaufOhneBereich { .. } => liste.extend(self.spanne_ergaenzen(s.zeile)),
             LeseUrsache::BeschreibungOffen => liste.push(Self::schliessen(s, "\"")),
             LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {
                 liste.push(Korrektur::ZeileEntfernen { zeile: s.zeile });
@@ -715,6 +719,27 @@ impl Verzeichnis {
     /// ` 0..` (bei einem negativen `wert` ab ihm) direkt hinter der Einheit in der Zeile
     /// `quantity`, deren Name an `name` steht; `None`, wenn die Zeile schon einen Bereich
     /// hat oder keine Einheit in eckigen Klammern trägt.
+    /// ` 0..L` hinter die Einheit einer Laufgröße ohne Spanne im Baustein.
+    fn spanne_ergaenzen(&self, nummer: usize) -> Option<Korrektur> {
+        let zeile = ohne_kommentar(self.zeile(nummer)?);
+        let klammer = zeile.find(']')?;
+        let spalte = zeile.get(..=klammer)?.chars().count() + 1;
+        let folgt = zeile
+            .get(klammer + 1..)
+            .and_then(|r| r.chars().next())
+            .is_some_and(|c| !c.is_whitespace());
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::SpanneErgaenzen,
+            stelle: Stelle {
+                datei: Datei::HAUPT,
+                zeile: nummer,
+                spalte,
+                laenge: 0,
+            },
+            text: format!(" 0..L{}", if folgt { " " } else { "" }),
+        })
+    }
+
     fn offener_bereich(&self, name: Stelle, wert: &str) -> Option<Korrektur> {
         let zeile = ohne_kommentar(self.zeile(name.zeile)?);
         let ab_name: String = zeile.chars().skip(name.spalte - 1).collect();

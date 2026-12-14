@@ -747,8 +747,9 @@ pub struct Verwendungswerte {
     /// Wert je Knoten, der in der Frage vorkommt.
     pub werte: Vec<(KnotenNr, Elementwert)>,
     /// Werte der Größen in Teilen, die Blöcke dieser Ebene verwenden
-    /// ([`Ebenenelement::Teil`] `aussen_benutzt`), mit dem Namen wie auf dieser Ebene und
-    /// der Einheit.
+    /// ([`Ebenenelement::Teil`] `aussen_benutzt`), die an Plätzen oder in Texten des Symbols
+    /// stehen oder die die Frage als bekannt oder gesucht nennt (in allen Tiefen), mit dem
+    /// Namen wie auf dieser Ebene und der Einheit.
     #[serde(default)]
     pub in_teilen: Vec<(crate::GroesseName, Elementwert, String)>,
     /// Nachweise der Frage in Teilen dieser Ebene, je Teil zusammengefasst (Marke am Teil).

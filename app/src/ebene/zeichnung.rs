@@ -97,7 +97,85 @@ pub struct Knotenwert {
     pub titel: Option<String>,
     /// Weitere Marken der Frage (Klassen am Knoten).
     pub marken: Fragemarken,
+    /// An einem Teil: die Größen darin mit Rolle in der Frage und die Werte für sein Symbol.
+    pub teil: Option<Teilfrage>,
 }
+
+/// Rolle einer Größe in einem Teil, wie die Frage sie nennt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Innenrolle {
+    /// Gesucht.
+    Gesucht,
+    /// Bekannt.
+    Bekannt,
+    /// Bekannt mit festem Wert (`fixed`).
+    Konstant,
+}
+
+impl Innenrolle {
+    /// Zeichen wie an einer Größe auf der Ebene.
+    #[must_use]
+    pub const fn zeichen(self) -> &'static str {
+        match self {
+            Self::Gesucht => "?",
+            Self::Bekannt => "▶",
+            Self::Konstant => "■",
+        }
+    }
+
+    const fn klasse(self) -> &'static str {
+        match self {
+            Self::Gesucht => "gesucht",
+            Self::Bekannt => "bekannt",
+            Self::Konstant => "konstant",
+        }
+    }
+
+    fn wort(self) -> &'static str {
+        match self {
+            Self::Gesucht => t!("gesucht", "sought"),
+            Self::Bekannt => t!("bekannt", "known"),
+            Self::Konstant => t!("konstant", "fixed"),
+        }
+    }
+}
+
+/// Eine Größe in einem Teil mit Rolle in der Frage.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Innengroesse {
+    /// Name wie auf der Ebene (`r1.R`): so wählt ein Klick sie.
+    pub name: protokoll::GroesseName,
+    /// Name im Teil (`R`).
+    pub innen: String,
+    /// Rolle.
+    pub rolle: Innenrolle,
+    /// Wert als Text (leer: noch keiner).
+    pub wert: String,
+    /// Hervorgehoben aus der Leiste oder der Antwort.
+    pub betont: bool,
+}
+
+/// Was die Frage an einem Teil zeigt: die Größen darin mit Rolle und die Werte im Symbol.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Teilfrage {
+    /// Werte der Größen im Teil als Text, nach dem Namen im Baustein (`{x}` im Symbol).
+    pub symbolwerte: Symbolwerte,
+    /// Die Größen mit Rolle, gesuchte zuerst.
+    pub rollen: Vec<Innengroesse>,
+}
+
+impl Teilfrage {
+    /// Ob eine Größe im Teil diese Rolle hat.
+    #[must_use]
+    pub fn hat(&self, rolle: Innenrolle) -> bool {
+        self.rollen.iter().any(|r| r.rolle == rolle)
+    }
+}
+
+/// So viele Größen mit Rolle stehen unter einem Teil; die übrigen fasst eine Zeile zusammen.
+const INNEN_ZEILEN: usize = 4;
+/// Abstand der Zeilen unter einem Teil.
+const INNEN_ABSTAND: f64 = 14.0;
 
 /// Marken einer Frage am Knoten, je eine Klasse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -274,6 +352,9 @@ pub fn Knotenbild(
     nr: usize,
     zustand: Knotenzustand,
     #[props(default)] wert: Option<Knotenwert>,
+    /// Wählt eine Größe in einem Teil (Klick auf ihre Rolle unter dem Teil).
+    #[props(default)]
+    wahl: Option<Callback<protokoll::GroesseName>>,
 ) -> Element {
     let Some(knoten) = lage.0.lage.knoten.get(nr) else {
         return rsx! {};
@@ -300,6 +381,15 @@ pub fn Knotenbild(
             klasse.push_str(a.klasse());
         }
         klasse.push_str(&w.marken.klassen());
+        if let Some(t) = &w.teil {
+            if t.hat(Innenrolle::Gesucht) {
+                klasse.push_str(" teil-gesucht");
+            } else if !t.rollen.is_empty() {
+                klasse.push_str(" teil-bekannt");
+            } else {
+                klasse.push_str(" teil-ohne-rollen");
+            }
+        }
     }
     if zustand.einfach {
         return rsx! {
@@ -334,6 +424,10 @@ pub fn Knotenbild(
             plaetze: &knoten.plaetze,
             drehung: knoten.drehung,
             am_punkt: lage.0.am_punkt.as_ref(),
+            frage_werte: wert
+                .as_ref()
+                .and_then(|w| w.teil.as_ref())
+                .map(|t| &t.symbolwerte),
         }),
     };
     let anfasser = (zustand.bearbeitbar
@@ -346,6 +440,31 @@ pub fn Knotenbild(
             circle { class: "anfasser", cx: k.x + k.breite - 3.0, cy: k.y + k.hoehe / 2.0, r: 5 }
         }
     });
+    let innen = wert
+        .as_ref()
+        .and_then(|w| {
+            let t = w.teil.as_ref()?;
+            // Unter dem Teil stehen schon Name und Nachweise (Symbol ohne Namen, Marke) oder
+            // der Wert der Nachweise.
+            let belegt = match &knoten.element {
+                Ebenenelement::Teil {
+                    symbol: Some(s),
+                    nachweise,
+                    ..
+                } => !zeigt_namen(s) || *nachweise > 0,
+                _ => false,
+            } || !w.text.is_empty();
+            let y = match &knoten.element {
+                // Gleich unter dem Gezeichneten des Symbols, nicht unter dem ganzen Kasten:
+                // So gehören die Zeilen sichtbar zu diesem Teil.
+                Ebenenelement::Teil {
+                    symbol: Some(s), ..
+                } if !belegt => mitte(&k).y + f64::from(symbol_unten(s)) * k.breite / 200.0 + 13.0,
+                _ => k.y + k.hoehe + 12.0 + if belegt { INNEN_ABSTAND } else { 0.0 },
+            };
+            Some(innenrollen(t, k, y, wahl))
+        })
+        .flatten();
     let wertbild = wert.map(|w| {
         let rolle = match &w.rolle {
             Some(protokoll::Rolle::Bekannt(_)) if w.marken.konstant => {
@@ -373,8 +492,90 @@ pub fn Knotenbild(
             {form}
             {anfasser}
             {wertbild}
+            {innen}
         }
     }
+}
+
+/// Die Größen eines Teils mit Rolle in der Frage, als Zeilen unter dem Teil ab der Grundlinie
+/// `y`. Ein Klick wählt die Größe (`wahl`); Werte, die schon im Symbol stehen, fehlen hier.
+fn innenrollen(
+    t: &Teilfrage,
+    k: Kasten,
+    y: f64,
+    wahl: Option<Callback<protokoll::GroesseName>>,
+) -> Option<Element> {
+    if t.rollen.is_empty() {
+        return None;
+    }
+    let x = k.x + k.breite / 2.0;
+    let zeilen = t
+        .rollen
+        .iter()
+        .take(INNEN_ZEILEN)
+        .enumerate()
+        .map(|(i, r)| {
+            let im_symbol = t.symbolwerte.contains_key(&r.innen);
+            let text = if r.wert.is_empty() || im_symbol {
+                format!("{} {}", r.rolle.zeichen(), r.innen)
+            } else {
+                format!("{} {} = {}", r.rolle.zeichen(), r.innen, r.wert)
+            };
+            let titel = t!(
+                format!("{}: {} · Klick wählt die Größe", r.name, r.rolle.wort()),
+                format!(
+                    "{}: {} · click to choose the quantity",
+                    r.name,
+                    r.rolle.wort()
+                )
+            );
+            let klasse = if r.betont {
+                format!("innenrolle {} betont", r.rolle.klasse())
+            } else {
+                format!("innenrolle {}", r.rolle.klasse())
+            };
+            let name = r.name.clone();
+            #[expect(clippy::cast_precision_loss, reason = "wenige Zeilen")]
+            let yi = y + INNEN_ABSTAND * i as f64;
+            rsx! {
+                text {
+                    class: klasse,
+                    x,
+                    y: yi,
+                    text_anchor: "middle",
+                    onpointerdown: move |e: PointerEvent| {
+                        // Nicht das Teil wählen oder das Bild schwenken.
+                        e.stop_propagation();
+                        if let Some(w) = wahl {
+                            w.call(name.clone());
+                        }
+                    },
+                    title { "{titel}" }
+                    "{text}"
+                }
+            }
+        });
+    let rest = t.rollen.len().saturating_sub(INNEN_ZEILEN);
+    let rest_titel = t
+        .rollen
+        .iter()
+        .skip(INNEN_ZEILEN)
+        .map(|r| format!("{} {}", r.rolle.zeichen(), r.innen))
+        .collect::<Vec<_>>()
+        .join("\n");
+    #[expect(clippy::cast_precision_loss, reason = "wenige Zeilen")]
+    let y_rest = y + INNEN_ABSTAND * INNEN_ZEILEN as f64;
+    Some(rsx! {
+        g { class: "innenrollen",
+            {zeilen}
+            if rest > 0 {
+                text { class: "innenrolle rest", x, y: y_rest, text_anchor: "middle",
+                    title { "{rest_titel}" }
+                    {t!(format!("+ {rest} weitere"), format!("+ {rest} more"))}
+                }
+            }
+        }
+    })
 }
 
 /// Eine Größe: Beschreibung vor Formelzeichen (Beschreibung groß, Zeichen klein darunter).
@@ -389,10 +590,10 @@ fn groesse(g: &GroesseInfo, k: Kasten, bearbeitbar: bool) -> Element {
     };
     let rollenklasse = match g.lauf {
         Laufrolle::Keine => "",
-        Laufrolle::Laufgroesse { .. } => "laufgroesse",
+        Laufrolle::Laufgroesse { .. } | Laufrolle::Geteilt => "laufgroesse",
         Laufrolle::Verlauf { .. } => "verlauf",
     };
-    let rund = if matches!(g.lauf, Laufrolle::Laufgroesse { .. }) {
+    let rund = if matches!(g.lauf, Laufrolle::Laufgroesse { .. } | Laufrolle::Geteilt) {
         3
     } else {
         10
@@ -424,7 +625,7 @@ fn rollenbild(rolle: &Laufrolle, p: Lagepunkt) -> Option<Element> {
     let d = match rolle {
         Laufrolle::Keine => return None,
         Laufrolle::Verlauf { .. } => format!("M{:.1},{:.1} q2,-7 4,0 t4,0", p.x - 4.0, p.y),
-        Laufrolle::Laufgroesse { .. } => format!(
+        Laufrolle::Laufgroesse { .. } | Laufrolle::Geteilt => format!(
             "M{:.1},{:.1} h8 m-3,-3 l3,3 l-3,3 M{:.1},{:.1} v6",
             p.x - 4.0,
             p.y,
@@ -602,6 +803,8 @@ struct Teilbild<'a> {
     drehung: protokoll::Drehung,
     /// Kurzstatus am Punkt (Bauen, oberste Ebene).
     am_punkt: Option<&'a Kurzstatus>,
+    /// Werte im Symbol aus der Frage (gehen vor dem Kurzstatus).
+    frage_werte: Option<&'a Symbolwerte>,
 }
 
 impl Teilbild<'_> {
@@ -729,7 +932,10 @@ fn teil(t: &Teilbild<'_>) -> Element {
         let massstab = k.breite / 200.0;
         let zeigt = zeigt_namen(symbol);
         let freie = t.anschluesse.iter().any(|a| a.symbolort.is_none());
-        let werte = t.am_punkt.map(|a| a.symbolwerte(t.name));
+        let werte = t
+            .frage_werte
+            .cloned()
+            .or_else(|| t.am_punkt.map(|a| a.symbolwerte(t.name)));
         return rsx! {
             g { class: "teil-oeffnen mit-symbol",
                 rect { class: if freie { "symbol-flaeche mit-freien" } else { "symbol-flaeche" }, x: k.x, y: k.y, width: k.breite, height: k.hoehe }
@@ -771,6 +977,24 @@ fn teil(t: &Teilbild<'_>) -> Element {
             {plaetze}
         }
     }
+}
+
+/// Die unterste Kante des Gezeichneten eines Symbols in Feldkoordinaten (−100..100).
+#[must_use]
+pub fn symbol_unten(symbol: &Symbolbild) -> i32 {
+    symbol
+        .formen
+        .iter()
+        .map(|f| match f {
+            Symbolform::Rechteck { von, bis, .. } => von.1.max(bis.1),
+            Symbolform::Ellipse { mitte, ry, .. } => mitte.1 + ry,
+            Symbolform::Linie { punkte } | Symbolform::Vieleck { punkte, .. } => {
+                punkte.iter().map(|p| p.1).max().unwrap_or(0)
+            }
+            Symbolform::Text { mitte, hoehe, .. } => mitte.1 + hoehe / 2,
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 /// Ob ein Text des Symbols den Namen des Teils zeigt.

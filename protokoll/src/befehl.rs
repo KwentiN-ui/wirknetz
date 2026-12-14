@@ -340,6 +340,10 @@ pub enum Befehl {
         /// Eine gleichnamige Frage überschreiben.
         ersetzen: bool,
     },
+    /// Aus den gespeicherten Fragen nehmen, was es im Modell nicht (mehr) gibt (Größen,
+    /// Nachweise, Startpunkt, Auswahlen, Zeilen), etwa nach einer Änderung in der
+    /// Codeansicht. Nichts zu nehmen: unverändert.
+    FragenAufraeumen,
     /// Eine Stelle der Datei ersetzen, wenn dort noch `alt` steht (ein Vorschlag des
     /// Kerns, etwa zu einer gespeicherten Frage).
     Ersetzen {

@@ -1169,3 +1169,171 @@ fn baustein_aus_einem_modell_einsetzen() {
     assert!(t.starts_with("import \"getriebe.wn\": Welle\n"), "{t}");
     assert!(t.contains("part ") && t.contains(": Welle\n"), "{t}");
 }
+
+const FEDERN: &str = "connector Flange
+    quantity s [mm] ..
+    flow     F [N]
+end
+component Fixed
+    port a: Flange
+    quantity s0 [mm] ..
+    block Position: a.s = s0
+end
+component Spring
+    port a: Flange
+    port b: Flange
+    quantity c [N/mm]
+    block Balance: a.F + b.F = 0
+    block Hooke:   b.F = c*(b.s - a.s)
+end
+component Force
+    port a: Flange
+    quantity F [N] ..
+    block Load: a.F = -F
+end
+part fixed: Fixed
+part spring: Spring (a = fixed.a)
+part force: Force (a = spring.b)
+point Beispiel: fixed.s0 = 0[mm], spring.c = 1[N/mm], force.F = 100[N]
+
+question Netz
+    known fixed.s0 = 0[mm], spring.c = 1[N/mm], force.F = 100[N]
+    find  spring.b.s
+end
+";
+
+fn federn() -> Ordner {
+    Ordner::neu(
+        [(p("f.wn"), Quelle::Text(FEDERN.to_owned()))],
+        Box::new(Speicher::default()),
+    )
+}
+
+#[test]
+fn teil_entfernen_nimmt_verweise_mit() {
+    let ord = federn();
+    let e = befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Entfernen(vec!["teil:force".into()]),
+    );
+    assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
+    let t = text(&ord, "f.wn");
+    assert!(!t.contains("part force"), "{t}");
+    assert!(
+        t.contains("point Beispiel: fixed.s0 = 0[mm], spring.c = 1[N/mm]\n"),
+        "{t}"
+    );
+    assert!(!t.contains("force.F"), "{t}");
+
+    // Die Feder: Die Übergabe des Teils dahinter geht mit, alles in einem Schritt.
+    let ord = federn();
+    let e = befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Entfernen(vec!["teil:spring".into(), "teil:fixed".into()]),
+    );
+    assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
+    let t = text(&ord, "f.wn");
+    assert!(t.contains("part force: Force\n"), "{t}");
+    assert!(t.contains("point Beispiel: force.F = 100[N]\n"), "{t}");
+    assert!(!t.contains("spring.b.s"), "{t}");
+}
+
+#[test]
+fn teil_in_einer_formel_wird_genannt() {
+    let text_mit_block = format!("{FEDERN}quantity G [N]\nblock Doppelt: G = 2 * force.F\n");
+    let ord = Ordner::neu(
+        [(p("f.wn"), Quelle::Text(text_mit_block))],
+        Box::new(Speicher::default()),
+    );
+    let e = befehl(
+        &ord,
+        "f.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Entfernen(vec!["teil:force".into()]),
+    );
+    let Befehlsergebnis::Abgelehnt {
+        grund,
+        vorschlaege,
+        zeige,
+        ..
+    } = e
+    else {
+        panic!("nicht abgelehnt: {e:?}");
+    };
+    assert!(grund.contains("Doppelt"), "{grund}");
+    assert_eq!(zeige, vec!["block:Doppelt".to_owned()]);
+    assert_eq!(vorschlaege.len(), 1);
+}
+
+const MIT_VERSCHWUNDENEM: &str = "quantity a [m] ..
+quantity b [m] ..
+block Doppelt: b = 2*a
+point P: a = 1[m]
+
+question Q
+    known a = 1[m], c = 2[m]
+    find  b, d
+end
+";
+
+#[test]
+fn fragen_aufraeumen_nimmt_was_es_nicht_mehr_gibt() {
+    let ord = Ordner::neu(
+        [(p("f.wn"), Quelle::Text(MIT_VERSCHWUNDENEM.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    assert_eq!(
+        ord.bestand().aufzuraeumen(&p("f.wn")),
+        vec![
+            ("Q".to_owned(), "c".to_owned()),
+            ("Q".to_owned(), "d".to_owned())
+        ]
+    );
+    let e = befehl(&ord, "f.wn", Ebenenwahl::Oberste, Befehl::FragenAufraeumen);
+    let Befehlsergebnis::Gespeichert { nachsatz, .. } = e else {
+        panic!("nicht gespeichert: {e:?}");
+    };
+    assert!(nachsatz.hinweis.contains('c') && nachsatz.hinweis.contains('d'));
+    let t = text(&ord, "f.wn");
+    assert!(t.contains("known a = 1[m]\n"), "{t}");
+    assert!(t.contains("find  b\n") || t.contains("find b\n"), "{t}");
+    assert!(!t.contains("c = 2"), "{t}");
+    // Ein zweites Mal: nichts mehr zu tun.
+    assert!(ord.bestand().aufzuraeumen(&p("f.wn")).is_empty());
+    let e = befehl(&ord, "f.wn", Ebenenwahl::Oberste, Befehl::FragenAufraeumen);
+    assert!(matches!(e, Befehlsergebnis::Unveraendert), "{e:?}");
+}
+
+#[test]
+fn verschwundenes_in_der_offenen_frage() {
+    use protokoll::{Eintrag, Frage, GroesseName, Kennung, PunktName, Rolle, Suchvorgabe};
+    let ord = Ordner::neu(
+        [(p("f.wn"), Quelle::Text(MIT_VERSCHWUNDENEM.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let mut frage = Frage::leer(p("f.wn").modell());
+    for (n, r) in [
+        ("a", Rolle::Bekannt("1".into())),
+        ("x", Rolle::Bekannt("1".into())),
+        ("b", Rolle::Gesucht),
+    ] {
+        frage.groessen.push(Eintrag {
+            groesse: GroesseName::neu(n),
+            rolle: r,
+        });
+    }
+    frage.start = Some(PunktName::neu("Weg"));
+    frage.nachweise.push(protokoll::BlockName::neu("Doppelt"));
+    let weg = ord.bestand().verschwunden(&frage, &Suchvorgabe::default());
+    assert_eq!(
+        weg,
+        vec![
+            Kennung::Groesse(GroesseName::neu("x")),
+            Kennung::Punkt(PunktName::neu("Weg")),
+        ]
+    );
+}

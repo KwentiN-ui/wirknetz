@@ -5,11 +5,15 @@ use std::collections::HashSet;
 
 use protokoll::{
     BlockName, Blockkennung, Ebenenbild, Ebenenelement, Ebenenlage, Ebenenwahl, Elementwert,
-    GroesseName, Rolle, TeilPfad, Teilnachweise, Verwendungswerte, Zustand,
+    GroesseName, Rolle, Symbolbild, Symbolform, Symboltextstueck, TeilPfad, Teilanschluss,
+    Teilnachweise, Verwendungswerte, Zustand,
 };
 
 use crate::auswahl::Gewaehlt;
-use crate::ebene::{Ampel, Fragemarken, Knotenwert, Knotenwerte, gewaehlt_von};
+use crate::ebene::zeichnung::werttext;
+use crate::ebene::{
+    Ampel, Fragemarken, Innengroesse, Innenrolle, Knotenwert, Knotenwerte, Teilfrage, gewaehlt_von,
+};
 use crate::format;
 
 /// Ab dieser Auslastung ist ein erfüllter Nachweis knapp.
@@ -201,6 +205,72 @@ fn teil(n: &Teilnachweise) -> Knotenwert {
     }
 }
 
+/// Was die Frage am Teil `teil` zeigt: die Werte der Größen, die sein Symbol nennt, und die
+/// Größen darin, die die Frage als bekannt oder gesucht nennt. Übergebene Anschlüsse fehlen:
+/// Sie sind Größen der Ebene und zeigen ihre Rolle dort.
+fn teilfrage(
+    teil: &str,
+    anschluesse: &[Teilanschluss],
+    symbol: Option<&Symbolbild>,
+    hier: &Verwendungswerte,
+    ort: Option<&TeilPfad>,
+    marken: &Marken,
+) -> Teilfrage {
+    let vorne = format!("{teil}{}", protokoll::PFAD_TRENNER);
+    let im_symbol: HashSet<&str> = symbol
+        .iter()
+        .flat_map(|s| &s.formen)
+        .flat_map(|f| match f {
+            Symbolform::Text { stuecke, .. } => stuecke.as_slice(),
+            _ => &[],
+        })
+        .filter_map(|s| match s {
+            Symboltextstueck::Groesse(g) => Some(g.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut aus = Teilfrage::default();
+    for (n, w, einheit) in &hier.in_teilen {
+        let Some(innen) = n.als_str().strip_prefix(vorne.as_str()) else {
+            continue;
+        };
+        let text = werttext(w, einheit);
+        if im_symbol.contains(innen)
+            && let Some(t) = &text
+        {
+            aus.symbolwerte.insert(innen.to_owned(), t.clone());
+        }
+        if anschluesse
+            .iter()
+            .any(|a| a.name == innen && a.aussen.is_some())
+        {
+            continue;
+        }
+        let rolle = match w {
+            Elementwert::Bekannt { .. }
+                if marken
+                    .konstant
+                    .contains(&GroesseName::neu(voll(ort, n.als_str()))) =>
+            {
+                Innenrolle::Konstant
+            }
+            Elementwert::Bekannt { .. } => Innenrolle::Bekannt,
+            Elementwert::Gesucht { .. } => Innenrolle::Gesucht,
+            _ => continue,
+        };
+        aus.rollen.push(Innengroesse {
+            name: n.clone(),
+            innen: innen.to_owned(),
+            rolle,
+            wert: text.unwrap_or_default(),
+            betont: false,
+        });
+    }
+    aus.rollen
+        .sort_by(|a, b| (a.rolle, &a.innen).cmp(&(b.rolle, &b.innen)));
+    aus
+}
+
 /// Die Werte je Knoten der Lage: Größen mit Rolle und Wert (auch die nicht einbezogenen,
 /// mit Marke), Nachweise mit Ampel, Teile mit ihren Nachweisen; dazu die Marken des
 /// Vorschlags.
@@ -247,9 +317,30 @@ pub fn knotenwerte(
                 }
                 _ => None,
             },
-            Ebenenelement::Teil { name, .. } => hier
-                .and_then(|h| h.nachweise_in_teilen.iter().find(|(t, _)| t == name))
-                .map(|(_, n)| teil(n)),
+            Ebenenelement::Teil {
+                name,
+                anschluesse,
+                symbol,
+                ..
+            } => hier.map(|h| {
+                let kw = h
+                    .nachweise_in_teilen
+                    .iter()
+                    .find(|(t, _)| t == name)
+                    .map(|(_, n)| teil(n))
+                    .unwrap_or_default();
+                Knotenwert {
+                    teil: Some(teilfrage(
+                        name.als_str(),
+                        anschluesse,
+                        symbol.as_ref(),
+                        h,
+                        ort,
+                        marken,
+                    )),
+                    ..kw
+                }
+            }),
             Ebenenelement::Auswahl(_) | Ebenenelement::Werkzeug(_) => None,
         };
         if let Some(kw) = kw {
@@ -284,6 +375,11 @@ impl Rollengruppe {
     /// Ob der Knoten `g` mit `w` zu dieser Gruppe gehört (dieselbe Regel wie [`zaehle`]).
     #[must_use]
     pub fn trifft(self, g: &Gewaehlt, w: &Knotenwert) -> bool {
+        if let Some(t) = &w.teil
+            && t.rollen.iter().any(|r| self.trifft_innen(r.rolle))
+        {
+            return true;
+        }
         match self {
             Self::Gesucht => matches!(w.rolle, Some(Rolle::Gesucht)),
             Self::Bekannt => matches!(w.rolle, Some(Rolle::Bekannt(_))) && !w.marken.konstant,
@@ -294,6 +390,19 @@ impl Rollengruppe {
             Self::Variiert => w.marken.variiert,
             Self::Bindend => w.marken.bindend,
         }
+    }
+}
+
+impl Rollengruppe {
+    /// Ob eine Größe in einem Teil mit dieser Rolle zu der Gruppe gehört.
+    #[must_use]
+    pub const fn trifft_innen(self, r: Innenrolle) -> bool {
+        matches!(
+            (self, r),
+            (Self::Gesucht, Innenrolle::Gesucht)
+                | (Self::Bekannt, Innenrolle::Bekannt)
+                | (Self::Konstant, Innenrolle::Konstant)
+        )
     }
 }
 
@@ -327,11 +436,25 @@ pub fn betone(
     ort: Option<&TeilPfad>,
 ) {
     for (g, w) in werte.iter_mut() {
-        w.marken.betont = match (hervor, gruppe) {
-            (Some(h), _) => h.trifft(g, ort),
-            (None, Some(r)) => r.trifft(g, w),
-            (None, None) => false,
-        };
+        if let Some(t) = &mut w.teil {
+            for r in &mut t.rollen {
+                r.betont = match (hervor, gruppe) {
+                    (Some(Hervor::Groesse(n)), _) => n.als_str() == voll(ort, r.name.als_str()),
+                    (Some(Hervor::Block(_)), _) | (None, None) => false,
+                    (None, Some(gr)) => gr.trifft_innen(r.rolle),
+                };
+            }
+        }
+        let innen = w
+            .teil
+            .as_ref()
+            .is_some_and(|t| t.rollen.iter().any(|r| r.betont));
+        w.marken.betont = innen
+            || match (hervor, gruppe) {
+                (Some(h), _) => h.trifft(g, ort),
+                (None, Some(r)) => r.trifft(g, w),
+                (None, None) => false,
+            };
     }
 }
 
@@ -367,6 +490,13 @@ pub fn zaehle(werte: &Knotenwerte) -> Zahlen {
             (Some(Rolle::Bekannt(_)), _) => z.bekannt += 1,
             (_, Gewaehlt::Block(_)) => z.nachweise += 1,
             _ => {}
+        }
+        for r in w.teil.iter().flat_map(|t| &t.rollen) {
+            match r.rolle {
+                Innenrolle::Gesucht => z.gesucht += 1,
+                Innenrolle::Bekannt => z.bekannt += 1,
+                Innenrolle::Konstant => z.konstant += 1,
+            }
         }
         z.mitgerechnet += usize::from(w.marken.mitgerechnet);
         z.nicht += usize::from(w.marken.nicht);
@@ -457,6 +587,88 @@ mod tests {
                 .mitgerechnet
         );
         assert!(groesse(None, "N").marken.nicht);
+    }
+
+    #[test]
+    fn rollen_der_groessen_in_einem_teil() {
+        let hier = Verwendungswerte {
+            pfad: TeilPfad::neu(""),
+            werte: Vec::new(),
+            in_teilen: vec![
+                (
+                    GroesseName::neu("r1.R"),
+                    Elementwert::Bekannt {
+                        wert: "1000".into(),
+                    },
+                    "Ohm".into(),
+                ),
+                (
+                    GroesseName::neu("r1.P"),
+                    Elementwert::Gesucht { wert: Some(0.008) },
+                    "W".into(),
+                ),
+                (
+                    GroesseName::neu("r1.T"),
+                    Elementwert::Bekannt { wert: "20".into() },
+                    String::new(),
+                ),
+                (
+                    GroesseName::neu("r2.R"),
+                    Elementwert::Bekannt { wert: "5".into() },
+                    "Ohm".into(),
+                ),
+                (
+                    GroesseName::neu("r1.v"),
+                    Elementwert::Zwischen { wert: 1.0 },
+                    "V".into(),
+                ),
+            ],
+            nachweise_in_teilen: Vec::new(),
+        };
+        let marken = Marken {
+            konstant: [GroesseName::neu("r1.T")].into_iter().collect(),
+            ..Marken::default()
+        };
+        let t = teilfrage("r1", &[], None, &hier, None, &marken);
+        let rollen: Vec<_> = t
+            .rollen
+            .iter()
+            .map(|r| (r.innen.as_str(), r.rolle))
+            .collect();
+        // Gesuchte zuerst; mitgerechnete und die anderer Teile fehlen.
+        assert_eq!(
+            rollen,
+            [
+                ("P", Innenrolle::Gesucht),
+                ("R", Innenrolle::Bekannt),
+                ("T", Innenrolle::Konstant)
+            ]
+        );
+        assert_eq!(t.rollen[0].name.als_str(), "r1.P");
+        // Ohne Symbol keine Werte für Texte des Symbols.
+        assert!(t.symbolwerte.is_empty());
+        // Die Leiste zählt die Größen im Teil mit.
+        let mut werte = Knotenwerte::new();
+        let teil = Gewaehlt::Teil(protokoll::TeilName::neu("r1"));
+        werte.insert(
+            teil.clone(),
+            Knotenwert {
+                teil: Some(t),
+                ..Knotenwert::default()
+            },
+        );
+        let z = zaehle(&werte);
+        assert_eq!((z.gesucht, z.bekannt, z.konstant), (1, 1, 1));
+        // Überfahren in der Antwort hebt das Teil und die Zeile hervor.
+        let h = Hervor::Groesse(GroesseName::neu("r1.R"));
+        betone(&mut werte, None, Some(&h), None);
+        let w = &werte[&teil];
+        assert!(w.marken.betont);
+        assert!(
+            w.teil
+                .as_ref()
+                .is_some_and(|t| t.rollen[1].betont && !t.rollen[0].betont)
+        );
     }
 
     #[test]

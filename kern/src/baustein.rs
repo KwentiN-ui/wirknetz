@@ -26,6 +26,7 @@ use crate::anschlussart::{Anschlussart, CONNECTOR, FLOW, Glied, gleiche_art};
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::Sicht;
 use crate::bild::RohBild;
+use crate::feld::GeteilterLauf;
 use crate::frage::{FRAGE, FragenFehler, RohFrage};
 use crate::id::{AuswahlId, BausteinId, Bausteinebene, GroesseId, Kennung, TypVec};
 use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, roh};
@@ -134,6 +135,26 @@ pub enum BausteinFehler {
         teil: Box<str>,
         /// Die Größe im Baustein.
         name: String,
+    },
+    /// Eine geteilte Laufgröße des Bausteins ist gleichgesetzt; sie ist für alle Teile
+    /// dieselbe.
+    LaufGleichgesetzt {
+        /// Das Teil.
+        teil: Box<str>,
+        /// Die Laufgröße im Baustein.
+        name: String,
+    },
+    /// Gleichgesetzte Größen sind nicht beide Zahlen oder beide Verläufe über derselben
+    /// geteilten Laufgröße.
+    VerlaufUngleich {
+        /// Das Teil.
+        teil: Box<str>,
+        /// Größe im Baustein.
+        innen: String,
+        /// Größe außen.
+        aussen: String,
+        /// Je Seite die Laufgröße, über der sie verläuft; `None` für eine Zahl.
+        laeufe: Box<[Option<String>; 2]>,
     },
     /// Ein Teil heißt wie eine Größe im selben Sichtbereich.
     TeilWieGroesse {
@@ -318,6 +339,29 @@ impl fmt::Display for BausteinFehler {
                 "Teil \"{teil}\": {teil}.{name} ist zweimal gleichgesetzt",
                 "part \"{teil}\": {teil}.{name} is equated twice"
             ),
+            Self::LaufGleichgesetzt { teil, name } => schreibe!(
+                f,
+                "Teil \"{teil}\": {name} ist eine geteilte Laufgröße und für alle Teile dieselbe; nicht gleichsetzen",
+                "part \"{teil}\": {name} is a shared domain and the same for all parts; do not equate it"
+            ),
+            Self::VerlaufUngleich {
+                teil,
+                innen,
+                aussen,
+                laeufe,
+            } => {
+                let art = |lauf: &Option<String>| match lauf {
+                    None => t!("eine Zahl", "a number").to_owned(),
+                    Some(l) => formatiere!("ein Verlauf über {}", "a field over {}", l),
+                };
+                let [i, a] = laeufe.as_ref();
+                let (i, a) = (art(i), art(a));
+                schreibe!(
+                    f,
+                    "Teil \"{teil}\": {teil}.{innen} ist {i}, \"{aussen}\" ist {a}; gleichsetzen lassen sich nur Zahlen oder Verläufe über derselben Laufgröße",
+                    "part \"{teil}\": {teil}.{innen} is {i}, \"{aussen}\" is {a}; only numbers or fields over the same domain can be equated"
+                )
+            }
             Self::TeilWieGroesse { name } => {
                 schreibe!(
                     f,
@@ -453,6 +497,9 @@ pub(crate) enum Rohart {
     Baustein,
     /// `connector … end` ([`crate::anschlussart`]).
     Anschlussart,
+    /// `domain Time [s]` ohne Spanne auf oberster Ebene: eine geteilte Laufgröße
+    /// ([`crate::feld::GeteilterLauf`]), eine einzige Zeile.
+    Laufgroesse,
 }
 
 impl Rohart {
@@ -840,6 +887,30 @@ pub(crate) fn gliedere<'a>(
                 offen = Some((baustein, doppelt));
             }
             (FLOW, None) => sammler.melde(roh(zeile.wort, BausteinFehler::FlussAusserhalbArt))?,
+            ("domain", None) if crate::lesen::feld::ohne_spanne(zeile.rest).is_some() => {
+                let stueck = crate::lesen::feld::ohne_spanne(zeile.rest).unwrap_or(zeile.rest);
+                let name = gefaltet(stueck).into_owned();
+                let doppelt = !namen.insert(name.clone());
+                if doppelt {
+                    sammler.melde(roh(
+                        stueck,
+                        BausteinFehler::BausteinDoppelt { name: name.clone() },
+                    ))?;
+                } else {
+                    gliederung.bausteine.push(RohBaustein {
+                        name,
+                        name_stueck: stueck,
+                        datei: zeile.datei,
+                        zeile: zeile.nummer,
+                        ende: zeile.nummer,
+                        zeilen: vec![*zeile],
+                        symbol: RohBild::default(),
+                        werkzeuge: Vec::new(),
+                        kaputt: false,
+                        art: Rohart::Laufgroesse,
+                    });
+                }
+            }
             (_, None) => gliederung.wurzel.push(*zeile),
         }
     }
@@ -912,12 +983,13 @@ pub(crate) fn lies_art(
     for zeile in &roh.zeilen {
         let fluss = zeile.wort == FLOW;
         let ergebnis = crate::lesen::lies_groesse_teile(zeile.rest).and_then(|(groesse, teile)| {
-            if let Some((_, stueck)) = teile.lauf {
+            if let Some((lauf, stueck)) = teile.lauf {
                 return Err(crate::lesen::roh(
                     stueck,
                     crate::modell::ModellFehler::Feld(Box::new(
                         crate::feld::FeldFehler::FeldAlsAnschluss {
                             feld: teile.name.to_owned(),
+                            lauf: lauf.to_owned(),
                         },
                     )),
                 ));
@@ -1175,6 +1247,9 @@ pub(crate) struct Vorlagen {
     arten: HashMap<String, Arc<Anschlussart>>,
     /// Dieselben in der Reihenfolge des Lesens.
     arten_liste: Vec<Arc<Anschlussart>>,
+    /// Die fehlerfrei gelesenen geteilten Laufgrößen nach Datei und Namen (gefaltet, wie das
+    /// Modell sie liest), mit ihrer Stelle.
+    laeufe: HashMap<(Datei, String), (Arc<GeteilterLauf>, Fundort)>,
 }
 
 impl Vorlagen {
@@ -1183,13 +1258,61 @@ impl Vorlagen {
         Self {
             bausteine: bausteine
                 .iter()
+                .filter(|b| b.art != Rohart::Laufgroesse)
                 .map(|b| (b.name.clone(), (b.datei, b.zeile, None)))
                 .collect(),
             liste: TypVec::neu(),
             sicht,
             arten: HashMap::new(),
             arten_liste: Vec::new(),
+            laeufe: HashMap::new(),
         }
+    }
+
+    /// Legt eine fehlerfrei gelesene geteilte Laufgröße der Datei `datei` unter dem Namen
+    /// `name` (gefaltet) ab.
+    pub(crate) fn lauf_ablegen(
+        &mut self,
+        datei: Datei,
+        name: &str,
+        lauf: GeteilterLauf,
+        fundort: Fundort,
+    ) {
+        self.laeufe
+            .insert((datei, name.to_owned()), (Arc::new(lauf), fundort));
+    }
+
+    /// Die geteilte Laufgröße `name`, wie die Datei `datei` sie sieht: eine eigene oder eine
+    /// importierte. Eine fehlerhafte gilt als unbekannt.
+    pub(crate) fn finde_lauf(&self, name: &str, datei: Datei) -> Option<&Arc<GeteilterLauf>> {
+        let name = gefaltet(name.trim()).into_owned();
+        let eigen = self.laeufe.get(&(datei, name.clone()));
+        let ort = || {
+            let ort = self.sicht.ort(datei, &name)?;
+            self.laeufe.get(&(ort, name.clone()))
+        };
+        eigen.or_else(ort).map(|(l, _)| l)
+    }
+
+    /// Die geteilten Laufgrößen, die die gelesene Datei selbst anbietet oder importiert,
+    /// je mit dem Namen dort und, für eine eigene, ihrer Stelle; nach Namen geordnet.
+    pub(crate) fn laeufe_der_wurzel(&self) -> Vec<(String, Arc<GeteilterLauf>, Option<Fundort>)> {
+        let mut liste: Vec<_> = self
+            .laeufe
+            .iter()
+            .filter_map(|((datei, name), (lauf, fundort))| {
+                let eigen = *datei == Datei::HAUPT;
+                (eigen || self.sicht.ort(Datei::HAUPT, name) == Some(*datei)).then(|| {
+                    (
+                        name.clone(),
+                        Arc::clone(lauf),
+                        eigen.then(|| fundort.clone()),
+                    )
+                })
+            })
+            .collect();
+        liste.sort_by(|a, b| a.0.cmp(&b.0));
+        liste
     }
 
     /// Legt eine fehlerfrei gelesene Anschlussart ab.
@@ -1409,6 +1532,26 @@ pub(crate) fn lies_teil<'a>(
         }
     }
 
+    // Geteilte Laufgrößen des Bausteins sind die des Modells (gleiche Herkunft).
+    for (_, lauf) in netz.laeufe().alle().iter() {
+        let Some(geteilt) = lauf.geteilt() else {
+            continue;
+        };
+        let aussen = bauer
+            .geteilter_lauf(geteilt, geteilt.groesse().name())
+            .map_err(|f| roh(kopf.name, f))?;
+        match gebunden.get_mut(lauf.groesse().nummer()) {
+            Some(platz @ None) => *platz = Some(aussen),
+            Some(Some(_)) => {
+                return Err(am_namen(BausteinFehler::LaufGleichgesetzt {
+                    teil: name.to_string().into(),
+                    name: geteilt.groesse().name().to_owned(),
+                }));
+            }
+            None => {}
+        }
+    }
+    pruefe_verlaeufe(&name, netz, bauer, &gebunden).map_err(am_namen)?;
     let teil = bauer
         .teil(
             name.to_string(),
@@ -1436,6 +1579,57 @@ pub(crate) fn lies_teil<'a>(
         })?;
     for (aussen, innen) in verbunden {
         bauer.verbinde(aussen, erster + innen);
+    }
+    Ok(())
+}
+
+/// Gleichgesetzte Größen sind beide Zahlen oder beide Verläufe über derselben geteilten
+/// Laufgröße (oder diese selbst).
+fn pruefe_verlaeufe(
+    teil: &str,
+    netz: &Modell<Bausteinebene>,
+    bauer: &ModellBauer,
+    gebunden: &[Option<GroesseId>],
+) -> Result<(), BausteinFehler> {
+    use crate::feld::Feldrolle;
+    for (nummer, aussen) in gebunden.iter().enumerate() {
+        let Some(aussen) = *aussen else { continue };
+        let Some(innen) = GroesseId::<Bausteinebene>::aus_nummer(nummer) else {
+            continue;
+        };
+        let lauf_innen = netz.laeufe().rolle(innen).and_then(|r| {
+            let l = netz.laeufe().lauf(r.lauf())?;
+            Some((
+                matches!(r, Feldrolle::Feld(_)),
+                l.geteilt().map(|g| g.herkunft().clone()),
+                l.groesse(),
+            ))
+        });
+        let lauf_aussen = bauer.feldrolle(aussen).and_then(|r| {
+            let l = bauer.lauf_von(r.lauf())?;
+            Some((
+                matches!(r, Feldrolle::Feld(_)),
+                l.geteilt().map(|g| g.herkunft().clone()),
+                l.groesse(),
+            ))
+        });
+        let passt = match (&lauf_innen, &lauf_aussen) {
+            (None, None) => true,
+            (Some((fi, Some(hi), _)), Some((fa, Some(ha), _))) => fi == fa && hi == ha,
+            _ => false,
+        };
+        if !passt {
+            let name = |g: Option<&Groesse>| g.map(|g| g.name().to_owned());
+            return Err(BausteinFehler::VerlaufUngleich {
+                teil: teil.into(),
+                innen: name(netz.groesse(innen)).unwrap_or_default(),
+                aussen: name(bauer.groesse_von(aussen)).unwrap_or_default(),
+                laeufe: Box::new([
+                    lauf_innen.and_then(|(_, _, g)| name(netz.groesse(g))),
+                    lauf_aussen.and_then(|(_, _, g)| name(bauer.groesse_von(g))),
+                ]),
+            });
+        }
     }
     Ok(())
 }

@@ -275,6 +275,53 @@ impl Lage {
     }
 }
 
+/// Ausschnitt der x-Achse nach Ziehen um `dx` Pixel: Der gegriffene Wert folgt dem Zeiger.
+#[must_use]
+pub fn verschoben(lx: Achse, rechts: f64, dx: f64) -> (f64, f64) {
+    (lx.wert(LINKS - dx), lx.wert(rechts - dx))
+}
+
+/// Ausschnitt der x-Achse nach Zoomen um `faktor` (> 1 hinein) um die Pixelspalte `px`:
+/// Der Wert dort bleibt stehen.
+#[must_use]
+pub fn gezoomt(lx: Achse, rechts: f64, px: f64, faktor: f64) -> (f64, f64) {
+    (
+        lx.wert(px + (LINKS - px) / faktor),
+        lx.wert(px + (rechts - px) / faktor),
+    )
+}
+
+/// Ein Ausschnitt in den Bereich der Größe geschoben (`unten`, `oben`, offen: `None`); ist
+/// er breiter als der Bereich, füllt er ihn. Auf logarithmischem Maß bleibt er positiv.
+#[must_use]
+pub fn begrenzt(
+    mass: Mass,
+    (von, bis): (f64, f64),
+    unten: Option<f64>,
+    oben: Option<f64>,
+) -> Option<(f64, f64)> {
+    let grenze =
+        |g: Option<f64>, offen: f64| g.filter(|g| mass.gilt(*g)).map_or(offen, |g| mass.hin(g));
+    let (gu, go) = (
+        grenze(unten, f64::NEG_INFINITY),
+        grenze(oben, f64::INFINITY),
+    );
+    let (mut lo, mut hi) = (mass.hin(von.min(bis)), mass.hin(von.max(bis)));
+    if !(lo.is_finite() && hi.is_finite() && hi > lo) {
+        return None;
+    }
+    let breite = hi - lo;
+    if lo < gu {
+        lo = gu;
+        hi = (gu + breite).min(go);
+    }
+    if hi > go {
+        hi = go;
+        lo = (go - breite).max(gu);
+    }
+    (hi > lo).then(|| (mass.her(lo), mass.her(hi)))
+}
+
 /// Was neben dem Verlauf selbst in einen Streifen gehört.
 #[derive(Debug, Clone, Default)]
 pub struct Beiwerk<'a> {
@@ -284,6 +331,9 @@ pub struct Beiwerk<'a> {
     pub bereich: Option<(f64, f64, Option<f64>)>,
     /// Schlauch der unsicheren Größen: je Stelle (x, kleinster, größter).
     pub schlauch: Vec<(f64, f64, f64)>,
+    /// Fester Ausschnitt der x-Achse (von, bis), gezogen oder gezoomt; sonst passt sich die
+    /// Achse den Punkten an.
+    pub sicht: Option<(f64, f64)>,
 }
 
 /// Ein Streifen: alles, was gezeichnet wird, in Pixeln.
@@ -374,8 +424,8 @@ pub fn streifenbild(
         .get(v.ort)
         .and_then(|p| p.werte.get(k).map(|y| (p.x, *y)))
         .filter(|(x, y)| mx.gilt(*x) && my.gilt(*y))?;
-    let lx = Achse::neu(mx, alle().map(|w| w.0), false, LINKS, r.rechts())?;
-    let ly = Achse::neu(my, alle().map(|w| w.1), true, r.unten(), OBEN)?;
+    let (lx, ly) = achsen(beiwerk.sicht, (mx, my), alle, r)?;
+    let innen = |px: f64| (LINKS - 0.5..=r.rechts() + 0.5).contains(&px);
     let menge = ueber_menge(v);
     let px = |(x, y): (f64, f64)| (lx.px(x), ly.px(y));
 
@@ -401,8 +451,10 @@ pub fn streifenbild(
         .map(|(n, a, b)| (n, lx.px(a).max(LINKS), lx.px(b).min(r.rechts())))
         .collect();
 
-    let (senkrecht, waagerecht) = gitter(lx, ly, menge.then_some(werte.as_slice()), r);
+    let (mut senkrecht, waagerecht) = gitter(lx, ly, menge.then_some(werte.as_slice()), r);
+    senkrecht.retain(|s| innen(s.px));
     let mut marken = marken(v, lx, x0, &werte);
+    marken.retain(|m| innen(m.x));
     staffeln(&mut marken, r.rechts());
 
     let schlauch = schlauch(&beiwerk.schlauch, lx, ly);
@@ -414,16 +466,7 @@ pub fn streifenbild(
         null: (my == Mass::Linear).then(|| ly.px(0.0)),
         tragweite,
         verletzt,
-        bereich: beiwerk
-            .bereich
-            .filter(|(a, b, _)| mx.gilt(*a) && mx.gilt(*b))
-            .map(|(a, b, s)| {
-                (
-                    lx.px(a),
-                    lx.px(b),
-                    s.filter(|s| mx.gilt(*s)).map(|s| lx.px(s)),
-                )
-            }),
+        bereich: bereich_px(beiwerk.bereich, lx, r),
         schlauch,
         blass: blass.map(|b| punkte(b.into_iter().map(px))),
         kurzform: (!menge).then_some(gerade),
@@ -457,6 +500,45 @@ pub fn streifenbild(
             rechts: r.rechts(),
         },
     })
+}
+
+/// Der Bereich der Frage (von, bis, schlechteste Stelle) in Pixeln, auf die Zeichenfläche
+/// begrenzt; die Stelle nur, wenn sie darauf liegt.
+fn bereich_px(
+    bereich: Option<(f64, f64, Option<f64>)>,
+    lx: Achse,
+    r: Rahmen,
+) -> Option<(f64, f64, Option<f64>)> {
+    let mx = lx.mass;
+    let (a, b, s) = bereich.filter(|(a, b, _)| mx.gilt(*a) && mx.gilt(*b))?;
+    let rand = |px: f64| px.clamp(LINKS, r.rechts());
+    let s = s
+        .filter(|s| mx.gilt(*s))
+        .map(|s| lx.px(s))
+        .filter(|px| (LINKS - 0.5..=r.rechts() + 0.5).contains(px));
+    Some((rand(lx.px(a)), rand(lx.px(b)), s))
+}
+
+/// Die Achsen eines Streifens: x fest im Ausschnitt `sicht` oder um alle Punkte, y um die
+/// Punkte im Ausschnitt (ohne Punkt dort: um alle).
+fn achsen<'a, I: Iterator<Item = &'a (f64, f64)>>(
+    sicht: Option<(f64, f64)>,
+    (mx, my): (Mass, Mass),
+    alle: impl Fn() -> I,
+    r: Rahmen,
+) -> Option<(Achse, Achse)> {
+    let fest = sicht.and_then(|(a, b)| Achse::fest(mx, a.min(b), a.max(b), LINKS, r.rechts()));
+    let lx = match fest {
+        Some(lx) => lx,
+        None => Achse::neu(mx, alle().map(|w| w.0), false, LINKS, r.rechts())?,
+    };
+    let drin = |w: &&(f64, f64)| fest.is_none_or(|l| (l.unten()..=l.oben()).contains(&w.0));
+    let ly = if alle().any(|w| drin(&w)) {
+        Achse::neu(my, alle().filter(drin).map(|w| w.1), true, r.unten(), OBEN)?
+    } else {
+        Achse::neu(my, alle().map(|w| w.1), true, r.unten(), OBEN)?
+    };
+    Some((lx, ly))
 }
 
 /// Die Kurve der k-ten Gesuchten in Pixeln, an einem Sprung unterbrochen.
@@ -795,6 +877,37 @@ pub(super) mod tests {
                 |b| b.x_titel.is_none() && b.senkrecht.iter().all(|s| s.text.is_empty())
             )
         );
+    }
+
+    #[test]
+    fn ausschnitt_ziehen_und_zoomen() {
+        let lx = Achse::fest(Mass::Linear, 0.0, 10.0, LINKS, LINKS + 100.0).expect("Achse");
+        let rechts = LINKS + 100.0;
+        let (a, b) = verschoben(lx, rechts, 20.0);
+        assert!((a + 2.0).abs() < 1e-9 && (b - 8.0).abs() < 1e-9);
+        // Um die Mitte doppelt hinein.
+        let (a, b) = gezoomt(lx, rechts, LINKS + 50.0, 2.0);
+        assert!((a - 2.5).abs() < 1e-9 && (b - 7.5).abs() < 1e-9);
+        // An der Grenze geschoben, nicht gestaucht.
+        let g = begrenzt(Mass::Linear, (-2.0, 8.0), Some(0.0), None).expect("Ausschnitt");
+        assert!((g.0).abs() < 1e-9 && (g.1 - 10.0).abs() < 1e-9);
+        let bild = streifenbild(
+            &beispiel(),
+            0,
+            Rahmen {
+                breite: 400.0,
+                hoehe: 200.0,
+                x_beschriftet: true,
+            },
+            true,
+            &Beiwerk {
+                sicht: Some((2.5, 3.5)),
+                ..Beiwerk::default()
+            },
+        )
+        .expect("Bild");
+        assert!((bild.lage.lx.unten() - 2.5).abs() < 1e-9);
+        assert!(bild.senkrecht.iter().all(|s| s.px >= LINKS - 0.5));
     }
 
     #[test]
