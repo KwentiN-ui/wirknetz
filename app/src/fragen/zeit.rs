@@ -190,6 +190,9 @@ pub fn Zeitzeile(stand: Fragestand, zeit: Zeitangaben) -> Element {
                             if rechnet() { {t!("rechnet …", "computing …")} } else { {t!("aus stationärer Antwort übernehmen", "take from steady-state answer")} }
                         }
                     }
+                    p { class: "leise tipp",
+                        {t!("Danach eine Last ändern, um den Sprung aus dem Gleichgewicht zu sehen.", "Then change a load to see the step out of equilibrium.")}
+                    }
                     ul { class: "anfangswerte-liste",
                         for a in zeit.anfangswerte.iter() {
                             li { key: "{a.groesse.name}",

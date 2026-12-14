@@ -27,6 +27,9 @@ pub struct Laufzustand {
     pub geister: Rechnung<Option<Result<Geisterantwort, String>>>,
     /// Das Band um die Verläufe mit der Frage, für die es gerechnet ist.
     pub band: Rechnung<Option<Result<(Frage, Bandantwort), String>>>,
+    /// Die stationäre Antwort derselben Frage (Frage mit Spanne): Wert je gesuchtem
+    /// Verlauf über der Zeit, als blasse waagerechte Linie.
+    pub stationaer: Rechnung<Option<Result<daten::Stationaer, String>>>,
     /// Die Verläufe beim Beginn einer Geste am Schieber (blass).
     pub alt: Signal<Option<Vec<Laufbild>>>,
     /// Zeiger über einem Bild: Laufgröße und Pixelspalte.
@@ -43,6 +46,7 @@ impl Laufzustand {
             geist_ueber: Signal::new(None),
             geister: Rechnung::neu(),
             band: Rechnung::neu(),
+            stationaer: Rechnung::neu(),
             alt: Signal::new(None),
             zeiger: Signal::new(None),
             breite: Signal::new(800.0),
@@ -98,6 +102,20 @@ pub fn Laeufe(antwort: Antwort) -> Element {
         daten::band,
         z.band,
     );
+    // Stationäre Antwort für die blasse Linie je Verlauf über der Zeit, nur mit Spanne.
+    use_rechnung_in(
+        move || {
+            if !hat_laeufe || (fz.bezug)().is_some() {
+                return None;
+            }
+            let o = lage.offen()?;
+            let s = lage.stand()?;
+            s.frage.spanne.as_ref()?;
+            Some((o.ordner, s.frage, lage.ordnerstand()))
+        },
+        daten::stationaer,
+        z.stationaer,
+    );
     // Beginnt eine Geste am Schieber, bleiben die Kurven davor blass stehen, bis sie endet.
     use_effect(move || {
         let geste = (fz.bezug)().is_some();
@@ -128,6 +146,18 @@ pub fn Laeufe(antwort: Antwort) -> Element {
     let band_gilt: Option<&Bandantwort> = match band {
         Some(Ok((f, b))) if Some(f) == frage_jetzt.as_ref() && !b.kasten.is_empty() => Some(b),
         _ => None,
+    };
+    // Die stationären Werte gelten nur für die Frage, für die sie gerechnet sind; während
+    // einer Geste bleiben die letzten stehen.
+    let stationaer = z.stationaer.ergebnis.read();
+    let stationaer: &[(GroesseName, f64)] = match &*stationaer {
+        Abfrage::Da(Some(Ok((f, w))))
+            if frage_jetzt.as_ref().is_some_and(|j| j.spanne.is_some())
+                && ((fz.bezug)().is_some() || Some(f) == frage_jetzt.as_ref()) =>
+        {
+            w.as_slice()
+        }
+        _ => &[],
     };
     let breite = (z.breite)();
     let mut breite_signal = z.breite;
@@ -202,6 +232,7 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                         geist: geist_bild,
                         band_kurven: lauf_band.map_or(&[], |l| l.kurven.as_slice()),
                         band_nachweise: lauf_band.map_or(&[], |l| l.nachweise.as_slice()),
+                        stationaer,
                     };
                     let s = szene::laufszene(bild, v, breite, &beiwerk);
                     let knapp = szene::knappe_buckel(bild);
@@ -465,6 +496,13 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                             }
                         }
                         if let Some(d) = &st.alt { path { class: "kurve blass", d: "{d}", clip_path: "url(#streifen-{lauf}-{i})" } }
+                        if let Some((y, text)) = &st.stationaer {
+                            g { class: "stationaer",
+                                title { {t!("Stationäre Antwort derselben Frage: Hier kommt der Verlauf zur Ruhe.", "Steady-state answer of the same question: the curve settles here.")} }
+                                line { x1: szene::LINKS, y1: *y, x2: rechts, y2: *y }
+                                text { x: rechts - 2.0, y: *y - 3.0, text_anchor: "end", "{text}" }
+                            }
+                        }
                         if let Some((plus, minus)) = &st.geister {
                             path { class: "kurve geist plus", d: "{plus}", clip_path: "url(#streifen-{lauf}-{i})" }
                             path { class: "kurve geist minus", d: "{minus}", clip_path: "url(#streifen-{lauf}-{i})" }

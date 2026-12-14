@@ -766,3 +766,9 @@ th.spaltenkopf .kopf-beschreibung { font-weight: normal; font-size: 11px; color:
 .gz.ohne-spanne { opacity: 0.5; border-left-color: var(--linie); }
 .gz .nur-spanne, li.nur-spanne { font-style: italic; }
 .gz .nur-spanne { margin-left: 0.4rem; font-size: 0.85em; }
+/* Stationäre Antwort als blasse waagerechte Linie im Verlauf über der Zeit (K9 C2) */
+.lauf-svg .stationaer line { stroke: var(--leise); stroke-opacity: 0.5; stroke-width: 1.2; stroke-dasharray: 2 3; }
+.lauf-svg .stationaer text { fill: var(--leise); font-size: 10px; opacity: 0.8; }
+.anfangswerte-liste li .beschreibung { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anfangswerte-liste li .zeichen { white-space: nowrap; }
+.anfangswerte .tipp { margin: 0.15rem 0 0; font-size: 0.85em; }

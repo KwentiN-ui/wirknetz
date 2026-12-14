@@ -195,6 +195,8 @@ pub struct Beiwerk<'a> {
     pub band_kurven: &'a [Bandkurve],
     /// Bänder der Nachweise.
     pub band_nachweise: &'a [Bandnachweis],
+    /// Stationäre Werte der Verläufe über der Zeit (blasse waagerechte Linie).
+    pub stationaer: &'a [(GroesseName, f64)],
 }
 
 /// Ein Band (Stellen, unten, oben; skaliert wie der Streifen).
@@ -239,6 +241,8 @@ struct Reihe {
     grenze: Option<f64>,
     feld: Option<GroesseName>,
     stelle: Option<f64>,
+    /// Stationärer Wert (skaliert wie die Kurve).
+    stationaer: Option<f64>,
 }
 
 impl Reihe {
@@ -249,6 +253,7 @@ impl Reihe {
             std::iter::once(self.werte.as_slice())
                 .chain(self.alt.as_deref())
                 .chain(self.grenze.as_ref().map(std::slice::from_ref))
+                .chain(self.stationaer.as_ref().map(std::slice::from_ref))
                 .chain(
                     self.band
                         .iter()
@@ -349,6 +354,8 @@ pub struct Streifen {
     pub jenseits: Option<((f64, f64), Marke)>,
     /// Kurve vor der Geste.
     pub alt: Option<String>,
+    /// Stationäre Antwort als waagerechte Linie: y und Beschriftung.
+    pub stationaer: Option<(f64, String)>,
     /// Geisterkurven +10 %, −10 %.
     pub geister: Option<(String, String)>,
     /// Die Kurve.
@@ -459,11 +466,28 @@ impl Laufszene {
     }
 }
 
+/// Ob `lauf` eine geteilte Laufgröße ist (`Time` aus `@std/time.wn`).
+fn geteilt(v: &Verzeichnis, lauf: &GroesseName) -> bool {
+    v.groesse(lauf)
+        .is_some_and(|g| g.lauf == protokoll::Laufrolle::Geteilt)
+}
+
+/// Das Teil eines Verlaufs (`k` von `k.b.s`), leer auf der obersten Ebene.
+fn teil(feld: &GroesseName) -> &str {
+    feld.als_str()
+        .split_once(protokoll::PFAD_TRENNER)
+        .map_or("", |(t, _)| t)
+}
+
 /// Die Reihen eines Bilds: Verläufe nach Stufe absteigend (V, M, phi, w), ohne Stufe am
 /// Ende, dann die Nachweise.
 fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
     let mut kurven: Vec<&Laufkurve> = bild.kurven.iter().collect();
     kurven.sort_by_key(|k| std::cmp::Reverse(k.stufe.map_or(-1, i16::from)));
+    // Über der geteilten Zeit nach Teil gruppiert (stabil: innerhalb wie bisher).
+    if geteilt(v, &bild.lauf) {
+        kurven.sort_by(|a, b| teil(&a.feld).cmp(teil(&b.feld)));
+    }
     let mut aus: Vec<Reihe> = kurven
         .iter()
         .map(|k| {
@@ -501,6 +525,12 @@ fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
                 grenze: None,
                 feld: Some(k.feld.clone()),
                 stelle: None,
+                stationaer: b
+                    .stationaer
+                    .iter()
+                    .find(|(n, _)| *n == k.feld)
+                    .map(|(_, w)| w * faktor)
+                    .filter(|w| w.is_finite()),
             }
         })
         .collect();
@@ -534,6 +564,7 @@ fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
             grenze: Some(grenze),
             feld: None,
             stelle: n.stelle,
+            stationaer: None,
         });
     }
     aus
@@ -834,6 +865,15 @@ fn streifen(
         band,
         jenseits,
         alt: reihe.alt.as_ref().map(|a| pfad(&bild.x, a, px, py)),
+        stationaer: reihe.stationaer.map(|w| {
+            (
+                py(w),
+                t!(
+                    format!("stationär {}", mit_einheit(w, &reihe.einheit, 4)),
+                    format!("steady state {}", mit_einheit(w, &reihe.einheit, 4))
+                ),
+            )
+        }),
         geister: reihe.geister.as_ref().map(|[plus, minus]| {
             (
                 pfad(&plus.0, &plus.1, px, py),
