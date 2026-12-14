@@ -127,6 +127,16 @@ fn kuerzel(wahl: Rollenwahl) -> &'static str {
 }
 
 /// Klasse der Zeile zur Rolle.
+/// Ob die Größe `g` (voller Name) im Ebenenbild gewählt ist.
+fn im_bild_gewaehlt(g: &GroesseName) -> bool {
+    let fenster = use_context::<crate::fenster::Fensterzustand>();
+    let ort = fenster.ebene.read().ort.ort();
+    fenster.auswahl.read().elemente().iter().any(|e| {
+        matches!(e, crate::auswahl::Gewaehlt::Groesse(n)
+            if super::bild::werte::voll(ort.as_ref(), n.als_str()) == g.als_str())
+    })
+}
+
 const fn klasse(wahl: Rollenwahl, falsch: bool) -> &'static str {
     if falsch {
         return "gz falsch";
@@ -430,6 +440,22 @@ fn Zeile(
     let lage = Fragelage::hole();
     let mut hervor = lage.zustand().bild.hervor;
     let g = eintrag.groesse.clone();
+    let gewaehlt = im_bild_gewaehlt(&g);
+    // Neu im Bild gewählt: die Zeile in die Liste holen.
+    let mut knoten = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_effect(use_reactive!(|gewaehlt| {
+        if gewaehlt && let Some(k) = knoten.peek().clone() {
+            spawn(async move {
+                let _ = k
+                    .scroll_to_with_options(ScrollToOptions {
+                        behavior: ScrollBehavior::Smooth,
+                        vertical: ScrollLogicalPosition::Nearest,
+                        horizontal: ScrollLogicalPosition::Nearest,
+                    })
+                    .await;
+            });
+        }
+    }));
     let wahl = stand
         .wahl(&g)
         .unwrap_or_else(|| Rollenwahl::von(&eintrag.rolle));
@@ -462,7 +488,8 @@ fn Zeile(
         format!("Role: {}. Click to change.", wahl.name())
     );
     rsx! {
-        div { class: klasse(wahl, falsch),
+        div { class: if gewaehlt { format!("{} gewaehlt", klasse(wahl, falsch)) } else { klasse(wahl, falsch).to_owned() },
+            onmounted: move |e| knoten.set(Some(e.data())),
             onmouseenter: {
                 let g = g.clone();
                 move |_| hervor.set(Some(Hervor::Groesse(g.clone())))
