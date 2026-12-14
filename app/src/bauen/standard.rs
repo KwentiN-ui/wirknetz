@@ -1,4 +1,4 @@
-//! Dateien der Standardbibliothek (`@std/…`) in Bauen: Sie öffnen sich schreibgeschützt
+//! Dateien einer Bibliothek (`@std/…` und eigene aus `wirknetz.toml`) in Bauen: Sie öffnen sich schreibgeschützt
 //! (Ebene ohne Bearbeiten, der Dienst lehnt jede Änderung ab) mit einem Streifen oben und
 //! dem Knopf „Als Kopie übernehmen“, der die Datei nach `bibliothek/` im Projektordner
 //! kopiert und die `import`-Zeilen dorthin umstellt ([`dienst::Ordner::uebernimm_kopie`]).
@@ -85,11 +85,22 @@ pub fn als_kopie(fenster: Fensterzustand, datei: DateiPfad) {
 #[component]
 pub fn Schreibschutz(datei: DateiPfad) -> Element {
     let fenster = use_context::<Fensterzustand>();
+    let bibliothek = match datei.bibliothek() {
+        Some(protokoll::STD_NAME) | None => t!(
+            "Standardbibliothek, schreibgeschützt: ",
+            "Standard library, read-only: "
+        )
+        .to_owned(),
+        Some(name) => t!(
+            format!("Bibliothek @{name}, schreibgeschützt: "),
+            format!("Library @{name}, read-only: ")
+        ),
+    };
     rsx! {
         div { class: "schreibschutz", role: "status",
             span { class: "schloss", "🔒" }
             span { class: "schreibschutz-text",
-                {t!("Standardbibliothek, schreibgeschützt: ", "Standard library, read-only: ")}
+                "{bibliothek}"
                 span { class: "mono", "{datei}" }
             }
             button {

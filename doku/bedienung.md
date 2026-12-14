@@ -45,6 +45,17 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen drei Ansichten derselben D
   Spalten. Darunter stehen die Kataloge mit ihren Zeilen. Zellen, Zeilen und Spalten lassen
   sich direkt ändern.
 
+Der Reiter **Bibliothek** links zeigt alle Bausteine zum Einsetzen (ins Bild ziehen oder
+Doppelklick): zuerst die mitgelieferte **Standardbibliothek** (`@std`), dann jede eigene
+Bibliothek des Projekts mit Schloss und Namen, darunter die Dateien des Projekts. **Bibliothek
+hinzufügen …** wählt einen Ordner mit `.wn`-Dateien, schlägt seinen Namen vor und trägt ihn in
+`wirknetz.toml` ein (siehe „Eigene Bibliotheken“ im Textformat). Das Menü `⋯` einer eigenen
+Bibliothek entfernt sie aus dem Projekt (die Dateien bleiben) oder öffnet ihren Ordner als
+Projekt, um sie zu bearbeiten. Dateien einer Bibliothek öffnen sich schreibgeschützt; „Als
+Kopie übernehmen“ holt eine Datei ins Projekt. Fehler in `wirknetz.toml` und importierte, aber
+nicht eingetragene Bibliotheken stehen im Reiter unter den Gruppen; liegt ein Ordner dieses
+Namens neben dem Projekt, trägt ein Knopf ihn ein.
+
 Eine **Skizze** (Abschnitt `sketch`) öffnet sich mit Doppelklick in ihrem eigenen Werkzeug:
 Punkte, Linien, Bögen und Kreise zeichnen, Bedingungen setzen, Maße an Größen binden. Ihre
 Ergebnisse (Fläche, Flächenmomente …) sind im Modell Größen wie alle anderen.

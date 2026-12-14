@@ -229,6 +229,21 @@ button.bib-oeffnen:hover { color: inherit; background: var(--flaeche); }
 .bib-std { border-bottom: 1px solid var(--linie-leise); padding-bottom: 3px; margin-bottom: 2px; }
 button.bib-std-kopf { color: inherit; }
 .bib-std .schloss, .schreibschutz .schloss { font-size: 11px; }
+.bib-datei-zeile { position: relative; }
+button.bib-menue-knopf { flex: none; min-height: 0; padding: 0 0.4rem; border: none; background: transparent; color: var(--leise); }
+button.bib-menue-knopf:hover { color: inherit; background: var(--flaeche); }
+.bib-menue { position: absolute; right: 0; top: 100%; z-index: 5; display: flex; flex-direction: column; background: white; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: var(--schatten); }
+.bib-menue button { border: none; background: transparent; text-align: left; justify-content: flex-start; border-radius: 0; }
+.bib-menue button:hover { background: var(--akzent-leise); }
+button.bib-hinzufuegen { margin: 0.4rem 0; width: 100%; border-style: dashed; color: var(--leise); background: transparent; }
+button.bib-hinzufuegen:hover { color: inherit; background: var(--flaeche); }
+.bib-hinzufuegen-form { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.4rem 0; padding: 0.5rem; border: 1px solid var(--linie); border-radius: var(--r); background: var(--flaeche); }
+.bib-hinzufuegen-form .mono { word-break: break-all; }
+.bib-hinzufuegen-form .knopfzeile { display: flex; gap: 0.4rem; }
+.bib-projektmeldungen { margin: 0.4rem 0; padding: 0.4rem 0.5rem; border: 1px solid var(--fehler); border-left-width: 3px; border-radius: var(--r-klein); font-size: 12px; }
+.bib-projektmeldungen .stark { color: var(--fehler); }
+.bib-projektmeldung { margin-top: 0.2rem; }
+.bib-unbekannt { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.4rem 0; padding: 0.4rem 0.5rem; border-left: 3px solid var(--warnung); background: var(--flaeche); font-size: 12px; }
 .schreibschutz { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.6rem; background: var(--akzent-leise); border-bottom: 1px solid var(--linie); font-size: 12px; flex: none; }
 .schreibschutz-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .klappe-zeichen { width: 0.8rem; flex: none; }

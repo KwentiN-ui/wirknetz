@@ -709,6 +709,31 @@ impl Bestand {
     pub fn pfade(&self) -> Vec<DateiPfad> {
         self.dateien.keys().cloned().collect()
     }
+
+    /// Die Namen der Bibliotheken, die eine `import`-Zeile des Modellordners nennt, die
+    /// der Bestand aber nicht führt (die Projektdatei nennt sie nicht), sortiert.
+    #[must_use]
+    pub fn unbekannte_bibliotheken(&self) -> Vec<String> {
+        let bekannt: BTreeSet<&str> = self
+            .dateien
+            .keys()
+            .filter_map(DateiPfad::bibliothek)
+            .collect();
+        let mut namen: BTreeSet<String> = BTreeSet::new();
+        for (pfad, datei) in &self.dateien {
+            let Some(text) = datei.text().filter(|_| pfad.bibliothek().is_none()) else {
+                continue;
+            };
+            for p in importpfade(text) {
+                if let Some(name) = wirknetz_kern::bibliothek_von(p)
+                    && !bekannt.contains(name)
+                {
+                    namen.insert(name.to_owned());
+                }
+            }
+        }
+        namen.into_iter().collect()
+    }
 }
 
 /// Der Ordner im Modellordner, in den „Als Kopie übernehmen“ Dateien einer Bibliothek

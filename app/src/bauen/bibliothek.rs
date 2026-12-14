@@ -265,7 +265,19 @@ pub fn Bibliothek() -> Element {
     let gruppen = gruppen(&alle, &hier, &suchtext);
     let sucht = !suchtext.trim().is_empty();
     let leer = gruppen.is_empty();
-    let (standard, eigene) = nach_bibliothek(gruppen);
+    let sicht = super::bibliotheken::projektsicht(&fenster);
+    let eingetragen: Vec<String> = sicht
+        .as_ref()
+        .map(|s| {
+            s.datei
+                .bibliotheken
+                .iter()
+                .map(|b| b.name.to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let (bibliotheken, eigene) = nach_bibliothek(gruppen, &eingetragen);
+    let menue = use_signal(|| None::<String>);
     let details = gewaehlt().and_then(|n| alle.iter().find(|w| w.name.als_str() == n).cloned());
     rsx! {
         div { class: "bibliothek",
@@ -276,61 +288,18 @@ pub fn Bibliothek() -> Element {
                 p { class: "leise", {t!("Kein Baustein passt zur Suche.", "No component matches the search.")} }
             }
             div { class: "bib-gruppen",
-                if !standard.is_empty() {
+                for b in bibliotheken {
                     {
-                        let offen = sucht || !zu.contains(STD_SCHLUESSEL);
-                        let anzahl: usize = standard.iter().map(|(_, g)| g.iter().map(|g| g.bausteine.len()).sum::<usize>()).sum();
-                        rsx! {
-                            div { key: "{STD_SCHLUESSEL}", class: "bib-gruppe bib-std",
-                                button { r#type: "button", class: "bib-datei bib-std-kopf",
-                                    title: t!(
-                                        format!("Mitgeliefert mit wirknetz {}, schreibgeschützt; import \"@std/…\"", env!("CARGO_PKG_VERSION")),
-                                        format!("Shipped with wirknetz {}, read-only; import \"@std/…\"", env!("CARGO_PKG_VERSION"))
-                                    ),
-                                    onclick: move |_| klappe(stand, STD_SCHLUESSEL),
-                                    span { class: "klappe-zeichen", if offen { "▾" } else { "▸" } }
-                                    span { class: "schloss", "🔒" }
-                                    span { class: "name", {t!("Standardbibliothek", "Standard library")} }
-                                    span { class: "baum-zusatz", "{anzahl}" }
-                                }
-                                if offen {
-                                    for (bereich, dateien) in standard {
-                                        {
-                                            let k = format!("{STD_SCHLUESSEL}/{bereich}");
-                                            let bereich_offen = sucht || !zu.contains(&k);
-                                            let anzahl: usize = dateien.iter().map(|g| g.bausteine.len()).sum();
-                                            rsx! {
-                                                div { key: "{k}", class: "bib-unter",
-                                                    if !bereich.is_empty() {
-                                                        button { r#type: "button", class: "bib-datei bib-bereich",
-                                                            onclick: {
-                                                                let k = k.clone();
-                                                                move |_| klappe(stand, &k)
-                                                            },
-                                                            span { class: "klappe-zeichen", if bereich_offen { "▾" } else { "▸" } }
-                                                            span { class: "name", "{bereich}" }
-                                                            span { class: "baum-zusatz", "{anzahl}" }
-                                                        }
-                                                    }
-                                                    if bereich_offen || bereich.is_empty() {
-                                                        div { class: if bereich.is_empty() { "" } else { "bib-unter" },
-                                                            for g in dateien {
-                                                                {dateigruppe(&fenster, g, &zu, sucht, gewaehlt, ziehend.as_deref(), gleichnamige)}
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        let info = sicht.as_ref().and_then(|s| s.datei.bibliotheken.iter().find(|e| e.name.als_str() == b.name));
+                        bibliotheksgruppe(&fenster, b, info, &zu, sucht, gewaehlt, ziehend.as_deref(), gleichnamige, menue)
                     }
                 }
                 for g in eigene {
                     {dateigruppe(&fenster, g, &zu, sucht, gewaehlt, ziehend.as_deref(), gleichnamige)}
                 }
+            }
+            if let Some(sicht) = sicht {
+                super::bibliotheken::Projektbibliotheken { sicht }
             }
             if let Some(w) = details {
                 div { class: "bib-details",
@@ -361,9 +330,6 @@ pub fn Bibliothek() -> Element {
     }
 }
 
-/// Schlüssel der Gruppe der Standardbibliothek in [`Bibliothekstand::zu`].
-const STD_SCHLUESSEL: &str = "@std";
-
 /// Klappt die Gruppe `schluessel` auf oder zu.
 fn klappe(mut stand: Signal<Bibliothekstand>, schluessel: &str) {
     stand.with_mut(|s| {
@@ -373,15 +339,51 @@ fn klappe(mut stand: Signal<Bibliothekstand>, schluessel: &str) {
     });
 }
 
-/// Teilt die Gruppen in die der Standardbibliothek, nach Bereich (erster Ordner unter
-/// `@std/`, leer für Dateien direkt darin) in der Reihenfolge der Pfade, und die übrigen.
+/// Eine Bibliothek in der Liste: die Standardbibliothek oder eine aus `wirknetz.toml`, mit
+/// ihren Dateien nach Bereich (erster Ordner unter `@name/`, leer für Dateien direkt darin).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bibliotheksgruppe {
+    /// Der Name ohne `@`.
+    pub name: String,
+    /// Bereiche in der Reihenfolge der Pfade.
+    pub bereiche: Vec<(String, Vec<Gruppe>)>,
+}
+
+impl Bibliotheksgruppe {
+    fn anzahl(&self) -> usize {
+        self.bereiche
+            .iter()
+            .flat_map(|(_, g)| g)
+            .map(|g| g.bausteine.len())
+            .sum()
+    }
+}
+
+/// Teilt die Gruppen in Bibliotheken und die Dateien des Projekts. Die Reihenfolge: die
+/// Standardbibliothek (wenn sie Bausteine hat), dann jede eingetragene Bibliothek in der
+/// Reihenfolge von `wirknetz.toml` (auch ohne passenden Baustein, damit sie sich entfernen
+/// lässt). Bausteine einer Bibliothek, die nicht (mehr) eingetragen ist, fallen weg.
 #[must_use]
-pub fn nach_bibliothek(gruppen: Vec<Gruppe>) -> (Vec<(String, Vec<Gruppe>)>, Vec<Gruppe>) {
-    let mut standard: Vec<(String, Vec<Gruppe>)> = Vec::new();
+pub fn nach_bibliothek(
+    gruppen: Vec<Gruppe>,
+    eingetragen: &[String],
+) -> (Vec<Bibliotheksgruppe>, Vec<Gruppe>) {
+    let mut bibliotheken: Vec<Bibliotheksgruppe> = eingetragen
+        .iter()
+        .map(|n| Bibliotheksgruppe {
+            name: n.clone(),
+            bereiche: Vec::new(),
+        })
+        .collect();
     let mut eigene = Vec::new();
     for g in gruppen {
-        if g.datei.bibliothek().is_none() {
+        let Some(name) = g.datei.bibliothek().map(ToOwned::to_owned) else {
             eigene.push(g);
+            continue;
+        };
+        // Aus dem letzten guten Stand einer Datei, deren Bibliothek nicht mehr eingetragen
+        // ist: nicht anbieten.
+        if name != protokoll::STD_NAME && !eingetragen.contains(&name) {
             continue;
         }
         let bereich = g
@@ -390,13 +392,183 @@ pub fn nach_bibliothek(gruppen: Vec<Gruppe>) -> (Vec<(String, Vec<Gruppe>)>, Vec
             .split_once('/')
             .map(|(b, _)| b.to_owned())
             .unwrap_or_default();
-        match standard.iter_mut().find(|(b, _)| *b == bereich) {
+        let bibliothek = if let Some(i) = bibliotheken.iter().position(|b| b.name == name) {
+            i
+        } else {
+            bibliotheken.push(Bibliotheksgruppe {
+                name,
+                bereiche: Vec::new(),
+            });
+            bibliotheken.len() - 1
+        };
+        let Some(b) = bibliotheken.get_mut(bibliothek) else {
+            continue;
+        };
+        match b.bereiche.iter_mut().find(|(x, _)| *x == bereich) {
             Some((_, liste)) => liste.push(g),
-            None => standard.push((bereich, vec![g])),
+            None => b.bereiche.push((bereich, vec![g])),
         }
     }
-    standard.sort_by(|a, b| a.0.cmp(&b.0));
-    (standard, eigene)
+    for b in &mut bibliotheken {
+        b.bereiche.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+    let rang = |b: &Bibliotheksgruppe| {
+        if b.name == protokoll::STD_NAME {
+            (0, 0)
+        } else {
+            (
+                1,
+                eingetragen
+                    .iter()
+                    .position(|n| *n == b.name)
+                    .unwrap_or(usize::MAX),
+            )
+        }
+    };
+    bibliotheken.sort_by_key(rang);
+    (bibliotheken, eigene)
+}
+
+/// Eine Bibliothek: Kopf mit Schloss und Namen, für eine eingetragene ein Menü (aus dem
+/// Projekt entfernen, Ordner als Projekt öffnen), darunter Bereiche und Dateien.
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "dieselben Zustände wie dateigruppe, durchgereicht; ein Kopf mit Menü und die Bereiche"
+)]
+fn bibliotheksgruppe(
+    fenster: &Fensterzustand,
+    b: Bibliotheksgruppe,
+    info: Option<&protokoll::Projektbibliothek>,
+    zu: &HashSet<String>,
+    sucht: bool,
+    gewaehlt: Signal<Option<String>>,
+    ziehend: Option<&str>,
+    gleichnamige: bool,
+    mut menue: Signal<Option<String>>,
+) -> Element {
+    let fenster = *fenster;
+    let stand = fenster.bibliothek;
+    let schluessel = format!("@{}", b.name);
+    let offen = sucht || !zu.contains(&schluessel);
+    let anzahl = b.anzahl();
+    let ist_std = b.name == protokoll::STD_NAME;
+    let (titel, kopfname) = if ist_std {
+        (
+            t!(
+                format!(
+                    "Mitgeliefert mit wirknetz {}, schreibgeschützt; import \"@std/…\"",
+                    env!("CARGO_PKG_VERSION")
+                ),
+                format!(
+                    "Shipped with wirknetz {}, read-only; import \"@std/…\"",
+                    env!("CARGO_PKG_VERSION")
+                )
+            ),
+            t!("Standardbibliothek", "Standard library").to_owned(),
+        )
+    } else {
+        let ordner = info.as_ref().map(|i| i.ordner.clone()).unwrap_or_default();
+        (
+            t!(
+                format!("{ordner}\nschreibgeschützt; import \"@{}/…\"", b.name),
+                format!("{ordner}\nread-only; import \"@{}/…\"", b.name)
+            ),
+            format!("@{}", b.name),
+        )
+    };
+    let menue_offen = menue.read().as_deref() == Some(b.name.as_str());
+    rsx! {
+        div { key: "{schluessel}", class: if ist_std { "bib-gruppe bib-std" } else { "bib-gruppe bib-std bib-eigene" },
+            div { class: "bib-datei-zeile",
+                button { r#type: "button", class: "bib-datei bib-std-kopf", title: titel,
+                    onclick: {
+                        let k = schluessel.clone();
+                        move |_| klappe(stand, &k)
+                    },
+                    span { class: "klappe-zeichen", if offen { "▾" } else { "▸" } }
+                    span { class: "schloss", "🔒" }
+                    span { class: "name", "{kopfname}" }
+                    span { class: "baum-zusatz", "{anzahl}" }
+                }
+                if let Some(i) = info.cloned() {
+                    button { r#type: "button", class: "bib-menue-knopf klein",
+                        title: t!("Bibliothek: entfernen oder als Projekt öffnen", "Library: remove or open as project"),
+                        onclick: {
+                            let n = b.name.clone();
+                            move |_| {
+                                let jetzt = menue.peek().clone();
+                                menue.set(if jetzt.as_deref() == Some(n.as_str()) { None } else { Some(n.clone()) });
+                            }
+                        },
+                        "⋯"
+                    }
+                    if menue_offen {
+                        div { class: "bib-menue",
+                            button { r#type: "button", class: "klein",
+                                title: t!("Nur der Eintrag in wirknetz.toml fällt weg; die Dateien bleiben", "Only the entry in wirknetz.toml goes; the files stay"),
+                                onclick: {
+                                    let n = i.name.clone();
+                                    move |_| {
+                                        menue.set(None);
+                                        super::bibliotheken::trage_aus(fenster, &n);
+                                    }
+                                },
+                                {t!("Aus dem Projekt entfernen", "Remove from project")}
+                            }
+                            button { r#type: "button", class: "klein",
+                                title: i.ordner.clone(),
+                                onclick: {
+                                    let o = i.ordner.clone();
+                                    move |_| {
+                                        menue.set(None);
+                                        super::bibliotheken::als_projekt(fenster, &o);
+                                    }
+                                },
+                                {t!("Ordner als Projekt öffnen", "Open folder as project")}
+                            }
+                        }
+                    }
+                }
+            }
+            if offen {
+                if b.bereiche.is_empty() && !ist_std {
+                    p { class: "leise klein bib-unter",
+                        {t!("Keine Bausteine, die sich hier einsetzen lassen.", "No components that can be inserted here.")}
+                    }
+                }
+                for (bereich, dateien) in b.bereiche {
+                    {
+                        let k = format!("{schluessel}/{bereich}");
+                        let bereich_offen = sucht || !zu.contains(&k);
+                        let anzahl: usize = dateien.iter().map(|g| g.bausteine.len()).sum();
+                        rsx! {
+                            div { key: "{k}", class: "bib-unter",
+                                if !bereich.is_empty() {
+                                    button { r#type: "button", class: "bib-datei bib-bereich",
+                                        onclick: {
+                                            let k = k.clone();
+                                            move |_| klappe(stand, &k)
+                                        },
+                                        span { class: "klappe-zeichen", if bereich_offen { "▾" } else { "▸" } }
+                                        span { class: "name", "{bereich}" }
+                                        span { class: "baum-zusatz", "{anzahl}" }
+                                    }
+                                }
+                                if bereich_offen || bereich.is_empty() {
+                                    div { class: if bereich.is_empty() { "" } else { "bib-unter" },
+                                        for g in dateien {
+                                            {dateigruppe(&fenster, g, zu, sucht, gewaehlt, ziehend, gleichnamige)}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Eine Datei mit ihren Bausteinen; eine Datei der Bibliothek zeigt nur ihren Namen und
@@ -616,19 +788,30 @@ mod tests {
     }
 
     #[test]
-    fn standardbibliothek_nach_bereich() {
+    fn bibliotheken_nach_bereich_std_zuerst() {
         let alle = [
             wahl("Feder", Some("@std/mechanik/translation.wn"), ""),
             wahl("Widerstand", Some("@std/elektrik/grundlagen.wn"), ""),
             wahl("Masse", Some("@std/mechanik/translation.wn"), ""),
             wahl("Lager", Some("lager.wn"), ""),
             wahl("Welle", None, ""),
+            wahl("Ventil", Some("@werk/ventil.wn"), ""),
+            wahl("Alt", Some("@ausgetragen/alt.wn"), ""),
         ];
         let hier = DateiPfad::neu("m.wn").unwrap();
-        let (standard, eigene) = nach_bibliothek(gruppen(&alle, &hier, ""));
-        let bereiche: Vec<&str> = standard.iter().map(|(b, _)| b.as_str()).collect();
+        let (bibliotheken, eigene) =
+            nach_bibliothek(gruppen(&alle, &hier, ""), &["leer".into(), "werk".into()]);
+        let namen: Vec<&str> = bibliotheken.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(namen, ["std", "leer", "werk"]);
+        let bereiche: Vec<&str> = bibliotheken[0]
+            .bereiche
+            .iter()
+            .map(|(b, _)| b.as_str())
+            .collect();
         assert_eq!(bereiche, ["elektrik", "mechanik"]);
-        assert_eq!(standard[1].1[0].bausteine.len(), 2);
+        assert_eq!(bibliotheken[0].bereiche[1].1[0].bausteine.len(), 2);
+        assert_eq!(bibliotheken[2].anzahl(), 1);
+        assert!(bibliotheken[1].bereiche.is_empty());
         let dateien: Vec<&str> = eigene.iter().map(|g| g.datei.als_str()).collect();
         assert_eq!(dateien, ["m.wn", "lager.wn"]);
     }
