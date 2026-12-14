@@ -146,7 +146,7 @@ fn projektdatei_liest_sich_mit_stellen() {
                 [sonst]\n";
     let d = deute(text, &wurzel);
     let zeilen: Vec<usize> = d.meldungen.iter().map(|m| m.stelle.zeile).collect();
-    assert_eq!(zeilen, [7, 2, 3, 4, 4, 6], "{:?}", d.meldungen);
+    assert_eq!(zeilen, [7, 2, 3, 4, 6], "{:?}", d.meldungen);
     assert!(d.meldungen[1].satz.contains("std"));
     assert!(d.meldungen[2].satz.contains("gibtsnicht"));
     assert!(d.meldungen[3].satz.contains("später"));
@@ -192,6 +192,7 @@ fn aenderungen_in_bibliothek_und_projektdatei_kommen_an() {
     let o = wirknetz_platte::lade_ordner(&wurzel).unwrap();
     // Ohne Eintrag kennt das Projekt `@werk` nicht.
     assert!(eigene_fehler(&o, "haupt.wn") > 0);
+    assert_eq!(o.bestand().unbekannte_bibliotheken(), ["werk"]);
 
     // Eintragen (die Datei entsteht), abgleichen: rechnet.
     let werk = Bibliotheksname::neu("werk").unwrap();
@@ -200,6 +201,7 @@ fn aenderungen_in_bibliothek_und_projektdatei_kommen_an() {
     assert!(toml.contains("werk = { path = \"../werk\" }"), "{toml}");
     assert!(wirknetz_platte::gleiche_ab(&o, &wurzel));
     assert_eq!(eigene_fehler(&o, "haupt.wn"), 0);
+    assert!(o.bestand().unbekannte_bibliotheken().is_empty());
     assert!((y(&o).unwrap() - 6.0).abs() < 1e-12);
 
     // Eine Änderung in der Bibliothek kommt an.

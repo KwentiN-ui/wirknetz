@@ -3,6 +3,7 @@
 
 pub mod baum;
 pub mod bibliothek;
+pub mod bibliotheken;
 pub mod block;
 pub mod eigenschaften;
 pub mod formelfeld;

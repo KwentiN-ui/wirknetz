@@ -216,6 +216,10 @@ fn deute_in_sprache(text: &str, wurzel: &Path) -> Gedeutet {
                     gueltig = false;
                 }
             } else if SPAETER.contains(&schluessel) {
+                // `git` und `rev` gehören zusammen: eine Meldung je Eintrag.
+                if !gueltig {
+                    continue;
+                }
                 melde(
                     stelle,
                     format!(
