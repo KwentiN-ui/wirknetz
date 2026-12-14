@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::ausdruck::Ausdruck;
 use crate::einheit::{self, Einheit, EinheitFehler, Unstimmigkeit};
-use crate::fall::Faelle;
+use crate::fall::{Bedingung, Faelle};
 use crate::id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Kennung, LaufId,
     Modellebene, TeilId, TypVec,
@@ -1002,6 +1002,45 @@ impl Spalteninhalt {
     }
 }
 
+/// Eine Tabelle als Spalte einer anderen: Die Zeile der äußeren Tabelle legt die Zeile der
+/// inneren fest (`variants Ausführung: Form, Werkstoff` mit Zellen `Rohr, S355`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kette<E: Ebene = Modellebene> {
+    aussen: AuswahlId<E>,
+    innen: AuswahlId<E>,
+    /// Die Stelle der Spalte im Kopf der äußeren Tabelle, ab 0, unter allen Spalten.
+    stelle: usize,
+    /// Je Zeile der äußeren Tabelle die Zeile der inneren.
+    zeilen: Arc<[usize]>,
+}
+
+impl<E: Ebene> Kette<E> {
+    /// Die äußere Tabelle, deren Zeile wählt.
+    #[must_use]
+    pub fn aussen(&self) -> AuswahlId<E> {
+        self.aussen
+    }
+
+    /// Die innere Tabelle, die Spalte der äußeren ist.
+    #[must_use]
+    pub fn innen(&self) -> AuswahlId<E> {
+        self.innen
+    }
+
+    /// Die Stelle der Spalte im Kopf der äußeren Tabelle, ab 0, unter allen ihren Spalten
+    /// (Größen und Tabellen).
+    #[must_use]
+    pub fn stelle(&self) -> usize {
+        self.stelle
+    }
+
+    /// Je Zeile der äußeren Tabelle die Nummer der Zeile der inneren.
+    #[must_use]
+    pub fn zeilen(&self) -> &[usize] {
+        &self.zeilen
+    }
+}
+
 /// Ein Wert einer Datenreihe, wahlweise mit eigener Unschärfe.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Zelle {
@@ -1307,6 +1346,26 @@ pub enum ModellFehler {
         /// Name der Auswahl.
         auswahl: String,
     },
+    /// Eine Tabelle soll Spalte einer zweiten Tabelle werden, ist aber schon Spalte einer
+    /// anderen.
+    TabelleSchonSpalte {
+        /// Die innere Tabelle.
+        tabelle: String,
+        /// Die Tabelle, deren Spalte sie schon ist.
+        aussen: String,
+    },
+    /// Tabellen sind im Kreis Spalten voneinander.
+    TabellenKreis {
+        /// Eine Tabelle des Kreises.
+        tabelle: String,
+    },
+    /// Ein Punkt wählt die Zeile einer Tabelle, die eine andere Tabelle festlegt.
+    BestimmteTabelle {
+        /// Die festgelegte Tabelle.
+        tabelle: String,
+        /// Die Tabelle, deren Zeile sie festlegt.
+        durch: String,
+    },
     /// Die Einheit einer Größe ist nicht lesbar.
     EinheitUnlesbar {
         /// Name der Größe.
@@ -1476,6 +1535,9 @@ impl fmt::Display for ModellFehler {
             | Self::KatalogzeileUnvollstaendig { .. }
             | Self::FremdeAuswahl { .. }
             | Self::FalscheWahl { .. }
+            | Self::TabelleSchonSpalte { .. }
+            | Self::TabellenKreis { .. }
+            | Self::BestimmteTabelle { .. }
             | Self::EinheitUnlesbar { .. }
             | Self::DimensionUnstimmig { .. } => self.schreibe_diskret(f),
             Self::Feld(fehler) => write!(f, "{fehler}"),
@@ -1571,6 +1633,21 @@ impl ModellFehler {
                 f,
                 "Punkt \"{punkt}\": Wahl für \"{auswahl}\" ist keine Zeile der Tabelle oder doppelt",
                 "point \"{punkt}\": row for \"{auswahl}\" is not a row of the table or is duplicated"
+            ),
+            ModellFehler::TabelleSchonSpalte { tabelle, aussen } => schreibe!(
+                f,
+                "die Variantentabelle \"{tabelle}\" ist schon Spalte von \"{aussen}\"; eine Tabelle ist Spalte höchstens einer anderen",
+                "the variant table \"{tabelle}\" is already a column of \"{aussen}\"; a table is a column of at most one other"
+            ),
+            ModellFehler::TabellenKreis { tabelle } => schreibe!(
+                f,
+                "die Variantentabelle \"{tabelle}\" ist über ihre Spalten Spalte von sich selbst",
+                "the variant table \"{tabelle}\" is, through its columns, a column of itself"
+            ),
+            ModellFehler::BestimmteTabelle { tabelle, durch } => schreibe!(
+                f,
+                "die Zeile von \"{tabelle}\" legt \"{durch}\" fest; dort eine Zeile wählen",
+                "the row of \"{tabelle}\" is set by \"{durch}\"; choose a row there"
             ),
             ModellFehler::EinheitUnlesbar { groesse, fehler } => {
                 schreibe!(
@@ -2376,6 +2453,19 @@ impl ModellBauer {
                 });
             }
         }
+        for kette in &netz.ketten {
+            if let (Some(&aussen), Some(&innen)) = (
+                wahl.get(kette.aussen.nummer()),
+                wahl.get(kette.innen.nummer()),
+            ) {
+                self.modell.ketten.push(Kette {
+                    aussen,
+                    innen,
+                    stelle: kette.stelle,
+                    zeilen: kette.zeilen.clone(),
+                });
+            }
+        }
         // Anschlüsse mit Art und Knoten der Vorlage.
         self.uebernimm_buendel(
             netz,
@@ -2854,6 +2944,57 @@ impl ModellBauer {
         Ok(())
     }
 
+    /// Macht die Tabelle `innen` zur Spalte der Tabelle `aussen` an der Stelle `stelle`
+    /// ihres Kopfs: `zeilen` nennt je Zeile von `aussen` die Zeile von `innen`.
+    ///
+    /// # Errors
+    /// [`ModellFehler`] für eine fremde Kennung, eine Tabelle als ihre eigene Spalte, eine
+    /// Tabelle, die schon Spalte einer anderen ist, einen Kreis, eine falsche Zahl von
+    /// Zellen oder eine Zeilennummer außerhalb der inneren Tabelle.
+    pub fn kette(
+        &mut self,
+        aussen: AuswahlId,
+        innen: AuswahlId,
+        stelle: usize,
+        zeilen: Vec<usize>,
+    ) -> Result<(), ModellFehler> {
+        let name = |a: AuswahlId| self.modell.auswahl(a).map(|a| a.name.clone());
+        let aussen_name = name(aussen).ok_or(ModellFehler::FremdeAuswahl { auswahl: aussen })?;
+        let innen_name = name(innen).ok_or(ModellFehler::FremdeAuswahl { auswahl: innen })?;
+        if let Some(schon) = self.modell.bestimmt_durch(innen) {
+            return Err(ModellFehler::TabelleSchonSpalte {
+                tabelle: innen_name,
+                aussen: name(schon).unwrap_or_default(),
+            });
+        }
+        // Kreis: Die äußere Tabelle hängt schon (über Stufen) an der inneren.
+        if aussen == innen || self.modell.wurzel(aussen) == innen {
+            return Err(ModellFehler::TabellenKreis {
+                tabelle: innen_name,
+            });
+        }
+        let aussen_zeilen = self.modell.auswahl(aussen).map_or(0, |a| a.zeilen.len());
+        let innen_zeilen = self.modell.auswahl(innen).map_or(0, |a| a.zeilen.len());
+        if zeilen.len() != aussen_zeilen {
+            return Err(ModellFehler::KatalogzeileUnvollstaendig {
+                katalog: aussen_name,
+                zeile: String::new(),
+                erwartet: aussen_zeilen,
+                gefunden: zeilen.len(),
+            });
+        }
+        if zeilen.iter().any(|&z| z >= innen_zeilen) {
+            return Err(ModellFehler::FremdeAuswahl { auswahl: innen });
+        }
+        self.modell.ketten.push(Kette {
+            aussen,
+            innen,
+            stelle,
+            zeilen: zeilen.into(),
+        });
+        Ok(())
+    }
+
     /// Legt einen Punkt an.
     ///
     /// # Errors
@@ -2914,6 +3055,12 @@ impl ModellBauer {
                 return Err(ModellFehler::FalscheWahl {
                     punkt: name,
                     auswahl: eintrag.name.clone(),
+                });
+            }
+            if let Some(aussen) = self.modell.bestimmt_durch(auswahl) {
+                return Err(ModellFehler::BestimmteTabelle {
+                    tabelle: eintrag.name.clone(),
+                    durch: self.modell.auswahlname_oder_kennung(aussen),
                 });
             }
         }
@@ -3246,6 +3393,8 @@ pub struct Modell<E: Ebene = Modellebene> {
     auswahlen: TypVec<AuswahlId<E>, Auswahl>,
     auswahl_namen: HashMap<String, AuswahlId<E>>,
     kataloge: Vec<Katalog<E>>,
+    /// Tabellen als Spalten anderer Tabellen.
+    ketten: Vec<Kette<E>>,
     fundorte: Fundorte,
     /// Die gespeicherten Fragen der gelesenen Datei; leer in der Beschreibung eines
     /// Bausteins.
@@ -3652,6 +3801,66 @@ impl<E: Ebene> Modell<E> {
         &self.kataloge
     }
 
+    /// Die Tabellen, die Spalten anderer Tabellen sind.
+    #[must_use]
+    pub fn ketten(&self) -> &[Kette<E>] {
+        &self.ketten
+    }
+
+    /// Die Tabelle, deren Zeile die Zeile dieser Tabelle festlegt (sie ist dort Spalte);
+    /// `None` für eine freie Tabelle.
+    #[must_use]
+    pub fn bestimmt_durch(&self, auswahl: AuswahlId<E>) -> Option<AuswahlId<E>> {
+        self.ketten
+            .iter()
+            .find(|k| k.innen == auswahl)
+            .map(|k| k.aussen)
+    }
+
+    /// Die freie Tabelle am Anfang der Kette, die diese Tabelle festlegt; sie selbst, wenn
+    /// sie frei ist.
+    #[must_use]
+    pub fn wurzel(&self, auswahl: AuswahlId<E>) -> AuswahlId<E> {
+        let mut a = auswahl;
+        // Ketten sind ohne Kreis (beim Anlegen geprüft); die Grenze schützt trotzdem.
+        for _ in 0..=self.ketten.len() {
+            match self.bestimmt_durch(a) {
+                Some(aussen) => a = aussen,
+                None => break,
+            }
+        }
+        a
+    }
+
+    /// Die Wahlen und alle, die aus ihnen über Ketten folgen: Wählt eine Tabelle eine
+    /// Zeile, wählt sie damit die Zeilen ihrer Tabellenspalten, auch über mehrere Stufen.
+    /// Eine gegebene Wahl einer festgelegten Tabelle weicht der abgeleiteten.
+    #[must_use]
+    pub fn mit_abgeleiteten(&self, wahlen: &[(AuswahlId<E>, usize)]) -> Vec<(AuswahlId<E>, usize)> {
+        let mut alle: Vec<(AuswahlId<E>, usize)> = wahlen.to_vec();
+        if self.ketten.is_empty() {
+            return alle;
+        }
+        let mut offen: Vec<(AuswahlId<E>, usize)> = wahlen
+            .iter()
+            .copied()
+            .filter(|(a, _)| self.bestimmt_durch(*a).is_none())
+            .collect();
+        while let Some((aussen, zeile)) = offen.pop() {
+            for kette in self.ketten.iter().filter(|k| k.aussen == aussen) {
+                let Some(&innen) = kette.zeilen.get(zeile) else {
+                    continue;
+                };
+                match alle.iter_mut().find(|(a, _)| *a == kette.innen) {
+                    Some(w) => w.1 = innen,
+                    None => alle.push((kette.innen, innen)),
+                }
+                offen.push((kette.innen, innen));
+            }
+        }
+        alle
+    }
+
     /// Der Katalog, zu dem ein Block als Spalte gehört.
     #[must_use]
     pub fn katalog_von(&self, block: BlockId<E>) -> Option<&Katalog<E>> {
@@ -3667,6 +3876,39 @@ impl<E: Ebene> Modell<E> {
                 .find(|k| k.spalten.iter().any(|(_, b)| *b == block)),
             _ => None,
         }
+    }
+
+    /// Je Zeile einer Tabelle die Größen, die ihre Zellen lesen: die Größen in den
+    /// Formeln der Zeile (ohne die Spaltengrößen selbst), aufsteigend ohne Doppelte. Leer je
+    /// Zeile für eine Tabelle ohne Formeln; leer für eine fremde Kennung.
+    #[must_use]
+    pub fn zeilengroessen(&self, tabelle: AuswahlId<E>) -> Vec<Vec<GroesseId<E>>> {
+        let Some(auswahl) = self.auswahl(tabelle) else {
+            return Vec::new();
+        };
+        let mut je_zeile = vec![std::collections::BTreeSet::new(); auswahl.zeilen.len()];
+        let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == tabelle) else {
+            return vec![Vec::new(); auswahl.zeilen.len()];
+        };
+        for (_, block) in &katalog.spalten {
+            let Some(Inhalt::Faelle(faelle)) = self.block(*block).map(Block::inhalt) else {
+                continue;
+            };
+            for fall in faelle.faelle() {
+                let Bedingung::Wenn { ist, .. } = fall.bedingung() else {
+                    continue;
+                };
+                for wahl in ist.iter().filter(|w| w.auswahl == tabelle) {
+                    if let Some(menge) = je_zeile.get_mut(wahl.zeile) {
+                        menge.extend(fall.rechts().groessen());
+                    }
+                }
+            }
+        }
+        je_zeile
+            .into_iter()
+            .map(|m| m.into_iter().collect())
+            .collect()
     }
 
     /// Name einer Auswahl oder ihre Kennung, für Meldungen.

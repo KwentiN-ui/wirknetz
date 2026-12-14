@@ -390,7 +390,9 @@ impl<'m> Struktur<'m> {
             }
         }
 
-        let sicht = Sicht::neu(self, &frage.zusatz, &frage.feste_wahlen);
+        // Feste Zeilen legen über Tabellenspalten auch die Zeilen innerer Tabellen fest.
+        let feste_wahlen = modell.mit_abgeleiteten(&frage.feste_wahlen);
+        let sicht = Sicht::neu(self, &frage.zusatz, &feste_wahlen);
         let zuordnung = self.ordne_zu(frage, &sicht, &bekannt, &ziele, erklaere)?;
         let ringe = self.ringe_von(frage, &zuordnung, erklaere)?;
         let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
@@ -438,8 +440,7 @@ impl<'m> Struktur<'m> {
             });
         }
         let ungenutzt = ungenutzte_zusatzbloecke(frage, &teile);
-        let beschneidende =
-            sicht.beschneidende(&frage.feste_wahlen, &teile, &bekannt_im_ausschnitt);
+        let beschneidende = sicht.beschneidende(&feste_wahlen, &teile, &bekannt_im_ausschnitt);
         Ok(GepruefteFrage {
             modell,
             bekannt: frage.bekannt.clone(),
@@ -447,7 +448,7 @@ impl<'m> Struktur<'m> {
             nachweise: frage.nachweise.clone(),
             zusatz: frage.zusatz.clone(),
             bezug: frage.bezug.clone(),
-            feste_wahlen: frage.feste_wahlen.clone(),
+            feste_wahlen,
             streuung: frage.streuung.clone(),
             beschneidende,
             ungenutzt,
@@ -1561,11 +1562,13 @@ impl<'m> GepruefteFrage<'m> {
         if self.modell.auswahlen().is_empty() {
             return Vec::new();
         }
+        // Eine Tabelle, die Spalte einer anderen ist, wählt man über die äußere.
         let mut auswahlen: Vec<AuswahlId> = self
             .teile
             .iter()
             .flat_map(Teil::bloecke)
             .flat_map(|b| self.auswahlen_von(b))
+            .map(|a| self.modell.wurzel(a))
             .collect();
         auswahlen.sort_unstable();
         auswahlen.dedup();
@@ -1607,7 +1610,11 @@ impl<'m> GepruefteFrage<'m> {
     /// Fälle aus, die mit der Zeile gälten, und [`GepruefteFrage::mit_wahl`] prüft neu.
     #[must_use]
     pub fn gilt_mit_wahl(&self, auswahl: AuswahlId, zeile: usize) -> bool {
-        !self.beschneidende.contains(&auswahl) || self.feste_wahlen.contains(&(auswahl, zeile))
+        // Mit der Zeile ändern sich auch die Zeilen ihrer Tabellenspalten.
+        self.modell
+            .mit_abgeleiteten(&[(auswahl, zeile)])
+            .iter()
+            .all(|w| !self.beschneidende.contains(&w.0) || self.feste_wahlen.contains(w))
     }
 
     /// Dieselbe Frage mit einer anderen festen Zeile der Auswahl, neu geprüft; ändert die
@@ -1623,6 +1630,7 @@ impl<'m> GepruefteFrage<'m> {
             Some(w) => w.1 = zeile,
             None => feste_wahlen.push((auswahl, zeile)),
         }
+        let mut feste_wahlen = self.modell.mit_abgeleiteten(&feste_wahlen);
         if self.gilt_mit_wahl(auswahl, zeile) {
             let mut kopie = self.clone();
             feste_wahlen.sort_unstable();
@@ -1654,6 +1662,10 @@ impl<'m> GepruefteFrage<'m> {
     ) -> Result<std::borrow::Cow<'_, Self>, (AuswahlId, usize, StrukturFehler)> {
         let mut frage = std::borrow::Cow::Borrowed(self);
         for (auswahl, zeile) in wahlen {
+            // Die Zeile einer festgelegten Tabelle folgt aus der Wahl ihrer äußeren.
+            if self.modell.bestimmt_durch(auswahl).is_some() {
+                continue;
+            }
             if !frage.gilt_mit_wahl(auswahl, zeile) {
                 let neu = frage
                     .mit_wahl(auswahl, zeile)

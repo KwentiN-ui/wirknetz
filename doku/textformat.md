@@ -418,6 +418,24 @@ Ohne feste Wahl kann jede Zeile gelten, und die Frage braucht alles, was die Zel
 Der Vergleich mit anderen Zeilen prüft die Frage je Zeile neu und sagt, was einer Zeile
 fehlt. Ein Beispiel ist [`modelle/kragarm_formen.wn`](../modelle/kragarm_formen.wn).
 
+Eine Spalte darf auch eine **andere Tabelle** sein. Ihre Zellen nennen dann Zeilen dieser
+Tabelle, und die Zeile der äußeren Tabelle legt die Zeilen der inneren fest. So wird aus
+einzelnen Tabellen eine stimmige Ausführung, die mehrere Eigenschaften auf einmal setzt:
+
+```text
+variants Ausführung: Form, Werkstoff, t [mm]
+    leicht: Rohr,   S355, 2
+    schwer: Platte, S235, 10
+```
+
+- Gewählt wird nur die äußere Tabelle (`known Ausführung = leicht`, im Punkt
+  `Ausführung = leicht`). Eine Tabelle, die Spalte einer anderen ist, selbst zu wählen, ist
+  ein Fehler, der auf die äußere zeigt.
+- Eine Tabelle ist Spalte höchstens einer anderen, und Tabellen dürfen nicht im Kreis
+  Spalten voneinander sein. Ketten über mehrere Stufen sind erlaubt.
+- Der Vergleich mit anderen Zeilen wechselt die äußere Tabelle; die inneren wechseln mit.
+- Die Tabelle in der Spalte steht in derselben Datei oder demselben Baustein.
+
 Ein Fallblock kann ebenso nach der Zeile einer Tabelle unterscheiden
 (`if Form is Rohr: …`); für eine Größe je Zeile ist die Spalte kürzer.
 
