@@ -1102,6 +1102,13 @@ struct Karte {
     kamera: Kamera,
 }
 
+/// Ob die Übersichtskarte (`kw`×`kh`) in ein Feld `w`×`h` passt, ohne das Bild zu verdecken:
+/// Das Feld ist nicht zu klein, und die Karte nimmt höchstens ein Drittel seiner Breite und
+/// Höhe ein (etwa im Bild unter der Antwort der Fragen).
+fn karte_passt(w: f64, h: f64, kw: f64, kh: f64) -> bool {
+    w >= 420.0 && h >= 260.0 && kw * 3.0 <= w && kh * 3.0 <= h
+}
+
 impl Karte {
     #[expect(
         clippy::many_single_char_names,
@@ -1118,10 +1125,10 @@ impl Karte {
             && oben_links.y >= -1.0
             && unten_rechts.x <= w + 1.0
             && unten_rechts.y <= h + 1.0;
-        if alles_zu_sehen || w < 420.0 || h < 260.0 {
+        let massstab = (KARTE_BREITE / u.breite).min(160.0 / u.hoehe);
+        if alles_zu_sehen || !karte_passt(w, h, u.breite * massstab, u.hoehe * massstab) {
             return None;
         }
-        let massstab = (KARTE_BREITE / u.breite).min(160.0 / u.hoehe);
         let kaesten = b
             .lage
             .knoten
@@ -1253,6 +1260,15 @@ fn legende(b: &Bildlage) -> Option<Element> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn karte_nur_wenn_sie_wenig_verdeckt() {
+        assert!(karte_passt(1000.0, 600.0, 150.0, 60.0));
+        assert!(!karte_passt(400.0, 600.0, 100.0, 60.0));
+        // Flaches Bild unter der Antwort: eine hohe Karte verdeckt zu viel.
+        assert!(!karte_passt(1000.0, 300.0, 100.0, 160.0));
+        assert!(karte_passt(1000.0, 300.0, 150.0, 90.0));
+    }
 
     #[test]
     fn einpassen_bleibt_lesbar() {

@@ -40,11 +40,27 @@ fn hole((ordner, datei, _, ort, frage): Schluessel) -> Option<Ebenenbild> {
         .ok()
 }
 
-/// Ob die Frage im Bild unter der Antwort steht (Zustand im Fenster).
+/// Kleinste Höhe des Bilds beim Ziehen am Trenner, in Pixeln.
+pub const BILD_MIN_PX: f64 = 220.0;
+/// So viel Höhe bleibt der Antwort mindestens, in Pixeln.
+pub const ANTWORT_MIN_PX: f64 = 90.0;
+
+/// Höhe des Bilds nach dem Ziehen am Trenner: Nach oben ziehen macht das Bild größer. Das
+/// Bild bleibt mindestens [`BILD_MIN_PX`] hoch und lässt der Antwort [`ANTWORT_MIN_PX`]
+/// (geht beides nicht, gewinnt das Bild). `gesamt`: Höhe der Mitte.
+#[must_use]
+pub fn gezogen(start_hoehe: f64, start_y: f64, jetzt_y: f64, gesamt: f64) -> f64 {
+    let hoechstens = (gesamt - ANTWORT_MIN_PX).max(BILD_MIN_PX);
+    (start_hoehe + start_y - jetzt_y).clamp(BILD_MIN_PX, hoechstens)
+}
+
+/// Ob die Frage im Bild unter der Antwort steht und wie hoch (Zustand im Fenster).
 #[derive(Clone, Copy)]
 pub struct Bildzustand {
     /// Bild gezeigt.
     pub an: Signal<bool>,
+    /// Vom Nutzer gezogene Höhe des Bilds in Pixeln (`None`: Aufteilung nach Inhalt).
+    pub hoehe: Signal<Option<f64>>,
     /// Die Werte zum Bild.
     rechnung: Rechnung<Option<Ebenenbild>>,
 }
@@ -55,7 +71,88 @@ impl Bildzustand {
     pub fn neu() -> Self {
         Self {
             an: Signal::new(true),
+            hoehe: Signal::new(None),
             rechnung: Rechnung::neu(),
+        }
+    }
+}
+
+/// Ein laufender Zug am Trenner: Zeiger und Höhen beim Beginn.
+#[derive(Clone, Copy, PartialEq)]
+struct Zug {
+    start_y: f64,
+    start_hoehe: f64,
+    /// Höhe der ganzen Mitte.
+    gesamt: f64,
+}
+
+/// Die Mitte der Fragen: Antwort oben, Trenner, Bild unten. Am Trenner zieht man die
+/// Aufteilung; sie bleibt im Fenster.
+#[component]
+pub fn FragenMitte(antwort: Element) -> Element {
+    let lage = Fragelage::hole();
+    let z = lage.zustand().bild;
+    let mut hoehe = z.hoehe;
+    // Mitte und Bild, gemessen erst beim Beginn eines Zugs (Größenereignisse steigen in
+    // Dioxus von den Kindern auf und taugen hier nicht zum Messen).
+    let mut mitte_el = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let mut bild_el = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let mut zug = use_signal(|| None::<Zug>);
+    let an = (z.an)();
+    let ziehtitel = t!(
+        "Ziehen ändert die Höhe des Bilds; Doppelklick teilt wieder nach Inhalt auf",
+        "Drag to resize the picture; double-click to split by content again"
+    );
+    let klasse = match (an, hoehe().is_some(), zug().is_some()) {
+        (true, true, true) => "fragen-mitte gezogen zieht",
+        (true, true, false) => "fragen-mitte gezogen",
+        _ => "fragen-mitte",
+    };
+    let stil = match hoehe() {
+        Some(h) if an => format!("--bild-hoehe: {h:.0}px;"),
+        _ => String::new(),
+    };
+    rsx! {
+        div { class: klasse, style: stil,
+            onmounted: move |e| mitte_el.set(Some(e.data())),
+            onpointermove: move |e: Event<PointerData>| {
+                let Some(zg) = *zug.peek() else { return; };
+                let y = e.client_coordinates().y;
+                let neu = gezogen(zg.start_hoehe, zg.start_y, y, zg.gesamt);
+                if hoehe.peek().is_none_or(|h| (h - neu).abs() > 0.5) {
+                    hoehe.set(Some(neu));
+                }
+            },
+            onpointerup: move |_| zug.set(None),
+            onpointerleave: move |_| zug.set(None),
+            div { class: "fragen-antwort", {antwort} }
+            if an {
+                div {
+                    class: "trenner-bild",
+                    title: ziehtitel,
+                    onpointerdown: move |e: Event<PointerData>| {
+                        e.prevent_default();
+                        let start_y = e.client_coordinates().y;
+                        let (m, b) = (mitte_el.peek().clone(), bild_el.peek().clone());
+                        spawn(async move {
+                            let (Some(m), Some(b)) = (m, b) else { return; };
+                            let (Ok(m), Ok(b)) = (m.get_client_rect().await, b.get_client_rect().await) else {
+                                return;
+                            };
+                            zug.set(Some(Zug {
+                                start_y,
+                                start_hoehe: b.height(),
+                                gesamt: m.height(),
+                            }));
+                        });
+                    },
+                    ondoubleclick: move |_| hoehe.set(None),
+                }
+            }
+            div { class: "frage-bild-huelle",
+                onmounted: move |e| bild_el.set(Some(e.data())),
+                FrageBild {}
+            }
         }
     }
 }
@@ -255,4 +352,21 @@ fn wert_von(
             }
             _ => None,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ANTWORT_MIN_PX, BILD_MIN_PX, gezogen};
+
+    #[test]
+    fn ziehen_am_trenner_zwischen_antwort_und_bild() {
+        // Nach oben ziehen macht das Bild größer.
+        assert!((gezogen(300.0, 500.0, 400.0, 900.0) - 400.0).abs() < 1e-9);
+        // Unten begrenzt auf die Mindesthöhe des Bilds.
+        assert!((gezogen(300.0, 500.0, 800.0, 900.0) - BILD_MIN_PX).abs() < 1e-9);
+        // Oben bleibt Platz für die Antwort.
+        assert!((gezogen(300.0, 500.0, -500.0, 900.0) - (900.0 - ANTWORT_MIN_PX)).abs() < 1e-9);
+        // Ist die Mitte zu klein für beides, gewinnt das Bild.
+        assert!((gezogen(300.0, 500.0, 0.0, 200.0) - BILD_MIN_PX).abs() < 1e-9);
+    }
 }
