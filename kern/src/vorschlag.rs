@@ -679,9 +679,11 @@ impl Verzeichnis {
             .iter()
             .chain(ZEILENANFAENGE.iter().filter(|w| {
                 if bereich == 0 {
-                    !matches!(**w, "end" | "port" | "symbol")
+                    !matches!(**w, "end" | "port" | "symbol" | crate::anschlussart::FLOW)
                 } else {
-                    !VERBOTEN_IM_BAUSTEIN.contains(w) && **w != FRAGE
+                    !VERBOTEN_IM_BAUSTEIN.contains(w)
+                        && **w != FRAGE
+                        && **w != crate::anschlussart::FLOW
                 }
             }))
             .copied()

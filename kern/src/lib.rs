@@ -48,6 +48,7 @@ macro_rules! formatiere {
 }
 
 pub mod abgleich;
+pub mod anschlussart;
 pub mod antwort;
 pub mod ausdruck;
 mod baustein;
@@ -63,6 +64,7 @@ pub mod formatieren;
 pub mod frage;
 pub mod gliederung;
 pub mod id;
+pub mod innen;
 pub mod kasten;
 pub mod kennlinie;
 pub mod korrektur;
@@ -120,8 +122,8 @@ pub use fall::{
     Stufenspalten, Stufentabelle, Vergleichsart,
 };
 pub use feld::{
-    Blockart, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, Laeufe, Lauf, Laufsystem, Spaeter,
-    Systemfehler, Typ, Typfehler, Verlaufsgrund,
+    Blockart, DoppelteBedingungen, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, Laeufe, Lauf,
+    Laufsystem, Randstelle, Spaeter, Systemfehler, Typ, Typfehler, Verlaufsgrund,
 };
 pub use frage::{
     Frageeintrag, Frageentwurf, Fragehindernis, Frageinhalt, FragenFehler, Fragestellung,
@@ -131,6 +133,7 @@ pub use id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, LaufId,
     Modellebene, TeilId, TypVec, WerkzeugId, ZusatzId,
 };
+pub use innen::Innen;
 pub use kasten::{
     Band, GRENZE_ECKENGROESSEN, GRENZE_KOMBINATIONEN, GRENZE_RECHNUNGEN, KastenFehler,
     Kastenergebnis, Kastenextrem, Kastengroesse, Kastenguete, Kastenstand, Kastenstelle,

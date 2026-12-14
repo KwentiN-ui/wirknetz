@@ -235,3 +235,85 @@ fn hochlauf_mit_first_und_integral() {
     let soll = w0 * (te - tau * (1.0 - (-te / tau).exp()));
     assert!((phi / soll - 1.0).abs() < 1e-9, "phi = {phi}, soll {soll}");
 }
+
+/// Balken, dessen Randbedingungen eine Auswahl der Lagerung umschaltet (Fallblöcke über
+/// Stellenwerte, wie `Beam` der Standardbibliothek).
+const LAGERUNG: &str = "domain x [m] 0..L \"Ort\"
+quantity L [m] \"Länge\"
+quantity F [N] 0.. \"Einzellast\"
+quantity a [m] 0.. \"Ort der Last\"
+quantity E [Pa] \"E-Modul\"
+quantity I [m^4] \"Flächenmoment\"
+quantity f [m] \"größte Durchbiegung\"
+quantity w(x) [m] -10..10 \"Durchbiegung\"
+quantity phi(x) [1] -1..1 \"Neigung\"
+quantity M(x) [N*m] -1e9..1e9 \"Moment\"
+quantity V(x) [N] -1e9..1e9 \"Querkraft\"
+choice Lagerung: Krag, Einfeld, EinGelenk
+block Biegelinie: der(w) = phi
+block Krümmung: der(phi) = -M/(E*I)
+block Moment: der(M) = V
+block Last: der(V) = 0[N/m]
+block Einzellast: jump(V, a) = -F
+block Links: w(0[m]) = 0
+cases Links 2:
+    if Lagerung is Einfeld: M(0[m]) = 0
+    else:                   phi(0[m]) = 0
+cases Rechts 1:
+    if Lagerung is Krag: M(L) = 0
+    else:                w(L) = 0
+cases Rechts 2:
+    if Lagerung is Krag: V(L) = 0
+    else:                M(L) = 0
+block Größte: f = max(abs(w))
+";
+
+/// Durchbiegung der gespeicherten Frage mit fester Lagerung.
+fn durchbiegung_bei(lagerung: &str, a: f64) -> Result<f64, wirknetz_kern::RechenFehler> {
+    let text = format!(
+        "{LAGERUNG}question Q\n    known L = 2[m], F = 1000[N], a = {a}[m], E = 210e9[Pa], I = 4e-6[m^4]\n    find f\n    pick Lagerung = {lagerung}\nend\n"
+    );
+    let m = modell(&text);
+    let st = m.frage("Q").unwrap().stellung().unwrap();
+    let s = Struktur::neu(m);
+    let gf = s.pruefe(st.frage()).unwrap();
+    let los = Ort::neu(&gf, st.belegung())?.loese()?;
+    Ok(los.wert(m.groesse_id("f").unwrap()).unwrap())
+}
+
+/// Fallblöcke als Randbedingungen gelten, wenn die Frage die Auswahl fest wählt: je Lagerung
+/// die Formel aus dem Lehrbuch. Ohne Wahl sagt der Kern, dass die Lagerung fehlt.
+#[test]
+fn randbedingungen_nach_fester_auswahl() {
+    let (l, f, ei) = (2.0_f64, 1000.0, 210e9 * 4e-6);
+    let a = 1.5;
+    let krag = f * a * a * (3.0 * l - a) / (6.0 * ei);
+    let einfeld = f * l.powi(3) / (48.0 * ei);
+    let eingelenk = f * l.powi(3) / (48.0 * 5.0_f64.sqrt() * ei);
+    for (lagerung, stelle, soll) in [
+        ("Krag", a, krag),
+        ("Einfeld", 1.0, einfeld),
+        ("EinGelenk", 1.0, eingelenk),
+    ] {
+        let ist = durchbiegung_bei(lagerung, stelle).unwrap();
+        assert!(
+            (ist / soll - 1.0).abs() < 1e-6,
+            "{lagerung}: {ist} statt {soll}"
+        );
+    }
+    let text = format!(
+        "{LAGERUNG}question Q\n    known L = 2[m], F = 1000[N], a = 1[m], E = 210e9[Pa], I = 4e-6[m^4]\n    find f\nend\n"
+    );
+    let m = modell(&text);
+    let st = m.frage("Q").unwrap().stellung().unwrap();
+    let s = Struktur::neu(m);
+    let gf = s.pruefe(st.frage()).unwrap();
+    let ohne_feste_wahl = Ort::neu(&gf, st.belegung()).and_then(Ort::loese);
+    let Err(fehler) = ohne_feste_wahl else {
+        panic!("ohne feste Wahl gelöst")
+    };
+    assert!(
+        matches!(fehler, wirknetz_kern::RechenFehler::WahlFehlt { .. }),
+        "{fehler:?}"
+    );
+}

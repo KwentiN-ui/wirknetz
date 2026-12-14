@@ -69,8 +69,12 @@ fn liest_und_schreibt_offene_seiten() {
         .schreibe(Element::Groesse(id(&modell, "dv")))
         .unwrap();
     assert_eq!(text, "quantity dv [m/s] ..50 \"Zuwachs\"");
-    // Beide Seiten offen ist kein Bereich.
-    assert!(lies_modell("quantity x [1] ..\n").is_err());
+    // Beide Seiten offen (`..`, Auftrag S2): mit Vorzeichen, Maßstab 1, so geschrieben.
+    let frei = lies_modell("quantity x [1] .. \"frei\"\n").unwrap();
+    assert_eq!(
+        frei.schreibe(Element::Groesse(id(&frei, "x"))).unwrap(),
+        "quantity x [1] .. \"frei\""
+    );
 }
 
 #[test]

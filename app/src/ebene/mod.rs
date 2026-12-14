@@ -988,8 +988,7 @@ fn Lagebild(
                                 crate::aendern::fuehre(fenster, aktion::ziel(b), befehl, text);
                             }
                             Ergebnis::Formel { groessen } => {
-                                let _ =
-                                    aktion::oeffne(fenster, aktion::Dialog::Formel { groessen });
+                                aktion::block_mit_formel(fenster, &groessen);
                             }
                             Ergebnis::Hinweis(text) => aendern.with_mut(|a| a.melde(text, false)),
                             Ergebnis::Nichts => {}

@@ -595,12 +595,12 @@ impl Ort<'_, '_> {
                     if let super::Kennzahl::Extrem { art, .. } = &kennzahl
                         && art.ist_ort()
                     {
-                        return Err(crate::rechnen::RechenFehler::Intern);
+                        return Err(crate::rechnen::RechenFehler::intern());
                     }
                     let position = basis + kennzahlen.len();
                     kennzahlen.push(kennzahl);
                     Ok(Some(crate::ausdruck::Ausdruck::Groesse(
-                        super::platz_id(position).ok_or(crate::rechnen::RechenFehler::Intern)?,
+                        super::platz_id(position).ok_or(crate::rechnen::RechenFehler::intern())?,
                     )))
                 };
                 let a = super::abbilde(seite, &mut ersetze).ok()?;

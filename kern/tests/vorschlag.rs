@@ -101,6 +101,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
             "row",
             "import",
             "component",
+            "connector",
             "question",
             "sketch"
         ]

@@ -542,7 +542,7 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
             continue;
         }
         match zeile.wort {
-            "component" => {
+            "component" | crate::anschlussart::CONNECTOR => {
                 if im_baustein && let Some(e) = eigene.last_mut() {
                     // Ohne `end` endet er vor dem nächsten.
                     e.zeilen.1 = zeile.nummer.saturating_sub(1);
@@ -557,6 +557,14 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
                 });
             }
             "end" => im_baustein = false,
+            // Ein Anschluss mit Art braucht die Art wie ein Teil seinen Baustein.
+            "port" if im_baustein => {
+                if let Some((_, danach)) = crate::lesen::buendelzeile(zeile.rest)
+                    && let Some(e) = eigene.last_mut()
+                {
+                    e.teile.push(gefaltet(erstes_wort(danach).0).into_owned());
+                }
+            }
             "part" if im_baustein => {
                 if let Ok(kopf) = crate::baustein::lies_teil_kopf(zeile.rest)
                     && let Some(e) = eigene.last_mut()
