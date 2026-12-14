@@ -1682,9 +1682,14 @@ fn lies_bereich(
     // Kataloge: Ihre Spalten sind jetzt alle angelegt, ihre Auswahlen stehen vor den Teilen.
     // Spalten mit Formeln entstehen erst nach den Teilen: Formeln dürfen ihre Größen nennen.
     let mut offene_tabellen = Vec::new();
+    let mut offene_ketten = Vec::new();
+    let tabellen: HashSet<String> = kataloge
+        .iter()
+        .map(|(kopf, _)| gefaltet(tabellenkopf(kopf.rest).0).into_owned())
+        .collect();
     for (kopf, reihen) in kataloge {
         let mut zeilenfehler = Vec::new();
-        let ergebnis = lies_katalog(kopf.rest, reihen, bauer, &mut zeilenfehler);
+        let ergebnis = lies_katalog(kopf.rest, reihen, &tabellen, bauer, &mut zeilenfehler);
         let katalog = tabellenkopf(kopf.rest).0;
         for (fehler, gemeint) in zeilenfehler {
             if let Some(zeile) = gemeint {
@@ -1699,7 +1704,8 @@ fn lies_bereich(
             }
             andere => andere.flatten(),
         };
-        if let Some((id, name, reihen, offen)) = gelesen {
+        if let Some(((id, name, reihen, offen), ketten)) = gelesen {
+            offene_ketten.extend(ketten.into_iter().map(|k| (id, k)));
             let reihen = reihen.as_slice();
             let letzte = reihen.last().map_or(kopf.nummer, |z| z.nummer);
             let fundort = sammler.fundort(name, kopf.nummer, letzte);
@@ -1716,6 +1722,12 @@ fn lies_bereich(
             for (_, block) in spalten {
                 bauer.fundort(Element::Block(block), fundort.clone());
             }
+        }
+    }
+    // Tabellen als Spalten: Jetzt sind alle Tabellen der Datei angelegt.
+    for (aussen, kette) in &offene_ketten {
+        if let Err(fehler) = verkette(*aussen, kette, bauer) {
+            sammler.melde(fehler)?;
         }
     }
     // Zweiter Durchgang: Teile in der Reihenfolge der Datei. Ein Teil darf beim
@@ -2011,6 +2023,7 @@ pub(crate) fn tabellenzeile(ganz: &str) -> (&str, Option<&str>) {
 }
 
 /// Eine Spalte einer gelesenen Tabelle: ihre Größe und die Einheit im Kopf.
+#[derive(Clone, Copy)]
 struct Kopfspalte<'a> {
     groesse: GroesseId,
     /// Die Einheit im Kopf, wie sie dasteht.
@@ -2025,6 +2038,8 @@ enum Zellwert<'a> {
     /// Eine Formel über Größen des Modells, wie sie dasteht; sie wird gelesen, wenn alle
     /// Größen (auch die der Teile) angelegt sind.
     Formel(&'a str),
+    /// Der Name einer Zeile einer anderen Tabelle (in einer Spalte, die eine Tabelle ist).
+    Zeile(&'a str),
 }
 
 /// Ob ein Fehler beim Lesen einer Zahl heißt, dass dort eine Formel über Größen steht.
@@ -2081,7 +2096,7 @@ fn lies_zelle<'a>(
 fn lies_katalogzeile<'a>(
     reihe: &Zeile<'a>,
     katalog: &str,
-    spalten: &[Kopfspalte<'_>],
+    spalten: &[Option<Kopfspalte<'_>>],
     bauer: &ModellBauer,
 ) -> Result<(Geschrieben<'a>, Vec<Zellwert<'a>>), Roh<'a>> {
     let ganz = reihe.ganz;
@@ -2133,7 +2148,10 @@ fn lies_katalogzeile<'a>(
     let werte = texte
         .iter()
         .zip(spalten)
-        .map(|(text, spalte)| lies_zelle(text, spalte, bauer))
+        .map(|(text, spalte)| match spalte {
+            Some(spalte) => lies_zelle(text, spalte, bauer),
+            None => Ok(Zellwert::Zeile(text)),
+        })
         .collect::<Result<Vec<_>, _>>()?;
     Ok((zeile, werte))
 }
@@ -2161,14 +2179,63 @@ pub(crate) fn zellen_von(text: &str) -> impl Iterator<Item = &str> {
     stuecke.into_iter().map(str::trim).filter(|e| !e.is_empty())
 }
 
-/// Ein gelesener Katalog: die Kennung seiner Auswahl, sein Name, seine guten Zeilen und,
+/// Eine gebaute Tabelle: die Kennung ihrer Auswahl, ihr Name, ihre guten Zeilen und,
 /// wenn eine Spalte Formeln hat, die Spalten, die erst nach den Teilen entstehen.
-type GelesenerKatalog<'a> = (
+type GebauteTabelle<'a> = (
     AuswahlId,
     &'a str,
     Vec<Zeile<'a>>,
     Option<OffeneSpalten<'a>>,
 );
+
+/// Ein gelesener Katalog: die gebaute Tabelle und ihre Spalten, die Tabellen sind; sie
+/// werden verkettet, wenn alle Tabellen angelegt sind.
+type GelesenerKatalog<'a> = (GebauteTabelle<'a>, Vec<OffeneKette<'a>>);
+
+/// Eine Spalte einer Tabelle, die selbst eine Tabelle ist (`variants Ausführung: Form`):
+/// Ihre Zellen nennen Zeilen der inneren Tabelle.
+struct OffeneKette<'a> {
+    /// Die Stelle der Spalte im Kopf, ab 0, unter allen Spalten.
+    stelle: usize,
+    /// Der Name der inneren Tabelle, wie er im Kopf steht.
+    innen: &'a str,
+    /// Je gute Zeile der äußeren Tabelle die Zelle dieser Spalte.
+    zellen: Vec<&'a str>,
+}
+
+/// Macht eine gelesene Tabellenspalte zur Kette: Jede Zelle muss eine Zeile der inneren
+/// Tabelle nennen. Fehlt die innere Tabelle (sie hat dann ihren eigenen Fehler), bleibt
+/// die Spalte ohne Wirkung.
+fn verkette<'a>(
+    aussen: AuswahlId,
+    kette: &OffeneKette<'a>,
+    bauer: &mut ModellBauer,
+) -> Result<(), Roh<'a>> {
+    let Some(innen) = bauer.auswahl_id(&gefaltet(kette.innen)) else {
+        return Ok(());
+    };
+    let Some(tabelle) = bauer.auswahl_von(innen) else {
+        return Ok(());
+    };
+    let mut zeilen = Vec::with_capacity(kette.zellen.len());
+    for zelle in &kette.zellen {
+        let name = zeilenname(zelle)?;
+        let gesucht = gefaltet(name.name);
+        let Some(nummer) = tabelle.zeilen().iter().position(|z| **z == *gesucht) else {
+            return Err(roh(
+                name.stueck,
+                LeseUrsache::UnbekannteAuswahlzeile {
+                    auswahl: tabelle.name().to_owned(),
+                    zeile: gesucht.into_owned(),
+                },
+            ));
+        };
+        zeilen.push(nummer);
+    }
+    bauer
+        .kette(aussen, innen, kette.stelle, zeilen)
+        .map_err(|f| roh(kette.innen, f))
+}
 
 /// Die Spalten einer Tabelle mit Formeln: Ihre Auswahl ist angelegt, ihre Spalten
 /// entstehen, wenn alle Größen bekannt sind ([`spalten_mit_formeln`]).
@@ -2217,7 +2284,7 @@ fn spalten_mit_formeln<'a>(
             let werte = zellen
                 .map(|z| match z {
                     Zellwert::Zahl(x, _) => *x,
-                    Zellwert::Formel(_) => f64::NAN,
+                    Zellwert::Formel(_) | Zellwert::Zeile(_) => f64::NAN,
                 })
                 .collect();
             inhalte.push((*groesse, crate::modell::Spalteninhalt::Werte(werte)));
@@ -2229,7 +2296,9 @@ fn spalten_mit_formeln<'a>(
             // Kopfs, ohne beide gilt sie gegenüber der Spaltengröße in deren Einheit.
             let gelesen = match zelle {
                 Zellwert::Zahl(x, text) => Ok(zahl_der_zelle(*x, text, *kopfeinheit)),
-                Zellwert::Formel(text) => formel(&|n| bauer.groesse_id(n), text, Seite::Rechts),
+                Zellwert::Formel(text) | Zellwert::Zeile(text) => {
+                    formel(&|n| bauer.groesse_id(n), text, Seite::Rechts)
+                }
             };
             match gelesen {
                 Ok(f) => formeln.push(f),
@@ -2274,14 +2343,25 @@ fn spalten_mit_formeln<'a>(
 fn lies_katalog<'a>(
     kopf: &'a str,
     reihen: &[Zeile<'a>],
+    tabellen: &HashSet<String>,
     bauer: &mut ModellBauer,
     zeilenfehler: &mut Vec<(Roh<'a>, Option<String>)>,
 ) -> Result<Option<GelesenerKatalog<'a>>, Roh<'a>> {
     let (name, text) = tabellenkopf(kopf);
     let text = text.unwrap_or_default();
-    let mut spalten = Vec::new();
-    for eintrag in eintraege(text) {
+    // Je Spalte des Kopfs: eine Größe oder (`None`) eine andere Tabelle.
+    let mut spalten: Vec<Option<Kopfspalte<'a>>> = Vec::new();
+    let mut tabellenspalten = Vec::new();
+    for (stelle, eintrag) in eintraege(text).enumerate() {
         let (groesse, einheit) = tabellenspalte(eintrag);
+        if einheit.is_none()
+            && bauer.groesse_id(groesse).is_none()
+            && tabellen.contains(gefaltet(groesse).as_ref())
+        {
+            spalten.push(None);
+            tabellenspalten.push((stelle, groesse));
+            continue;
+        }
         let id = bauer.groesse_id(groesse).ok_or_else(|| {
             roh(
                 groesse,
@@ -2310,10 +2390,10 @@ fn lies_katalog<'a>(
                 )
             })?;
         }
-        spalten.push(Kopfspalte {
+        spalten.push(Some(Kopfspalte {
             groesse: id,
             einheit,
-        });
+        }));
     }
     let katalog = gefaltet(name);
     let mut eintraege_: Vec<(String, Vec<Zellwert<'a>>)> = Vec::with_capacity(reihen.len());
@@ -2357,9 +2437,45 @@ fn lies_katalog<'a>(
             _ => name,
         }
     };
-    baue_tabelle(name, gute, &spalten, eintraege_, bauer)
+    let (eintraege_, ketten) = trenne_ketten(eintraege_, &tabellenspalten);
+    let groessen: Vec<Kopfspalte<'a>> = spalten.into_iter().flatten().collect();
+    baue_tabelle(name, gute, &groessen, eintraege_, bauer)
         .map_err(|f| roh(stueck(&f), f))
-        .map(Some)
+        .map(|t| Some((t, ketten)))
+}
+
+/// Die Zellen der Tabellenspalten (an `tabellenspalten`: Stelle und Name der inneren
+/// Tabelle) gehen in ihre Ketten; der Rest jeder Zeile baut die Tabelle.
+fn trenne_ketten<'a>(
+    eintraege_: Vec<(String, Vec<Zellwert<'a>>)>,
+    tabellenspalten: &[(usize, &'a str)],
+) -> (Vec<(String, Vec<Zellwert<'a>>)>, Vec<OffeneKette<'a>>) {
+    let mut ketten: Vec<OffeneKette<'a>> = tabellenspalten
+        .iter()
+        .map(|&(stelle, innen)| OffeneKette {
+            stelle,
+            innen,
+            zellen: Vec::with_capacity(eintraege_.len()),
+        })
+        .collect();
+    let eintraege_ = eintraege_
+        .into_iter()
+        .map(|(n, zellen)| {
+            let mut werte = Vec::with_capacity(zellen.len());
+            for (stelle, zelle) in zellen.into_iter().enumerate() {
+                match zelle {
+                    Zellwert::Zeile(text) => {
+                        if let Some(k) = ketten.iter_mut().find(|k| k.stelle == stelle) {
+                            k.zellen.push(text);
+                        }
+                    }
+                    andere => werte.push(andere),
+                }
+            }
+            (n, werte)
+        })
+        .collect();
+    (eintraege_, ketten)
 }
 
 /// Legt eine gelesene Tabelle an: ohne Spalten oder mit einer Formel nur ihre Auswahl
@@ -2370,7 +2486,7 @@ fn baue_tabelle<'a>(
     spalten: &[Kopfspalte<'a>],
     eintraege_: Vec<(String, Vec<Zellwert<'a>>)>,
     bauer: &mut ModellBauer,
-) -> Result<GelesenerKatalog<'a>, ModellFehler> {
+) -> Result<GebauteTabelle<'a>, ModellFehler> {
     let mit_formeln = eintraege_
         .iter()
         .any(|(_, z)| z.iter().any(|z| matches!(z, Zellwert::Formel(_))));
@@ -2395,7 +2511,7 @@ fn baue_tabelle<'a>(
                 .into_iter()
                 .map(|z| match z {
                     Zellwert::Zahl(x, _) => x,
-                    Zellwert::Formel(_) => f64::NAN,
+                    Zellwert::Formel(_) | Zellwert::Zeile(_) => f64::NAN,
                 })
                 .collect();
             (n, werte)

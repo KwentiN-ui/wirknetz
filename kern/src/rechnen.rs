@@ -1425,6 +1425,10 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// [`RechenFehler::AusserhalbBereich`] für eine bekannte Größe außerhalb ihres Bereichs,
     /// [`RechenFehler::NichtEndlich`] oder [`RechenFehler::NichtPositiv`] für einen
     /// unbrauchbaren Wert.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Werte, Maße, Grenzen und Wahlen des Orts in einem Durchgang"
+    )]
     pub fn neu(frage: &'f GepruefteFrage<'m>, belegung: &Belegung) -> Result<Self, RechenFehler> {
         let modell = frage;
         let anzahl_bekannt = frage.bekannt_im_ausschnitt().len();
@@ -1510,6 +1514,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                     })
             })
             .collect::<Result<Vec<(AuswahlId, usize)>, _>>()?;
+        let wahlen = modell.modell().mit_abgeleiteten(&wahlen); // samt Tabellenspalten
         // Schließt eine feste Wahl Fälle aus, ist die Frage nur für ihre Zeile gebaut.
         if wahlen.iter().any(|&(a, z)| !frage.gilt_mit_wahl(a, z)) {
             return Err(RechenFehler::intern());

@@ -611,6 +611,12 @@ pub(crate) fn zeilenwahl(
         .auswahl(id)
         .and_then(|a| a.zeile(w.zeile.als_str()))
         .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Zeile(w.clone())))?;
+    if let Some(durch) = modell.bestimmt_durch(id) {
+        return Err(FrageFehler::BestimmteTabelle {
+            auswahl: w.auswahl.clone(),
+            durch: protokoll::AuswahlName::neu(modell.auswahl(durch).map_or("", |a| a.name())),
+        });
+    }
     Ok((id, zeile))
 }
 

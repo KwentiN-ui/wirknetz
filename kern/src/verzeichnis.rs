@@ -1477,6 +1477,8 @@ impl Verzeichnis {
         let mut aktuell = Some(0);
         // Der Katalog oder die Auswahl hinter `je`, deren Werte die Zeilen nennen.
         let mut auswahl: Option<usize> = None;
+        // Je Spalte der Tabelle darüber: die Tabelle, wenn die Spalte eine ist.
+        let mut tabellenspalten: Vec<Option<usize>> = Vec::new();
         // Der Kopf (`faelle`, `stufen`), unter dem die Zeilen einer Frage gerade stehen.
         let mut tabelle: Option<Fragewort> = None;
         for (z, reihe) in gang(text) {
@@ -1490,7 +1492,14 @@ impl Verzeichnis {
                     }
                     // Eine Zelle mit Formel nennt Größen; Einheiten in `[...]` nicht.
                     if let (Some(bereich), Some(zellen)) = (aktuell, zellen) {
-                        for zelle in crate::lesen::zellen_von(zellen) {
+                        for (k, zelle) in crate::lesen::zellen_von(zellen).enumerate() {
+                            // Eine Spalte, die eine Tabelle ist: Die Zelle nennt deren Zeile.
+                            if let Some(Some(innen)) = tabellenspalten.get(k) {
+                                if let Some(w) = self.wert_im_text(*innen, zelle) {
+                                    self.vermerke(w, z.stelle(0, zelle));
+                                }
+                                continue;
+                            }
                             for stueck in ohne_einheiten(zelle) {
                                 self.formel(bereich, &z, stueck);
                             }
@@ -1682,8 +1691,19 @@ impl Verzeichnis {
                     let e = name_in(self, name);
                     fest(self, e, name);
                     auswahl = e;
+                    tabellenspalten.clear();
                     if let Some(spalten) = spalten {
                         self.formel(bereich, &z, spalten);
+                        for spalte in crate::lesen::zellen_von(spalten) {
+                            let e =
+                                name_in(self, crate::lesen::tabellenspalte(spalte).0).filter(|e| {
+                                    matches!(
+                                        self.eintraege.get(*e).map(|e| &e.info),
+                                        Some(Info::Auswahl { .. })
+                                    )
+                                });
+                            tabellenspalten.push(e);
+                        }
                     }
                 }
                 "block" | "cases" | "steps" | "curve" => {

@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 use std::fmt::Write;
 
-use super::{Groesse, Inhalt, Modell, Wertemenge};
+use super::{Groesse, Inhalt, Katalog, Kette, Modell, Wertemenge};
 use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
 use crate::id::{AuswahlId, Ebene, GroesseId, Kennung};
@@ -404,59 +404,67 @@ impl<E: Ebene> Modell<E> {
         if auswahl.name.contains('.') {
             return None;
         }
-        let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == id) else {
+        let katalog = self.kataloge.iter().find(|k| k.auswahl == id);
+        let mut ketten: Vec<&Kette<E>> = self.ketten.iter().filter(|k| k.aussen == id).collect();
+        ketten.sort_by_key(|k| k.stelle);
+        let groessenspalten = katalog.map_or(0, |k| k.spalten.len());
+        if groessenspalten == 0 && ketten.is_empty() {
             let mut text = format!("variants {}", auswahl.name);
             for zeile in auswahl.zeilen.iter() {
                 let _ = write!(text, "\n  {}", geschrieben(zeile));
             }
             return Some(text);
-        };
+        }
+        // Die Reihenfolge der Spalten: Tabellen an ihrer Stelle, Größen in die Lücken.
+        let anzahl = groessenspalten + ketten.len();
+        let mut reihenfolge: Vec<Option<Spaltenart<'_, E>>> = vec![None; anzahl];
+        for kette in &ketten {
+            if let Some(platz) = reihenfolge.get_mut(kette.stelle) {
+                *platz = Some(Spaltenart::Tabelle(kette));
+            }
+        }
+        let mut groessen = 0..groessenspalten;
+        for platz in &mut reihenfolge {
+            if platz.is_none() {
+                *platz = groessen.next().map(Spaltenart::Groesse);
+            }
+        }
+        // Was keinen Platz fand (Stellen außerhalb), kommt hinten an.
+        let mut spalten: Vec<Spaltenart<'_, E>> = reihenfolge.into_iter().flatten().collect();
+        spalten.extend(groessen.map(Spaltenart::Groesse));
+        for kette in &ketten {
+            if !spalten
+                .iter()
+                .any(|s| matches!(s, Spaltenart::Tabelle(k) if std::ptr::eq(*k, *kette)))
+            {
+                spalten.push(Spaltenart::Tabelle(kette));
+            }
+        }
         // Der Kopf mit der Einheit je Spalte, wie sie dastand; die Werte stehen im Modell
         // in der Einheit der Größe und werden in die des Kopfs zurückgerechnet.
-        let mut kopf = Vec::with_capacity(katalog.spalten.len());
-        let mut zurueck = Vec::with_capacity(katalog.spalten.len());
-        for (k, (g, _)) in katalog.spalten.iter().enumerate() {
-            let name = self.groessen.get(*g)?.name.as_str();
-            let einheit = katalog.spalteneinheit(k);
-            kopf.push(einheit.map_or_else(|| name.to_owned(), |e| format!("{name} [{e}]")));
-            let umrechnung = einheit.and_then(|e| {
-                let von = crate::einheit::lies(e).ok()?;
-                self.groessen.get(*g)?.gelesene_einheit()?.nach(&von)
+        let mut kopf = Vec::with_capacity(spalten.len());
+        for spalte in &spalten {
+            kopf.push(match spalte {
+                Spaltenart::Groesse(k) => {
+                    let katalog = katalog?;
+                    let name = self.groessen.get(katalog.spalten.get(*k)?.0)?.name.as_str();
+                    katalog
+                        .spalteneinheit(*k)
+                        .map_or_else(|| name.to_owned(), |e| format!("{name} [{e}]"))
+                }
+                Spaltenart::Tabelle(kette) => self.auswahlen.get(kette.innen)?.name.clone(),
             });
-            zurueck.push(umrechnung);
         }
         let mut text = format!("variants {}: {}", auswahl.name, kopf.join(", "));
         for (nummer, zeile) in auswahl.zeilen.iter().enumerate() {
-            let werte: Vec<String> = katalog
-                .spalten
+            let werte: Vec<String> = spalten
                 .iter()
-                .zip(&zurueck)
-                .enumerate()
-                .filter_map(|(k, ((_, b), umrechnung))| {
-                    let kopfeinheit = katalog.spalteneinheit(k);
-                    let in_kopfeinheit = |w: f64| zahl(umrechnung.map_or(w, |u| u.wert(w)));
-                    match &self.bloecke.get(*b)?.inhalt {
-                        Inhalt::Katalogspalte { werte, .. } => {
-                            werte.get(nummer).map(|w| in_kopfeinheit(*w))
-                        }
-                        // Eine Spalte mit Formeln: der Fall dieser Zeile.
-                        Inhalt::Faelle(faelle) => {
-                            let fall = faelle.faelle().iter().find(|f| {
-                                matches!(f.bedingung(), Bedingung::Wenn { ist, .. }
-                                    if ist.iter().any(|w| w.zeile == nummer))
-                            })?;
-                            // Eine Zahl in der Einheit des Kopfs steht ohne sie da.
-                            Some(match (fall.rechts(), kopfeinheit) {
-                                (
-                                    Ausdruck::ZahlMitEinheit {
-                                        zahl: z, einheit, ..
-                                    },
-                                    Some(e),
-                                ) if **einheit == *e => zahl(*z),
-                                (formel, _) => self.formel(formel),
-                            })
-                        }
-                        _ => None,
+                .filter_map(|spalte| match spalte {
+                    Spaltenart::Groesse(k) => self.katalogzelle(katalog?, *k, nummer),
+                    Spaltenart::Tabelle(kette) => {
+                        let innen = self.auswahlen.get(kette.innen)?;
+                        let z = innen.zeilen.get(*kette.zeilen.get(nummer)?)?;
+                        Some(geschrieben(z).into_owned())
                     }
                 })
                 .collect();
@@ -464,4 +472,47 @@ impl<E: Ebene> Modell<E> {
         }
         Some(text)
     }
+
+    /// Die Zelle der Größenspalte `k` eines Katalogs in Zeile `nummer`, in der Einheit des
+    /// Kopfs.
+    fn katalogzelle(&self, katalog: &Katalog<E>, spalte: usize, nummer: usize) -> Option<String> {
+        let (groesse, block) = katalog.spalten.get(spalte)?;
+        let kopfeinheit = katalog.spalteneinheit(spalte);
+        let umrechnung = kopfeinheit.and_then(|e| {
+            let von = crate::einheit::lies(e).ok()?;
+            self.groessen.get(*groesse)?.gelesene_einheit()?.nach(&von)
+        });
+        let in_kopfeinheit = |w: f64| zahl(umrechnung.map_or(w, |u| u.wert(w)));
+        match &self.bloecke.get(*block)?.inhalt {
+            Inhalt::Katalogspalte { werte, .. } => werte.get(nummer).map(|w| in_kopfeinheit(*w)),
+            // Eine Spalte mit Formeln: der Fall dieser Zeile.
+            Inhalt::Faelle(faelle) => {
+                let fall = faelle.faelle().iter().find(|f| {
+                    matches!(f.bedingung(), Bedingung::Wenn { ist, .. }
+                        if ist.iter().any(|w| w.zeile == nummer))
+                })?;
+                // Eine Zahl in der Einheit des Kopfs steht ohne sie da.
+                Some(match (fall.rechts(), kopfeinheit) {
+                    (
+                        Ausdruck::ZahlMitEinheit {
+                            zahl: wert,
+                            einheit,
+                            ..
+                        },
+                        Some(kopf),
+                    ) if **einheit == *kopf => zahl(*wert),
+                    (formel, _) => self.formel(formel),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Eine Spalte einer geschriebenen Tabelle: die Nummer einer Größenspalte des Katalogs oder
+/// eine Tabelle als Spalte.
+#[derive(Clone, Copy)]
+enum Spaltenart<'a, E: Ebene> {
+    Groesse(usize),
+    Tabelle(&'a Kette<E>),
 }

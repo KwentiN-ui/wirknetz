@@ -421,6 +421,14 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "variants Form: A, I\n  Rohr: area(Rohr), inertia_x(Rohr)\n  Kreis: area(Kreis), inertia_x(Kreis)",
             },
             Eintrag {
+                titel: zwei!("Tabelle als Spalte", "Table as a column"),
+                satz: zwei!(
+                    "Eine Spalte darf eine andere Tabelle sein; die Zeile der äußeren wählt die Zeilen der inneren.",
+                    "A column may be another table; the row of the outer one picks the rows of the inner ones."
+                ),
+                text: "variants Ausführung: Form, Werkstoff, t [mm]\n  leicht: Rohr, S355, 2\n  schwer: Platte, S235, 10",
+            },
+            Eintrag {
                 titel: zwei!(
                     "Variantentabelle ohne Spalten",
                     "Variant table without columns"

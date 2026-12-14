@@ -269,10 +269,13 @@ impl Wirkungen {
                 schritte.push(schritt);
             }
         }
+        // Eine Tabelle, die Spalte einer anderen ist, wechselt nur mit der äußeren.
+        let modell = frage.modell();
         let wahlen = loesung
             .ort()
             .wahlen()
             .iter()
+            .filter(|(auswahl, _)| modell.bestimmt_durch(*auswahl).is_none())
             .map(|&(auswahl, gewaehlt)| wahlwirkung(loesung, auswahl, gewaehlt))
             .collect::<Result<_, _>>()?;
         Ok(Self { schritte, wahlen })
