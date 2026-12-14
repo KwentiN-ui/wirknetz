@@ -114,6 +114,8 @@ button.zuletzt-ordner:hover { background: var(--akzent-leise); }
 .dateiwahl-zeile.offen button { background: var(--akzent-leise); }
 .dateiwahl-zeile.offen .dateiwahl-name { font-weight: 600; color: var(--akzent-dunkel); }
 .dateiwahl-name { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dateiwahl-neu { display: flex; gap: 0.4rem; margin-top: 0.3rem; padding-top: 0.4rem; border-top: 1px solid var(--linie-leise); }
+.dateiwahl-neu input { flex: 1 1 auto; min-width: 0; }
 .dateiwahl-art { color: var(--blass); font-size: 11px; margin-left: auto; white-space: nowrap; }
 .fehlerzahl { font-size: 11px; color: var(--leise); white-space: nowrap; }
 .fehlerzahl.schlecht { color: var(--fehler); font-weight: 600; }
@@ -505,9 +507,9 @@ table.nachbarn td, table.nachbarn th { white-space: nowrap; }
 .finder-treffer button { flex: none; white-space: nowrap; }
 .finder-treffer.markiert { background: var(--akzent-leise); }
 .finder-art { flex: 0 0 5.5rem; font-size: 11px; text-transform: uppercase; color: var(--leise); }
-.finder-titel { font-weight: 600; min-width: 8rem; }
-.finder-zeichen { color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
-.finder-ort, .finder-grund-text { font-size: 12px; color: var(--leise); white-space: nowrap; }
+.finder-titel { font-weight: 600; min-width: 6rem; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-zeichen { color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 0 auto; min-width: 7rem; max-width: 18rem; }
+.finder-ort, .finder-grund-text { font-size: 12px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .finder-grund-text { font-style: italic; }
 .finder-hilfe { font-size: 11px; margin: 0.4rem 0 0; }
 .finder-leer { margin: 0.5rem; }

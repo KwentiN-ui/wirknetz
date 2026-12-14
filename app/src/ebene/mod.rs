@@ -381,12 +381,51 @@ pub fn Ebenenansicht(
                 if bearbeiten {
                     leiste::Bauleiste {}
                 }
+                if bearbeiten && lage.0.lage.knoten.is_empty() {
+                    LeereEbene {}
+                }
                 Lagebild { lage: lage.clone(), bearbeiten, werte }
                 if bearbeiten {
                     werkstatt::SymbolWerkstatt { lage: lage.clone() }
+                    p { class: "ebene-hilfe leise",
+                        {t!("Doppelklick: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z · Strg+K: suchen",
+                            "Double-click: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move · Shift: select several · Del · Ctrl+Z · Ctrl+K: search")}
+                    }
                 }
             }
         },
+    }
+}
+
+/// Hinweis über einer leeren Ebene: womit man anfängt.
+#[component]
+fn LeereEbene() -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    rsx! {
+        div { class: "meldung hinweis ebene-leer",
+            p {
+                {t!("Die Ebene ist noch leer. Lege die erste Größe an (oder beginne im Code); danach legt ein Doppelklick ins Bild weitere an, und eine Linie vom Punkt am Rand einer Größe zu einer anderen zieht einen Block.",
+                    "The level is still empty. Create the first quantity (or start in code); then a double-click in the picture creates more, and a line from the dot at the edge of a quantity to another one draws a block.")}
+            }
+            div { class: "zeile",
+                button {
+                    r#type: "button",
+                    class: "haupt",
+                    onclick: move |_| {
+                        let _ = aktion::oeffne(fenster, aktion::Dialog::NeueGroesse(aktion::Vorbelegt::default()));
+                    },
+                    {t!("Erste Größe anlegen", "Create the first quantity")}
+                }
+                button {
+                    r#type: "button",
+                    onclick: move |_| {
+                        let mut a = fenster.code.ansicht;
+                        a.set(crate::code::Mittelansicht::Code);
+                    },
+                    {t!("Im Code beginnen", "Start in code")}
+                }
+            }
+        }
     }
 }
 
