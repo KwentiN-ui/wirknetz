@@ -12,7 +12,7 @@ readdirSync("node_modules"); // bricht ab, wenn npm ci fehlt
 
 const kopf = `/* wirknetz Codeansicht (Desktop-App), gebaut mit esbuild ${lock.packages["node_modules/esbuild"].version} aus app/src/code/editor.\n * Gebündelt: ${pakete.join(", ")} */`;
 
-// Einziges JavaScript der App neben bruecke.js, eingebettet über include_str! in bruecke.rs.
+// JavaScript der Codeansicht neben bruecke.js (sonst nur app/src/ebene/kamera.js), eingebettet über include_str! in bruecke.rs.
 await build({
   entryPoints: ["src/app.js"],
   outfile: "../codemirror.js",

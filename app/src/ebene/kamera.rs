@@ -34,7 +34,14 @@ pub fn use_schnelle_kamera(fenster: Fensterzustand) -> String {
             if skript.send(json!({ "feld": feld })).is_err() {
                 return;
             }
-            while let Ok([x, y, zoom]) = skript.recv::<[f64; 3]>().await {
+            // Endet nur, wenn der Kanal zu ist; eine unlesbare Nachricht wird übersprungen.
+            while let Ok(nachricht) = skript.recv::<serde_json::Value>().await {
+                let Ok([x, y, zoom]) = serde_json::from_value::<[f64; 3]>(nachricht) else {
+                    continue;
+                };
+                if ![x, y, zoom].iter().all(|v| v.is_finite()) {
+                    continue;
+                }
                 let neu = Kamera::gesetzt(Schirmpunkt { x, y }, zoom);
                 let mut kamera = fenster.kamera;
                 if *kamera.peek() != neu {
