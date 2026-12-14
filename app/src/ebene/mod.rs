@@ -420,8 +420,8 @@ pub fn Ebenenansicht(
                 if bearbeiten {
                     werkstatt::SymbolWerkstatt { lage: lage.clone() }
                     p { class: "ebene-hilfe leise",
-                        {t!("Doppelklick: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z · Strg+K: suchen",
-                            "Double-click: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move · Shift: select several · Del · Ctrl+Z · Ctrl+K: search")}
+                        {t!("N: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z · Strg+K: suchen · Doppelklick ins Leere: alles zeigen",
+                            "N: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move · Shift: select several · Del · Ctrl+Z · Ctrl+K: search · double-click on empty space: show all")}
                     }
                 }
             }
@@ -436,8 +436,8 @@ fn LeereEbene() -> Element {
     rsx! {
         div { class: "meldung hinweis ebene-leer",
             p {
-                {t!("Die Ebene ist noch leer. Lege die erste Größe an (oder beginne im Code); danach legt ein Doppelklick ins Bild weitere an, und eine Linie vom Punkt am Rand einer Größe zu einer anderen zieht einen Block.",
-                    "The level is still empty. Create the first quantity (or start in code); then a double-click in the picture creates more, and a line from the dot at the edge of a quantity to another one draws a block.")}
+                {t!("Die Ebene ist noch leer. Lege die erste Größe an (oder beginne im Code); danach legt die Taste N weitere an, und eine Linie vom Punkt am Rand einer Größe zu einer anderen zieht einen Block.",
+                    "The level is still empty. Create the first quantity (or start in code); then the N key creates more, and a line from the dot at the edge of a quantity to another one draws a block.")}
             }
             div { class: "zeile",
                 button {
@@ -1082,11 +1082,22 @@ fn Lagebild(
             }
         }
     };
+    // Alles einpassen (⤢ und Doppelklick auf freien Grund).
+    let mut alles_zeigen = {
+        let u = b.umfang;
+        move || {
+            let (w, h) = *mass.peek();
+            kamera.set(Kamera::eingepasst(&u, w, h, RAND));
+        }
+    };
+    let alles = move |_| alles_zeigen();
     let doppelklick = {
         let lage = lage.clone();
         let treffer_bei = treffer_bei.clone();
         move |e: MouseEvent| {
+            // Doppelklick auf freien Grund setzt die Ansicht zurück.
             let Some(n) = treffer_bei(schirmpunkt(e.data().as_ref()), false).knoten() else {
+                alles_zeigen();
                 return;
             };
             match lage.0.lage.knoten.get(n).map(|k| &k.element) {
@@ -1119,13 +1130,6 @@ fn Lagebild(
             faktor,
         );
         kamera.set(neu);
-    };
-    let alles = {
-        let u = b.umfang;
-        move |_| {
-            let (w, h) = *mass.peek();
-            kamera.set(Kamera::eingepasst(&u, w, h, RAND));
-        }
     };
     let karte = (w > 0.0).then(|| Karte::neu(b, k, w, h)).flatten();
 

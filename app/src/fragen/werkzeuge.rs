@@ -173,7 +173,15 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                 for s in m.spalten.iter() {
                     {
                         let (b, z) = lesen::benannt(s, v.groesse(s));
-                        rsx! { th { key: "{s}", title: "{b}", "{z}" } }
+                        // Beschreibung über dem Zeichen; bei Platzmangel wird nur sie gekürzt.
+                        rsx! {
+                            th { key: "{s}", class: "spaltenkopf", title: "{b} {z}",
+                                if !b.is_empty() {
+                                    div { class: "kopf-beschreibung", "{b}" }
+                                }
+                                "{z}"
+                            }
+                        }
                     }
                 }
                 if mit_anteil {
