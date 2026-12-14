@@ -1324,7 +1324,7 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler, modell: Option<&Modell>) -> Fr
         StrukturFehler::FremdeKennung { .. }
         | StrukturFehler::FremderBlock { .. }
         | StrukturFehler::FremderZusatzblock { .. }
-        | StrukturFehler::Intern => FrageFehler::Intern { text },
+        | StrukturFehler::Intern(_) => FrageFehler::Intern { text },
     }
 }
 
@@ -1590,6 +1590,6 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
         // Mit einer anderen Zeile fehlt der Frage etwas: der Strukturfehler, mit der Zeile
         // vorn im Text.
         RechenFehler::ZeileUnbestimmt { grund, .. } => mit_text(struktur_fehler(grund, None), text),
-        RechenFehler::Intern => FrageFehler::Intern { text },
+        RechenFehler::Intern(_) => FrageFehler::Intern { text },
     }
 }
