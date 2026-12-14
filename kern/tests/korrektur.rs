@@ -406,7 +406,7 @@ fn korrekturen_aus_der_zeile() {
         Some((Korrektur::ZeileEntfernen { zeile: 2 }, _))
     ));
     // `\\` im Pfad.
-    let liste = korrekturen("use \"bibliothek\\stufe.wn\"\n", &bibliothek());
+    let liste = korrekturen("import \"bibliothek\\stufe.wn\": *\n", &bibliothek());
     assert_eq!(
         ersetzungen(&liste),
         [(Ersetzungsart::Schreibweise, "bibliothek/stufe.wn")]

@@ -179,8 +179,8 @@ impl fmt::Display for BausteinFehler {
             Self::UnbekannterBaustein { name } => {
                 schreibe!(
                     f,
-                    "Baustein \"{name}\" gibt es nicht; anlegen mit component {name} … end oder mit use \"datei.wn\" einbinden",
-                    "component \"{name}\" does not exist; define it with component {name} … end or include it with use \"file.wn\""
+                    "Baustein \"{name}\" gibt es nicht; anlegen mit component {name} … end oder holen mit import \"datei.wn\": {name}",
+                    "component \"{name}\" does not exist; define it with component {name} … end or get it with import \"file.wn\": {name}"
                 )
             }
             Self::BausteinSpaeter { name, zeile } => schreibe!(
@@ -370,7 +370,7 @@ pub(crate) struct Gliederung<'a> {
 
 /// Was in einem Baustein nicht stehen darf.
 pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
-    ["component", "point", "data", "uncertainty", "row", "use"];
+    ["component", "point", "data", "uncertainty", "row", "import"];
 
 /// Die Abschnitte, die bis zu ihrem `end` reichen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -892,9 +892,12 @@ fn finde_kreis<'a>(bausteine: &[RohBaustein<'a>], sicht: &Sicht) -> Option<(Vec<
                 .filter(|z| z.wort == "part")
                 .filter_map(|z| {
                     let kopf = lies_teil_kopf(z.rest).ok()?;
-                    let ziel = *index.get(gefaltet(kopf.baustein).as_ref())?;
+                    let name = gefaltet(kopf.baustein);
+                    let ziel = *index.get(name.as_ref())?;
                     let datei = bausteine.get(ziel)?.datei;
-                    sicht.sieht(b.datei, datei).then_some((ziel, kopf.baustein))
+                    sicht
+                        .sieht(b.datei, datei, &name)
+                        .then_some((ziel, kopf.baustein))
                 })
                 .collect()
         })
@@ -985,7 +988,7 @@ impl Vorlagen {
         let Some(vorlage) = Vorlage::neu(id, name, vorlage).map(Arc::new) else {
             return false;
         };
-        let sichtbar = self.sicht.sieht(Datei::HAUPT, *datei);
+        let sichtbar = self.sicht.sieht(Datei::HAUPT, *datei, name);
         *platz = Some(Arc::clone(&vorlage));
         self.liste
             .anhaengen(Baustein::neu(vorlage, fundort, sichtbar, symbol))
@@ -1009,7 +1012,9 @@ impl Vorlagen {
                     zeile: *steht,
                 })
             }
-            Some((d, _, Some(vorlage))) if self.sicht.sieht(datei, *d) => Ok(vorlage.as_ref()),
+            Some((d, _, Some(vorlage))) if self.sicht.sieht(datei, *d, &name) => {
+                Ok(vorlage.as_ref())
+            }
             Some(_) | None => Err(BausteinFehler::UnbekannterBaustein {
                 name: name.into_owned(),
             }),

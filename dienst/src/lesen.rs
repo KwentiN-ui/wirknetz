@@ -51,7 +51,7 @@ impl Ordnerquelle<'_> {
     }
 }
 
-/// Die Datei, die `gelesen` mit `use "<relativ>"` meint, als Pfad im Modellordner.
+/// Die Datei, die `gelesen` mit `import "<relativ>": …` meint, als Pfad im Modellordner.
 pub(crate) fn im_ordner_von(gelesen: &DateiPfad, relativ: &str) -> Option<DateiPfad> {
     DateiPfad::neu(&format!("{}{relativ}", gelesen.ordner())).ok()
 }

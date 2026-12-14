@@ -17,7 +17,9 @@ use std::collections::HashMap;
 use crate::Zielrichtung;
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
 use crate::baustein::VERBOTEN_IM_BAUSTEIN;
-use crate::bibliothek::{Quelle, ordner_von, relativ};
+use crate::bibliothek::{
+    IMPORT, Quelle, bausteine_in, loese_auf, ordner_von, relativ, zerlege_import,
+};
 use crate::bild::Bildart;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort};
 use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, ohne_kommentar};
@@ -63,7 +65,7 @@ pub enum Vorschlagsort {
     /// Hinter `is`, in der Zeile `per:` und in einem Punkt hinter `Auswahl =`: die Werte
     /// der Auswahl.
     Werte,
-    /// Hinter `use "`: die Dateien der Quelle.
+    /// Hinter `import "`: die Dateien der Quelle.
     Dateien,
     /// In den eckigen Klammern einer Größe: die Einheiten, die schon vorkommen.
     Einheiten,
@@ -886,7 +888,7 @@ impl Verzeichnis {
     }
 
     /// Die Vorschläge an einem Ort der gelesenen Datei, siehe [`crate::vorschlag`].
-    /// `quelle` nennt die Dateien für `use`.
+    /// `quelle` nennt die Dateien für `import`.
     #[must_use]
     #[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Zeile")]
     pub fn vorschlaege(&self, ort: Textort, quelle: &dyn Quelle) -> Vorschlaege {
@@ -1142,7 +1144,37 @@ impl Verzeichnis {
             };
         }
         let nach = rest.split_once(':').map(|(_, n)| n);
-        if wort == "use" {
+        if wort == IMPORT {
+            // Hinter `"…":` die Bausteine der Datei, die noch nicht dastehen.
+            if !in_text && pfad.is_none() {
+                let Ok(zeile) = zerlege_import(rest) else {
+                    return nichts;
+                };
+                let Some(liste) = rest.split_once(':').map(|(_, l)| l) else {
+                    return nichts;
+                };
+                let schon: Vec<String> = liste
+                    .split(',')
+                    .map(|n| gefaltet(n.trim()).into_owned())
+                    .collect();
+                let eigene = self.dateien().first().cloned().unwrap_or_default();
+                let Ok(ziel) = loese_auf(&ordner_von(&eigene), zeile.pfad) else {
+                    return nichts;
+                };
+                let text = self
+                    .dateien()
+                    .iter()
+                    .skip(1)
+                    .position(|d| *d == ziel)
+                    .and_then(|i| self.texte.get(i + 1));
+                let Some(text) = text else { return nichts };
+                let namen = bausteine_in(text)
+                    .into_iter()
+                    .filter(|n| !schon.contains(&gefaltet(n).into_owned()) || gefaltet(n) == gefaltet(glied))
+                    .map(|n| Vorschlag::wort(Vorschlagsart::Baustein, &n))
+                    .collect();
+                return fertig(Vorschlagsort::Bausteine, namen);
+            }
             let Some((_, pfad)) = vor.rsplit_once('"').filter(|_| in_text) else {
                 return nichts;
             };

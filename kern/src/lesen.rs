@@ -14,7 +14,7 @@
 //! data <Name>: a, b
 //! uncertainty <Name>: 0.25, -
 //! row <Name>: 21.5, 0.030±0.005
-//! use "<pfad>"
+//! import "<pfad>": <Baustein>, ...
 //! component <Name>
 //! part <name>: <Baustein> (innen = außen, ...)
 //! end
@@ -66,7 +66,7 @@
 //! `part`. Ein Teil verwendet einen Baustein, der vor ihm steht; seine Größen und Blöcke
 //! heißen dann `teil.name`. Gleichgesetzte Größen in Klammern sind die Größen außen. Pfade
 //! wie `s1.z1` stehen überall, wo ein Größenname steht. Den Baum der Teile und die
-//! Herkunft jeder Größe gibt das [`Modell`] heraus. Mit `use "pfad"` kommen Bausteine
+//! Herkunft jeder Größe gibt das [`Modell`] heraus. Mit `import "pfad": …` kommen Bausteine
 //! aus anderen Dateien dazu ([`crate::bibliothek`], [`lies_modell_mit`]).
 //!
 //! Die Schlüsselwörter sind englisch ([`schluesselwoerter`]). Namen dürfen Umlaute und griechische
@@ -104,7 +104,7 @@ pub const ZEILENANFAENGE: [&str; 19] = [
     "data",
     "uncertainty",
     "row",
-    "use",
+    "import",
     "component",
     "question",
     "symbol",
@@ -394,7 +394,7 @@ pub enum LeseUrsache {
     Modell(ModellFehler),
     /// Fehler an Bausteinen und Teilen.
     Baustein(BausteinFehler),
-    /// Fehler an `use` und genutzten Dateien.
+    /// Fehler an `import` und genutzten Dateien.
     Nutze(NutzeFehler),
     /// Fehler am Abschnitt `symbol`.
     Symbol(SymbolFehler),
@@ -1143,7 +1143,7 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
     }
 }
 
-/// Liest ein Modell aus dem Textformat. Eine `use`-Zeile ist hier ein Fehler (die Datei
+/// Liest ein Modell aus dem Textformat. Eine `import`-Zeile ist hier ein Fehler (die Datei
 /// fehlt), siehe [`lies_modell_mit`].
 ///
 /// # Errors
@@ -1154,11 +1154,11 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
     lies_modell_mit(text, &KeineQuelle)
 }
 
-/// Liest ein Modell, das mit `use` Bausteine aus anderen Dateien verwendet; deren Text
+/// Liest ein Modell, das mit `import` Bausteine aus anderen Dateien verwendet; deren Text
 /// kommt aus `quelle` ([`crate::bibliothek`]).
 ///
 /// # Errors
-/// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `use`-Zeilen zuerst. Den
+/// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `import`-Zeilen zuerst. Den
 /// Pfad zur Datei eines Fehlers nennt [`lies_modell_alles_mit`].
 pub fn lies_modell_mit(text: &str, quelle: &dyn Quelle) -> Result<Modell, LeseFehler> {
     let Gelesen { modell, fehler, .. } = lies(text, "", quelle, Modus::Erster, Fehlend::Fehlt);
@@ -1204,7 +1204,7 @@ pub(crate) fn lies_modell_alles_gehalten(text: &str, pfad: &str, quelle: &dyn Qu
 }
 
 /// Wie [`lies_modell_alles_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel von
-/// `quelle`: Ihre `use`-Zeilen gelten relativ zu ihrem Ordner, die Pfade in
+/// `quelle`: Ihre `import`-Zeilen gelten relativ zu ihrem Ordner, die Pfade in
 /// [`Gelesen::dateien`] zählen ab der Wurzel.
 pub(crate) fn lies_modell_alles_in(text: &str, pfad: &str, quelle: &dyn Quelle) -> Gelesen {
     lies_alles_in(text, pfad, quelle, Fehlend::Fehlt)
@@ -1257,7 +1257,7 @@ type Gegliedert<'a> = (
 
 /// Teilt jede Datei in Bausteine und Zeilen außerhalb. Gibt die Bausteine aller Dateien
 /// (jede Datei nach denen, die sie nutzt) und die Zeilen der gelesenen Datei außerhalb von
-/// Bausteinen. Eine genutzte Datei darf außerhalb von Bausteinen nur `use` enthalten; ein
+/// Bausteinen. Von einer importierten Datei zählen nur die gebrauchten Bausteine; ein
 /// Baustein, dessen Name schon in einer anderen Datei vorkommt, fällt weg.
 fn gliedere_alle<'a>(
     ladung: &'a Ladung<'_>,
@@ -1272,41 +1272,22 @@ fn gliedere_alle<'a>(
         let Some(datei) = ladung.dateien.get(nummer) else {
             continue;
         };
-        let zeilen = zerlege(&datei.text, Datei(nummer));
+        let mut zeilen = zerlege(&datei.text, Datei(nummer));
+        if nummer != Datei::HAUPT.nummer() {
+            // Von einer importierten Datei nur die Zeilen der gebrauchten Bausteine.
+            zeilen.retain(|z| datei.in_gebrauchtem(z.nummer));
+        }
         let gliederung = baustein::gliedere(&zeilen, sammler)?;
         if nummer == Datei::HAUPT.nummer() {
             wurzel = gliederung.wurzel;
             fragen = gliederung.fragen;
             werkzeuge = gliederung.werkzeuge;
-        } else {
-            for werkzeug in &gliederung.werkzeuge {
-                sammler.melde(roh(
-                    werkzeug.kopf.wort,
-                    NutzeFehler::NurBausteine {
-                        wort: werkzeug.kopf.wort.to_owned(),
-                    },
-                ))?;
-            }
-            for frage in &gliederung.fragen {
-                sammler.melde(roh(
-                    frage.kopf.wort,
-                    NutzeFehler::NurBausteine {
-                        wort: frage.kopf.wort.to_owned(),
-                    },
-                ))?;
-            }
-            for zeile in &gliederung.wurzel {
-                if zeile.wort != "use" {
-                    sammler.melde(roh(
-                        zeile.wort,
-                        NutzeFehler::NurBausteine {
-                            wort: zeile.wort.to_owned(),
-                        },
-                    ))?;
-                }
-            }
         }
         for gelesen in gliederung.bausteine {
+            // Von einer importierten Datei nur, was das Modell braucht.
+            if nummer != Datei::HAUPT.nummer() && !ladung.braucht(nummer, &gelesen.name) {
+                continue;
+            }
             if let Some(&erste) = herkunft.get(&gelesen.name) {
                 let pfad = ladung
                     .dateien
@@ -1516,7 +1497,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 kataloge.push((*zeile, zeilen.get(anfang..naechste).unwrap_or_default()));
             }
             "block" | "part" | "point" | "data" | "uncertainty" | "row" | "cases" | "steps"
-            | "curve" | "use" => {}
+            | "curve" | "import" => {}
             _ if Fallzeile::von(zeile.wort).is_some() || ist_stuetzpunkt(zeile.wort) => {}
             andere => sammler.melde(roh(
                 zeile.wort,
@@ -1784,7 +1765,7 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "symbol"
             | "question"
             | "end"
-            | "use"
+            | "import"
     ) || Fallzeile::von(wort).is_some()
         || ist_stuetzpunkt(wort)
         || crate::werkzeug::Werkzeugart::von(wort).is_some()

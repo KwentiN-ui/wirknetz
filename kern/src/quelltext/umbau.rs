@@ -24,7 +24,6 @@ use super::{
     Aenderungsfehler, Elementart, Quelltext, Schluessel, Stueck, Stueckart, gliedere, rohzeilen,
 };
 use crate::ausdruck::gefaltet;
-use crate::bibliothek::{ordner_von, relativ};
 use crate::bild::{Bildart, Hinweis, Hinweisursache};
 use crate::formatieren::EINRUECKUNG;
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort};
@@ -1139,7 +1138,7 @@ impl Quelltext {
     /// Größe außen keine eigenen hat. Anschlüsse werden Größen. Verweise von außen
     /// (`s2.d1`) nennen den neuen Namen. Ein Baustein aus einer genutzten Datei wird als
     /// Kopie aufgelöst, seine Datei bleibt unberührt; verwendet er Bausteine aus Dateien, die
-    /// diese Datei nicht nutzt, kommen deren `use`-Zeilen dazu.
+    /// diese Datei nicht nutzt, kommen deren `import`-Zeilen dazu.
     ///
     /// # Errors
     /// [`Umbaufehler::Befehl`] für die Ebene und das Teil
@@ -1466,9 +1465,9 @@ impl Quelltext {
                 if let Some(pfad) = pfad
                     && !pfad.is_empty()
                     && *pfad != self.pfad
-                    && !neu.nutzt(pfad)
+                    && !neu.importiert(pfad, baustein)
                 {
-                    neu.fuege_nutze_ein(&relativ(&ordner_von(&self.pfad), pfad), &bibliothek)?;
+                    neu.importiere(pfad, baustein, &bibliothek)?;
                 }
             }
         }

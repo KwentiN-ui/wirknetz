@@ -8,13 +8,13 @@
 //! Vorschau; der Aufrufer schreibt die Texte.
 //!
 //! Umbenannt wird, was das [`Verzeichnis`] kennt: Größe, Auswahl, Katalog, Wert, Block,
-//! Teil, Baustein, Punkt, Datenreihe, Frage und die Datei eines `use`. Jede Datei wird einmal
+//! Teil, Baustein, Punkt, Datenreihe, Frage und die Datei eines `import`. Jede Datei wird einmal
 //! als gelesene Datei durchgegangen; geändert werden genau die Vorkommen des Ziels, auch
 //! hinter einem Teil (`s1.n`, über mehrere Ebenen) und in den Klammern eines Teils.
 //! Kommentare und gleichnamige Elemente anderer Sichtbereiche bleiben. Eine neue Art von
 //! Zeile muss nur das Verzeichnis kennen.
 //!
-//! Beim Umbenennen einer Datei ändern sich die `use`-Zeilen aller Nutzer, jede relativ
+//! Beim Umbenennen einer Datei ändern sich die `import`-Zeilen aller Nutzer, jede relativ
 //! zum Ordner ihrer Datei; das Verschieben der Datei selbst macht der Aufrufer.
 
 use std::collections::{BTreeMap, BTreeSet};

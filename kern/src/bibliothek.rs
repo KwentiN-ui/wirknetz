@@ -1,30 +1,36 @@
-//! Bausteine aus anderen Dateien: `use "pfad"`.
+//! Bausteine aus anderen Dateien: `import "pfad": Name, …`.
 //!
 //! ```text
-//! use "bibliothek/stufe.wn"
+//! import "bibliothek/stufe.wn": Stufe, Getriebe
+//! import "lager.wn": *
 //! ```
-//! macht die Bausteine einer anderen Datei verwendbar. Der Kern liest selbst keine Dateien:
-//! [`crate::lies_modell_mit`] fragt eine [`Quelle`] nach dem Text zu einem Pfad.
+//! holt die genannten Bausteine einer anderen Datei, `*` alle ihre eigenen. Der Kern liest
+//! selbst keine Dateien: [`crate::lies_modell_mit`] fragt eine [`Quelle`] nach dem Text zu
+//! einem Pfad.
 //!
-//! - Pfade stehen in Anführungszeichen und gelten relativ zur nutzenden Datei, getrennt mit
-//!   `/` (auch unter Windows). `.` und `..` sind erlaubt, aber nicht über den Ordner der
+//! - Pfade stehen in Anführungszeichen und gelten relativ zur importierenden Datei, getrennt
+//!   mit `/` (auch unter Windows). `.` und `..` sind erlaubt, aber nicht über den Ordner der
 //!   gelesenen Datei hinaus; absolute Pfade und `\` sind Fehler. Die Quelle bekommt den
 //!   Pfad relativ zum Ordner der gelesenen Datei, ohne `.` und `..`.
-//! - Eine genutzte Datei enthält nur Bausteine und eigene `use`-Zeilen.
-//! - Eine Datei sieht ihre eigenen Bausteine (die vor dem Teil stehen) und die Bausteine der
-//!   Dateien, die sie selbst nutzt, nicht die der Dateien, die jene nutzen.
-//! - Kreise aus `use` sind ein Fehler, der den Kreis nennt.
+//! - Die importierte Datei darf ein ganzes Modell sein: Von ihr zählen nur die genannten
+//!   Bausteine und die Bausteine, die diese als Teile brauchen (aus derselben Datei oder
+//!   aus Dateien, die sie selbst importiert). Alles andere in ihr wird nicht gelesen.
+//! - Eine Datei sieht ihre eigenen Bausteine (die vor dem Teil stehen) und die, die sie
+//!   importiert. Ein mit Namen importierter Baustein darf in der Datei selbst importiert
+//!   sein; `*` holt nur die eigenen Bausteine der Datei.
+//! - Kreise aus `import` sind ein Fehler, der den Kreis nennt.
 //! - Dieselbe Datei über zwei Wege wird einmal gelesen; ihre Bausteine sind dieselben. Zwei
-//!   verschiedene Bausteine gleichen Namens in zwei Dateien sind ein Fehler, der beide
-//!   Dateien nennt.
-//! - `use` steht nur außerhalb von Bausteinen.
+//!   verschiedene Bausteine gleichen Namens, die beide gebraucht werden, sind ein Fehler,
+//!   der beide Dateien nennt.
+//! - `import` steht nur außerhalb von Bausteinen.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
-use crate::lesen::{LeseUrsache, erstes_wort, ohne_kommentar};
+use crate::ausdruck::gefaltet;
+use crate::lesen::{LeseUrsache, erstes_wort};
 use crate::textstelle::Datei;
 
 /// Woher der Leser den Text einer genutzten Datei bekommt.
@@ -34,7 +40,7 @@ pub trait Quelle {
     fn text(&self, pfad: &str) -> Option<String>;
 
     /// Die Pfade aller `.wn`-Dateien, die die Quelle kennt (wie bei [`Quelle::text`]
-    /// relativ zum Ordner der gelesenen Datei, mit `/`), für Vorschläge hinter `use` und
+    /// relativ zum Ordner der gelesenen Datei, mit `/`), für Vorschläge hinter `import` und
     /// Korrekturen eines unbekannten Pfads. Eine Quelle, die ihre Dateien nicht aufzählen
     /// kann, gibt keine.
     fn pfade(&self) -> Vec<String> {
@@ -42,7 +48,7 @@ pub trait Quelle {
     }
 }
 
-/// Eine Quelle ohne Dateien: Jede `use`-Zeile nennt eine fehlende Datei.
+/// Eine Quelle ohne Dateien: Jede `import`-Zeile nennt eine fehlende Datei.
 pub struct KeineQuelle;
 
 impl Quelle for KeineQuelle {
@@ -73,11 +79,29 @@ impl Quelle for BTreeMap<String, String> {
     }
 }
 
-/// Fehler an `use`-Zeilen und genutzten Dateien, als [`LeseUrsache::Nutze`] gemeldet.
+/// Fehler an `import`-Zeilen und importierten Dateien, als [`LeseUrsache::Nutze`] gemeldet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NutzeFehler {
-    /// Nach `use` steht nicht genau ein Pfad in Anführungszeichen.
+    /// Nach `import` steht nicht ein Pfad in Anführungszeichen.
     PfadFehlt,
+    /// Nach dem Pfad fehlen `:` und die Namen der Bausteine.
+    NamenFehlen {
+        /// Der Pfad, wie er dasteht.
+        pfad: String,
+    },
+    /// Ein Eintrag der Liste hinter `:` ist kein Name eines Bausteins (leer, mit
+    /// Leerzeichen, `*` neben Namen).
+    UngueltigerName {
+        /// Der Eintrag, wie er dasteht.
+        name: String,
+    },
+    /// Die importierte Datei hat keinen Baustein dieses Namens.
+    UnbekannterBaustein {
+        /// Der Name, wie er dasteht.
+        name: String,
+        /// Die Datei, relativ zum Ordner der gelesenen Datei.
+        pfad: String,
+    },
     /// Der Pfad ist leer, absolut oder enthält `\`.
     UngueltigerPfad {
         /// Der Pfad, wie er dasteht.
@@ -99,16 +123,11 @@ pub enum NutzeFehler {
         /// Der Pfad relativ zum Ordner der gelesenen Datei.
         pfad: String,
     },
-    /// Dateien nutzen sich im Kreis.
+    /// Dateien importieren sich im Kreis.
     Kreis {
         /// Die Dateien des Kreises (relativ zum Ordner der gelesenen Datei, die gelesene
         /// Datei selbst als leerer Pfad), die erste steht auch am Ende.
         dateien: Vec<String>,
-    },
-    /// In einer genutzten Datei steht etwas anderes als Bausteine und `use`.
-    NurBausteine {
-        /// Das erste Wort der Zeile.
-        wort: String,
     },
     /// Zwei verschiedene Bausteine gleichen Namens in zwei Dateien.
     BausteinInZweiDateien {
@@ -131,8 +150,23 @@ impl fmt::Display for NutzeFehler {
         match self {
             Self::PfadFehlt => schreibe!(
                 f,
-                "nach `use` fehlt der Pfad in Anführungszeichen, z. B. `use \"bibliothek/stufe.wn\"`",
-                "after `use` the path in quotes is missing, e.g. `use \"bibliothek/stufe.wn\"`"
+                "nach `import` fehlt der Pfad in Anführungszeichen, z. B. `import \"bibliothek/stufe.wn\": Stufe`",
+                "after `import` the path in quotes is missing, e.g. `import \"bibliothek/stufe.wn\": Stufe`"
+            ),
+            Self::NamenFehlen { pfad } => schreibe!(
+                f,
+                "nach dem Pfad fehlen `:` und die Bausteine, z. B. `import \"{pfad}\": Stufe, Getriebe` oder `import \"{pfad}\": *` für alle",
+                "after the path `:` and the components are missing, e.g. `import \"{pfad}\": Stufe, Getriebe` or `import \"{pfad}\": *` for all"
+            ),
+            Self::UngueltigerName { name } => schreibe!(
+                f,
+                "\"{name}\" ist kein Name eines Bausteins; Namen mit Komma trennen, `*` allein holt alle",
+                "\"{name}\" is not a component name; separate names with commas, `*` alone imports all"
+            ),
+            Self::UnbekannterBaustein { name, pfad } => schreibe!(
+                f,
+                "in \"{pfad}\" gibt es keinen Baustein \"{name}\"",
+                "\"{pfad}\" has no component \"{name}\""
             ),
             Self::UngueltigerPfad { pfad } => schreibe!(
                 f,
@@ -146,8 +180,8 @@ impl fmt::Display for NutzeFehler {
             ),
             Self::DateiFehlt { pfad } => schreibe!(
                 f,
-                "Datei \"{pfad}\" gibt es nicht; der Pfad gilt relativ zur Datei mit der Zeile use, z. B. use \"bibliothek/stufe.wn\"",
-                "file \"{pfad}\" does not exist; the path is relative to the file with the use line, e.g. use \"bibliothek/stufe.wn\""
+                "Datei \"{pfad}\" gibt es nicht; der Pfad gilt relativ zur Datei mit der Zeile import",
+                "file \"{pfad}\" does not exist; the path is relative to the file with the import line"
             ),
             Self::DateiNichtGeladen { pfad } => schreibe!(
                 f,
@@ -161,16 +195,11 @@ impl fmt::Display for NutzeFehler {
                     .collect();
                 schreibe!(
                     f,
-                    "Dateien nutzen sich im Kreis: {}",
-                    "files use each other in a circle: {}",
+                    "Dateien importieren sich im Kreis: {}",
+                    "files import each other in a circle: {}",
                     kreis.join(" → ")
                 )
             }
-            Self::NurBausteine { wort } => schreibe!(
-                f,
-                "\"{wort}\" in einer genutzten Datei: sie darf nur Bausteine und `use` enthalten",
-                "\"{wort}\" in a used file: it may only contain components and `use`"
-            ),
             Self::BausteinInZweiDateien { name, dateien } => {
                 let [erste, zweite] = dateien.as_ref();
                 schreibe!(
@@ -198,8 +227,41 @@ pub(crate) struct Geladen<'t> {
     /// Pfad relativ zum Ordner der gelesenen Datei; leer für sie selbst.
     pub(crate) pfad: String,
     pub(crate) text: Cow<'t, str>,
-    /// Nummern der Dateien, die sie nutzt.
+    /// Nummern der Dateien, die sie importiert.
     pub(crate) nutzt: Vec<usize>,
+    /// Ihre eigenen Bausteine in der Reihenfolge der Datei.
+    pub(crate) eigene: Vec<Eigener>,
+    /// Die Bausteine, die sie importiert: Name (gefaltet) und Nummer der Datei, in der er
+    /// steht.
+    pub(crate) importiert: HashMap<String, usize>,
+    /// Die eigenen Bausteine (gefaltet), die das Modell braucht. Bei der gelesenen Datei
+    /// alle.
+    pub(crate) gebraucht: HashSet<String>,
+}
+
+/// Ein Baustein einer Datei, wie ihn das Laden kennt.
+pub(crate) struct Eigener {
+    /// Sein Name, wie er dasteht.
+    pub(crate) name: String,
+    /// Sein Name, gefaltet.
+    pub(crate) gefaltet: String,
+    /// Die Bausteine seiner Teile, gefaltet.
+    pub(crate) teile: Vec<String>,
+    /// Seine erste und letzte Zeile (ab 1, mit `component` und `end`).
+    pub(crate) zeilen: (usize, usize),
+}
+
+impl Geladen<'_> {
+    fn hat(&self, name: &str) -> bool {
+        self.eigene.iter().any(|e| e.gefaltet == name)
+    }
+
+    /// Ob die Zeile `nummer` in einem gebrauchten Baustein steht.
+    pub(crate) fn in_gebrauchtem(&self, nummer: usize) -> bool {
+        self.eigene.iter().any(|e| {
+            self.gebraucht.contains(&e.gefaltet) && (e.zeilen.0..=e.zeilen.1).contains(&nummer)
+        })
+    }
 }
 
 /// Ein Fehler beim Laden, als Bytes in einer Datei, bis die Karten stehen.
@@ -210,43 +272,138 @@ pub(crate) struct Ladefehler {
     pub(crate) ursache: NutzeFehler,
 }
 
-/// Alle Dateien eines Modells: die gelesene als erste, die genutzten danach.
+/// Alle Dateien eines Modells: die gelesene als erste, die importierten danach.
 pub(crate) struct Ladung<'t> {
     pub(crate) dateien: Vec<Geladen<'t>>,
-    /// Die Dateien so geordnet, dass jede nach allen steht, die sie nutzt; die gelesene
-    /// zuletzt.
+    /// Die Dateien so geordnet, dass jede nach allen steht, die sie importiert; die
+    /// gelesene zuletzt.
     pub(crate) reihenfolge: Vec<usize>,
     pub(crate) fehler: Vec<Ladefehler>,
 }
 
 impl Ladung<'_> {
-    /// Welche Datei welche sieht.
+    /// Welche Datei welche Bausteine sieht.
     pub(crate) fn sicht(&self) -> Sicht {
-        Sicht(self.dateien.iter().map(|d| d.nutzt.clone()).collect())
+        Sicht(self.dateien.iter().map(|d| d.importiert.clone()).collect())
+    }
+
+    /// Ob das Modell den Baustein `name` (gefaltet) der Datei `datei` braucht.
+    pub(crate) fn braucht(&self, datei: usize, name: &str) -> bool {
+        self.dateien
+            .get(datei)
+            .is_some_and(|d| d.gebraucht.contains(name))
     }
 }
 
-/// Je Datei die Dateien, die sie nutzt: Deren Bausteine sieht sie.
+/// Je Datei die Bausteine, die sie importiert, mit der Datei, in der sie stehen.
 #[derive(Default)]
-pub(crate) struct Sicht(Vec<Vec<usize>>);
+pub(crate) struct Sicht(Vec<HashMap<String, usize>>);
 
 impl Sicht {
-    /// Ob die Datei `von` die Bausteine der Datei `zu` sieht: ihre eigenen und die der
-    /// Dateien, die sie nutzt.
-    pub(crate) fn sieht(&self, von: Datei, zu: Datei) -> bool {
+    /// Ob die Datei `von` den Baustein `name` (gefaltet) der Datei `zu` sieht: einen
+    /// eigenen oder einen importierten.
+    pub(crate) fn sieht(&self, von: Datei, zu: Datei, name: &str) -> bool {
         von == zu
             || self
                 .0
                 .get(von.nummer())
-                .is_some_and(|n| n.contains(&zu.nummer()))
+                .and_then(|n| n.get(name))
+                .is_some_and(|d| *d == zu.nummer())
     }
 }
 
-/// Eine `use`-Zeile: das Stück, an dem ein Fehler steht, und der aufgelöste Pfad.
+/// Was hinter dem Pfad einer `import`-Zeile steht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Namen<'t> {
+    /// `*`: alle eigenen Bausteine der Datei.
+    Alle,
+    /// Die genannten Bausteine, als Stücke der Zeile.
+    Liste(Vec<&'t str>),
+}
+
+/// Eine `import`-Zeile, zerlegt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Importzeile<'t> {
+    /// Der Pfad zwischen den Anführungszeichen.
+    pub(crate) pfad: &'t str,
+    /// Die Namen; ein Fehler am Stück, an dem er steht.
+    pub(crate) namen: Result<Namen<'t>, (&'t str, NutzeFehler)>,
+}
+
+/// Zerlegt den Rest einer `import`-Zeile (hinter dem Wort, ohne Kommentar). `Err` mit dem
+/// Stück, an dem der Fehler steht, wenn der Pfad fehlt.
+pub(crate) fn zerlege_import(rest: &str) -> Result<Importzeile<'_>, (&str, NutzeFehler)> {
+    let rest = rest.trim();
+    let Some(innen) = rest.strip_prefix('"') else {
+        return Err((rest, NutzeFehler::PfadFehlt));
+    };
+    let Some((pfad, danach)) = innen.split_once('"') else {
+        return Err((rest, NutzeFehler::PfadFehlt));
+    };
+    let danach_getrimmt = danach.trim_start();
+    let namen = match danach_getrimmt.strip_prefix(':') {
+        None if danach_getrimmt.is_empty() => Err((
+            pfad,
+            NutzeFehler::NamenFehlen {
+                pfad: pfad.to_owned(),
+            },
+        )),
+        None => Err((
+            danach_getrimmt,
+            NutzeFehler::NamenFehlen {
+                pfad: pfad.to_owned(),
+            },
+        )),
+        Some(liste) => lies_namen(liste, pfad),
+    };
+    Ok(Importzeile { pfad, namen })
+}
+
+fn lies_namen<'t>(
+    liste: &'t str,
+    pfad: &'t str,
+) -> Result<Namen<'t>, (&'t str, NutzeFehler)> {
+    if liste.trim() == "*" {
+        return Ok(Namen::Alle);
+    }
+    if liste.trim().is_empty() {
+        return Err((
+            pfad,
+            NutzeFehler::NamenFehlen {
+                pfad: pfad.to_owned(),
+            },
+        ));
+    }
+    let mut namen = Vec::new();
+    for eintrag in liste.split(',') {
+        let name = eintrag.trim();
+        let gut = !name.is_empty()
+            && name
+                .chars()
+                .all(|z| z.is_alphanumeric() || z == '_' || crate::ausdruck::ist_kombinierend(z));
+        if !gut {
+            let stueck = if name.is_empty() { eintrag } else { name };
+            return Err((
+                stueck,
+                NutzeFehler::UngueltigerName {
+                    name: name.to_owned(),
+                },
+            ));
+        }
+        namen.push(name);
+    }
+    Ok(Namen::Liste(namen))
+}
+
+/// Eine `import`-Zeile einer Datei: das Stück des Pfads, der aufgelöste Pfad und die
+/// Namen als Bytes in der Datei.
 struct Verweis {
     von: usize,
     bis: usize,
     pfad: Result<String, NutzeFehler>,
+    namen: Result<Option<Vec<(String, usize, usize)>>, (usize, usize, NutzeFehler)>,
+    /// Die Datei, auf die er zeigt, sobald sie geladen ist.
+    ziel: Option<usize>,
 }
 
 /// Byte, an dem `stueck` in `text` beginnt.
@@ -254,48 +411,101 @@ fn versatz(text: &str, stueck: &str) -> usize {
     stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr())
 }
 
-/// Die `use`-Zeilen außerhalb von Bausteinen, mit den Pfaden aufgelöst gegen den Ordner
-/// `ordner` der Datei.
-fn verweise(text: &str, ordner: &[&str]) -> Vec<Verweis> {
+/// Die Bausteine einer Datei (mit den Bausteinen ihrer Teile) und ihre `import`-Zeilen
+/// außerhalb von Bausteinen, mit den Pfaden aufgelöst gegen den Ordner `ordner` der Datei.
+fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
+    let mut eigene: Vec<Eigener> = Vec::new();
     let mut verweise = Vec::new();
     let mut im_baustein = false;
-    let mut im_bild = false;
-    for zeile in text.lines() {
-        let ganz = ohne_kommentar(zeile).trim();
-        let (wort, rest) = erstes_wort(ganz);
-        match wort {
+    let mut letzte = 0;
+    for (zeile, reihe) in crate::verzeichnis::gang(text) {
+        letzte = zeile.nummer;
+        if im_baustein && let Some(e) = eigene.last_mut() {
+            e.zeilen.1 = zeile.nummer;
+        }
+        if reihe.is_some() {
+            continue;
+        }
+        match zeile.wort {
             "component" => {
+                if im_baustein && let Some(e) = eigene.last_mut() {
+                    // Ohne `end` endet er vor dem nächsten.
+                    e.zeilen.1 = zeile.nummer.saturating_sub(1);
+                }
                 im_baustein = true;
-                im_bild = false;
-            }
-            crate::symbol::SYMBOL => im_bild = true,
-            // Das `end` eines Abschnitts `symbol` schließt den Baustein nicht.
-            "end" if im_bild => im_bild = false,
-            _ if im_bild => {}
-            "end" => im_baustein = false,
-            "use" if !im_baustein => {
-                let (stueck, pfad) = match in_anfuehrung(rest) {
-                    Some(pfad) => (pfad, loese_auf(ordner, pfad)),
-                    None if rest.is_empty() => (wort, Err(NutzeFehler::PfadFehlt)),
-                    None => (rest, Err(NutzeFehler::PfadFehlt)),
-                };
-                let von = versatz(text, stueck);
-                verweise.push(Verweis {
-                    von,
-                    bis: von + stueck.len(),
-                    pfad,
+                let name = erstes_wort(zeile.rest).0;
+                eigene.push(Eigener {
+                    name: name.to_owned(),
+                    gefaltet: gefaltet(name).into_owned(),
+                    teile: Vec::new(),
+                    zeilen: (zeile.nummer, zeile.nummer),
                 });
+            }
+            "end" => im_baustein = false,
+            "part" if im_baustein => {
+                if let Ok(kopf) = crate::baustein::lies_teil_kopf(zeile.rest)
+                    && let Some(e) = eigene.last_mut()
+                {
+                    e.teile.push(gefaltet(kopf.baustein).into_owned());
+                }
+            }
+            IMPORT if !im_baustein => {
+                let verweis = match zerlege_import(zeile.rest) {
+                    Ok(z) => {
+                        let von = versatz(text, z.pfad);
+                        let namen = match z.namen {
+                            Ok(Namen::Alle) => Ok(None),
+                            Ok(Namen::Liste(l)) => Ok(Some(
+                                l.into_iter()
+                                    .map(|n| {
+                                        let a = versatz(text, n);
+                                        (n.to_owned(), a, a + n.len())
+                                    })
+                                    .collect(),
+                            )),
+                            Err((stueck, f)) => {
+                                let a = versatz(text, stueck);
+                                Err((a, a + stueck.len(), f))
+                            }
+                        };
+                        Verweis {
+                            von,
+                            bis: von + z.pfad.len(),
+                            pfad: loese_auf(ordner, z.pfad),
+                            namen,
+                            ziel: None,
+                        }
+                    }
+                    Err((stueck, f)) => {
+                        let stueck = if stueck.is_empty() { zeile.wort } else { stueck };
+                        let von = versatz(text, stueck);
+                        Verweis {
+                            von,
+                            bis: von + stueck.len(),
+                            pfad: Err(f),
+                            namen: Ok(None),
+                            ziel: None,
+                        }
+                    }
+                };
+                verweise.push(verweis);
             }
             _ => {}
         }
     }
-    verweise
+    if im_baustein && let Some(e) = eigene.last_mut() {
+        e.zeilen.1 = letzte;
+    }
+    (eigene, verweise)
 }
 
-/// Der Text zwischen den Anführungszeichen, wenn `rest` genau `"…"` ist.
-fn in_anfuehrung(rest: &str) -> Option<&str> {
-    let innen = rest.strip_prefix('"')?.strip_suffix('"')?;
-    (!innen.contains('"')).then_some(innen)
+/// Das Schlüsselwort einer Zeile, die Bausteine aus einer anderen Datei holt.
+pub(crate) const IMPORT: &str = "import";
+
+/// Die Namen der eigenen Bausteine eines Texts, wie sie dastehen, in der Reihenfolge des
+/// Texts (für Vorschläge und Korrekturen hinter `import "…":`).
+pub(crate) fn bausteine_in(text: &str) -> Vec<String> {
+    gliedere(text, &[]).0.into_iter().map(|e| e.name).collect()
 }
 
 /// Ordner einer Datei als Teile ihres Pfads.
@@ -331,7 +541,7 @@ pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehl
     Ok(teile.join("/"))
 }
 
-/// Der Pfad `pfad` (ab der Wurzel) so, wie ihn eine Datei im Ordner `ordner` nach `use`
+/// Der Pfad `pfad` (ab der Wurzel) so, wie ihn eine Datei im Ordner `ordner` nach `import`
 /// schreibt: ohne den gemeinsamen Anfang, mit `../` für jeden Ordner, den sie verlässt.
 pub(crate) fn relativ(ordner: &[&str], pfad: &str) -> String {
     let teile: Vec<&str> = pfad.split('/').collect();
@@ -380,22 +590,26 @@ impl Quelle for Verbund<'_> {
     }
 }
 
-/// Lädt die gelesene Datei und alle, die sie mittelbar nutzt. Jede Datei wird einmal
+/// Lädt die gelesene Datei und alle, die sie mittelbar importiert. Jede Datei wird einmal
 /// geladen; Kreise und fehlende Dateien kommen als Fehler mit. Die gelesene Datei hat den
-/// Pfad `pfad` unter der Wurzel von `quelle`: Ihre `use`-Zeilen gelten relativ zu ihrem
+/// Pfad `pfad` unter der Wurzel von `quelle`: Ihre `import`-Zeilen gelten relativ zu ihrem
 /// Ordner, und alle Pfade der Ladung zählen ab der Wurzel. Ohne Pfad liegt die Datei in
-/// der Wurzel.
+/// der Wurzel. Danach stehen je Datei die importierten Bausteine und die gebrauchten fest.
 pub(crate) fn lade_in<'t>(
     text: &'t str,
     pfad: &str,
     quelle: &dyn Quelle,
     fehlend: Fehlend,
 ) -> Ladung<'t> {
+    let (eigene, liste) = gliedere(text, &ordner_von(pfad));
     let mut ladung = Ladung {
         dateien: vec![Geladen {
             pfad: String::new(),
             text: Cow::Borrowed(text),
             nutzt: Vec::new(),
+            eigene,
+            importiert: HashMap::new(),
+            gebraucht: HashSet::new(),
         }],
         reihenfolge: Vec::new(),
         fehler: Vec::new(),
@@ -405,12 +619,12 @@ pub(crate) fn lade_in<'t>(
         nummern.insert(pfad.to_owned(), 0);
     }
     let mut farben = vec![Farbe::Offen];
-    // Tiefensuche ohne Rekursion: Datei, ihre Verweise und der nächste.
-    let mut stapel: Vec<(usize, Vec<Verweis>, usize)> =
-        vec![(0, verweise(text, &ordner_von(pfad)), 0)];
-    while let Some((datei, liste, naechster)) = stapel.last_mut() {
+    let mut verweise: Vec<Vec<Verweis>> = vec![liste];
+    // Tiefensuche ohne Rekursion: Datei und ihr nächster Verweis.
+    let mut stapel: Vec<(usize, usize)> = vec![(0, 0)];
+    while let Some((datei, naechster)) = stapel.last_mut() {
         let datei = *datei;
-        let Some(verweis) = liste.get(*naechster) else {
+        let Some(verweis) = verweise.get(datei).and_then(|l| l.get(*naechster)) else {
             if let Some(f) = farben.get_mut(datei) {
                 *f = Farbe::Fertig;
             }
@@ -418,6 +632,7 @@ pub(crate) fn lade_in<'t>(
             stapel.pop();
             continue;
         };
+        let nummer = *naechster;
         *naechster += 1;
         let (von, bis) = (verweis.von, verweis.bis);
         let fehler = |ursache| Ladefehler {
@@ -426,6 +641,14 @@ pub(crate) fn lade_in<'t>(
             bis,
             ursache,
         };
+        if let Err((a, b, ursache)) = &verweis.namen {
+            ladung.fehler.push(Ladefehler {
+                datei,
+                von: *a,
+                bis: *b,
+                ursache: ursache.clone(),
+            });
+        }
         let pfad = match &verweis.pfad {
             Ok(pfad) => pfad.clone(),
             Err(ursache) => {
@@ -435,19 +658,24 @@ pub(crate) fn lade_in<'t>(
         };
         if let Some(&ziel) = nummern.get(&pfad) {
             if farben.get(ziel) == Some(&Farbe::Offen) {
-                let ab = stapel.iter().position(|(d, _, _)| *d == ziel).unwrap_or(0);
+                let ab = stapel.iter().position(|(d, _)| *d == ziel).unwrap_or(0);
                 let mut kreis: Vec<String> = stapel
                     .get(ab..)
                     .unwrap_or_default()
                     .iter()
-                    .filter_map(|(d, _, _)| ladung.dateien.get(*d).map(|g| g.pfad.clone()))
+                    .filter_map(|(d, _)| ladung.dateien.get(*d).map(|g| g.pfad.clone()))
                     .collect();
                 kreis.push(pfad);
                 ladung
                     .fehler
                     .push(fehler(NutzeFehler::Kreis { dateien: kreis }));
-            } else if let Some(g) = ladung.dateien.get_mut(datei) {
-                g.nutzt.push(ziel);
+            } else {
+                if let Some(g) = ladung.dateien.get_mut(datei) {
+                    g.nutzt.push(ziel);
+                }
+                if let Some(v) = verweise.get_mut(datei).and_then(|l| l.get_mut(nummer)) {
+                    v.ziel = Some(ziel);
+                }
             }
             continue;
         }
@@ -463,17 +691,130 @@ pub(crate) fn lade_in<'t>(
         if let Some(g) = ladung.dateien.get_mut(datei) {
             g.nutzt.push(ziel);
         }
-        let liste = verweise(&inhalt, &ordner_von(&pfad));
+        if let Some(v) = verweise.get_mut(datei).and_then(|l| l.get_mut(nummer)) {
+            v.ziel = Some(ziel);
+        }
+        let (eigene, liste) = gliedere(&inhalt, &ordner_von(&pfad));
         nummern.insert(pfad.clone(), ziel);
         farben.push(Farbe::Offen);
+        verweise.push(liste);
         ladung.dateien.push(Geladen {
             pfad,
             text: Cow::Owned(inhalt),
             nutzt: Vec::new(),
+            eigene,
+            importiert: HashMap::new(),
+            gebraucht: HashSet::new(),
         });
-        stapel.push((ziel, liste, 0));
+        stapel.push((ziel, 0));
     }
+    verknuepfe(&mut ladung, &verweise);
     ladung
+}
+
+/// Der Baustein `name` (gefaltet), wie ihn die Datei `datei` sieht: die Nummer der Datei,
+/// in der er steht.
+fn finde(ladung: &Ladung<'_>, datei: usize, name: &str) -> Option<usize> {
+    let d = ladung.dateien.get(datei)?;
+    if d.hat(name) {
+        Some(datei)
+    } else {
+        d.importiert.get(name).copied()
+    }
+}
+
+/// Legt je Datei die importierten Bausteine fest (in der Reihenfolge der Ladung, also nach
+/// denen der importierten Dateien) und danach die gebrauchten.
+fn verknuepfe(ladung: &mut Ladung<'_>, verweise: &[Vec<Verweis>]) {
+    let pfade: Vec<String> = ladung.dateien.iter().map(|d| d.pfad.clone()).collect();
+    let pfad_von = |d: usize| pfade.get(d).cloned().unwrap_or_default();
+    for &datei in &ladung.reihenfolge.clone() {
+        let mut importiert: HashMap<String, usize> = HashMap::new();
+        for verweis in verweise.get(datei).into_iter().flatten() {
+            let Some(ziel) = verweis.ziel else { continue };
+            // Je Name das Stück, an dem ein Fehler steht, und die Datei, in der er steht.
+            let mut neue: Vec<(String, usize, usize, Option<usize>, String)> = Vec::new();
+            match &verweis.namen {
+                Ok(None) => {
+                    for e in ladung.dateien.get(ziel).map(|g| &g.eigene[..]).unwrap_or_default() {
+                        neue.push((
+                            e.gefaltet.clone(),
+                            verweis.von,
+                            verweis.bis,
+                            Some(ziel),
+                            e.name.clone(),
+                        ));
+                    }
+                }
+                Ok(Some(liste)) => {
+                    for (name, von, bis) in liste {
+                        let g = gefaltet(name).into_owned();
+                        let fund = finde(ladung, ziel, &g);
+                        neue.push((g, *von, *bis, fund, name.clone()));
+                    }
+                }
+                Err(_) => {}
+            }
+            for (g, von, bis, fund, name) in neue {
+                let fehler = |ursache| Ladefehler {
+                    datei,
+                    von,
+                    bis,
+                    ursache,
+                };
+                let Some(fund) = fund else {
+                    ladung.fehler.push(fehler(NutzeFehler::UnbekannterBaustein {
+                        name,
+                        pfad: pfad_von(ziel),
+                    }));
+                    continue;
+                };
+                let eigener = ladung.dateien.get(datei).is_some_and(|d| d.hat(&g));
+                let anderer = importiert.get(&g).copied().filter(|d| *d != fund);
+                let zwei = match anderer {
+                    Some(erste) => Some([pfad_von(erste), pfad_von(fund)]),
+                    None => eigener.then(|| [pfad_von(fund), pfad_von(datei)]),
+                };
+                if let Some(zwei) = zwei {
+                    ladung.fehler.push(fehler(NutzeFehler::BausteinInZweiDateien {
+                        name: g,
+                        dateien: Box::new(zwei),
+                    }));
+                    continue;
+                }
+                importiert.insert(g, fund);
+            }
+        }
+        if let Some(d) = ladung.dateien.get_mut(datei) {
+            d.importiert = importiert;
+        }
+    }
+    // Gebraucht: alle eigenen und importierten Bausteine der gelesenen Datei und mittelbar
+    // die Bausteine ihrer Teile.
+    let mut offen: Vec<(usize, String)> = Vec::new();
+    if let Some(haupt) = ladung.dateien.first() {
+        offen.extend(haupt.eigene.iter().map(|e| (0, e.gefaltet.clone())));
+        offen.extend(haupt.importiert.iter().map(|(n, d)| (*d, n.clone())));
+    }
+    while let Some((datei, name)) = offen.pop() {
+        let Some(d) = ladung.dateien.get_mut(datei) else {
+            continue;
+        };
+        if !d.hat(&name) || !d.gebraucht.insert(name.clone()) {
+            continue;
+        }
+        let teile: Vec<String> = d
+            .eigene
+            .iter()
+            .filter(|e| e.gefaltet == name)
+            .flat_map(|e| e.teile.iter().cloned())
+            .collect();
+        for teil in teile {
+            if let Some(ort) = finde(ladung, datei, &teil) {
+                offen.push((ort, teil));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

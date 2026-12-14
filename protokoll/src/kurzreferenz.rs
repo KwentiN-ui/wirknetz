@@ -444,7 +444,7 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Bausteine aus einer Bibliotheksdatei des Ordners.",
                     "Components from a library file of the folder."
                 ),
-                text: "use \"bibliothek/stufe.wn\"",
+                text: "import \"bibliothek/stufe.wn\": *",
             },
             Eintrag {
                 titel: zwei!("Symbol", "Symbol"),

@@ -207,7 +207,7 @@ end
     let quelle: BTreeMap<String, String> = [("federn.wn".to_owned(), bibliothek.to_owned())]
         .into_iter()
         .collect();
-    let text = "use \"federn.wn\"\nquantity Last [N]\npart f1: Feder (F = Last)\n";
+    let text = "import \"federn.wn\": *\nquantity Last [N]\npart f1: Feder (F = Last)\n";
     assert_eq!(hinweise(text, &quelle), []);
 }
 

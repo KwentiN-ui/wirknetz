@@ -79,7 +79,7 @@ impl Bildart {
     }
 
     /// Die Art des Eintrags für ein Element des Quelltexts; `None` für Elemente, die nicht
-    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `use`), und für Werkzeuge: Deren
+    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `import`), und für Werkzeuge: Deren
     /// Art steht erst im Wort der Kopfzeile, siehe [`crate::quelltext::Stueck::bildart`].
     #[must_use]
     pub fn von_elementart(art: Elementart) -> Option<Self> {

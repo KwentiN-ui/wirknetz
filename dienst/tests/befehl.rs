@@ -34,7 +34,7 @@ fn p(t: &str) -> DateiPfad {
 const MODELL: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
 
 const BIB: &str = "component Lager\n    quantity Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
-const NUTZER: &str = "use \"lager.wn\"\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
+const NUTZER: &str = "import \"lager.wn\": *\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
 
 fn ordner() -> (Ordner, Speicher) {
     let s = Speicher::default();
