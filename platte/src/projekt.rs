@@ -75,6 +75,7 @@ fn nur_meldung(satz: impl Fn() -> String) -> Projektlage {
                 },
                 satz: satz(),
             }],
+            fehlerhaft: Vec::new(),
         }),
         ordner: Vec::new(),
     }
@@ -195,6 +196,7 @@ fn deute_in_sprache(text: &str, wurzel: &Path) -> Gedeutet {
                     t!("so eintragen:", "write it like this:")
                 ),
             );
+            lage.datei.fehlerhaft.push(bname);
             continue;
         };
         let mut pfad: Option<(&str, Option<Range<usize>>)> = None;
@@ -244,6 +246,7 @@ fn deute_in_sprache(text: &str, wurzel: &Path) -> Gedeutet {
             }
         }
         if !gueltig {
+            lage.datei.fehlerhaft.push(bname);
             continue;
         }
         let Some((geschrieben, wertstelle)) = pfad else {
@@ -254,6 +257,7 @@ fn deute_in_sprache(text: &str, wurzel: &Path) -> Gedeutet {
                     t!("path fehlt:", "path is missing:")
                 ),
             );
+            lage.datei.fehlerhaft.push(bname);
             continue;
         };
         let ordner = loese_auf(wurzel, geschrieben);
@@ -266,6 +270,7 @@ fn deute_in_sprache(text: &str, wurzel: &Path) -> Gedeutet {
                     ordner.display()
                 ),
             );
+            lage.datei.fehlerhaft.push(bname);
             continue;
         }
         let echt = std::fs::canonicalize(&ordner).unwrap_or_else(|_| ordner.clone());

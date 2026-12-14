@@ -711,14 +711,26 @@ impl Bestand {
     }
 
     /// Die Namen der Bibliotheken, die eine `import`-Zeile des Modellordners nennt, die
-    /// der Bestand aber nicht führt (die Projektdatei nennt sie nicht), sortiert.
+    /// die Projektdatei aber nicht nennt (eine eingetragene ohne Dateien zählt als bekannt;
+    /// einen fehlenden Ordner meldet die Projektdatei selbst), sortiert.
     #[must_use]
     pub fn unbekannte_bibliotheken(&self) -> Vec<String> {
-        let bekannt: BTreeSet<&str> = self
+        let mut bekannt: BTreeSet<&str> = self
             .dateien
             .keys()
             .filter_map(DateiPfad::bibliothek)
             .collect();
+        bekannt.insert(protokoll::STD_NAME);
+        let eingetragen = self.projekt.in_sprache(wirknetz_sprache::Sprache::De);
+        bekannt.extend(eingetragen.bibliotheken.iter().map(|b| b.name.als_str()));
+        // Ein fehlerhafter Eintrag (etwa ein fehlender Ordner) gilt nicht, ist aber
+        // geschrieben: Die Meldung der Projektdatei sagt mehr als „nicht eingetragen“.
+        bekannt.extend(
+            eingetragen
+                .fehlerhaft
+                .iter()
+                .map(protokoll::Bibliotheksname::als_str),
+        );
         let mut namen: BTreeSet<String> = BTreeSet::new();
         for (pfad, datei) in &self.dateien {
             let Some(text) = datei.text().filter(|_| pfad.bibliothek().is_none()) else {

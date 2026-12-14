@@ -111,8 +111,10 @@ fn aendere_projektdatei(
     });
 }
 
-/// Trägt den Ordner unter `name` in die Projektdatei ein.
-pub fn trage_ein(mut fenster: Fensterzustand, name: &str, ordner: PathBuf) {
+/// Trägt den Ordner unter `name` in die Projektdatei ein. `false`, wenn der Name nicht
+/// taugt (dann steht eine Meldung da und nichts ist geschrieben).
+#[must_use = "false: der Name taugt nicht, das Formular bleibt offen"]
+pub fn trage_ein(mut fenster: Fensterzustand, name: &str, ordner: PathBuf) -> bool {
     let Some(name) = Bibliotheksname::neu(name.trim()).filter(|n| !n.ist_std()) else {
         fenster.aendern.with_mut(|a| {
             a.melde(
@@ -123,7 +125,7 @@ pub fn trage_ein(mut fenster: Fensterzustand, name: &str, ordner: PathBuf) {
                 true,
             );
         });
-        return;
+        return false;
     };
     let erfolg = t!(
         format!("Bibliothek @{name} eingetragen; Dateien schreiben import \"@{name}/…\"."),
@@ -134,6 +136,7 @@ pub fn trage_ein(mut fenster: Fensterzustand, name: &str, ordner: PathBuf) {
         move |wurzel| wirknetz_platte::trage_ein(wurzel, &name, &ordner),
         erfolg,
     );
+    true
 }
 
 /// Nimmt die Bibliothek aus der Projektdatei; ihre Dateien bleiben.
@@ -198,7 +201,10 @@ pub fn Projektbibliotheken(sicht: Projektsicht) -> Element {
                         title: ordner.display().to_string(),
                         onclick: {
                             let n = unbekannt.clone();
-                            move |_| trage_ein(fenster, &n, ordner.clone())
+                            // Der Name kommt aus einer import-Zeile und taugt immer.
+                            move |_| {
+                                let _ = trage_ein(fenster, &n, ordner.clone());
+                            }
                         },
                         {t!(format!("In wirknetz.toml eintragen (../{unbekannt})"), format!("Add to wirknetz.toml (../{unbekannt})"))}
                     }
@@ -213,10 +219,12 @@ pub fn Projektbibliotheken(sicht: Projektsicht) -> Element {
                 crate::feld::Eingabefeld { wert: name, class: "mono", fokus: true,
                     onkeydown: move |e: KeyboardEvent| {
                         if e.key() == Key::Enter {
-                            if let Some(o) = gewaehlt() {
-                                trage_ein(fenster, &name.peek(), o);
+                            // Bei ungültigem Namen bleibt das Formular offen.
+                            if let Some(o) = gewaehlt()
+                                && trage_ein(fenster, &name.peek(), o)
+                            {
+                                gewaehlt.set(None);
                             }
-                            gewaehlt.set(None);
                         } else if e.key() == Key::Escape {
                             gewaehlt.set(None);
                         }
@@ -225,10 +233,11 @@ pub fn Projektbibliotheken(sicht: Projektsicht) -> Element {
                 div { class: "knopfzeile",
                     button { r#type: "button", class: "haupt",
                         onclick: move |_| {
-                            if let Some(o) = gewaehlt() {
-                                trage_ein(fenster, &name.peek(), o);
+                            if let Some(o) = gewaehlt()
+                                && trage_ein(fenster, &name.peek(), o)
+                            {
+                                gewaehlt.set(None);
                             }
-                            gewaehlt.set(None);
                         },
                         {t!("Eintragen", "Add")}
                     }

@@ -32,6 +32,8 @@ pub struct Meldungsstand {
     pub bau: Vec<Meldung>,
     /// Korrekturen zu Meldungen der offenen Datei.
     pub korrekturen: Vec<Editorkorrektur>,
+    /// Meldungen der Projektdatei `wirknetz.toml`.
+    pub projekt: Vec<protokoll::Projektmeldung>,
 }
 
 /// Teilt die Meldungen in Fehler/Hinweise und Hinweise vom Bauen (laute zuerst).
@@ -113,6 +115,7 @@ fn hole(
         meldungen,
         bau,
         korrekturen,
+        projekt: bestand.projekt().meldungen.clone(),
     })
 }
 
@@ -152,16 +155,37 @@ pub fn Meldungsfeld() -> Element {
         s.bau = bau;
         s.korrekturen = Vec::new();
     }
-    if s.meldungen.is_empty() && s.bau.is_empty() {
+    if s.meldungen.is_empty() && s.bau.is_empty() && s.projekt.is_empty() {
         return rsx! { p { class: "leise", {t!("Keine Meldungen.", "No messages.")} } };
     }
     let gesamt = s.meldungen.len();
+    let mut bibliothek = fenster.bibliothek;
     rsx! {
+        if !s.projekt.is_empty() {
+            ul { class: "meldungen",
+                for (i, m) in s.projekt.iter().enumerate() {
+                    li { key: "toml{i}", class: "meldungszeile eigen",
+                        button { r#type: "button", class: "springe",
+                            title: t!("Die Bibliotheken im Reiter Bibliothek zeigen", "Show the libraries in the Library tab"),
+                            onclick: move |_| bibliothek.with_mut(|b| b.reiter = super::bibliothek::Linksreiter::Bibliothek),
+                            span { class: "ort", {t!(
+                                format!("{}, Zeile {}, Spalte {}", protokoll::PROJEKTDATEI, m.stelle.zeile, m.stelle.spalte),
+                                format!("{}, line {}, column {}", protokoll::PROJEKTDATEI, m.stelle.zeile, m.stelle.spalte)
+                            )} }
+                            span { class: "art", {t!(" · Fehler: ", " · Error: ")} }
+                            span { class: "satz", "{m.satz}" }
+                        }
+                    }
+                }
+            }
+        }
         if entwurf.is_some() {
             p { class: "meldung warnung", {t!("Der Code hat ungespeicherte Fehler; die Meldungen gelten für den Entwurf.", "The code has unsaved errors; the messages are for the draft.")} }
         }
         if gesamt == 0 {
-            p { class: "leise", {t!("Keine Fehler.", "No errors.")} }
+            if s.projekt.is_empty() {
+                p { class: "leise", {t!("Keine Fehler.", "No errors.")} }
+            }
         } else {
             ul { class: "meldungen",
                 for (i, m) in s.meldungen.iter().take(HOECHSTENS).enumerate() {

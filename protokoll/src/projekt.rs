@@ -122,6 +122,10 @@ pub struct Projektdatei {
     pub bibliotheken: Vec<Projektbibliothek>,
     /// Die Meldungen in der Reihenfolge der Datei.
     pub meldungen: Vec<Projektmeldung>,
+    /// Namen von Einträgen, die wegen eines Fehlers nicht gelten (etwa ein fehlender
+    /// Ordner): Sie sind geschrieben, die Meldung sagt, was fehlt.
+    #[serde(default)]
+    pub fehlerhaft: Vec<Bibliotheksname>,
 }
 
 #[cfg(test)]

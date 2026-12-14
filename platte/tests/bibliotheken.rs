@@ -154,6 +154,8 @@ fn projektdatei_liest_sich_mit_stellen() {
     assert_eq!(d.meldungen[1].stelle.laenge, 3);
     let namen: Vec<&str> = d.bibliotheken.iter().map(|b| b.name.als_str()).collect();
     assert_eq!(namen, ["werk"]);
+    let fehlerhaft: Vec<&str> = d.fehlerhaft.iter().map(Bibliotheksname::als_str).collect();
+    assert_eq!(fehlerhaft, ["fehlt", "fern", "seltsam"]);
 }
 
 #[test]
@@ -236,7 +238,15 @@ fn aenderungen_in_bibliothek_und_projektdatei_kommen_an() {
             .any(|p| p.bibliothek() == Some("werk"))
     );
     assert!(eigene_fehler(&o, "haupt.wn") > 0);
+    assert_eq!(o.bestand().unbekannte_bibliotheken(), ["werk"]);
     assert!(platz.0.join("werk/doppel.wn").is_file());
+
+    // Eingetragen, aber der Ordner fehlt: nicht „nicht eingetragen“, die Projektdatei meldet.
+    wirknetz_platte::trage_ein(&wurzel, &werk, &platz.0.join("werk")).unwrap();
+    std::fs::rename(platz.0.join("werk"), platz.0.join("werk_weg")).unwrap();
+    assert!(wirknetz_platte::gleiche_ab(&o, &wurzel));
+    assert!(o.bestand().unbekannte_bibliotheken().is_empty());
+    assert!(!o.bestand().projekt().meldungen.is_empty());
 
     // Eine kaputte Projektdatei meldet sich und verhindert nichts.
     platz.schreibe("projekt/wirknetz.toml", "[libraries\n");
