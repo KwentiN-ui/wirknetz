@@ -118,7 +118,7 @@ pub fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<S
             am_rand,
             fehler,
         } => {
-            let grund = randgrund(am_rand).map_or_else(String::new, |g| {
+            let grund = randgrund(v, am_rand).map_or_else(String::new, |g| {
                 t!(format!(", weil {g}"), format!(", because {g}"))
             });
             Some(t!(
@@ -139,7 +139,7 @@ pub fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<S
             erreicht,
             am_rand,
         } => {
-            let grund = randgrund(am_rand).map_or_else(String::new, |g| {
+            let grund = randgrund(v, am_rand).map_or_else(String::new, |g| {
                 t!(format!(", weil {g}"), format!(", because {g}"))
             });
             Some(t!(
@@ -158,11 +158,34 @@ pub fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<S
     }
 }
 
+/// `true`, wenn `r` eine positive Größe (Bereich ab null) an ihrem unteren Rand ist: Dahinter
+/// würde sie null oder negativ.
+fn ab_null(v: &VerlaufAntwort, r: &AmRand) -> bool {
+    r.rand == Rand::Unten
+        && v.verzeichnis
+            .groesse(&r.groesse)
+            .and_then(|g| g.bereich)
+            .is_some_and(|b| b.unten == Some(0.0))
+}
+
 /// "y den unteren Rand seines Bereichs erreicht", mehrere mit "und"; `None` ohne Größe am Rand.
-fn randgrund(am_rand: &[AmRand]) -> Option<String> {
+/// Eine positive Größe (`0..`) heißt beim Namen: Sie würde null oder negativ.
+fn randgrund(v: &VerlaufAntwort, am_rand: &[AmRand]) -> Option<String> {
     let teile: Vec<String> = am_rand
         .iter()
         .map(|r| {
+            if ab_null(v, r) {
+                return t!(
+                    format!(
+                        "{} null oder negativ würde, sein Bereich 0.. aber nur positive Werte zulässt (ohne Bereich darf es das Vorzeichen wechseln)",
+                        r.groesse
+                    ),
+                    format!(
+                        "{} would become zero or negative, but its range 0.. allows only positive values (without a range it may change sign)",
+                        r.groesse
+                    )
+                );
+            }
             let welcher = match r.rand {
                 Rand::Unten => t!("unteren", "lower"),
                 Rand::Oben => t!("oberen", "upper"),
@@ -174,6 +197,44 @@ fn randgrund(am_rand: &[AmRand]) -> Option<String> {
         })
         .collect();
     (!teile.is_empty()).then(|| teile.join(t!(" und ", " and ")))
+}
+
+/// Kurzer Grund, warum eine Seite vor dem Rand des Bilds endet, für die leere Fläche im
+/// Bild; `None`, wenn die Seite nicht vorzeitig endet (vollständig oder am Bereich von x).
+#[must_use]
+pub fn ende_kurz(v: &VerlaufAntwort, ende: &VerlaufEnde) -> Option<String> {
+    let am_rand = match ende {
+        VerlaufEnde::Vollstaendig | VerlaufEnde::BereichVonX => return None,
+        VerlaufEnde::NichtLoesbar { am_rand, .. } | VerlaufEnde::AstEndet { am_rand, .. } => {
+            am_rand
+        }
+    };
+    let Some(r) = am_rand.first() else {
+        return ende_marke(ende)
+            .map(|m| t!(format!("Keine Lösung: {m}"), format!("No solution: {m}")));
+    };
+    let mehr = if am_rand.len() > 1 { " …" } else { "" };
+    Some(if ab_null(v, r) {
+        t!(
+            format!("Keine Lösung: {} würde ≤ 0 (Bereich 0..){mehr}", r.groesse),
+            format!("No solution: {} would be ≤ 0 (range 0..){mehr}", r.groesse)
+        )
+    } else {
+        let welcher = match r.rand {
+            Rand::Unten => t!("unteren", "lower"),
+            Rand::Oben => t!("oberen", "upper"),
+        };
+        t!(
+            format!(
+                "Keine Lösung: {} am {welcher} Rand des Bereichs{mehr}",
+                r.groesse
+            ),
+            format!(
+                "No solution: {} at the {welcher} edge of its range{mehr}",
+                r.groesse
+            )
+        )
+    })
 }
 
 /// Kurzbeschriftung des Endes im Bild.
