@@ -14,7 +14,7 @@ use crate::diagramm::{achsen, zeilen};
 use crate::format::{anzahl_f64, mit_einheit};
 
 /// Rand links für die Beschriftung der Streifen.
-pub const LINKS: f64 = 190.0;
+pub const LINKS: f64 = 150.0;
 /// Platz der Skala links vom Streifen.
 const SKALA: f64 = 44.0;
 /// Rand rechts.
@@ -770,7 +770,7 @@ fn streifen(
         );
     }
     // Beschriftung links in Zeilen.
-    let titelzeilen = zeilen(&reihe.titel, 20);
+    let titelzeilen = zeilen(&reihe.titel, 15);
     let n = titelzeilen.len();
     let mitte = oben + STREIFEN / 2.0 - (anzahl_f64(n) - 1.0) * 7.5;
     let titel = titelzeilen

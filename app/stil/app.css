@@ -215,25 +215,33 @@ ul.gewaehlt { list-style: none; margin: 0.2rem 0; padding: 0; }
 ul.gewaehlt li { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
 
 /* Antwort in der Mitte */
-.antwort { padding: 0.75rem 1rem 1.5rem; max-width: 60rem; }
+.antwort { padding: 0.5rem 1rem 0.75rem; }
 .antwort-zustand { min-height: 1.2rem; font-size: 12px; display: flex; gap: 0.75rem; }
 .antwort-zustand .rechnet { color: var(--akzent); }
 .antwort-zustand .veraltet { color: var(--warnung); }
 .antwort-inhalt.blass { opacity: 0.5; }
-.ergebnisse { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0.75rem; }
+.antwort-reihe { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0.6rem; align-items: flex-start; }
+.antwort-reihe > .ergebnisse, .antwort-reihe > .nachweise { display: contents; }
 .ergebnis { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.45rem 0.7rem; min-width: 11rem; background: #fff; }
 .ergebnis-name { font-size: 12px; color: var(--leise); }
 .ergebnis-wert { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .ergebnis-tendenz { font-size: 13px; }
-.nachweise h3, .hinweise h3 { margin: 0.75rem 0 0.35rem; }
-.nachweis { display: grid; grid-template-columns: minmax(8rem, 14rem) minmax(8rem, 1fr) 5rem 6rem; align-items: center; gap: 0.6rem; padding: 0.25rem 0.4rem; border-radius: var(--r-klein); }
-.nachweis.massgebend { background: var(--akzent-leise); }
-.nachweis.verletzt { background: #fde7ea; }
+.hinweise h3 { margin: 0.75rem 0 0.35rem; }
+/* Nachweise als Karten in einer Reihe neben- statt untereinander. */
+.nachweis-block { border: 1px solid var(--linie); border-radius: var(--r); background: #fff; padding: 0.35rem 0.6rem; flex: 0 1 19rem; min-width: 13rem; }
+.nachweis-block:has(> .nachweis.massgebend) { background: var(--akzent-leise); }
+.nachweis-block:has(> .nachweis.verletzt) { background: #fde7ea; border-color: var(--senkt); }
+.nachweis { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name stand" "bahn bahn" "marke marke"; align-items: center; gap: 0.15rem 0.5rem; }
+.nachweis > .nachweis-name { grid-area: name; font-size: 12px; color: var(--leise); }
+.nachweis > .bahn { grid-area: bahn; }
+.nachweis > .nachweis-stand { grid-area: stand; }
+.nachweis > .nachweis-marke { grid-area: marke; }
+.nachweis > .nachweis-marke:empty { display: none; }
 .nachweis-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nachweis-stand { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
 .nachweis-marke { font-size: 12px; color: var(--leise); }
 .nachweis.verletzt .nachweis-marke { color: var(--fehler); font-weight: 600; }
-.nachweis-grund { grid-column: 1 / span 4; font-size: 12px; }
+.nachweis-grund { grid-column: 1 / -1; font-size: 12px; }
 .bahn { position: relative; height: 8px; background: var(--flaeche-2); border-radius: 4px; overflow: hidden; }
 .bahn.leer { background: transparent; }
 .bahn .balken { position: absolute; left: 0; top: 0; bottom: 0; background: var(--steigt); border-radius: 4px; }
@@ -430,6 +438,18 @@ td.eingang:hover { text-decoration: underline; }
 .lauf-band-satz .leise { color: var(--leise); }
 .lauf-band-satz .band-muster { display: inline-block; width: 1.4em; height: 0.8em; margin-right: 0.4em; vertical-align: -0.05em; background: var(--akzent); opacity: 0.3; border: 1px solid var(--akzent); }
 .geist-legende { font-size: 0.85rem; color: #c06a1b; margin: 0.2rem 0; }
+.geist-wahl { display: flex; flex-wrap: wrap; gap: 0.25rem 0.35rem; align-items: center; font-size: 12px; margin: 0.1rem 0 0.2rem; }
+.geist-chip { font-family: var(--mono); border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0 0.35rem; cursor: default; background: #fff; }
+.geist-chip:hover, .geist-chip.an { border-color: #c06a1b; color: #c06a1b; }
+/* Vorschau der Verläufe in der Reihe der Ergebnisse; das ganze Bild steht im Werkzeug. */
+button.lauf-vorschau { text-align: left; font: inherit; color: inherit; cursor: pointer; gap: 0.1rem; }
+button.lauf-vorschau:hover { border-color: var(--akzent); }
+.lauf-vorschau .pfeil { color: var(--akzent); }
+.vorschau-zeile { display: grid; grid-template-columns: 3.2rem auto minmax(4.5rem, auto); align-items: center; gap: 0.4rem; }
+.vorschau-zeile .zeichen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vorschau-zeile .spur { display: block; }
+.vorschau-zeile .spur path { fill: none; stroke: var(--akzent); stroke-width: 1.4; }
+.vorschau-wert { font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
 .geist-legende .muster { display: inline-block; width: 1.6em; margin: 0 0.35em 0 0.8em; vertical-align: middle; border-top: 2px dashed #c06a1b; }
 .geist-legende .muster.minus { border-top-style: dotted; }
 .geist-legende .muster:first-child { margin-left: 0; }
@@ -494,7 +514,7 @@ table.nachbarn td, table.nachbarn th { white-space: nowrap; }
 .frage-bild-leiste { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: center; padding: 0.25rem 0.75rem; background: var(--flaeche); font-size: 12px; flex: none; }
 .frage-bild-flaeche { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rollenzahl { color: var(--leise); }
-button.rollenzahl { font: inherit; background: none; border: 1px solid transparent; border-radius: var(--r-klein); padding: 0 0.3rem; cursor: pointer; }
+button.rollenzahl { white-space: nowrap; font: inherit; background: none; border: 1px solid transparent; border-radius: var(--r-klein); padding: 0 0.3rem; cursor: pointer; }
 button.rollenzahl:hover { border-color: var(--linie); }
 button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .rollenzahl.gesucht { color: #b35c00; font-weight: 600; }

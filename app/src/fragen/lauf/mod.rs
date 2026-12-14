@@ -1,9 +1,11 @@
 //! „Verlauf über x“ (über `t`): die gelösten Felder der Frage als Kurven über ihrer
-//! Laufgröße, in der Mitte unter den Ergebnissen. Je Laufgröße ein Bild mit allen
+//! Laufgröße, als eigenes Werkzeug rechts (die Mitte zeigt nur eine kleine Vorschau je
+//! Verlauf, siehe [`Vorschau`]). Je Laufgröße ein Bild mit allen
 //! Verläufen untereinander, den Bedingungen an Stellen darüber und den Nachweisen für alle
 //! Stellen darunter. Das Fadenkreuz nennt die Werte aller Streifen an derselben Stelle.
 //!
-//! Beim Überfahren einer bekannten Größe im Einfluss erscheinen Geisterkurven für ±10 %;
+//! Beim Überfahren einer bekannten Größe (Leiste über den Bildern oder Zeile im Einfluss)
+//! erscheinen Geisterkurven für ±10 %;
 //! beim Ziehen am Schieber bleiben die Kurven vom Beginn der Geste blass stehen; mit
 //! unsicheren Größen oder Bereichen der Frage liegt ein Band um jede Kurve.
 
@@ -129,6 +131,23 @@ pub fn Laeufe(antwort: Antwort) -> Element {
     };
     let breite = (z.breite)();
     let mut breite_signal = z.breite;
+    // Die bekannten Größen der Frage: Zeiger darauf zeigt ihre Geisterkurven.
+    let bekannte: Vec<GroesseName> = if einfluss_da {
+        lage.stand()
+            .map(|s| {
+                s.frage
+                    .groessen
+                    .iter()
+                    .filter(|e| matches!(e.rolle, protokoll::Rolle::Bekannt(_)))
+                    .map(|e| e.groesse.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let mut geist_ueber = z.geist_ueber;
+    let jetzt_ueber = (z.geist_ueber)();
     rsx! {
         section { class: "laeufe",
             onresize: move |e| {
@@ -139,7 +158,25 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                     breite_signal.set(s.width);
                 }
             },
-            // Die Zeile bleibt stehen, damit das Bild beim Überfahren des Einflusses nicht springt.
+            if !bekannte.is_empty() {
+                div { class: "geist-wahl",
+                    span { class: "leise", {t!("Zeiger auf eine Größe zeigt die Verläufe mit ihr ±10 %:", "Point at a quantity to see the plots with it ±10 %:")} }
+                    for b in bekannte {
+                        span {
+                            key: "{b}",
+                            class: if jetzt_ueber.as_ref() == Some(&b) { "geist-chip an" } else { "geist-chip" },
+                            title: "{szene::benannt(v, &b)}",
+                            onmouseenter: {
+                                let b = b.clone();
+                                move |_| geist_ueber.set(Some(b.clone()))
+                            },
+                            onmouseleave: move |_| geist_ueber.set(None),
+                            "{b}"
+                        }
+                    }
+                }
+            }
+            // Die Zeile bleibt stehen, damit das Bild beim Überfahren nicht springt.
             p { class: "geist-legende",
                 if let Some(g) = geist {
                     span { class: "muster plus" }
@@ -147,7 +184,7 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                     span { class: "muster minus" }
                     "{szene::benannt(v, &g.bekannt)} −10 %"
                 } else {
-                    span { class: "leise", {t!("Zeiger auf eine Zeile im Einfluss: Verläufe mit dieser Größe ±10 %.", "Pointer on a row in Influence: plots with this quantity ±10 %.")} }
+                    " "
                 }
             }
             for bild in antwort.laeufe.iter() {
@@ -183,6 +220,104 @@ pub fn Laeufe(antwort: Antwort) -> Element {
             }
             if let Some(grund) = &antwort.einfluss_offen {
                 p { class: "leise", {t!(format!("Einfluss und Grenzabstände fehlen hier: {grund}."), format!("Influence and limit margins are missing here: {grund}."))} }
+            }
+        }
+    }
+}
+
+/// Breite und Höhe einer Spur in der Vorschau, in Pixeln.
+const SPUR_B: f64 = 96.0;
+const SPUR_H: f64 = 22.0;
+/// So viele Verläufe zeigt die Vorschau je Laufgröße; der Rest steht im Werkzeug.
+const VORSCHAU_HOECHSTENS: usize = 4;
+
+/// SVG-Pfad einer kleinen Spur der Werte `werte` über den Stellen `stellen` (Breite
+/// `breite`, Höhe `hoehe`), die Null mit im Blick; Lücken (`NaN`) unterbrechen sie. `None`
+/// ohne zwei gültige Punkte.
+#[must_use]
+pub fn spur(stellen: &[f64], werte: &[f64], breite: f64, hoehe: f64) -> Option<String> {
+    use std::fmt::Write as _;
+    let punkte = || {
+        stellen
+            .iter()
+            .zip(werte)
+            .filter(|(s, w)| s.is_finite() && w.is_finite())
+    };
+    let (links, rechts) = punkte().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, r), (s, _)| {
+        (l.min(*s), r.max(*s))
+    });
+    let (unten, oben) = punkte().fold((0.0_f64, 0.0_f64), |(u, o), (_, w)| (u.min(*w), o.max(*w)));
+    if punkte().count() < 2 || rechts <= links {
+        return None;
+    }
+    let spanne = if oben > unten { oben - unten } else { 1.0 };
+    let mut pfad = String::new();
+    let mut neu = true;
+    for (s, w) in stellen.iter().zip(werte) {
+        if !(s.is_finite() && w.is_finite()) {
+            neu = true;
+            continue;
+        }
+        let px = (s - links) / (rechts - links) * breite;
+        let py = 1.0 + (oben - w) / spanne * (hoehe - 2.0);
+        let _ = write!(pfad, "{}{px:.1},{py:.1} ", if neu { "M" } else { "L" });
+        neu = false;
+    }
+    Some(pfad.trim_end().to_owned())
+}
+
+/// Kleine Vorschau der Verläufe in der Reihe der Ergebnisse: je Verlauf eine Spur und sein
+/// größter Betrag. Ein Klick zeigt das Werkzeug Verläufe rechts.
+#[component]
+pub fn Vorschau(antwort: Antwort) -> Element {
+    let fenster = use_context::<crate::fenster::Fensterzustand>();
+    let v = &antwort.verzeichnis;
+    rsx! {
+        for bild in antwort.laeufe.iter() {
+            {
+                let mut kurven: Vec<_> = bild.kurven.iter().collect();
+                kurven.sort_by_key(|k| !k.gesucht);
+                let rest = kurven.len().saturating_sub(VORSCHAU_HOECHSTENS);
+                let zeilen: Vec<(String, String, Option<String>, String)> = kurven
+                    .into_iter()
+                    .take(VORSCHAU_HOECHSTENS)
+                    .map(|k| {
+                        let groesst = k.groesster_betrag().map_or_else(String::new, |(_, w)| {
+                            crate::format::mit_einheit(w, szene::einheit(v, &k.feld), 3)
+                        });
+                        (
+                            k.feld.to_string(),
+                            szene::benannt(v, &k.feld),
+                            spur(&bild.x, &k.werte, SPUR_B, SPUR_H),
+                            groesst,
+                        )
+                    })
+                    .collect();
+                rsx! {
+                    button {
+                        key: "{bild.lauf}",
+                        r#type: "button",
+                        class: "ergebnis lauf-vorschau",
+                        title: t!("Die Verläufe rechts im Werkzeug zeigen", "Show the plots in the tool on the right"),
+                        onclick: move |_| super::werkzeuge::zeige_verlaeufe(fenster.fragen.werkzeug, fenster.felder),
+                        div { class: "ergebnis-name",
+                            {t!(format!("Verläufe über {}", szene::benannt(v, &bild.lauf)), format!("Plots over {}", szene::benannt(v, &bild.lauf)))}
+                            span { class: "pfeil", " ▸" }
+                        }
+                        for (feld, name, d, groesst) in zeilen {
+                            div { key: "{feld}", class: "vorschau-zeile", title: "{name}",
+                                span { class: "zeichen", "{feld}" }
+                                svg { class: "spur", width: "{SPUR_B}", height: "{SPUR_H}", view_box: "0 0 {SPUR_B} {SPUR_H}",
+                                    if let Some(d) = d { path { d: "{d}" } }
+                                }
+                                span { class: "vorschau-wert", title: t!("größter Betrag", "largest magnitude"), "{groesst}" }
+                            }
+                        }
+                        if rest > 0 {
+                            div { class: "leise klein", {t!(format!("und {rest} weitere"), format!("and {rest} more"))} }
+                        }
+                    }
+                }
             }
         }
     }
@@ -367,5 +502,28 @@ fn Bandsatz(band: Bandantwort, verzeichnis: protokoll::Verzeichnis) -> Element {
             }
             span { class: "leise", {t!(" Gerechnet an allen Ecken; ein Extrem im Inneren der Spannen fehlt darin.", " Computed at all corners; an extreme inside the spans is not included.")} }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spur;
+
+    #[test]
+    fn spur_der_vorschau() {
+        // Null bleibt im Blick: ein rein positiver Verlauf endet unten an der Null.
+        let d = spur(&[0.0, 1.0, 2.0], &[0.0, 2.0, 1.0], 100.0, 22.0).expect("Spur");
+        assert_eq!(d, "M0.0,21.0 L50.0,1.0 L100.0,11.0");
+        // Lücken unterbrechen die Spur.
+        let d = spur(
+            &[0.0, 1.0, 2.0, 3.0],
+            &[1.0, f64::NAN, 1.0, 2.0],
+            30.0,
+            22.0,
+        )
+        .expect("Spur");
+        assert_eq!(d.matches('M').count(), 2);
+        // Ohne zwei gültige Punkte keine Spur.
+        assert!(spur(&[0.0], &[1.0], 30.0, 22.0).is_none());
     }
 }
