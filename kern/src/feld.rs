@@ -886,6 +886,74 @@ fn stellenwert<E: Ebene>(a: &Ausdruck<E>) -> bool {
     }
 }
 
+/// Die Verläufe, die ein Inhalt an einzelnen Stellen liest (`w(L)`, `der(w)(0)`,
+/// `jump(V, a)`), ohne Doppelte in der Reihenfolge ihres ersten Auftretens: Für diese
+/// Verläufe ist der Block eine Rand- oder Übergangsbedingung.
+#[must_use]
+pub fn stellenfelder<E: Ebene>(inhalt: &Inhalt<E>) -> Vec<GroesseId<E>> {
+    let mut aus = Vec::new();
+    for f in formeln(inhalt) {
+        sammle_stellenfelder(f, &mut aus);
+    }
+    aus
+}
+
+fn sammle_stellenfelder<E: Ebene>(a: &Ausdruck<E>, aus: &mut Vec<GroesseId<E>>) {
+    fn neu<E: Ebene>(aus: &mut Vec<GroesseId<E>>, g: GroesseId<E>) {
+        if !aus.contains(&g) {
+            aus.push(g);
+        }
+    }
+    match a {
+        Ausdruck::Zahl(_)
+        | Ausdruck::Pi
+        | Ausdruck::ZahlMitEinheit { .. }
+        | Ausdruck::Groesse(_) => {}
+        Ausdruck::Neg(x) | Ausdruck::Fkt(_, x) | Ausdruck::Umgerechnet { innen: x, .. } => {
+            sammle_stellenfelder(x, aus);
+        }
+        Ausdruck::Add(x, y)
+        | Ausdruck::Sub(x, y)
+        | Ausdruck::Mul(x, y)
+        | Ausdruck::Div(x, y)
+        | Ausdruck::Pot(x, y)
+        | Ausdruck::Extrem(_, x, y) => {
+            sammle_stellenfelder(x, aus);
+            sammle_stellenfelder(y, aus);
+        }
+        Ausdruck::Zweig {
+            links,
+            rechts,
+            dann,
+            sonst,
+        } => {
+            for t in [links, rechts, dann, sonst] {
+                sammle_stellenfelder(t, aus);
+            }
+        }
+        Ausdruck::Feld(k) => match &**k {
+            Feldknoten::Stelle { verlauf, an } => {
+                for g in verlauf.groessen() {
+                    neu(aus, g);
+                }
+                sammle_stellenfelder(an, aus);
+            }
+            Feldknoten::Sprung { feld, an } => {
+                neu(aus, *feld);
+                sammle_stellenfelder(an, aus);
+            }
+            Feldknoten::Ableitung { .. }
+            | Feldknoten::Kennwert { .. }
+            | Feldknoten::Integral { .. }
+            | Feldknoten::Erste { .. } => {
+                for t in k.teile() {
+                    sammle_stellenfelder(t, aus);
+                }
+            }
+        },
+    }
+}
+
 /// Die Formeln eines Inhalts (Gleichungsseiten und Bedingungen).
 fn formeln<E: Ebene>(inhalt: &Inhalt<E>) -> Vec<&Ausdruck<E>> {
     match inhalt {
