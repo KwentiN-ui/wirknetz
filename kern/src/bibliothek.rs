@@ -650,36 +650,36 @@ pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehl
     if pfad.trim().is_empty() || pfad.starts_with('/') || pfad.contains(['\\', ':']) {
         return Err(ungueltig());
     }
-    let std_fehler = || NutzeFehler::Bibliothekspfad {
+    let bibliotheksfehler = || NutzeFehler::Bibliothekspfad {
         pfad: pfad.to_owned(),
     };
     // `@name/…` gilt ab der Wurzel der Bibliothek, alles andere ab dem Ordner.
     let (mut teile, rest): (Vec<&str>, &str) = if pfad.starts_with('@') {
         let (kopf, rest) = pfad.split_once('/').unwrap_or((pfad, ""));
         if bibliothek_von(pfad).is_none() {
-            return Err(std_fehler());
+            return Err(bibliotheksfehler());
         }
         (vec![kopf], rest)
     } else {
         (ordner.to_vec(), pfad)
     };
-    let in_std = teile.first().is_some_and(|t| t.starts_with('@'));
+    let in_bibliothek = teile.first().is_some_and(|t| t.starts_with('@'));
     for teil in rest.split('/') {
         match teil {
             "" | "." => {}
             ".." => {
-                if in_std && teile.len() <= 1 {
-                    return Err(std_fehler());
+                if in_bibliothek && teile.len() <= 1 {
+                    return Err(bibliotheksfehler());
                 }
                 teile.pop().ok_or_else(|| NutzeFehler::UeberDieWurzel {
                     pfad: pfad.to_owned(),
                 })?;
             }
-            name if name.starts_with('@') => return Err(std_fehler()),
+            name if name.starts_with('@') => return Err(bibliotheksfehler()),
             name => teile.push(name),
         }
     }
-    if teile.is_empty() || (in_std && teile.len() <= 1) {
+    if teile.is_empty() || (in_bibliothek && teile.len() <= 1) {
         return Err(ungueltig());
     }
     Ok(teile.join("/"))
