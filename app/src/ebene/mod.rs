@@ -15,6 +15,7 @@ pub mod aktion;
 pub mod bearbeiten;
 pub mod geometrie;
 pub mod kaertchen;
+pub mod kante;
 pub mod leiste;
 pub mod ort;
 pub mod treffer;
@@ -184,6 +185,31 @@ impl Bildlage {
             Some(Ebenenelement::Block(_))
         );
         !(bloecke_aus && block || innen_aus && self.innen.get(i).copied().unwrap_or(false))
+    }
+
+    /// Die Kante der Verbindung `nr`.
+    #[must_use]
+    pub fn kante(&self, nr: usize) -> Option<crate::auswahl::Kante> {
+        kante::kante(&self.lage, &self.namen, nr)
+    }
+
+    /// Die Nummern der Verbindungen, deren Linien in `auswahl` liegen.
+    #[must_use]
+    pub fn gewaehlte_kanten(&self, auswahl: &Auswahl) -> BTreeSet<usize> {
+        let kanten: Vec<&crate::auswahl::Kante> = auswahl
+            .elemente()
+            .iter()
+            .filter_map(|g| match g {
+                Gewaehlt::Kante(k) => Some(k),
+                _ => None,
+            })
+            .collect();
+        if kanten.is_empty() {
+            return BTreeSet::new();
+        }
+        (0..self.lage.verbindungen.len())
+            .filter(|nr| self.kante(*nr).is_some_and(|k| kanten.contains(&&k)))
+            .collect()
     }
 
     /// Die Nummern der Knoten, die in `auswahl` liegen.
@@ -419,8 +445,8 @@ pub fn Ebenenansicht(
                 if bearbeiten {
                     werkstatt::SymbolWerkstatt { lage: lage.clone() }
                     p { class: "ebene-hilfe leise",
-                        {t!("N: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: Ansicht verschieben · Umschalt: mehrere wählen · Entf · Strg+Z · Strg+K: suchen · Doppelklick ins Leere: alles zeigen",
-                            "N: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move the view · Shift: select several · Del · Ctrl+Z · Ctrl+K: search · double-click on empty space: show all")}
+                        {t!("N: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: Ansicht verschieben · Umschalt: mehrere wählen · Klick auf eine Linie wählt sie, Entf löst sie · Rechtsklick: Menü · Strg+Z · Strg+K: suchen · Doppelklick ins Leere: alles zeigen",
+                            "N: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move the view · Shift: select several · click a line to select it, Del removes it · right-click: menu · Ctrl+Z · Ctrl+K: search · double-click on empty space: show all")}
                     }
                 }
             }
@@ -583,6 +609,10 @@ fn Lagebild(
     let mut mass = use_signal(|| (0.0_f64, 0.0_f64));
     // Der Knoten unter dem Zeiger: seine Linien leuchten, sein Kärtchen erscheint.
     let mut ueber = use_signal(|| None::<usize>);
+    // Die Linie unter dem Zeiger (nur beim Bearbeiten): Sie leuchtet.
+    let mut ueber_kante = use_signal(|| None::<usize>);
+    // Ein Druck mit der rechten Taste: Ohne Ziehen losgelassen, öffnet er das Menü.
+    let mut rechts_druck = use_signal(|| None::<Schirmpunkt>);
     let mut druck = use_signal(|| None::<Druck>);
     // Ob ein Baustein aus der Bibliothek gezogen wird: Das Bild zeigt sich als Ziel.
     let ablage = use_memo(move || crate::bauen::bibliothek::zieht(&fenster));
@@ -702,6 +732,8 @@ fn Lagebild(
     let sichtbar = |i: usize| b.sichtbar(i, bloecke_aus, innen_aus);
     let im_feld = |kasten: &Kasten| feld.is_some_and(|f| schneidet(kasten, &f));
     let gewaehlt = b.gewaehlte(&auswahl.read());
+    let kanten_gewaehlt = b.gewaehlte_kanten(&auswahl.read());
+    let jetzt_ueber_kante = ueber_kante();
     let mehrere = gewaehlt.len() > 1;
     let nah: BTreeSet<usize> = gewaehlt
         .iter()
@@ -760,6 +792,13 @@ fn Lagebild(
         }
         c
     };
+    // Gewählte Linien bekommen einen breiten Saum darunter.
+    let saeume: Vec<String> = b
+        .linien
+        .iter()
+        .filter(|l| kanten_gewaehlt.contains(&l.nr) && sichtbar(l.a) && sichtbar(l.b))
+        .map(|l| geometrie::zug(&l.punkte))
+        .collect();
     let linien: Vec<(String, String, String)> = b
         .linien
         .iter()
@@ -770,8 +809,14 @@ fn Lagebild(
             } else {
                 l.art.klasse()
             };
+            let mut c = linienklasse(l.a, l.b, grund);
+            if kanten_gewaehlt.contains(&l.nr) {
+                c.push_str(" gewaehlt");
+            } else if jetzt_ueber_kante == Some(l.nr) {
+                c.push_str(" ueber");
+            }
             (
-                linienklasse(l.a, l.b, grund),
+                c,
                 geometrie::zug(&l.punkte),
                 l.farbe
                     .as_ref()
@@ -872,14 +917,33 @@ fn Lagebild(
             let k = *kamera.peek();
             let stand = ebene.peek();
             let (ba, ia) = (stand.bloecke_aus, stand.innen_aus);
-            treffer::treffer(&lage.0.lage, k.zur_lage(p), k.zoom(), griffe, |i| {
+            let lp = k.zur_lage(p);
+            let t = treffer::treffer(&lage.0.lage, lp, k.zoom(), griffe, |i| {
                 lage.0.sichtbar(i, ba, ia)
-            })
+            });
+            if griffe && t == Treffer::Grund {
+                // Linien liegen unter den Kästen: erst, wenn kein Knoten getroffen ist.
+                if let Some(nr) =
+                    kante::kante_bei(&lage.0.linien, lp, k.zoom(), |i| lage.0.sichtbar(i, ba, ia))
+                {
+                    return Treffer::Kante(nr);
+                }
+            }
+            t
         }
     };
     let drueck = {
         let treffer_bei = treffer_bei.clone();
         move |e: PointerEvent| {
+            if ebene.peek().menue.is_some() {
+                ebene.with_mut(|s| s.menue = None);
+            }
+            if bearbeiten
+                && e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary)
+            {
+                rechts_druck.set(Some(schirmpunkt(e.data().as_ref())));
+                return;
+            }
             if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
                 return;
             }
@@ -905,7 +969,7 @@ fn Lagebild(
                     }
                     // Die Anordnung folgt allein aus den Beziehungen: Ein Knoten lässt sich
                     // nicht verschieben, Ziehen schwenkt das Bild.
-                    Treffer::Knoten(_) | Treffer::Grund => None,
+                    Treffer::Knoten(_) | Treffer::Grund | Treffer::Kante(_) => None,
                 }
             } else {
                 None
@@ -934,7 +998,10 @@ fn Lagebild(
                     Some(Geste::Rahmen { start, .. }) => Some(Geste::Rahmen { start, bis: lp }),
                     None => {
                         if z.ist_gezogen()
-                            && matches!(d.treffer, Treffer::Grund | Treffer::Knoten(_))
+                            && matches!(
+                                d.treffer,
+                                Treffer::Grund | Treffer::Knoten(_) | Treffer::Kante(_)
+                            )
                         {
                             kamera.set(d.kamera.geschwenkt(p.x - z.ab.x, p.y - z.ab.y));
                         }
@@ -951,9 +1018,17 @@ fn Lagebild(
                 }
                 return;
             }
-            let n = treffer_bei(p, false).knoten();
+            let t = treffer_bei(p, bearbeiten);
+            let n = t.knoten();
             if *ueber.peek() != n {
                 ueber.set(n);
+            }
+            let kante = match t {
+                Treffer::Kante(nr) => Some(nr),
+                _ => None,
+            };
+            if *ueber_kante.peek() != kante {
+                ueber_kante.set(kante);
             }
         }
     };
@@ -964,6 +1039,34 @@ fn Lagebild(
             // Ein Baustein aus der Bibliothek, über dem Bild losgelassen.
             if crate::bauen::bibliothek::abgelegt(fenster) {
                 druck.set(None);
+                return;
+            }
+            // Rechte Taste ohne Ziehen: das Menü zu dem, was darunter liegt.
+            if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) {
+                let p = schirmpunkt(e.data().as_ref());
+                let Some(ab) = rechts_druck.take() else {
+                    return;
+                };
+                if (p.x - ab.x).hypot(p.y - ab.y) > bearbeiten::ZIEHSCHWELLE {
+                    return;
+                }
+                let was = match treffer_bei(p, true) {
+                    Treffer::Kante(nr) => lage.0.kante(nr).map(Gewaehlt::Kante),
+                    t => t.knoten().and_then(|n| lage.0.namen.get(n).cloned()),
+                };
+                let Some(was) = was else {
+                    return;
+                };
+                if !auswahl.peek().enthaelt(&was) {
+                    auswahl.set(Auswahl::nur(was.clone()));
+                }
+                ebene.with_mut(|s| {
+                    s.menue = Some(aktion::Kontextmenue {
+                        x: p.x,
+                        y: p.y,
+                        was,
+                    });
+                });
                 return;
             }
             let Some(d) = druck.take() else {
@@ -1005,10 +1108,10 @@ fn Lagebild(
             }
             let m = e.modifiers();
             let dazu = m.shift() || m.ctrl() || m.meta();
-            let name = d
-                .treffer
-                .knoten()
-                .and_then(|n| lage.0.namen.get(n).cloned());
+            let name = match d.treffer {
+                Treffer::Kante(nr) => lage.0.kante(nr).map(Gewaehlt::Kante),
+                ref t => t.knoten().and_then(|n| lage.0.namen.get(n).cloned()),
+            };
             let neu = match (name, dazu) {
                 (Some(g), true) => auswahl.peek().clone().umgeschaltet(g),
                 (Some(g), false) => Auswahl::nur(g),
@@ -1095,14 +1198,23 @@ fn Lagebild(
                 onpointerup: lass_los,
                 onpointerleave: move |_| {
                     druck.set(None);
+                    rechts_druck.set(None);
                     if ueber.peek().is_some() {
                         ueber.set(None);
                     }
+                    if ueber_kante.peek().is_some() {
+                        ueber_kante.set(None);
+                    }
                 },
+                // Das Menü des Webviews nicht zeigen: Die rechte Taste hat ihr eigenes.
+                oncontextmenu: move |e: MouseEvent| e.prevent_default(),
                 ondoubleclick: doppelklick,
                 onwheel: rad,
                 svg { class: svg_klasse, width: "100%", height: "100%",
                     Verschoben {
+                        for zug in saeume {
+                            polyline { class: "kante-saum", points: zug }
+                        }
                         for (c, zug, stil) in linien {
                             polyline { class: c, points: zug, style: stil }
                         }
@@ -1121,6 +1233,9 @@ fn Lagebild(
                         {vorschau}
                     }
                 }
+            }
+            if bearbeiten {
+                leiste::Kontextmenue { breite: mass().0, hoehe: mass().1 }
             }
             if let Some(nr) = hinweis {
                 Kaertchen { lage: lage.clone(), nr, mass }
