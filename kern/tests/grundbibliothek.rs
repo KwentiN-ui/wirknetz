@@ -325,7 +325,8 @@ part ground: Ground (p = voltageSource.p)
 quantity V_brücke [V] 0.. = resistor.n.v - resistor3.n.v \"Voltmeter\"
 "
     );
-    let m = modell(&text);
+    let gelesen = modell_in("elektrik/gleichstrom.wn", &text);
+    let m = gelesen.stationaer();
     let bekannt = [
         ("resistor.R", 900.0),
         ("resistor2.R", 1000.0),
@@ -334,9 +335,9 @@ quantity V_brücke [V] 0.. = resistor.n.v - resistor3.n.v \"Voltmeter\"
         ("voltageSource.U", 10.0),
     ];
     let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
-    let struktur = Struktur::neu(&m);
+    let struktur = Struktur::neu(m);
     let frage = struktur
-        .pruefe(&Frage::aus_namen(&m, &namen, &["V_brücke"]).unwrap())
+        .pruefe(&Frage::aus_namen(m, &namen, &["V_brücke"]).unwrap())
         .unwrap();
     let mut belegung = Belegung::neu();
     for (n, w) in bekannt {
