@@ -17,7 +17,7 @@ pub enum Art {
     Wahlen,
     /// Die Nachweise der Frage.
     Nachweise,
-    /// Zusatzblöcke und Zusatzgrößen.
+    /// Zusatzblöcke.
     Zusaetze,
 }
 

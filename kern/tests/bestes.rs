@@ -161,8 +161,8 @@ fn abnahme_3_unzulaessiger_start() {
 
 const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
 
-/// Getriebe mit Bereichen für `bw` und `a`.
-fn getriebe(a: &str) -> Modell {
+/// Getriebe mit Bereichen für `bw` und `a`, dazu eine Zielgröße und ihr Block im Modell.
+fn getriebe_mit_ziel(a: &str, groesse: &str, block: &str) -> Modell {
     let text = GETRIEBE
         .replace(
             "quantity bw       [m]    design",
@@ -171,6 +171,10 @@ fn getriebe(a: &str) -> Modell {
         .replace(
             "quantity a        [m]    design",
             &format!("quantity a        [m]    design {a}"),
+        )
+        .replace(
+            "point AP2_Stufe1",
+            &format!("quantity {groesse}\nblock {block}\n\npoint AP2_Stufe1"),
         );
     lies_modell(&text).unwrap()
 }
@@ -189,27 +193,15 @@ fn punktnamen(modell: &Modell) -> Vec<String> {
         .collect()
 }
 
-/// Frage mit einer Zusatzgröße als Ziel, ihrem Zusatzblock und Nachweisen.
-fn frage_mit_ziel(
-    modell: &Modell,
-    zusatzgroesse: &str,
-    zusatzblock: &str,
-    nachweise: &[&str],
-) -> (Frage, GroesseId) {
-    let mut groessen = wirknetz_kern::Zusatzgroessen::neu(modell);
-    let ziel = groessen.lies(modell, zusatzgroesse).unwrap();
-    let block = wirknetz_kern::Zusatzblock::lies_mit(modell, &groessen, zusatzblock).unwrap();
+/// Frage mit einer Größe des Modells als Ziel (gesucht) und Nachweisen.
+fn frage_mit_ziel(modell: &Modell, ziel: &str, nachweise: &[&str]) -> (Frage, GroesseId) {
     let namen = punktnamen(modell);
     let bekannt: Vec<&str> = namen.iter().map(String::as_str).collect();
-    let frage = Frage::aus_namen(modell, &bekannt, &[])
-        .unwrap()
-        .mit_zusatzgroessen(groessen)
-        .sucht_auch(&[ziel])
-        .mit_zusatzbloecken(vec![block])
+    let frage = Frage::aus_namen(modell, &bekannt, &[ziel])
         .unwrap()
         .mit_nachweisen_aus_namen(modell, nachweise)
         .unwrap();
-    (frage, ziel)
+    (frage, id(modell, ziel))
 }
 
 fn suche(
@@ -306,9 +298,9 @@ fn probe_erster_ordnung(
 
 #[test]
 fn abnahme_4_kleinste_zahnbreite_wie_rueckwaerts() {
-    let modell = getriebe("0.1..0.2");
+    let modell = getriebe_mit_ziel("0.1..0.2", "ziel [m]", "Ziel: ziel = bw");
     let struktur = Struktur::neu(&modell);
-    let (frage, ziel) = frage_mit_ziel(&modell, "ziel [m]", "Ziel: ziel = bw", &["Flanke Ritzel"]);
+    let (frage, ziel) = frage_mit_ziel(&modell, "ziel", &["Flanke Ritzel"]);
     let geprueft = struktur.pruefe(&frage).unwrap();
     let bw = id(&modell, "bw");
     let bestes = suche(
@@ -353,10 +345,10 @@ fn abnahme_4_kleinste_zahnbreite_wie_rueckwaerts() {
 
 #[test]
 fn abnahme_5_kleinstes_volumen() {
-    let modell = getriebe("0.125..0.2");
+    let modell = getriebe_mit_ziel("0.125..0.2", "vol [m^3]", "Volumen: vol = a^2*bw");
     let struktur = Struktur::neu(&modell);
     let nachweise = ["Flanke Ritzel", "Verschiebung Ritzel", "Verschiebung Rad"];
-    let (frage, ziel) = frage_mit_ziel(&modell, "vol [m^3]", "Volumen: vol = a^2*bw", &nachweise);
+    let (frage, ziel) = frage_mit_ziel(&modell, "vol", &nachweise);
     let geprueft = struktur.pruefe(&frage).unwrap();
     let frei = [id(&modell, "bw"), id(&modell, "a")];
     let bestes = suche(
@@ -389,17 +381,10 @@ fn abnahme_5_kleinstes_volumen() {
                 preis,
                 ..
             } if *groesse == id(&modell, "a") => {
+                let enger = getriebe_mit_ziel("0.12625..0.2", "vol [m^3]", "Volumen: vol = a^2*bw");
                 let weiter = suche(
-                    &struktur
-                        .pruefe(
-                            &frage_mit_ziel(
-                                &getriebe("0.12625..0.2"),
-                                "vol [m^3]",
-                                "Volumen: vol = a^2*bw",
-                                &nachweise,
-                            )
-                            .0,
-                        )
+                    &Struktur::neu(&enger)
+                        .pruefe(&frage_mit_ziel(&enger, "vol", &nachweise).0)
                         .unwrap(),
                     ziel,
                     Zielrichtung::Kleinstes,
@@ -429,9 +414,9 @@ fn abnahme_5_kleinstes_volumen() {
 #[test]
 fn abnahme_9_probepunkte_ohne_loesung() {
     // Unterhalb von etwa a = 0.1142 hat der Betriebseingriff keine Lösung.
-    let modell = getriebe("0.1..0.2");
+    let modell = getriebe_mit_ziel("0.1..0.2", "ziel [m]", "Ziel: ziel = a");
     let struktur = Struktur::neu(&modell);
-    let (frage, ziel) = frage_mit_ziel(&modell, "ziel [m]", "Ziel: ziel = a", &["Flanke Ritzel"]);
+    let (frage, ziel) = frage_mit_ziel(&modell, "ziel", &["Flanke Ritzel"]);
     let geprueft = struktur.pruefe(&frage).unwrap();
     let a = id(&modell, "a");
     // Breiter als im Punkt, damit die Flanke nicht vor dem Rand der Lösbarkeit bindet.
@@ -1023,9 +1008,9 @@ fn abnahme_15_fehler_der_auslegungsfaelle() {
     ));
 
     // Getriebe: Bei a = 0.1 hat der Betriebseingriff keine Lösung.
-    let modell = getriebe("0.1..0.2");
+    let modell = getriebe_mit_ziel("0.1..0.2", "ziel [m]", "Ziel: ziel = bw");
     let struktur = Struktur::neu(&modell);
-    let (frage, ziel) = frage_mit_ziel(&modell, "ziel [m]", "Ziel: ziel = bw", &["Flanke Ritzel"]);
+    let (frage, ziel) = frage_mit_ziel(&modell, "ziel", &["Flanke Ritzel"]);
     let geprueft = struktur.pruefe(&frage).unwrap();
     let frage = BestesFrage::neu(
         &geprueft,

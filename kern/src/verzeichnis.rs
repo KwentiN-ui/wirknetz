@@ -1360,7 +1360,6 @@ impl Verzeichnis {
                     self.vermerke(e, z.stelle(0, name));
                 }
             }
-            Fragezeile::Groesse(_) => {}
             Fragezeile::Block(rest) => {
                 if let Some((_, nach)) = rest.split_once(':') {
                     self.blockinhalt(0, z, "block", nach);

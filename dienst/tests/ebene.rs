@@ -336,7 +336,6 @@ fn frage() -> Frage {
         start: Some(protokoll::PunktName::neu("AP2_Stufe1")),
         zusatz: vec![],
         wahlen: vec![],
-        zusatzgroessen: vec![],
         bereiche: Vec::new(),
     }
 }
@@ -686,7 +685,6 @@ fn finder_vorschlaege_ohne_gesucht() {
         start: None,
         zusatz: Vec::new(),
         wahlen: Vec::new(),
-        zusatzgroessen: Vec::new(),
         bereiche: Vec::new(),
     };
     let v = b.vorschlage(&p("kran_frueh.wn"), &frage).unwrap();
@@ -747,7 +745,6 @@ fn punkt_mit_folgegroessen() {
         start: Some(punkt.name.clone()),
         zusatz: vec![],
         wahlen: vec![],
-        zusatzgroessen: vec![],
         bereiche: Vec::new(),
     };
     let antwort = bst.frage(&fr).unwrap();
@@ -782,7 +779,6 @@ fn nachweis_ohne_grenzwert_bleibt_weg() {
         start: None,
         zusatz: Vec::new(),
         wahlen: Vec::new(),
-        zusatzgroessen: Vec::new(),
         bereiche: Vec::new(),
     };
     let a = b.frage(&frage).unwrap();
@@ -829,7 +825,6 @@ fn unbestimmte_gesuchte_haelt_die_anderen_nicht_auf() {
         start: None,
         zusatz: Vec::new(),
         wahlen: Vec::new(),
-        zusatzgroessen: Vec::new(),
         bereiche: Vec::new(),
     };
     let a = b.frage(&frage).unwrap();
