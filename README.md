@@ -87,10 +87,10 @@ die im Editor geändert wird, erscheint sofort im Bild.
 wirknetz ist eine Desktop-App für Windows und Linux. Unter
 [Releases](https://github.com/KwentiN-ui/wirknetz/releases) liegen je Version:
 
-- **Windows**: `wirknetz_<Version>_x64_en-US.msi` installieren. Der Installer ist nicht
+- **Windows**: `Wirknetz_<Version>_x64.msi` installieren. Der Installer ist nicht
   signiert; Windows warnt beim ersten Start (SmartScreen: „Weitere Informationen“ →
   „Trotzdem ausführen“). Danach öffnet ein Doppelklick auf eine `.wn`-Datei wirknetz.
-- **Linux**: `wirknetz_<Version>_amd64.AppImage` ausführbar machen (`chmod +x`) und starten.
+- **Linux**: `wirknetz_<Version>_x86_64.AppImage` ausführbar machen (`chmod +x`) und starten.
   Mit AppImageLauncher eingebunden, öffnet sie auch `.wn`-Dateien.
 - **Portabel**: `wirknetz-<Version>-windows-x86_64.zip` bzw. `…-linux-x86_64.tar.gz`
   entpacken; darin liegen das Programm `wirknetz`, die Beispielmodelle `modelle/`, LICENSE
