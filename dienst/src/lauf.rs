@@ -60,7 +60,12 @@ impl Bestand {
         let mut laeufe = Vec::new();
         for (lauf_id, lauf) in modell.laeufe().alle().iter() {
             let mut kurven = Vec::new();
+            let gesucht = loesung.ort().frage().gesucht();
             for feld in modell.laeufe().felder(lauf_id) {
+                // Nur gesuchte Verläufe stehen im Bild.
+                if !gesucht.contains(&feld) {
+                    continue;
+                }
                 let Some(a) = loesung
                     .verlauf_ableitungen(feld)
                     .and_then(|v| v.into_iter().find(|a| a.bekannt() == bekannt))
@@ -176,14 +181,19 @@ impl Bestand {
                 .into_iter()
                 .filter(|&f| loesung.verlauf(f).is_some())
                 .collect();
-            let Some(x) = felder
-                .first()
-                .and_then(|&f| loesung.verlauf(f))
-                .map(|k| k.x().to_vec())
-            else {
+            // Stützstellen wie im Laufbild (erste Kurve), Bänder nur für gesuchte Verläufe.
+            let x = felder.first().and_then(|&f| loesung.verlauf(f));
+            let felder: Vec<GroesseId> = felder
+                .into_iter()
+                .filter(|f| loesung.ort().frage().gesucht().contains(f))
+                .collect();
+            let Some(x) = x.map(|k| k.x().to_vec()) else {
                 continue;
             };
             let nachweise: Vec<wirknetz_kern::Blockkennung> = voll.geprueft.nachweise().to_vec();
+            if felder.is_empty() && nachweise.is_empty() {
+                continue;
+            }
             let baender = match wirknetz_kern::verlaufsbaender(
                 &voll.geprueft,
                 &voll.belegung,
@@ -308,7 +318,8 @@ impl Uebersetzer<'_> {
         let mut bilder = Vec::new();
         for (lauf_id, lauf) in modell.laeufe().alle().iter() {
             let mut felder: Vec<GroesseId> = modell.laeufe().felder(lauf_id);
-            // Gesuchte zuerst, in der Reihenfolge der Frage.
+            // Gesuchte zuerst, in der Reihenfolge der Frage (die erste Kurve gibt die
+            // Stützstellen vor).
             felder.sort_by_key(|f| gesucht.iter().position(|g| g == f).unwrap_or(usize::MAX));
             let kurven: Vec<Feldkurve> =
                 felder.iter().filter_map(|&f| loesung.verlauf(f)).collect();
@@ -336,10 +347,11 @@ impl Uebersetzer<'_> {
                 bruchstellen: bruchstellen(&x),
             };
             let stufen = stufen(modell, lauf_id);
-            for k in &kurven {
+            // Gezeigt werden nur die gesuchten Verläufe; die übrigen braucht der Rechner für
+            // Nachweise und Kennzahlen.
+            for k in kurven.iter().filter(|k| gesucht.contains(&k.feld())) {
                 bild.kurven.push(Laufkurve {
                     feld: self.g(k.feld())?,
-                    gesucht: gesucht.contains(&k.feld()),
                     stufe: stufen.iter().find(|(f, _)| *f == k.feld()).map(|(_, s)| *s),
                     werte: auswahl
                         .iter()
@@ -348,6 +360,12 @@ impl Uebersetzer<'_> {
                 });
             }
             self.bezuege(&rechner, lauf_id, &mut bild)?;
+            let gezeigt = &bild.kurven;
+            bild.marken.retain(|m| {
+                m.feld
+                    .as_ref()
+                    .is_none_or(|f| gezeigt.iter().any(|k| &k.feld == f))
+            });
             for n in antwort.nachweise() {
                 let Some(inhalt) = self.inhalt(n.block()) else {
                     continue;
@@ -379,6 +397,9 @@ impl Uebersetzer<'_> {
                     werte,
                     stelle: n.stelle(),
                 });
+            }
+            if bild.kurven.is_empty() && bild.nachweise.is_empty() {
+                continue;
             }
             bilder.push(bild);
         }

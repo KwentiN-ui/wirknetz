@@ -16,10 +16,11 @@ pub struct Laufbild {
     /// Stützstellen in der Einheit der Laufgröße, aufsteigend. An Bruchstellen steht dieselbe
     /// Stelle zweimal (links, rechts), damit Sprünge senkrecht gezeichnet werden.
     pub x: Vec<f64>,
-    /// Je Verlauf der Laufgröße eine Kurve, zuerst die gesuchten in der Reihenfolge der
-    /// Frage, dann die übrigen in der Reihenfolge des Modells.
+    /// Je gesuchtem Verlauf der Laufgröße eine Kurve, in der Reihenfolge der Frage. Die
+    /// übrigen Verläufe des Modells stehen nicht im Bild. Ein Laufbild ohne gesuchten
+    /// Verlauf gibt es nur, wenn ein Nachweis der Frage für alle Stellen gilt.
     pub kurven: Vec<Laufkurve>,
-    /// Kennzahlen aus den Verläufen (`f = max(abs(w))`, `first`, `jump`).
+    /// Kennzahlen auf den gezeigten Verläufen (`f = max(abs(w))`, `first`, `jump`).
     pub marken: Vec<Laufmarke>,
     /// Nachweise für alle Stellen (`abs(M)/W <= sig_zul`) als Auslastung über der Laufgröße.
     pub nachweise: Vec<Laufnachweis>,
@@ -48,8 +49,6 @@ impl Laufbild {
 pub struct Laufkurve {
     /// Der Verlauf (`w`); Einheit und Beschreibung im Verzeichnis.
     pub feld: GroesseName,
-    /// `true`, wenn die Frage ihn sucht (`find w`).
-    pub gesucht: bool,
     /// Stufe in der Kette der Ableitungen (`der(w) = phi`, `der(phi) = M/(E*I)`): 0 für
     /// einen Verlauf, der selbst nicht Ableitung eines anderen ist, sonst eins mehr als
     /// der abgeleitete. `None`, wenn die Feldblöcke keine Kette ergeben. Die Oberfläche
