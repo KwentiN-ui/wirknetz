@@ -58,7 +58,21 @@ fn groessen_der_stufe() -> Vec<&'static str> {
     KETTE
         .lines()
         .take_while(|z| *z != "end")
-        .filter_map(|z| z.trim().strip_prefix("quantity "))
+        .filter_map(|z| {
+            z.trim()
+                .strip_prefix("quantity ")
+                .or_else(|| z.trim().strip_prefix("port "))
+        })
+        .filter_map(|z| z.split_whitespace().next())
+        .collect()
+}
+
+/// Die Anschlüsse des Bausteins Stufe: Nur sie nennen Formeln und Übergaben von außen.
+fn anschluesse_der_stufe() -> Vec<&'static str> {
+    KETTE
+        .lines()
+        .take_while(|z| *z != "end")
+        .filter_map(|z| z.trim().strip_prefix("port "))
         .filter_map(|z| z.split_whitespace().next())
         .collect()
 }
@@ -139,7 +153,7 @@ fn hinter_einem_teil_stehen_die_groessen_seines_bausteins() {
     let v = am_ende(KETTE, "block X: n2 = s1.");
     assert_eq!(v.ort, Vorschlagsort::Formel);
     assert_eq!(v.ersetzt.laenge, 0);
-    assert_eq!(texte(&v), groessen_der_stufe());
+    assert_eq!(texte(&v), anschluesse_der_stufe());
     assert!(v.liste.iter().all(|v| v.art == Vorschlagsart::Groesse
         && v.beschreibung.is_some()
         && v.einheit.is_some()));
@@ -148,7 +162,7 @@ fn hinter_einem_teil_stehen_die_groessen_seines_bausteins() {
     // Mit angefangenem Glied wird nur das Glied ersetzt.
     let v = am_ende(KETTE, "block X: n2 = s1.sig");
     assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (18, 3));
-    assert_eq!(texte(&v), groessen_der_stufe());
+    assert_eq!(texte(&v), anschluesse_der_stufe());
     // Ohne Punkt: Größen der Ebene, dann die Teile mit ihrem Baustein.
     let v = am_ende(KETTE, "block X: n2 = ");
     assert_eq!(
@@ -174,7 +188,7 @@ fn teil_baustein_und_uebergaben() {
     // Ort 7: links vom `=` die Größen des Bausteins, die noch nicht übergeben sind.
     let v = am_ende(KETTE, "part s3: Stufe (alpha = alpha, KA = KA, ");
     assert_eq!(v.ort, Vorschlagsort::UebergabeInnen);
-    let erwartet: Vec<_> = groessen_der_stufe()
+    let erwartet: Vec<_> = anschluesse_der_stufe()
         .into_iter()
         .filter(|g| !["alpha", "KA"].contains(g))
         .collect();
@@ -188,7 +202,7 @@ fn teil_baustein_und_uebergaben() {
         ["alpha", "KA", "ZE", "sigHzul", "x_max", "n2"]
     );
     let v = am_ende(KETTE, "part s3: Stufe (n = s1.");
-    assert_eq!(texte(&v), groessen_der_stufe());
+    assert_eq!(texte(&v), anschluesse_der_stufe());
 }
 
 #[test]
@@ -298,7 +312,8 @@ fn dateien_hinter_nutze_und_bausteine_genutzter_dateien() {
     let v = nach(KETTE_GETEILT, None, "part s3: ", &dateien);
     assert_eq!(texte(&v), ["Stufe"]);
     let v = nach(KETTE_GETEILT, None, "block X: n2 = s1.", &dateien);
-    assert!(texte(&v).contains(&"sigH1"));
+    assert!(texte(&v).contains(&"sigHzul"));
+    assert!(!texte(&v).contains(&"sigH1"));
     let n = v.liste.iter().find(|v| v.text == "n").unwrap();
     assert_eq!(n.beschreibung.as_deref(), Some("Drehzahl des Ritzels"));
     assert_eq!(n.einheit.as_deref(), Some("1/s"));

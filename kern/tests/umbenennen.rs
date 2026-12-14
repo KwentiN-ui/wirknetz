@@ -31,7 +31,8 @@ const GETRIEBE: &str = "\
 use \"stufe.wn\"
 component Getriebe
     quantity i [1] \"Übersetzung\"
-    part a: Stufe
+    port n [1/s] \"Drehzahl\"
+    part a: Stufe (n = n)
     block Uebersetzung: i = a.u*a.n/a.n
 end
 ";
@@ -39,18 +40,23 @@ const DOPPELT: &str = "\
 use \"bibliothek/getriebe.wn\"
 quantity x [1/s] \"Drehzahl\"
 part g: Getriebe
-block Drehzahl: x = g.a.n
+block Drehzahl: x = g.n
 point P: g.a.n = 25[1/s]
 ";
 
 type Dateien = BTreeMap<String, String>;
+
+/// Die Stufe mit dem Achsabstand `a` als Anschluss: Die zweite Datei nennt `g.a`.
+fn stufe_mit_a() -> String {
+    STUFE.replace("    quantity a ", "    port a ")
+}
 
 fn ordner() -> Dateien {
     [
         ("modell.wn", KETTE_GETEILT),
         ("zweite.wn", ZWEITE),
         ("doppelt.wn", DOPPELT),
-        ("bibliothek/stufe.wn", STUFE),
+        ("bibliothek/stufe.wn", stufe_mit_a().as_str()),
         ("bibliothek/getriebe.wn", GETRIEBE),
     ]
     .into_iter()
@@ -195,8 +201,9 @@ fn groesse_eines_bausteins() {
     assert!(zweite.contains("part g: Stufe (drehzahl = n)"));
     assert!(zweite.contains("100[kg/m]*g.a + n*0"));
     assert!(zweite.contains("# n bleibt"));
-    // Über zwei Ebenen und im Baustein, der die Stufe einsetzt.
-    assert!(neu.get("doppelt.wn").unwrap().contains("x = g.a.drehzahl"));
+    // Über zwei Ebenen (der Punkt) und im Baustein, der die Stufe einsetzt; der Block
+    // nennt den Anschluss des Getriebes und bleibt.
+    assert!(neu.get("doppelt.wn").unwrap().contains("x = g.n"));
     assert!(
         neu.get("doppelt.wn")
             .unwrap()
@@ -205,10 +212,15 @@ fn groesse_eines_bausteins() {
     assert!(
         neu.get("bibliothek/getriebe.wn")
             .unwrap()
+            .contains("part a: Stufe (drehzahl = n)")
+    );
+    assert!(
+        neu.get("bibliothek/getriebe.wn")
+            .unwrap()
             .contains("i = a.u*a.drehzahl/a.drehzahl")
     );
     let stufe = neu.get("bibliothek/stufe.wn").unwrap();
-    assert!(stufe.contains("quantity drehzahl "));
+    assert!(stufe.contains("port drehzahl "));
     assert!(stufe.contains("v = d1*pi*drehzahl"));
 
     // Die Größe der Ebene der zweiten Datei: nur diese Datei.
@@ -223,14 +235,10 @@ fn groesse_eines_bausteins() {
 #[test]
 fn hindernisse_aendern_nichts() {
     let dateien = ordner();
-    let n = ziel(&dateien, "bibliothek/stufe.wn", "quantity n ", "n ", 0);
+    let n = ziel(&dateien, "bibliothek/stufe.wn", "port n ", "n ", 0);
     // Im Baustein vergeben.
     let h = hindernisse(benenne_um(&dateien, &n, "u").unwrap_err());
-    let zeile = STUFE
-        .lines()
-        .position(|z| z.contains("quantity u "))
-        .unwrap()
-        + 1;
+    let zeile = STUFE.lines().position(|z| z.contains("port u ")).unwrap() + 1;
     assert!(
         matches!(h.as_slice(), [Hindernis::NameVergeben { datei, stelle }]
         if datei == "bibliothek/stufe.wn" && stelle.zeile == zeile)
@@ -433,7 +441,7 @@ fn zeitmass() {
         .map(|i| (format!("modell{i:02}.wn"), KETTE_GETEILT.to_owned()))
         .collect();
     dateien.insert("bibliothek/stufe.wn".to_owned(), STUFE.to_owned());
-    let n = ziel(&dateien, "bibliothek/stufe.wn", "quantity n ", "n ", 0);
+    let n = ziel(&dateien, "bibliothek/stufe.wn", "port n ", "n ", 0);
     let beginn = Instant::now();
     let umbenannt = benenne_um(&dateien, &n, "drehzahl").unwrap();
     let dauer = beginn.elapsed();

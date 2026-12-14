@@ -183,6 +183,20 @@ enum InFrage {
 struct Namen {
     auswahlen: bool,
     teile: bool,
+    /// Hinter einem Pfad und in den Klammern eines Teils nur die Anschlüsse des Bausteins
+    /// (und keine Teile in ihm): Formeln und Übergaben greifen nur über sie hinein.
+    anschluesse: bool,
+}
+
+impl Namen {
+    /// Jede Größe, auch hinter einem Pfad (Fragen, Punkte, Datenreihen).
+    const fn jede(auswahlen: bool, teile: bool) -> Self {
+        Self {
+            auswahlen,
+            teile,
+            anschluesse: false,
+        }
+    }
 }
 
 /// Einheit und Beschreibung aus dem Rest einer `quantity`-Zeile, ohne sie ganz zu lesen.
@@ -309,6 +323,16 @@ impl Verzeichnis {
         None
     }
 
+    /// Ob die Größe des Eintrags ein Anschluss ist (`port` am Anfang ihrer Zeile).
+    fn ist_anschluss(&self, eintrag: &Eintrag) -> bool {
+        if eintrag.stelle.datei == Datei::HAUPT {
+            self.zeile(eintrag.stelle.zeile)
+                .is_some_and(|z| erstes_wort(z.trim_start()).0 == "port")
+        } else {
+            self.groesse(eintrag).is_some_and(|g| g.ist_anschluss())
+        }
+    }
+
     fn groessenvorschlag(&self, eintrag: &Eintrag) -> Vorschlag {
         let zeile = if eintrag.stelle.datei == Datei::HAUPT {
             self.zeile(eintrag.stelle.zeile)
@@ -372,9 +396,12 @@ impl Verzeichnis {
                 .filter(|e| !ohne.iter().any(|o| *o == gefaltet(&e.name)))
         };
         let herkunft = Some(b.sicht.clone());
+        // Hinter einem Pfad oder in den Klammern eines Teils (innen) nur Anschlüsse.
+        let nur_anschluesse = was.anschluesse && (pfad.is_some() || !was.teile);
         let mut liste = Vec::with_capacity(b.folge.len());
         for e in eintraege() {
             match &e.info {
+                Info::Groesse if nur_anschluesse && !self.ist_anschluss(e) => {}
                 Info::Groesse => liste.push(Vorschlag {
                     herkunft: herkunft.clone(),
                     ..self.groessenvorschlag(e)
@@ -393,7 +420,7 @@ impl Verzeichnis {
                 _ => {}
             }
         }
-        if was.teile {
+        if was.teile && !nur_anschluesse {
             for e in eintraege() {
                 if let Info::Teil { geschrieben, .. } = &e.info {
                     liste.push(Vorschlag {
@@ -725,10 +752,7 @@ impl Verzeichnis {
             Some((ort, liste)) => InFrage::Liste(ort, liste),
             None => InFrage::Nichts,
         };
-        let groessen = Namen {
-            auswahlen: false,
-            teile: true,
-        };
+        let groessen = Namen::jede(false, true);
         // Das Glied der Liste, in dem die Marke steht, und die Glieder davor.
         let (liste, eintrag) = match rest.rsplit_once(',') {
             Some((davor, eintrag)) => (davor, eintrag),
@@ -767,10 +791,7 @@ impl Verzeichnis {
                         .then_some((Vorschlagsort::Werte, werte))
                 }
                 None => frei.then(|| {
-                    let alles = Namen {
-                        auswahlen: true,
-                        teile: true,
-                    };
+                    let alles = Namen::jede(true, true);
                     (
                         Vorschlagsort::Auswahlen,
                         self.namen(0, pfad, alles, &genannt)
@@ -958,6 +979,7 @@ impl Verzeichnis {
                     Namen {
                         auswahlen: false,
                         teile: true,
+                        anschluesse: false,
                     },
                     &[],
                 ));
@@ -1061,10 +1083,12 @@ impl Verzeichnis {
         let alles = Namen {
             auswahlen: true,
             teile: true,
+            anschluesse: true,
         };
         let groessen = Namen {
             auswahlen: false,
             teile: true,
+            anschluesse: true,
         };
         // In der offenen Klammer einer eingebauten Funktion: ihre Signatur, und ob das
         // Argument an der Marke vor dem angefangenen Wort noch leer ist.
@@ -1278,6 +1302,7 @@ impl Verzeichnis {
                         Namen {
                             auswahlen: true,
                             teile: false,
+                            anschluesse: true,
                         },
                         &uebergeben,
                     ),
@@ -1308,9 +1333,14 @@ impl Verzeichnis {
                     .map(|(l, _)| l.trim())
                     .filter(|l| *l != angefangen)
                     .collect();
+                // Ein Punkt darf jede Größe eines Teils setzen, nicht nur Anschlüsse.
+                let jede = Namen {
+                    anschluesse: false,
+                    ..alles
+                };
                 fertig(
                     Vorschlagsort::Punkt,
-                    self.namen(bereich, pfad, alles, &gesetzt),
+                    self.namen(bereich, pfad, jede, &gesetzt),
                 )
             }
             ("catalog", Some(_)) => fertig(
@@ -1321,13 +1351,22 @@ impl Verzeichnis {
                     Namen {
                         auswahlen: false,
                         teile: false,
+                        anschluesse: false,
                     },
                     &[],
                 ),
             ),
             ("data", Some(_)) => fertig(
                 Vorschlagsort::Groessen,
-                self.namen(bereich, pfad, groessen, &[]),
+                self.namen(
+                    bereich,
+                    pfad,
+                    Namen {
+                        anschluesse: false,
+                        ..groessen
+                    },
+                    &[],
+                ),
             ),
             ("steps" | "curve", Some(nach)) => {
                 let woerter: Vec<&str> = nach.split_whitespace().collect();

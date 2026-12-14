@@ -1,12 +1,11 @@
-//! M21 Teil 2: `anschluss` statt `groesse` im Baustein. An der Rechnung ändert es nichts;
-//! der Kern sagt, was von außen benutzt wird, und gibt einen Hinweis, wenn eine Verwendung
-//! an den Anschlüssen vorbeigreift.
+//! `port` statt `quantity` im Baustein: Von außen geht es nur über Anschlüsse. Der Kern sagt,
+//! was von außen benutzt wird; ein Zugriff an den Anschlüssen vorbei ist ein Lesefehler
+//! mit der Korrektur `port` in der Zeile der Größe.
 #![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
 
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::entwurf::Entwurf;
 use wirknetz_kern::korrektur::{Ersetzungsart, Korrektur};
 use wirknetz_kern::quelltext::{Aenderungsfehler, Elementart, Quelltext};
@@ -68,9 +67,14 @@ fn am_teil(modell: &Modell, teil: &str) -> (Vec<String>, Vec<String>) {
     namen(modell, modell.aussennutzung().teil(id))
 }
 
+/// Die Kette ohne Anschlüsse: Jeder Zugriff von außen ist ein Fehler.
+fn ohne_anschluesse() -> String {
+    KETTE.replace("    port ", "    quantity ")
+}
+
 /// Die Kette, in der die Größen aus `AN_S1` per Befehl Anschlüsse sind.
 fn kette_mit_anschluessen() -> String {
-    let mut q = Quelltext::lies(KETTE);
+    let mut q = Quelltext::lies(&ohne_anschluesse());
     for name in AN_S1 {
         let platz = q.finde(Elementart::Groesse, name, Some("Stufe")).unwrap();
         q.setze_anschluss(platz, true).unwrap();
@@ -79,11 +83,18 @@ fn kette_mit_anschluessen() -> String {
 }
 
 #[test]
-fn unveraenderte_kette_nennt_die_aussen_benutzten_groessen() {
-    let gelesen = lies_modell_alles(KETTE);
-    // Nur der leise Hinweis zu einer Größe in einem einzigen Block darf stehen.
-    assert!(gelesen.fehler.is_empty());
-    assert!(gelesen.hinweise.iter().all(|h| h.ursache.ist_leise()));
+fn ohne_anschluesse_ist_jeder_zugriff_von_aussen_ein_fehler() {
+    let text = ohne_anschluesse();
+    let gelesen = lies_modell_alles(&text);
+    // Je zugreifendem Element ein Fehler: die Teile s1, s2 und der Block `Drehzahl 1-2`.
+    assert_eq!(gelesen.fehler.len(), 3, "{:?}", gelesen.fehler);
+    assert!(
+        gelesen
+            .fehler
+            .iter()
+            .all(|f| matches!(&f.ursache, LeseUrsache::KeinAnschluss { baustein, angelegt: Some(_), .. } if &**baustein == "Stufe"))
+    );
+    // Das Modell bleibt und sagt, was von außen benutzt wird: alles bei den anderen.
     let modell = gelesen.modell.unwrap();
     let stufe = modell.baustein_id("Stufe").unwrap();
     assert_eq!(modell.baustein(stufe).unwrap().anschluesse().count(), 0);
@@ -96,13 +107,64 @@ fn unveraenderte_kette_nennt_die_aussen_benutzten_groessen() {
     // Je Baustein über alle Verwendungen: dasselbe wie an `s1`, das alles von `s2` enthält.
     let (_, andere) = namen(&modell, modell.aussennutzung().baustein(stufe));
     assert_eq!(andere, AN_S1);
+
+    // Die Korrekturen machen nacheinander alles zu Anschlüssen: zurück zur Kette.
+    let dateien = BTreeMap::new();
+    let mut text = text;
+    for _ in 0..AN_S1.len() {
+        let gelesen = lies_modell_alles(&text);
+        let Some(fehler) = gelesen.fehler.first() else {
+            break;
+        };
+        let liste = Verzeichnis::neu("modell.wn", &text, &dateien).korrekturen(fehler, &dateien);
+        let Some(Korrektur::Ersetze {
+            art: Ersetzungsart::Zeilenanfang,
+            stelle,
+            text: neu,
+        }) = liste.first()
+        else {
+            panic!("Ersetzung erwartet: {liste:?}");
+        };
+        assert_eq!(neu, "port");
+        let mut zeilen: Vec<String> = text.split('\n').map(str::to_owned).collect();
+        let zeile = &mut zeilen[stelle.zeile - 1];
+        let von = stelle.spalte - 1;
+        assert_eq!(&zeile[von..von + stelle.laenge], "quantity");
+        zeile.replace_range(von..von + stelle.laenge, neu);
+        text = zeilen.join("\n");
+    }
+    assert_eq!(text, KETTE);
+    assert!(lies_modell_alles(&text).fehler.is_empty());
+}
+
+#[test]
+fn tiefer_als_ein_teil_ist_ein_fehler() {
+    let text = "component Innen\n    port a [1]\n    port c [1]\nend\ncomponent Aussen\n    port b [1]\n    part i: Innen (a = b)\nend\nquantity x [1]\npart g: Aussen\nblock B: x = g.i.c\n";
+    let gelesen = lies_modell_alles(text);
+    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
+    let fehler = &gelesen.fehler[0];
+    assert_eq!(fehler.stelle.zeile, 11);
+    assert_eq!(
+        fehler.ursache,
+        LeseUrsache::KeinAnschluss {
+            baustein: "Aussen".into(),
+            teil: "g".into(),
+            groesse: "i.c".into(),
+            angelegt: None,
+        }
+    );
+    assert!(fehler.to_string().contains("g.i.c"));
+    // Über den Anschluss des äußeren Teils geht es, auch als Pfad, der innen derselben
+    // Größe gleichgesetzt ist.
+    let gut = text.replace("g.i.c", "g.b + g.i.a");
+    assert!(lies_modell_alles(&gut).fehler.is_empty());
 }
 
 #[test]
 fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
     let text = kette_mit_anschluessen();
     // Nur das Wort am Zeilenanfang ändert sich, der Rest bleibt zeichengenau.
-    assert_eq!(text.replace("    port ", "    quantity "), KETTE);
+    assert_eq!(text, KETTE);
     assert!(text.contains("    port n        [1/s]  demand  \"Drehzahl des Ritzels\"\n"));
     let gelesen = lies_modell_alles(&text);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
@@ -128,31 +190,25 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
         am_teil(&modell, "s2"),
         (AN_S2.map(str::to_owned).to_vec(), Vec::new())
     );
-    // Dieselbe Antwort wie ohne Anschlüsse, auf das letzte Bit.
-    let ohne = lies_modell_alles(KETTE).modell.unwrap();
+    // Dieselbe Antwort wie ohne Anschlüsse (mit Fehlern gelesen), auf das letzte Bit.
+    let ohne = lies_modell_alles(&ohne_anschluesse()).modell.unwrap();
     assert_eq!(antwort(&modell).to_bits(), antwort(&ohne).to_bits());
 
-    // Ein Pfad von außen auf eine Größe, die kein Anschluss ist: ein Hinweis am Block,
-    // kein Fehler, und die Größe steht bei den anderen.
+    // Ein Pfad von außen auf eine Größe, die kein Anschluss ist: ein Fehler am Block,
+    // und die Größe steht bei den anderen.
     let vorbei = format!("{text}quantity d [m]\nblock Durchmesser: d = s1.d1\n");
-    let mut gelesen = lies_modell_alles(&vorbei);
-    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
-    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
-    assert_eq!(gelesen.hinweise.len(), 1, "{:?}", gelesen.hinweise);
-    let hinweis = &gelesen.hinweise[0];
-    assert_eq!(
-        hinweis.ursache,
-        Hinweisursache::VorbeiAmAnschluss {
-            baustein: "Stufe".into(),
-            teil: "s1".into(),
-            groesse: "d1".into()
-        }
-    );
-    assert_eq!(hinweis.stelle.zeile, vorbei.lines().count());
-    assert!(hinweis.to_string().contains("s1.d1"));
+    let gelesen = lies_modell_alles(&vorbei);
+    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
+    let fehler = &gelesen.fehler[0];
+    assert!(matches!(
+        &fehler.ursache,
+        LeseUrsache::KeinAnschluss { baustein, teil, groesse, angelegt: Some(_) }
+            if &**baustein == "Stufe" && &**teil == "s1" && &**groesse == "d1"
+    ));
+    assert_eq!(fehler.stelle.zeile, vorbei.lines().count());
+    assert!(fehler.to_string().contains("s1.d1"));
     let modell = gelesen.modell.unwrap();
     assert_eq!(am_teil(&modell, "s1").1, ["d1"]);
-    assert_eq!(antwort(&modell).to_bits(), antwort(&ohne).to_bits());
 
     // Der Befehl zurück gibt die Datei zeichengenau wieder.
     let mut q = Quelltext::lies(&text);
@@ -160,7 +216,7 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
         let platz = q.finde(Elementart::Groesse, name, Some("Stufe")).unwrap();
         q.setze_anschluss(platz, false).unwrap();
     }
-    assert_eq!(q.schreibe(), KETTE);
+    assert_eq!(q.schreibe(), ohne_anschluesse());
     // Außerhalb eines Bausteins und an einem Platz ohne Größe lehnt der Befehl ab.
     let oben = q.finde(Elementart::Groesse, "n2", None).unwrap();
     assert_eq!(
@@ -172,7 +228,7 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
         q.setze_anschluss(block, true),
         Err(Aenderungsfehler::KeinPlatz { .. })
     ));
-    assert_eq!(q.schreibe(), KETTE);
+    assert_eq!(q.schreibe(), ohne_anschluesse());
 }
 
 #[test]
@@ -247,7 +303,7 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
     assert_eq!(am_teil(&formatiert, "s1"), am_teil(&modell, "s1"));
 
     // Umbenennen eines Anschlusses über Dateien, von der Nutzerseite aus (`s1.n`).
-    let stufe = STUFE.replace("quantity n ", "port n ");
+    let stufe = STUFE.to_owned();
     assert!(stufe.contains("port n "));
     let dateien: BTreeMap<String, String> = [
         ("modell.wn", MIT_NUTZE.to_owned()),
@@ -285,18 +341,11 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
     assert!(haupt.contains("s1.drehzahl/s1.u"));
     let gelesen = lies_modell_alles_mit(haupt, &neu);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
-    // `Stufe` hat jetzt genau einen Anschluss; alles andere, was die Kette benutzt, geht
-    // an ihm vorbei und gibt Hinweise, die nichts blockieren.
-    assert!(!gelesen.hinweise.is_empty());
-    assert!(gelesen.hinweise.iter().all(|h| matches!(
-        &h.ursache,
-        Hinweisursache::VorbeiAmAnschluss { groesse, .. } if groesse != "drehzahl"
-    )));
     let modell = gelesen.modell.unwrap();
-    assert_eq!(am_teil(&modell, "s2").0, ["drehzahl"]);
+    assert_eq!(am_teil(&modell, "s2").0[0], "drehzahl");
 
     // Der Entwurf einer Größe trägt den Schalter und schreibt das Schlüsselwort.
-    let mut q = Quelltext::lies(KETTE);
+    let mut q = Quelltext::lies(&ohne_anschluesse());
     let entwurf = Entwurf::Groesse(Groesse::neu("P", "W").mit_anschluss(true));
     q.fuege_entwurf_ein(Some("Stufe"), &entwurf).unwrap();
     assert!(
@@ -312,9 +361,9 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
 
 #[test]
 fn zeit_der_kette() {
-    // Lesen der Kette mit Anschlüssen (und damit mit der Suche nach Hinweisen) gegen die
-    // unveränderte Datei, abwechselnd; die Zahlen stehen im PR-Text.
+    // Lesen der Kette mit Anschlüssen gegen die ohne (mit Fehlern), abwechselnd.
     let mit = kette_mit_anschluessen();
+    let ohne_text = ohne_anschluesse();
     let messe = |text: &str| {
         let beginn = Instant::now();
         for _ in 0..20 {
@@ -324,7 +373,7 @@ fn zeit_der_kette() {
     };
     let (mut ohne_zeit, mut mit_zeit) = (Vec::new(), Vec::new());
     for _ in 0..5 {
-        ohne_zeit.push(messe(KETTE));
+        ohne_zeit.push(messe(&ohne_text));
         mit_zeit.push(messe(&mit));
     }
     let ohne = ohne_zeit.iter().min().unwrap();
