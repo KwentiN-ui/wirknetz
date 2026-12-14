@@ -88,6 +88,18 @@ impl Bestand {
                         _ if x.art == Vorschlagsart::Werkzeug => {
                             t!("Werkzeug im Modell", "tool in the model").to_owned()
                         }
+                        // Ein Anschluss mit Art (`port n: Pin`): Beschreibung und Art.
+                        (Some(b), _, Some(a))
+                            if x.art == Vorschlagsart::Groesse && !b.is_empty() =>
+                        {
+                            t!(
+                                format!("{b} (Anschluss {a})"),
+                                format!("{b} (connector {a})")
+                            )
+                        }
+                        (_, _, Some(a)) if x.art == Vorschlagsart::Groesse => {
+                            t!(format!("Anschluss {a}"), format!("connector {a}"))
+                        }
                         (_, _, Some(b)) => t!(format!("Baustein {b}"), format!("component {b}")),
                         (Some(b), Some(e), None) if !b.is_empty() => format!("{b} [{e}]"),
                         (_, Some(e), None) => format!("[{e}]"),
@@ -462,6 +474,11 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Sprache „{}“ setzen", neu.trim()),
             format!("Set language “{}”", neu.trim())
         ),
+        Ersetzungsart::SpanneErgaenzen => t!(
+            "Spanne „0..L“ ergänzen (L als Größe anlegen)",
+            "Add span “0..L” (define L as a quantity)"
+        )
+        .to_owned(),
         Ersetzungsart::FlussNull => t!(
             "Fluss null setzen (nichts greift an)",
             "Set flow to zero (nothing acts there)"

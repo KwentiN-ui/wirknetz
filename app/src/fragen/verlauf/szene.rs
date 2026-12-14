@@ -7,7 +7,7 @@ use protokoll::{
     Verzeichnis, Wertart,
 };
 
-use super::saetze::{ende_marke, grenzmass, kippt_zwischen, stelle_text, wechsel_marke};
+use super::saetze::{ende_marke, ende_text, grenzmass, kippt_zwischen, stelle_text, wechsel_marke};
 use crate::diagramm::{Achse, Groessentitel, Mass, auf_kurve, groessentitel, punkte, textbreite};
 
 /// Rand links (Beschriftung der y-Achse).
@@ -375,12 +375,6 @@ pub struct Streifenbild {
     pub lage: Lage,
 }
 
-/// Achsentitel ganz: Beschreibung, Zeichen und Einheit („Zähnezahl Ritzel z1“).
-#[must_use]
-pub fn titel(v: &Verzeichnis, name: &GroesseName) -> String {
-    titel_in(v, name, f64::INFINITY).voll
-}
-
 /// Achsentitel für `breite` Pixel: bei Platzmangel nur die Beschreibung gekürzt.
 #[must_use]
 pub fn titel_in(v: &Verzeichnis, name: &GroesseName, breite: f64) -> Groessentitel {
@@ -742,12 +736,15 @@ fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> Vec<M
             Markenart::Fallwechsel,
         ));
     }
-    for (ende, rand) in [(&v.ende_unten, werte.first()), (&v.ende_oben, werte.last())] {
+    for (ende, rand, oben) in [
+        (&v.ende_unten, werte.first(), false),
+        (&v.ende_oben, werte.last(), true),
+    ] {
         if let (Some(text), Some((x, _))) = (ende_marke(ende), rand) {
             marken.push(marke(
                 lx.px(*x),
                 text.to_owned(),
-                text.to_owned(),
+                ende_text(v, ende, oben).unwrap_or_else(|| text.to_owned()),
                 Markenart::Ende,
             ));
         }
@@ -756,7 +753,7 @@ fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> Vec<M
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(in crate::fragen) mod tests {
     use super::*;
     use protokoll::{
         Blockkennung, Einfluss, GroesseInfo, Modellgueltigkeit, Rechenstand, Richtung, VerlaufEnde,

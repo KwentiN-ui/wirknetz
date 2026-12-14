@@ -98,26 +98,77 @@ component CurrentSource
     end
 end
 
+# de: Spannungsmesser: misst die Spannung U = p.v − n.v zwischen zwei Knoten. Ideal: es
+# de: fließt kein Strom durch das Messgerät, es ändert die Schaltung also nicht.
+# en: Voltmeter: measures the voltage U = p.v − n.v between two nodes. Ideal: no current
+# en: flows through the meter, so it does not change the circuit.
+component VoltageSensor
+    port p: Pin de "positiver Anschluss" en "positive pin"
+    port n: Pin de "negativer Anschluss" en "negative pin"
+    quantity U [V] .. de "gemessene Spannung p.v − n.v" en "measured voltage p.v − n.v"
+    block NoCurrentP: p.i = 0
+    block NoCurrentN: n.i = 0
+    block Measure:    U = p.v - n.v
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        line 35, 0, 100, 0
+        text 0, 6, 22 "V"
+        text 0, -55, 16 "{name}"
+        text 0, 55, 14 "U = {U}"
+        port p: -100, 0
+        port n: 100, 0
+    end
+end
+
+# de: Strommesser: liegt in Reihe im Zweig und misst den Strom I, der bei p hinein- und bei n
+# de: hinausfließt. Ideal: kein Spannungsabfall, p.v = n.v.
+# en: Ammeter: sits in series in the branch and measures the current I flowing in at p and out
+# en: at n. Ideal: no voltage drop, p.v = n.v.
+component CurrentSensor
+    port p: Pin de "Eingang des Stroms" en "current inlet"
+    port n: Pin de "Ausgang des Stroms" en "current outlet"
+    quantity I [A] .. de "gemessener Strom von p nach n" en "measured current from p to n"
+    block Current: p.i + n.i = 0
+    block NoDrop:  p.v = n.v
+    block Measure: I = p.i
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        line 35, 0, 100, 0
+        text 0, 6, 22 "A"
+        text 0, -55, 16 "{name}"
+        text 0, 55, 14 "I = {I}"
+        port p: -100, 0
+        port n: 100, 0
+    end
+end
+
 # Beispiel: belasteter Spannungsteiler. 10 V über R1 = 1 kΩ an den Mittelpunkt, darunter
 # R2 = 1 kΩ und parallel die Last RL = 2 kΩ gegen Masse: Der Mittelpunkt liegt bei 4 V.
 # Speist eine Stromquelle zusätzlich 1 mA in den Mittelpunkt, steigt er auf 4,4 V.
+# Der Strommesser am liegt in Reihe vor R1, der Spannungsmesser vm parallel zur Last.
 part gnd: Ground
 part src: VoltageSource (n = gnd.p)
-part r1:  Resistor      (p = src.p)
+part am:  CurrentSensor (p = src.p)
+part r1:  Resistor      (p = am.n)
 part r2:  Resistor      (p = r1.n, n = gnd.p)
 part rl:  Resistor      (p = r1.n, n = gnd.p)
 part inj: CurrentSource (p = r1.n, n = gnd.p)
+part vm:  VoltageSensor (p = r1.n, n = gnd.p)
 
 point Example: src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
 
 question Divider de "Spannung und Leistung am belasteten Spannungsteiler" en "voltage and power at the loaded voltage divider"
     known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
-    find  r1.n.v, r1.p.i, rl.p.i, rl.P
+    find  vm.U, am.I, rl.p.i, rl.P
     start Example
 end
 
 question Injection de "Mittelpunkt mit 1 mA Einspeisung" en "midpoint with 1 mA injection"
     known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 1[mA]
-    find  r1.n.v, r1.p.i
+    find  vm.U, am.I
     start Example
 end

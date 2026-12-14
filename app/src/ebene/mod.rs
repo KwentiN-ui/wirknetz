@@ -15,6 +15,7 @@ pub mod aktion;
 pub mod bearbeiten;
 pub mod geometrie;
 pub mod kaertchen;
+pub mod kamera;
 pub mod kante;
 pub mod leiste;
 pub mod ort;
@@ -39,7 +40,10 @@ use crate::projekt::OrdnerZeiger;
 use crate::zeiger::{Kamera, Lagepunkt, Schirmpunkt, Ziehen, radfaktor, radschritte, schirmpunkt};
 
 pub use ort::{Ebenenort, Ebenenstand, Glied};
-pub use zeichnung::{Ampel, Fragemarken, Geteilt, Knotenwert, Knotenwerte, Knotenzustand};
+pub use zeichnung::{
+    Ampel, Fragemarken, Geteilt, Innengroesse, Innenrolle, Knotenwert, Knotenwerte, Knotenzustand,
+    Teilfrage,
+};
 
 use bearbeiten::{Ergebnis, Geste, Quelle};
 use geometrie::{Direkt, Linie, Stummelstrich, schneidet, umfang};
@@ -601,6 +605,9 @@ fn Lagebild(
         mut aendern,
         ..
     } = fenster;
+    let waehle_innen = use_callback(move |n: protokoll::GroesseName| {
+        auswahl.set(Auswahl::nur(Gewaehlt::Groesse(n)));
+    });
     // Das gezeigte Bild für Knöpfe und Tasten.
     use_effect(use_reactive!(|lage| {
         if ebene.peek().gezeigt.as_ref() != Some(&lage) {
@@ -616,6 +623,8 @@ fn Lagebild(
     // Ein Druck mit der rechten Taste: Ohne Ziehen losgelassen, öffnet er das Menü.
     let mut rechts_druck = use_signal(|| None::<Schirmpunkt>);
     let mut druck = use_signal(|| None::<Druck>);
+    // Rad und Schwenken laufen im Webview (sofort im selben Bild), siehe [`kamera`].
+    let kamera_feld = kamera::use_schnelle_kamera(fenster);
     // Ob ein Baustein aus der Bibliothek gezogen wird: Das Bild zeigt sich als Ziel.
     let ablage = use_memo(move || crate::bauen::bibliothek::zieht(&fenster));
     // Was das Bild vom Zeiger und von der Kamera braucht, als Memos: Sie melden sich nur,
@@ -766,6 +775,8 @@ fn Lagebild(
     };
     let geste = geste();
     let werte_jetzt = werte.as_ref().map(|w| w.read());
+    // In einer Frage wählt ein Klick auf die Rolle einer Größe in einem Teil diese Größe.
+    let wahl = werte.is_some().then_some(waehle_innen);
     let wert_von = |i: usize| {
         let w = werte_jetzt.as_ref()?;
         w.get(b.namen.get(i)?).cloned()
@@ -1207,6 +1218,7 @@ fn Lagebild(
             }
             div {
                 class: if schwenkt() { "ebene-feld schwenkt" } else { "ebene-feld" },
+                "data-kamera": kamera_feld,
                 onresize: move |e| {
                     if let Ok(s) = e.get_content_box_size() {
                         let neu = (s.width, s.height);
@@ -1260,7 +1272,7 @@ fn Lagebild(
                             line { class: c, x1: s.von.x, y1: s.von.y, x2: s.nach.x, y2: s.nach.y }
                         }
                         for (nr, zustand, wert) in knoten {
-                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert }
+                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert, wahl }
                         }
                         {vorschau}
                     }

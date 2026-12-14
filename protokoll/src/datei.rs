@@ -457,6 +457,11 @@ pub enum AnlegeFehler {
         /// Der aktuelle Stand.
         stand: Ordnerstand,
     },
+    /// Zum Umbenennen: Die Datei gibt es nicht (mehr).
+    Unbekannt {
+        /// Der Pfad.
+        pfad: DateiPfad,
+    },
 }
 
 impl fmt::Display for AnlegeFehler {
@@ -484,6 +489,11 @@ impl fmt::Display for AnlegeFehler {
                 f,
                 "Der Ordner hat sich geändert ({stand}); bitte noch einmal",
                 "The folder has changed ({stand}); please try again"
+            ),
+            Self::Unbekannt { pfad } => schreibe!(
+                f,
+                "{pfad} gibt es nicht (mehr)",
+                "{pfad} does not exist (any more)"
             ),
         }
     }
@@ -515,6 +525,32 @@ pub struct Kopiert {
     /// Alle angelegten Kopien: die gewählte Datei und was sie relativ importiert.
     pub kopien: Vec<DateiPfad>,
     /// Die Dateien des Modellordners, deren `import`-Zeilen jetzt auf die Kopien zeigen.
+    pub umgestellt: Vec<DateiPfad>,
+    /// Der neue Stand.
+    pub stand: Ordnerstand,
+}
+
+/// Eine Datei des Modellordners umbenennen oder verschieben (ein Pfad mit `/` legt sie in
+/// einen Unterordner). Jede `import`-Zeile des Modellordners, die sie meint, und ihre eigenen
+/// relativen `import`-Zeilen ziehen mit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UmbenennAnfrage {
+    /// Die Datei.
+    pub datei: DateiPfad,
+    /// Der neue Pfad, noch ungeprüft (so wie eingegeben; ohne Endung kommt `.wn` dazu).
+    pub nach: String,
+    /// Der Stand, auf dem die Oberfläche sie zeigt.
+    pub stand: Ordnerstand,
+}
+
+/// Was das Umbenennen getan hat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Umbenannt {
+    /// Der alte Pfad.
+    pub von: DateiPfad,
+    /// Der neue Pfad.
+    pub pfad: DateiPfad,
+    /// Die anderen Dateien, deren `import`-Zeilen jetzt auf den neuen Pfad zeigen.
     pub umgestellt: Vec<DateiPfad>,
     /// Der neue Stand.
     pub stand: Ordnerstand,

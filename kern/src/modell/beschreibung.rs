@@ -432,6 +432,9 @@ impl Modell {
             bausteine: TypVec::neu(),
             laeufe: self.laeufe.umbenannt(&g)?,
             feldsystem: crate::feld::Feldsystem::default(),
+            zeit: None,
+            ruhend: std::collections::HashSet::new(),
+            nur_mit_spanne: Vec::new(),
             werkzeuge: self
                 .werkzeuge
                 .into_iter()

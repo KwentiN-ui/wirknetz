@@ -146,6 +146,12 @@ pub fn oeffne(fenster: Fensterzustand, ziel: Startziel) {
     } = fenster;
     // Absolut, damit Titel, Einstellungen und Beobachtung denselben Pfad sehen.
     let wurzel = std::path::absolute(&ziel.wurzel).unwrap_or(ziel.wurzel);
+    // Ohne genannte Datei: die letzte Sitzung in diesem Ordner (Datei, Vorwahl, Ebene, Frage).
+    let sitzung = ziel
+        .datei
+        .is_none()
+        .then(|| crate::sitzung::gemerkt(&wurzel))
+        .flatten();
     projekt.set(Projektzustand::Oeffnet {
         wurzel: wurzel.clone(),
     });
@@ -167,12 +173,16 @@ pub fn oeffne(fenster: Fensterzustand, ziel: Startziel) {
                     None
                 }
             };
-            Ok::<_, std::io::Error>(Projekt {
-                wurzel: w,
-                ordner,
-                nummer: NUMMER.fetch_add(1, Ordering::Relaxed),
-                _beobachtung: beobachtung,
-            })
+            let wieder = sitzung.and_then(|s| crate::sitzung::pruefe(s, &ordner));
+            Ok::<_, std::io::Error>((
+                Projekt {
+                    wurzel: w,
+                    ordner,
+                    nummer: NUMMER.fetch_add(1, Ordering::Relaxed),
+                    _beobachtung: beobachtung,
+                },
+                wieder,
+            ))
         })
         .await;
         // Wurde inzwischen etwas anderes geöffnet, verfällt dieses Ergebnis.
@@ -181,8 +191,8 @@ pub fn oeffne(fenster: Fensterzustand, ziel: Startziel) {
         if !noch_gewollt {
             return;
         }
-        let neu = match gelesen {
-            Some(Ok(p)) => Arc::new(p),
+        let (neu, wieder) = match gelesen {
+            Some(Ok((p, wieder))) => (Arc::new(p), wieder),
             Some(Err(fehler)) => {
                 projekt.set(Projektzustand::Fehler {
                     wurzel,
@@ -202,10 +212,14 @@ pub fn oeffne(fenster: Fensterzustand, ziel: Startziel) {
         let datei = ziel
             .datei
             .filter(|d| neu.ordner.bestand().pfade().contains(d))
+            .or_else(|| wieder.as_ref().map(|w| w.datei.clone()))
             .or_else(|| erste_modelldatei(&neu.ordner));
         stand.set(neu.ordner.stand());
         let schwach = Arc::downgrade(&neu);
         fenster.projekt_gewechselt();
+        if let Some(w) = wieder {
+            crate::sitzung::setze(fenster, w);
+        }
         projekt.set(Projektzustand::Offen(Offen {
             projekt: neu,
             datei,

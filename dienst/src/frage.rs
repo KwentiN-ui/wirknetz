@@ -360,6 +360,72 @@ impl Bestand {
         Ok(passend)
     }
 
+    /// Was die Frage und die Vorgabe der Suche nennen, das es im Modell nicht (mehr) gibt:
+    /// Größen, Nachweise, den Startpunkt, Auswahlen und Zeilen, je einmal, etwa nach dem
+    /// Löschen oder Umbenennen in der Codeansicht. Leer, solange die Datei Fehler hat (dann
+    /// fehlt ein Element vielleicht nur, weil es fehlerhaft ist) oder kein Modell geladen ist.
+    #[must_use]
+    pub fn verschwunden(&self, frage: &Frage, vorgabe: &protokoll::Suchvorgabe) -> Vec<Kennung> {
+        if !matches!(
+            self.rechenstand(&frage.modell).modell,
+            protokoll::Modellgueltigkeit::Fehlerfrei
+        ) {
+            return Vec::new();
+        }
+        let Ok(geladen) = self.geladen(&frage.modell) else {
+            return Vec::new();
+        };
+        let modell = geladen.modell();
+        let mut weg: Vec<Kennung> = Vec::new();
+        let mut nimm = |k: Kennung| {
+            if !weg.contains(&k) {
+                weg.push(k);
+            }
+        };
+        let groessen = frage
+            .groessen
+            .iter()
+            .map(|e| &e.groesse)
+            .chain(frage.bereiche.iter().map(|b| &b.groesse))
+            .chain(frage.streuungen.iter().map(|b| &b.groesse))
+            .chain(&frage.konstanten)
+            .chain(vorgabe.ziel.iter().map(|(g, _)| g))
+            .chain(vorgabe.optimiert.iter().map(|o| &o.groesse))
+            .chain(
+                vorgabe
+                    .auslegungsfaelle
+                    .iter()
+                    .flat_map(|f| f.werte.iter().map(|(g, _)| g)),
+            );
+        for g in groessen {
+            if modell.groesse_id(g.als_str()).is_none() && modell.auswahl_id(g.als_str()).is_none()
+            {
+                nimm(Kennung::Groesse(g.clone()));
+            }
+        }
+        let zusatz: Vec<&str> = frage
+            .zusatz
+            .iter()
+            .filter_map(|z| protokoll::zusatz_name(z))
+            .collect();
+        for b in &frage.nachweise {
+            if !zusatz.contains(&b.als_str()) && modell.block_id(b.als_str()).is_none() {
+                nimm(Kennung::Block(b.clone()));
+            }
+        }
+        if let Some(p) = &frage.start
+            && modell.punkt(p.als_str()).is_none()
+        {
+            nimm(Kennung::Punkt(p.clone()));
+        }
+        for w in &frage.wahlen {
+            if let Err(FrageFehler::UnbekannteKennung(k)) = zeilenwahl(modell, w) {
+                nimm(k);
+            }
+        }
+        weg
+    }
+
     /// Für die Vorschläge des Finders: was der Frage fehlt (bei einer unbestimmten Frage)
     /// und welche Nachweise sich zusätzlich auswerten lassen (bei einer bestimmten).
     pub(crate) fn fehlt_und_passend(
@@ -387,7 +453,8 @@ impl Bestand {
         &self,
         frage: &Frage,
     ) -> Result<(&Geladen, wirknetz_kern::Frage, Belegung), FrageFehler> {
-        let geladen = self.geladen(&frage.modell)?;
+        let gelesen = self.geladen(&frage.modell)?;
+        let geladen = gelesen.fuer_frage(frage.spanne.is_some());
         let modell = geladen.modell();
         let groesse = |name: &GroesseName| {
             modell
@@ -479,6 +546,7 @@ impl Bestand {
             let (auswahl, zeile) = zeilenwahl(modell, w)?;
             belegung.waehle(auswahl, zeile);
         }
+        let kern_frage = mit_spanne(gelesen.modell(), frage, kern_frage, &mut belegung)?;
 
         // Der Startpunkt ist der Bezug der Stärke-Blöcke. Die Wahlen stehen fest: Fälle
         // anderer Zeilen gehören nicht zur Frage.
@@ -491,6 +559,29 @@ impl Bestand {
         };
         Ok((geladen, kern_frage, belegung))
     }
+}
+
+/// Die Frage über der Spanne der geteilten Laufgröße, wenn sie eine nennt: Grenzen mit
+/// Zahl werden bekannt, mit Formel Zusatzblöcke. `gelesen` ist das Modell, wie es gelesen
+/// ist (nicht das zeitliche).
+fn mit_spanne(
+    gelesen: &Modell,
+    frage: &Frage,
+    kern_frage: wirknetz_kern::Frage,
+    belegung: &mut Belegung,
+) -> Result<wirknetz_kern::Frage, FrageFehler> {
+    let Some(b) = &frage.spanne else {
+        return Ok(kern_frage);
+    };
+    let spanne = wirknetz_kern::Zeitspanne::lies(gelesen, b.groesse.als_str(), &b.von, &b.bis)
+        .map_err(|f| FrageFehler::EingabeUnlesbar {
+            groesse: b.groesse.clone(),
+            eingabe: format!("{}..{}", b.von, b.bis),
+            text: f.to_string(),
+        })?;
+    kern_frage
+        .mit_spanne(&spanne, belegung)
+        .map_err(|f| zusatz_fehler(b.groesse.als_str(), &f))
 }
 
 /// Die Spanne einer Größe über einem Bereich: wie angegeben, ohne Angabe der Bereich der
@@ -1308,6 +1399,9 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler, modell: Option<&Modell>) -> Fr
                                     .collect::<Option<Vec<_>>>()
                             })
                             .collect(),
+                        nur_mit_spanne: m
+                            .groesse_id(x.name())
+                            .is_some_and(|id| m.nur_mit_spanne().contains(&id)),
                     })
                     .collect()
             });

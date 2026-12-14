@@ -579,7 +579,7 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
             .ok_or(BestesFehler::intern())?;
         let wirkt = weg_ziel
             .iter()
-            .flat_map(|&b| frage.ports(b))
+            .flat_map(|&b| frage.wegports(b))
             .any(|g| eindeutig.contains(&g));
         if !wirkt {
             return Err(BestesFehler::ZielOhneFreie {

@@ -369,12 +369,15 @@ impl Sicht {
     /// Ob die Datei `von` den Baustein `name` (gefaltet) der Datei `zu` sieht: einen
     /// eigenen oder einen importierten.
     pub(crate) fn sieht(&self, von: Datei, zu: Datei, name: &str) -> bool {
-        von == zu
-            || self
-                .0
-                .get(von.nummer())
-                .and_then(|n| n.get(name))
-                .is_some_and(|d| *d == zu.nummer())
+        von == zu || self.ort(von, name) == Some(zu)
+    }
+
+    /// Die Datei, aus der `von` den Baustein `name` (gefaltet) importiert.
+    pub(crate) fn ort(&self, von: Datei, name: &str) -> Option<Datei> {
+        self.0
+            .get(von.nummer())
+            .and_then(|n| n.get(name))
+            .map(|d| Datei(*d))
     }
 }
 
@@ -639,12 +642,26 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
                 });
             }
             "end" => im_baustein = false,
+            "domain" | "quantity" | crate::anschlussart::FLOW => {
+                laufzeile(
+                    zeile.wort,
+                    zeile.rest,
+                    zeile.nummer,
+                    im_baustein,
+                    &mut eigene,
+                );
+            }
             // Ein Anschluss mit Art braucht die Art wie ein Teil seinen Baustein.
             "port" if im_baustein => {
                 if let Some((_, danach)) = crate::lesen::buendelzeile(zeile.rest)
                     && let Some(e) = eigene.last_mut()
                 {
                     e.teile.push(gefaltet(erstes_wort(danach).0).into_owned());
+                } else if let Some((_, lauf)) =
+                    crate::lesen::feld::name_und_lauf(erstes_wort(zeile.rest).0)
+                    && let Some(e) = eigene.last_mut()
+                {
+                    e.teile.push(gefaltet(lauf).into_owned());
                 }
             }
             "part" if im_baustein => {
@@ -692,6 +709,27 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
         e.zeilen.1 = letzte;
     }
     (eigene, verweise)
+}
+
+/// Eine geteilte Laufgröße (`domain Time [s]` ohne Spanne auf oberster Ebene) bietet die
+/// Datei an wie einen Baustein. Ein Verlauf im Baustein braucht seine Laufgröße wie ein Teil
+/// seinen Baustein; eine eigene Laufgröße des Bausteins findet sich nicht und zählt nicht.
+fn laufzeile(wort: &str, rest: &str, nummer: usize, im_baustein: bool, eigene: &mut Vec<Eigener>) {
+    if wort == "domain" {
+        if let (false, Some(name)) = (im_baustein, crate::lesen::feld::ohne_spanne(rest)) {
+            eigene.push(Eigener {
+                name: name.to_owned(),
+                gefaltet: gefaltet(name).into_owned(),
+                teile: Vec::new(),
+                zeilen: (nummer, nummer),
+            });
+        }
+    } else if im_baustein
+        && let Some((_, lauf)) = crate::lesen::feld::name_und_lauf(erstes_wort(rest).0)
+        && let Some(e) = eigene.last_mut()
+    {
+        e.teile.push(gefaltet(lauf).into_owned());
+    }
 }
 
 /// Das Schlüsselwort einer Zeile, die Bausteine aus einer anderen Datei holt.

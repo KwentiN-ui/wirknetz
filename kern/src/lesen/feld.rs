@@ -40,6 +40,51 @@ pub(crate) fn name_und_lauf(wort: &str) -> Option<(&str, &str)> {
     Some((name.trim(), lauf.trim()))
 }
 
+/// Der Name einer `domain`-Zeile ohne Spanne (`domain Time [s] "Zeit"`), auf oberster Ebene
+/// eine geteilte Laufgröße; `None` mit Spanne oder ohne lesbare Einheit.
+pub(crate) fn ohne_spanne(rest: &str) -> Option<&str> {
+    let (name, danach) = erstes_wort(rest);
+    if name.is_empty() || name.contains('(') {
+        return None;
+    }
+    let (_, nach_einheit) = danach.trim_start().strip_prefix('[')?.split_once(']')?;
+    let ende = crate::mehrsprachig::anfang(nach_einheit).unwrap_or(nach_einheit.len());
+    nach_einheit.get(..ende)?.trim().is_empty().then_some(name)
+}
+
+/// Liest eine geteilte Laufgröße (`domain Time [s] "Zeit"` auf oberster Ebene) aus ihrer
+/// Zeile; `pfad` ist die Datei, in der sie steht. `None`, wenn die Zeile fehlerhaft ist
+/// (gemeldet).
+pub(crate) fn lies_geteilten(
+    baustein: &crate::baustein::RohBaustein<'_>,
+    pfad: &str,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<Option<crate::feld::GeteilterLauf>, Abbruch> {
+    let Some(zeile) = baustein.zeilen.first() else {
+        return Ok(None);
+    };
+    let ergebnis = (|| {
+        let (name, rest) = erstes_wort(zeile.rest);
+        crate::modell::pruefe_groessenname(name).map_err(|f| roh(name, f))?;
+        let (mut groesse, rest) = groesse_mit_einheit(name, rest)?;
+        if let Some((beschreibung, nach)) = super::lies_beschreibung(rest.trim_start())? {
+            groesse = groesse.mit_beschreibung(beschreibung);
+            let nach = nach.trim();
+            if !nach.is_empty() {
+                return Err(roh(
+                    nach,
+                    LeseUrsache::UnerwarteterText {
+                        text: nach.to_owned(),
+                    },
+                ));
+            }
+        }
+        let herkunft = crate::feld::Laufherkunft::neu(pfad, &crate::ausdruck::gefaltet(name));
+        Ok(crate::feld::GeteilterLauf::neu(herkunft, groesse))
+    })();
+    sammler.element(zeile, ergebnis)
+}
+
 /// Liest den Rest einer `domain`-Zeile und legt die Größe an; die Grenzen bleiben offen.
 pub(super) fn lies_lauf<'a>(
     zeile: &Zeile<'a>,
@@ -110,6 +155,7 @@ fn lauf_teile(rest: &str) -> Result<Laufteile<'_>, Roh<'_>> {
 pub(super) fn setze_offene(
     offen: Vec<Offen<'_>>,
     bauer: &mut ModellBauer,
+    vorlagen: &crate::baustein::Vorlagen,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<(), Abbruch> {
     let (laeufe, felder): (Vec<_>, Vec<_>) = offen
@@ -144,8 +190,16 @@ pub(super) fn setze_offene(
         else {
             continue;
         };
-        let ergebnis = if let Some(l) = bauer.groesse_id(lauf) {
-            bauer.feld(groesse, l).map_err(|f| roh(stueck, f))
+        // Eine geteilte Laufgröße, die die Datei sieht, entsteht hier beim ersten Verlauf
+        // über ihr (im Baustein); dieselbe Herkunft ist dieselbe Größe.
+        let gefunden = bauer.groesse_id(lauf).map(Ok).or_else(|| {
+            vorlagen
+                .finde_lauf(lauf, zeile.datei)
+                .map(|g| bauer.geteilter_lauf(&std::sync::Arc::clone(g), lauf))
+        });
+        let ergebnis = if let Some(l) = gefunden {
+            l.and_then(|l| bauer.feld(groesse, l))
+                .map_err(|f| roh(stueck, f))
         } else {
             let name = bauer
                 .groesse_von(groesse)

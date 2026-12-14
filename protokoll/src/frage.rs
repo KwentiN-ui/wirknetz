@@ -56,6 +56,11 @@ pub struct Frage {
     /// im Einfluss. Jede steht zugleich unter [`Frage::groessen`] als bekannt.
     #[serde(default)]
     pub konstanten: Vec<GroesseName>,
+    /// Die Spanne der geteilten Laufgröße (`span Time = 0..t_end`, K9): Laufgröße und
+    /// Grenzen als Text (Zahl mit Einheit oder Formel). Ohne sie ist die Frage stationär.
+    /// In der Adresse `spanne=Time:0[s]..2[s]`.
+    #[serde(default)]
+    pub spanne: Option<Bereichsangabe>,
 }
 
 /// Eine bekannte Größe über einer Spanne, die Grenzen als Text wie eingegeben; beide leer
@@ -119,6 +124,8 @@ const WAHL: &str = "wahl";
 pub const BEREICH_SCHLUESSEL: &str = "bereich";
 /// Schlüssel einer streuenden Größe (mehrfach), Wert `E:200e9..215e9`.
 pub const STREUT: &str = "streut";
+/// Schlüssel der Spanne der geteilten Laufgröße (einmal), Wert `Time:0[s]..2[s]`.
+pub const SPANNE: &str = "spanne";
 /// Schlüssel einer festen Größe (mehrfach), Wert der Name.
 pub const KONSTANT: &str = "konstant";
 
@@ -136,6 +143,7 @@ impl Frage {
             bereiche: Vec::new(),
             streuungen: Vec::new(),
             konstanten: Vec::new(),
+            spanne: None,
         }
     }
 
@@ -194,6 +202,7 @@ impl Frage {
                 .iter()
                 .map(|b| (BEREICH_SCHLUESSEL, b.als_wert())),
         );
+        paare.extend(self.spanne.iter().map(|b| (SPANNE, b.als_wert())));
         paare.extend(self.streuungen.iter().map(|b| (STREUT, b.als_wert())));
         paare.extend(self.konstanten.iter().map(|g| (KONSTANT, g.to_string())));
         paare.extend(self.zusatz.iter().map(|z| (ZUSATZ, z.clone())));
@@ -247,6 +256,12 @@ impl Frage {
                     let b = Bereichsangabe::aus_wert(wert);
                     if !b.groesse.als_str().is_empty() && frage.streuung(&b.groesse).is_none() {
                         frage.streuungen.push(b);
+                    }
+                }
+                SPANNE => {
+                    let b = Bereichsangabe::aus_wert(wert);
+                    if !b.groesse.als_str().is_empty() {
+                        frage.spanne = Some(b);
                     }
                 }
                 KONSTANT => {
@@ -416,6 +431,7 @@ mod tests {
             bereiche: Vec::new(),
             streuungen: vec![Bereichsangabe::aus_wert("E:200e9..215e9")],
             konstanten: vec![GroesseName::neu("S")],
+            spanne: None,
         };
         let paare = frage.als_abfrage();
         let zurueck = Frage::aus_abfrage(

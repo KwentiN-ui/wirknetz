@@ -102,26 +102,97 @@ component Convection
     end
 end
 
+# de: Thermometer: misst die Temperatur T des Knotens. Ideal: nimmt keine Wärme auf.
+# en: Temperature sensor: measures the temperature T of the node. Ideal: takes up no heat.
+component TemperatureSensor
+    port a: HeatPort de "Messstelle" en "measuring point"
+    quantity T [°C] -273.15.. de "gemessene Temperatur" en "measured temperature"
+    block NoHeat:  a.Q = 0
+    block Measure: T = a.T
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        text 0, 6, 22 "T"
+        text 0, -55, 16 "{name}"
+        text 0, 55, 14 "T = {T}"
+        port a: -100, 0
+    end
+end
+
+# de: Temperaturdifferenz: misst dT = a.T − b.T zwischen zwei Knoten. Ideal: nimmt keine
+# de: Wärme auf.
+# en: Relative temperature sensor: measures dT = a.T − b.T between two nodes. Ideal: takes up
+# en: no heat.
+component RelativeTemperatureSensor
+    port a: HeatPort de "erste Messstelle" en "first measuring point"
+    port b: HeatPort de "zweite Messstelle" en "second measuring point"
+    quantity dT [K] .. de "gemessene Differenz a.T − b.T" en "measured difference a.T − b.T"
+    block NoHeatA: a.Q = 0
+    block NoHeatB: b.Q = 0
+    block Measure: dT = a.T - b.T
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        line 35, 0, 100, 0
+        text 0, 6, 22 "ΔT"
+        text 0, -55, 16 "{name}"
+        text 0, 55, 14 "ΔT = {dT}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
+# de: Wärmestrommesser: liegt in Reihe im Wärmepfad und misst den Wärmestrom Q von a nach b.
+# de: Ideal: kein Temperaturabfall, a.T = b.T.
+# en: Heat flow sensor: sits in series in the heat path and measures the heat flow Q from a to
+# en: b. Ideal: no temperature drop, a.T = b.T.
+component HeatFlowSensor
+    port a: HeatPort de "Eingang des Wärmestroms" en "heat flow inlet"
+    port b: HeatPort de "Ausgang des Wärmestroms" en "heat flow outlet"
+    quantity Q [W] .. de "gemessener Wärmestrom von a nach b" en "measured heat flow from a to b"
+    block Balance: a.Q + b.Q = 0
+    block NoDrop:  a.T = b.T
+    block Measure: Q = a.Q
+
+    symbol
+        ellipse 0, 0, 35, 35
+        line -100, 0, -35, 0
+        line 35, 0, 100, 0
+        text 0, 6, 22 "Q"
+        text 0, -55, 16 "{name}"
+        text 0, 55, 14 "Q = {Q}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
 # Beispiel: Außenwand, 10 m² Mauerwerk 240 mm (lambda = 0,8 W/(m K)), innen 20 °C mit
 # alpha = 8 W/(m² K), außen −10 °C mit alpha = 25 W/(m² K). Ohne Sonne verliert die Wand
-# etwa 645 W; die Sonne bringt außen 200 W auf die Wand.
+# etwa 645 W; die Sonne bringt außen 200 W auf die Wand. Der Wärmestrommesser flux sitzt
+# zwischen innerem Übergang und Wand, das Thermometer surface misst außen an der Wand, drop
+# die Temperaturdifferenz über die Wand.
 part inside:   FixedTemperature
 part conv_in:  Convection       (a = inside.a)
-part wall:     ThermalConductor (a = conv_in.b)
+part flux:     HeatFlowSensor   (a = conv_in.b)
+part wall:     ThermalConductor (a = flux.b)
 part conv_out: Convection       (a = wall.b)
 part outside:  FixedTemperature (a = conv_out.b)
 part sun:      HeatFlow         (a = wall.b)
+part surface:  TemperatureSensor (a = wall.b)
+part drop:     RelativeTemperatureSensor (a = wall.a, b = wall.b)
 
 point Example: inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
 
 question Loss de "Wärmeverlust und Oberflächentemperaturen" en "heat loss and surface temperatures"
     known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
-    find  wall.a.Q, wall.a.T, wall.b.T
+    find  flux.Q, wall.a.T, surface.T, drop.dT
     start Example
 end
 
 question Sun de "Wie viel spart die Sonne auf der Außenseite?" en "how much does sunshine on the outside save?"
     known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 200[W]
-    find  wall.a.Q, wall.b.T
+    find  flux.Q, surface.T
     start Example
 end

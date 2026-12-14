@@ -84,6 +84,7 @@ pub use datei::{
     DateiPfad, DateiText, Dateiart, Dateiliste, ENDUNG, Gesetzt, KopieAnfrage, Kopiert, Meldung,
     MeldungsAnfrage, Meldungsart, Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand,
     PfadFehler, PruefAnfrage, Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
+    Umbenannt, UmbenennAnfrage,
 };
 pub use diskret::{
     AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,
@@ -92,14 +93,14 @@ pub use diskret::{
 };
 pub use ebene::{
     Abzweig, Abzweigart, Anschlussartbild, Artglied, BausteinEintrag, Bausteinwahl, Bauzustand,
-    Bilanz, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt,
-    Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS,
-    FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND, Platzlage, SYMBOL_KASTEN, Stummel,
-    Symbolbild, Symbolform, Symboltextstueck, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag,
-    Teilanschluss, Teilnachweise, UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung,
-    Verbindungsart, Verwendung, Verwendungswerte, Wegpunkt, WerkzeugInfo, Werkzeuganteil,
-    ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz, anschlussreihen, breite_fuer,
-    platzenden, symbolpunkt, zeichen_in,
+    Bilanz, Dateiuebersicht, Drehung, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
+    Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
+    FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND, Platzlage,
+    SYMBOL_KASTEN, Stummel, Symbolbild, Symbolform, Symboltextstueck, TEIL_ANSCHLUSS, TEIL_KOPF,
+    TeilEintrag, Teilanschluss, Teilnachweise, UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS,
+    Verbindung, Verbindungsart, Verwendung, Verwendungswerte, Wegpunkt, WerkzeugInfo,
+    Werkzeuganteil, ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz, anschlussreihen,
+    breite_fuer, platzenden, symbolpunkt, zeichen_in,
 };
 pub use editor::{
     EditorOrt, Editorargument, Editorersetzung, Editorform, Editorkorrektur, Editorschluessel,
@@ -112,8 +113,9 @@ pub use fall::{
 };
 pub use fehler::{Betroffen, Fehlt, FrageFehler, Kennung};
 pub use frage::{
-    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, Frage, KONSTANT, Rolle, STREUT, SuchAnfrage,
-    dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
+    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, Frage, KONSTANT, Rolle, SPANNE, STREUT,
+    SuchAnfrage, dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung,
+    zusatz_name,
 };
 pub use frueh::{
     Fruehergebnis, Kennzeichnung, NichtBewertet, OhneZahl, Tendenz, Tendenzzeile, Wissensform,

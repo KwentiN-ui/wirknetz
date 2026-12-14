@@ -32,6 +32,7 @@ mod bildelemente;
 mod knoten;
 mod schreiben;
 mod uebergabe;
+pub(crate) mod zeit;
 pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
 pub use bauhinweise::{Freiheiten, Gleichungszahl, Teilbilanz};
 pub use beschreibung::{Baustein, Beispielpunkt, Beispielwert};
@@ -1119,6 +1120,20 @@ pub enum ModellFehler {
     },
     /// Mehr Einträge, als eine Kennung fassen kann.
     ZuVieleEintraege,
+    /// Ein Teil bringt eine geteilte Laufgröße mit, aber ihr Name ist hier schon eine andere
+    /// Größe.
+    LaufNameBelegt {
+        /// Der Name.
+        name: String,
+        /// Die Datei, die die geteilte Laufgröße anbietet.
+        datei: String,
+    },
+    /// Beim Einsetzen eines Teils ist die geteilte Laufgröße außen nicht angelegt (innerer
+    /// Fehler des Lesers).
+    LaufAussenFehlt {
+        /// Die Laufgröße.
+        name: String,
+    },
     /// Eine Datenreihe dieses Namens ist schon angelegt.
     DoppelteDatenreihe {
         /// Der Name.
@@ -1347,6 +1362,16 @@ impl fmt::Display for ModellFehler {
                     "point \"{punkt}\" names quantity \"{groesse}\" more than once; name each quantity only once"
                 )
             }
+            Self::LaufNameBelegt { name, datei } => schreibe!(
+                f,
+                "ein Teil bringt die geteilte Laufgröße \"{name}\" aus \"{datei}\" mit, aber \"{name}\" ist hier schon eine andere Größe; die eigene umbenennen oder die geteilte unter anderem Namen holen: import \"{datei}\": {name} as {name}2",
+                "a part brings the shared domain \"{name}\" from \"{datei}\", but \"{name}\" is already another quantity here; rename yours or import the shared one under another name: import \"{datei}\": {name} as {name}2"
+            ),
+            Self::LaufAussenFehlt { name } => schreibe!(
+                f,
+                "innerer Fehler: die geteilte Laufgröße \"{name}\" fehlt beim Einsetzen des Teils",
+                "internal error: the shared domain \"{name}\" is missing when inserting the part"
+            ),
             Self::ZuVieleEintraege => schreibe!(
                 f,
                 "zu viele Einträge für eine Kennung",
@@ -1550,6 +1575,8 @@ impl ModellFehler {
             | ModellFehler::NichtEndlich
             | ModellFehler::DoppelterPunktwert { .. }
             | ModellFehler::ZuVieleEintraege
+            | ModellFehler::LaufNameBelegt { .. }
+            | ModellFehler::LaufAussenFehlt { .. }
             | ModellFehler::DoppelteDatenreihe { .. }
             | ModellFehler::DatenreiheOhneSpalte { .. }
             | ModellFehler::DoppelteSpalte { .. }
@@ -1948,6 +1975,35 @@ impl ModellBauer {
         self.groesse_anlegen(groesse, None)
     }
 
+    /// Die Größe der geteilten Laufgröße `lauf` in diesem Modell: die schon angelegte mit
+    /// derselben Herkunft, sonst eine neue unter dem Namen `name`.
+    ///
+    /// # Errors
+    /// Ungültiger oder schon vergebener Name.
+    pub(crate) fn geteilter_lauf(
+        &mut self,
+        lauf: &Arc<crate::feld::GeteilterLauf>,
+        name: &str,
+    ) -> Result<GroesseId, ModellFehler> {
+        if let Some(id) = self.modell.laeufe.geteilt_von(lauf.herkunft()) {
+            return Ok(id);
+        }
+        let id = self
+            .groesse(lauf.groesse().umbenannt(name.to_owned()))
+            .map_err(|f| match f {
+                ModellFehler::DoppelteGroesse { name } => ModellFehler::LaufNameBelegt {
+                    name,
+                    datei: lauf.herkunft().datei().to_owned(),
+                },
+                andere => andere,
+            })?;
+        self.modell
+            .laeufe
+            .lauf_anlegen(crate::feld::Lauf::neu_geteilt(id, Arc::clone(lauf)))
+            .ok_or(ModellFehler::ZuVieleEintraege)?;
+        Ok(id)
+    }
+
     /// Legt eine Größe an, deren Name schon geprüft ist (direkt im Modell) oder ein Pfad ist
     /// (in einem Teil).
     fn groesse_anlegen(
@@ -2162,11 +2218,20 @@ impl ModellBauer {
                 .ok_or(ModellFehler::ZuVieleEintraege)?;
             let mut neue_laeufe = Vec::new();
             for (alt, lauf) in laeufe.alle().iter() {
-                let id = self
-                    .modell
-                    .laeufe
-                    .lauf_anlegen(lauf.clone())
-                    .ok_or(ModellFehler::ZuVieleEintraege)?;
+                // Eine geteilte ist schon die Laufgröße außen (`lies_teil` hat sie gebunden).
+                let id = match (lauf.geteilt(), self.modell.laeufe.rolle(lauf.groesse())) {
+                    (Some(_), Some(crate::feld::Feldrolle::Laufgroesse(aussen))) => aussen,
+                    (Some(g), _) => {
+                        return Err(ModellFehler::LaufAussenFehlt {
+                            name: g.groesse().name().to_owned(),
+                        });
+                    }
+                    (None, _) => self
+                        .modell
+                        .laeufe
+                        .lauf_anlegen(lauf.clone())
+                        .ok_or(ModellFehler::ZuVieleEintraege)?,
+                };
                 neue_laeufe.push((alt, id));
             }
             for (alt, id) in neue_laeufe {
@@ -2858,11 +2923,12 @@ impl ModellBauer {
             &self.modell.groessen,
             &self.modell.bloecke,
         );
+        self.modell.zeit = zeit::Zeitmodelle::baue(&self.modell).map(Arc::new);
         self.modell
     }
 
     /// Macht die schon angelegte Größe `groesse` zur Laufgröße mit dem Bereich
-    /// `von..bis` (`domain x [m]L`). Die Grenzen sind Formeln über gewöhnliche Größen in
+    /// `von..bis` (`domain x [m] 0..L`). Die Grenzen sind Formeln über gewöhnliche Größen in
     /// der Einheit der Laufgröße.
     ///
     /// # Errors
@@ -2922,7 +2988,10 @@ impl ModellBauer {
         }
         self.modell
             .laeufe
-            .lauf_anlegen(crate::feld::Lauf::neu(groesse, von, bis, texte))
+            .lauf_anlegen(crate::feld::Lauf::eigen(
+                groesse,
+                crate::feld::Laufspanne::neu(von, bis, texte),
+            ))
             .ok_or(ModellFehler::DoppelteGroesse { name: lauf_name })
     }
 
@@ -2935,11 +3004,7 @@ impl ModellBauer {
     pub fn feld(&mut self, feld: GroesseId, lauf: GroesseId) -> Result<(), ModellFehler> {
         let g = self.pruefe_kennung(feld)?;
         let feld_name = g.name.clone();
-        if g.anschluss {
-            return Err(ModellFehler::Feld(Box::new(
-                crate::feld::FeldFehler::FeldAlsAnschluss { feld: feld_name },
-            )));
-        }
+        let anschluss = g.anschluss;
         let lauf_name = self.pruefe_kennung(lauf)?.name.clone();
         let Some(crate::feld::Feldrolle::Laufgroesse(l)) = self.modell.laeufe.rolle(lauf) else {
             return Err(ModellFehler::Feld(Box::new(
@@ -2949,11 +3014,31 @@ impl ModellBauer {
                 },
             )));
         };
+        // Nur ein Verlauf über einer geteilten Laufgröße verlässt sein Teil.
+        let geteilt = self
+            .modell
+            .laeufe
+            .lauf(l)
+            .is_some_and(|x| x.geteilt().is_some());
+        if anschluss && !geteilt {
+            return Err(ModellFehler::Feld(Box::new(
+                crate::feld::FeldFehler::FeldAlsAnschluss {
+                    feld: feld_name,
+                    lauf: lauf_name,
+                },
+            )));
+        }
         if self.modell.laeufe.feld_anlegen(feld, l) {
             Ok(())
         } else {
             Err(ModellFehler::DoppelteGroesse { name: feld_name })
         }
+    }
+
+    /// Eine schon angelegte Laufgröße.
+    #[must_use]
+    pub(crate) fn lauf_von(&self, lauf: crate::id::LaufId) -> Option<&crate::feld::Lauf> {
+        self.modell.laeufe.lauf(lauf)
     }
 
     /// Rolle einer schon angelegten Größe für Verläufe.
@@ -3021,6 +3106,15 @@ pub struct Modell<E: Ebene = Modellebene> {
     /// Die Feldsysteme der Laufgrößen; gebaut von [`ModellBauer::fertig`], leer in der
     /// Beschreibung eines Bausteins.
     feldsystem: crate::feld::Feldsystem,
+    /// Stationäres und zeitliches Modell zu den geteilten Laufgrößen ohne Spanne (K9 A3),
+    /// einmal gebaut von [`ModellBauer::fertig`]; `None` ohne solche Laufgrößen und in den
+    /// beiden abgeleiteten Modellen selbst.
+    zeit: Option<Arc<zeit::Zeitmodelle>>,
+    /// Nur im stationären Modell: die Blöcke, die ohne Spanne ruhen (Stellenwerte,
+    /// Kennwerte, Integrale über die geteilte Laufgröße).
+    ruhend: std::collections::HashSet<BlockId<E>>,
+    /// Nur im stationären Modell: Größen, die nur ruhende Blöcke bestimmen.
+    nur_mit_spanne: Vec<GroesseId<E>>,
     /// Die Werkzeuge dieser Ebene ([`crate::werkzeug`]), auch in der Beschreibung eines
     /// Bausteins.
     werkzeuge: Vec<crate::werkzeug::Werkzeugeintrag<E>>,
@@ -3048,6 +3142,33 @@ pub struct Modell<E: Ebene = Modellebene> {
 }
 
 impl Modell {
+    /// Das Modell für eine Frage ohne `span`: Verläufe über geteilten Laufgrößen ohne
+    /// Spanne sind einfache Größen, ihre Ableitungen 0, Blöcke mit Stellen- und Kennwerten
+    /// ruhen ([`Modell::ruht`]). Ohne solche Laufgrößen das Modell selbst.
+    #[must_use]
+    pub fn stationaer(&self) -> &Self {
+        self.zeit
+            .as_deref()
+            .map_or(self, zeit::Zeitmodelle::stationaer)
+    }
+
+    /// Das Modell für eine Frage mit `span`: Jede geteilte Laufgröße ohne Spanne läuft
+    /// von `Time.start` bis `Time.end`, zwei Größen, die die Frage belegt
+    /// ([`crate::Zeitspanne`]). Ohne solche Laufgrößen das Modell selbst.
+    #[must_use]
+    pub fn zeitlich(&self) -> &Self {
+        self.zeit
+            .as_deref()
+            .map_or(self, zeit::Zeitmodelle::zeitlich)
+    }
+
+    /// Ob das Modell geteilte Laufgrößen ohne Spanne hat, also stationär oder mit `span`
+    /// gefragt wird.
+    #[must_use]
+    pub fn hat_zeitmodelle(&self) -> bool {
+        self.zeit.is_some()
+    }
+
     /// Setzt jede Größe in jeder Formel in SI um, mit der Einheit, die sie jetzt hat. Nach
     /// dem Einsetzen der Teile hat eine gleichgesetzte Größe die Einheit von außen.
     fn formeln_in_si(&mut self) {
@@ -3403,10 +3524,36 @@ impl<E: Ebene> Modell<E> {
         &self.laeufe
     }
 
+    /// Ob `name` eine geteilte Laufgröße dieses Netzes ist (`domain Time [s]`).
+    #[must_use]
+    pub fn ist_geteilte_laufgroesse(&self, name: &str) -> bool {
+        self.groesse_id(name)
+            .and_then(|g| self.laeufe.rolle(g))
+            .and_then(|r| match r {
+                crate::feld::Feldrolle::Laufgroesse(l) => self.laeufe.lauf(l),
+                crate::feld::Feldrolle::Feld(_) => None,
+            })
+            .is_some_and(|l| l.geteilt().is_some())
+    }
+
     /// Rolle einer Größe für Verläufe; `None` für eine gewöhnliche Größe.
     #[must_use]
     pub fn feldrolle(&self, groesse: GroesseId<E>) -> Option<crate::feld::Feldrolle<E>> {
         self.laeufe.rolle(groesse)
+    }
+
+    /// Ob der Block im stationären Modell ruht: Er liest Stellen- oder Kennwerte eines
+    /// Verlaufs über einer Laufgröße ohne Spanne. Die Struktur lässt ihn aus.
+    #[must_use]
+    pub fn ruht(&self, block: BlockId<E>) -> bool {
+        self.ruhend.contains(&block)
+    }
+
+    /// Im stationären Modell die Größen, die nur ruhende Blöcke bestimmen (`s_0`,
+    /// `t_95`): Die Antwort zeigt sie als „nur mit Zeitspanne“. Sonst leer.
+    #[must_use]
+    pub fn nur_mit_spanne(&self) -> &[GroesseId<E>] {
+        &self.nur_mit_spanne
     }
 
     /// Die Feldsysteme der Laufgrößen mit ihren freien Werten (leer in der Beschreibung

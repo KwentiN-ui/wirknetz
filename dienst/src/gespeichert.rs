@@ -73,6 +73,14 @@ pub(crate) fn abfrage_aus(
     for g in &e.konstanten {
         paare.push((protokoll::KONSTANT.to_owned(), g.clone()));
     }
+    if let Some((lauf, (von, bis))) = &e.spanne {
+        let b = protokoll::Bereichsangabe {
+            groesse: protokoll::GroesseName::neu(lauf),
+            von: von.clone(),
+            bis: bis.clone(),
+        };
+        paare.push((protokoll::SPANNE.to_owned(), b.als_wert()));
+    }
     for g in &e.gesucht {
         paare.push(("gesucht".to_owned(), g.clone()));
     }
@@ -173,6 +181,10 @@ pub(crate) fn entwurf_aus(
         .map(|b| (b.groesse.to_string(), (punkt(&b.von), punkt(&b.bis))))
         .collect();
     e.konstanten = frage.konstanten.iter().map(ToString::to_string).collect();
+    e.spanne = frage
+        .spanne
+        .as_ref()
+        .map(|b| (b.groesse.to_string(), (b.von.clone(), b.bis.clone())));
     e.nachweise = frage.nachweise.iter().map(ToString::to_string).collect();
     e.start = frage.start.as_ref().map(ToString::to_string);
     e.wahlen = frage
@@ -404,6 +416,22 @@ impl crate::Bestand {
                     datei: anfrage.datei.clone(),
                 })?;
         Ok(self.fragen_von(&anfrage.datei, datei, geladen.modell()))
+    }
+
+    /// Was [`protokoll::Befehl::FragenAufraeumen`] aus den gespeicherten Fragen von `datei`
+    /// nähme (je Eintrag Frage und Name), ohne etwas zu ändern; leer bei einer unbekannten
+    /// Datei oder einem Text mit Lesefehlern.
+    #[must_use]
+    pub fn aufzuraeumen(&self, datei: &DateiPfad) -> Vec<(String, String)> {
+        let texte = self.texte();
+        let Some(text) = texte.get(datei).copied() else {
+            return Vec::new();
+        };
+        let wurzel = Ordnerquelle {
+            ordner: "",
+            texte: &texte,
+        };
+        Quelltext::lies_in(datei.als_str(), text, &wurzel).raeume_fragen()
     }
 
     /// Die gespeicherten Fragen von `datei` aus ihrem guten Modell. Vorschläge nur, wenn

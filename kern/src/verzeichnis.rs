@@ -1187,19 +1187,39 @@ impl Verzeichnis {
             if glieder.peek().is_none() {
                 break;
             }
-            let Some(Eintrag {
-                info: Info::Teil { baustein, .. },
-                ..
-            }) = self.eintraege.get(e)
-            else {
-                break;
-            };
-            let Some(naechster) = self.bereich_des_bausteins(bereich, baustein) else {
+            let Some(naechster) = self.eintraege.get(e).and_then(|e| self.bereich_hinter(e)) else {
                 break;
             };
             bereich = naechster;
         }
         gefunden
+    }
+
+    /// Der Sichtbereich, in den ein Glied eines Pfads führt: für ein Teil sein Baustein,
+    /// für einen Anschluss mit Art (`port n: Pin`) die Anschlussart; sonst `None`.
+    pub(crate) fn bereich_hinter(&self, eintrag: &Eintrag) -> Option<usize> {
+        match &eintrag.info {
+            Info::Teil { baustein, .. } => self.bereich_des_bausteins(eintrag.bereich, baustein),
+            Info::Groesse => {
+                let art = erstes_wort(self.hinter_anschlussart(eintrag)?).0;
+                self.bereich_des_bausteins(eintrag.bereich, &gefaltet(art))
+            }
+            _ => None,
+        }
+    }
+
+    /// Ob der Sichtbereich eine Anschlussart ist (`connector Pin`): Alle ihre Glieder sind
+    /// von außen erreichbar.
+    pub(crate) fn ist_anschlussart(&self, bereich: usize) -> bool {
+        let Some(b) = self.bereiche.get(bereich) else {
+            return false;
+        };
+        b.sicht.baustein.is_some()
+            && self
+                .texte
+                .get(b.datei)
+                .and_then(|t| t.lines().nth(b.zeilen.0.checked_sub(1)?))
+                .is_some_and(|z| erstes_wort(z.trim_start()).0 == crate::anschlussart::CONNECTOR)
     }
 
     /// Vermerkt die Glieder eines Pfads; gibt den Eintrag des ganzen Pfads, wenn er sich
@@ -1388,7 +1408,9 @@ impl Verzeichnis {
             Err(_) => return,
         };
         match zeile {
-            Fragezeile::Bekannt(paare) | Fragezeile::Streuung(paare) => {
+            Fragezeile::Bekannt(paare)
+            | Fragezeile::Streuung(paare)
+            | Fragezeile::Spanne(paare) => {
                 for paar in paare {
                     self.pfad(0, z, paar.name);
                 }

@@ -211,7 +211,7 @@ quantity M(x) [N*m] "Biegemoment"
 ```
 
 Ein **Verlauf** `quantity w(x)` ist eine Größe an jeder Stelle von `x`, auch in Bausteinen.
-Als Anschluss (`port`) geht ein Verlauf noch nicht. In Formeln stehen:
+In Formeln stehen:
 
 | Schreibweise           | Bedeutung                                                    | Art     |
 |------------------------|--------------------------------------------------------------|---------|
@@ -275,6 +275,70 @@ sein, und ein Nachweis „für alle x“ zählt mit seiner ungünstigsten Stelle
 `Leichtester` und `Baureihe` in `modelle/balken.wn`). Für die Oberfläche gibt es auf Anforderung
 das Band eines ganzen Verlaufs über einen Kasten: an gleich verteilten Anteilen des Bereichs der
 kleinste und größte Wert über die Ecken.
+
+### Geteilte Laufgrößen: eine Zeit für alle Bausteine
+
+Eine `domain`-Zeile **ohne Spanne auf oberster Ebene** ist eine geteilte Laufgröße. Die Datei
+bietet sie an wie einen Baustein; wer sie importiert, meint dieselbe:
+
+```text
+# @std/time.wn
+domain Time [s] de "Zeit" en "time"
+
+# eine Bibliothek
+import "@std/time.wn": Time
+component Speicher
+    quantity u(Time) [V] .. "Spannung"
+    ...
+end
+```
+
+Bausteine nennen sie direkt (`quantity u(Time)`), ohne Durchreichen am Teil. Gleich ist sie
+über ihre Herkunft (Datei und Name), nicht über den Namen am Einsatzort: `import
+"@std/time.wn": Time as t` gibt dieselbe Zeit unter dem Namen `t`. Ein Modell hat jede
+geteilte Laufgröße einmal; Teile, deren Bausteine sie nennen, teilen sie. Setzt ein Teil sie
+gleich (`part m: Speicher (Time = tau)`), ist das ein Fehler.
+
+| Zeile | Wo | Bedeutung |
+|---|---|---|
+| `domain x [m] 0..L` | im Baustein | eigene, je Teil eine |
+| `domain t [s] 0..t_end` | oberste Ebene | Laufgröße dieses Modells mit fester Spanne; Bausteine sehen sie nicht |
+| `domain Time [s]` | oberste Ebene | geteilt, importierbar; die Spanne gibt die Frage |
+| `domain x [m]` | im Baustein | Fehler; Korrektur ergänzt ` 0..L` |
+
+Ein Verlauf über einer eigenen Laufgröße verlässt sein Teil nur als Zahl (`w(L)`,
+`max(abs(M))`); als Anschluss (`port`) ist das ein Fehler.
+
+**Spanne in der Frage.** Die Spanne einer geteilten Laufgröße gibt die Frage mit `span`:
+
+```text
+question Sprung
+    span  Time = 0[s]..2[s]       # Zahlen mit Einheit oder Formeln, auch über gesuchte Größen
+    known m1.m = 2[kg], ...
+    find  s_max
+end
+```
+
+Der Kern rechnet dann über `Time.start .. Time.end`, zwei Größen, die die Frage belegt (eine
+Zahl wird bekannt, eine Formel wie `0[s]..t_end` ein Zusatzblock `Time.end = t_end`).
+Anfangswerte stehen bei `Time = 0`; eine Spanne, die 0 nicht enthält, meldet der Kern wie
+jede Stelle außerhalb.
+
+**Ohne `span` ist die Frage stationär:**
+
+| Im Text | stationär |
+|---|---|
+| Verlauf `v(Time)` | einfache Größe `v` |
+| `der(v)`, `der(v, 2)` | 0 |
+| Block für alle Stellen | gewöhnlicher Block |
+| Block mit Stellen- oder Kennwert (`s(0) = s_0`, `max(s)`) | ruht |
+| Block, der `Time` selbst nennt (`F0*sin(w*Time)`) | ruht |
+
+Was nur ruhende Blöcke bestimmen (`s_0`, `s_max`), gibt es nur mit Zeitspanne; die Antwort
+sagt das statt eines Vorschlags für bekannte Größen. Ein Modell ohne geteilte Laufgröße merkt
+von alldem nichts. Ein Verlauf, den eine Gleichung für alle Stellen aus gewöhnlichen Größen
+festlegt (`a.s = s0` am Festpunkt), steht über die Zeit fest: Seine Ableitungen sind 0, so
+wird ein Festpunkt am Dämpfer kein Zustand ohne Anfangswert.
 
 ## Tabellen, Kennlinien und Fälle
 
@@ -484,6 +548,11 @@ part f3: Spring (a = f1.b, b = f2.b)    # f3 parallel zu f2
   Größe der Frage (`known f2.b.F = 100[N]` ist dann die Last). Die Bauhinweise nennen ihn
   „offen“ und bieten an, den Fluss null zu setzen; das schreibt einen gewöhnlichen Block hinter
   die Zeile des Teils: `block f2_b_frei: f2.b.F = 0`.
+- Glieder dürfen über einer **geteilten Laufgröße** verlaufen (`quantity s(Time) [mm]`,
+  `flow F(Time) [N]`, siehe „Geteilte Laufgrößen“). Dann sind `a.s` und `a.F` in jedem Teil
+  Verläufe über derselben Zeit, und die Knotensummen gelten für alle Stellen. In Blöcken
+  stehen die Pfade wie jeder Verlauf: `m*der(a.s, 2) = a.F`, `a.s(0) = s_0`,
+  `der(a.s)(0) = v_0`, außen `max(k.b.s)`. Ein Glied über einer eigenen Laufgröße geht nicht.
 
 ### Symbol eines Bausteins
 

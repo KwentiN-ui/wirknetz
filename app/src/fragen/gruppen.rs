@@ -280,7 +280,7 @@ pub fn Gruppenkopf(
         )
     };
     rsx! {
-        div { class: "teilgruppe-kopf",
+        div { class: if offen() { "teilgruppe-kopf menue-offen" } else { "teilgruppe-kopf" },
             button {
                 r#type: "button",
                 class: "teilgruppe-umklappen",

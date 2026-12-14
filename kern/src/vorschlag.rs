@@ -137,7 +137,8 @@ pub struct Vorschlag {
     pub beschreibung: Option<String>,
     /// Für eine Größe ihre Einheit.
     pub einheit: Option<String>,
-    /// Für ein Teil der Baustein, den es verwendet.
+    /// Für ein Teil der Baustein, den es verwendet; für einen Anschluss mit Art (`port n:
+    /// Pin`) die Art.
     pub baustein: Option<String>,
     /// Für Größen, Auswahlen, Kataloge und Teile: wo sie festgelegt sind (die Ebene der
     /// Datei oder ein Baustein, auch einer genutzten Datei).
@@ -327,15 +328,24 @@ impl Verzeichnis {
 
     /// Ob die Größe des Eintrags ein Anschluss ist (`port` am Anfang ihrer Zeile).
     fn ist_anschluss(&self, eintrag: &Eintrag) -> bool {
-        if eintrag.stelle.datei == Datei::HAUPT {
-            self.zeile(eintrag.stelle.zeile)
-                .is_some_and(|z| erstes_wort(z.trim_start()).0 == "port")
-        } else {
-            self.groesse(eintrag).is_some_and(|g| g.ist_anschluss())
-        }
+        self.zeile_des_eintrags(eintrag)
+            .is_some_and(|z| z.wort == "port")
     }
 
     fn groessenvorschlag(&self, eintrag: &Eintrag) -> Vorschlag {
+        // `port n: Pin de "…"`: statt einer Einheit die Art, hinter ihr die Beschreibung.
+        if let Some(hinter) = self.hinter_anschlussart(eintrag) {
+            let (art, rest) = erstes_wort(hinter);
+            let beschreibung = rest
+                .split_once('"')
+                .and_then(|(_, b)| b.split_once('"'))
+                .map(|(b, _)| b.to_owned());
+            return Vorschlag {
+                beschreibung,
+                baustein: Some(art.to_owned()),
+                ..Vorschlag::wort(Vorschlagsart::Groesse, &eintrag.name)
+            };
+        }
         let zeile = if eintrag.stelle.datei == Datei::HAUPT {
             self.zeile(eintrag.stelle.zeile)
         } else {
@@ -375,21 +385,26 @@ impl Verzeichnis {
             Some(pfad) => {
                 let glieder = self.glieder(bereich, pfad);
                 let ganz = glieder.len() == pfad.split('.').count();
+                // Formeln und Übergaben greifen nur über Anschlüsse hinein: hinter dem
+                // ersten Glied (einem Teil) nur noch Anschlüsse mit Art (`r.n.`).
+                let streng = was.anschluesse
+                    && glieder.iter().skip(1).any(|(_, e)| {
+                        self.eintraege
+                            .get(*e)
+                            .is_none_or(|e| !matches!(e.info, Info::Groesse))
+                    });
                 glieder
                     .last()
-                    .filter(|_| ganz && was.teile)
+                    .filter(|_| ganz && was.teile && !streng)
                     .and_then(|(_, e)| self.eintraege.get(*e))
-                    .and_then(|e| match &e.info {
-                        Info::Teil { baustein, .. } => {
-                            self.bereich_des_bausteins(e.bereich, baustein)
-                        }
-                        _ => None,
-                    })
+                    .and_then(|e| self.bereich_hinter(e))
             }
         };
         let Some(b) = bereich.and_then(|b| self.bereiche.get(b)) else {
             return Vec::new();
         };
+        // In einer Anschlussart sind alle Glieder erreichbar (`r.n.v`, `r.n.i`).
+        let art = bereich.is_some_and(|b| self.ist_anschlussart(b));
         let ohne: Vec<_> = ohne.iter().map(|n| gefaltet(n)).collect();
         let eintraege = || {
             b.folge
@@ -399,7 +414,7 @@ impl Verzeichnis {
         };
         let herkunft = Some(b.sicht.clone());
         // Hinter einem Pfad oder in den Klammern eines Teils (innen) nur Anschlüsse.
-        let nur_anschluesse = was.anschluesse && (pfad.is_some() || !was.teile);
+        let nur_anschluesse = was.anschluesse && !art && (pfad.is_some() || !was.teile);
         let mut liste = Vec::with_capacity(b.folge.len());
         for e in eintraege() {
             match &e.info {
@@ -773,6 +788,7 @@ impl Verzeichnis {
                 return InFrage::WieImModell;
             }
             Fragewort::Bekannt
+            | Fragewort::Spanne
             | Fragewort::Bereich
             | Fragewort::Streuung
             | Fragewort::Konstant

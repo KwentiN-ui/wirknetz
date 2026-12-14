@@ -83,7 +83,7 @@
 use std::error::Error;
 use std::fmt;
 
-mod feld;
+pub(crate) mod feld;
 
 /// Die Schlüsselwörter, mit denen eine Zeile beginnen kann, in der Reihenfolge, in der
 /// Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser Liste: Die Meldung
@@ -594,8 +594,8 @@ impl fmt::Display for LeseUrsache {
             }
             Self::LaufOhneBereich { name } => schreibe!(
                 f,
-                "Laufgröße \"{name}\" braucht einen Bereich, z. B. domain {name} [m]L",
-                "domain \"{name}\" needs a range, e.g. domain {name} [m]L"
+                "Laufgröße \"{name}\" braucht im Baustein eine Spanne, z. B. domain {name} [m] 0..L; ohne Spanne ist sie eine geteilte Laufgröße wie Time und steht auf oberster Ebene einer Datei",
+                "domain \"{name}\" needs a span inside a component, e.g. domain {name} [m] 0..L; without a span it is a shared domain like Time and stands at the top level of a file"
             ),
             Self::EinheitFehlt => schreibe!(
                 f,
@@ -1353,6 +1353,12 @@ fn gliedere_alle<'a>(
             }
         }
         for gelesen in gebraucht {
+            // Geteilte Laufgrößen gelten je Datei (`Vorlagen::finde_lauf`); gleiche Namen
+            // aus verschiedenen Dateien sind verschiedene Laufgrößen.
+            if gelesen.art == Rohart::Laufgroesse {
+                bausteine.push(gelesen);
+                continue;
+            }
             if let Some(&erste) = herkunft.get(&gelesen.name) {
                 let pfad = ladung
                     .dateien
@@ -1388,11 +1394,26 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     let sicht = ladung.sicht();
     baustein::pruefe_kreise(&mut bausteine, &sicht, sammler)?;
     let mut vorlagen = Vorlagen::neu(&bausteine, sicht);
+    // Geteilte Laufgrößen vor allem: Anschlussarten und Bausteine nennen sie.
+    for roh in bausteine.iter().filter(|b| b.art == Rohart::Laufgroesse) {
+        sammler.neuer_bereich();
+        let pfad = ladung
+            .dateien
+            .get(roh.datei.nummer())
+            .map_or("", |d| d.pfad.as_str());
+        match feld::lies_geteilten(roh, pfad, sammler)? {
+            Some(lauf) => {
+                let fundort = sammler.fundort(roh.name_stueck, roh.zeile, roh.ende);
+                vorlagen.lauf_ablegen(roh.datei, &roh.name, lauf, fundort);
+            }
+            None => sammler.baustein_fehlt(&roh.name),
+        }
+    }
     // Anschlussarten zuerst: Bausteine nennen sie in `port a: Art`.
     for roh in bausteine.iter().filter(|b| b.art == Rohart::Anschlussart) {
         sammler.neuer_bereich();
         let vorher = sammler.anzahl();
-        let art = baustein::lies_art(roh, sammler)?;
+        let art = baustein::lies_art(roh, &vorlagen, sammler)?;
         match art {
             Some(art) if !roh.kaputt && sammler.anzahl() == vorher => vorlagen.art_ablegen(art),
             _ => sammler.baustein_fehlt(&roh.name),
@@ -1424,7 +1445,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     }
     sammler.neuer_bereich();
     let mut bauer = ModellBauer::neu();
-    for roh in &bausteine {
+    for roh in bausteine.iter().filter(|b| b.art != Rohart::Laufgroesse) {
         bauer.fundort(
             Element::Baustein(&roh.name),
             sammler.fundort(roh.name_stueck, roh.zeile, roh.ende),
@@ -1547,17 +1568,9 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                     // als Größe, damit ihr Name nicht auch noch fehlt.
                     sammler.melde(roh(zeile.wort, BausteinFehler::AnschlussAusserhalb))?;
                 }
+                // Ein Verlauf als Anschluss geht nur über eine geteilte Laufgröße; das prüft
+                // `feld::setze_offene`, wenn die Laufgröße feststeht.
                 let ergebnis = lies_groesse_teile(zeile.rest).and_then(|(groesse, teile)| {
-                    if let (Some((_, stueck)), true) = (teile.lauf, anschluss) {
-                        return Err(roh(
-                            stueck,
-                            ModellFehler::Feld(Box::new(
-                                crate::feld::FeldFehler::FeldAlsAnschluss {
-                                    feld: teile.name.to_owned(),
-                                },
-                            )),
-                        ));
-                    }
                     bauer
                         .groesse(groesse.mit_anschluss(anschluss && im_baustein))
                         .map_err(|f| roh(teile.stueck_fuer(&f), f))
@@ -1626,6 +1639,15 @@ fn lies_bereich(
 ) -> Result<(), Abbruch> {
     let mut offen = Vec::new();
     let mut formeln = Vec::new();
+    if !im_baustein {
+        // Die geteilten Laufgrößen, die die Datei anbietet oder importiert, gibt es im
+        // Modell von Anfang an; Namen, die mit ihnen zusammenstoßen, meldet ihre Zeile.
+        for (name, lauf, fundort) in vorlagen.laeufe_der_wurzel() {
+            if let (Ok(id), Some(fundort)) = (bauer.geteilter_lauf(&lauf, &name), fundort) {
+                bauer.fundort(Element::Groesse(id), fundort);
+            }
+        }
+    }
     let kataloge = lies_groessen_und_auswahlen(
         zeilen,
         im_baustein,
@@ -1636,7 +1658,7 @@ fn lies_bereich(
         &mut formeln,
     )?;
     // Laufgrößen und Verläufe: ihre Rollen vor den Blöcken.
-    feld::setze_offene(offen, bauer, sammler)?;
+    feld::setze_offene(offen, bauer, vorlagen, sammler)?;
     // Werkzeuge: ihre inneren Größen, damit Formeln `f(Name)` sie finden.
     let mut gelesene_werkzeuge = Vec::with_capacity(werkzeuge.len());
     for werkzeug in werkzeuge {

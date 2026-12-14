@@ -9,8 +9,8 @@ use std::collections::HashMap;
 
 use protokoll::{
     Auslegungsfall, Bereichsangabe, BestesAnfrage, BlockName, DateiPfad, Eintrag, Frage,
-    GespeicherteFrage, Grenzen, GroesseName, Kastenstelle, ModellName, Optimiert, PunktInfo, Rolle,
-    Suchvorgabe, Zielrichtung,
+    GespeicherteFrage, Grenzen, GroesseName, Kastenstelle, Kennung, ModellName, Optimiert,
+    PunktInfo, Rolle, Suchvorgabe, Zielrichtung,
 };
 
 /// Die Rolle einer Größe, wie sie die Tabelle wählt (ohne Wert).
@@ -79,6 +79,37 @@ impl Rollenwahl {
             Self::Frei => t!("frei", "free"),
             Self::Bereich => t!("Bereich", "range"),
             Self::Streut => t!("streut", "scatters"),
+        }
+    }
+
+    /// Erklärung für den Tooltip: was die Rolle für die Rechnung bedeutet.
+    #[must_use]
+    pub fn erklaerung(self) -> &'static str {
+        match self {
+            Self::Bekannt => t!(
+                "Bekannt: Die Größe hat einen festen Wert, den du vorgibst. Sie steht in der Einfluss-Tabelle, und ein Regler kann sie verschieben.",
+                "Known: the quantity has a fixed value you set. It appears in the influence table, and a slider can move it."
+            ),
+            Self::Konstant => t!(
+                "Konstant: Ein Wert, der feststeht und nicht zur Debatte steht (Naturkonstante, Vorgabe). Kein Regler, nicht in der Einfluss-Tabelle.",
+                "Fixed: a value that is settled and not up for debate (natural constant, requirement). No slider, not in the influence table."
+            ),
+            Self::Streut => t!(
+                "Streut: Nennwert mit Unsicherheit (Toleranz, Werkstoffkennwert). Gerechnet wird am Nennwert; um das Ergebnis legt sich ein Unschärfeband: Wie stark wackelt die Antwort?",
+                "Scatters: nominal value with an uncertainty (tolerance, material value). Computed at the nominal value; an uncertainty band surrounds the result: how much does the answer wobble?"
+            ),
+            Self::Bereich => t!(
+                "Bereich: Die Größe kann irgendwo im Intervall liegen, und alles muss überall funktionieren (Worst Case). Die Antwort zeigt kleinsten und größten Wert; Nachweise müssen im ganzen Bereich halten.",
+                "Range: the quantity can lie anywhere in the interval, and everything must work everywhere (worst case). The answer shows the smallest and largest value; checks must hold over the whole range."
+            ),
+            Self::Gesucht => t!(
+                "Gesucht: Die Größe wird aus den bekannten berechnet und mit ihren Einflüssen gezeigt.",
+                "Sought: the quantity is computed from the known ones and shown with its influences."
+            ),
+            Self::Frei => t!(
+                "Frei: Weder vorgegeben noch gesucht. Der Löser bestimmt sie, wenn er sie braucht, zeigt sie aber nicht als Ergebnis.",
+                "Free: neither given nor sought. The solver determines it if needed but does not show it as a result."
+            ),
         }
     }
 
@@ -497,6 +528,30 @@ impl Fragestand {
         })
     }
 
+    /// Nimmt aus Frage und Vorgabe der Suche, was `weg` nennt (was es im Modell nicht mehr
+    /// gibt, siehe `dienst::Bestand::verschwunden`).
+    pub fn ohne(&mut self, weg: &[Kennung]) {
+        for k in weg {
+            match k {
+                Kennung::Groesse(g) => {
+                    self.entferne(g);
+                    for f in &mut self.vorgabe.auslegungsfaelle {
+                        f.werte.retain(|(n, _)| n != g);
+                    }
+                }
+                Kennung::Block(b) => self.entferne_nachweis(b),
+                Kennung::Punkt(p) => {
+                    if self.frage.start.as_ref() == Some(p) {
+                        self.frage.start = None;
+                    }
+                }
+                Kennung::Auswahl(a) => self.frage.wahlen.retain(|w| &w.auswahl != a),
+                Kennung::Zeile(w) => self.frage.wahlen.retain(|x| x != w),
+                Kennung::Modell(_) | Kennung::Reihe(_) => {}
+            }
+        }
+    }
+
     /// Nimmt einen Nachweis auf (höchstens einmal).
     pub fn nimm_nachweis(&mut self, b: BlockName) {
         if !self.frage.nachweise.contains(&b) {
@@ -725,6 +780,14 @@ impl Fragen {
             .get(datei)
             .cloned()
             .unwrap_or_else(|| Fragestand::leer(datei.modell()))
+    }
+
+    /// Die Datei `von` heißt jetzt `nach`: Ihre Frage zieht mit, mit dem neuen Modellnamen.
+    pub fn benenne_um(&mut self, von: &DateiPfad, nach: &DateiPfad) {
+        if let Some(mut stand) = self.je_datei.remove(von) {
+            stand.frage.modell = nach.modell();
+            self.je_datei.insert(nach.clone(), stand);
+        }
     }
 
     /// Die Frage an `datei` zum Ändern; legt eine leere an, wenn noch keine da ist.

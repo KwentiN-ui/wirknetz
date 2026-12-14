@@ -53,13 +53,30 @@ pub struct Glied {
     groesse: Groesse,
     /// `flow`: Im Knoten summiert sich das Glied zu null, statt gleichgesetzt zu werden.
     fluss: bool,
+    /// Die geteilte Laufgröße, über der das Glied verläuft (`quantity s(Time)`); `None` für
+    /// eine Zahl.
+    lauf: Option<Arc<crate::feld::GeteilterLauf>>,
 }
 
 impl Glied {
     /// Legt ein Glied an.
     #[must_use]
-    pub(crate) fn neu(groesse: Groesse, fluss: bool) -> Self {
-        Self { groesse, fluss }
+    pub(crate) fn neu(
+        groesse: Groesse,
+        fluss: bool,
+        lauf: Option<Arc<crate::feld::GeteilterLauf>>,
+    ) -> Self {
+        Self {
+            groesse,
+            fluss,
+            lauf,
+        }
+    }
+
+    /// Die geteilte Laufgröße, über der das Glied verläuft; `None` für eine Zahl.
+    #[must_use]
+    pub fn lauf(&self) -> Option<&Arc<crate::feld::GeteilterLauf>> {
+        self.lauf.as_ref()
     }
 
     /// Die Größe, wie sie in der Art steht.

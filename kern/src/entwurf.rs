@@ -127,6 +127,9 @@ pub enum Laufangabe {
         /// Obere Grenze als Text.
         bis: String,
     },
+    /// Die Größe ist eine geteilte Laufgröße ohne Spanne (`domain Time [s]`); die Spanne
+    /// gibt die Frage.
+    Geteilt,
     /// Die Größe verläuft über der Laufgröße dieses Namens (`x(t)`).
     Feld {
         /// Name der Laufgröße.

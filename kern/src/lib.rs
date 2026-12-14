@@ -125,8 +125,9 @@ pub use fall::{
     Stufenspalten, Stufentabelle, Vergleichsart,
 };
 pub use feld::{
-    Blockart, DoppelteBedingungen, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, Laeufe, Lauf,
-    Laufsystem, Randstelle, Spaeter, Systemfehler, Typ, Typfehler, Verlaufsgrund,
+    Blockart, DoppelteBedingungen, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, GeteilterLauf,
+    Laeufe, Lauf, Laufart, Laufherkunft, Laufspanne, Laufsystem, Randstelle, Spaeter, Systemfehler,
+    Typ, Typfehler, Verlaufsgrund,
 };
 pub use frage::{
     Frageeintrag, Frageentwurf, Fragehindernis, Frageinhalt, FragenFehler, Fragestellung,
@@ -148,6 +149,7 @@ pub use lesen::{
     ZEILENANFAENGE, lies_modell, lies_modell_alles, lies_modell_alles_in, lies_modell_alles_mit,
     lies_modell_mit, schluesselwoerter,
 };
+pub use modell::zeit::{Spannenfehler, Zeitspanne};
 pub use modell::{
     Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt, Beispielwert,
     Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell, ModellBauer,

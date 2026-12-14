@@ -253,6 +253,33 @@ impl Ablage for Platte {
         }
         schreibe_ueber_zwischendatei(&ziel, text)
     }
+
+    fn benenne_um(&self, von: &DateiPfad, nach: &DateiPfad) -> std::io::Result<()> {
+        let (quelle, ziel) = (self.pfad(von), self.pfad(nach));
+        // Nur Groß- und Kleinschreibung anders: Auf Windows und macOS ist das dieselbe
+        // Datei, `exists` sagt dann ja; umbenennen geht trotzdem.
+        let nur_schreibweise = von.als_str().to_lowercase() == nach.als_str().to_lowercase();
+        if ziel.exists() && !nur_schreibweise {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                t!("Die Datei gibt es schon", "The file already exists"),
+            ));
+        }
+        if let Some(ordner) = ziel.parent() {
+            std::fs::create_dir_all(ordner)?;
+        }
+        std::fs::rename(&quelle, &ziel)?;
+        // Ein Unterordner, den das Verschieben geleert hat, geht mit (bestes Bemühen:
+        // `remove_dir` nimmt nur leere Ordner).
+        let mut ordner = quelle.parent();
+        while let Some(o) = ordner.filter(|o| *o != self.wurzel && o.starts_with(&self.wurzel)) {
+            if std::fs::remove_dir(o).is_err() {
+                break;
+            }
+            ordner = o.parent();
+        }
+        Ok(())
+    }
 }
 
 /// Gleicht den Ordner mit der Platte ab: erst die Projektdatei `wirknetz.toml`, dann jede

@@ -28,11 +28,27 @@ pub struct Ziel {
     pub ebene: Ebenenwahl,
 }
 
-/// Rückgängig und Wiederholen: je Schritt die Dateien vor und nach dem Befehl.
+/// Rückgängig und Wiederholen: je Schritt die Dateien vor und nach dem Befehl, oder eine
+/// umbenannte Datei.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Geschichte {
-    zurueck: Vec<Vec<Aenderung>>,
-    vor: Vec<Vec<Aenderung>>,
+    zurueck: Vec<Schritt>,
+    vor: Vec<Schritt>,
+}
+
+/// Ein Schritt der Geschichte, so wie er getan wurde.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Schritt {
+    /// Ein Befehl: die Dateien vorher und nachher.
+    Texte(Vec<Aenderung>),
+    /// Eine Datei wurde von `von` in `nach` umbenannt (mit ihren `import`-Zeilen);
+    /// zurück heißt: wieder in `von` umbenennen.
+    Umbenannt {
+        /// Der alte Pfad.
+        von: DateiPfad,
+        /// Der neue Pfad.
+        nach: DateiPfad,
+    },
 }
 
 /// Wie ein ausgeführter Befehl in die Geschichte eingeht.
@@ -44,6 +60,17 @@ pub enum Richtung {
     Zurueck,
     /// Wiederholt: wieder rückgängig zu machen.
     Vor,
+}
+
+impl Schritt {
+    /// Der Befehl, der einen Textschritt zurücksetzt; `None` für ein Umbenennen.
+    #[must_use]
+    pub fn befehl(self) -> Option<Befehl> {
+        match self {
+            Self::Texte(v) => Some(Befehl::Zuruecksetzen(v)),
+            Self::Umbenannt { .. } => None,
+        }
+    }
 }
 
 impl Geschichte {
@@ -59,26 +86,43 @@ impl Geschichte {
         !self.vor.is_empty()
     }
 
-    /// Nimmt den letzten Schritt zum Rückgängigmachen: der Befehl, der ihn zurücksetzt.
-    pub fn nimm_zurueck(&mut self) -> Option<Befehl> {
-        self.zurueck.pop().map(Befehl::Zuruecksetzen)
+    /// Nimmt den letzten Schritt zum Rückgängigmachen.
+    pub fn nimm_zurueck(&mut self) -> Option<Schritt> {
+        self.zurueck.pop()
     }
 
-    /// Nimmt den letzten rückgängig gemachten Schritt: der Befehl, der ihn wiederholt.
-    pub fn nimm_vor(&mut self) -> Option<Befehl> {
-        self.vor.pop().map(Befehl::Zuruecksetzen)
+    /// Nimmt den letzten rückgängig gemachten Schritt.
+    pub fn nimm_vor(&mut self) -> Option<Schritt> {
+        self.vor.pop()
     }
 
     /// Ein Befehl ist gespeichert; `aenderungen` sind seine Dateien vorher und nachher.
     /// Rückgängig und Wiederholen speichern die Umkehrung als nächsten Schritt.
     pub fn gespeichert(&mut self, richtung: Richtung, aenderungen: Vec<Aenderung>) {
+        self.lege_ab(richtung, Schritt::Texte(aenderungen));
+    }
+
+    /// Eine Datei wurde von `von` in `nach` umbenannt (auch beim Rückgängigmachen eines
+    /// Umbenennens). Die Schritte, die Texte unter `von` setzen, gelten jetzt `nach`.
+    pub fn umbenannt(&mut self, richtung: Richtung, von: DateiPfad, nach: DateiPfad) {
+        for schritt in self.zurueck.iter_mut().chain(self.vor.iter_mut()) {
+            if let Schritt::Texte(aenderungen) = schritt {
+                for a in aenderungen.iter_mut().filter(|a| a.datei == von) {
+                    a.datei = nach.clone();
+                }
+            }
+        }
+        self.lege_ab(richtung, Schritt::Umbenannt { von, nach });
+    }
+
+    fn lege_ab(&mut self, richtung: Richtung, schritt: Schritt) {
         match richtung {
             Richtung::Neu => {
-                self.zurueck.push(aenderungen);
+                self.zurueck.push(schritt);
                 self.vor.clear();
             }
-            Richtung::Zurueck => self.vor.push(aenderungen),
-            Richtung::Vor => self.zurueck.push(aenderungen),
+            Richtung::Zurueck => self.vor.push(schritt),
+            Richtung::Vor => self.zurueck.push(schritt),
         }
     }
 
@@ -88,10 +132,15 @@ impl Geschichte {
         let Befehl::Zuruecksetzen(schritt) = befehl else {
             return;
         };
+        self.lege_zurueck(richtung, Schritt::Texte(schritt.clone()));
+    }
+
+    /// Wie [`Self::zuruecklegen`], für jeden Schritt.
+    pub fn lege_zurueck(&mut self, richtung: Richtung, schritt: Schritt) {
         match richtung {
             Richtung::Neu => {}
-            Richtung::Zurueck => self.zurueck.push(schritt.clone()),
-            Richtung::Vor => self.vor.push(schritt.clone()),
+            Richtung::Zurueck => self.zurueck.push(schritt),
+            Richtung::Vor => self.vor.push(schritt),
         }
     }
 }
@@ -329,13 +378,17 @@ pub fn rueckgaengig(fenster: Fensterzustand) {
         return;
     }
     let mut aendern = fenster.aendern;
-    if let Some(befehl) = aendern.with_mut(|a| a.geschichte.nimm_zurueck()) {
-        sende_zuruecksetzen(
+    match aendern.with_mut(|a| a.geschichte.nimm_zurueck()) {
+        Some(Schritt::Texte(v)) => sende_zuruecksetzen(
             &fenster,
-            befehl,
+            Befehl::Zuruecksetzen(v),
             Richtung::Zurueck,
             t!("Rückgängig gemacht", "Undone"),
-        );
+        ),
+        Some(Schritt::Umbenannt { von, nach }) => {
+            benenne(&fenster, nach, von.to_string(), Richtung::Zurueck, None);
+        }
+        None => {}
     }
 }
 
@@ -345,8 +398,156 @@ pub fn wiederholen(fenster: Fensterzustand) {
         return;
     }
     let mut aendern = fenster.aendern;
-    if let Some(befehl) = aendern.with_mut(|a| a.geschichte.nimm_vor()) {
-        sende_zuruecksetzen(&fenster, befehl, Richtung::Vor, t!("Wiederholt", "Redone"));
+    match aendern.with_mut(|a| a.geschichte.nimm_vor()) {
+        Some(Schritt::Texte(v)) => sende_zuruecksetzen(
+            &fenster,
+            Befehl::Zuruecksetzen(v),
+            Richtung::Vor,
+            t!("Wiederholt", "Redone"),
+        ),
+        // Gespeichert ist das Zurück-Umbenennen: wiederholen heißt, es umzukehren.
+        Some(Schritt::Umbenannt { von, nach }) => {
+            benenne(&fenster, nach, von.to_string(), Richtung::Vor, None);
+        }
+        None => {}
+    }
+}
+
+/// Was nach dem Umbenennen gemeldet wird: `None` gelungen, sonst der Grund.
+pub type NachUmbenennen = Option<Box<dyn FnOnce(Option<String>)>>;
+
+/// Benennt die Datei `von` in `nach` um oder verschiebt sie (ein Pfad mit `/`); `dienst`
+/// stellt dabei jede `import`-Zeile des Projekts um. Ein Schritt für Rückgängig. Die offene
+/// Datei bleibt offen (unter dem neuen Namen), ihre Fragen ziehen mit. `fertig` hört das
+/// Ergebnis (für das Namensfeld der Dateiliste); ohne geht ein Fehler in die Rückmeldung.
+pub fn datei_umbenennen(
+    fenster: Fensterzustand,
+    von: DateiPfad,
+    nach: String,
+    fertig: NachUmbenennen,
+) {
+    benenne(&fenster, von, nach, Richtung::Neu, fertig);
+}
+
+fn benenne(
+    fenster: &Fensterzustand,
+    von: DateiPfad,
+    nach: String,
+    richtung: Richtung,
+    fertig: NachUmbenennen,
+) {
+    let fenster = *fenster;
+    let mut aendern = fenster.aendern;
+    let schritt = Schritt::Umbenannt {
+        von: DateiPfad::neu(&nach).unwrap_or_else(|_| von.clone()),
+        nach: von.clone(),
+    };
+    let scheitert = move |grund: String, fertig: NachUmbenennen| {
+        aendern.with_mut(|a| {
+            a.geschichte.lege_zurueck(richtung, schritt);
+            if fertig.is_none() {
+                a.melde(grund.clone(), true);
+            }
+        });
+        if let Some(f) = fertig {
+            f(Some(grund));
+        }
+    };
+    let entwurf_offen = fenster
+        .code
+        .sitzung
+        .peek()
+        .as_ref()
+        .is_some_and(|s| s.datei == von && s.ungespeichert());
+    if fenster.code.sperrt() || entwurf_offen {
+        scheitert(
+            t!(
+                "Der Code dieser Datei ist nicht gespeichert: erst speichern oder verwerfen, dann umbenennen.",
+                "The code of this file is not saved: save or discard it first, then rename."
+            )
+            .to_owned(),
+            fertig,
+        );
+        return;
+    }
+    let Some(ordner) = ordner(&fenster) else {
+        return;
+    };
+    let mut stand = fenster.stand;
+    let anfrage = protokoll::UmbenennAnfrage {
+        datei: von,
+        nach,
+        stand: *stand.peek(),
+    };
+    aendern.with_mut(|a| {
+        a.meldung = None;
+        a.laeuft = true;
+    });
+    let _ = dioxus::dioxus_core::spawn_forever(async move {
+        let antwort = im_hintergrund(move || ordner.benenne_um(&anfrage)).await;
+        aendern.with_mut(|a| a.laeuft = false);
+        match antwort {
+            Some(Ok(u)) => {
+                stand.set(u.stand);
+                if u.von == u.pfad {
+                    // Nichts zu tun; die Geschichte bekommt keinen Schritt.
+                    if let Some(f) = fertig {
+                        f(None);
+                    }
+                    return;
+                }
+                aendern.with_mut(|a| {
+                    a.geschichte
+                        .umbenannt(richtung, u.von.clone(), u.pfad.clone());
+                    let n = u.umgestellt.len();
+                    let text = match n {
+                        0 => t!(
+                            format!("{} heißt jetzt {}", u.von, u.pfad),
+                            format!("{} is now {}", u.von, u.pfad)
+                        ),
+                        _ => t!(
+                            format!(
+                                "{} heißt jetzt {}; import-Zeilen in {n} Datei(en) umgestellt",
+                                u.von, u.pfad
+                            ),
+                            format!(
+                                "{} is now {}; import lines updated in {n} file(s)",
+                                u.von, u.pfad
+                            )
+                        ),
+                    };
+                    a.melde(text, false);
+                });
+                nach_umbenennen(&fenster, &u.von, &u.pfad);
+                if let Some(f) = fertig {
+                    f(None);
+                }
+            }
+            Some(Err(protokoll::AnlegeFehler::Veraltet { stand: neu })) => {
+                stand.set(neu);
+                scheitert(
+                    protokoll::AnlegeFehler::Veraltet { stand: neu }.to_string(),
+                    fertig,
+                );
+            }
+            Some(Err(f)) => scheitert(f.to_string(), fertig),
+            None => scheitert(ausgefallen().to_owned(), fertig),
+        }
+    });
+}
+
+/// Was im Fenster an der umbenannten Datei hängt, zieht mit: die offene Datei, ihre Fragen
+/// und die letzte gute Antwort.
+fn nach_umbenennen(fenster: &Fensterzustand, von: &DateiPfad, nach: &DateiPfad) {
+    let mut fragen = fenster.fragen.fragen;
+    fragen.with_mut(|f| f.benenne_um(von, nach));
+    let mut gute = fenster.fragen.gute;
+    if gute.peek().as_ref().is_some_and(|(d, _)| d == von) {
+        gute.set(None);
+    }
+    let offen = fenster.projekt.peek().offen().and_then(|o| o.datei.clone());
+    if offen.as_ref() == Some(von) {
+        crate::projekt::waehle_datei(*fenster, nach.clone());
     }
 }
 
@@ -569,19 +770,19 @@ mod tests {
         g.gespeichert(Richtung::Neu, schritt("1"));
         g.gespeichert(Richtung::Neu, schritt("2"));
         // Rückgängig nimmt den letzten Schritt; seine Umkehrung wird wiederholbar.
-        assert_eq!(g.nimm_zurueck(), Some(Befehl::Zuruecksetzen(schritt("2"))));
+        assert_eq!(g.nimm_zurueck(), Some(Schritt::Texte(schritt("2"))));
         g.gespeichert(Richtung::Zurueck, schritt("2r"));
         assert!(g.kann_vor());
-        assert_eq!(g.nimm_vor(), Some(Befehl::Zuruecksetzen(schritt("2r"))));
+        assert_eq!(g.nimm_vor(), Some(Schritt::Texte(schritt("2r"))));
         g.gespeichert(Richtung::Vor, schritt("2"));
         assert!(!g.kann_vor());
         // Ein neuer Befehl lässt Wiederholen verfallen.
-        assert_eq!(g.nimm_zurueck(), Some(Befehl::Zuruecksetzen(schritt("2"))));
+        assert_eq!(g.nimm_zurueck(), Some(Schritt::Texte(schritt("2"))));
         g.gespeichert(Richtung::Zurueck, schritt("2r"));
         g.gespeichert(Richtung::Neu, schritt("3"));
         assert!(!g.kann_vor());
-        assert_eq!(g.nimm_zurueck(), Some(Befehl::Zuruecksetzen(schritt("3"))));
-        assert_eq!(g.nimm_zurueck(), Some(Befehl::Zuruecksetzen(schritt("1"))));
+        assert_eq!(g.nimm_zurueck(), Some(Schritt::Texte(schritt("3"))));
+        assert_eq!(g.nimm_zurueck(), Some(Schritt::Texte(schritt("1"))));
         assert_eq!(g.nimm_zurueck(), None);
     }
 
@@ -589,11 +790,40 @@ mod tests {
     fn abgelehntes_rueckgaengig_bleibt_in_der_geschichte() {
         let mut g = Geschichte::default();
         g.gespeichert(Richtung::Neu, schritt("1"));
-        let befehl = g.nimm_zurueck().unwrap();
+        let Some(Schritt::Texte(v)) = g.nimm_zurueck() else {
+            panic!("Textschritt erwartet");
+        };
+        let befehl = Befehl::Zuruecksetzen(v.clone());
         g.zuruecklegen(Richtung::Zurueck, &befehl);
         assert!(g.kann_zurueck());
         assert!(!g.kann_vor());
-        assert_eq!(g.nimm_zurueck(), Some(befehl));
+        assert_eq!(g.nimm_zurueck(), Some(Schritt::Texte(v)));
+    }
+
+    #[test]
+    fn umbenennen_ist_ein_schritt_und_nimmt_die_texte_mit() {
+        let a = DateiPfad::neu("a.wn").unwrap();
+        let b = DateiPfad::neu("teile/b.wn").unwrap();
+        let mut g = Geschichte::default();
+        g.gespeichert(Richtung::Neu, schritt("1"));
+        g.umbenannt(Richtung::Neu, a.clone(), b.clone());
+        assert_eq!(
+            g.nimm_zurueck(),
+            Some(Schritt::Umbenannt {
+                von: a.clone(),
+                nach: b.clone()
+            })
+        );
+        // Der ältere Textschritt gilt jetzt der Datei unter ihrem neuen Namen.
+        let Some(Schritt::Texte(v)) = g.nimm_zurueck() else {
+            panic!("Textschritt erwartet");
+        };
+        assert_eq!(v[0].datei, b);
+        // Zurück-Umbenennen landet unter Wiederholen und stellt die Pfade zurück.
+        g.gespeichert(Richtung::Neu, schritt("2"));
+        g.umbenannt(Richtung::Zurueck, b.clone(), a.clone());
+        assert!(g.kann_vor());
+        assert_eq!(g.nimm_vor(), Some(Schritt::Umbenannt { von: b, nach: a }));
     }
 
     #[test]

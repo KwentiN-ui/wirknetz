@@ -2668,10 +2668,15 @@ impl Rueckwaerts<'_> {
                 .iter()
                 .map(|&i| self.rechts.get(i).copied().ok_or(RechenFehler::intern()))
                 .collect::<Result<_, _>>()?;
-            if b.iter().all(|x| *x == 0.0) {
-                continue;
-            }
-            let lambda = teil.loese(b).ok_or_else(|| singulaer(t))?;
+            // Rechte Seite genau null (etwa eine Brücke im Abgleich): Die Adjungierte ist null,
+            // ohne zu lösen. Der Teil wird trotzdem durchlaufen, damit seine bekannten Größen
+            // und die früheren Teile als strukturell wirkend mit Wirkung 0 erscheinen statt zu
+            // fehlen; fehlen heißt „kein Weg zum Ziel“.
+            let lambda = if b.iter().all(|x| *x == 0.0) {
+                b
+            } else {
+                teil.loese(b).ok_or_else(|| singulaer(t))?
+            };
             let erste = *self.erste_zeile.get(t).ok_or(RechenFehler::intern())?;
             lambda_je_zeile.extend(
                 lambda

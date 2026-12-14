@@ -4,9 +4,11 @@
 
 - **Die Ansicht wartet nie.** Die App ruft `dienst` direkt auf, immer auf einem Arbeitsfaden;
   gerechnet wird nie im Faden der Oberfläche.
-- **Blitz-tauglich.** Kein `web-sys`, kein JavaScript außer in `app/src/code/` (Codeansicht),
-  Eingaben über `app::feld`, Zeichnen und Ziehen in Rust, schlichtes CSS. So kann die App
-  später auf Dioxus Native wechseln.
+- **Blitz-tauglich.** Kein `web-sys`, kein JavaScript außer in `app/src/code/` (Codeansicht)
+  und `app/src/ebene/kamera.js` (Zoomen und Schwenken im Webview, weil jedes Ereignis über
+  Rust zwei Bilder Verzug kostet; die Rust-Handler bleiben als Ersatz), Eingaben über
+  `app::feld`, Zeichnen und Ziehen in Rust, schlichtes CSS. So kann die App später auf
+  Dioxus Native wechseln.
 - **Die Ansicht zeigt nie alles.** Keine Liste, deren Länge mit dem Modell wächst, wird
   vollständig gezeichnet. Listen kommen begrenzt vom Dienst und nennen ihre Gesamtzahl.
   Modelle mit Tausenden Größen sollen flüssig bleiben.
@@ -54,7 +56,9 @@ cargo run -p app --release -- modelle/kran_zahlen.wn   # Ordner der Datei, Datei
 Unter Linux läuft die App nativ unter Wayland (WebKit zeichnet über die Grafikkarte).
 Bleibt das Fenster mit einem alten Treiber leer, startet `WIRKNETZ_X11=1 cargo run -p app
 --release` sie wie die Vorgabe von Dioxus über XWayland und ohne DMA-BUF. Ohne
-Wayland-Sitzung nimmt GTK von selbst X11.
+Wayland-Sitzung nimmt GTK von selbst X11. Mit dem NVIDIA-Treiber startet die App sich selbst
+einmal neu mit `WEBKIT_DISABLE_DMABUF_RENDERER=1`, weil WebKit dort keine GBM-Puffer bekommt
+(`WIRKNETZ_DMABUF=1` schaltet das ab).
 
 Ohne Argument öffnet die App den zuletzt geöffneten Ordner, sonst die Startseite. Sprache,
 zuletzt geöffnete Ordner sowie Größe und Lage des Fensters (`app/src/fensterlage.rs`) stehen in `einstellungen.txt` im Konfigurationsverzeichnis

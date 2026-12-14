@@ -30,7 +30,13 @@ impl ModellBauer {
                 .groesse()
                 .umbenannt(format!("{name}.{}", glied.name()))
                 .mit_anschluss(true);
-            glieder.push(self.groesse_anlegen(groesse, None)?);
+            let id = self.groesse_anlegen(groesse, None)?;
+            // Ein Glied über einer geteilten Laufgröße ist hier ein Verlauf über ihr.
+            if let Some(lauf) = glied.lauf() {
+                let x = self.geteilter_lauf(lauf, lauf.groesse().name())?;
+                self.feld(id, x)?;
+            }
+            glieder.push(id);
         }
         let platz = self.modell.buendel.len();
         self.modell.buendel_namen.insert(name.to_owned(), platz);

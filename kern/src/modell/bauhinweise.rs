@@ -210,9 +210,7 @@ impl<E: Ebene> Modell<E> {
         // Die Grenzen einer Laufgröße (`domain t [s] 0..t_end`) nennen ihre Größen wie ein
         // Block.
         for (id, lauf) in self.laeufe.alle().iter() {
-            let mut genannt = lauf.von().groessen();
-            genannt.extend(lauf.bis().groessen());
-            for groesse in genannt {
+            for groesse in lauf.grenzgroessen() {
                 let g = groesse.nummer();
                 let kennung = usize::MAX - 1 - id.nummer();
                 if let (Some(z), Some(l)) = (zahl.get_mut(g), letzter.get_mut(g))

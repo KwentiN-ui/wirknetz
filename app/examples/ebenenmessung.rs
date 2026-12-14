@@ -6,6 +6,9 @@
 //! letzten Stand zeigt. Geschwenkt wird mit der mittleren Taste; `rahmen` prüft vorab die
 //! Rechteckauswahl mit der linken (über den Rand hinaus gezogen). Jede Messung geht als Zeile `MESSUNG …` auf die
 //! Standardausgabe, danach `FERTIG`.
+//!
+//! Auf dem eigenen Rechner (ohne Xvfb), um Varianten der Webview zu vergleichen:
+//! `cargo run -r -p app --example ebenenmessung -- modelle/leistungsanpassung.wn`
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -27,12 +30,35 @@ fn main() {
         eprintln!("Aufruf: ebenenmessung <datei.wn>");
         std::process::exit(2);
     };
+    // Dieselbe Webview wie die App (Wayland nativ, NVIDIA ohne DMA-BUF), damit die Messung
+    // auf dem eigenen Rechner zeigt, was die App erlebt.
+    if let Some(code) = app::neu_ohne_dmabuf() {
+        std::process::exit(code);
+    }
+    let umgebung = [
+        "XDG_SESSION_TYPE",
+        "WAYLAND_DISPLAY",
+        "WEBKIT_DISABLE_DMABUF_RENDERER",
+        "WEBKIT_DISABLE_COMPOSITING_MODE",
+        "WIRKNETZ_X11",
+        "GDK_BACKEND",
+    ]
+    .iter()
+    .map(|v| format!("{v}={}", std::env::var(v).unwrap_or_default()))
+    .collect::<Vec<_>>()
+    .join(" ");
+    melde(&format!("UMGEBUNG {umgebung}"));
     let start = Startziel::aus_argument(datei, true);
     let fenster = WindowBuilder::new()
         .with_title("wirknetz Ebenenmessung")
         .with_inner_size(LogicalSize::new(1400.0, 900.0));
     dioxus::LaunchBuilder::desktop()
-        .with_cfg(Config::new().with_window(fenster).with_menu(None))
+        .with_cfg(
+            Config::new()
+                .with_window(fenster)
+                .with_menu(None)
+                .with_disable_dma_buf_on_wayland(!app::wayland_nativ()),
+        )
         .with_context(Start(Some(start)))
         .launch(Probe);
 }
@@ -54,7 +80,7 @@ const g = feld && feld.querySelector('svg > g');
 if (!feld || !g) { dioxus.send('kein Bild'); return; }
 const r = feld.getBoundingClientRect();
 const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-const vorher = g.getAttribute('transform');
+const vorher = g.style.transform || g.getAttribute('transform');
 const zeiger = (typ, x, y, knopf) => feld.dispatchEvent(new PointerEvent(typ, {
   bubbles: true, clientX: x, clientY: y, button: knopf, buttons: knopf === 1 ? 4 : knopf === 0 ? 1 : 0,
   pointerId: 1, pointerType: 'mouse', isPrimary: true }));
@@ -71,6 +97,12 @@ if (art === 'rad') {
   zeiger('pointerdown', cx, cy, 1);
   for (let i = 1; i <= n; i++) zeiger('pointermove', cx + i, cy + i / 2, 1);
   zeiger('pointerup', cx + n, cy + n / 2, 1);
+} else if (art === 'ruhe') {
+  // Nach den Bewegungen: Rust hat die Kamera übernommen, das Attribut gilt wieder.
+  await new Promise(a => setTimeout(a, 800));
+  dioxus.send(JSON.stringify({ art, uebernommen: g.style.transform === '',
+    attribut: g.getAttribute('transform') }));
+  return;
 } else if (art === 'rahmen') {
   // Links über das ganze Feld ziehen: Rahmen wählt alles darin, die Sicht bleibt stehen.
   zeiger('pointerdown', r.left + 2, r.top + 2, 0);
@@ -86,7 +118,9 @@ if (art === 'rad') {
   return;
 } else if (art === 'rad_takt' || art === 'ziehen_takt') {
   // Ein Ereignis je Bild, wie bei echter Bedienung: Zeit vom Ereignis, bis das Bild es zeigt.
-  const lies = () => document.querySelector('.ebene-feld svg > g')?.getAttribute('transform');
+  // Was man sieht: das transform des Webviews (style) vor dem von Rust (Attribut).
+  const lies = () => { const g = document.querySelector('.ebene-feld svg > g');
+    return g && (g.style.transform || g.getAttribute('transform')); };
   const wartezeiten = [];
   if (art === 'ziehen_takt') zeiger('pointerdown', cx, cy, 1);
   for (let i = 1; i <= n; i++) {
@@ -97,8 +131,9 @@ if (art === 'rad') {
     } else {
       zeiger('pointermove', cx + 5 * i, cy + 2 * i, 1);
     }
+    // Bis zum ersten Bild, das die Änderung zeigt.
     let k = 0;
-    while (lies() === alt && k++ < 60) await new Promise(r => requestAnimationFrame(r));
+    do { await new Promise(r => requestAnimationFrame(r)); } while (lies() === alt && k++ < 60);
     wartezeiten.push(performance.now() - a);
   }
   if (art === 'ziehen_takt') zeiger('pointerup', cx + 5 * n, cy + 2 * n, 1);
@@ -112,10 +147,12 @@ if (art === 'rad') {
 }
 const t1 = performance.now();
 // Warten, bis das Bild sich nicht mehr ändert (letzte Änderung gilt als „fertig“).
-let letzte = g.getAttribute('transform'), seit = performance.now(), fertig = t1;
+const sicht = () => { const h = document.querySelector('.ebene-feld svg > g');
+  return h && (h.style.transform || h.getAttribute('transform')); };
+let letzte = sicht(), seit = performance.now(), fertig = t1;
 while (performance.now() - seit < 300) {
   await new Promise(a => requestAnimationFrame(a));
-  const jetzt = document.querySelector('.ebene-feld svg > g')?.getAttribute('transform');
+  const jetzt = sicht();
   if (jetzt !== letzte) { letzte = jetzt; seit = performance.now(); fertig = seit; }
 }
 dioxus.send(JSON.stringify({ art, n, blockiert_ms: +(t1 - t0).toFixed(1),
@@ -168,6 +205,7 @@ async fn ablauf(f: &Fensterzustand) {
         ("zeigen", 300),
         ("rad_takt", 100),
         ("ziehen_takt", 100),
+        ("ruhe", 0),
     ] {
         let mut e = document::eval(MESSEN);
         let vorher = rechenzeit_ms();
