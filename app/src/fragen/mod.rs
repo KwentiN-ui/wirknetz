@@ -22,6 +22,7 @@ mod schieber;
 mod spalte;
 mod verlauf;
 mod werkzeuge;
+mod zahlfeld;
 mod zusatz;
 mod zustand;
 
