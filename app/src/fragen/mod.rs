@@ -72,6 +72,9 @@ pub struct Fragenzustand {
     pub bestes: bestes::Bestesstand,
     /// Reiter und Abschnitte der linken Spalte.
     pub spalte: Signal<abschnitt::Spaltenzustand>,
+    /// Die Frage vor dem letzten „Frage leeren“, mit ihrer Datei: „zurückholen“ setzt sie
+    /// wieder ein, solange die Frage leer geblieben ist.
+    pub geleert: Signal<Option<(DateiPfad, Fragestand)>>,
     /// Die Frage im Ebenenbild unter der Antwort.
     pub bild: bild::Bildzustand,
 }
@@ -95,6 +98,7 @@ impl Fragenzustand {
             faelle: faelle::Fallzustand::neu(),
             bestes: bestes::Bestesstand::neu(),
             spalte: Signal::new(abschnitt::Spaltenzustand::default()),
+            geleert: Signal::new(None),
             bild: bild::Bildzustand::neu(),
         }
     }
@@ -107,6 +111,7 @@ impl Fragenzustand {
         let Self {
             mut fragen,
             mut gute,
+            mut geleert,
             mut bezug,
             bestes,
             bild,
@@ -116,6 +121,7 @@ impl Fragenzustand {
         let (mut betont, mut hervor) = (bild.betont, bild.hervor);
         fragen.set(Fragen::default());
         gute.set(None);
+        geleert.set(None);
         betont.set(None);
         hervor.set(None);
         bezug.set(None);
