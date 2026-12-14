@@ -159,6 +159,14 @@ impl Bestand {
         }
         let liste = suche.abbrechen();
         let mut t = Uebersetzer::neu(geladen, &geprueft);
+        let fallnamen: Vec<String> = std::iter::once(protokoll::ARBEITSPUNKT.to_owned())
+            .chain(
+                anfrage
+                    .suche
+                    .iter()
+                    .flat_map(|s| s.auslegungsfaelle.iter().map(|l| l.name.clone())),
+            )
+            .collect();
         let einzeln = geprueft.gesucht_einzeln();
         let gesucht = einzeln
             .iter()
@@ -244,6 +252,19 @@ impl Bestand {
                         ziel: s.ziel(),
                         zulaessig: s.zulaessig(),
                         groesste_verletzung: s.groesste_verletzung(),
+                        // Am Rand der Suche steht die freie Größe auf dem Rand.
+                        bindend: s
+                            .bindend()
+                            .iter()
+                            .map(|b| {
+                                crate::bestes::bindend(&mut t, &fallnamen, b, |g, _| {
+                                    s.frei()
+                                        .iter()
+                                        .find(|(f, _)| *f == g)
+                                        .map_or(f64::NAN, |(_, x)| *x)
+                                })
+                            })
+                            .collect::<Result<_, _>>()?,
                     }),
                     Err(Variantengrund::Struktur(f)) => Err(struktur_fehler(f, Some(modell))),
                     Err(Variantengrund::Rechnen(f)) => Err(rechen_fehler(f)),
@@ -288,6 +309,84 @@ impl Bestand {
             varianten,
             verzeichnis: t.verzeichnis(),
         })
+    }
+}
+
+impl Bestand {
+    /// Die gewöhnliche Frage am Ort der Kombination `nummer` (Aufzählnummer,
+    /// [`protokoll::Variantenzeile::nummer`]): jede Tabelle der Achsen auf ihrer Zeile
+    /// gewählt, jede Größe der Achsen und jede stetig optimierte Größe mit ihrem Wert dieser
+    /// Kombination bekannt. Die App stellt sie nach einem Klick auf eine Zeile als
+    /// Arbeitspunkt. Rechnet nur diese eine Kombination; hat sie kein Ergebnis, stehen nur
+    /// die Achsen in der Frage.
+    ///
+    /// # Errors
+    /// Wie [`Bestand::varianten`]; eine Nummer außerhalb der Kombinationen als Rechenfehler.
+    pub fn variante_als_frage(
+        &self,
+        anfrage: &VariantenAnfrage,
+        nummer: usize,
+    ) -> Result<protokoll::Frage, FrageFehler> {
+        let geladen = self.geladen(&anfrage.frage.modell)?;
+        let modell = geladen.modell();
+        let achsen = anfrage
+            .achsen
+            .iter()
+            .map(|a| achse(modell, a))
+            .collect::<Result<Vec<_>, _>>()?;
+        let alle: usize = achsen.iter().map(DiskreteAchse::len).product();
+        if nummer >= alle {
+            return Err(rechnen(&t!(
+                format!("Kombination {nummer} gibt es nicht ({alle} Kombinationen)"),
+                format!("combination {nummer} does not exist ({alle} combinations)")
+            )));
+        }
+        // Gemischte Basis, die letzte Achse läuft am schnellsten.
+        let mut rest = nummer;
+        let mut stellen: Vec<usize> = achsen
+            .iter()
+            .rev()
+            .map(|a| {
+                let i = rest % a.len();
+                rest /= a.len();
+                i
+            })
+            .collect();
+        stellen.reverse();
+        let mut einzeln = anfrage.clone();
+        let mut frage = anfrage.frage.clone();
+        for ((angabe, achse), &i) in einzeln.achsen.iter_mut().zip(&achsen).zip(&stellen) {
+            match (angabe, achse.wert(i)) {
+                (Achsenangabe::Tabelle { tabelle, zeilen }, Some(Achswert::Zeile(z))) => {
+                    let zeile = protokoll::ZeilenName::neu(
+                        modell
+                            .auswahl_id(tabelle.als_str())
+                            .and_then(|t| modell.auswahl(t))
+                            .and_then(|t| t.zeilenname(z))
+                            .ok_or_else(intern)?,
+                    );
+                    *zeilen = vec![zeile.clone()];
+                    frage.waehle(protokoll::Wahl {
+                        auswahl: tabelle.clone(),
+                        zeile,
+                    });
+                }
+                (Achsenangabe::Groesse { groesse, von, bis }, Some(Achswert::Wert(x))) => {
+                    (*von, *bis) = (x.to_string(), x.to_string());
+                    setze_bekannt(&mut frage, groesse, || x.to_string(), true);
+                }
+                _ => return Err(intern()),
+            }
+        }
+        let antwort = self.varianten(&einzeln)?;
+        if let Some(Ok(e)) = antwort.varianten.first().map(|v| &v.ergebnis) {
+            for (g, x) in antwort.frei.iter().zip(&e.frei) {
+                if x.is_finite() {
+                    setze_bekannt(&mut frage, g, || x.to_string(), true);
+                }
+            }
+        }
+        Ok(frage)
     }
 }
 
