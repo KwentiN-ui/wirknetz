@@ -4,7 +4,7 @@
 //! die Zeichenfläche, wie eine Maus mit hoher Abtastrate. Gemessen wird in Millisekunden:
 //! wie lange das Abschicken aller Ereignisse den Webview blockiert und wann das Bild den
 //! letzten Stand zeigt. Geschwenkt wird mit der mittleren Taste; `rahmen` prüft vorab die
-//! Rechteckauswahl mit der linken. Jede Messung geht als Zeile `MESSUNG …` auf die
+//! Rechteckauswahl mit der linken (über den Rand hinaus gezogen). Jede Messung geht als Zeile `MESSUNG …` auf die
 //! Standardausgabe, danach `FERTIG`.
 
 use std::io::Write as _;
@@ -77,7 +77,8 @@ if (art === 'rad') {
   for (let i = 1; i <= n; i++) {
     zeiger('pointermove', r.left + 2 + i * (r.width - 4) / n, r.top + 2 + i * (r.height - 4) / n, 0);
   }
-  zeiger('pointerup', r.right - 2, r.bottom - 2, 0);
+  // Über den Rand hinaus: Verlassen der Fläche schließt den Rahmen ab.
+  zeiger('pointerleave', r.right + 20, r.bottom + 20, 0);
   await new Promise(a => setTimeout(a, 300));
   dioxus.send(JSON.stringify({ art, gewaehlt: document.querySelectorAll('.ebene-feld .knoten.gewaehlt').length,
     knoten: document.querySelectorAll('.ebene-feld .knoten').length,
@@ -123,7 +124,8 @@ dioxus.send(JSON.stringify({ art, n, blockiert_ms: +(t1 - t0).toFixed(1),
 ";
 
 /// Prozessorzeit dieses Prozesses (App und Dioxus, ohne die Prozesse von `WebKit`) in
-/// Millisekunden, aus `/proc/self/stat` (nur Linux; sonst 0).
+/// Millisekunden, aus `/proc/self/stat` (nur Linux; sonst 0). Nimmt 100 Ticks je Sekunde an
+/// (`CLK_TCK` der üblichen Kernel).
 fn rechenzeit_ms() -> u64 {
     let Ok(stat) = std::fs::read_to_string("/proc/self/stat") else {
         return 0;

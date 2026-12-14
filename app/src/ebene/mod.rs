@@ -893,7 +893,8 @@ fn Lagebild(
             let k = *kamera.peek();
             // Mittlere oder rechte Taste schwenkt (wie in OMEdit und CAD); die linke wählt.
             let schwenkt = match e.trigger_button() {
-                Some(MouseButton::Primary) => false,
+                // Ein Finger schwenkt (Touch hat keine mittlere oder rechte Taste).
+                Some(MouseButton::Primary) => e.pointer_type() == "touch",
                 Some(MouseButton::Auxiliary | MouseButton::Secondary) => {
                     // Kein Einfügen oder Rollen per Mittelklick.
                     e.prevent_default();
@@ -950,6 +951,10 @@ fn Lagebild(
                     None => {
                         if d.schwenkt && z.ist_gezogen() {
                             kamera.set(d.kamera.geschwenkt(p.x - z.ab.x, p.y - z.ab.y));
+                            // Selbst geschwenkt: Kein späteres Einpassen springt zurück.
+                            if !ebene.peek().kamera_steht {
+                                ebene.with_mut(|s| s.kamera_steht = true);
+                            }
                         }
                         None
                     }
@@ -970,7 +975,7 @@ fn Lagebild(
             }
         }
     };
-    let lass_los = {
+    let mut lass_los = {
         let lage = lage.clone();
         let treffer_bei = treffer_bei.clone();
         move |e: PointerEvent| {
@@ -1113,9 +1118,18 @@ fn Lagebild(
                 },
                 onpointerdown: drueck,
                 onpointermove: bewege,
-                onpointerup: lass_los,
-                onpointerleave: move |_| {
-                    druck.set(None);
+                onpointerup: lass_los.clone(),
+                onpointerleave: move |e| {
+                    // Ein Rahmen, der über den Rand gezogen wird, wählt bis zum Rand (ohne
+                    // Pointer-Capture kommt das Loslassen draußen nicht mehr an).
+                    let rahmen = druck.peek().as_ref().is_some_and(|d| {
+                        d.ziehen.ist_gezogen() && matches!(d.geste, Some(Geste::Rahmen { .. }))
+                    });
+                    if rahmen {
+                        lass_los(e);
+                    } else {
+                        druck.set(None);
+                    }
                     if ueber.peek().is_some() {
                         ueber.set(None);
                     }
