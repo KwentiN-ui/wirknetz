@@ -124,6 +124,12 @@ impl Fragelage {
         }
     }
 
+    /// Aus dem Fensterzustand, ohne Hook (etwa für den Finder, der in die Frage aufnimmt).
+    #[must_use]
+    pub fn von(fenster: Fensterzustand) -> Self {
+        Self { fenster }
+    }
+
     /// Der Zustand der Vorwahl Fragen.
     #[must_use]
     pub fn zustand(self) -> Fragenzustand {
