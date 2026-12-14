@@ -108,6 +108,29 @@ pub fn Baum() -> Element {
                 }
                 if let Some(r) = rest(&bausteine) { p { class: "rest", "{r}" } }
             }
+            if !u.fragen.is_empty() {
+                h3 { {t!("Fragen", "Questions")} span { class: "anzahl", " {u.fragen.len()}" } }
+                ul { class: "baum-liste",
+                    for f in u.fragen.iter().cloned() {
+                        li { key: "{f.name}",
+                            button {
+                                r#type: "button",
+                                class: "baum-eintrag baum-frage",
+                                title: t!("Die gespeicherte Frage in „Fragen“ öffnen", "Open the saved question in “Ask”"),
+                                onclick: {
+                                    let f = f.clone();
+                                    move |_| oeffne_frage(&fenster, &f)
+                                },
+                                span { class: "name", "{f.name}" }
+                                if !f.stellbar { " ⚠" }
+                                if let Some(b) = &f.beschreibung {
+                                    span { class: "baum-zusatz", "{b}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if !u.werkzeuge.is_empty() {
                 h3 { {t!("Werkzeuge", "Tools")} }
                 ul { class: "baum-liste",
@@ -127,6 +150,19 @@ pub fn Baum() -> Element {
             }
         }
     }
+}
+
+/// Öffnet die gespeicherte Frage `f` der offenen Datei in der Vorwahl Fragen.
+fn oeffne_frage(fenster: &Fensterzustand, f: &protokoll::GespeicherteFrage) {
+    let Some(datei) = fenster.projekt.peek().offen().and_then(|o| o.datei.clone()) else {
+        return;
+    };
+    let (paare, name) = (f.abfrage.clone(), f.name.clone());
+    crate::fragen::Fragelage::von(*fenster).aendere(move |s| {
+        *s = crate::fragen::Fragestand::aus_paaren(datei.modell(), &paare, Some(name));
+    });
+    let mut vorwahl = fenster.vorwahl;
+    vorwahl.set(crate::fenster::Vorwahl::Fragen);
 }
 
 /// Teile einer Stufe; `ueber` sind die Glieder bis zu ihr.

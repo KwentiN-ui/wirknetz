@@ -205,3 +205,8 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .ebene-svg:has(.knoten.betont) polyline:not(.knoten polyline),
 .ebene-svg:has(.knoten.betont) circle.abzweig { opacity: 0.25; }
 .ebene-svg .knoten.betont > rect, .ebene-svg .knoten.betont > polygon, .ebene-svg .knoten.betont > ellipse { stroke: var(--akzent); stroke-width: 2.5; }
+.ebene-hilfe { font-size: 11px; margin: 0.25rem 0 0; }
+.ebene-leer { margin: 0.3rem 0; }
+.ebene-leer p { margin: 0 0 0.4rem; }
+.baum-frage .baum-zusatz { overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-left: 0.5rem; }
+.baum-frage .name { flex: none; }

@@ -12,7 +12,7 @@ mod antwort;
 mod band;
 mod bestes;
 mod bild;
-mod daten;
+pub mod daten;
 mod diskret;
 mod faelle;
 mod lauf;
@@ -95,6 +95,26 @@ impl Fragenzustand {
             bild: bild::Bildzustand::neu(),
         }
     }
+
+    /// Vergisst, was zu Dateien des alten Projekts gehört: die Fragen je Datei, die letzte
+    /// gute Antwort, Rückmeldung, Gestenbezug und den Auftrag der Suche nach dem Besten.
+    /// Reiter und Abschnitte der Spalte bleiben.
+    pub fn projekt_gewechselt(self) {
+        let Self {
+            mut fragen,
+            mut gute,
+            mut rueckmeldung,
+            mut bezug,
+            bestes,
+            ..
+        } = self;
+        let mut auftrag = bestes.auftrag;
+        fragen.set(Fragen::default());
+        gute.set(None);
+        rueckmeldung.set(None);
+        bezug.set(None);
+        auftrag.set(None);
+    }
 }
 
 /// Die offene Datei mit ihrem Ordner, falls eine offen ist.
@@ -119,6 +139,12 @@ impl Fragelage {
         Self {
             fenster: use_context::<Fensterzustand>(),
         }
+    }
+
+    /// Aus dem Fensterzustand, ohne Hook (etwa für den Finder, der in die Frage aufnimmt).
+    #[must_use]
+    pub fn von(fenster: Fensterzustand) -> Self {
+        Self { fenster }
     }
 
     /// Der Zustand der Vorwahl Fragen.

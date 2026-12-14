@@ -154,6 +154,9 @@ pub struct Ebenenstand {
     pub punkt: Option<PunktName>,
     /// Die Symbol-Werkstatt, wenn sie offen ist (nur auf der Ebene eines Bausteins).
     pub werkstatt: Option<super::werkstatt::formen::Werkstattstand>,
+    /// Ein Element, zu dem die Sicht fahren soll, sobald das Bild seiner Ebene da ist
+    /// (etwa ein Treffer des Finders); danach wieder `None`.
+    pub hinfahren: Option<crate::auswahl::Gewaehlt>,
 }
 
 impl Ebenenstand {

@@ -114,6 +114,8 @@ button.zuletzt-ordner:hover { background: var(--akzent-leise); }
 .dateiwahl-zeile.offen button { background: var(--akzent-leise); }
 .dateiwahl-zeile.offen .dateiwahl-name { font-weight: 600; color: var(--akzent-dunkel); }
 .dateiwahl-name { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dateiwahl-neu { display: flex; gap: 0.4rem; margin-top: 0.3rem; padding-top: 0.4rem; border-top: 1px solid var(--linie-leise); }
+.dateiwahl-neu input { flex: 1 1 auto; min-width: 0; }
 .dateiwahl-art { color: var(--blass); font-size: 11px; margin-left: auto; white-space: nowrap; }
 .fehlerzahl { font-size: 11px; color: var(--leise); white-space: nowrap; }
 .fehlerzahl.schlecht { color: var(--fehler); font-weight: 600; }
@@ -497,3 +499,20 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 
 /* Zahlfeld der Fragen: Hülle nur für Fokusereignisse, ohne eigene Box. */
 .zahlfeld { display: contents; }
+/* Finder (Strg+K): Knopf in der Kopfleiste, Liste über der Werkbank. */
+.finder-knopf { display: flex; gap: 0.75rem; align-items: center; min-width: 14rem; justify-content: space-between; color: var(--blass); margin-right: 0.5rem; }
+.finder-knopf .taste { font-size: 11px; border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0 0.3rem; }
+.finder-grund { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.18); display: flex; justify-content: center; align-items: flex-start; padding-top: 5rem; }
+.finder { width: min(44rem, 90vw); max-height: 70vh; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--linie); border-radius: var(--r); box-shadow: 0 10px 32px rgba(0, 0, 0, 0.18); padding: 0.5rem; }
+.finder-eingabe { width: 100%; font-size: 15px; min-height: 36px; }
+.finder-liste { list-style: none; margin: 0.4rem 0 0; padding: 0; overflow: auto; }
+.finder-treffer { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.5rem; border-radius: var(--r-klein); cursor: pointer; }
+.finder-treffer button { flex: none; white-space: nowrap; }
+.finder-treffer.markiert { background: var(--akzent-leise); }
+.finder-art { flex: 0 0 5.5rem; font-size: 11px; text-transform: uppercase; color: var(--leise); }
+.finder-titel { font-weight: 600; min-width: 6rem; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-zeichen { color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 0 auto; min-width: 7rem; max-width: 18rem; }
+.finder-ort, .finder-grund-text { font-size: 12px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.finder-grund-text { font-style: italic; }
+.finder-hilfe { font-size: 11px; margin: 0.4rem 0 0; }
+.finder-leer { margin: 0.5rem; }

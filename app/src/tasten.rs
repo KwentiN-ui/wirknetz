@@ -14,6 +14,8 @@ use crate::fenster::Vorwahl;
 pub enum Kuerzel {
     /// Dateiliste in der Kopfleiste auf- oder zuklappen (Strg+O).
     DateiWaehlen,
+    /// Den Finder öffnen (Strg+K).
+    Finden,
     /// Letzten Befehl rückgängig machen (Strg+Z).
     Rueckgaengig,
     /// Wiederholen (Strg+Y, Strg+Umschalt+Z).
@@ -62,6 +64,7 @@ pub fn kuerzel(
     };
     let k = match (zeichen.as_deref(), taste, strg) {
         (Some("o"), _, true) if !umschalt => Kuerzel::DateiWaehlen,
+        (Some("k"), _, true) if !umschalt => Kuerzel::Finden,
         (Some("z"), _, true) if umschalt => Kuerzel::Wiederholen,
         (Some("z"), _, true) => Kuerzel::Rueckgaengig,
         (Some("y"), _, true) if !umschalt => Kuerzel::Wiederholen,
@@ -121,6 +124,11 @@ mod tests {
             kuerzel(&z("O"), true, false, false, b, None),
             Some(Kuerzel::DateiWaehlen)
         );
+        assert_eq!(
+            kuerzel(&z("k"), true, false, false, f, None),
+            Some(Kuerzel::Finden)
+        );
+        assert_eq!(kuerzel(&z("k"), false, false, false, b, None), None);
         assert_eq!(
             kuerzel(&z("z"), true, false, false, f, None),
             Some(Kuerzel::Rueckgaengig)

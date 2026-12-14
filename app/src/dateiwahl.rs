@@ -1,4 +1,5 @@
-//! Die Dateien des Projekts: Liste mit Art und Meldungen, Filter, eine Datei öffnen.
+//! Die Dateien des Projekts: Liste mit Art und Meldungen, Filter, eine Datei öffnen oder
+//! eine neue anlegen.
 //! Gezeigt werden höchstens [`protokoll::HOECHSTENS`] Einträge mit der Gesamtzahl.
 
 use dioxus::prelude::*;
@@ -19,6 +20,16 @@ pub fn gefiltert<'a>(dateien: &'a [DateiEintrag], filter: &str) -> Liste<&'a Dat
             .iter()
             .filter(|d| filter.is_empty() || d.pfad.als_str().to_lowercase().contains(&filter)),
     )
+}
+
+/// Der Pfad für eine neue Datei aus dem Eingetippten: ohne Endung kommt `.wn` dazu.
+#[must_use]
+pub fn mit_endung(name: &str) -> String {
+    let mut pfad = name.trim().to_owned();
+    if !pfad.is_empty() && !pfad.ends_with(protokoll::ENDUNG) {
+        pfad.push_str(protokoll::ENDUNG);
+    }
+    pfad
 }
 
 /// Kurzer Name der Art.
@@ -143,6 +154,75 @@ pub fn Dateiwahl(
             if dateien.is_empty() && matches!(&*liste, Abfrage::Da(_)) {
                 p { class: "rest", {t!("Keine .wn-Dateien im Ordner.", "No .wn files in the folder.")} }
             }
+            NeueDatei { gewaehlt }
+        }
+    }
+}
+
+/// Eine neue, leere Datei im Projekt anlegen und öffnen (Bauen, Bild der leeren Ebene: von
+/// dort lässt sich alles anlegen, „Im Code beginnen“ steht daneben).
+#[component]
+fn NeueDatei(gewaehlt: Option<EventHandler<()>>) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let mut name = use_signal(String::new);
+    let mut fehler = use_signal(|| None::<String>);
+    let anlegen = move || {
+        let pfad = mit_endung(&name.peek());
+        if pfad.is_empty() {
+            return;
+        }
+        let Some(ordner) = fenster
+            .projekt
+            .peek()
+            .offen()
+            .map(|o| std::sync::Arc::clone(&o.projekt.ordner))
+        else {
+            return;
+        };
+        let mut f = fenster;
+        let _ = dioxus::dioxus_core::spawn_forever(async move {
+            let anfrage = protokoll::AnlegeAnfrage { pfad };
+            match crate::arbeit::im_hintergrund(move || ordner.lege_an(&anfrage)).await {
+                Some(Ok(a)) => {
+                    fehler.set(None);
+                    name.set(String::new());
+                    f.stand.set(a.stand);
+                    f.vorwahl.set(crate::fenster::Vorwahl::Bauen);
+                    f.code.ansicht.set(crate::code::Mittelansicht::Ebene);
+                    waehle_datei(f, a.pfad);
+                    if let Some(g) = gewaehlt {
+                        g.call(());
+                    }
+                }
+                Some(Err(e)) => fehler.set(Some(e.to_string())),
+                None => fehler.set(Some(
+                    t!("Anlegen brach ab.", "Creating aborted.").to_owned(),
+                )),
+            }
+        });
+    };
+    rsx! {
+        div { class: "dateiwahl-neu",
+            Eingabefeld {
+                wert: name,
+                platzhalter: t!("neue Datei, etwa lager.wn", "new file, e.g. bearing.wn"),
+                titel: t!("Name der neuen Datei; ohne Endung kommt .wn dazu. Ordner mit /", "Name of the new file; without extension .wn is added. Folders with /"),
+                onkeydown: move |e: KeyboardEvent| {
+                    if e.key() == Key::Enter {
+                        e.prevent_default();
+                        anlegen();
+                    }
+                },
+            }
+            button {
+                r#type: "button",
+                disabled: name.read().trim().is_empty(),
+                onclick: move |_| anlegen(),
+                {t!("Anlegen", "Create")}
+            }
+        }
+        if let Some(f) = fehler() {
+            p { class: "meldung fehler", "{f}" }
         }
     }
 }
@@ -150,6 +230,13 @@ pub fn Dateiwahl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neue_datei_bekommt_die_endung() {
+        assert_eq!(mit_endung(" lager "), "lager.wn");
+        assert_eq!(mit_endung("teile/lager.wn"), "teile/lager.wn");
+        assert_eq!(mit_endung("  "), "");
+    }
     use protokoll::DateiPfad;
 
     fn eintrag(pfad: &str) -> DateiEintrag {

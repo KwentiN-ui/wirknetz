@@ -1,0 +1,391 @@
+//! Verträge der App mit `dienst`, ohne Fenster: je Arbeitsgang dieselben Aufrufe, die die
+//! Ansichten auf ihrem Arbeitsfaden machen (dieselben `fn` aus `app`, wo es sie gibt).
+//! Prüft nicht, wie es aussieht, sondern dass die Antworten tragen, was die App braucht.
+//!
+//! Arbeitsgänge: Projekt öffnen (Ordner lesen, Ebene, Einstieg), ein großes Modell öffnen,
+//! Befehle mit Rückgängig über Dateien, Frage stellen und speichern, Bestes, Skizze.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use app::aendern::{Geschichte, Richtung, ziel_des_schritts};
+use app::ebene::{Bildantwort, Ebenenort};
+use app::fragen::Fragestand;
+use app::fragen::daten;
+use app::projekt::OrdnerZeiger;
+use app::werkzeuge::Ladung;
+use dienst::Ordner;
+use protokoll::{
+    Befehl, BefehlAnfrage, Befehlsergebnis, BestesErgebnis, DateiPfad, Ebenenwahl, GroesseName,
+    Rolle, Skizzenbefehl, WerkzeugAnfrage, Werkzeugbefehl, Werkzeugeigen, Werkzeuginhalt,
+    Wertquelle, Zielrichtung,
+};
+
+/// Ein frischer Projektordner unter dem Temp-Verzeichnis; wird am Ende entfernt.
+struct Projektplatz(PathBuf);
+
+impl Projektplatz {
+    fn neu(dateien: &[(&str, &str)]) -> Self {
+        static ZAEHLER: AtomicUsize = AtomicUsize::new(0);
+        let pfad = std::env::temp_dir().join(format!(
+            "wirknetz-vertraege-{}-{}",
+            std::process::id(),
+            ZAEHLER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&pfad);
+        std::fs::create_dir_all(&pfad).unwrap();
+        for (name, text) in dateien {
+            std::fs::write(pfad.join(name), text).unwrap();
+        }
+        Self(pfad)
+    }
+
+    /// Mit Modellen aus `modelle/` des Arbeitsbereichs.
+    fn mit_modellen(namen: &[&str]) -> Self {
+        let quelle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../modelle");
+        let texte: Vec<(String, String)> = namen
+            .iter()
+            .map(|n| {
+                (
+                    (*n).to_owned(),
+                    std::fs::read_to_string(quelle.join(n)).unwrap(),
+                )
+            })
+            .collect();
+        let paare: Vec<(&str, &str)> = texte
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .collect();
+        Self::neu(&paare)
+    }
+
+    /// Liest den Ordner wie `app::projekt::oeffne`.
+    fn oeffne(&self) -> OrdnerZeiger {
+        OrdnerZeiger(Arc::new(wirknetz_platte::lade_ordner(&self.0).unwrap()))
+    }
+
+    fn text(&self, datei: &str) -> String {
+        std::fs::read_to_string(self.0.join(datei)).unwrap()
+    }
+}
+
+impl Drop for Projektplatz {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn datei(name: &str) -> DateiPfad {
+    DateiPfad::neu(name).unwrap()
+}
+
+fn g(name: &str) -> GroesseName {
+    GroesseName::neu(name)
+}
+
+/// Wie `app::aendern::sende`: ein Befehl an eine Datei auf dem Stand des Ordners.
+fn befehl(o: &Ordner, ziel: &app::aendern::Ziel, befehl: Befehl) -> Befehlsergebnis {
+    o.befehl(&BefehlAnfrage {
+        datei: ziel.datei.clone(),
+        ebene: ziel.ebene.clone(),
+        stand: o.stand(),
+        befehl,
+        nur_vorschau: false,
+    })
+    .unwrap()
+}
+
+/// Die gespeicherte Frage `name` aus `datei`, wie die Spalte Frage sie öffnet.
+fn gespeicherte_frage(o: &OrdnerZeiger, d: &str, name: &str) -> Fragestand {
+    let fragen = daten::gespeicherte((o.clone(), datei(d), o.0.stand())).unwrap();
+    let f = fragen.iter().find(|f| f.name == name).unwrap();
+    Fragestand::aus_paaren(datei(d).modell(), &f.abfrage, Some(name.to_owned()))
+}
+
+/// Die Zahl zur gesuchten Größe `name` in der Antwort auf `stand`.
+fn zahl(o: &OrdnerZeiger, stand: &Fragestand, name: &str) -> Option<f64> {
+    let antwort = daten::antwort((o.clone(), stand.frage.clone(), o.0.stand()))
+        .unwrap()
+        .unwrap();
+    antwort
+        .mit_zahl()
+        .find(|e| e.gesucht == g(name))
+        .map(|e| e.wert)
+}
+
+#[test]
+fn projekt_oeffnen_zeigt_ebene_und_einstieg() {
+    let platz = Projektplatz::mit_modellen(&["balken.wn", "messgeraet_nachweise.wn"]);
+    let o = platz.oeffne();
+    let liste = o.0.bestand().dateiliste();
+    assert_eq!(liste.dateien.len(), 2);
+    // Das Bild der obersten Ebene, wie Bauen es holt (mit Kurzstatus am ersten Punkt).
+    let d = datei("messgeraet_nachweise.wn");
+    let bild = app::ebene::hole((
+        o.clone(),
+        d.clone(),
+        o.0.stand(),
+        Ebenenort::Oberste,
+        app::ebene::kurzstatus_punkt(true, &Ebenenort::Oberste, None),
+    ));
+    let Bildantwort::Lage(lage) = bild else {
+        panic!("{bild:?}");
+    };
+    assert_eq!(lage.0.offen, d);
+    assert!(!lage.0.namen.is_empty(), "Ebene ohne Elemente");
+    assert_eq!(lage.0.namen.len(), lage.0.nachbarn.len());
+    // Einstieg in Fragen: Vorschläge aus den gespeicherten Fragen und Punkten.
+    let einstieg = daten::einstieg((o.clone(), d, o.0.stand())).unwrap();
+    assert!(!einstieg.vorschlaege.is_empty());
+}
+
+/// Kette wie `kern/tests/gross.rs`: je Ring drei Blöcke.
+fn kette(ringe: usize) -> String {
+    let mut text = String::from("quantity x0 [1]\n");
+    for i in 1..=ringe {
+        let p = i - 1;
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
+        writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
+        writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
+        writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();
+    }
+    text
+}
+
+#[test]
+fn grosses_modell_bleibt_begrenzt() {
+    let platz = Projektplatz::neu(&[("kette.wn", &kette(33_334))]);
+    let o = platz.oeffne();
+    // Die Ebene mit 100 000 Blöcken: keine Lage ohne Grenze, sondern „zu groß“ oder eine
+    // begrenzte Lage.
+    let bild = app::ebene::hole((
+        o.clone(),
+        datei("kette.wn"),
+        o.0.stand(),
+        Ebenenort::Oberste,
+        None,
+    ));
+    match bild {
+        Bildantwort::ZuGross { elemente, grenze } => assert!(elemente > grenze),
+        Bildantwort::Lage(l) => assert!(l.0.namen.len() <= 5_000, "{}", l.0.namen.len()),
+        Bildantwort::Fehler(f) => panic!("{f:?}"),
+    }
+    // Eine Frage im Inneren rechnet nur ihren Ausschnitt.
+    let mut stand = Fragestand::leer(datei("kette.wn").modell());
+    stand.nimm_auf(g("x100"), Rolle::Bekannt("1".into()));
+    stand.nimm_auf(g("x166"), Rolle::Gesucht);
+    assert!(zahl(&o, &stand, "x166").is_some());
+    let angaben =
+        daten::angaben((o.clone(), daten::Gestalt::von(&stand.frage), o.0.stand())).unwrap();
+    assert_eq!(angaben.groessen.len(), 2);
+}
+
+const A: &str = "quantity x [m] \"Erste\"\nquantity y [m] \"Zweite\"\n";
+const B: &str = "quantity u [m] \"Dritte\"\nquantity v [m] \"Vierte\"\n";
+
+#[test]
+fn rueckgaengig_ueber_dateien() {
+    let platz = Projektplatz::neu(&[("a.wn", A), ("b.wn", B)]);
+    let o = platz.oeffne();
+    let mut geschichte = Geschichte::default();
+    // Wie `aendern::fuehre`: erst in a.wn, dann in b.wn; die Geschichte bleibt beim
+    // Dateiwechsel stehen.
+    for (d, element) in [("a.wn", "groesse:x"), ("b.wn", "groesse:u")] {
+        let ziel = app::aendern::Ziel {
+            datei: datei(d),
+            ebene: Ebenenwahl::Oberste,
+        };
+        let e = befehl(&o.0, &ziel, Befehl::Entfernen(vec![element.to_owned()]));
+        let Befehlsergebnis::Gespeichert { aenderungen, .. } = e else {
+            panic!("{e:?}");
+        };
+        geschichte.gespeichert(Richtung::Neu, aenderungen);
+    }
+    assert!(!platz.text("a.wn").contains("quantity x"));
+    assert!(!platz.text("b.wn").contains("quantity u"));
+
+    // Rückgängig: erst b.wn, dann a.wn, jeweils an die Datei des Schritts.
+    for erwartet in [("b.wn", B), ("a.wn", A)] {
+        let schritt = geschichte.nimm_zurueck().unwrap();
+        let ziel = ziel_des_schritts(&schritt).unwrap();
+        assert_eq!(ziel.datei, datei(erwartet.0));
+        let e = befehl(&o.0, &ziel, schritt);
+        let Befehlsergebnis::Gespeichert { aenderungen, .. } = e else {
+            panic!("{e:?}");
+        };
+        geschichte.gespeichert(Richtung::Zurueck, aenderungen);
+        assert_eq!(platz.text(erwartet.0), erwartet.1);
+    }
+    // Wiederholen bringt a.wn wieder in den geänderten Stand.
+    let schritt = geschichte.nimm_vor().unwrap();
+    let ziel = ziel_des_schritts(&schritt).unwrap();
+    let e = befehl(&o.0, &ziel, schritt);
+    let Befehlsergebnis::Gespeichert { aenderungen, .. } = e else {
+        panic!("{e:?}");
+    };
+    geschichte.gespeichert(Richtung::Vor, aenderungen);
+    assert!(!platz.text("a.wn").contains("quantity x"));
+
+    // Ändert jemand a.wn von außen, darf Rückgängig sie nicht überschreiben; der Schritt
+    // bleibt in der Geschichte.
+    let aussen = "quantity w [m]\n";
+    std::fs::write(platz.0.join("a.wn"), aussen).unwrap();
+    assert!(wirknetz_platte::gleiche_ab(&o.0, &platz.0));
+    let schritt = geschichte.nimm_zurueck().unwrap();
+    let ziel = ziel_des_schritts(&schritt).unwrap();
+    let e = befehl(&o.0, &ziel, schritt.clone());
+    assert!(
+        !matches!(e, Befehlsergebnis::Gespeichert { .. }),
+        "Rückgängig überschrieb eine Änderung von außen: {e:?}"
+    );
+    geschichte.zuruecklegen(Richtung::Zurueck, &schritt);
+    assert!(geschichte.kann_zurueck());
+    assert_eq!(platz.text("a.wn"), aussen);
+}
+
+#[test]
+fn frage_stellen_rollen_und_speichern() {
+    let platz = Projektplatz::mit_modellen(&["messgeraet_nachweise.wn"]);
+    let o = platz.oeffne();
+    let pfad = "messgeraet_nachweise.wn";
+    let mut stand = gespeicherte_frage(&o, pfad, "Analyse");
+    for gesucht in ["eps", "N", "m"] {
+        assert!(zahl(&o, &stand, gesucht).is_some(), "{gesucht} ohne Zahl");
+    }
+    // Die Angaben zur Tabelle der Spalte kennen jede Größe der Frage.
+    let angaben =
+        daten::angaben((o.clone(), daten::Gestalt::von(&stand.frage), o.0.stand())).unwrap();
+    assert_eq!(angaben.groessen.len(), stand.frage.groessen.len());
+    // Rollen tauschen: m bekannt, rho gesucht; die Antwort rechnet rückwärts.
+    let m = zahl(&o, &stand, "m").unwrap();
+    stand.setze_rolle(
+        &g("m"),
+        app::fragen::Rollenwahl::Bekannt,
+        Some(format!("{m}")),
+    );
+    stand.setze_rolle(&g("rho"), app::fragen::Rollenwahl::Gesucht, None);
+    let rho = zahl(&o, &stand, "rho").unwrap();
+    assert!((rho - 7850.0).abs() < 1e-6 * 7850.0, "rho = {rho}");
+    // Speichern wie die Spalte Frage: Danach ist sie unter den gespeicherten und öffnet
+    // sich gleich.
+    let ergebnis = daten::befehl(
+        &o,
+        datei(pfad),
+        Befehl::FrageSpeichern {
+            name: "Rueckwaerts".into(),
+            beschreibung: String::new(),
+            abfrage: stand.paare(),
+            ersetzen: false,
+        },
+    );
+    assert!(matches!(daten::ergebnis_text(ergebnis), Ok(Some(_))));
+    let wieder = gespeicherte_frage(&o, pfad, "Rueckwaerts");
+    // Der Text ordnet Bekannte vor Gesuchte; dieselbe Frage heißt dieselben Rollen.
+    let rollen = |s: &Fragestand| {
+        let mut r: Vec<_> = s
+            .frage
+            .groessen
+            .iter()
+            .map(|e| (e.groesse.clone(), e.rolle.clone()))
+            .collect();
+        r.sort_by(|a, b| a.0.als_str().cmp(b.0.als_str()));
+        r
+    };
+    assert_eq!(rollen(&wieder), rollen(&stand));
+    assert_eq!(wieder.frage.start, stand.frage.start);
+    assert!(platz.text(pfad).contains("question Rueckwaerts"));
+}
+
+#[test]
+fn bestes_findet_und_uebernimmt() {
+    let platz = Projektplatz::mit_modellen(&["messgeraet_nachweise.wn"]);
+    let o = platz.oeffne();
+    let mut stand = gespeicherte_frage(&o, "messgeraet_nachweise.wn", "Analyse");
+    stand.nimm_auf(g("sig_zul"), Rolle::Bekannt("250e6".into()));
+    stand.nimm_nachweis(protokoll::BlockName::neu("Spannungsnachweis"));
+    stand.setze_ziel(Some(g("m")));
+    stand.setze_richtung(Zielrichtung::Kleinstes);
+    // Wie die Spalte Bestes: anhaken, dann den Suchbereich eintragen.
+    for (frei, unten, oben) in [("b", 0.02, 0.2), ("h", 0.005, 0.05)] {
+        stand.optimiere(&g(frei), true, None);
+        stand.setze_suchbereich(&g(frei), Some(protokoll::Bereich { unten, oben }));
+    }
+    let anfrage = stand.bestes_anfrage().unwrap();
+    let (zurueck, e) = daten::bestes((o.clone(), anfrage.clone(), o.0.stand()));
+    assert_eq!(zurueck, anfrage);
+    let antwort = e.unwrap();
+    let BestesErgebnis::Gefunden { vorschlag, .. } = antwort.ergebnis else {
+        panic!("{:?}", antwort.ergebnis);
+    };
+    let vorher = vorschlag.ziel_vorher.unwrap();
+    assert!(vorschlag.ziel_nachher < vorher);
+    // Übernehmen setzt die freien Größen; die Masse der Antwort ist dann die gefundene.
+    let werte: Vec<(GroesseName, f64)> = vorschlag
+        .frei
+        .iter()
+        .map(|f| (f.groesse.clone(), f.nachher))
+        .collect();
+    stand.uebernimm_vorschlag(&werte);
+    let m = zahl(&o, &stand, "m").unwrap();
+    assert!(
+        (m - vorschlag.ziel_nachher).abs() < 1e-6 * m.abs(),
+        "{m} gegen {}",
+        vorschlag.ziel_nachher
+    );
+}
+
+#[test]
+fn skizze_laden_und_ziehen() {
+    let platz = Projektplatz::mit_modellen(&["kragarm_formen.wn"]);
+    let o = platz.oeffne();
+    let anfrage = WerkzeugAnfrage {
+        datei: datei("kragarm_formen.wn"),
+        werkzeug: "Rechteck".into(),
+        werte: Wertquelle::Zeichnung,
+    };
+    let lade = || match app::werkzeuge::lade((o.clone(), anfrage.clone(), o.0.stand())) {
+        Ladung::Da(s) => s,
+        anders => panic!("{anders:?}"),
+    };
+    let flaeche = |s: &protokoll::Werkzeugstand| {
+        s.ergebnisse
+            .iter()
+            .find(|e| e.einheit.contains("mm^2") || e.einheit.contains("mm²"))
+            .and_then(|e| e.wert)
+            .unwrap()
+    };
+    let s = lade();
+    let Werkzeuginhalt::Skizze(bild) = &s.inhalt;
+    assert_eq!(bild.punkte.len(), 4);
+    assert!((flaeche(&s) - 2400.0).abs() < 1e-6, "{}", flaeche(&s));
+    // Ziehen und Loslassen wie die Skizze: die neuen Lagen der Punkte als Befehl.
+    let ziel = app::aendern::Ziel {
+        datei: anfrage.datei.clone(),
+        ebene: Ebenenwahl::Oberste,
+    };
+    let e = befehl(
+        &o.0,
+        &ziel,
+        Befehl::Werkzeug {
+            werkzeug: anfrage.werkzeug.clone(),
+            befehl: Werkzeugbefehl::Eigen(Werkzeugeigen::Skizze(Skizzenbefehl::Lagen(vec![
+                ("B".into(), 80.0, 0.0),
+                ("C".into(), 80.0, 40.0),
+            ]))),
+        },
+    );
+    assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
+    let s = lade();
+    assert!((flaeche(&s) - 3200.0).abs() < 1e-6, "{}", flaeche(&s));
+}

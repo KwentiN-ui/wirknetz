@@ -1,0 +1,103 @@
+# Protokoll und Dienst: die Verträge zwischen Kern und App. Läuft bei Änderungen an ihnen,
+# am Kern (mit Einheiten und Sprache) und an den Modellen; die Testsuite des Kerns läuft
+# hier nicht (die hat ci.yml), die App nicht (die hat app.yml).
+#
+# Drei Jobs laufen gleichzeitig: Format und Clippy, die Tests im Debug-Profil und die
+# Zeitgrenzen des Dienstes im Release-Profil (sie gelten nur ohne debug_assertions).
+name: Dienst
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kern/src/**"
+      - "einheit/src/**"
+      - "sprache/src/**"
+      - "protokoll/**"
+      - "dienst/**"
+      - "modelle/**"
+      - "pruefung/modelle/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "clippy.toml"
+      - ".github/workflows/dienst.yml"
+  pull_request:
+    paths:
+      - "kern/src/**"
+      - "einheit/src/**"
+      - "sprache/src/**"
+      - "protokoll/**"
+      - "dienst/**"
+      - "modelle/**"
+      - "pruefung/modelle/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "clippy.toml"
+      - ".github/workflows/dienst.yml"
+  workflow_dispatch:
+
+# Ein neuer Push auf denselben PR bricht den laufenden Lauf ab.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  statisch:
+    name: Format und Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain aus rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      # Nur main schreibt den Cache, PRs lesen ihn.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dienst-statisch
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Format
+        run: cargo fmt -p protokoll -p dienst --check
+      - name: Clippy
+        run: cargo clippy -p protokoll -p dienst --all-targets -- -D warnings
+
+  tests:
+    name: Tests (Verträge)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain aus rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dienst-tests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Tests
+        run: cargo nextest run -p protokoll -p dienst --no-fail-fast
+      - name: Doku-Tests
+        run: cargo test -p protokoll -p dienst --doc
+
+  zeiten:
+    name: Zeitgrenzen des Dienstes (Release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain aus rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dienst-zeiten
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Tests (Release)
+        run: cargo nextest run -p protokoll -p dienst --release --no-fail-fast

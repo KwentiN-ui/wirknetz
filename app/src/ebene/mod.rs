@@ -213,7 +213,7 @@ pub fn bildantwort(
 }
 
 /// Schlüssel der Abfrage: Ordner, Datei, Stand, Ebene, Punkt des Kurzstatus der Teile.
-type Schluessel = (
+pub type Schluessel = (
     OrdnerZeiger,
     DateiPfad,
     Ordnerstand,
@@ -234,7 +234,9 @@ pub fn kurzstatus_punkt(
         .then(|| gewaehlt.cloned().unwrap_or_else(|| PunktName::neu("")))
 }
 
-fn hole((ordner, datei, _, ort, punkt): Schluessel) -> Bildantwort {
+/// Holt das Bild der Ebene (Arbeitsfaden; öffentlich für die Vertragstests).
+#[must_use]
+pub fn hole((ordner, datei, _, ort, punkt): Schluessel) -> Bildantwort {
     let bild = ordner.0.bestand().ebene_ganz(&EbenenAnfrage {
         datei: datei.clone(),
         ebene: ort.wahl(),
@@ -379,12 +381,51 @@ pub fn Ebenenansicht(
                 if bearbeiten {
                     leiste::Bauleiste {}
                 }
+                if bearbeiten && lage.0.lage.knoten.is_empty() {
+                    LeereEbene {}
+                }
                 Lagebild { lage: lage.clone(), bearbeiten, werte }
                 if bearbeiten {
                     werkstatt::SymbolWerkstatt { lage: lage.clone() }
+                    p { class: "ebene-hilfe leise",
+                        {t!("Doppelklick: neue Größe · T: neues Teil · Strg+G: Auswahl zu Baustein · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z · Strg+K: suchen",
+                            "Double-click: new quantity · T: new part · Ctrl+G: selection to component · drag the dot at the edge: connect · drag a place on a part: hand over · drag: move · Shift: select several · Del · Ctrl+Z · Ctrl+K: search")}
+                    }
                 }
             }
         },
+    }
+}
+
+/// Hinweis über einer leeren Ebene: womit man anfängt.
+#[component]
+fn LeereEbene() -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    rsx! {
+        div { class: "meldung hinweis ebene-leer",
+            p {
+                {t!("Die Ebene ist noch leer. Lege die erste Größe an (oder beginne im Code); danach legt ein Doppelklick ins Bild weitere an, und eine Linie vom Punkt am Rand einer Größe zu einer anderen zieht einen Block.",
+                    "The level is still empty. Create the first quantity (or start in code); then a double-click in the picture creates more, and a line from the dot at the edge of a quantity to another one draws a block.")}
+            }
+            div { class: "zeile",
+                button {
+                    r#type: "button",
+                    class: "haupt",
+                    onclick: move |_| {
+                        let _ = aktion::oeffne(fenster, aktion::Dialog::NeueGroesse(aktion::Vorbelegt::default()));
+                    },
+                    {t!("Erste Größe anlegen", "Create the first quantity")}
+                }
+                button {
+                    r#type: "button",
+                    onclick: move |_| {
+                        let mut a = fenster.code.ansicht;
+                        a.set(crate::code::Mittelansicht::Code);
+                    },
+                    {t!("Im Code beginnen", "Start in code")}
+                }
+            }
+        }
     }
 }
 
@@ -541,6 +582,7 @@ fn Lagebild(
         if w < 1.0
             || h < 1.0
             || stand.kamera_steht
+            || stand.hinfahren.is_some()
             || stand.ort != lage.0.ort
             || offen.as_ref() != Some(&lage.0.offen)
         {
@@ -550,6 +592,36 @@ fn Lagebild(
         let kaesten: Vec<Kasten> = lage.0.lage.knoten.iter().map(|k| k.kasten).collect();
         kamera.set(eingepasst(&kaesten, w, h));
         ebene.with_mut(|e| e.kamera_steht = true);
+    }));
+    // Zu einem gesuchten Element fahren (Finder), sobald das Bild seiner Ebene da ist.
+    use_effect(use_reactive!(|lage| {
+        let (w, h) = mass();
+        let stand = ebene.read();
+        let Some(ziel) = stand.hinfahren.clone() else {
+            return;
+        };
+        let offen = fenster.projekt.read().offen().and_then(|o| o.datei.clone());
+        if w < 1.0 || h < 1.0 || stand.ort != lage.0.ort || offen.as_ref() != Some(&lage.0.offen) {
+            return;
+        }
+        drop(stand);
+        let kasten = lage
+            .0
+            .namen
+            .iter()
+            .position(|n| *n == ziel)
+            .and_then(|i| lage.0.lage.knoten.get(i))
+            .map(|k| k.kasten);
+        if let Some(kasten) = kasten {
+            let neu = kamera.peek().mittig_auf(&kasten, w, h, LESBAR);
+            kamera.set(neu);
+        }
+        ebene.with_mut(|e| {
+            e.hinfahren = None;
+            if kasten.is_some() {
+                e.kamera_steht = true;
+            }
+        });
     }));
     let b = &lage.0;
     let k = kamera();

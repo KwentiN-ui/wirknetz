@@ -371,16 +371,23 @@ fn gesperrt(fenster: &Fensterzustand) -> bool {
     true
 }
 
-fn sende_zuruecksetzen(fenster: &Fensterzustand, befehl: Befehl, richtung: Richtung, text: &str) {
-    let Befehl::Zuruecksetzen(liste) = &befehl else {
-        return;
+/// Wohin ein Schritt der Geschichte geht: an die erste seiner Dateien, oberste Ebene
+/// (`dienst` setzt alle Dateien des Schritts in einem Zug zurück). `None` für einen anderen
+/// Befehl oder einen leeren Schritt.
+#[must_use]
+pub fn ziel_des_schritts(befehl: &Befehl) -> Option<Ziel> {
+    let Befehl::Zuruecksetzen(liste) = befehl else {
+        return None;
     };
-    let Some(datei) = liste.first().map(|a| a.datei.clone()) else {
-        return;
-    };
-    let ziel = Ziel {
-        datei,
+    liste.first().map(|a| Ziel {
+        datei: a.datei.clone(),
         ebene: Ebenenwahl::Oberste,
+    })
+}
+
+fn sende_zuruecksetzen(fenster: &Fensterzustand, befehl: Befehl, richtung: Richtung, text: &str) {
+    let Some(ziel) = ziel_des_schritts(&befehl) else {
+        return;
     };
     sende(fenster, ziel, befehl, richtung, text.to_owned(), false);
 }
