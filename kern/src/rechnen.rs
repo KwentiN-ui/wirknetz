@@ -59,7 +59,7 @@ const HOECHSTE_HALBIERUNGEN: usize = 60;
 const TOLERANZ: f64 = 1e-13;
 /// Ein Schritt in `u` wird auf diese Länge begrenzt (Faktor e^3 je Schritt in `ln x`, drei
 /// Bereichsbreiten für Größen mit Vorzeichen, die der Bereich ohnehin enger hält). Bei einer
-/// Größe mit Vorzeichen und offener Seite (`0..`) zählt der Schritt bezogen auf
+/// Größe mit Vorzeichen ohne Bereich oder mit offener Seite (`..50`) zählt der Schritt bezogen auf
 /// `max(1, |u|)`: Sie wächst je Schritt höchstens etwa auf das Vierfache, wie eine positive
 /// Größe in `ln x` ([`Ort::schrittmass`]).
 const HOECHSTER_SCHRITT: f64 = 3.0;
@@ -544,12 +544,12 @@ impl fmt::Display for RechenFehler {
             ),
             Self::NichtPositiv { name, wert } => schreibe!(
                 f,
-                "Wert {wert} von \"{name}\" ist nicht positiv: Ohne Bereich ist eine Größe positiv. \
-                 Für null und negative Werte hinter der Einheit von \"{name}\" einen Bereich \
-                 angeben, z. B. `0..` (ab null, nach oben offen) oder `-10..`",
-                "value {wert} of \"{name}\" is not positive: without a range a quantity is \
-                 positive. For zero and negative values give a range after the unit of \
-                 \"{name}\", e.g. `0..` (from zero, open upwards) or `-10..`"
+                "Wert {wert} von \"{name}\" ist nicht positiv: Ein Bereich ab null (`0..`) macht \
+                 eine Größe positiv, die Null selbst gehört nicht dazu. Für null und negative \
+                 Werte den Bereich von \"{name}\" weglassen oder unter null beginnen lassen",
+                "value {wert} of \"{name}\" is not positive: a range from zero (`0..`) makes a \
+                 quantity positive, zero itself is not included. For zero and negative values \
+                 leave out the range of \"{name}\" or let it start below zero"
             ),
             Self::AusserhalbBereich {
                 name,
@@ -672,8 +672,8 @@ pub(crate) enum Mass {
 }
 
 impl Mass {
-    /// Maß einer Größe nach ihrer Wertart. Eine Größe mit Vorzeichen hat immer einen
-    /// Bereich; ohne ihn ist sie positiv.
+    /// Maß einer Größe nach ihrer Wertart. Ohne Bereich hat sie ein Vorzeichen und die
+    /// Maßbreite 1 in ihrer Einheit.
     pub(crate) fn von(groesse: Option<&Groesse>) -> Self {
         match groesse.and_then(Groesse::bereich) {
             Some(b) => match b.wertart() {
@@ -682,7 +682,7 @@ impl Mass {
                     breite: b.massbreite(),
                 },
             },
-            None => Self::Log,
+            None => Self::Linear { breite: 1.0 },
         }
     }
 
@@ -2216,10 +2216,10 @@ impl<'f, 'm> Ort<'f, 'm> {
         Ok(wert)
     }
 
-    /// `true` für eine Größe mit Vorzeichen, deren Bereich eine offene Seite hat.
+    /// `true` für eine Größe mit Vorzeichen ohne Bereich oder mit offener Seite.
     fn offen_linear(mass: Mass, grenzen: Option<(f64, f64)>) -> bool {
         matches!(mass, Mass::Linear { .. })
-            && grenzen.is_some_and(|(u, o)| !(u.is_finite() && o.is_finite()))
+            && grenzen.is_none_or(|(u, o)| !(u.is_finite() && o.is_finite()))
     }
 
     /// Bezug der Schrittlänge einer Unbekannten (dichter Index): 1, bei einer Größe mit

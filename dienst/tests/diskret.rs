@@ -20,7 +20,7 @@ const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
 const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
 
 /// Fall über eine Auswahl: Kasten oder offen.
-const BAUART: &str = "quantity h [1]\nquantity A [1]\nchoice Bauart: Kasten, Offen\n\
+const BAUART: &str = "quantity h [1] 0..\nquantity A [1] 0..\nchoice Bauart: Kasten, Offen\n\
     cases Stegform:\n  if Bauart is Kasten: A = 2*h\n  else: A = h\n";
 
 fn bestand() -> Bestand {
@@ -31,7 +31,7 @@ fn bestand() -> Bestand {
         (
             ModellName::neu("ganz_abgleich"),
             Quelle::Text(
-                "quantity n [1] 1..5 integer\nquantity c [1]\nquantity y [1]\nblock B: y = c*n\n\
+                "quantity n [1] 1..5 integer\nquantity c [1] 0..\nquantity y [1] 0..\nblock B: y = c*n\n\
                  data D: n, y\nrow D: 1, 2\nrow D: 2, 4\n"
                     .into(),
             ),

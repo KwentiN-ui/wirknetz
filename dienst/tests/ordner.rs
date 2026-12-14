@@ -145,7 +145,7 @@ const STUFE1: [(&str, &str); 14] = [
     ("x_max", "1.5"),
 ];
 
-const KLEIN: &str = "quantity a [m]\nquantity b [m]\nblock B: b = 2*a\n";
+const KLEIN: &str = "quantity a [m] 0..\nquantity b [m] 0..\nblock B: b = 2*a\n";
 
 #[test]
 fn text_setzen_aendert_modell_und_stand() {
@@ -400,7 +400,7 @@ fn datei_anlegen_und_ein_kleines_modell_tippen() {
     assert_eq!(a.pfad, p("neu/zwei.wn"));
     assert_eq!(o.stand(), a.stand);
     assert_eq!(speicher.geschrieben().get(&a.pfad), Some(&String::new()));
-    let text = "quantity x [m]\nquantity y [m]\nblock Y: y = x + 1[m]\npoint P: x = 2[m]\n";
+    let text = "quantity x [m] 0..\nquantity y [m] 0..\nblock Y: y = x + 1[m]\npoint P: x = 2[m]\n";
     assert!(matches!(
         setze(&o, "neu/zwei.wn", text),
         Gesetzt::Gespeichert { .. }
@@ -509,7 +509,7 @@ fn laufende_frage_endet_auf_ihrem_stand() {
 /// Kette wie `kern/tests/gross.rs`: Ring `i` hängt über `x_(i-1)` am vorigen.
 fn kette(ringe: usize) -> String {
     use std::fmt::Write as _;
-    let mut text = String::from("quantity x0 [1]\n");
+    let mut text = String::from("quantity x0 [1] 0..\n");
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(

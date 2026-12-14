@@ -164,9 +164,9 @@ fn hochlaufzeit_nach_traegheit() {
 }
 
 const KNICK: &str = "domain x [m] 0..L \"Ort\"
-quantity L [m] \"Länge\"
-quantity E [Pa] \"E-Modul\"
-quantity I [m^4] \"Flächenmoment\"
+quantity L [m] 0.. \"Länge\"
+quantity E [Pa] 0.. \"E-Modul\"
+quantity I [m^4] 0.. \"Flächenmoment\"
 quantity F [N] 1e3..1e6 \"Druckkraft\"
 quantity w(x) [m] \"Auslenkung\"
 quantity phi(x) [1] \"Neigung\"
@@ -257,9 +257,9 @@ fn grenzabstaende_eines_nachweises_ueber_den_verlauf() {
 }
 
 const SCHWINGUNG: &str = "domain x [m] 0..L \"Ort\"
-quantity L [m] \"Länge\"
-quantity k [1/m] \"Wellenzahl\"
-quantity s [m] \"Spitze\"
+quantity L [m] 0.. \"Länge\"
+quantity k [1/m] 0.. \"Wellenzahl\"
+quantity s [m] 0.. \"Spitze\"
 quantity w(x) [m] \"Auslenkung\"
 quantity phi(x) [1] \"Neigung\"
 block Neigung: der(w) = phi
@@ -303,7 +303,7 @@ fn ort_des_maximums_nach_wellenzahl() {
 #[test]
 fn ort_der_groessten_durchbiegung_nach_ort_der_last() {
     let text = format!(
-        "{BALKEN}\nquantity xf [m] \"Ort der Durchbiegung\"\nblock Ort: xf = argmax(abs(w))\n"
+        "{BALKEN}\nquantity xf [m] 0.. \"Ort der Durchbiegung\"\nblock Ort: xf = argmax(abs(w))\n"
     );
     let m = modell(&text);
     let mut bekannt = vec![

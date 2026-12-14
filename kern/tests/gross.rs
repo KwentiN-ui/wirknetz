@@ -18,18 +18,18 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use wirknetz_kern::{Belegung, Frage, Modell, ModellBauer, Ort, Struktur, lies_modell};
-use wirknetz_kern::{Groesse, Inhalt, ausdruck};
+use wirknetz_kern::{Bereich, Groesse, Inhalt, ausdruck};
 
 const BEKANNT_RING: usize = 100;
 const GESUCHT_RING: usize = 166;
 
 fn kette_als_text(ringe: usize) -> String {
-    let mut text = String::from("quantity x0 [1]\n");
+    let mut text = String::from("quantity x0 [1] 0..\n");
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(
             text,
-            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+            "quantity x{i} [1] 0..\nquantity y{i} [1] 0..\nquantity z{i} [1] 0.."
         )
         .unwrap();
         writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
@@ -41,11 +41,14 @@ fn kette_als_text(ringe: usize) -> String {
 
 fn kette_ueber_bauer(ringe: usize) -> Modell {
     let mut bauer = ModellBauer::neu();
-    bauer.groesse(Groesse::neu("x0", "1")).unwrap();
+    let positiv = |g: Groesse| g.mit_bereich(Bereich::ab(0.0).unwrap());
+    bauer.groesse(positiv(Groesse::neu("x0", "1"))).unwrap();
     for i in 1..=ringe {
         let p = i - 1;
         for n in ["x", "y", "z"] {
-            bauer.groesse(Groesse::neu(format!("{n}{i}"), "1")).unwrap();
+            bauer
+                .groesse(positiv(Groesse::neu(format!("{n}{i}"), "1")))
+                .unwrap();
         }
         for (name, links, rechts) in [
             (format!("R{i}a"), format!("y{i}*z{i}"), format!("2*x{p}")),

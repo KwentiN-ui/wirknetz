@@ -338,13 +338,13 @@ fn verlauf_ueber_groesse_mit_gesuchtem_feld() {
 fn verlauf_ueber_groesse_mit_gesuchtem_zeitverlauf() {
     const SCHWINGER: &str = "domain t [s] 0..t_max \"zeit\"
 quantity x(t) [m] \"Position\"
-quantity t_max [s] \"Simulationszeit\"
-quantity c [N/m] \"Federsteifigkeit\"
-quantity x0 [m] = x(0) \"Startposition\"
+quantity t_max [s] 0.. \"Simulationszeit\"
+quantity c [N/m] 0.. \"Federsteifigkeit\"
+quantity x0 [m] 0.. = x(0) \"Startposition\"
 quantity ddx(t) [m/s^2] = der(x, 2) \"Beschleunigung\"
-quantity dx0 [m/s] 0.. = der(x) (0) \"Startgeschwindigkeit\"
-quantity m [kg] \"Masse\"
-quantity f0 [1/s] = sqrt(c/m)/(2*pi) \"Eigenfrequenz\"
+quantity dx0 [m/s] = der(x) (0) \"Startgeschwindigkeit\"
+quantity m [kg] 0.. \"Masse\"
+quantity f0 [1/s] 0.. = sqrt(c/m)/(2*pi) \"Eigenfrequenz\"
 block Kraefte: c*x = -m*ddx
 ";
     let bestand =

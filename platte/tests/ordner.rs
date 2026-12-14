@@ -59,7 +59,7 @@ impl Drop for Ordnerplatz {
     }
 }
 
-const KLEIN: &str = "quantity a [m]\r\nquantity b [m]\r\n\tblock B: b = 2*a\r\n";
+const KLEIN: &str = "quantity a [m] 0..\r\nquantity b [m] 0..\r\n\tblock B: b = 2*a\r\n";
 
 fn frage() -> Frage {
     Frage {
@@ -165,7 +165,7 @@ fn abgleich_nimmt_aenderungen_von_aussen_auf() {
         "nichts geändert"
     );
     std::fs::write(platz.0.join("klein.wn"), KLEIN.replace("2*a", "5*a")).unwrap();
-    std::fs::write(platz.0.join("dazu.wn"), "quantity z [m]\n").unwrap();
+    std::fs::write(platz.0.join("dazu.wn"), "quantity z [m] 0..\n").unwrap();
     assert!(wirknetz_platte::gleiche_ab(&o, &platz.0));
     assert!(o.stand() > vorher);
     assert!((b(&o) - 15.0).abs() < 1e-12);

@@ -1,7 +1,7 @@
 # Stufentabelle ohne "sonst": oberhalb der letzten Grenze trifft kein Fall zu.
-quantity q  [1]  "Last"
-quantity f  [1]  "Faktor"
-quantity g  [1]  "Folge"
+quantity q  [1] 0.. "Last"
+quantity f  [1] 0.. "Faktor"
+quantity g  [1] 0.. "Folge"
 steps F: f over q
     upto 1: 2
     upto 2: 3

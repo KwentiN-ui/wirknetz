@@ -210,8 +210,8 @@ fn verstelltes_messgeraet_wird_zur_erwarteten_fassung() {
             .starts_with("# Seilkraft-Messgerät (Dreipunkt-Auslenkung)\r\n")
     );
     for zeile in [
-        "quantity S      [N]                   \"Seilkraft\"",
-        "quantity rho    [kg/m^3]              \"Dichte des Rückens\"",
+        "quantity S      [N]       0..         \"Seilkraft\"",
+        "quantity rho    [kg/m^3]  0..         \"Dichte des Rückens\"",
         "quantity alpha  [1]       0.001..1.5  \"Seilwinkel an der mittleren Rolle\"",
         "block Widerstandsmoment:    W = b*h^2/6",
         "block Durchbiegung Ruecken: w = P/k",

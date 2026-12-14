@@ -749,8 +749,8 @@ fn suchgrenzen(
             }),
         },
         (modell, Some(s)) => {
-            // Ohne Bereich im Modell ist eine Größe positiv.
-            let wertart = modell.map_or(Wertart::Positiv, |m| m.wertart());
+            // Ohne Bereich im Modell hat eine Größe ein Vorzeichen.
+            let wertart = modell.map_or(Wertart::MitVorzeichen, |m| m.wertart());
             match wertart {
                 Wertart::Positiv if s.untere() <= 0.0 => {
                     return Err(BestesFehler::SuchbereichNichtPositiv {

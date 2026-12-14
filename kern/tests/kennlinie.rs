@@ -163,18 +163,18 @@ fn abnahme_15_kennlinie_in_beide_richtungen() {
 #[test]
 fn abnahme_15_lesefehler() {
     let fehler =
-        lies_modell("quantity s [m]\nquantity F [N]\ncurve K: F over s\n  0: 1\n").unwrap_err();
+        lies_modell("quantity s [m] 0..\nquantity F [N] 0..\ncurve K: F over s\n  0: 1\n").unwrap_err();
     assert_eq!(fehler.stelle.zeile, 3);
     assert!(
         matches!(fehler.ursache, LeseUrsache::Kennlinie(_)),
         "{fehler}"
     );
     let fehler = lies_modell(
-        "quantity s [m]\nquantity F [N]\ncurve K: F over s\n  0: 1\n  0.5: 2\n  0.5: 3\n",
+        "quantity s [m] 0..\nquantity F [N] 0..\ncurve K: F over s\n  0: 1\n  0.5: 2\n  0.5: 3\n",
     )
     .unwrap_err();
     assert_eq!(fehler.stelle.zeile, 6, "{fehler}");
-    let fehler = lies_modell("quantity s [m]\n0.5: 2\n").unwrap_err();
+    let fehler = lies_modell("quantity s [m] 0..\n0.5: 2\n").unwrap_err();
     assert_eq!(fehler.stelle.zeile, 2);
     assert!(
         matches!(fehler.ursache, LeseUrsache::StuetzpunktOhneKennlinie { .. }),
@@ -182,7 +182,7 @@ fn abnahme_15_lesefehler() {
     );
     // Schreibweisen des Stützpunkts.
     let modell = lies_modell(
-        "quantity s [m]\nquantity F [N]\ncurve K: F over s\n  1 : 2\n  2:4\n  3: 6 # Kommentar\n",
+        "quantity s [m] 0..\nquantity F [N] 0..\ncurve K: F over s\n  1 : 2\n  2:4\n  3: 6 # Kommentar\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -195,7 +195,7 @@ fn abnahme_15_lesefehler() {
 fn abnahme_16_kennlinie_mit_100000_punkten() {
     const ANZAHL: u32 = 100_000;
     // y = x^2 über x von 1 bis 2.
-    let mut text = String::from("quantity x [1]\nquantity y [1]\ncurve Parabel: y over x\n");
+    let mut text = String::from("quantity x [1] 0..\nquantity y [1] 0..\ncurve Parabel: y over x\n");
     for i in 0..ANZAHL {
         let x = 1.0 + f64::from(i) / f64::from(ANZAHL - 1);
         let _ = writeln!(text, "  {x}: {}", x * x);

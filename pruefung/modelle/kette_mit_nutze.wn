@@ -3,12 +3,12 @@
 
 import "bibliothek/stufe.wn": Stufe
 
-quantity alpha    [1]    "Eingriffswinkel"
-quantity KA       [1]    "Anwendungsfaktor"
-quantity ZE       [1000*MPa^0.5]    "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
-quantity sigHzul  [MPa]  "Zulässige Flankenpressung"
-quantity x_max    [1]    "Größte zulässige Profilverschiebung"
-quantity n2       [1/s]  "Drehzahl der Zwischenwelle"
+quantity alpha    [1] 0.. "Eingriffswinkel"
+quantity KA       [1] 0.. "Anwendungsfaktor"
+quantity ZE       [1000*MPa^0.5] 0.. "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
+quantity sigHzul  [MPa] 0.. "Zulässige Flankenpressung"
+quantity x_max    [1] 0.. "Größte zulässige Profilverschiebung"
+quantity n2       [1/s] 0.. "Drehzahl der Zwischenwelle"
 
 part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max)
 part s2: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)

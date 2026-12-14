@@ -34,7 +34,7 @@ fn bestand() -> Bestand {
         (
             ModellName::neu("abgleich"),
             Quelle::Text(
-                "quantity e [1]\nquantity g [1]\nquantity c [1]\n\
+                "quantity e [1] 0..\nquantity g [1] 0..\nquantity c [1] 0..\n\
                  cases G:\n  if e < 1: g = c*e\n  else: g = c\n\
                  data D: e, g\nrow D: 0.5, 1\nrow D: 2, 2\n"
                     .into(),
@@ -349,7 +349,7 @@ fn zusatzblock_stufen() {
     let ohne = Bestand::aus_quellen([(
         ModellName::neu("m"),
         Quelle::Text(
-            "quantity q [1]\nquantity f [1]\nquantity g [1]\nblock Folge: g = f*q\n".into(),
+            "quantity q [1] 0..\nquantity f [1] 0..\nquantity g [1] 0..\nblock Folge: g = f*q\n".into(),
         ),
     )]);
     f.modell = ModellName::neu("m");
@@ -382,7 +382,7 @@ fn zusatzblock_kennlinie() {
     let ohne = Bestand::aus_quellen([(
         ModellName::neu("m"),
         Quelle::Text(
-            "quantity s [m]\nquantity F [N]\nquantity W [J]\nblock Arbeit: W = F*s\n".into(),
+            "quantity s [m] 0..\nquantity F [N] 0..\nquantity W [J] 0..\nblock Arbeit: W = F*s\n".into(),
         ),
     )]);
     let mut f = frage("m", &[("s", "0.015")], &["W", "F"], None);
@@ -428,7 +428,7 @@ fn abgleich_ohne_fallblock() {
 #[test]
 fn grosse_kennlinie() {
     const PUNKTE: usize = 100_000;
-    let mut text = String::from("quantity s [m] 0..2\nquantity F [N]\ncurve Gross: F over s\n");
+    let mut text = String::from("quantity s [m] 0..2\nquantity F [N] 0..\ncurve Gross: F over s\n");
     for i in 0..PUNKTE {
         #[expect(clippy::cast_precision_loss, reason = "Nummern unter 2^52")]
         let x = i as f64 / PUNKTE as f64;

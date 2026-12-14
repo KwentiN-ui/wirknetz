@@ -6,9 +6,9 @@ use wirknetz_kern::{Beispielwert, lies_modell_alles};
 
 const FEDER: &str = "\
 component Feder
-    port F [N] \"Kraft\"
-    port s [mm] \"Weg\"
-    quantity c [N/mm] \"Federrate\"
+    port F [N] 0.. \"Kraft\"
+    port s [mm] 0.. \"Weg\"
+    quantity c [N/mm] 0.. \"Federrate\"
     choice Art: Druck, Zug
     block Hooke: F = c*s
     point Beispiel: c = 12[N/mm], s = 5[mm], Art = Zug

@@ -6,7 +6,7 @@
 # en: Connector for motion along one axis: position s and force F. The force counts positive
 # en: when it acts into the component; at a node the forces sum to zero.
 connector Flange
-    quantity s [mm] .. de "Weg" en "position"
+    quantity s [mm] de "Weg" en "position"
     flow     F [N]     de "Kraft in den Baustein" en "force into the component"
 end
 
@@ -14,7 +14,7 @@ end
 # en: Fixed point at position s0. Takes up any force (support force = a.F).
 component Fixed
     port a: Flange de "Anschluss" en "connector"
-    quantity s0 [mm] .. de "Lage" en "position"
+    quantity s0 [mm] de "Lage" en "position"
     block Position: a.s = s0
 
     point Example: s0 = 0[mm]
@@ -37,7 +37,7 @@ end
 component Spring
     port a: Flange de "linkes Ende" en "left end"
     port b: Flange de "rechtes Ende" en "right end"
-    quantity c [N/mm] de "Federrate" en "spring rate"
+    quantity c [N/mm] 0.. de "Federrate" en "spring rate"
     block Balance: a.F + b.F = 0
     block Hooke:   b.F = c*(b.s - a.s)
 
@@ -58,7 +58,7 @@ end
 # en: External force F at the connector, positive in the +s direction.
 component Force
     port a: Flange de "Angriffspunkt" en "point of application"
-    quantity F [N] .. de "Kraft, positiv in Richtung +s" en "force, positive in the +s direction"
+    quantity F [N] de "Kraft, positiv in Richtung +s" en "force, positive in the +s direction"
     block Load: a.F = -F
 
     point Example: F = 100[N]
@@ -80,10 +80,10 @@ end
 component Rod
     port a: Flange de "linkes Ende" en "left end"
     port b: Flange de "rechtes Ende" en "right end"
-    quantity E   [GPa]  de "Elastizitätsmodul" en "Young's modulus"
-    quantity A   [mm^2] de "Querschnittsfläche" en "cross-section area"
-    quantity L   [mm]   de "Länge" en "length"
-    quantity sig [MPa] .. de "Normalspannung, Zug positiv" en "normal stress, tension positive"
+    quantity E   [GPa] 0.. de "Elastizitätsmodul" en "Young's modulus"
+    quantity A   [mm^2] 0.. de "Querschnittsfläche" en "cross-section area"
+    quantity L   [mm] 0.. de "Länge" en "length"
+    quantity sig [MPa] de "Normalspannung, Zug positiv" en "normal stress, tension positive"
     block Balance: a.F + b.F = 0
     block Hooke:   b.F = E*A/L*(b.s - a.s)
     block Stress:  sig = b.F/A

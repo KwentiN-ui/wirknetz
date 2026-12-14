@@ -31,7 +31,7 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const MODELL: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
+const MODELL: &str = "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
 
 const BIB: &str = "component Lager\n    port Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
 const NUTZER: &str = "import \"lager.wn\": *\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
@@ -133,7 +133,10 @@ fn groesse_und_block_anlegen_verbinden_heben() {
         "m.wn",
         Ebenenwahl::Oberste,
         Befehl::GroesseAnlegen {
-            angaben: angaben("F"),
+            angaben: Groessenangaben {
+                bereich: "0..".to_owned(),
+                ..angaben("F")
+            },
         },
     );
     // Der Name F ist vergeben: F2.

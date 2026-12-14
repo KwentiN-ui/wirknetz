@@ -43,7 +43,7 @@ macro_rules! fall {
     }};
 }
 
-const K: &str = "quantity a [m]\nquantity b [m]\n";
+const K: &str = "quantity a [m] 0..\nquantity b [m] 0..\n";
 
 fn k(rest: &str) -> String {
     format!("{K}{rest}")
@@ -54,17 +54,17 @@ fn jede_leseursache_trifft_ihr_stueck() {
     fall!("foo bar\n", 1, "foo", L::UnbekannteZeile { .. });
     fall!("quantity\n", 1, "", L::NameFehlt);
     fall!("quantity a m\n", 1, "m", L::EinheitFehlt);
-    fall!("quantity a [ ]\n", 1, " ", L::EinheitLeer);
+    fall!("quantity a [ ] 0..\n", 1, " ", L::EinheitLeer);
     fall!(
         "quantity a [m] 1..x\n",
         1,
         "1..x",
         L::BereichUnlesbar { .. }
     );
-    fall!("quantity a [m] \"abc\n", 1, "\"abc", L::BeschreibungOffen);
-    fall!("quantity a [m] xyz\n", 1, "xyz", L::UnerwarteterText { .. });
+    fall!("quantity a [m] 0.. \"abc\n", 1, "\"abc", L::BeschreibungOffen);
+    fall!("quantity a [m] 0.. xyz\n", 1, "xyz", L::UnerwarteterText { .. });
     fall!(
-        "quantity s [Pa] 320e6 \"Zulässig\"\n",
+        "quantity s [Pa] 0.. 320e6 \"Zulässig\"\n",
         1,
         "320e6",
         L::WertInGroesse { .. }
@@ -259,7 +259,7 @@ fn fehler_in_formeln_nennen_die_stelle_in_der_formel() {
     );
     fall!(k("catalog W: a\n  x: 1*q\n"), 4, "q", L::Formel { .. });
     // Umlaute und zusammengesetzte Zeichen: Spalten in Zeichen.
-    let text = "quantity Größe [m]\nblock Bä: Größe = 2*q\n";
+    let text = "quantity Größe [m] 0..\nblock Bä: Größe = 2*q\n";
     let f = trifft(text, 2, "q");
     assert_eq!(f.stelle.spalte, 21);
     let text = "quantity u\u{308}x [m]\n";
@@ -282,13 +282,13 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         L::Modell(M::ZusammengesetztesZeichen { .. })
     );
     fall!(
-        "quantity pi [1]\n",
+        "quantity pi [1] 0..\n",
         1,
         "pi",
         L::Modell(M::ReservierterName { .. })
     );
     fall!(
-        k("quantity a [s]\n"),
+        k("quantity a [s] 0..\n"),
         3,
         "a",
         L::Modell(M::DoppelteGroesse { .. })
@@ -374,7 +374,7 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         L::Modell(M::DoppelteUnschaerfe { .. })
     );
     fall!(
-        "quantity a [m] -1..1\nquantity b [m]\nblock B: scaling a * b\n",
+        "quantity a [m] -1..1\nquantity b [m] 0..\nblock B: scaling a * b\n",
         3,
         "a",
         L::Modell(M::StaerkeMitVorzeichen { .. })
@@ -472,7 +472,7 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
         L::Baustein(B::BausteinDoppelt { .. })
     );
     fall!(
-        "component S\nquantity x [1]\n",
+        "component S\nquantity x [1] 0..\n",
         1,
         "S",
         L::Baustein(B::EndeFehlt { .. })
@@ -491,7 +491,7 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
         L::Baustein(B::BausteinKreis { .. })
     );
     fall!(
-        s("quantity y [m]\npart t: S (q = y)\n"),
+        s("quantity y [m] 0..\npart t: S (q = y)\n"),
         6,
         "q",
         L::Baustein(B::GleichsetzenInnenUnbekannt { .. })
@@ -503,7 +503,7 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
         L::Baustein(B::GleichsetzenAussenUnbekannt { .. })
     );
     fall!(
-        s("quantity y [s]\npart t: S (x = y)\n"),
+        s("quantity y [s] 0..\npart t: S (x = y)\n"),
         6,
         "x = y",
         L::Baustein(B::EinheitUngleich { .. })
@@ -515,19 +515,13 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
         L::Baustein(B::BereichLeer { .. })
     );
     fall!(
-        s("quantity y [m] -1..3\npart t: S (x = y)\n"),
-        6,
-        "x = y",
-        L::Baustein(B::WertartUngleich { .. })
-    );
-    fall!(
-        s("quantity y [m]\nquantity z [m]\npart t: S (x = y, x = z)\n"),
+        s("quantity y [m] 0..\nquantity z [m] 0..\npart t: S (x = y, x = z)\n"),
         7,
         "x",
         L::Baustein(B::InnenDoppelt { .. })
     );
     fall!(
-        s("quantity t [m]\npart t: S\n"),
+        s("quantity t [m] 0..\npart t: S\n"),
         6,
         "t",
         L::Baustein(B::TeilWieGroesse { .. })
@@ -558,7 +552,7 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
     );
     // Ein Fehler im Baustein steht im Baustein.
     fall!(
-        "component S\nquantity x [m]\nblock V: x = 2*q\nend\n",
+        "component S\nquantity x [m] 0..\nblock V: x = 2*q\nend\n",
         3,
         "q",
         L::Formel { .. }
@@ -568,14 +562,14 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
 #[test]
 fn fuenf_unabhaengige_fehler_und_ein_rechenbares_modell() {
     let text = "\
-quantity a [m]
+quantity a [m] 0..
 quantity b [m] 2..1
 block B1: a = 2*q
-quantity c [m]
+quantity c [m] 0..
 point P: c = x
 block B2: a = c
 foo
-quantity d [m]
+quantity d [m] 0..
 block B3: d = 3*c
 data D: a, a
 ";
@@ -604,7 +598,7 @@ data D: a, a
 #[test]
 fn folgen_einer_fehlerhaften_groesse_sind_als_folge_erkennbar() {
     let text = "\
-quantity a [m]
+quantity a [m] 0..
 quantity b [m] 2..1
 block B1: a = 2*b
 block B2: depends a, b
@@ -632,7 +626,7 @@ point P: b = 1[m]
     );
     assert!(gelesen.fehler[1].to_string().ends_with("(Folgefehler)"));
     // Eine wirklich unbekannte Größe bleibt ein eigener Fehler.
-    let gelesen = lies_modell_alles("quantity a [m]\nblock B: a = 2*q\n");
+    let gelesen = lies_modell_alles("quantity a [m] 0..\nblock B: a = 2*q\n");
     assert_eq!(gelesen.fehler[0].art, Fehlerart::Eigen);
 }
 
@@ -640,10 +634,10 @@ point P: b = 1[m]
 fn fehlerhafter_baustein_faellt_ganz_weg_seine_teile_sind_folgen() {
     let text = "\
 component S
-quantity x [m]
+quantity x [m] 0..
 block V: x = 2*q
 end
-quantity y [m]
+quantity y [m] 0..
 part s1: S (x = y)
 block A: y = 2*s1.x
 ";
@@ -766,7 +760,7 @@ fn stellen_aller_elemente_beginnen_mit_ihrem_namen() {
 #[test]
 fn folge_nur_bei_fehlerhaftem_element_derselben_art() {
     // Ein fehlerhafter Block `a1` macht eine fehlende Größe `a1` nicht zur Folge.
-    let text = "quantity b [m]\nblock a1: q = 2\npoint P: a1 = 1\n";
+    let text = "quantity b [m] 0..\nblock a1: q = 2\npoint P: a1 = 1\n";
     let gelesen = lies_modell_alles(text);
     let arten: Vec<Fehlerart> = gelesen.fehler.iter().map(|f| f.art).collect();
     assert_eq!(

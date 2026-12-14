@@ -1,6 +1,6 @@
-//! Bereiche mit einer offenen Seite: `0..` (nach oben offen) und `..50` (nach unten offen).
-//! Lesen und Schreiben, Wertart, Lösen mit Startwert null, Meldungen und die Korrektur am
-//! Punktwert null einer Größe ohne Bereich.
+//! Bereiche mit einer offenen Seite: `0..` (nach oben offen, positiv) und `..50` (nach unten
+//! offen). Lesen und Schreiben, Wertart, Lösen mit Startwert null, Meldungen und die
+//! Korrektur am Punktwert null einer Größe mit Bereich ab null.
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
@@ -23,11 +23,12 @@ fn id(modell: &Modell, name: &str) -> GroesseId {
         .unwrap_or_else(|| panic!("Größe {name} fehlt"))
 }
 
-/// Ein Fahrzeug, das aus `v0` um `dv` schneller wird; `v0` darf null sein.
-const FAHRT: &str = "quantity v0 [m/s] 0.. \"Anfangsgeschwindigkeit\"\n\
+/// Ein Fahrzeug, das aus `v0` um `dv` schneller wird; `v0` darf null sein, `v` ist frei.
+const FAHRT: &str = "quantity v0 [m/s] -5.. \"Anfangsgeschwindigkeit\"\n\
                      quantity dv [m/s] ..50 \"Zuwachs\"\n\
-                     quantity v  [m/s] 0..\n\
+                     quantity v  [m/s]\n\
                      quantity t  [s]   1..\n\
+                     quantity s  [m]   0..\n\
                      block Ende: v = v0 + dv\n";
 
 fn rechne(modell: &Modell, bekannt: &[(&str, f64)], gesucht: &str) -> Result<f64, RechenFehler> {
@@ -50,30 +51,34 @@ fn liest_und_schreibt_offene_seiten() {
     let wertart = |n: &str| modell.groesse(id(&modell, n)).unwrap().wertart();
     assert_eq!(
         (bereich("v0").untere(), bereich("v0").obere()),
-        (Some(0.0), None)
+        (Some(-5.0), None)
     );
     assert_eq!(
         (bereich("dv").untere(), bereich("dv").obere()),
         (None, Some(50.0))
     );
-    // Untere Grenze ≤ 0 oder offen: mit Vorzeichen; `1..` bleibt positiv.
+    // Untere Grenze unter null, offen oder kein Bereich: mit Vorzeichen; ab null positiv.
     assert_eq!(wertart("v0"), Wertart::MitVorzeichen);
     assert_eq!(wertart("dv"), Wertart::MitVorzeichen);
+    assert_eq!(wertart("v"), Wertart::MitVorzeichen);
     assert_eq!(wertart("t"), Wertart::Positiv);
+    assert_eq!(wertart("s"), Wertart::Positiv);
     // Der Kern schreibt die offene Seite leer, wie sie dasteht.
     let text = modell
         .schreibe(Element::Groesse(id(&modell, "v0")))
         .unwrap();
-    assert_eq!(text, "quantity v0 [m/s] 0.. \"Anfangsgeschwindigkeit\"");
+    assert_eq!(text, "quantity v0 [m/s] -5.. \"Anfangsgeschwindigkeit\"");
     let text = modell
         .schreibe(Element::Groesse(id(&modell, "dv")))
         .unwrap();
     assert_eq!(text, "quantity dv [m/s] ..50 \"Zuwachs\"");
-    // Beide Seiten offen (`..`, Auftrag S2): mit Vorzeichen, Maßstab 1, so geschrieben.
+    // Beide Seiten offen (`..`) ist dasselbe wie kein Bereich: frei, ohne Bereich geschrieben.
     let frei = lies_modell("quantity x [1] .. \"frei\"\n").unwrap();
+    let x = frei.groesse(id(&frei, "x")).unwrap();
+    assert_eq!((x.bereich(), x.wertart()), (None, Wertart::MitVorzeichen));
     assert_eq!(
         frei.schreibe(Element::Groesse(id(&frei, "x"))).unwrap(),
-        "quantity x [1] .. \"frei\""
+        "quantity x [1] \"frei\""
     );
 }
 
@@ -82,16 +87,17 @@ fn massbreite_und_start_einer_offenen_seite() {
     let modell = lies_modell(FAHRT).unwrap();
     let bereich = |n: &str| modell.groesse(id(&modell, n)).unwrap().bereich().unwrap();
     // `0..`: Maßstab 1 in der Einheit, Start bei 1; `..50`: Maßstab 50, Start bei 0.
-    assert_eq!(bereich("v0").massbreite(), 1.0);
-    assert_eq!(bereich("v0").mitte(), 1.0);
+    assert_eq!(bereich("s").massbreite(), 1.0);
+    assert_eq!(bereich("s").mitte(), 1.0);
     assert_eq!(bereich("dv").massbreite(), 50.0);
     assert_eq!(bereich("dv").mitte(), 0.0);
     assert_eq!(bereich("t").mitte(), 2.0);
-    assert!(bereich("v0").enthaelt(1e30) && !bereich("v0").enthaelt(-1e-9));
+    assert_eq!(bereich("v0").mitte(), 0.0);
+    assert!(bereich("s").enthaelt(1e30) && !bereich("s").enthaelt(-1e-9));
     assert!(bereich("dv").enthaelt(-1e30) && !bereich("dv").enthaelt(50.1));
-    // Vorgabespanne um 20 für `0..`: so weit nach oben wie die Grenze unten entfernt ist.
-    assert_eq!(bereich("v0").spanne_um(20.0), (0.0, 40.0));
-    assert_eq!(bereich("v0").spanne_um(0.0), (0.0, 1.0));
+    // Vorgabespanne um 20 für `-5..`: so weit nach oben wie die Grenze unten entfernt ist.
+    assert_eq!(bereich("v0").spanne_um(20.0), (-5.0, 45.0));
+    assert_eq!(bereich("v0").spanne_um(-5.0), (-5.0, 0.0));
 }
 
 #[test]
@@ -101,24 +107,24 @@ fn rechnet_mit_null_und_negativ_im_offenen_bereich() {
     assert!((v - 12.5).abs() < 1e-9, "{v}");
     let v = rechne(&modell, &[("v0", 3.0), ("dv", -3.0)], "v").unwrap();
     assert!(v.abs() < 1e-9, "{v}");
-    // Rückwärts: gesucht ist `v0` ohne Wert, Start bei 1 im offenen Bereich.
+    // Rückwärts: gesucht ist `v0` ohne Wert, Start bei 0 im offenen Bereich.
     let v0 = rechne(&modell, &[("v", 30.0), ("dv", 30.0)], "v0").unwrap();
     assert!(v0.abs() < 1e-9, "{v0}");
     // Unter der unteren Grenze: außerhalb, die Meldung nennt den offenen Bereich.
-    let fehler = rechne(&modell, &[("v0", -1.0), ("dv", 1.0)], "v").unwrap_err();
+    let fehler = rechne(&modell, &[("v0", -6.0), ("dv", 1.0)], "v").unwrap_err();
     assert!(
         matches!(fehler, RechenFehler::AusserhalbBereich { .. }),
         "{fehler:?}"
     );
-    assert!(fehler.to_string().contains("0.."), "{fehler}");
+    assert!(fehler.to_string().contains("-5.."), "{fehler}");
 }
 
-/// Mit offener Seite wächst eine Größe mit Vorzeichen über viele Maßbreiten: `F` liegt bei
+/// Ohne Bereich wächst eine Größe mit Vorzeichen über viele Maßbreiten: `F` liegt bei
 /// rund 31623 bei Maßbreite 1, vorwärts wie rückwärts.
 #[test]
 fn offene_seite_erreicht_grosse_werte() {
     let modell =
-        lies_modell("quantity F [N] 0..\nquantity G [N] 0..\nquantity k [N]\nblock A: F*F = k*G\n")
+        lies_modell("quantity F [N]\nquantity G [N]\nquantity k [N] 0..\nblock A: F*F = k*G\n")
             .unwrap();
     let f = rechne(&modell, &[("G", 5e4), ("k", 2e4)], "F").unwrap();
     assert!((f / 1e9_f64.sqrt() - 1.0).abs() < 1e-9, "{f}");
@@ -127,9 +133,9 @@ fn offene_seite_erreicht_grosse_werte() {
 }
 
 #[test]
-fn null_ohne_bereich_sagt_wie() {
+fn null_bei_bereich_ab_null_sagt_wie() {
     let modell = lies_modell(
-        "quantity a [m] \"positiv\"\nquantity b [m]\nquantity c [m]\nblock S: c = a + b\n",
+        "quantity a [m] 0.. \"positiv\"\nquantity b [m]\nquantity c [m]\nblock S: c = a + b\n",
     )
     .unwrap();
     let fehler = rechne(&modell, &[("a", 0.0), ("b", 1.0)], "c").unwrap_err();
@@ -141,14 +147,14 @@ fn null_ohne_bereich_sagt_wie() {
 }
 
 #[test]
-fn punktwert_null_ohne_bereich_bietet_offenen_bereich_an() {
+fn punktwert_null_bei_bereich_ab_null_bietet_entfernen_an() {
     for (zeile, erwartet) in [
         (
-            "quantity a [m] \"Abstand\"",
             "quantity a [m] 0.. \"Abstand\"",
+            "quantity a [m] \"Abstand\"",
         ),
-        ("quantity a [m]", "quantity a [m] 0.."),
-        ("quantity a [m]\"dicht\"", "quantity a [m] 0.. \"dicht\""),
+        ("quantity a [m] 0..", "quantity a [m]"),
+        ("quantity a [m]   0..   \"A\"", "quantity a [m]   \"A\""),
     ] {
         let text = format!(
             "{zeile}\nquantity b [m]\nquantity c [m]\nblock S: c = a + b\n\
@@ -175,9 +181,9 @@ fn punktwert_null_ohne_bereich_bietet_offenen_bereich_an() {
         };
         let erste = text.lines().next().unwrap();
         let vorn: String = erste.chars().take(stelle.spalte - 1).collect();
-        let hinten: String = erste.chars().skip(stelle.spalte - 1).collect();
+        let hinten: String = erste.chars().skip(stelle.spalte - 1 + stelle.laenge).collect();
         assert_eq!(format!("{vorn}{neu}{hinten}"), erwartet);
-        // Mit dem Bereich ist der Hinweis weg.
+        // Ohne den Bereich ist der Hinweis weg.
         let behoben = text.replacen(zeile, erwartet, 1);
         let gelesen = Quelltext::lies(&behoben).modell();
         assert!(

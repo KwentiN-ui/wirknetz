@@ -448,7 +448,7 @@ mod tests {
             100_000
         };
         // Mit Beschreibungen: Nur die beiden Enden der Kette bekommen einen Hinweis.
-        let mut flach = String::from("quantity y0 [1] \"y\"\n");
+        let mut flach = String::from("quantity y0 [1] 0.. \"y\"\n");
         for i in 1..=ANZAHL {
             let _ = writeln!(
                 flach,
@@ -457,8 +457,8 @@ mod tests {
             );
         }
         let mut teile = String::from(
-            "component Glied\nport x [1] \"x\"\nport y [1] \"y\"\nblock R: y^2 = x\nend\n\
-             quantity x0 [1] \"x\"\npart g1: Glied (x = x0)\n",
+            "component Glied\nport x [1] 0.. \"x\"\nport y [1] 0.. \"y\"\nblock R: y^2 = x\nend\n\
+             quantity x0 [1] 0.. \"x\"\npart g1: Glied (x = x0)\n",
         );
         for i in 2..=ANZAHL {
             let _ = writeln!(teile, "part g{i}: Glied (x = g{}.y)", i - 1);

@@ -30,7 +30,7 @@ fn klein(x: (f64, f64), y: (f64, f64), k: f64) -> Modell {
     lies_modell(&format!(
         "quantity x [1] {}..{}\n\
          quantity y [1] {}..{}\n\
-         quantity s [1]\n\
+         quantity s [1] 0..\n\
          block Summe: s = x + y\n\
          block Produkt: 1 <= {k}*x*y\n",
         x.0, x.1, y.0, y.1
@@ -164,14 +164,14 @@ const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
 /// Getriebe mit Bereichen für `bw` und `a`, dazu eine Zielgröße und ihr Block im Modell.
 fn getriebe_mit_ziel(a: &str, groesse: &str, block: &str) -> Modell {
     let text = GETRIEBE
-        .replace("quantity bw       [m]", "quantity bw       [m] 0.005..0.2")
+        .replace("quantity bw       [m] 0..", "quantity bw       [m] 0.005..0.2")
         .replace(
-            "quantity a        [m]",
+            "quantity a        [m] 0..",
             &format!("quantity a        [m] {a}"),
         )
         .replace(
             "point AP2_Stufe1",
-            &format!("quantity {groesse}\nblock {block}\n\npoint AP2_Stufe1"),
+            &format!("quantity {groesse} 0..\nblock {block}\n\npoint AP2_Stufe1"),
         );
     lies_modell(&text).unwrap()
 }
@@ -520,8 +520,8 @@ fn abnahme_6_leichtester_kran() {
 #[test]
 fn abnahme_7_groesste_dehnung() {
     let text = include_str!("../../modelle/messgeraet_nachweise.wn")
-        .replace("quantity b      [m]", "quantity b      [m] 0.01..0.2")
-        .replace("quantity h      [m]", "quantity h      [m] 0.005..0.05");
+        .replace("quantity b      [m] 0..", "quantity b      [m] 0.01..0.2")
+        .replace("quantity h      [m] 0..", "quantity h      [m] 0.005..0.05");
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
     let bezug = modell.punkt("Bezug").unwrap();
@@ -574,7 +574,7 @@ fn abnahme_7_groesste_dehnung() {
 
 fn tabellen(bw: &str) -> Modell {
     let text = include_str!("../../modelle/getriebestufe_tabellen.wn").replace(
-        "quantity bw       [m]",
+        "quantity bw       [m] 0..",
         &format!("quantity bw       [m] {bw}"),
     );
     lies_modell(&text).unwrap()
@@ -795,7 +795,7 @@ fn fehler(
 
 #[test]
 fn abnahme_11_je_fehler_ein_test() {
-    const GRUND: &str = "quantity x [1] 0.1..10\nquantity y [1] 0.1..10\nquantity s [1]\n\
+    const GRUND: &str = "quantity x [1] 0.1..10\nquantity y [1] 0.1..10\nquantity s [1] 0..\n\
                          block Summe: s = x + y\n";
     let xy = [("x", 2.0), ("y", 2.0)];
     assert_eq!(
@@ -826,7 +826,7 @@ fn abnahme_11_je_fehler_ein_test() {
         fehler(&getrennt, &["s", "t"], "t", &["x"], &[("x", 2.0), ("y", 2.0), ("z", 1.0)]),
         BestesFehler::ZielOhneFreie { name } if name == "t"
     ));
-    let schwach = "quantity x [1] 0.1..10\nquantity s [1]\nblock W: balance s | x\n";
+    let schwach = "quantity x [1] 0.1..10\nquantity s [1] 0..\nblock W: balance s | x\n";
     assert!(matches!(
         fehler(schwach, &["s"], "s", &["x"], &[("x", 2.0)]),
         BestesFehler::UnterStaerke { bloecke } if bloecke.len() == 1
@@ -835,7 +835,7 @@ fn abnahme_11_je_fehler_ein_test() {
         fehler(GRUND, &["s"], "s", &["x"], &[("x", 2.0), ("y", f64::NAN)]),
         BestesFehler::Arbeitspunkt(wirknetz_kern::RechenFehler::FehlenderWert { name }) if name == "y"
     ));
-    let nachweis = format!("{GRUND}block P: 1 <= x - y\n");
+    let nachweis = format!("{GRUND}block P: 1 <= sqrt(x - y)\n");
     assert!(matches!(
         fehler(&nachweis, &["s"], "s", &["x"], &[("x", 1.0), ("y", 2.0)]),
         BestesFehler::NachweisAmArbeitspunkt(_)
@@ -852,7 +852,7 @@ fn abnahme_12_lange_kette() {
     }
     writeln!(
         text,
-        "quantity s [1]\nblock Ziel: s = x{GLIEDER} + 1/x{GLIEDER}\nblock P: 1.5 <= x{GLIEDER}"
+        "quantity s [1] 0..\nblock Ziel: s = x{GLIEDER} + 1/x{GLIEDER}\nblock P: 1.5 <= x{GLIEDER}"
     )
     .unwrap();
     let modell = lies_modell(&text).unwrap();

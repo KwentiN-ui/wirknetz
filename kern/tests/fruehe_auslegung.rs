@@ -230,7 +230,7 @@ fn abnahme_10_kleine_faelle() {
     };
     // Abhängigkeit allein: offen wegen dieses Blocks.
     let (m, o, heben) = lies(
-        "quantity a [1]\nquantity b [1]\nblock A: depends a, b\n",
+        "quantity a [1] 0..\nquantity b [1] 0..\nblock A: depends a, b\n",
         &["a"],
         "b",
     );
@@ -243,7 +243,7 @@ fn abnahme_10_kleine_faelle() {
     );
     assert_eq!(heben, a_block);
     // Zwei Waagen hintereinander: Vorzeichen multiplizieren sich.
-    let zwei = "quantity x [1]\nquantity y [1]\nquantity z [1]\nblock W1: balance x, y |\n\
+    let zwei = "quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] 0..\nblock W1: balance x, y |\n\
                 block W2: balance y, z |\n";
     let (m, o, _) = lies(zwei, &["x"], "z");
     assert_eq!(
@@ -251,12 +251,12 @@ fn abnahme_10_kleine_faelle() {
         Some(&Tendenz::Steigt),
         "- mal - ist +"
     );
-    let eins = "quantity x [1]\nquantity y [1]\nquantity z [1]\nblock W1: balance x, y |\n\
+    let eins = "quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] 0..\nblock W1: balance x, y |\n\
                 block W2: balance z | y\n";
     let (m, o, _) = lies(eins, &["x"], "z");
     assert_eq!(o.tendenz(id(&m, "x")), Some(&Tendenz::Faellt));
     // Zwei Wege mit verschiedenem Vorzeichen.
-    let beide = "quantity x [1]\nquantity y [1]\nquantity w [1]\nquantity z [1]\n\
+    let beide = "quantity x [1] 0..\nquantity y [1] 0..\nquantity w [1] 0..\nquantity z [1] 0..\n\
                  block Auf: balance y | x\nblock Ab: balance w, x |\nblock Summe: balance z | y, w\n";
     let (m, o, _) = lies(beide, &["x"], "z");
     assert_eq!(
@@ -268,7 +268,7 @@ fn abnahme_10_kleine_faelle() {
     );
     // Eine unbeteiligte bekannte Größe.
     let (m, o, _) = lies(
-        "quantity x [1]\nquantity y [1]\nquantity u [1]\nblock W: balance y | x\n",
+        "quantity x [1] 0..\nquantity y [1] 0..\nquantity u [1] 0..\nblock W: balance y | x\n",
         &["x", "u"],
         "y",
     );
@@ -279,7 +279,7 @@ fn abnahme_10_kleine_faelle() {
 #[test]
 fn abnahme_11_schleife_aus_waagen() {
     let modell = lies_modell(
-        "quantity x [1]\nquantity y [1]\nquantity z [1]\nblock W1: balance y | x, z\n\
+        "quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] 0..\nblock W1: balance y | x, z\n\
          block W2: balance z | y, x\n",
     )
     .unwrap();
@@ -303,7 +303,7 @@ fn schleife_aus_formeln_am_punkt() {
     // y = x + z/2, z = y/2 + x: am Punkt linear gelöst steigen beide mit x. Eine Waage
     // außerhalb verhindert die Zahl.
     let modell = lies_modell(
-        "quantity x [1]\nquantity y [1]\nquantity z [1]\nquantity v [1]\n\
+        "quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] 0..\nquantity v [1] 0..\n\
          block G1: y = x + z/2\nblock G2: z = y/2 + x\nblock W: balance v | y\n\
          point P: x = 1, y = 4, z = 3, v = 1\n",
     )
@@ -330,7 +330,7 @@ fn schleife_aus_formeln_am_punkt() {
 fn schleife_aus_formel_und_staerke() {
     // y = x + z und z proportional zu y: am Punkt dy = dx + dz, dz = dy/2, also dy = 2 dx.
     let modell = lies_modell(
-        "quantity x [1]\nquantity y [1]\nquantity z [1]\nquantity v [1]\n\
+        "quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] 0..\nquantity v [1] 0..\n\
          block G: y = x + z\nblock S: scaling z * y^-1\nblock W: balance v | y\n\
          point P: x = 1, y = 2, z = 1, v = 1\n",
     )
@@ -345,7 +345,7 @@ fn schleife_aus_formel_und_staerke() {
     assert_eq!(o.tendenz(id(&modell, "x")), Some(&Tendenz::Steigt));
     // Mit z proportional zu y^4 ist dz = 4 z/y dy = 2 dy, also dy = dx + 2 dy und dy = -dx.
     let modell = lies_modell(
-        "quantity x [1]\nquantity y [1]\nquantity z [1]\nquantity v [1]\n\
+        "quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] 0..\nquantity v [1] 0..\n\
          block G: y = x + z\nblock S: scaling z * y^-4\nblock W: balance v | y\n\
          point P: x = 1, y = 2, z = 1, v = 1\n",
     )
@@ -386,7 +386,7 @@ fn abnahme_13_kette_aus_waagen() {
     } else {
         100_000
     };
-    let mut text = String::from("quantity y0 [1]\n");
+    let mut text = String::from("quantity y0 [1] 0..\n");
     for i in 1..=ANZAHL {
         // Abwechselnd gleich- und gegenläufig: am Ende steigt y mit y0 (gerade Zahl).
         let (seite, ende) = if i % 2 == 0 { ("|", "") } else { (",", " |") };
@@ -421,7 +421,7 @@ fn abnahme_13_kette_aus_waagen() {
 
 #[test]
 fn zusatzblock_jeder_wissensform() {
-    let modell = lies_modell("quantity x [1]\nquantity y [1]\nquantity z [1] -1..1\n").unwrap();
+    let modell = lies_modell("quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] -1..1\n").unwrap();
     for (text, form) in [
         ("Ahnung: depends x, y", Wissensform::Abhaengigkeit),
         ("Richtung: balance y | x", Wissensform::Richtung),

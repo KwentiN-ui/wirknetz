@@ -115,19 +115,6 @@ pub enum BausteinFehler {
         /// Größe außen.
         aussen: String,
     },
-    /// Die Bereiche der Größe im Baustein und der Größe außen haben verschiedene Wertarten:
-    /// einer ist positiv, der andere mit Vorzeichen. Hat nur eine Seite einen Bereich, gilt
-    /// er für die Größe außen.
-    WertartUngleich {
-        /// Das Teil.
-        teil: Box<str>,
-        /// Größe im Baustein.
-        innen: String,
-        /// Größe außen.
-        aussen: String,
-        /// Die Wertarten innen und außen.
-        wertarten: [Wertart; 2],
-    },
     /// Dieselbe Größe im Baustein ist zweimal gleichgesetzt.
     InnenDoppelt {
         /// Das Teil.
@@ -301,18 +288,6 @@ impl fmt::Display for BausteinFehler {
                 "Teil \"{teil}\": Bereiche von {teil}.{innen} und {aussen} haben keinen gemeinsamen Wert",
                 "part \"{teil}\": ranges of {teil}.{innen} and {aussen} have no common value"
             ),
-            Self::WertartUngleich {
-                teil,
-                innen,
-                aussen,
-                wertarten: [wertart_innen, wertart_aussen],
-            } => schreibe!(
-                f,
-                "Teil \"{teil}\": {teil}.{innen} ist {} und {aussen} ist {}; gleichgesetzte Größen brauchen dieselbe Wertart",
-                "part \"{teil}\": {teil}.{innen} is {} and {aussen} is {}; equated quantities need the same value kind",
-                wertart_wort(*wertart_innen),
-                wertart_wort(*wertart_aussen)
-            ),
             Self::InnenDoppelt { teil, name } => schreibe!(
                 f,
                 "Teil \"{teil}\": {teil}.{name} ist zweimal gleichgesetzt",
@@ -380,8 +355,8 @@ impl fmt::Display for BausteinFehler {
             ),
             Self::FlussPositiv { name } => schreibe!(
                 f,
-                "Fluss \"{name}\" hat einen positiven Bereich; ein Fluss hat immer ein Vorzeichen, ohne Bereich gilt ..",
-                "flow \"{name}\" has a positive range; a flow is always signed, without a range .. applies"
+                "Fluss \"{name}\" hat einen positiven Bereich; ein Fluss hat immer ein Vorzeichen, den Bereich weglassen",
+                "flow \"{name}\" has a positive range; a flow is always signed, leave out the range"
             ),
             Self::ArtUngleich {
                 teil,
@@ -931,7 +906,6 @@ pub(crate) fn lies_art(
                 ));
             }
             let groesse = match (fluss, groesse.bereich()) {
-                (true, None) => groesse.mit_bereich(Bereich::frei()),
                 (true, Some(b)) if b.wertart() == Wertart::Positiv => {
                     return Err(crate::lesen::roh(
                         teile.bereich().unwrap_or(teile.name),
@@ -1583,25 +1557,19 @@ fn innen_in(i: &Groesse, u: crate::einheit::Umrechnung) -> Result<Groesse, LeseU
 }
 
 /// Bereich der gleichgesetzten Größe außen: Schnitt der Bereiche innen und außen; hat nur
-/// eine Seite einen Bereich, dieser. Zwei Bereiche brauchen dieselbe Wertart.
+/// eine Seite einen Bereich, dieser (ohne Bereich ist eine Größe frei). Die Wertart folgt
+/// aus dem Schnitt: Schneidet ein Bereich ab null einen mit Vorzeichen, ist die Größe
+/// positiv.
 fn schnitt(teil: &str, i: &Groesse, a: &Groesse) -> Result<Option<Bereich>, LeseUrsache> {
     Ok(match (i.bereich(), a.bereich()) {
         (Some(bi), Some(ba)) => {
-            if bi.wertart() != ba.wertart() {
-                return Err(BausteinFehler::WertartUngleich {
-                    teil: teil.to_owned().into(),
-                    innen: i.name().to_owned(),
-                    aussen: a.name().to_owned(),
-                    wertarten: [bi.wertart(), ba.wertart()],
-                }
-                .into());
-            }
             let untere = bi.untere_oder_unendlich().max(ba.untere_oder_unendlich());
             let obere = bi.obere_oder_unendlich().min(ba.obere_oder_unendlich());
             // Mit Vorzeichen braucht der Schnitt eine Breite, sonst gibt er keinen Maßstab.
-            let leer = match bi.wertart() {
-                Wertart::Positiv => untere > obere,
-                Wertart::MitVorzeichen => untere >= obere,
+            let leer = if untere > 0.0 {
+                untere > obere
+            } else {
+                untere >= obere
             };
             if leer {
                 return Err(BausteinFehler::BereichLeer {
@@ -1634,13 +1602,6 @@ fn paar(
     )
 }
 
-/// Für Meldungen: eine Wertart in Worten.
-fn wertart_wort(wertart: Wertart) -> &'static str {
-    match wertart {
-        Wertart::Positiv => t!("positiv", "positive"),
-        Wertart::MitVorzeichen => t!("mit Vorzeichen", "signed"),
-    }
-}
 
 /// Die Beispielpunkte eines Bausteins aus seinen Zeilen `point Name: a = 1[N], W = S355`:
 /// je Paar der Name, wie er dasteht, und der Wert, wie er dasteht (mit Einheit). Nur für

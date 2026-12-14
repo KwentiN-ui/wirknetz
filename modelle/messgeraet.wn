@@ -2,24 +2,24 @@
 # Annahmen: Rollen reibungsfrei, Seil biegeweich, Rücken als Rechteckbalken b x h
 # in Dreipunktbiegung, Dehnmessstreifen in der Randfaser in Balkenmitte.
 
-quantity S      [N]                   "Seilkraft"
-quantity L      [m]                   "Stützweite der äußeren Rollen"
-quantity c      [m]                   "Zustellung der mittleren Rolle"
-quantity b      [m]                   "Breite des Rückens"
-quantity h      [m]                   "Höhe des Rückens"
-quantity E      [Pa]                  "Elastizitätsmodul des Rückens"
-quantity rho    [kg/m^3]              "Dichte des Rückens"
-quantity W      [m^3]                 "Widerstandsmoment"
-quantity I      [m^4]                 "Flächenmoment"
+quantity S      [N] 0..               "Seilkraft"
+quantity L      [m] 0..               "Stützweite der äußeren Rollen"
+quantity c      [m] 0..               "Zustellung der mittleren Rolle"
+quantity b      [m] 0..               "Breite des Rückens"
+quantity h      [m] 0..               "Höhe des Rückens"
+quantity E      [Pa] 0..              "Elastizitätsmodul des Rückens"
+quantity rho    [kg/m^3] 0..          "Dichte des Rückens"
+quantity W      [m^3] 0..             "Widerstandsmoment"
+quantity I      [m^4] 0..             "Flächenmoment"
 quantity alpha  [1]       0.001..1.5  "Seilwinkel an der mittleren Rolle"
 quantity d      [m]       1e-6..0.1   "Auslenkung des Seils"
-quantity P      [N]                   "Querkraft auf den Rücken"
+quantity P      [N] 0..               "Querkraft auf den Rücken"
 quantity w      [m]       1e-6..0.1   "Durchbiegung des Rückens"
-quantity eps    [1]                   "Dehnung am Dehnmessstreifen"
-quantity k      [N/m]                 "Steifigkeit des Rückens"
+quantity eps    [1] 0..               "Dehnung am Dehnmessstreifen"
+quantity k      [N/m] 0..             "Steifigkeit des Rückens"
 quantity g      [1]       1e-4..100   "Ringverstärkung (Hilfsgröße)"
 quantity N      [1]       1e-4..1     "Nichtlinearität der Kennlinie"
-quantity m      [kg]                  "Masse des Rückens"
+quantity m      [kg] 0..              "Masse des Rückens"
 
 block Widerstandsmoment:    W = b*h^2/6
 block Flaechenmoment:       I = b*h^3/12

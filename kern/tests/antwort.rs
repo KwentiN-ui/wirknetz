@@ -293,7 +293,7 @@ fn waage_haengt_nicht_von_der_schreibweise_ab() {
     let mut beitraege = Vec::new();
     for gleichung in ["W = b*h^2/6", "6*W - b*h^2 = 0", "W*1e9 = b*h^2/6*1e9"] {
         let text = format!(
-            "quantity W [1]\nquantity b [1]\nquantity h [1]\nquantity z [1]\n\
+            "quantity W [1] 0..\nquantity b [1] 0..\nquantity h [1] 0..\nquantity z [1] 0..\n\
              block Moment: {gleichung}\nblock Ziel: z = 3/W + W\n"
         );
         let modell = lies_modell(&text).unwrap();
@@ -355,9 +355,9 @@ fn nachweis_bringt_seine_ports_in_den_ausschnitt() {
 }
 
 #[test]
-fn nicht_positive_seite_betrifft_nur_den_nachweis() {
+fn seite_mit_differenz_ist_ein_abstand() {
     let modell = lies_modell(
-        "quantity x [1]\nquantity k [1]\nblock A: x = 2*k\n\
+        "quantity x [1] 0..\nquantity k [1] 0..\nblock A: x = 2*k\n\
          block Unsinn: x - 3*k <= k\nblock Gut: x <= 4*k\n",
     )
     .unwrap();
@@ -371,11 +371,12 @@ fn nicht_positive_seite_betrifft_nur_den_nachweis() {
         .nachweis(modell.block_id("Unsinn").unwrap())
         .unwrap()
         .bewertung();
-    let Err(NachweisFehler::SeiteNichtPositiv { links, .. }) = unsinn else {
-        panic!("SeiteNichtPositiv erwartet, nicht {unsinn:?}");
+    // Eine Seite mit Differenz ist nicht nach ihrer Bauart positiv: Abstand statt
+    // Auslastung, auch wenn alle Größen positiv sind.
+    let Ok(wirknetz_kern::Bewertung::Abstand(spielraum)) = unsinn else {
+        panic!("Abstand erwartet, nicht {unsinn:?}");
     };
-    assert!((links + 1.0).abs() < 1e-12);
-    assert!(unsinn.unwrap_err().to_string().contains("positiv"));
+    assert!((spielraum.links() + 1.0).abs() < 1e-12);
     let gut = reichweite(&modell, &antwort, "Gut");
     nahe(gut.auslastung(), 0.5, 1e-12, "eta");
     // x = 2k, eta = x / 4k hängt nicht von k ab.
@@ -391,7 +392,7 @@ fn nicht_positive_seite_betrifft_nur_den_nachweis() {
 #[test]
 fn verletzter_nachweis() {
     let modell =
-        lies_modell("quantity x [1]\nquantity k [1]\nblock A: x = k^2\nblock Grenze: x <= 3\n")
+        lies_modell("quantity x [1] 0..\nquantity k [1] 0..\nblock A: x = k^2\nblock Grenze: x <= 3\n")
             .unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = frage(&struktur, &["k"], &["x"], &["Grenze"]);
@@ -416,10 +417,10 @@ fn verletzter_nachweis() {
 fn antwort_fuer_lange_kette() {
     let mut zeiten = Vec::new();
     for glieder in [999_usize, 99_999] {
-        let mut text = String::from("quantity k [1]\nquantity x0 [1]\nblock K: x0 = k\n");
+        let mut text = String::from("quantity k [1] 0..\nquantity x0 [1] 0..\nblock K: x0 = k\n");
         for i in 1..=glieder {
             let p = i - 1;
-            writeln!(text, "quantity x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
+            writeln!(text, "quantity x{i} [1] 0..\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
         }
         let modell = lies_modell(&text).unwrap();
         let struktur = Struktur::neu(&modell);
@@ -460,7 +461,7 @@ fn antwort_fuer_lange_kette() {
 fn ferner_abstand() {
     // eta = 1e-3 mit Exponent 1: Faktor 1000 liegt außerhalb der ersten Näherung.
     let modell =
-        lies_modell("quantity x [1]\nquantity k [1]\nblock A: x = k\nblock Grenze: x <= 1000\n")
+        lies_modell("quantity x [1] 0..\nquantity k [1] 0..\nblock A: x = k\nblock Grenze: x <= 1000\n")
             .unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = frage(&struktur, &["k"], &[], &["Grenze"]);
@@ -504,14 +505,14 @@ fn frage_nur_mit_nachweisen() {
 #[test]
 fn nachweis_kette_bleibt_duenn() {
     for glieder in [200_usize, 2000] {
-        let mut text = String::from("quantity k [1]\nquantity x0 [1]\nblock K: x0 = k\n");
+        let mut text = String::from("quantity k [1] 0..\nquantity x0 [1] 0..\nblock K: x0 = k\n");
         let mut bekannt = vec!["k".to_owned()];
         let mut nachweise = Vec::new();
         for i in 1..=glieder {
             let p = i - 1;
             writeln!(
                 text,
-                "quantity x{i} [1]\nquantity g{i} [1]\nblock G{i}: x{i} = 1.001*x{p}\nblock N{i}: x{i} <= g{i}"
+                "quantity x{i} [1] 0..\nquantity g{i} [1] 0..\nblock G{i}: x{i} = 1.001*x{p}\nblock N{i}: x{i} <= g{i}"
             )
             .unwrap();
             bekannt.push(format!("g{i}"));

@@ -272,7 +272,7 @@ mod tests {
     }
 
     const MODELL: &str =
-        "quantity a [m] \"A\"\nquantity b [m] \"B\"\nquantity c [m] \"C\"\nblock f: b = 2 * a\n";
+        "quantity a [m] 0.. \"A\"\nquantity b [m] 0.. \"B\"\nquantity c [m] 0.. \"C\"\nblock f: b = 2 * a\n";
 
     #[test]
     fn zwei_groessen_geben_einen_block() {

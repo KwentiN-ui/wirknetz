@@ -709,7 +709,7 @@ mod tests {
         hin_und_zurueck(&DateiText {
             datei: p("a.wn"),
             stand,
-            text: "quantity a [m]\r\n\tquantity b [m]".into(),
+            text: "quantity a [m] 0..\r\n\tquantity b [m] 0..".into(),
             meldungen: vec![meldung(Meldungsart::Eigen), meldung(Meldungsart::Folge)],
         });
         hin_und_zurueck(&PruefAnfrage {

@@ -155,7 +155,7 @@ fn projekt_oeffnen_zeigt_ebene_und_einstieg() {
 
 /// Kette wie `kern/tests/gross.rs`: je Ring drei Blöcke.
 fn kette(ringe: usize) -> String {
-    let mut text = String::from("quantity x0 [1]\n");
+    let mut text = String::from("quantity x0 [1] 0..\n");
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(
@@ -198,8 +198,8 @@ fn grosses_modell_bleibt_begrenzt() {
     assert_eq!(angaben.groessen.len(), 2);
 }
 
-const A: &str = "quantity x [m] \"Erste\"\nquantity y [m] \"Zweite\"\n";
-const B: &str = "quantity u [m] \"Dritte\"\nquantity v [m] \"Vierte\"\n";
+const A: &str = "quantity x [m] 0.. \"Erste\"\nquantity y [m] 0.. \"Zweite\"\n";
+const B: &str = "quantity u [m] 0.. \"Dritte\"\nquantity v [m] 0.. \"Vierte\"\n";
 
 #[test]
 fn rueckgaengig_ueber_dateien() {
@@ -246,7 +246,7 @@ fn rueckgaengig_ueber_dateien() {
 
     // Ändert jemand a.wn von außen, darf Rückgängig sie nicht überschreiben; der Schritt
     // bleibt in der Geschichte.
-    let aussen = "quantity w [m]\n";
+    let aussen = "quantity w [m] 0..\n";
     std::fs::write(platz.0.join("a.wn"), aussen).unwrap();
     assert!(wirknetz_platte::gleiche_ab(&o.0, &platz.0));
     let schritt = geschichte.nimm_zurueck().unwrap();
@@ -476,10 +476,10 @@ fn neue_datei_anlegen() {
     );
 }
 
-const LAGER: &str = "quantity F     [N] \"Last\"
-quantity C     [N] \"Tragzahl\"
-quantity L     [1] \"Lebensdauer\"
-quantity L_min [1] \"Geforderte Lebensdauer\"
+const LAGER: &str = "quantity F     [N] 0.. \"Last\"
+quantity C     [N] 0.. \"Tragzahl\"
+quantity L     [1] 0.. \"Lebensdauer\"
+quantity L_min [1] 0.. \"Geforderte Lebensdauer\"
 block Lebensdauer: L = (C/F)^3
 block Nachweis Lebensdauer: L >= L_min
 

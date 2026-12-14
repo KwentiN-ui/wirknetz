@@ -79,9 +79,9 @@ pub enum Ersetzungsart {
     /// Die Einheit der Größe an Werten ohne Einheit ([`crate::wertangabe`]): `20e3` wird
     /// `20e3[N]`, für alle solchen Werte einer Zeile auf einmal; `[]` wird `[1]`.
     Einheit,
-    /// Ein nach oben offener Bereich hinter der Einheit einer Größe ohne Bereich, damit sie
-    /// null und negative Werte annehmen darf: ` 0..`, bei einem negativen Wert ab ihm.
-    OffenerBereich,
+    /// Den Bereich ab null hinter der Einheit einer Größe entfernen, damit sie null und
+    /// negative Werte annehmen darf: Ohne Bereich ist eine Größe frei.
+    BereichEntfernen,
     /// Ein fehlendes schließendes Zeichen: `"` am Ende einer Beschreibung, `)` in einer
     /// Formel.
     Schliessen,
@@ -689,10 +689,8 @@ impl Verzeichnis {
                 }];
             }
             Hinweisursache::PunktwertNichtPositiv {
-                wert,
-                name: Some(name),
-                ..
-            } => return self.offener_bereich(*name, wert).into_iter().collect(),
+                name: Some(name), ..
+            } => return self.bereich_entfernen(*name).into_iter().collect(),
             Hinweisursache::AnschlussOffen { anschluss, fluesse } => {
                 return self
                     .fluss_null(hinweis.stelle.zeile, anschluss, fluesse)
@@ -712,42 +710,31 @@ impl Verzeichnis {
         self.aehnliche_an(hinweis.stelle, ganz, false, quelle)
     }
 
-    /// ` 0..` (bei einem negativen `wert` ab ihm) direkt hinter der Einheit in der Zeile
-    /// `quantity`, deren Name an `name` steht; `None`, wenn die Zeile schon einen Bereich
-    /// hat oder keine Einheit in eckigen Klammern trägt.
-    fn offener_bereich(&self, name: Stelle, wert: &str) -> Option<Korrektur> {
+    /// Entfernt den Bereich hinter der Einheit in der Zeile `quantity`, deren Name an `name`
+    /// steht, samt dem Leerzeichen davor; `None`, wenn die Zeile keinen Bereich hat oder
+    /// keine Einheit in eckigen Klammern trägt.
+    fn bereich_entfernen(&self, name: Stelle) -> Option<Korrektur> {
         let zeile = ohne_kommentar(self.zeile(name.zeile)?);
         let ab_name: String = zeile.chars().skip(name.spalte - 1).collect();
         let bis_klammer = ab_name.find(']')?;
         let dahinter = ab_name.get(bis_klammer + 1..)?;
-        // Schon ein Bereich: nichts anzubieten.
         let vor_beschreibung = dahinter.split('"').next().unwrap_or_default();
-        if vor_beschreibung
+        let wort = vor_beschreibung
             .split_whitespace()
-            .any(|w| w.contains(".."))
-        {
-            return None;
-        }
+            .find(|w| w.contains(".."))?;
+        let im_dahinter = vor_beschreibung.find(wort)?;
+        // Ab dem Ende der Einheit bis zum Ende des Bereichs: die Leerzeichen und das Wort.
         let spalte = name.spalte + ab_name.get(..=bis_klammer)?.chars().count();
-        let unten = match wert.parse::<f64>() {
-            Ok(w) if w < 0.0 => wert.to_owned(),
-            _ => "0".to_owned(),
-        };
-        // Folgt gleich ein Zeichen (etwa `"` der Beschreibung), trennt ein Leerzeichen.
-        let folgt = ab_name
-            .chars()
-            .nth(spalte - name.spalte)
-            .is_some_and(|c| !c.is_whitespace());
-        let nach = if folgt { " " } else { "" };
+        let laenge = dahinter.get(..im_dahinter + wort.len())?.chars().count();
         Some(Korrektur::Ersetze {
-            art: Ersetzungsart::OffenerBereich,
+            art: Ersetzungsart::BereichEntfernen,
             stelle: Stelle {
                 datei: Datei::HAUPT,
                 zeile: name.zeile,
                 spalte,
-                laenge: 0,
+                laenge,
             },
-            text: format!(" {unten}..{nach}"),
+            text: String::new(),
         })
     }
 

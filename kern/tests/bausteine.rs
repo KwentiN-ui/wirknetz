@@ -220,12 +220,12 @@ fn stufe_text() -> &'static str {
 
 const PAAR: &str = "
 component Paar
-quantity alpha   [1]
-quantity KA      [1]
-quantity ZE      [1000*MPa^0.5]
-quantity sigHzul [MPa]
-quantity x_max   [1]
-quantity n2      [1/s]
+quantity alpha   [1] 0..
+quantity KA      [1] 0..
+quantity ZE      [1000*MPa^0.5] 0..
+quantity sigHzul [MPa] 0..
+quantity x_max   [1] 0..
+quantity n2      [1/s] 0..
 part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max)
 part s2: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)
 block Drehzahl 1-2: n2 = s1.n/s1.u
@@ -379,7 +379,7 @@ fn name_in(teil: &str, name: &str) -> String {
 /// Ein kleiner Baustein für die Fehlerfälle.
 const GLIED: &str = "component Glied
   port x [m] 1..10
-  port y [m]
+  port y [m] 0..
   block R: y = 2*x
 end
 ";
@@ -415,12 +415,12 @@ fn fall_6_lesefehler_mit_zeile() {
         (6, B::BausteinDoppelt { name }) if name == "Glied"
     ));
     assert!(matches!(
-        baustein_fehler("quantity a [m]\ncomponent Offen\nquantity b [m]\n"),
+        baustein_fehler("quantity a [m] 0..\ncomponent Offen\nquantity b [m] 0..\n"),
         (2, B::EndeFehlt { baustein }) if baustein == "Offen"
     ));
     assert!(matches!(baustein_fehler(&mit("end")), (6, B::EndeAllein)));
     assert!(matches!(
-        baustein_fehler("component A\nquantity a [m]\ndata D: a\nend"),
+        baustein_fehler("component A\nquantity a [m] 0..\ndata D: a\nend"),
         (3, B::VerbotenImBaustein { wort, .. }) if wort == "data"
     ));
     assert!(matches!(
@@ -436,7 +436,7 @@ fn fall_6_lesefehler_mit_zeile() {
         (6, B::GleichsetzenAussenUnbekannt { teil, name }) if &*teil == "g" && name == "q"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("quantity q [s]\npart g: Glied (x = q)")),
+        baustein_fehler(&mit("quantity q [s] 0..\npart g: Glied (x = q)")),
         (7, B::EinheitUngleich { innen, aussen, .. }) if innen == "x" && aussen == "q"
     ));
     assert!(matches!(
@@ -444,11 +444,11 @@ fn fall_6_lesefehler_mit_zeile() {
         (7, B::BereichLeer { .. })
     ));
     assert!(matches!(
-        baustein_fehler(&mit("quantity q [m]\npart g: Glied (x = q, x = q)")),
+        baustein_fehler(&mit("quantity q [m] 0..\npart g: Glied (x = q, x = q)")),
         (7, B::InnenDoppelt { name, .. }) if name == "x"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("quantity g [m]\npart g: Glied")),
+        baustein_fehler(&mit("quantity g [m] 0..\npart g: Glied")),
         (7, B::TeilWieGroesse { name }) if name == "g"
     ));
     assert!(matches!(
@@ -468,14 +468,14 @@ fn fall_6_lesefehler_mit_zeile() {
 #[test]
 fn fall_6_kreis_nennt_die_bausteine() {
     let (zeile, f) = baustein_fehler(
-        "component A\nquantity a [m]\npart b: B\nend\ncomponent B\nquantity b [m]\npart a: A\nend",
+        "component A\nquantity a [m] 0..\npart b: B\nend\ncomponent B\nquantity b [m] 0..\npart a: A\nend",
     );
     assert_eq!(zeile, 7);
     let BausteinFehler::BausteinKreis { kreis } = f else {
         panic!("Kreis erwartet");
     };
     assert_eq!(kreis, ["A", "B", "A"]);
-    let (zeile, f) = baustein_fehler("component A\nquantity a [m]\npart s: A\nend");
+    let (zeile, f) = baustein_fehler("component A\nquantity a [m] 0..\npart s: A\nend");
     assert_eq!(zeile, 3);
     assert!(matches!(f, BausteinFehler::BausteinKreis { kreis } if kreis == ["A", "A"]));
 }
@@ -484,19 +484,19 @@ fn fall_6_kreis_nennt_die_bausteine() {
 fn fall_6_fehler_im_baustein_und_bei_der_verwendung() {
     // Im Baustein: die Zeile im Baustein, auch wenn er nie verwendet wird.
     let (zeile, f) =
-        fehler("quantity a [m]\ncomponent A\n  quantity x [m]\n  block B: x = 2*a\nend");
+        fehler("quantity a [m] 0..\ncomponent A\n  quantity x [m] 0..\n  block B: x = 2*a\nend");
     assert_eq!(zeile, 4);
     assert!(
         matches!(f, LeseUrsache::Formel { .. }),
         "kein Zugriff nach außen: {f:?}"
     );
-    let (zeile, f) = fehler("component A\nquantity x [m]\nquantity x [m]\nend");
+    let (zeile, f) = fehler("component A\nquantity x [m] 0..\nquantity x [m] 0..\nend");
     assert_eq!(zeile, 3);
     assert!(matches!(f, LeseUrsache::Modell(_)));
     // Bei der Verwendung: zwei Anschlüsse eines Blocks fallen durch Gleichsetzen zusammen.
     let (zeile, f) = fehler(
-        "component W\nquantity x [m]\nquantity y [m]\nblock A: depends x, y\nend\n\
-         quantity q [m]\npart w: W (x = q, y = q)",
+        "component W\nquantity x [m] 0..\nquantity y [m] 0..\nblock A: depends x, y\nend\n\
+         quantity q [m] 0..\npart w: W (x = q, y = q)",
     );
     assert_eq!(zeile, 7);
     assert!(matches!(f, LeseUrsache::Modell(_)), "{f:?}");
@@ -514,7 +514,7 @@ fn fall_6_fehler_im_baustein_und_bei_der_verwendung() {
 #[test]
 fn gleichsetzen_schneidet_bereiche() {
     let modell = lies_modell(&format!(
-        "{GLIED}quantity q [m] 5..20\nquantity r [m]\npart g: Glied (x = q)\npart h: Glied (x = g.y, y = r)"
+        "{GLIED}quantity q [m] 5..20\nquantity r [m] 0..\npart g: Glied (x = q)\npart h: Glied (x = g.y, y = r)"
     ))
     .unwrap();
     let q = modell.groesse(id(&modell, "g.x")).unwrap();
@@ -533,8 +533,8 @@ fn gleichsetzen_schneidet_bereiche() {
 /// über Gleichsetzen: `g_i.x = g_(i-1).y`.
 fn kette_aus_teilen(anzahl: usize) -> String {
     let mut text = String::from(
-        "component Glied\nport x [1]\nport y [1]\nblock R: y^2 = x\nend\n\
-         quantity x0 [1]\npart g1: Glied (x = x0)\n",
+        "component Glied\nport x [1] 0..\nport y [1] 0..\nblock R: y^2 = x\nend\n\
+         quantity x0 [1] 0..\npart g1: Glied (x = x0)\n",
     );
     for i in 2..=anzahl {
         let _ = writeln!(text, "part g{i}: Glied (x = g{}.y)", i - 1);
@@ -544,7 +544,7 @@ fn kette_aus_teilen(anzahl: usize) -> String {
 
 /// Dieselbe Kette flach: `y_i^2 = y_(i-1)`, mit `y0` für `x0`.
 fn kette_flach(anzahl: usize) -> String {
-    let mut text = String::from("quantity y0 [1]\n");
+    let mut text = String::from("quantity y0 [1] 0..\n");
     for i in 1..=anzahl {
         let _ = writeln!(text, "quantity y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
     }

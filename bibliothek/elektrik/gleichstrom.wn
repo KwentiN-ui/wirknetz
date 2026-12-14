@@ -6,7 +6,7 @@
 # en: Electrical connector: potential v and current i. The current counts positive when it flows
 # en: into the component; at a node the currents sum to zero (Kirchhoff).
 connector Pin
-    quantity v [V] .. de "Potential" en "potential"
+    quantity v [V] de "Potential" en "potential"
     flow     i [A]    de "Strom in den Baustein" en "current into the component"
 end
 
@@ -31,8 +31,8 @@ end
 component Resistor
     port p: Pin de "positiver Anschluss" en "positive pin"
     port n: Pin de "negativer Anschluss" en "negative pin"
-    quantity R [Ohm]  de "Widerstand" en "resistance"
-    quantity P [W] .. de "Verlustleistung" en "power loss"
+    quantity R [Ohm] 0.. de "Widerstand" en "resistance"
+    quantity P [W] de "Verlustleistung" en "power loss"
     block Current: p.i + n.i = 0
     block Ohm:     p.v - n.v = R*p.i
     block Loss:    P = (p.v - n.v)*p.i
@@ -55,7 +55,7 @@ end
 component VoltageSource
     port p: Pin de "Pluspol" en "positive pin"
     port n: Pin de "Minuspol" en "negative pin"
-    quantity U [V] .. de "Quellspannung" en "source voltage"
+    quantity U [V] de "Quellspannung" en "source voltage"
     block Current: p.i + n.i = 0
     block Voltage: p.v - n.v = U
 
@@ -79,7 +79,7 @@ end
 component CurrentSource
     port p: Pin de "Ausgang des Stroms" en "current outlet"
     port n: Pin de "Eingang des Stroms" en "current inlet"
-    quantity I [A] .. de "Quellstrom" en "source current"
+    quantity I [A] de "Quellstrom" en "source current"
     block Current: p.i + n.i = 0
     block Source:  p.i = -I
 

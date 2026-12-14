@@ -16,7 +16,7 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const MODELL: &str = "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\nchoice W: S235, S355\n\nblock Spannung: sig = F/A\n\npoint Entwurf: F = 50e1[N], A = 10[mm^2], W = S235  # erster\npoint Grenze: F = 2000[N]\n";
+const MODELL: &str = "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity sig [MPa] 0.. \"Spannung\"\nchoice W: S235, S355\n\nblock Spannung: sig = F/A\n\npoint Entwurf: F = 50e1[N], A = 10[mm^2], W = S235  # erster\npoint Grenze: F = 2000[N]\n";
 
 #[derive(Clone, Default)]
 struct Speicher(std::sync::Arc<std::sync::Mutex<String>>);
@@ -190,7 +190,7 @@ fn ordner_mit(text: &str) -> Ordner {
 #[test]
 fn folge_und_widerspruch_im_gitter() {
     let ord = ordner_mit(
-        "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\npoint Passt: F = 500[N], A = 10[mm^2], sig = 50[MPa]\npoint Falsch: F = 500[N], A = 10[mm^2], sig = 60[MPa]\n",
+        "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity sig [MPa] 0.. \"Spannung\"\n\nblock Spannung: sig = F/A\n\npoint Passt: F = 500[N], A = 10[mm^2], sig = 50[MPa]\npoint Falsch: F = 500[N], A = 10[mm^2], sig = 60[MPa]\n",
     );
     let g = gitter(&ord);
     let sig = g.zeilen.iter().find(|z| z.art.name() == "sig").unwrap();
@@ -208,7 +208,7 @@ fn folge_und_widerspruch_im_gitter() {
 #[test]
 fn einstieg_schlaegt_fragen_vor() {
     let ord = ordner_mit(
-        "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\nquantity sig_zul [MPa] \"zulässige Spannung\"\n\nblock Spannung: sig = F/A\nblock Haelt: sig <= sig_zul\n\npoint Entwurf: F = 500[N], A = 10[mm^2], sig_zul = 100[MPa]\n",
+        "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity sig [MPa] 0.. \"Spannung\"\nquantity sig_zul [MPa] 0.. \"zulässige Spannung\"\n\nblock Spannung: sig = F/A\nblock Haelt: sig <= sig_zul\n\npoint Entwurf: F = 500[N], A = 10[mm^2], sig_zul = 100[MPa]\n",
     );
     let e = ord
         .bestand()
@@ -245,7 +245,7 @@ fn einstieg_schlaegt_fragen_vor() {
     );
     assert_eq!(e.luecke, None);
 
-    let ohne = ordner_mit("quantity F [N] \"Kraft\"\n");
+    let ohne = ordner_mit("quantity F [N] 0.. \"Kraft\"\n");
     let e = ohne
         .bestand()
         .einstieg(&protokoll::FragenAnfrage { datei: p("m.wn") })
@@ -257,7 +257,7 @@ fn einstieg_schlaegt_fragen_vor() {
     );
 }
 
-const KATALOG: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity d [mm] \"Durchmesser\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\ncatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nchoice Farbe: rot, blau\n\npoint Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
+const KATALOG: &str = "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity d [mm] 0.. \"Durchmesser\"\nquantity sig [MPa] 0.. \"Spannung\"\n\nblock Spannung: sig = F/A\n\ncatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nchoice Farbe: rot, blau\n\npoint Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
 
 fn katalogbefehl(ord: &Ordner, a: protokoll::Katalogaenderung, vorschau: bool) -> Befehlsergebnis {
     ord.befehl(&BefehlAnfrage {
@@ -408,7 +408,7 @@ fn kataloge_im_gitter_bearbeiten() {
 #[test]
 fn bauzustand_im_ebenenbild() {
     let o = ordner_mit(
-        "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\nquantity x [mm] \"Übrig\"\n\nblock Spannung: sig = F/A\n",
+        "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity sig [MPa] 0.. \"Spannung\"\nquantity x [mm] 0.. \"Übrig\"\n\nblock Spannung: sig = F/A\n",
     );
     let bild = o
         .bestand()

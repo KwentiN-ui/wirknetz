@@ -1335,27 +1335,42 @@ pub(crate) fn nachweismass(
     miss_seiten(loesung, links, rechts, &|| frage.blockname(block))
 }
 
-/// Ob ein Nachweis `links <= rechts` als Abstand bewertet wird (eine Größe mit Vorzeichen
-/// in den Seiten), sonst als Auslastung. `None`, wenn eine Größe kein Maß am Ort hat.
+/// Ob ein Nachweis `links <= rechts` als Abstand bewertet wird, sonst als Auslastung:
+/// Auslastung, wenn beide Seiten nach ihrer Bauart positiv sind ([`Ausdruck::ist_positiv`]
+/// über die positiven Größen). `None`, wenn eine Größe kein Maß am Ort hat.
 pub(crate) fn seiten_mit_abstand(
     loesung: &Loesung<'_, '_>,
     links: &Ausdruck,
     rechts: &Ausdruck,
 ) -> Option<bool> {
     let modell = loesung.ort().frage().modell();
-    let mut ports = BTreeSet::new();
-    links.sammle(&mut ports);
-    rechts.sammle(&mut ports);
-    let mut abstand = false;
-    for p in ports {
-        let mass = match (modell.feldrolle(p), loesung.mass(p)) {
+    let mut menge = BTreeSet::new();
+    links.sammle(&mut menge);
+    rechts.sammle(&mut menge);
+    let ports: Vec<GroesseId> = menge.into_iter().collect();
+    let mut masse = Vec::with_capacity(ports.len());
+    for &p in &ports {
+        masse.push(match (modell.feldrolle(p), loesung.mass(p)) {
             (Some(_), _) => Mass::von(modell.groesse(p)),
             (None, Some(m)) => m,
             (None, None) => return None,
-        };
-        abstand |= matches!(mass, Mass::Linear { .. });
+        });
     }
-    Some(abstand)
+    Some(abstand_aus(links, rechts, &ports, &masse))
+}
+
+/// Gemeinsame Regel für [`seiten_mit_abstand`] und das Maß eines Nachweises: Abstand, wenn
+/// eine Seite nicht nach ihrer Bauart positiv ist. `ports` und `masse` gehören paarweise
+/// zusammen.
+fn abstand_aus(links: &Ausdruck, rechts: &Ausdruck, ports: &[GroesseId], masse: &[Mass]) -> bool {
+    let positiv = |g: GroesseId| {
+        ports
+            .iter()
+            .position(|p| *p == g)
+            .and_then(|i| masse.get(i))
+            .is_some_and(|m| *m == Mass::Log)
+    };
+    !(links.ist_positiv(&positiv) && rechts.ist_positiv(&positiv))
 }
 
 /// Maß von `links <= rechts` am Ort. `name` nennt den Block in Fehlern.
@@ -1387,7 +1402,7 @@ fn miss_seiten(
         });
     }
     // Gleiche Regel wie `seiten_mit_abstand`.
-    let mit_abstand = masse.iter().any(|m| matches!(m, Mass::Linear { .. }));
+    let mit_abstand = abstand_aus(links, rechts, &ports, &masse);
     // Über Verläufe: Kennzahlen oder die ungünstigste Stelle.
     if let Some(seiten) = loesung.seiten_im_verlauf(links, rechts, !mit_abstand) {
         let Some((l, r, stelle)) = seiten.filter(|(l, r, _)| l.is_finite() && r.is_finite()) else {

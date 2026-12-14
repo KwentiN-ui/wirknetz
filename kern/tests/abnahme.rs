@@ -247,10 +247,10 @@ fn ort_lehnt_fehlende_und_nicht_positive_werte_ab() {
         .unwrap();
     assert_eq!(frage.anzahl_bloecke(), 1);
     let mut belegung = Belegung::aus_punkt(modell.punkt("Bezug").unwrap());
-    // Ohne Startwert für die Unbekannte m: Start bei 1.
+    // Ohne Startwert für die Unbekannte m (`0..`): Start bei 1 aus dem Bereich.
     let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
     pruefe_wert(&modell, &loesung, "m", 1.587);
-    assert_eq!(loesung.starts(), &[Start::Eins]);
+    assert_eq!(loesung.starts(), &[Start::Bereichsmitte]);
     belegung.setze(id(&modell, "m"), -1.0);
     assert!(matches!(
         Ort::neu(&frage, &belegung),
