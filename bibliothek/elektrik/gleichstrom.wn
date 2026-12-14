@@ -108,16 +108,16 @@ part r2:  Resistor      (p = r1.n, n = gnd.p)
 part rl:  Resistor      (p = r1.n, n = gnd.p)
 part inj: CurrentSource (p = r1.n, n = gnd.p)
 
-point Beispiel: src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
+point Example: src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
 
 question Divider de "Spannung und Leistung am belasteten Spannungsteiler" en "voltage and power at the loaded voltage divider"
     known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 0[A]
     find  r1.n.v, r1.p.i, rl.p.i, rl.P
-    start Beispiel
+    start Example
 end
 
 question Injection de "Mittelpunkt mit 1 mA Einspeisung" en "midpoint with 1 mA injection"
     known src.U = 10[V], r1.R = 1000[Ohm], r2.R = 1000[Ohm], rl.R = 2000[Ohm], inj.I = 1[mA]
     find  r1.n.v, r1.p.i
-    start Beispiel
+    start Example
 end

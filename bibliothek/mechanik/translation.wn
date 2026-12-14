@@ -64,6 +64,7 @@ component Force
     point Example: F = 100[N]
 
     symbol
+        line -100, 0, -60, 0
         line -60, 0, 40, 0
         polygon 40, -12, 70, 0, 40, 12 filled
         text 0, -30, 12 "{name}"
@@ -110,10 +111,10 @@ part k2:     Spring (a = k1.b)
 part k3:     Spring (a = k1.b, b = k2.b)
 part pull:   Force  (a = k2.b)
 
-point Beispiel: ground.s0 = 0[mm], rod.E = 210[GPa], rod.A = 100[mm^2], rod.L = 1000[mm], k1.c = 1[N/mm], k2.c = 1[N/mm], k3.c = 1[N/mm], pull.F = 100[N]
+point Example: ground.s0 = 0[mm], rod.E = 210[GPa], rod.A = 100[mm^2], rod.L = 1000[mm], k1.c = 1[N/mm], k2.c = 1[N/mm], k3.c = 1[N/mm], pull.F = 100[N]
 
 question Network de "Wie weit wandert das Ende des Federnetzes?" en "how far does the end of the spring network move?"
     known ground.s0 = 0[mm], rod.E = 210[GPa], rod.A = 100[mm^2], rod.L = 1000[mm], k1.c = 1[N/mm], k2.c = 1[N/mm], k3.c = 1[N/mm], pull.F = 100[N]
     find  rod.b.s, rod.sig, k1.b.s, k2.b.s, k2.b.F, k3.b.F, ground.a.F
-    start Beispiel
+    start Example
 end

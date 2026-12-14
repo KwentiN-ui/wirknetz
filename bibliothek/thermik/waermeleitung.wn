@@ -39,6 +39,7 @@ component HeatFlow
     symbol
         line -60, 0, 40, 0
         polygon 40, -12, 70, 0, 40, 12 filled
+        line 70, 0, 100, 0
         text 0, -30, 12 "{name}"
         text 0, 30, 11 "Q = {Q0}"
         port a: 100, 0
@@ -110,16 +111,16 @@ part conv_out: Convection       (a = wall.b)
 part outside:  FixedTemperature (a = conv_out.b)
 part sun:      HeatFlow         (a = wall.b)
 
-point Beispiel: inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
+point Example: inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
 
 question Loss de "Wärmeverlust und Oberflächentemperaturen" en "heat loss and surface temperatures"
     known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
     find  wall.a.Q, wall.a.T, wall.b.T
-    start Beispiel
+    start Example
 end
 
 question Sun de "Wie viel spart die Sonne auf der Außenseite?" en "how much does sunshine on the outside save?"
     known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 200[W]
     find  wall.a.Q, wall.b.T
-    start Beispiel
+    start Example
 end
