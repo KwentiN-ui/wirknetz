@@ -10,7 +10,7 @@
 //! um. Das SVG fängt keine Zeigerereignisse: Sie hängen an einer Fläche um die Streifen,
 //! deren Koordinaten zugleich die des Bilds sind (Blitz-tauglich, keine Messung im Browser).
 
-mod saetze;
+pub mod saetze;
 pub mod szene;
 
 use dioxus::prelude::*;
@@ -336,7 +336,7 @@ fn Schlauchschalter() -> Element {
     }
 }
 
-/// Die Streifen mit Fadenkreuz, darunter Spanne, Sätze und Zahlen.
+/// Die Streifen mit Fadenkreuz, darunter die Bedienzeile mit dem JSON-Export.
 #[component]
 fn Streifen() -> Element {
     let lage = Fragelage::hole();
@@ -396,6 +396,17 @@ fn Streifen() -> Element {
         (Abfrage::Da(Some(Ok(s))), true) if s.ueber == v.ueber => Some(s),
         _ => None,
     };
+    let json_daten = (v.clone(), schlauch.cloned());
+    let json_name = super::export::dateiname(&[
+        t!("verlauf", "plot"),
+        &v.gesucht
+            .iter()
+            .map(GroesseName::als_str)
+            .collect::<Vec<_>>()
+            .join("_"),
+        t!("ueber", "over"),
+        v.ueber.als_str(),
+    ]);
     let gezeigt: Vec<(usize, &GroesseName)> = v
         .gesucht
         .iter()
@@ -630,11 +641,11 @@ fn Streifen() -> Element {
                         StreifenSvg { nr: i, bild: b, x: x_zeiger, einheit_x: einheit_x.clone(), einheit_y: v.verzeichnis.groesse(&g).map_or(String::new(), |i| i.einheit.clone()), zieht: zeiger.is_some_and(|z| z.zieht) }
                     } else {
                         p { class: "leise",
-                            {t!(format!("{g}: Werte nicht positiv, kein logarithmisches Bild (lineare Achsen wählen oder die Zahlen lesen)."), format!("{g}: values not positive, no logarithmic picture (choose linear axes or read the numbers)."))}
+                            {t!(format!("{g}: Werte nicht positiv, kein logarithmisches Bild (lineare Achsen wählen oder als JSON exportieren)."), format!("{g}: values not positive, no logarithmic picture (choose linear axes or export as JSON)."))}
                         }
                     }
                     if i == 0 && weitere > 0 {
-                        p { class: "leise", {t!(format!("{weitere} weitere gesuchte Größen ohne Streifen (stehen in den Zahlen)."), format!("{weitere} more sought quantities without a strip (listed in the numbers)."))} }
+                        p { class: "leise", {t!(format!("{weitere} weitere gesuchte Größen ohne Streifen (stehen im JSON-Export)."), format!("{weitere} more sought quantities without a strip (included in the JSON export)."))} }
                     }
                 }
             }
@@ -662,12 +673,10 @@ fn Streifen() -> Element {
                     {t!("↺ Vorgabe", "↺ Default")}
                 }
             }
-        }
-        details { class: "verlauf-details",
-            summary { {t!("Legende, Sätze und Zahlen", "Legend, sentences and numbers")} }
-            p { class: "leise", {saetze::legende(szene::ueber_menge(v))} }
-            for (k, g) in v.gesucht.iter().enumerate() {
-                Zahlen { key: "{g}", antwort: v.clone(), k }
+            " "
+            super::export::JsonKnopf {
+                name: json_name,
+                daten: move |()| super::export::verlauf_json(&json_daten.0, json_daten.1.as_ref()),
             }
         }
     }
@@ -744,6 +753,7 @@ fn StreifenSvg(
             }
             for (i, m) in b.marken.iter().enumerate() {
                 g { key: "m{i}", class: m.art.klasse(),
+                    title { "{m.titel}" }
                     line { x1: m.x, y1: oben, x2: m.x, y2: unten }
                     text { x: m.text_x, y: m.text_y, "{m.text}" }
                 }
@@ -797,47 +807,5 @@ fn StreifenSvg(
                 }
             }
         }
-    }
-}
-
-/// Sätze und Zahlentabelle der k-ten Gesuchten.
-#[component]
-fn Zahlen(antwort: VerlaufAntwort, k: usize) -> Element {
-    let v = &antwort;
-    let Some(g) = v.gesucht.get(k) else {
-        return rsx! {};
-    };
-    let saetze = saetze::saetze(v, k);
-    let saetze::Tabelle {
-        koepfe,
-        zeilen,
-        hinweis,
-    } = saetze::tabelle(v, k);
-    rsx! {
-        h4 { "{g}" }
-        ul { class: "verlauf-saetze",
-            for (i, s) in saetze.into_iter().enumerate() {
-                li { key: "{i}", "{s}" }
-            }
-        }
-        div { class: "verlauf-zahlen",
-            table {
-                thead { tr {
-                    for (i, kopf) in koepfe.into_iter().enumerate() {
-                        th { key: "{i}", "{kopf}" }
-                    }
-                } }
-                tbody {
-                    for (i, zellen) in zeilen {
-                        tr { key: "{i}", class: if i == v.ort { "ort" },
-                            for (j, zelle) in zellen.into_iter().enumerate() {
-                                td { key: "{j}", class: "zahl", "{zelle}" }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        p { class: "leise", "{hinweis}" }
     }
 }

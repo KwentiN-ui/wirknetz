@@ -206,6 +206,15 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                     let s = szene::laufszene(bild, v, breite, &beiwerk);
                     let knapp = szene::knappe_buckel(bild);
                     let weitere = weitere_verlaeufe(bild, v);
+                    let json_daten = (
+                        bild.clone(),
+                        v.clone(),
+                        lauf_band.cloned().zip(band_gilt.map(|b| b.kasten.clone())),
+                    );
+                    let json_name = super::export::dateiname(&[
+                        t!("verlaeufe_ueber", "plots_over"),
+                        bild.lauf.als_str(),
+                    ]);
                     rsx! {
                         div { key: "{bild.lauf}", class: "lauf-bild",
                             h3 { {t!(format!("Verlauf über {}", szene::benannt(v, &bild.lauf)), format!("Plot over {}", szene::benannt(v, &bild.lauf)))} }
@@ -228,6 +237,16 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                                 }
                             }
                             LaufSvg { szene: s, lauf: bild.lauf.clone() }
+                            p { class: "spanne-zeile",
+                                super::export::JsonKnopf {
+                                    name: json_name,
+                                    daten: move |()| super::export::lauf_json(
+                                        &json_daten.0,
+                                        &json_daten.1,
+                                        json_daten.2.as_ref().map(|(l, k)| (l, k.as_slice())),
+                                    ),
+                                }
+                            }
                             for (i, k) in knapp.into_iter().enumerate() {
                                 p { key: "{i}", class: "leise", "⚠ {k}" }
                             }

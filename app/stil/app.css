@@ -507,7 +507,6 @@ svg.verlauf-svg .kreuz-grund { fill: var(--grund); opacity: 0.85; }
 .spanne-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.2rem 0; font-size: 12px; }
 input.spanne { width: 6rem; min-height: 24px; }
 .verlauf-details summary { cursor: pointer; font-size: 12px; color: var(--leise); }
-.verlauf-saetze { margin: 0.2rem 0; padding-left: 1.2rem; font-size: 12px; }
 .verlauf-zahlen { overflow-x: auto; }
 .verlauf-zahlen table { border-collapse: collapse; font-size: 12px; }
 .verlauf-zahlen th, .verlauf-zahlen td { padding: 0.1rem 0.5rem; text-align: right; border-bottom: 1px solid var(--linie-leise); }
@@ -697,6 +696,8 @@ button.rollenzahl.an { border-color: var(--akzent); background: var(--grund); }
 .sichten .anzahl { font-size: 11px; }
 .groessen-liste { max-height: min(55vh, 36rem); overflow-y: auto; border: 1px solid var(--linie-leise); border-radius: var(--r-klein) var(--r-klein) 0 0; background: var(--grund); }
 .groessen-liste .teilgruppe-kopf { position: sticky; top: 0; z-index: 1; background: var(--flaeche); margin: 0; padding: 0.15rem 0.35rem; }
+/* Offenes „setze ▾“-Menü: Seine Kopfzeile liegt über den folgenden (sticky) Köpfen. */
+.groessen-liste .teilgruppe-kopf.menue-offen { z-index: 30; }
 .groessen-griff { height: 7px; margin-top: -1px; cursor: ns-resize; border: 1px solid var(--linie-leise); border-top: 0; border-radius: 0 0 var(--r-klein) var(--r-klein); background: linear-gradient(var(--blass), var(--blass)) center / 24px 1px no-repeat, var(--flaeche); }
 .groessen-griff:hover { background-color: var(--flaeche-2); }
 .frage.zieht { cursor: ns-resize; user-select: none; }
