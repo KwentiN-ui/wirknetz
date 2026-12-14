@@ -9,8 +9,8 @@ use std::collections::HashMap;
 
 use protokoll::{
     Auslegungsfall, Bereichsangabe, BestesAnfrage, BlockName, DateiPfad, Eintrag, Frage,
-    GespeicherteFrage, Grenzen, GroesseName, Kastenstelle, ModellName, Optimiert, PunktInfo, Rolle,
-    Suchvorgabe, Zielrichtung,
+    GespeicherteFrage, Grenzen, GroesseName, Kastenstelle, Kennung, ModellName, Optimiert,
+    PunktInfo, Rolle, Suchvorgabe, Zielrichtung,
 };
 
 /// Die Rolle einer Größe, wie sie die Tabelle wählt (ohne Wert).
@@ -495,6 +495,30 @@ impl Fragestand {
             self.eintrag(&v.ueber)
                 .is_some_and(|e| matches!(e.rolle, Rolle::Bekannt(_)))
         })
+    }
+
+    /// Nimmt aus Frage und Vorgabe der Suche, was `weg` nennt (was es im Modell nicht mehr
+    /// gibt, siehe `dienst::Bestand::verschwunden`).
+    pub fn ohne(&mut self, weg: &[Kennung]) {
+        for k in weg {
+            match k {
+                Kennung::Groesse(g) => {
+                    self.entferne(g);
+                    for f in &mut self.vorgabe.auslegungsfaelle {
+                        f.werte.retain(|(n, _)| n != g);
+                    }
+                }
+                Kennung::Block(b) => self.entferne_nachweis(b),
+                Kennung::Punkt(p) => {
+                    if self.frage.start.as_ref() == Some(p) {
+                        self.frage.start = None;
+                    }
+                }
+                Kennung::Auswahl(a) => self.frage.wahlen.retain(|w| &w.auswahl != a),
+                Kennung::Zeile(w) => self.frage.wahlen.retain(|x| x != w),
+                Kennung::Modell(_) | Kennung::Reihe(_) => {}
+            }
+        }
     }
 
     /// Nimmt einen Nachweis auf (höchstens einmal).

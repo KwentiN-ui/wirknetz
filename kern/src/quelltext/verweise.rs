@@ -178,70 +178,203 @@ fn ohne_texte(text: &str) -> String {
     aus
 }
 
-/// Der Entwurf ohne jeden Eintrag, der `ziel` oder etwas darin nennt, und die Namen der
-/// weggenommenen Einträge.
-fn ohne_ziel(e: &Frageentwurf, ziel: &str) -> (Frageentwurf, Vec<String>) {
-    let mut weg = Vec::new();
-    let mut behalte = |n: &str| {
-        let t = trifft(&gefaltet(n.trim()), ziel);
-        if t {
-            weg.push(n.trim().to_owned());
+/// Ein Name, den eine gespeicherte Frage nennt, mit der Rolle, in der er dasteht.
+#[derive(Debug, Clone, Copy)]
+enum Fragename<'a> {
+    /// Eine Größe (`known`, `find`, `range`, `goal`, …).
+    Groesse(&'a str),
+    /// Ein Block unter `checks`.
+    Nachweis(&'a str),
+    /// Eine Wahl unter `pick`: Auswahl und Zeile.
+    Wahl(&'a str, &'a str),
+}
+
+impl Fragename<'_> {
+    /// Der Name, wie er in der Rückmeldung steht.
+    fn text(self) -> String {
+        match self {
+            Self::Groesse(n) | Self::Nachweis(n) => n.trim().to_owned(),
+            Self::Wahl(a, z) => format!("{} {}", a.trim(), z.trim()),
         }
-        !t
+    }
+}
+
+/// Der Entwurf ohne jeden Eintrag, den `behalte` verwirft, und die Namen der
+/// weggenommenen Einträge (ein Name, der in mehreren Zeilen steht, einmal).
+fn filtere(
+    e: &Frageentwurf,
+    mut behalte: impl FnMut(Fragename<'_>) -> bool,
+) -> (Frageentwurf, Vec<String>) {
+    let mut weg: Vec<String> = Vec::new();
+    let mut pruefe = |n: Fragename<'_>| {
+        let ja = behalte(n);
+        if !ja {
+            let t = n.text();
+            if !weg.contains(&t) {
+                weg.push(t);
+            }
+        }
+        ja
     };
+    let mut g = |n: &str| pruefe(Fragename::Groesse(n));
+    let bekannt = e.bekannt.iter().filter(|(n, _)| g(n)).cloned().collect();
+    let bereiche = e.bereiche.iter().filter(|(n, _)| g(n)).cloned().collect();
+    let streuungen = e.streuungen.iter().filter(|(n, _)| g(n)).cloned().collect();
+    let konstanten = e.konstanten.iter().filter(|n| g(n)).cloned().collect();
+    let gesucht = e.gesucht.iter().filter(|n| g(n)).cloned().collect();
+    let ziel = e.ziel.clone().filter(|(n, _)| g(n));
+    let optimiert = e.optimiert.iter().filter(|(n, _)| g(n)).cloned().collect();
+    let auslegungsfaelle = e
+        .auslegungsfaelle
+        .iter()
+        .map(|(f, werte)| {
+            (
+                f.clone(),
+                werte.iter().filter(|(n, _)| g(n)).cloned().collect(),
+            )
+        })
+        .collect();
+    let nachweise = e
+        .nachweise
+        .iter()
+        .filter(|n| pruefe(Fragename::Nachweis(n)))
+        .cloned()
+        .collect();
+    let wahlen = e
+        .wahlen
+        .iter()
+        .filter(|(a, z)| pruefe(Fragename::Wahl(a, z)))
+        .cloned()
+        .collect();
     let neu = Frageentwurf {
-        bekannt: e
-            .bekannt
-            .iter()
-            .filter(|(n, _)| behalte(n))
-            .cloned()
-            .collect(),
-        bereiche: e
-            .bereiche
-            .iter()
-            .filter(|(n, _)| behalte(n))
-            .cloned()
-            .collect(),
-        streuungen: e
-            .streuungen
-            .iter()
-            .filter(|(n, _)| behalte(n))
-            .cloned()
-            .collect(),
-        konstanten: e
-            .konstanten
-            .iter()
-            .filter(|n| behalte(n))
-            .cloned()
-            .collect(),
-        gesucht: e.gesucht.iter().filter(|n| behalte(n)).cloned().collect(),
-        nachweise: e.nachweise.iter().filter(|n| behalte(n)).cloned().collect(),
-        wahlen: e
-            .wahlen
-            .iter()
-            .filter(|(n, _)| behalte(n))
-            .cloned()
-            .collect(),
-        ziel: e.ziel.clone().filter(|(n, _)| behalte(n)),
-        optimiert: e
-            .optimiert
-            .iter()
-            .filter(|(n, _)| behalte(n))
-            .cloned()
-            .collect(),
-        auslegungsfaelle: e
-            .auslegungsfaelle
-            .iter()
-            .map(|(f, werte)| {
-                (
-                    f.clone(),
-                    werte.iter().filter(|(n, _)| behalte(n)).cloned().collect(),
-                )
-            })
-            .collect(),
+        bekannt,
+        bereiche,
+        streuungen,
+        konstanten,
+        gesucht,
+        nachweise,
+        wahlen,
+        ziel,
+        optimiert,
+        auslegungsfaelle,
         ..e.clone()
     };
     (neu, weg)
+}
+
+/// Der Entwurf ohne jeden Eintrag, der `ziel` oder etwas darin nennt, und die Namen der
+/// weggenommenen Einträge.
+fn ohne_ziel(e: &Frageentwurf, ziel: &str) -> (Frageentwurf, Vec<String>) {
+    filtere(e, |n| match n {
+        Fragename::Groesse(n) | Fragename::Nachweis(n) | Fragename::Wahl(n, _) => {
+            !trifft(&gefaltet(n.trim()), ziel)
+        }
+    })
+}
+
+/// Was eine gespeicherte Frage nennt, das es im Modell nicht gibt, nach ihren Hindernissen.
+#[derive(Default)]
+struct Fehlend {
+    groessen: Vec<String>,
+    nachweise: Vec<String>,
+    punkt: bool,
+    auswahlen: Vec<String>,
+    zeilen: Vec<(String, String)>,
+}
+
+impl Fehlend {
+    fn von(f: &crate::GespeicherteFrage) -> Self {
+        use crate::bild::Hinweisursache;
+        use crate::frage::Fragehindernis as H;
+        let gf = |n: &str| gefaltet(n.trim()).into_owned();
+        let zeile = |z: &str| gefaltet(z.trim().trim_matches('"')).into_owned();
+        let mut aus = Self::default();
+        for h in f.hindernisse() {
+            let Hinweisursache::Frage { hindernis, .. } = &h.ursache else {
+                continue;
+            };
+            match hindernis {
+                H::UnbekannteGroesse { name } => aus.groessen.push(gf(name)),
+                H::UnbekannterNachweis { name } => aus.nachweise.push(gf(name)),
+                H::UnbekannterPunkt { .. } => aus.punkt = true,
+                H::UnbekannteAuswahl { name } => aus.auswahlen.push(gf(name)),
+                H::UnbekannteZeile { auswahl, zeile: z } => {
+                    aus.zeilen.push((gf(auswahl), zeile(z)));
+                }
+                _ => {}
+            }
+        }
+        aus
+    }
+
+    fn ist_leer(&self) -> bool {
+        self.groessen.is_empty()
+            && self.nachweise.is_empty()
+            && !self.punkt
+            && self.auswahlen.is_empty()
+            && self.zeilen.is_empty()
+    }
+
+    fn behalte(&self, n: Fragename<'_>) -> bool {
+        let gf = |n: &str| gefaltet(n.trim()).into_owned();
+        match n {
+            Fragename::Groesse(n) => !self.groessen.contains(&gf(n)),
+            Fragename::Nachweis(n) => !self.nachweise.contains(&gf(n)),
+            Fragename::Wahl(a, z) => {
+                let (a, z) = (gf(a), gefaltet(z.trim().trim_matches('"')).into_owned());
+                !self.auswahlen.contains(&a) && !self.zeilen.iter().any(|w| w.0 == a && w.1 == z)
+            }
+        }
+    }
+}
+
+impl Quelltext {
+    /// Nimmt aus den gespeicherten Fragen der Datei, was es im Modell nicht (mehr) gibt:
+    /// Größen, Nachweise, den Startpunkt, Auswahlen und Zeilen, etwa nach dem Löschen oder
+    /// Umbenennen in der Codeansicht. Gibt je weggenommenem Eintrag Frage und Name. Nur
+    /// bei einem Text ohne Lesefehler (sonst fehlen Elemente nur, weil sie fehlerhaft sind).
+    pub fn raeume_fragen(&mut self) -> Vec<(String, String)> {
+        let mut weg: Vec<(String, String)> = Vec::new();
+        // Ein Hindernis kann ein anderes verdecken: bis nichts mehr geht, höchstens ein paar
+        // Runden.
+        for _ in 0..4 {
+            let gelesen = self.modell();
+            if !gelesen.fehler.is_empty() {
+                break;
+            }
+            let Some(modell) = gelesen.modell else {
+                break;
+            };
+            let mut weiter = false;
+            for f in modell.fragen() {
+                if f.stelle().name.datei != crate::textstelle::Datei::HAUPT {
+                    continue;
+                }
+                let fehlt = Fehlend::von(f);
+                if fehlt.ist_leer() {
+                    continue;
+                }
+                let Some(alt) = self.frage_entwurf(f.name()) else {
+                    continue;
+                };
+                let (mut neu, mut namen) = filtere(&alt, |n| fehlt.behalte(n));
+                if fehlt.punkt
+                    && let Some(p) = neu.start.take()
+                {
+                    namen.push(p.trim().to_owned());
+                }
+                if namen.is_empty() || self.setze_frage(&neu).is_err() {
+                    continue;
+                }
+                weiter = true;
+                weg.extend(namen.into_iter().map(|n| (f.name().to_owned(), n)));
+            }
+            if !weiter {
+                break;
+            }
+        }
+        weg
+    }
 }
 
 #[cfg(test)]

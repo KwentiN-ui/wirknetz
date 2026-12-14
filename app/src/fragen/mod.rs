@@ -9,6 +9,7 @@
 
 mod abschnitt;
 mod antwort;
+mod aufraeumen;
 mod band;
 mod bestes;
 mod bild;

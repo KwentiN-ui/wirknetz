@@ -1984,6 +1984,21 @@ fn eins(
             q.setze_frage(&entwurf).map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("frage:{wunsch}"))))
         }
+        Befehl::FragenAufraeumen => {
+            if im_baustein {
+                return Err(abgelehnt(t!(
+                    "Fragen stehen auf der obersten Ebene einer Datei.",
+                    "Questions are on the top level of a file."
+                )));
+            }
+            let weg = q.raeume_fragen();
+            if weg.is_empty() {
+                return Err(Befehlsergebnis::Unveraendert.into());
+            }
+            let mut a = einzeln(q, None);
+            a.hinweis = aufgeraeumt_satz(&weg);
+            Ok(a)
+        }
         Befehl::Ersetzen {
             zeile,
             spalte,
@@ -2369,6 +2384,28 @@ fn entfernen_angebot(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<F
         text: format!("{name} entfernen"),
         befehl: Befehl::Entfernen(vec![format!("groesse:{name}")]),
     })
+}
+
+/// Was aus den gespeicherten Fragen genommen wurde, als Satz je Frage.
+fn aufgeraeumt_satz(weg: &[(String, String)]) -> String {
+    let mut fragen: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (frage, name) in weg {
+        match fragen.iter_mut().find(|(f, _)| f == frage) {
+            Some((_, namen)) => namen.push(name),
+            None => fragen.push((frage, vec![name])),
+        }
+    }
+    fragen
+        .into_iter()
+        .map(|(frage, namen)| {
+            let liste = namen.join(", ");
+            t!(
+                format!("Aus der gespeicherten Frage {frage} entfernt: {liste}."),
+                format!("Removed from saved question {frage}: {liste}.")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Was beim Entfernen mitging, als Satz.
