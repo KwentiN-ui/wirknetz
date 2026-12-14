@@ -50,6 +50,7 @@ pub mod kurzreferenz;
 mod lauf;
 mod projekt;
 mod rechengang;
+mod tabellen;
 mod teilform;
 mod varianten;
 mod verlauf;
@@ -149,6 +150,10 @@ pub use projekt::{
 pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, Grund, Gueltigkeit, Naeherung, Paar, RechengangAnfrage,
     RechengangAntwort, Schritt, Term,
+};
+pub use tabellen::{
+    Spaltenart, Spaltenwahl, Tabellenreihe, Variantenanfrage, Variantenliste, Variantenspalte,
+    Variantentabelle, Variantenzelle,
 };
 pub use teilform::{Teilauswahl, Teilfeld, Teilform, TeilformAnfrage, Teilnachweis};
 pub use varianten::{
