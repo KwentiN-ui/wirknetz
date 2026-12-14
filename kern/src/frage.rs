@@ -529,6 +529,19 @@ pub enum Fragehindernis {
         /// Das andere Wort.
         wort: Fragewort,
     },
+    /// Hinter einer Teilmenge steht der Name einer Variantentabelle oder Größe: Glieder
+    /// nach einer Teilmenge lesen sich als weitere Zeilen, eine neue Achse braucht eine
+    /// eigene Zeile desselben Worts.
+    NeueAchseNachTeilmenge {
+        /// Die Tabelle mit der Teilmenge.
+        auswahl: String,
+        /// Der Name, der als Zeile gelesen wurde.
+        name: String,
+        /// `true`, wenn der Name eine Variantentabelle ist, sonst eine Größe.
+        tabelle: bool,
+        /// `range` oder `optimize`.
+        wort: Fragewort,
+    },
     /// Eine stetige Größe unter `range` zusammen mit diskreten Achsen: noch nicht
     /// unterstützt.
     BereichGemischt {
@@ -686,6 +699,25 @@ impl fmt::Display for Fragehindernis {
                 "\"{name}\" is also under `{wort}`; an axis is under at most one of the \
                  words `known`, `range`, `optimize`"
             ),
+            Self::NeueAchseNachTeilmenge {
+                auswahl,
+                name,
+                tabelle,
+                wort,
+            } => {
+                let (art_de, art_en) = if *tabelle {
+                    ("eine Variantentabelle", "a variant table")
+                } else {
+                    ("eine Größe", "a quantity")
+                };
+                schreibe!(
+                    f,
+                    "\"{name}\" ist {art_de}, keine Zeile von \"{auswahl}\"; nach einer \
+                     Teilmenge beginnt eine neue Achse in einer neuen Zeile `{wort}`",
+                    "\"{name}\" is {art_en}, not a row of \"{auswahl}\"; after a subset a \
+                     new axis starts on a new line `{wort}`"
+                )
+            }
             Self::BereichGemischt { name } => schreibe!(
                 f,
                 "die stetige Größe \"{name}\" unter `range` zusammen mit Tabellen oder \
@@ -1578,7 +1610,12 @@ impl<'a> Bau<'_, '_, '_, '_> {
     /// Zeilen oder die genannten) oder eine Größe mit Wertemenge (ihre Werte in der Spanne,
     /// ohne Spanne alle). [`Achsenlesung::Stetig`] für eine stetige oder unbekannte Größe:
     /// Dann gilt das Bisherige.
-    fn achse(&mut self, frei: &Frei<'a>, unlesbar: Roh<'a>) -> Result<Achsenlesung, Abbruch> {
+    fn achse(
+        &mut self,
+        frei: &Frei<'a>,
+        wort: Fragewort,
+        unlesbar: Roh<'a>,
+    ) -> Result<Achsenlesung, Abbruch> {
         let hindert_achse = |bau: &mut Self, fehler: AchsenFehler| {
             bau.hindert(frei.name, Fragehindernis::Achse { fehler });
             Ok(Achsenlesung::Erledigt)
@@ -1602,13 +1639,23 @@ impl<'a> Bau<'_, '_, '_, '_> {
                 if let Some(n) = self.modell.auswahl(auswahl).and_then(|t| t.zeile(name)) {
                     nummern.push(n);
                 } else {
-                    self.hindert(
-                        zeile,
+                    let ist_tabelle = self.modell.auswahl_id(name).is_some();
+                    let hindernis = if zeile == name
+                        && (ist_tabelle || self.modell.groesse_id(name).is_some())
+                    {
+                        Fragehindernis::NeueAchseNachTeilmenge {
+                            auswahl: frei.name.to_owned(),
+                            name: name.to_owned(),
+                            tabelle: ist_tabelle,
+                            wort,
+                        }
+                    } else {
                         Fragehindernis::UnbekannteZeile {
                             auswahl: frei.name.to_owned(),
                             zeile: name.to_owned(),
-                        },
-                    );
+                        }
+                    };
+                    self.hindert(zeile, hindernis);
                     heil = false;
                 }
             }
@@ -1876,7 +1923,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     }
-                    match self.achse(&frei, unlesbar())? {
+                    match self.achse(&frei, Fragewort::Bereich, unlesbar())? {
                         Achsenlesung::Stetig => {}
                         Achsenlesung::Erledigt => continue,
                         Achsenlesung::Achse(achse) => {
@@ -2065,7 +2112,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     }
-                    match self.achse(&frei, unlesbar())? {
+                    match self.achse(&frei, Fragewort::Optimiere, unlesbar())? {
                         Achsenlesung::Stetig => {}
                         Achsenlesung::Erledigt => continue,
                         Achsenlesung::Achse(achse) => {

@@ -461,6 +461,10 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Einheit ergänzen: „{neu}“"),
             format!("Add unit: “{neu}”")
         ),
+        Ersetzungsart::NeueAchsenzeile => t!(
+            format!("Neue Achse in eigener Zeile: „{}“", neu.trim()),
+            format!("New axis on its own line: “{}”", neu.trim())
+        ),
         Ersetzungsart::BereichEntfernen => t!(
             format!(
                 "Bereich „{}“ entfernen: null und negative Werte erlauben",

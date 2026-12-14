@@ -822,7 +822,7 @@ fn abnahme_11_je_fehler_ein_test() {
     let ganz = GRUND.replace("quantity y [1] 0.1..10", "quantity y [1] 1..10 integer");
     assert!(matches!(
         fehler(&ganz, &["s"], "s", &["y"], &xy),
-        BestesFehler::FreieDiskret { name } if name == "y"
+        BestesFehler::FreieIstAchse { name, .. } if name == "y"
     ));
     let getrennt = format!("{GRUND}quantity z [1] 0.1..10\nquantity t [1]\nblock T: t = 2*z\n");
     assert!(matches!(
