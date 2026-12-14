@@ -1,7 +1,10 @@
 //! Unten der Verlauf: die gesuchten Größen über einer bekannten Größe, je gesuchter ein
 //! Streifen über derselben x-Achse. Das Fadenkreuz folgt dem Zeiger über alle Streifen und
-//! nennt die Werte dort; ein Klick (oder Ziehen und Loslassen) setzt die bekannte Größe auf
-//! diesen Wert, und die Antwort rechnet dort.
+//! nennt die Werte dort; ein Klick setzt die bekannte Größe auf diesen Wert, und die
+//! Antwort rechnet dort. Wie in einem Plot zum Anfassen ändert man den Ausschnitt der
+//! x-Achse direkt: Ziehen im Bild verschiebt ihn, Ziehen an der x-Achse (oder das Rad dort,
+//! im Bild mit Strg) zoomt, ein Doppelklick auf die Achse stellt die Vorgabe wieder her. Der
+//! Verlauf wird dann für den neuen Ausschnitt gerechnet.
 //!
 //! Gezeichnet wird aus [`szene::Streifenbild`] (rein, getestet); die Ansicht setzt es in SVG
 //! um. Das SVG fängt keine Zeigerereignisse: Sie hängen an einer Fläche um die Streifen,
@@ -15,7 +18,7 @@ use protokoll::{FrageFehler, GroesseName, Schlauchantwort, VerlaufAnfrage, Verla
 
 use super::{Fragelage, daten};
 use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
-use crate::feld::Eingabefeld;
+use crate::diagramm::Achse;
 use szene::{Beiwerk, Rahmen, Streifenbild};
 
 /// Höchstzahl der Streifen; die übrigen gesuchten Größen nennt ein Satz.
@@ -28,8 +31,26 @@ const SCHLAUCH_STELLEN: usize = 13;
 pub struct Zeiger {
     /// Pixelspalte (gleich für alle Streifen).
     pub px: f64,
-    /// Ob die Taste gedrückt ist (beim Loslassen wird gesetzt).
+    /// Ob die Taste gedrückt ist (beim Loslassen ohne Ziehen wird gesetzt).
     pub zieht: bool,
+    /// Ob der Zeiger über der Beschriftung der x-Achse steht (dort zoomt Ziehen).
+    pub auf_achse: bool,
+}
+
+/// Ein Druck auf die Streifen: Klick (setzt den Wert), Verschieben oder Zoomen des
+/// Ausschnitts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Geste {
+    /// An der x-Achse gedrückt: Ziehen zoomt; sonst verschiebt es.
+    pub zoomt: bool,
+    /// Pixelspalte beim Drücken.
+    pub ab: f64,
+    /// Die x-Achse beim Drücken.
+    pub lx: Achse,
+    /// Rechte Kante der Zeichenfläche.
+    pub rechts: f64,
+    /// Ob über die Schwelle gezogen wurde (dann kein Klick mehr).
+    pub bewegt: bool,
 }
 
 /// Zustand des Verlaufs im Fenster (überlebt Sprach- und Vorwahlwechsel).
@@ -51,6 +72,12 @@ pub struct Verlaufszustand {
     pub zeiger: Signal<Option<Zeiger>>,
     /// Gemessene Breite der Streifen.
     pub breite: Signal<f64>,
+    /// Gemessene Höhe der Streifen (unten liegt die Beschriftung der x-Achse).
+    pub hoehe: Signal<f64>,
+    /// Der laufende Druck auf die Streifen.
+    pub geste: Signal<Option<Geste>>,
+    /// Der Ausschnitt während des Ziehens (erst beim Loslassen in die Frage).
+    pub vorschau: Signal<Option<(f64, f64)>>,
 }
 
 impl Verlaufszustand {
@@ -66,6 +93,9 @@ impl Verlaufszustand {
             schlauch: Rechnung::neu(),
             zeiger: Signal::new(None),
             breite: Signal::new(szene::BREITE_VORGABE),
+            hoehe: Signal::new(0.0),
+            geste: Signal::new(None),
+            vorschau: Signal::new(None),
         }
     }
 }
@@ -108,13 +138,14 @@ pub fn VerlaufUnten() -> Element {
             let o = lage.offen()?;
             let s = lage.stand()?;
             let w = s.verlaufswahl()?.clone();
+            let spanne = s.verlaufsspanne();
             s.frage.sucht_etwas().then(|| {
                 (
                     o.ordner,
                     VerlaufAnfrage {
                         frage: s.frage,
                         ueber: w.ueber,
-                        spanne: w.spanne,
+                        spanne,
                     },
                     lage.ordnerstand(),
                 )
@@ -335,6 +366,12 @@ fn Streifen() -> Element {
     let linear = (z.linear)();
     let breite = (z.breite)().max(LINKS_MIN);
     let blass = z.blass.read();
+    // Der Ausschnitt der x-Achse: beim Ziehen die Vorschau, sonst der der Frage.
+    let gewaehlt = lage
+        .stand()
+        .and_then(|s| s.verlaufswahl().and_then(|w| w.sicht))
+        .map(|s| (s.von, s.bis));
+    let sicht = (z.vorschau)().or(gewaehlt);
     let bereich = match &*fz.bereich.ergebnis.read() {
         Abfrage::Da(Some(Ok(a))) => {
             a.baender
@@ -392,6 +429,7 @@ fn Streifen() -> Element {
                             .collect()
                     })
                     .unwrap_or_default(),
+                sicht,
             };
             (g.clone(), szene::streifenbild(v, k, r, linear, &beiwerk))
         })
@@ -405,6 +443,9 @@ fn Streifen() -> Element {
     let ueber_name = v.ueber.clone();
     let mut zeiger_signal = z.zeiger;
     let mut breite_signal = z.breite;
+    let mut hoehe_signal = z.hoehe;
+    let mut geste_signal = z.geste;
+    let mut vorschau = z.vorschau;
     let setzen = {
         let lage0 = lage0.clone();
         let ueber_name = ueber_name.clone();
@@ -416,6 +457,69 @@ fn Streifen() -> Element {
             let g = ueber_name.clone();
             lage.aendere(move |s| s.setze_wert(&g, text));
         }
+    };
+    // Über einer positiven Größe (oder einer Wertemenge) rechnet der Kern in Faktoren um den
+    // Ort; der Ausschnitt bleibt im Bereich der Größe.
+    let faktoren = szene::ueber_menge(v) || szene::mass_x(v) == crate::diagramm::Mass::Log;
+    let (g_unten, g_oben) = v
+        .verzeichnis
+        .groesse(&v.ueber)
+        .and_then(|g| g.bereich)
+        .map_or((None, None), |g| (g.unten, g.oben));
+    let begrenze = move |mass, roh: (f64, f64)| {
+        let (mut a, b) = szene::begrenzt(mass, roh, g_unten, g_oben)?;
+        if faktoren && a <= 0.0 {
+            a = b * 1e-3;
+        }
+        Some((a, b))
+    };
+    let ausschnitt = move |g: Geste, px: f64| {
+        let roh = if g.zoomt {
+            szene::gezoomt(g.lx, g.rechts, g.ab, ((px - g.ab) / ZOOM_PIXEL).exp())
+        } else {
+            szene::verschoben(g.lx, g.rechts, px - g.ab)
+        };
+        begrenze(g.lx.mass, roh)
+    };
+    let uebernehmen = {
+        let g = ueber_name.clone();
+        move |b: Option<(f64, f64)>| {
+            let g = g.clone();
+            let sicht = b.map(|(von, bis)| super::zustand::Sicht { von, bis, faktoren });
+            lage.aendere(move |s| s.setze_sicht(&g, sicht));
+        }
+    };
+    // Ende eines Drucks: nach Ziehen den Ausschnitt in die Frage, sonst (im Bild) setzen.
+    let loslassen = {
+        let uebernehmen = uebernehmen.clone();
+        move |px: Option<f64>| {
+            let Some(g) = geste_signal.take() else {
+                return;
+            };
+            if g.bewegt {
+                if let Some(b) = vorschau.take() {
+                    uebernehmen(Some(b));
+                }
+            } else if let (false, Some(px)) = (g.zoomt, px) {
+                setzen(px);
+            }
+        }
+    };
+    let auf_achse = move |y: f64| {
+        let h = *hoehe_signal.peek();
+        h > 0.0 && y > h - szene::UNTEN
+    };
+    let lx0 = lage0.as_ref().map(|l| (l.lx, l.rechts));
+    let klasse = match (*z.geste.read(), zeiger) {
+        (Some(g), _) if g.bewegt && !g.zoomt => "streifen-gitter schiebt",
+        (Some(g), _) if g.zoomt => "streifen-gitter auf-achse",
+        (None, Some(p)) if p.auf_achse => "streifen-gitter auf-achse",
+        _ => "streifen-gitter",
+    };
+    let klasse = if veraltet {
+        format!("{klasse} blass")
+    } else {
+        klasse.to_owned()
     };
     // Gesuchte, deren Zahl in der Antwort eine Näherung um den Bezug ist: der Verlauf
     // rechnet um denselben Bezug, also trägt ihr Streifen die Kennzeichnung.
@@ -442,33 +546,81 @@ fn Streifen() -> Element {
             p { class: "meldung fehler", "{f}" }
         }
         div {
-            class: if veraltet { "streifen-gitter blass" } else { "streifen-gitter" },
+            class: "{klasse}",
             onresize: move |e| {
-                if let Ok(s) = e.get_content_box_size()
-                    && s.width > 0.0
-                    && (*breite_signal.peek() - s.width).abs() > 0.5
-                {
-                    breite_signal.set(s.width);
+                if let Ok(s) = e.get_content_box_size() {
+                    if s.width > 0.0 && (*breite_signal.peek() - s.width).abs() > 0.5 {
+                        breite_signal.set(s.width);
+                    }
+                    if (*hoehe_signal.peek() - s.height).abs() > 0.5 {
+                        hoehe_signal.set(s.height);
+                    }
                 }
             },
             onpointerdown: move |e| {
                 e.prevent_default();
                 let p = crate::zeiger::schirmpunkt(e.data().as_ref());
-                zeiger_signal.set(Some(Zeiger { px: p.x, zieht: true }));
+                let achse = auf_achse(p.y);
+                if let Some((lx, rechts)) = lx0 {
+                    geste_signal.set(Some(Geste { zoomt: achse, ab: p.x, lx, rechts, bewegt: false }));
+                }
+                zeiger_signal.set(Some(Zeiger { px: p.x, zieht: !achse, auf_achse: achse }));
             },
             onpointermove: move |e| {
                 let p = crate::zeiger::schirmpunkt(e.data().as_ref());
-                let zieht = zeiger_signal.peek().is_some_and(|z| z.zieht);
-                zeiger_signal.set(Some(Zeiger { px: p.x, zieht }));
-            },
-            onpointerup: move |e| {
-                let p = crate::zeiger::schirmpunkt(e.data().as_ref());
-                if zeiger_signal.peek().is_some_and(|z| z.zieht) {
-                    setzen(p.x);
+                let laeuft = *geste_signal.peek();
+                if let Some(mut g) = laeuft {
+                    if !g.bewegt && (p.x - g.ab).abs() > crate::zeiger::ZIEH_SCHWELLE {
+                        g.bewegt = true;
+                        geste_signal.set(Some(g));
+                    }
+                    if g.bewegt {
+                        vorschau.set(ausschnitt(g, p.x));
+                    }
                 }
-                zeiger_signal.set(Some(Zeiger { px: p.x, zieht: false }));
+                let zieht = laeuft.is_some_and(|g| !g.bewegt && !g.zoomt);
+                zeiger_signal.set(Some(Zeiger { px: p.x, zieht, auf_achse: auf_achse(p.y) }));
             },
-            onpointerleave: move |_| zeiger_signal.set(None),
+            onpointerup: {
+                let mut loslassen = loslassen.clone();
+                move |e: Event<PointerData>| {
+                    let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                    loslassen(Some(p.x));
+                    zeiger_signal.set(Some(Zeiger { px: p.x, zieht: false, auf_achse: auf_achse(p.y) }));
+                }
+            },
+            onpointerleave: {
+                let mut loslassen = loslassen.clone();
+                move |_| {
+                    loslassen(None);
+                    zeiger_signal.set(None);
+                }
+            },
+            ondoubleclick: {
+                let uebernehmen = uebernehmen.clone();
+                move |e: Event<MouseData>| {
+                    let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                    if auf_achse(p.y) {
+                        uebernehmen(None);
+                    }
+                }
+            },
+            onwheel: {
+                let uebernehmen = uebernehmen.clone();
+                move |e: Event<WheelData>| {
+                    let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                    if !(auf_achse(p.y) || e.modifiers().ctrl()) {
+                        return;
+                    }
+                    e.prevent_default();
+                    let Some((lx, rechts)) = lx0 else { return; };
+                    let px = p.x.clamp(szene::LINKS, rechts);
+                    let faktor = crate::zeiger::radfaktor(crate::zeiger::radschritte(e.delta()));
+                    if let Some(b) = begrenze(lx.mass, szene::gezoomt(lx, rechts, px, faktor)) {
+                        uebernehmen(Some(b));
+                    }
+                }
+            },
             for (i, (g, bild)) in bilder.into_iter().enumerate() {
                 div { key: "{g}", class: "streifen",
                     if let Some(t) = naeherung(&g) {
@@ -492,7 +644,25 @@ fn Streifen() -> Element {
                 {t!(format!("{} ist im Verlauf nicht bewertet: Auf seinem Weg stehen Blöcke ohne Formel.", n.nachweis), format!("{} is not assessed in the curve: blocks without a formula lie on its path.", n.nachweis))}
             }
         }
-        Spannenfeld { antwort: v.clone() }
+        p { class: "spanne-zeile leise",
+            {t!("Klick setzt den Wert · Ziehen verschiebt · Ziehen an der x-Achse oder Rad dort (Strg+Rad im Bild) zoomt · Doppelklick auf die Achse stellt zurück", "Click sets the value · drag pans · drag on the x axis or wheel there (Ctrl+wheel in the plot) zooms · double-click on the axis resets")}
+            if (z.rechnung.rechnet)() {
+                span { {t!(" · rechnet …", " · computing …")} }
+            }
+            if gewaehlt.is_some() {
+                " "
+                button {
+                    r#type: "button",
+                    class: "klein",
+                    title: t!("Den Verlauf wieder über die Vorgabe des Kerns zeigen (wie Doppelklick auf die x-Achse)", "Show the curve over the core's default span again (like double-clicking the x axis)"),
+                    onclick: {
+                        let uebernehmen = uebernehmen.clone();
+                        move |_| uebernehmen(None)
+                    },
+                    {t!("↺ Vorgabe", "↺ Default")}
+                }
+            }
+        }
         details { class: "verlauf-details",
             summary { {t!("Legende, Sätze und Zahlen", "Legend, sentences and numbers")} }
             p { class: "leise", {saetze::legende(szene::ueber_menge(v))} }
@@ -502,6 +672,9 @@ fn Streifen() -> Element {
         }
     }
 }
+
+/// So viele Pixel Ziehen an der x-Achse zoomen um den Faktor e (nach rechts hinein).
+const ZOOM_PIXEL: f64 = 120.0;
 
 /// Schmalste Breite der Streifen.
 const LINKS_MIN: f64 = 240.0;
@@ -600,7 +773,9 @@ fn StreifenSvg(
                     }
                 }
             }
-            circle { class: "ort", cx: b.ort.0, cy: b.ort.1, r: 5 }
+            if (links - 0.5..=rechts + 0.5).contains(&b.ort.0) {
+                circle { class: "ort", cx: b.ort.0, cy: b.ort.1, r: 5 }
+            }
             if let Some((x, (px, py, y))) = kreuz {
                 line { class: "kreuz", x1: px, x2: px, y1: oben, y2: unten }
                 circle { class: if zieht { "zug" } else { "kreuz" }, cx: px, cy: py, r: 5 }
@@ -619,103 +794,6 @@ fn StreifenSvg(
                         rect { class: "kreuz-grund", x: tx - 2.0, y: ty - 11.0, width: w + 4.0, height: 14 }
                         text { class: "kreuz-text", x: tx, y: ty, "{text}" }
                     }
-                }
-            }
-        }
-    }
-}
-
-/// Eingabe der Spanne: Faktoren über eine positive Größe, Werte über eine mit Vorzeichen
-/// oder eine Menge. Vorbelegt mit den Enden des gezeigten Verlaufs.
-#[component]
-fn Spannenfeld(antwort: VerlaufAntwort) -> Element {
-    let lage = Fragelage::hole();
-    let v = &antwort;
-    let menge = szene::ueber_menge(v);
-    let werte = szene::mass_x(v) == crate::diagramm::Mass::Linear || menge;
-    let ende = |p: Option<&protokoll::Verlaufspunkt>| {
-        p.map_or_else(String::new, |p| match p.stelle {
-            protokoll::Stelle::Faktor(_) if menge => {
-                crate::sprache::dezimal(&format!("{}", super::schieber::gerundet(p.x)))
-            }
-            protokoll::Stelle::Faktor(f) => {
-                crate::sprache::dezimal(&format!("{}", super::schieber::gerundet(f)))
-            }
-            protokoll::Stelle::Wert(x) => {
-                crate::sprache::dezimal(&format!("{}", super::schieber::gerundet(x)))
-            }
-        })
-    };
-    let vorgabe = (ende(v.punkte.first()), ende(v.punkte.last()));
-    // Neu vorbelegen, sobald ein anderer Verlauf da ist.
-    let mut unten = use_signal(|| vorgabe.0.clone());
-    let mut oben = use_signal(|| vorgabe.1.clone());
-    let mut zuletzt = use_signal(|| vorgabe.clone());
-    if *zuletzt.peek() != vorgabe {
-        zuletzt.set(vorgabe.clone());
-        unten.set(vorgabe.0.clone());
-        oben.set(vorgabe.1.clone());
-    }
-    let ort = v.punkte.get(v.ort).map_or(1.0, |p| p.x);
-    let ueber = v.ueber.clone();
-    let setzen = move |_| {
-        let (a, b) = (
-            protokoll::dezimalpunkt(unten.peek().trim()).into_owned(),
-            protokoll::dezimalpunkt(oben.peek().trim()).into_owned(),
-        );
-        let zahl = |t: &str| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok();
-        let spanne = match (menge, zahl(&a), zahl(&b)) {
-            // Werte einer Menge gehen als Faktoren um den Ort; der Ort bleibt eingeschlossen.
-            (true, Some(von), Some(bis)) if ort > 0.0 => protokoll::Spanne::Faktoren {
-                unten: format!("{}", (von / ort).min(1.0)),
-                oben: format!("{}", (bis / ort).max(1.0)),
-            },
-            _ if werte && !menge => protokoll::Spanne::Werte { von: a, bis: b },
-            _ => protokoll::Spanne::Faktoren { unten: a, oben: b },
-        };
-        let g = ueber.clone();
-        lage.aendere(move |s| {
-            if let Some(w) = s.verlauf.as_mut().filter(|w| w.ueber == g) {
-                w.spanne = Some(spanne);
-            }
-        });
-    };
-    let was = if werte {
-        t!(
-            format!("Werte von {}", v.ueber),
-            format!("Values of {}", v.ueber)
-        )
-    } else {
-        t!(
-            format!("Faktoren um den Ort von {}", v.ueber),
-            format!("Factors around the location of {}", v.ueber)
-        )
-    };
-    let eigene = lage
-        .stand()
-        .and_then(|s| s.verlaufswahl().map(|w| w.spanne.is_some()))
-        .unwrap_or(false);
-    let ueber_zurueck = v.ueber.clone();
-    rsx! {
-        p { class: "spanne-zeile",
-            span { "{was}: " }
-            Eingabefeld { wert: unten, class: "spanne", groesse: 8 }
-            span { {t!(" bis ", " to ")} }
-            Eingabefeld { wert: oben, class: "spanne", groesse: 8 }
-            button { r#type: "button", class: "klein", onclick: setzen, {t!("Spanne setzen", "Set span")} }
-            if eigene {
-                button {
-                    r#type: "button",
-                    class: "klein",
-                    onclick: move |_| {
-                        let g = ueber_zurueck.clone();
-                        lage.aendere(move |s| {
-                            if let Some(w) = s.verlauf.as_mut().filter(|w| w.ueber == g) {
-                                w.spanne = None;
-                            }
-                        });
-                    },
-                    {t!("Vorgabe", "Default")}
                 }
             }
         }

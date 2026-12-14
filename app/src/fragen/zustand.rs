@@ -117,13 +117,55 @@ pub struct Fragestand {
     pub wahlverlauf: Option<protokoll::AuswahlName>,
 }
 
-/// Wahl des Verlaufs: über welche bekannte Größe, wahlweise mit eigener Spanne.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Wahl des Verlaufs: über welche bekannte Größe, wahlweise mit eigenem Ausschnitt der
+/// x-Achse.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Verlaufswahl {
     /// Die bekannte Größe der x-Achse.
     pub ueber: GroesseName,
-    /// Die Spanne; ohne Angabe die Vorgabe des Kerns.
-    pub spanne: Option<protokoll::Spanne>,
+    /// Der gezeigte Ausschnitt der x-Achse (durch Ziehen und Zoomen); ohne Angabe die
+    /// Vorgabe des Kerns.
+    pub sicht: Option<Sicht>,
+}
+
+/// Gezeigter Ausschnitt der x-Achse eines Verlaufs, in Werten der Größe (ihrer Einheit).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sicht {
+    /// Linker Rand.
+    pub von: f64,
+    /// Rechter Rand.
+    pub bis: f64,
+    /// Ob der Kern über diese Größe in Faktoren um den Ort rechnet (positive Größe oder
+    /// Wertemenge) statt in Werten.
+    pub faktoren: bool,
+}
+
+impl Sicht {
+    /// Die Spanne, die der Kern rechnen soll, damit der Ausschnitt gefüllt ist: Sie schließt
+    /// immer den Ort `x0` ein (von dort rechnet der Kern weiter), reicht also über den
+    /// Ausschnitt hinaus, wenn der Ort außerhalb liegt. `None`, wenn das nicht geht (Ort
+    /// nicht positiv bei Faktoren, Ränder nicht endlich).
+    #[must_use]
+    pub fn spanne(self, x0: f64) -> Option<protokoll::Spanne> {
+        let (von, bis) = (self.von.min(self.bis), self.von.max(self.bis));
+        if !(von.is_finite() && bis.is_finite() && x0.is_finite()) {
+            return None;
+        }
+        if self.faktoren {
+            if x0 <= 0.0 || von <= 0.0 {
+                return None;
+            }
+            Some(protokoll::Spanne::Faktoren {
+                unten: format!("{}", (von / x0).min(1.0)),
+                oben: format!("{}", (bis / x0).max(1.0)),
+            })
+        } else {
+            Some(protokoll::Spanne::Werte {
+                von: format!("{}", von.min(x0)),
+                bis: format!("{}", bis.max(x0)),
+            })
+        }
+    }
 }
 
 impl Fragestand {
@@ -385,7 +427,7 @@ impl Fragestand {
             Some(v) if v.ueber == g => None,
             _ => Some(Verlaufswahl {
                 ueber: g,
-                spanne: None,
+                sicht: None,
             }),
         };
     }
@@ -421,10 +463,29 @@ impl Fragestand {
             (Some(v), Some(g)) if v.ueber == g => Some(v),
             (_, Some(g)) => Some(Verlaufswahl {
                 ueber: g,
-                spanne: None,
+                sicht: None,
             }),
             (_, None) => None,
         };
+    }
+
+    /// Die Spanne für den Kern aus dem Ausschnitt des Verlaufs (am Wert der Größe in der
+    /// Frage); `None`: die Vorgabe des Kerns.
+    #[must_use]
+    pub fn verlaufsspanne(&self) -> Option<protokoll::Spanne> {
+        let w = self.verlaufswahl()?;
+        let x0 = match self.eintrag(&w.ueber).map(|e| &e.rolle) {
+            Some(Rolle::Bekannt(t)) => super::schieber::zahl(t)?,
+            _ => return None,
+        };
+        w.sicht?.spanne(x0)
+    }
+
+    /// Setzt den Ausschnitt der x-Achse des Verlaufs über `g` (`None`: Vorgabe des Kerns).
+    pub fn setze_sicht(&mut self, g: &GroesseName, sicht: Option<Sicht>) {
+        if let Some(w) = self.verlauf.as_mut().filter(|w| &w.ueber == g) {
+            w.sicht = sicht;
+        }
     }
 
     /// Der gültige Verlauf: nur über eine Größe, die (noch) bekannt ist.
@@ -846,6 +907,43 @@ mod tests {
         assert!(!s.weicht_ab_von(&punkt));
         s.setze_wert(&g("a"), "2,5".into());
         assert!(s.weicht_ab_von(&punkt));
+    }
+
+    #[test]
+    fn ausschnitt_schliesst_den_ort_ein() {
+        let mut s = stand();
+        s.nimm_auf(g("F"), Rolle::Bekannt("10".into()));
+        s.nimm_auf(g("y"), Rolle::Gesucht);
+        s.waehle_verlauf(g("F"));
+        assert_eq!(s.verlaufsspanne(), None);
+        // Ausschnitt rechts vom Ort: die Spanne reicht vom Ort bis zum rechten Rand.
+        let sicht = Sicht {
+            von: 20.0,
+            bis: 40.0,
+            faktoren: true,
+        };
+        s.setze_sicht(&g("F"), Some(sicht));
+        assert_eq!(
+            s.verlaufsspanne(),
+            Some(protokoll::Spanne::Faktoren {
+                unten: "1".into(),
+                oben: "4".into()
+            })
+        );
+        let werte = Sicht {
+            von: -5.0,
+            bis: 5.0,
+            faktoren: false,
+        };
+        assert_eq!(
+            werte.spanne(10.0),
+            Some(protokoll::Spanne::Werte {
+                von: "-5".into(),
+                bis: "10".into()
+            })
+        );
+        // Faktoren um einen Ort, der nicht positiv ist, gibt es nicht.
+        assert_eq!(sicht.spanne(0.0), None);
     }
 
     #[test]
