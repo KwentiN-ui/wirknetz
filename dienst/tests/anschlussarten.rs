@@ -153,6 +153,10 @@ fn glieder_kennen_ihren_anschluss() {
         .unwrap();
     let von = glied.glied_von.as_ref().unwrap();
     assert_eq!((von.anschluss.as_str(), von.art.as_str()), ("a", "Flange"));
-    let glieder: Vec<&str> = von.glieder.iter().map(|g| g.als_str()).collect();
+    let glieder: Vec<&str> = von
+        .glieder
+        .iter()
+        .map(protokoll::GroesseName::als_str)
+        .collect();
     assert_eq!(glieder, ["a.s", "a.F"]);
 }
