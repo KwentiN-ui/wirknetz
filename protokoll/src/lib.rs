@@ -84,6 +84,7 @@ pub use datei::{
     DateiPfad, DateiText, Dateiart, Dateiliste, ENDUNG, Gesetzt, KopieAnfrage, Kopiert, Meldung,
     MeldungsAnfrage, Meldungsart, Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand,
     PfadFehler, PruefAnfrage, Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
+    Umbenannt, UmbenennAnfrage,
 };
 pub use diskret::{
     AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,

@@ -15,6 +15,7 @@ use protokoll::{
     DateiEintrag, DateiFehler, DateiPfad, DateiText, Dateiliste, Folgevorschlag, Gesetzt,
     Groessenangaben, KopieAnfrage, Kopiert, MeldungsAnfrage, Meldungsart, Modellmeldungen,
     Neugelesen, Ordnerstand, Projektdatei, PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
+    Umbenannt, UmbenennAnfrage,
 };
 
 use crate::befehl;
@@ -35,6 +36,23 @@ pub trait Ablage: Send + Sync {
     /// # Errors
     /// Meldung des Betriebssystems, auch wenn es die Datei schon gibt.
     fn lege_an(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()>;
+
+    /// Benennt eine Datei um (auch in einen anderen Ordner, fehlende Ordner davor legt sie
+    /// an). Ohne eigene Umsetzung kann die Ablage das nicht.
+    ///
+    /// # Errors
+    /// Meldung des Betriebssystems, auch wenn es `nach` schon gibt; `von` ist dann
+    /// unverändert.
+    fn benenne_um(&self, von: &DateiPfad, nach: &DateiPfad) -> std::io::Result<()> {
+        let _ = (von, nach);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            t!(
+                "Diese Ablage kann nicht umbenennen",
+                "This storage cannot rename"
+            ),
+        ))
+    }
 }
 
 /// Eine Ablage, die nichts schreibt: Jeder Versuch ist ein Fehler. Für einen Ordner ohne
@@ -436,6 +454,97 @@ impl Ordner {
         })
     }
 
+    /// Benennt eine Datei des Modellordners um oder verschiebt sie (ein Pfad mit `/` legt
+    /// sie in einen Unterordner; ohne Endung kommt `.wn` dazu). Jede `import`-Zeile des
+    /// Modellordners, die sie meint, zeigt danach auf den neuen Pfad, ihre eigenen relativen
+    /// `import`-Zeilen gelten vom neuen Ort aus weiter; sonst bleibt jeder Text zeichengenau.
+    /// Dateien der Bibliotheken bleiben unberührt. Erst wird umbenannt, dann werden die
+    /// umgestellten Texte geschrieben; ein Schreibfehler danach lässt das Umbenennen stehen.
+    ///
+    /// # Errors
+    /// [`AnlegeFehler::Unbekannt`], [`AnlegeFehler::Pfad`], [`AnlegeFehler::Vorhanden`],
+    /// [`AnlegeFehler::Veraltet`], [`AnlegeFehler::NurLesen`] (auch für eine Datei einer
+    /// Bibliothek, als Quelle oder Ziel), [`AnlegeFehler::Schreiben`].
+    pub fn benenne_um(&self, anfrage: &UmbenennAnfrage) -> Result<Umbenannt, AnlegeFehler> {
+        let ablage = self.zugang.ablage().ok_or(AnlegeFehler::NurLesen)?;
+        let von = anfrage.datei.clone();
+        let mut eingabe = anfrage.nach.trim().to_owned();
+        if !eingabe.is_empty() && !eingabe.ends_with(protokoll::ENDUNG) {
+            eingabe.push_str(protokoll::ENDUNG);
+        }
+        let nach = DateiPfad::neu(&eingabe).map_err(AnlegeFehler::Pfad)?;
+        if von.bibliothek().is_some() || nach.bibliothek().is_some() {
+            return Err(AnlegeFehler::NurLesen);
+        }
+        let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
+        let alt = self.bestand();
+        if anfrage.stand != alt.stand {
+            return Err(AnlegeFehler::Veraltet { stand: alt.stand });
+        }
+        let Some(datei) = alt.dateien.get(&von) else {
+            return Err(AnlegeFehler::Unbekannt { pfad: von });
+        };
+        if nach == von {
+            return Ok(Umbenannt {
+                von,
+                pfad: nach,
+                umgestellt: Vec::new(),
+                stand: alt.stand,
+            });
+        }
+        if alt.dateien.contains_key(&nach) {
+            return Err(AnlegeFehler::Vorhanden { pfad: nach });
+        }
+        // Der Inhalt am neuen Ort und die anderen Dateien mit umgestellten Zeilen.
+        let inhalt = match &datei.inhalt {
+            Dateiinhalt::Text(t) => {
+                Dateiinhalt::Text(benenne_importe_um(&von, &nach, t, &von, &nach).into())
+            }
+            Dateiinhalt::Unlesbar(t) => Dateiinhalt::Unlesbar(t.clone()),
+        };
+        let mut umgestellt: Vec<(DateiPfad, String)> = Vec::new();
+        for (pfad, d) in &alt.dateien {
+            let Some(text) = d
+                .text()
+                .filter(|_| *pfad != von && pfad.bibliothek().is_none())
+            else {
+                continue;
+            };
+            let neu = benenne_importe_um(pfad, pfad, text, &von, &nach);
+            if neu != **text {
+                umgestellt.push((pfad.clone(), neu));
+            }
+        }
+        let schreibfehler = |f: std::io::Error| AnlegeFehler::Schreiben {
+            text: f.to_string(),
+        };
+        ablage.benenne_um(&von, &nach).map_err(schreibfehler)?;
+        let mut bestand = Arc::new(alt.mit_text(&nach, &inhalt, None, true).0);
+        let ergebnis = (|| {
+            if let (Dateiinhalt::Text(neu), Some(vorher)) = (&inhalt, datei.text())
+                && **neu != **vorher
+            {
+                ablage.schreibe(&nach, neu)?;
+            }
+            for (pfad, text) in &umgestellt {
+                ablage.schreibe(pfad, text)?;
+                let inhalt = Dateiinhalt::Text(text.as_str().into());
+                bestand = Arc::new(bestand.mit_text(pfad, &inhalt, None, false).0);
+            }
+            Ok(())
+        })();
+        let bestand = bestand.ohne(&von);
+        let stand = bestand.stand;
+        self.ersetze(bestand);
+        ergebnis.map_err(schreibfehler)?;
+        Ok(Umbenannt {
+            von,
+            pfad: nach,
+            umgestellt: umgestellt.into_iter().map(|(p, _)| p).collect(),
+            stand,
+        })
+    }
+
     /// Nimmt die gelesene Projektdatei auf (in jeder Sprache gelesen, wegen der
     /// Meldungen). Ändert sie sich, steigt der Stand. Die Dateien der Bibliotheken bringt
     /// die Platte danach mit [`Ordner::von_aussen_mit`].
@@ -789,6 +898,40 @@ fn stelle_importe_um(
                 "{vor}{}{nach}",
                 wirknetz_kern::import_pfad(pfad.als_str(), kopie.als_str())
             ))
+        });
+        aus.push_str(neu.as_deref().unwrap_or(zeile));
+    }
+    aus
+}
+
+/// `text` der Datei, die bisher unter `alt_ort` lag und jetzt unter `neu_ort` liegt (für
+/// jede andere Datei beide gleich), nachdem `von` in `nach` umbenannt wurde: Jede `import`-
+/// Zeile in den Modellordner, deren Datei jetzt anders heißt oder die vom neuen Ort aus
+/// anders lautet, zeigt auf dieselbe Datei wie vorher. Zeilen in eine Bibliothek und
+/// ungültige Pfade bleiben; sonst zeichengenau gleich.
+fn benenne_importe_um(
+    alt_ort: &DateiPfad,
+    neu_ort: &DateiPfad,
+    text: &str,
+    von: &DateiPfad,
+    nach: &DateiPfad,
+) -> String {
+    let mut aus = String::with_capacity(text.len());
+    for zeile in text.split_inclusive('\n') {
+        let neu = importpfad(zeile).and_then(|(vor, pfad, rest)| {
+            if wirknetz_kern::bibliothek_von(pfad).is_some() {
+                return None;
+            }
+            let ziel = wirknetz_kern::import_ziel(alt_ort.als_str(), pfad)?;
+            let ziel = if ziel == von.als_str() {
+                nach.als_str()
+            } else if alt_ort == neu_ort {
+                return None;
+            } else {
+                ziel.as_str()
+            };
+            let neu = wirknetz_kern::import_pfad(neu_ort.als_str(), ziel);
+            (neu != pfad).then(|| format!("{vor}{neu}{rest}"))
         });
         aus.push_str(neu.as_deref().unwrap_or(zeile));
     }

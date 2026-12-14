@@ -727,6 +727,14 @@ impl Fragen {
             .unwrap_or_else(|| Fragestand::leer(datei.modell()))
     }
 
+    /// Die Datei `von` heißt jetzt `nach`: Ihre Frage zieht mit, mit dem neuen Modellnamen.
+    pub fn benenne_um(&mut self, von: &DateiPfad, nach: &DateiPfad) {
+        if let Some(mut stand) = self.je_datei.remove(von) {
+            stand.frage.modell = nach.modell();
+            self.je_datei.insert(nach.clone(), stand);
+        }
+    }
+
     /// Die Frage an `datei` zum Ändern; legt eine leere an, wenn noch keine da ist.
     pub fn fuer(&mut self, datei: &DateiPfad) -> &mut Fragestand {
         self.je_datei
