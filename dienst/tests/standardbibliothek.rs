@@ -32,7 +32,19 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const FEDER: &str = "@std/beispiel/feder.wn";
+/// Eine Datei der Standardbibliothek.
+const STD: &str = "@std/mechanik/translation.wn";
+/// Ein Baustein mit Beispielpunkt im Projektordner (Beispielwerte gelten für jede Datei).
+const FEDER: &str = "feder.wn";
+const FEDERTEXT: &str = "\
+component Feder
+    port F [N] \"Kraft\"
+    port s [mm] \"Weg\"
+    quantity c [N/mm] \"Federrate\"
+    block Hooke: F = c*s
+    point Example: F = 200[N], s = 10[mm], c = 20[N/mm]
+end
+";
 const MODELL: &str = "quantity F [N] \"Kraft\"\n";
 
 fn ordner() -> (Ordner, Speicher) {
@@ -40,11 +52,9 @@ fn ordner() -> (Ordner, Speicher) {
     let ord = Ordner::neu(
         [
             (p("m.wn"), Quelle::Text(MODELL.to_owned())),
+            (p(FEDER), Quelle::Text(FEDERTEXT.to_owned())),
             // Ein Ordner `@std` im Modellordner zählt nicht.
-            (
-                p("@std/beispiel/feder.wn"),
-                Quelle::Text("kaputt".to_owned()),
-            ),
+            (p(STD), Quelle::Text("kaputt".to_owned())),
         ],
         Box::new(s.clone()),
     );
@@ -59,15 +69,25 @@ fn text(ord: &Ordner, datei: &str) -> String {
 }
 
 fn einsetzen(ord: &Ordner, gleichnamige: bool, punkt: Option<&str>) -> Befehlsergebnis {
+    einsetzen_aus(ord, "Feder", FEDER, gleichnamige, punkt)
+}
+
+fn einsetzen_aus(
+    ord: &Ordner,
+    baustein: &str,
+    datei: &str,
+    gleichnamige: bool,
+    punkt: Option<&str>,
+) -> Befehlsergebnis {
     ord.befehl(&BefehlAnfrage {
         datei: p("m.wn"),
         ebene: Ebenenwahl::Oberste,
         stand: ord.stand(),
         befehl: Befehl::TeilAnlegen {
-            baustein: "CompressionSpring".into(),
+            baustein: baustein.into(),
             name: "f".into(),
             gleichnamige,
-            datei: Some(p(FEDER)),
+            datei: Some(p(datei)),
             beispiel_in: punkt.map(str::to_owned),
         },
         nur_vorschau: false,
@@ -79,9 +99,9 @@ fn einsetzen(ord: &Ordner, gleichnamige: bool, punkt: Option<&str>) -> Befehlser
 fn standardbibliothek_im_bestand_und_einsetzbar() {
     let (ord, _) = ordner();
     let liste = ord.bestand().dateiliste();
-    let feder = liste.dateien.iter().find(|d| d.pfad == p(FEDER)).unwrap();
-    assert_eq!(feder.eigene_fehler, 0);
-    assert!(text(&ord, FEDER).contains("component CompressionSpring"));
+    let std = liste.dateien.iter().find(|d| d.pfad == p(STD)).unwrap();
+    assert_eq!(std.eigene_fehler, 0);
+    assert!(text(&ord, STD).contains("component Rod"));
     let bild = ord
         .bestand()
         .ebene(&EbenenAnfrage {
@@ -97,9 +117,9 @@ fn standardbibliothek_im_bestand_und_einsetzbar() {
         .kopf
         .einsetzbar
         .iter()
-        .find(|w| w.name.als_str() == "CompressionSpring")
+        .find(|w| w.name.als_str() == "Rod")
         .unwrap();
-    assert_eq!(wahl.aus, Some(p(FEDER)));
+    assert_eq!(wahl.aus, Some(p(STD)));
     assert!(!wahl.beschreibung.is_empty());
 }
 
@@ -111,18 +131,15 @@ fn einsetzen_holt_import_und_beispielwerte() {
         panic!("{erg:?}");
     };
     let t = text(&ord, "m.wn");
-    assert!(
-        t.starts_with("import \"@std/beispiel/feder.wn\": CompressionSpring\n"),
-        "{t}"
-    );
+    assert!(t.starts_with("import \"feder.wn\": Feder\n"), "{t}");
     // F ist übergeben (gleichnamig): Sein Beispielwert gehört nicht dem Teil.
-    assert!(t.contains("part f: CompressionSpring (F = F)"), "{t}");
+    assert!(t.contains("part f: Feder (F = F)"), "{t}");
     let punkt = t
         .lines()
         .find(|z| z.starts_with("point Beispiel:"))
         .unwrap();
     assert!(
-        punkt.contains("f.s = 10[mm]") && punkt.contains("f.d = 2.5[mm]"),
+        punkt.contains("f.s = 10[mm]") && punkt.contains("f.c = 20[N/mm]"),
         "{punkt}"
     );
     assert!(!punkt.contains("f.F"), "{punkt}");
@@ -134,7 +151,7 @@ fn standardbibliothek_ist_schreibgeschuetzt() {
     let (ord, s) = ordner();
     let gesetzt = ord
         .setze(&SetzAnfrage {
-            datei: p(FEDER),
+            datei: p(STD),
             stand: ord.stand(),
             text: String::new(),
         })
@@ -142,11 +159,11 @@ fn standardbibliothek_ist_schreibgeschuetzt() {
     assert_eq!(gesetzt, Gesetzt::NurLesen);
     let erg = ord
         .befehl(&BefehlAnfrage {
-            datei: p(FEDER),
+            datei: p(STD),
             ebene: Ebenenwahl::Oberste,
             stand: ord.stand(),
             befehl: Befehl::Mehrere(vec![Befehl::TeilAnlegen {
-                baustein: "CompressionSpring".into(),
+                baustein: "Spring".into(),
                 name: "g".into(),
                 gleichnamige: false,
                 datei: None,
@@ -169,33 +186,33 @@ fn standardbibliothek_ist_schreibgeschuetzt() {
 fn als_kopie_uebernehmen_stellt_importe_um() {
     let (ord, s) = ordner();
     assert!(matches!(
-        einsetzen(&ord, false, None),
+        einsetzen_aus(&ord, "Rod", STD, false, None),
         Befehlsergebnis::Gespeichert { .. }
     ));
     let kopiert = ord
         .uebernimm_kopie(&KopieAnfrage {
-            datei: p(FEDER),
+            datei: p(STD),
             stand: ord.stand(),
         })
         .unwrap();
-    assert_eq!(kopiert.pfad, p("bibliothek/beispiel/feder.wn"));
+    assert_eq!(kopiert.pfad, p("bibliothek/mechanik/translation.wn"));
     assert_eq!(kopiert.umgestellt, [p("m.wn")]);
     let t = text(&ord, "m.wn");
     assert!(
-        t.starts_with("import \"bibliothek/beispiel/feder.wn\": CompressionSpring\n"),
+        t.starts_with("import \"bibliothek/mechanik/translation.wn\": Rod\n"),
         "{t}"
     );
     assert_eq!(
-        text(&ord, "bibliothek/beispiel/feder.wn"),
-        text(&ord, FEDER)
+        text(&ord, "bibliothek/mechanik/translation.wn"),
+        text(&ord, STD)
     );
     let geschrieben = s.0.lock().unwrap();
-    assert!(geschrieben.contains_key(&p("bibliothek/beispiel/feder.wn")));
+    assert!(geschrieben.contains_key(&p("bibliothek/mechanik/translation.wn")));
     drop(geschrieben);
     // Die Kopie gibt es schon.
     assert!(matches!(
         ord.uebernimm_kopie(&KopieAnfrage {
-            datei: p(FEDER),
+            datei: p(STD),
             stand: ord.stand(),
         }),
         Err(AnlegeFehler::Vorhanden { .. })
@@ -205,10 +222,13 @@ fn als_kopie_uebernehmen_stellt_importe_um() {
 #[test]
 fn leerer_punktname_nimmt_den_ersten_punkt() {
     let ord = Ordner::neu(
-        [(
-            p("m.wn"),
-            Quelle::Text(format!("{MODELL}\npoint Betrieb: F = 50[N]\n")),
-        )],
+        [
+            (
+                p("m.wn"),
+                Quelle::Text(format!("{MODELL}\npoint Betrieb: F = 50[N]\n")),
+            ),
+            (p(FEDER), Quelle::Text(FEDERTEXT.to_owned())),
+        ],
         Box::new(Speicher::default()),
     );
     let erg = einsetzen(&ord, false, Some(""));
