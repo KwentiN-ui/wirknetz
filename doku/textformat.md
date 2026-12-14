@@ -356,9 +356,10 @@ er nur so; ihr eigener Baustein `Name` bleibt daneben bestehen:
 import "@std/mechanik/translation.wn": Spring as StdSpring, Fixed
 ```
 
-Ein Pfad, der mit `@std/` beginnt, meint die mitgelieferte Standardbibliothek. Er gilt nicht
-relativ zur Datei, `@std/` steht nur am Anfang, und `..` führt nicht aus der Bibliothek heraus.
-Dateien der Standardbibliothek importieren einander relativ (`import "../werkstoffe/stahl.wn"`).
+Ein Pfad, der mit `@name/` beginnt, meint eine Bibliothek; `@std/` ist die mitgelieferte
+Standardbibliothek (schreibgeschützt, Version = Version der App). Ein solcher Pfad gilt nicht
+relativ zur Datei, `@name/` steht nur am Anfang, und `..` führt nicht aus der Bibliothek heraus.
+Dateien einer Bibliothek importieren einander relativ (`import "../werkstoffe/stahl.wn"`).
 
 ### Symbol eines Bausteins
 

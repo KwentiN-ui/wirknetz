@@ -404,12 +404,13 @@ fn standardbibliothek_pfade() {
     for falsch in [
         "import \"@std/../x.wn\": X\n",
         "import \"a/@std/x.wn\": X\n",
+        "import \"@1x/x.wn\": X\n",
     ] {
         let gelesen = wirknetz_kern::lies_modell_alles_mit(falsch, &q);
         assert!(
             matches!(
                 gelesen.fehler[0].ursache,
-                LeseUrsache::Nutze(NutzeFehler::Standardbibliothek { .. })
+                LeseUrsache::Nutze(NutzeFehler::Bibliothekspfad { .. })
             ),
             "{falsch}: {:?}",
             gelesen.fehler

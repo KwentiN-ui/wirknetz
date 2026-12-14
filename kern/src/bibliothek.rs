@@ -27,10 +27,11 @@
 //!   heißt er nur so, und `Name` darf dort ein anderer Baustein sein. Liest das Modell
 //!   ihn auch unter seinem eigenen Namen (weil ein anderer Baustein ihn als Teil braucht),
 //!   ist er unter beiden Namen da.
-//! - Ein Pfad, der mit `@std/` beginnt, meint die Standardbibliothek: Er gilt nicht relativ
-//!   zur Datei, sondern geht so an die Quelle. `@std/` steht nur am Anfang, und `..`
-//!   führt nicht aus ihr heraus. Eine Datei der Standardbibliothek importiert relativ und
-//!   bleibt dabei in ihr.
+//! - Ein Pfad, der mit `@name/` beginnt, meint eine Bibliothek (`@std/` die mitgelieferte
+//!   Standardbibliothek): Er gilt nicht relativ zur Datei, sondern geht so an die Quelle,
+//!   die ihre Bibliotheken kennt. `@name/` steht nur am Anfang, der Name ist ein
+//!   Bezeichner, und `..` führt nicht aus der Bibliothek heraus. Eine Datei einer Bibliothek
+//!   importiert relativ und bleibt dabei in ihr.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -120,8 +121,9 @@ pub enum NutzeFehler {
         /// Der Pfad, wie er dasteht.
         pfad: String,
     },
-    /// `@std` steht nicht am Anfang, oder `..` führt aus der Standardbibliothek heraus.
-    Standardbibliothek {
+    /// `@name` steht nicht am Anfang, ist kein Bezeichner, oder `..` führt aus der
+    /// Bibliothek heraus.
+    Bibliothekspfad {
         /// Der Pfad, wie er dasteht.
         pfad: String,
     },
@@ -196,15 +198,21 @@ impl fmt::Display for NutzeFehler {
                 "Pfad \"{pfad}\" führt mit .. über den Ordner der gelesenen Datei hinaus",
                 "path \"{pfad}\" leads with .. beyond the folder of the read file"
             ),
-            Self::Standardbibliothek { pfad } => schreibe!(
+            Self::Bibliothekspfad { pfad } => schreibe!(
                 f,
-                "Pfad \"{pfad}\": `{STD}` steht nur am Anfang eines Pfads, und `..` führt nicht aus der Standardbibliothek heraus",
-                "path \"{pfad}\": `{STD}` only starts a path, and `..` does not lead out of the standard library"
+                "Pfad \"{pfad}\": eine Bibliothek `@name/` steht nur am Anfang eines Pfads (z. B. `{STD}…`), und `..` führt nicht aus ihr heraus",
+                "path \"{pfad}\": a library `@name/` only starts a path (e.g. `{STD}…`), and `..` does not lead out of it"
             ),
             Self::NameDoppelt { name } => schreibe!(
                 f,
                 "\"{name}\" wird in dieser Datei zweimal importiert; einen mit `as` umbenennen",
                 "\"{name}\" is imported twice in this file; rename one with `as`"
+            ),
+            Self::DateiFehlt { pfad } if bibliothek_von(pfad).is_some() => schreibe!(
+                f,
+                "Datei \"{pfad}\" gibt es nicht; die Bibliothek `@{}` kennt sie nicht",
+                "file \"{pfad}\" does not exist; the library `@{}` does not know it",
+                bibliothek_von(pfad).unwrap_or_default()
             ),
             Self::DateiFehlt { pfad } => schreibe!(
                 f,
@@ -352,11 +360,23 @@ impl Sicht {
 /// Der Anfang eines Pfads in die Standardbibliothek.
 pub const STD: &str = "@std/";
 
-/// Ob der Pfad (ab der Wurzel oder wie er in der Zeile steht) in die Standardbibliothek
-/// führt.
+/// Die Bibliothek, in die der Pfad (ab der Wurzel oder wie er in der Zeile steht) führt:
+/// ihr Name ohne `@` (`std` für `@std/…`). `None` für einen Pfad im Modellordner und für
+/// einen, dessen Name kein Bezeichner ist.
 #[must_use]
-pub fn in_standardbibliothek(pfad: &str) -> bool {
-    pfad.starts_with(STD)
+pub fn bibliothek_von(pfad: &str) -> Option<&str> {
+    let (kopf, _) = pfad.strip_prefix('@')?.split_once('/')?;
+    ist_bibliotheksname(kopf).then_some(kopf)
+}
+
+/// Ob `name` als Name einer Bibliothek taugt: ein Bezeichner aus ASCII-Buchstaben,
+/// Ziffern und `_`, nicht mit einer Ziffer vorn.
+#[must_use]
+pub fn ist_bibliotheksname(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|z| z.is_ascii_alphabetic() || z == '_')
+        && name.chars().all(|z| z.is_ascii_alphanumeric() || z == '_')
 }
 
 /// Was hinter dem Pfad einer `import`-Zeile steht.
@@ -630,16 +650,20 @@ pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehl
     if pfad.trim().is_empty() || pfad.starts_with('/') || pfad.contains(['\\', ':']) {
         return Err(ungueltig());
     }
-    let std_fehler = || NutzeFehler::Standardbibliothek {
+    let std_fehler = || NutzeFehler::Bibliothekspfad {
         pfad: pfad.to_owned(),
     };
-    let wurzel = STD.trim_end_matches('/');
-    // `@std/…` gilt ab der Wurzel der Standardbibliothek, alles andere ab dem Ordner.
-    let (mut teile, rest): (Vec<&str>, &str) = match pfad.strip_prefix(STD) {
-        Some(rest) => (vec![wurzel], rest),
-        None => (ordner.to_vec(), pfad),
+    // `@name/…` gilt ab der Wurzel der Bibliothek, alles andere ab dem Ordner.
+    let (mut teile, rest): (Vec<&str>, &str) = if pfad.starts_with('@') {
+        let (kopf, rest) = pfad.split_once('/').unwrap_or((pfad, ""));
+        if bibliothek_von(pfad).is_none() {
+            return Err(std_fehler());
+        }
+        (vec![kopf], rest)
+    } else {
+        (ordner.to_vec(), pfad)
     };
-    let in_std = teile.first() == Some(&wurzel);
+    let in_std = teile.first().is_some_and(|t| t.starts_with('@'));
     for teil in rest.split('/') {
         match teil {
             "" | "." => {}
@@ -664,8 +688,13 @@ pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehl
 /// Der Pfad `pfad` (ab der Wurzel) so, wie ihn eine Datei im Ordner `ordner` nach `import`
 /// schreibt: ohne den gemeinsamen Anfang, mit `../` für jeden Ordner, den sie verlässt.
 pub(crate) fn relativ(ordner: &[&str], pfad: &str) -> String {
-    // In die Standardbibliothek von außen: so, wie er ist.
-    if in_standardbibliothek(pfad) && ordner.first() != Some(&STD.trim_end_matches('/')) {
+    // In eine Bibliothek von außen: so, wie er ist.
+    if let Some(name) = bibliothek_von(pfad)
+        && ordner
+            .first()
+            .and_then(|o| o.strip_prefix('@'))
+            .is_none_or(|o| o != name)
+    {
         return pfad.to_owned();
     }
     let teile: Vec<&str> = pfad.split('/').collect();
