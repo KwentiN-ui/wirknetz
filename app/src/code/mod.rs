@@ -1,5 +1,5 @@
 //! Codeansicht: der Text der offenen Datei in `CodeMirror` 6, und der Umschalter Ebene /
-//! Code / Punkte in der Mitte von Bauen.
+//! Code / Punkte / Varianten in der Mitte von Bauen.
 //!
 //! - [`bruecke`]: JavaScript für `CodeMirror` über `eval` (sonst nur noch `ebene::kamera`), mit
 //!   schmaler Schnittstelle (Befehle hinein, Ereignisse heraus).
@@ -38,11 +38,13 @@ pub enum Mittelansicht {
     Code,
     /// Die Punkte der Datei als Tabelle.
     Punkte,
+    /// Die Variantentabellen der Ebene.
+    Varianten,
 }
 
 impl Mittelansicht {
     /// Alle in der Reihenfolge der Reiter.
-    pub const ALLE: [Self; 3] = [Self::Ebene, Self::Code, Self::Punkte];
+    pub const ALLE: [Self; 4] = [Self::Ebene, Self::Code, Self::Punkte, Self::Varianten];
 
     /// Name auf dem Reiter.
     #[must_use]
@@ -51,6 +53,7 @@ impl Mittelansicht {
             Self::Ebene => t!("Ebene", "Level"),
             Self::Code => t!("Code", "Code"),
             Self::Punkte => t!("Punkte", "Points"),
+            Self::Varianten => t!("Varianten", "Variants"),
         }
     }
 }
@@ -100,6 +103,8 @@ pub struct Codestand {
     pub befehle: Signal<Vec<bruecke::Editorbefehl>>,
     /// Speichern läuft nacheinander: eines läuft, der neueste Text wartet.
     pub speichern: Signal<Speichern>,
+    /// Die Variantentabelle, zu der der Reiter Varianten rollen soll; danach `None`.
+    pub tabelle: Signal<Option<String>>,
 }
 
 /// Speichern nacheinander, damit jedes auf dem Stand des vorigen aufsetzt.
@@ -126,6 +131,7 @@ impl Codestand {
             marke: Signal::new(None),
             befehle: Signal::new(Vec::new()),
             speichern: Signal::new(Speichern::default()),
+            tabelle: Signal::new(None),
         }
     }
 
@@ -265,6 +271,9 @@ pub fn BauenMitte() -> Element {
                     Mittelansicht::Code => rsx! { ansicht::Codeansicht {} },
                     Mittelansicht::Punkte => rsx! {
                         crate::bauen::punkte::Punkteansicht {}
+                    },
+                    Mittelansicht::Varianten => rsx! {
+                        crate::bauen::varianten::Variantenansicht {}
                     },
                 }
             }

@@ -83,7 +83,10 @@ mod teile;
 mod umbau;
 mod verweise;
 mod werkzeug;
-pub use katalog::{Katalogzeile, Wahlort, Wahlstelle, Zeilenort, Zeilenverlust};
+pub use katalog::{
+    Katalogzeile, Kopfspalte, Variantentext, Wahlort, Wahlstelle, Zeilenort, Zeilentext,
+    Zeilenverlust, Zellentext,
+};
 pub use punkte::{Beispieluebernahme, Punktaenderung};
 pub use symbol::Reihung;
 pub use teile::{Eingesetzt, Getrennt, Teilgroesse, Verbindung, Verbunden};

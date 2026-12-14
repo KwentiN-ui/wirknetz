@@ -2105,7 +2105,7 @@ fn bausteine_der_datei(datei: &DateiPfad, modell: &Modell) -> Vec<BausteinName> 
 
 /// Die Datei mit der Nummer `nummer` beim Lesen von `gelesen`: diese selbst oder eine
 /// genutzte, als Pfad im Modellordner.
-fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiPfad {
+pub(crate) fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiPfad {
     if nummer == wirknetz_kern::textstelle::Datei::HAUPT.nummer() {
         return gelesen.clone();
     }

@@ -51,6 +51,7 @@ mod lauf;
 mod projekt;
 mod rechengang;
 mod teilform;
+mod varianten;
 mod verlauf;
 mod werkzeug;
 
@@ -149,6 +150,10 @@ pub use rechengang::{
     RechengangAntwort, Schritt, Term,
 };
 pub use teilform::{Teilauswahl, Teilfeld, Teilform, TeilformAnfrage, Teilnachweis};
+pub use varianten::{
+    Spaltenart, Spaltenwahl, Variantenanfrage, Variantenliste, Variantenspalte, Variantentabelle,
+    Variantenzeile, Variantenzelle,
+};
 pub use verlauf::{
     AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,
     Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde,

@@ -36,6 +36,7 @@ mod rechengang;
 mod standard;
 mod teilform;
 mod text;
+mod varianten;
 mod verlauf;
 mod werkzeug;
 mod wirkung;

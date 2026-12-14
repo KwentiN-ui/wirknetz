@@ -187,6 +187,44 @@ pub enum Katalogaenderung {
         /// Die Größe der Spalte.
         groesse: String,
     },
+    /// Die Einheit im Kopf einer Spalte setzen (`Re [MPa]`); leer nimmt sie weg. Blanke
+    /// Zahlen der Spalte werden umgerechnet, damit ihre Werte bleiben.
+    Spalteneinheit {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Spalte (Name ihrer Größe).
+        spalte: String,
+        /// Die neue Einheit; leer: keine im Kopf.
+        einheit: String,
+    },
+    /// Eine Zeile verschieben: hinter `nach`, `None`: an den Anfang.
+    ZeileVerschieben {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Zeile.
+        zeile: String,
+        /// Hinter diese Zeile; `None`: an den Anfang.
+        nach: Option<String>,
+    },
+    /// Einen Block von Zellen einfügen (etwa aus der Zwischenablage), ab der Zeile `zeile`
+    /// und der Spalte `spalte` nach rechts und unten; was über die letzte Zeile hinausgeht,
+    /// wird zu neuen Zeilen am Ende (mit freiem Namen, Zellen ohne Wert bekommen die der
+    /// Zeile davor). Was über die letzte Spalte hinausgeht, fällt weg. Mit `namen` ist die
+    /// erste Zelle jeder Zeile ihr Name: Eine Zeile mit diesem Namen bekommt die Werte, ein
+    /// neuer Name wird eine neue Zeile am Ende (dann gilt `zeile` nicht).
+    Einfuegen {
+        /// Der Katalog.
+        katalog: String,
+        /// Die erste Zeile; `None`: am Ende neue Zeilen.
+        zeile: Option<String>,
+        /// Nummer der ersten Spalte, ab 0.
+        spalte: usize,
+        /// Die Zellen je Zeile.
+        zellen: Vec<Vec<String>>,
+        /// Die erste Zelle jeder Zeile ist ihr Name.
+        #[serde(default)]
+        namen: bool,
+    },
     /// Einen neuen Katalog anlegen (ohne Spalten: eine einfache Auswahl) mit einer Zeile.
     Neu {
         /// Wunschname; leer: der Dienst wählt einen.
