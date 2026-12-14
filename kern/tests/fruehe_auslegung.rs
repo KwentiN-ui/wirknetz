@@ -421,7 +421,8 @@ fn abnahme_13_kette_aus_waagen() {
 
 #[test]
 fn zusatzblock_jeder_wissensform() {
-    let modell = lies_modell("quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] -1..1\n").unwrap();
+    let modell =
+        lies_modell("quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] -1..1\n").unwrap();
     for (text, form) in [
         ("Ahnung: depends x, y", Wissensform::Abhaengigkeit),
         ("Richtung: balance y | x", Wissensform::Richtung),

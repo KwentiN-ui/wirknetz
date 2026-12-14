@@ -266,9 +266,10 @@ fn fehlerfaelle() {
 /// Bereich von x beschneidet die Faktoren.
 #[test]
 fn bereich_von_x_beschneidet() {
-    let modell =
-        lies_modell("quantity a [1] 0.5..2\nquantity y [1] 0..\nblock A: y = a^2\nblock G: y <= 3\n")
-            .unwrap();
+    let modell = lies_modell(
+        "quantity a [1] 0.5..2\nquantity y [1] 0..\nblock A: y = a^2\nblock G: y <= 3\n",
+    )
+    .unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = Frage::aus_namen(&modell, &["a"], &["y"])
         .unwrap()
@@ -300,7 +301,11 @@ fn verlauf_in_langer_kette() {
     let mut text = String::from("quantity x0 [1] 0..\n");
     for i in 1..=glieder {
         let p = i - 1;
-        writeln!(text, "quantity x{i} [1] 0..\nblock G{i}: x{i} = 1.001*x{p}^1.1").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1] 0..\nblock G{i}: x{i} = 1.001*x{p}^1.1"
+        )
+        .unwrap();
     }
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
@@ -512,7 +517,8 @@ fn grobes_raster_auf_stetigen_kurven() {
         "eps bei 10",
     );
 
-    let quadrat = lies_modell("quantity a [1] 0..\nquantity y [1] 0..\nblock A: y = a^2\n").unwrap();
+    let quadrat =
+        lies_modell("quantity a [1] 0..\nquantity y [1] 0..\nblock A: y = a^2\n").unwrap();
     let struktur = Struktur::neu(&quadrat);
     let frage = struktur
         .pruefe(&Frage::aus_namen(&quadrat, &["a"], &["y"]).unwrap())

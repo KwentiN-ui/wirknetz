@@ -490,8 +490,10 @@ end
         }
     };
     // Zwei Bereiche verschiedener Wertart schneiden sich; der Schnitt gibt die Wertart.
-    let modell =
-        lies_modell(&format!("{baustein}quantity q [1] 0.5..2\npart g: Glied (x = q)")).unwrap();
+    let modell = lies_modell(&format!(
+        "{baustein}quantity q [1] 0.5..2\npart g: Glied (x = q)"
+    ))
+    .unwrap();
     let q = modell.groesse(id(&modell, "q")).unwrap();
     assert_eq!(q.wertart(), Wertart::Positiv);
     assert_eq!(q.bereich().and_then(|b| b.geschlossen()), Some((0.5, 1.0)));
@@ -535,8 +537,9 @@ end
 fn datenzellen_mit_vorzeichen() {
     let modell = klein(ABGLEICH);
     assert!(modell.datenreihe_id("Mit").is_some());
-    let falsch =
-        lies_modell("quantity e [1] 0..\nquantity g [1] 0..\nblock B: g = e\ndata D: e, g\nrow D: 0, 1");
+    let falsch = lies_modell(
+        "quantity e [1] 0..\nquantity g [1] 0..\nblock B: g = e\ndata D: e, g\nrow D: 0, 1",
+    );
     assert!(falsch.is_err());
 }
 

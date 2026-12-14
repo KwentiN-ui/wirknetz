@@ -28,7 +28,9 @@ fn bestand() -> Bestand {
         (ModellName::neu("tendenzen"), Quelle::Text(TENDENZEN.into())),
         (
             ModellName::neu("vorzeichen"),
-            Quelle::Text("quantity x [1] -1..1\nquantity w [1] 0..\nblock S: scaling w * x^2\n".into()),
+            Quelle::Text(
+                "quantity x [1] -1..1\nquantity w [1] 0..\nblock S: scaling w * x^2\n".into(),
+            ),
         ),
         (
             ModellName::neu("kran_abgleich"),

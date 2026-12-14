@@ -305,7 +305,8 @@ fn abnahme_6_sinus_nur_im_hauptwert() {
 
 #[test]
 fn abnahme_7_exponent_und_dritte_wurzel() {
-    let modell = lies_modell("quantity x [1] -10..10\nquantity y [1] 0..\nblock P: y = 2^x").unwrap();
+    let modell =
+        lies_modell("quantity x [1] -10..10\nquantity y [1] 0..\nblock P: y = 2^x").unwrap();
     let f = frage(&modell, &["y"], &["x"]);
     let l = loese(&f, &belegung(&modell, &[("y", 8.0)]));
     let gang = Rechengang::aus(&l);

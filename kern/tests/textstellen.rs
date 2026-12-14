@@ -61,8 +61,18 @@ fn jede_leseursache_trifft_ihr_stueck() {
         "1..x",
         L::BereichUnlesbar { .. }
     );
-    fall!("quantity a [m] 0.. \"abc\n", 1, "\"abc", L::BeschreibungOffen);
-    fall!("quantity a [m] 0.. xyz\n", 1, "xyz", L::UnerwarteterText { .. });
+    fall!(
+        "quantity a [m] 0.. \"abc\n",
+        1,
+        "\"abc",
+        L::BeschreibungOffen
+    );
+    fall!(
+        "quantity a [m] 0.. xyz\n",
+        1,
+        "xyz",
+        L::UnerwarteterText { .. }
+    );
     fall!(
         "quantity s [Pa] 0.. 320e6 \"Zulässig\"\n",
         1,

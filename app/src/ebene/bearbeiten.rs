@@ -271,8 +271,7 @@ mod tests {
             .unwrap()
     }
 
-    const MODELL: &str =
-        "quantity a [m] 0.. \"A\"\nquantity b [m] 0.. \"B\"\nquantity c [m] 0.. \"C\"\nblock f: b = 2 * a\n";
+    const MODELL: &str = "quantity a [m] 0.. \"A\"\nquantity b [m] 0.. \"B\"\nquantity c [m] 0.. \"C\"\nblock f: b = 2 * a\n";
 
     #[test]
     fn zwei_groessen_geben_einen_block() {

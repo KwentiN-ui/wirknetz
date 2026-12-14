@@ -127,7 +127,7 @@ end
 component RelativeTemperatureSensor
     port a: HeatPort de "erste Messstelle" en "first measuring point"
     port b: HeatPort de "zweite Messstelle" en "second measuring point"
-    quantity dT [K] .. de "gemessene Differenz a.T − b.T" en "measured difference a.T − b.T"
+    quantity dT [K] de "gemessene Differenz a.T − b.T" en "measured difference a.T − b.T"
     block NoHeatA: a.Q = 0
     block NoHeatB: b.Q = 0
     block Measure: dT = a.T - b.T
@@ -151,7 +151,7 @@ end
 component HeatFlowSensor
     port a: HeatPort de "Eingang des Wärmestroms" en "heat flow inlet"
     port b: HeatPort de "Ausgang des Wärmestroms" en "heat flow outlet"
-    quantity Q [W] .. de "gemessener Wärmestrom von a nach b" en "measured heat flow from a to b"
+    quantity Q [W] de "gemessener Wärmestrom von a nach b" en "measured heat flow from a to b"
     block Balance: a.Q + b.Q = 0
     block NoDrop:  a.T = b.T
     block Measure: Q = a.Q

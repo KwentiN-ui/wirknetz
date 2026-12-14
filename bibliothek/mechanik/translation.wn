@@ -105,7 +105,7 @@ end
 # en: Position sensor: measures the position s of the node. Ideal: takes up no force.
 component PositionSensor
     port a: Flange de "Messpunkt" en "measuring point"
-    quantity s [mm] .. de "gemessener Weg" en "measured position"
+    quantity s [mm] de "gemessener Weg" en "measured position"
     block NoForce: a.F = 0
     block Measure: s = a.s
 
@@ -126,7 +126,7 @@ end
 component RelativePositionSensor
     port a: Flange de "erster Messpunkt" en "first measuring point"
     port b: Flange de "zweiter Messpunkt" en "second measuring point"
-    quantity d [mm] .. de "gemessener Abstand b.s − a.s" en "measured distance b.s − a.s"
+    quantity d [mm] de "gemessener Abstand b.s − a.s" en "measured distance b.s − a.s"
     block NoForceA: a.F = 0
     block NoForceB: b.F = 0
     block Measure:  d = b.s - a.s
@@ -150,7 +150,7 @@ end
 component ForceSensor
     port a: Flange de "linkes Ende" en "left end"
     port b: Flange de "rechtes Ende" en "right end"
-    quantity F [N] .. de "gemessene Kraft, Zug positiv" en "measured force, tension positive"
+    quantity F [N] de "gemessene Kraft, Zug positiv" en "measured force, tension positive"
     block Balance: a.F + b.F = 0
     block Rigid:   a.s = b.s
     block Measure: F = b.F

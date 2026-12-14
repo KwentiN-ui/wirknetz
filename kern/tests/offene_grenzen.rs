@@ -181,7 +181,10 @@ fn punktwert_null_bei_bereich_ab_null_bietet_entfernen_an() {
         };
         let erste = text.lines().next().unwrap();
         let vorn: String = erste.chars().take(stelle.spalte - 1).collect();
-        let hinten: String = erste.chars().skip(stelle.spalte - 1 + stelle.laenge).collect();
+        let hinten: String = erste
+            .chars()
+            .skip(stelle.spalte - 1 + stelle.laenge)
+            .collect();
         assert_eq!(format!("{vorn}{neu}{hinten}"), erwartet);
         // Ohne den Bereich ist der Hinweis weg.
         let behoben = text.replacen(zeile, erwartet, 1);

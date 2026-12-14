@@ -1803,7 +1803,6 @@ fn paar(
     )
 }
 
-
 /// Die Beispielpunkte eines Bausteins aus seinen Zeilen `point Name: a = 1[N], W = S355`:
 /// je Paar der Name, wie er dasteht, und der Wert, wie er dasteht (mit Einheit). Nur für
 /// einen fehlerfrei gelesenen Baustein, dessen Punkte der Leser schon geprüft hat.

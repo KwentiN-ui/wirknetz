@@ -3546,7 +3546,8 @@ mod tests {
 
     #[test]
     fn groessen_duerfen_nach_den_bloecken_stehen() {
-        let modell = lies_modell("block B: a = 2*b\nquantity a [m] 0..\nquantity b [m] 0..\n").unwrap();
+        let modell =
+            lies_modell("block B: a = 2*b\nquantity a [m] 0..\nquantity b [m] 0..\n").unwrap();
         assert_eq!(modell.bloecke().len(), 1);
     }
 

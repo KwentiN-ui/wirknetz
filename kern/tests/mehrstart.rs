@@ -223,8 +223,10 @@ fn kran_wie_die_einzelne_suche() {
 #[test]
 fn starts_ohne_loesung_werden_gezaehlt() {
     // Unterhalb von etwa a = 0.1142 hat der Betriebseingriff keine Lösung.
-    let text = include_str!("../../modelle/getriebestufe_gerade.wn")
-        .replace("quantity a        [m] 0..", "quantity a        [m] 0.05..0.2");
+    let text = include_str!("../../modelle/getriebestufe_gerade.wn").replace(
+        "quantity a        [m] 0..",
+        "quantity a        [m] 0.05..0.2",
+    );
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
     let punkt = modell.punkt("AP2_Stufe1").unwrap();

@@ -7,8 +7,7 @@
 use dienst::{Bestand, Quelle};
 use protokoll::{BausteinName, DateiPfad, Ebenenwahl, EditorOrt, FormelOrt, PruefAnfrage};
 
-const TEXT: &str =
-    "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nblock Druck: p = F/A * S_k\nqua";
+const TEXT: &str = "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nblock Druck: p = F/A * S_k\nqua";
 
 fn bestand() -> (Bestand, DateiPfad) {
     let p = DateiPfad::neu("zylinder.wn").unwrap();

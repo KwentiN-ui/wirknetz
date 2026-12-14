@@ -336,7 +336,8 @@ fn formelzeichen_aus_unterlagen() {
     ] {
         assert_eq!(lies_zahl(text), Ok(wert), "{text}");
     }
-    let modell = lies_modell("quantity a [1] 0..\nquantity y [1] 0..\nblock A: y = 2\u{22c5}a\u{2212}1\n");
+    let modell =
+        lies_modell("quantity a [1] 0..\nquantity y [1] 0..\nblock A: y = 2\u{22c5}a\u{2212}1\n");
     assert!(modell.is_ok(), "{modell:?}");
     // Stellen bleiben in Zeichen: "2·\u{a0}x", der Name beginnt an Zeichen 3.
     assert_eq!(

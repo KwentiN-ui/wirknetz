@@ -248,7 +248,9 @@ fn import_aus_einem_unterordner_nach_oben() {
         [
             (
                 p("lager.wn"),
-                Quelle::Text("component Lager\n    port Fr [N] 0.. \"Radialkraft\"\nend\n".to_owned()),
+                Quelle::Text(
+                    "component Lager\n    port Fr [N] 0.. \"Radialkraft\"\nend\n".to_owned(),
+                ),
             ),
             (
                 p("sub/m.wn"),

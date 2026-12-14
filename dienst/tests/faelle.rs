@@ -350,7 +350,8 @@ fn zusatzblock_stufen() {
     let ohne = Bestand::aus_quellen([(
         ModellName::neu("m"),
         Quelle::Text(
-            "quantity q [1] 0..\nquantity f [1] 0..\nquantity g [1] 0..\nblock Folge: g = f*q\n".into(),
+            "quantity q [1] 0..\nquantity f [1] 0..\nquantity g [1] 0..\nblock Folge: g = f*q\n"
+                .into(),
         ),
     )]);
     f.modell = ModellName::neu("m");
@@ -383,7 +384,8 @@ fn zusatzblock_kennlinie() {
     let ohne = Bestand::aus_quellen([(
         ModellName::neu("m"),
         Quelle::Text(
-            "quantity s [m] 0..\nquantity F [N] 0..\nquantity W [J] 0..\nblock Arbeit: W = F*s\n".into(),
+            "quantity s [m] 0..\nquantity F [N] 0..\nquantity W [J] 0..\nblock Arbeit: W = F*s\n"
+                .into(),
         ),
     )]);
     let mut f = frage("m", &[("s", "0.015")], &["W", "F"], None);

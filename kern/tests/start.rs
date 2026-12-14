@@ -281,7 +281,8 @@ fn ring_ohne_bereich_weit_von_eins() {
     println!("x = {x:e}, y = {y:e}, Start {:?}", loesung.starts());
 
     // Ohne Lösung: Der Fehler nennt die Unbekannten ohne Bereich.
-    let modell = lies_modell("quantity x [1] 0..\nquantity k [1] 0..\nblock A: x + 1/x = k\n").unwrap();
+    let modell =
+        lies_modell("quantity x [1] 0..\nquantity k [1] 0..\nblock A: x + 1/x = k\n").unwrap();
     let struktur = Struktur::neu(&modell);
     let f = frage(&struktur, &["k"], &["x"]);
     let mut bekannt = Belegung::neu();

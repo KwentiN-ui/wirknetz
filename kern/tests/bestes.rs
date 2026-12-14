@@ -164,7 +164,10 @@ const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
 /// Getriebe mit Bereichen für `bw` und `a`, dazu eine Zielgröße und ihr Block im Modell.
 fn getriebe_mit_ziel(a: &str, groesse: &str, block: &str) -> Modell {
     let text = GETRIEBE
-        .replace("quantity bw       [m] 0..", "quantity bw       [m] 0.005..0.2")
+        .replace(
+            "quantity bw       [m] 0..",
+            "quantity bw       [m] 0.005..0.2",
+        )
         .replace(
             "quantity a        [m] 0..",
             &format!("quantity a        [m] {a}"),

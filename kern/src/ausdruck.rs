@@ -814,16 +814,14 @@ impl<E: Ebene> Ausdruck<E> {
         match self {
             Zahl(x) => *x > 0.0,
             ZahlMitEinheit { si, .. } => *si > 0.0,
-            Pi => true,
+            Pi | Fkt(Funktion::Abs | Funktion::Exp | Funktion::Sqrt, _) => true,
             Groesse(id) => positiv(*id),
-            Neg(_) | Sub(..) | Feld(_) => false,
+            Neg(_) | Sub(..) | Feld(_) | Fkt(..) => false,
             Add(a, b) | Mul(a, b) | Div(a, b) | Ext(Extrem::Min, a, b) => {
                 a.ist_positiv(positiv) && b.ist_positiv(positiv)
             }
             Ext(Extrem::Max, a, b) => a.ist_positiv(positiv) || b.ist_positiv(positiv),
             Pot(a, _) => a.ist_positiv(positiv),
-            Fkt(Funktion::Abs | Funktion::Exp | Funktion::Sqrt, _) => true,
-            Fkt(..) => false,
             Zweig { dann, sonst, .. } => dann.ist_positiv(positiv) && sonst.ist_positiv(positiv),
             Umgerechnet {
                 innen,

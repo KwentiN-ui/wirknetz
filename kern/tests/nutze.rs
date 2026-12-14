@@ -201,7 +201,10 @@ fn zwei_bausteine_gleichen_namens() {
     let texte = [
         ("", haupt),
         ("a.wn", "component S\n  port x [m] 0..\nend\n"),
-        ("b.wn", "# anderer\ncomponent S\n  quantity y [m] 0..\nend\n"),
+        (
+            "b.wn",
+            "# anderer\ncomponent S\n  quantity y [m] 0..\nend\n",
+        ),
     ];
     let gelesen = alles(haupt, &texte[1..]);
     let ursache = LeseUrsache::Nutze(NutzeFehler::BausteinInZweiDateien {
@@ -216,7 +219,8 @@ fn zwei_bausteine_gleichen_namens() {
 #[test]
 fn derselbe_baustein_ueber_zwei_wege() {
     let haupt = format!("import \"a.wn\": *\nimport \"b/b.wn\": *\n{NUTZER}part a: A\npart b: B\n");
-    let gemeinsam = "component S\n  port x [m] 0..\n  quantity y [m] 0..\n  block B: y = 2*x\nend\n";
+    let gemeinsam =
+        "component S\n  port x [m] 0..\n  quantity y [m] 0..\n  block B: y = 2*x\nend\n";
     let bibliothek = [
         (
             "a.wn",

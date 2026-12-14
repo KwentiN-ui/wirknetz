@@ -105,7 +105,7 @@ end
 component VoltageSensor
     port p: Pin de "positiver Anschluss" en "positive pin"
     port n: Pin de "negativer Anschluss" en "negative pin"
-    quantity U [V] .. de "gemessene Spannung p.v − n.v" en "measured voltage p.v − n.v"
+    quantity U [V] de "gemessene Spannung p.v − n.v" en "measured voltage p.v − n.v"
     block NoCurrentP: p.i = 0
     block NoCurrentN: n.i = 0
     block Measure:    U = p.v - n.v
@@ -129,7 +129,7 @@ end
 component CurrentSensor
     port p: Pin de "Eingang des Stroms" en "current inlet"
     port n: Pin de "Ausgang des Stroms" en "current outlet"
-    quantity I [A] .. de "gemessener Strom von p nach n" en "measured current from p to n"
+    quantity I [A] de "gemessener Strom von p nach n" en "measured current from p to n"
     block Current: p.i + n.i = 0
     block NoDrop:  p.v = n.v
     block Measure: I = p.i

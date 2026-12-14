@@ -10,8 +10,8 @@
 use std::fmt::Write as _;
 
 use wirknetz_kern::{
-    AbstandErsterOrdnung, Antwort, Belegung, Frage, GepruefteFrage, GroesseId, Modell,
-    NachweisFehler, Ort, Reichweite, Richtung, Struktur, StrukturFehler, Zustand, lies_modell,
+    AbstandErsterOrdnung, Antwort, Belegung, Frage, GepruefteFrage, GroesseId, Modell, Ort,
+    Reichweite, Richtung, Struktur, StrukturFehler, Zustand, lies_modell,
 };
 
 const MODELL: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
@@ -391,9 +391,10 @@ fn seite_mit_differenz_ist_ein_abstand() {
 
 #[test]
 fn verletzter_nachweis() {
-    let modell =
-        lies_modell("quantity x [1] 0..\nquantity k [1] 0..\nblock A: x = k^2\nblock Grenze: x <= 3\n")
-            .unwrap();
+    let modell = lies_modell(
+        "quantity x [1] 0..\nquantity k [1] 0..\nblock A: x = k^2\nblock Grenze: x <= 3\n",
+    )
+    .unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = frage(&struktur, &["k"], &["x"], &["Grenze"]);
     let mut belegung = Belegung::neu();
@@ -460,9 +461,10 @@ fn antwort_fuer_lange_kette() {
 #[test]
 fn ferner_abstand() {
     // eta = 1e-3 mit Exponent 1: Faktor 1000 liegt außerhalb der ersten Näherung.
-    let modell =
-        lies_modell("quantity x [1] 0..\nquantity k [1] 0..\nblock A: x = k\nblock Grenze: x <= 1000\n")
-            .unwrap();
+    let modell = lies_modell(
+        "quantity x [1] 0..\nquantity k [1] 0..\nblock A: x = k\nblock Grenze: x <= 1000\n",
+    )
+    .unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = frage(&struktur, &["k"], &[], &["Grenze"]);
     let mut belegung = Belegung::neu();

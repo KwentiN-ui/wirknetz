@@ -297,8 +297,9 @@ fn lesefehler() {
 fn zusatzblock_in_langer_kette() {
     let mut besucht = Vec::new();
     for glieder in [999_usize, 99_999] {
-        let mut text =
-            String::from("quantity k [1] 0..\nquantity y [1] 0..\nquantity x0 [1] 0..\nblock K: x0 = k\n");
+        let mut text = String::from(
+            "quantity k [1] 0..\nquantity y [1] 0..\nquantity x0 [1] 0..\nblock K: x0 = k\n",
+        );
         for i in 1..=glieder {
             let p = i - 1;
             writeln!(text, "quantity x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();

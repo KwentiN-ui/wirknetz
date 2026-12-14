@@ -462,8 +462,14 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Add unit: “{neu}”")
         ),
         Ersetzungsart::BereichEntfernen => t!(
-            format!("Bereich „{}“ entfernen: null und negative Werte erlauben", alt.trim()),
-            format!("Remove range “{}”: allow zero and negative values", alt.trim())
+            format!(
+                "Bereich „{}“ entfernen: null und negative Werte erlauben",
+                alt.trim()
+            ),
+            format!(
+                "Remove range “{}”: allow zero and negative values",
+                alt.trim()
+            )
         ),
         Ersetzungsart::Schliessen => t!(
             format!("Fehlendes „{neu}“ ergänzen"),

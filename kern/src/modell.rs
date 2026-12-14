@@ -2871,7 +2871,9 @@ impl ModellBauer {
             .ok_or(ModellFehler::FremdeDatenreihe { reihe })?;
         // Werte in der Wertart ihrer Spalte, Unschärfen immer positiv.
         let zahlen = zeile.iter().zip(&eintrag.spalten).flat_map(|(z, g)| {
-            let wertart = groessen.get(*g).map_or(Wertart::MitVorzeichen, Groesse::wertart);
+            let wertart = groessen
+                .get(*g)
+                .map_or(Wertart::MitVorzeichen, Groesse::wertart);
             std::iter::once((z.wert, wertart)).chain(z.unschaerfe.map(|u| (u, Wertart::Positiv)))
         });
         pruefe_daten(&eintrag.name, eintrag.spalten.len(), zahlen, zeile.len())?;

@@ -593,8 +593,9 @@ fn ablehnungen_aendern_nichts() {
     assert_eq!(q, vorher);
 
     // Ein Katalog mit einer unvollständigen Zeile wird im Text berichtigt.
-    let mut q =
-        Quelltext::lies("quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a, b\n  x: 1\n  y: 1, 2\n");
+    let mut q = Quelltext::lies(
+        "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a, b\n  x: 1\n  y: 1, 2\n",
+    );
     let vorher = q.clone();
     assert_eq!(
         q.setze_katalogzelle(None, "K", "y", "a", "3"),
@@ -903,8 +904,9 @@ fn zeile_umbenennen_ueber_dateien() {
 fn befehle_an_der_grossen_kette_lesen_kein_modell() {
     // 33 334 Ringe = 100 002 Blöcke, dazu ein Katalog mit 200 Zeilen und ein Punkt.
     let ringe = 33_334;
-    let mut text =
-        String::from("quantity x0 [1] 0..\nquantity k1 [1] 0..\nquantity k2 [1] 0..\nquantity k3 [1] 0..\n");
+    let mut text = String::from(
+        "quantity x0 [1] 0..\nquantity k1 [1] 0..\nquantity k2 [1] 0..\nquantity k3 [1] 0..\n",
+    );
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(
