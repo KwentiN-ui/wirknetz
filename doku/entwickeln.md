@@ -54,7 +54,9 @@ cargo run -p app --release -- modelle/kran_zahlen.wn   # Ordner der Datei, Datei
 Unter Linux läuft die App nativ unter Wayland (WebKit zeichnet über die Grafikkarte).
 Bleibt das Fenster mit einem alten Treiber leer, startet `WIRKNETZ_X11=1 cargo run -p app
 --release` sie wie die Vorgabe von Dioxus über XWayland und ohne DMA-BUF. Ohne
-Wayland-Sitzung nimmt GTK von selbst X11.
+Wayland-Sitzung nimmt GTK von selbst X11. Mit dem NVIDIA-Treiber startet die App sich selbst
+einmal neu mit `WEBKIT_DISABLE_DMABUF_RENDERER=1`, weil WebKit dort keine GBM-Puffer bekommt
+(`WIRKNETZ_DMABUF=1` schaltet das ab).
 
 Ohne Argument öffnet die App den zuletzt geöffneten Ordner, sonst die Startseite. Sprache,
 zuletzt geöffnete Ordner sowie Größe und Lage des Fensters (`app/src/fensterlage.rs`) stehen in `einstellungen.txt` im Konfigurationsverzeichnis
