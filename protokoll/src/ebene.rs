@@ -284,6 +284,23 @@ pub struct Teilanschluss {
     /// Ihr Platz im Symbol des Bausteins (Feld −100..100), wenn es einen nennt.
     #[serde(default)]
     pub symbolort: Option<(i32, i32)>,
+    /// Für einen Anschluss mit Art (`port a: Flange`): die Art. Der Platz steht dann für
+    /// alle Glieder (`a.s`, `a.F`), `aussen` nennt den Anschluss, an dem er hängt.
+    #[serde(default)]
+    pub art: Option<Anschlussartbild>,
+}
+
+/// Die Art eines Anschlusses mit Art am Platz eines Teils.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Anschlussartbild {
+    /// Der Name der Art (`Flange`).
+    pub name: String,
+    /// Ob sie einen Fluss hat.
+    pub fluss: bool,
+    /// Ob der Anschluss offen ist: mit Fluss, aber mit keinem anderen verbunden.
+    pub offen: bool,
+    /// Die Glieder der Art, wie sie heißen (`s`, `F`).
+    pub glieder: Vec<String>,
 }
 
 /// Höhe des Kopfs eines Teils (Name und Baustein) über den Plätzen seiner Anschlüsse.
@@ -1027,6 +1044,7 @@ mod tests {
                     anschluss: true,
                     aussen: Some(GroesseName::neu("n2")),
                     symbolort: Some((-100, 0)),
+                    art: None,
                 }],
                 symbol: Some(Symbolbild {
                     formen: vec![

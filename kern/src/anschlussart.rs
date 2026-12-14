@@ -145,6 +145,9 @@ pub struct Buendel<E: Ebene> {
     pub(crate) verbunden: bool,
     /// Die Beschreibung aus der Zeile `port`.
     pub(crate) beschreibung: Option<crate::mehrsprachig::Beschreibung>,
+    /// Der Anschluss dieser Ebene, den die Zeile des Teils ihm übergibt (`f1.b` bei
+    /// `part f2: Spring (a = f1.b)`, `a` für einen eigenen Anschluss).
+    pub(crate) an: Option<String>,
 }
 
 impl<E: Ebene> Buendel<E> {
@@ -202,6 +205,13 @@ impl<E: Ebene> Buendel<E> {
             .map(crate::mehrsprachig::Beschreibung::jetzt)
     }
 
+    /// Der Anschluss dieser Ebene, den die Zeile des Teils ihm übergibt (`f1.b` bei
+    /// `part f2: Spring (a = f1.b)`); `None` ohne Übergabe.
+    #[must_use]
+    pub fn an(&self) -> Option<&str> {
+        self.an.as_deref()
+    }
+
     /// Dasselbe Bündel auf einer anderen Ebene; `None`, wenn eine Kennung fehlt.
     pub(crate) fn umbenannt<F: Ebene>(
         &self,
@@ -220,6 +230,7 @@ impl<E: Ebene> Buendel<E> {
             teil,
             verbunden: self.verbunden,
             beschreibung: self.beschreibung.clone(),
+            an: self.an.clone(),
         })
     }
 }
