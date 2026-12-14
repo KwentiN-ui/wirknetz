@@ -407,7 +407,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
 /// Bereich und Beschreibung kommen aus der Art; ein eigener Haken „Anschluss“ würde die Art
 /// zerreißen, außen zeigt jedes Teil nur den Platz `a`.
 #[component]
-pub fn GliedEinesAnschlusses(von: protokoll::Gliedvon) -> Element {
+pub fn GliedEinesAnschlusses(von: protokoll::Gliedvon, g: GroesseInfo) -> Element {
     let glieder = von
         .glieder
         .iter()
@@ -416,6 +416,18 @@ pub fn GliedEinesAnschlusses(von: protokoll::Gliedvon) -> Element {
         .join(", ");
     rsx! {
         div { class: "bearbeiten",
+            p { class: "eigenschaft-feld",
+                span { {t!("Zeichen", "Symbol")} }
+                span { class: "name", "{g.name}" }
+            }
+            p { class: "eigenschaft-feld",
+                span { {t!("Beschreibung", "Description")} }
+                span { "{g.beschreibung}" }
+            }
+            p { class: "eigenschaft-feld",
+                span { {t!("Einheit", "Unit")} }
+                span { class: "mono", "[{g.einheit}]" }
+            }
             p { class: "eigenschaft-feld",
                 span { {t!("Anschluss", "Port")} }
                 span { {t!(

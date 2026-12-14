@@ -329,7 +329,7 @@ fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
         Ebenenelement::Groesse(g) => rsx! {
             super::groesse::BauSatz { karte: karte.clone(), name: g.name.to_string() }
             if let Some(v) = &g.glied_von {
-                super::groesse::GliedEinesAnschlusses { von: (**v).clone() }
+                super::groesse::GliedEinesAnschlusses { von: (**v).clone(), g: g.clone() }
             } else {
                 super::groesse::GroesseBearbeiten { karte: karte.clone(), g: g.clone() }
             }
