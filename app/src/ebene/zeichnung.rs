@@ -871,7 +871,8 @@ fn artplatz(a: &Teilanschluss, klasse: &mut String) -> (String, Option<String>) 
 /// Bausteins mit den Namen der Plätze außen.
 #[expect(
     clippy::many_single_char_names,
-    reason = "Geometrie: Kasten, Mitte, Maße"
+    clippy::too_many_lines,
+    reason = "Geometrie: Kasten, Mitte, Maße; Plätze mit und ohne Drehung in einem Bild"
 )]
 fn teil(t: &Teilbild<'_>) -> Element {
     let k = t.kasten;

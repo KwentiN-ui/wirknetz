@@ -209,7 +209,7 @@ struct Abschluss {
 #[derive(Debug, Clone)]
 enum Bau {
     Zweig(usize),
-    /// Abschluss als Stummel von `a` zu `t`.
+    /// Abschluss als Stummel von `a` zu `t` (oder zu `s`, dann hängt er nach oben).
     Stummel(usize),
     /// Teile von `a` nach `b`.
     Reihe(Vec<usize>),
@@ -388,7 +388,12 @@ fn lies(knoten: &[Knoten], kanten: &[Kante], glieder: &[usize]) -> Option<Netz> 
     clippy::too_many_lines,
     reason = "Zusammenlegen von Reihen und Parallelen in einer Schleife"
 )]
-fn zerlege(netz: &Netz, s: usize, t: usize, stummel: &[usize]) -> Option<(Vec<Glied>, usize)> {
+fn zerlege(
+    netz: &Netz,
+    s: usize,
+    t: usize,
+    stummel: &[(usize, bool)],
+) -> Option<(Vec<Glied>, usize)> {
     let mut glieder: Vec<Glied> = Vec::new();
     for (i, z) in netz.zweige.iter().enumerate() {
         glieder.push(Glied {
@@ -400,12 +405,12 @@ fn zerlege(netz: &Netz, s: usize, t: usize, stummel: &[usize]) -> Option<(Vec<Gl
             stummel: false,
         });
     }
-    for &j in stummel {
+    for &(j, nach_s) in stummel {
         let ab = netz.abschluesse.get(j)?;
         glieder.push(Glied {
             bau: Bau::Stummel(j),
             a: ab.netz,
-            b: t,
+            b: if nach_s { s } else { t },
             erstes: ab.teil,
             quelle: false,
             stummel: true,
@@ -541,6 +546,8 @@ struct Gesetzt {
     oben: (usize, f64),
     /// Knoten zu `t` hin und seine Schiene; bei einem Stummel ohne.
     unten: Option<(usize, f64)>,
+    /// Ein Stummel zu `s` hin: Er hängt an `oben` von unten (an der Schiene `oben.1`).
+    hoch: bool,
 }
 
 /// Setzt das Glied `g` mit Knoten `oben` zu `s` hin in die Zellen ab quer `b0`, längs
@@ -563,13 +570,24 @@ fn setze(
             d: f64::midpoint(d0, d1),
             oben: (oben, d0),
             unten: Some((unten, d1)),
+            hoch: false,
         }),
-        Bau::Stummel(_) => aus.push(Gesetzt {
+        // Ein Stummel hängt an seinem Knoten `a`: oben (zu `t` hin) oder unten (zu `s`).
+        Bau::Stummel(_) if x.a == oben => aus.push(Gesetzt {
             glied: g,
             b: b0 + 0.5,
             d: d0 + 0.5,
             oben: (oben, d0),
             unten: None,
+            hoch: false,
+        }),
+        Bau::Stummel(_) => aus.push(Gesetzt {
+            glied: g,
+            b: b0 + 0.5,
+            d: d1 - 0.5,
+            oben: (x.a, d1),
+            unten: None,
+            hoch: true,
         }),
         Bau::Parallel(l) => {
             let mut b = b0;
@@ -699,7 +717,7 @@ fn entwirf(
     achse: Achse,
     glieder_basis: &[Glied],
     wurzel_basis: usize,
-    zwischen: &[usize],
+    zwischen: &[(usize, bool)],
 ) -> Option<Entwurf> {
     let (qb, qd) = (achse.quer(), achse.laengs());
     let mut kosten = 0.0;
@@ -788,13 +806,14 @@ fn entwirf(
             stummel: false,
         });
     }
-    for &j in zwischen {
+    for &(j, nach_s) in zwischen {
         let ort = symbolort(
             knoten,
             netz.abschluesse.get(j)?.teil,
             netz.abschluesse.get(j)?.platz,
         )?;
-        let d = abschluss_drehung(ort, achse.im_bild(Abstrakt::ZuS));
+        let zu = if nach_s { Abstrakt::ZuT } else { Abstrakt::ZuS };
+        let d = abschluss_drehung(ort, achse.im_bild(zu));
         kosten += STUMMEL + drehkosten(d);
     }
     let (breite, tiefe) = groesse(&glieder, wurzel);
@@ -859,7 +878,8 @@ fn entwirf(
             Some(Bau::Stummel(j)) => {
                 let ab = netz.abschluesse.get(*j)?;
                 let ort = symbolort(knoten, ab.teil, ab.platz)?;
-                let dreh = abschluss_drehung(ort, achse.im_bild(Abstrakt::ZuS));
+                let zu = if g.hoch { Abstrakt::ZuT } else { Abstrakt::ZuS };
+                let dreh = abschluss_drehung(ort, achse.im_bild(zu));
                 teile.push((ab.teil, m, dreh));
                 let pp = platzpunkt(m, ort, dreh);
                 let schiene_l = rund(g.oben.1 * qd);
@@ -1037,17 +1057,23 @@ pub(super) fn zeichne(knoten: &[Knoten], kanten: &[Kante], glieder: &[usize]) ->
             if s == t || !zweig_netze.contains(&s) || !zweig_netze.contains(&t) {
                 continue;
             }
-            let zwischen: Vec<usize> = netz
-                .abschluesse
-                .iter()
-                .enumerate()
-                .filter(|(_, a)| a.netz != s && a.netz != t)
-                .map(|(j, _)| j)
-                .collect();
-            let Some((gl, wurzel)) = zerlege(&netz, s, t, &zwischen) else {
-                continue;
-            };
             for achse in Achse::ALLE {
+                // Ein Abschluss an einem Knoten dazwischen hängt zu `t` hin, wenn sein
+                // Platz zu `s` zeigt, sonst zu `s` hin, wenn er zu `t` zeigt.
+                let zwischen: Vec<(usize, bool)> = netz
+                    .abschluesse
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| a.netz != s && a.netz != t)
+                    .map(|(j, a)| {
+                        let nach_s = symbolort(knoten, a.teil, a.platz)
+                            .is_some_and(|o| richtung(o) == achse.im_bild(Abstrakt::ZuT));
+                        (j, nach_s)
+                    })
+                    .collect();
+                let Some((gl, wurzel)) = zerlege(&netz, s, t, &zwischen) else {
+                    continue;
+                };
                 if let Some(e) = entwirf(knoten, &netz, s, t, achse, &gl, wurzel, &zwischen)
                     && bestes.as_ref().is_none_or(|b| e.kosten < b.kosten - 1e-9)
                 {
