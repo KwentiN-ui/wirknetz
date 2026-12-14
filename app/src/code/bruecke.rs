@@ -1,5 +1,5 @@
 //! Der Editor als Bauteil: `CodeMirror` 6 in der Webview, angesprochen über EINEN Kanal
-//! (`document::eval`). Das einzige Modul der App mit JavaScript.
+//! (`document::eval`). Neben `ebene::kamera` das einzige Modul der App mit JavaScript.
 //!
 //! Die Schnittstelle ist schmal und kennt kein JavaScript: Die Codeansicht schickt
 //! [`Editorbefehl`]e (Text, Meldungen, Sprung, …) und hört [`Editorereignis`]se (bereit,

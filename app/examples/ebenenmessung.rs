@@ -80,7 +80,7 @@ const g = feld && feld.querySelector('svg > g');
 if (!feld || !g) { dioxus.send('kein Bild'); return; }
 const r = feld.getBoundingClientRect();
 const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-const vorher = g.getAttribute('transform');
+const vorher = g.style.transform || g.getAttribute('transform');
 const zeiger = (typ, x, y, knopf) => feld.dispatchEvent(new PointerEvent(typ, {
   bubbles: true, clientX: x, clientY: y, button: knopf, buttons: knopf === 1 ? 4 : knopf === 0 ? 1 : 0,
   pointerId: 1, pointerType: 'mouse', isPrimary: true }));
@@ -97,6 +97,12 @@ if (art === 'rad') {
   zeiger('pointerdown', cx, cy, 1);
   for (let i = 1; i <= n; i++) zeiger('pointermove', cx + i, cy + i / 2, 1);
   zeiger('pointerup', cx + n, cy + n / 2, 1);
+} else if (art === 'ruhe') {
+  // Nach den Bewegungen: Rust hat die Kamera übernommen, das Attribut gilt wieder.
+  await new Promise(a => setTimeout(a, 800));
+  dioxus.send(JSON.stringify({ art, uebernommen: g.style.transform === '',
+    attribut: g.getAttribute('transform') }));
+  return;
 } else if (art === 'rahmen') {
   // Links über das ganze Feld ziehen: Rahmen wählt alles darin, die Sicht bleibt stehen.
   zeiger('pointerdown', r.left + 2, r.top + 2, 0);
@@ -112,7 +118,9 @@ if (art === 'rad') {
   return;
 } else if (art === 'rad_takt' || art === 'ziehen_takt') {
   // Ein Ereignis je Bild, wie bei echter Bedienung: Zeit vom Ereignis, bis das Bild es zeigt.
-  const lies = () => document.querySelector('.ebene-feld svg > g')?.getAttribute('transform');
+  // Was man sieht: das transform des Webviews (style) vor dem von Rust (Attribut).
+  const lies = () => { const g = document.querySelector('.ebene-feld svg > g');
+    return g && (g.style.transform || g.getAttribute('transform')); };
   const wartezeiten = [];
   if (art === 'ziehen_takt') zeiger('pointerdown', cx, cy, 1);
   for (let i = 1; i <= n; i++) {
@@ -123,8 +131,9 @@ if (art === 'rad') {
     } else {
       zeiger('pointermove', cx + 5 * i, cy + 2 * i, 1);
     }
+    // Bis zum ersten Bild, das die Änderung zeigt.
     let k = 0;
-    while (lies() === alt && k++ < 60) await new Promise(r => requestAnimationFrame(r));
+    do { await new Promise(r => requestAnimationFrame(r)); } while (lies() === alt && k++ < 60);
     wartezeiten.push(performance.now() - a);
   }
   if (art === 'ziehen_takt') zeiger('pointerup', cx + 5 * n, cy + 2 * n, 1);
@@ -138,10 +147,12 @@ if (art === 'rad') {
 }
 const t1 = performance.now();
 // Warten, bis das Bild sich nicht mehr ändert (letzte Änderung gilt als „fertig“).
-let letzte = g.getAttribute('transform'), seit = performance.now(), fertig = t1;
+const sicht = () => { const h = document.querySelector('.ebene-feld svg > g');
+  return h && (h.style.transform || h.getAttribute('transform')); };
+let letzte = sicht(), seit = performance.now(), fertig = t1;
 while (performance.now() - seit < 300) {
   await new Promise(a => requestAnimationFrame(a));
-  const jetzt = document.querySelector('.ebene-feld svg > g')?.getAttribute('transform');
+  const jetzt = sicht();
   if (jetzt !== letzte) { letzte = jetzt; seit = performance.now(); fertig = seit; }
 }
 dioxus.send(JSON.stringify({ art, n, blockiert_ms: +(t1 - t0).toFixed(1),
@@ -194,6 +205,7 @@ async fn ablauf(f: &Fensterzustand) {
         ("zeigen", 300),
         ("rad_takt", 100),
         ("ziehen_takt", 100),
+        ("ruhe", 0),
     ] {
         let mut e = document::eval(MESSEN);
         let vorher = rechenzeit_ms();

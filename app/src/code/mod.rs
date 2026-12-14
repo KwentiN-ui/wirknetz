@@ -1,7 +1,7 @@
 //! Codeansicht: der Text der offenen Datei in `CodeMirror` 6, und der Umschalter Ebene /
 //! Code / Punkte in der Mitte von Bauen.
 //!
-//! - [`bruecke`]: das einzige Modul der App mit JavaScript (`CodeMirror` über `eval`), mit
+//! - [`bruecke`]: JavaScript für `CodeMirror` über `eval` (sonst nur noch `ebene::kamera`), mit
 //!   schmaler Schnittstelle (Befehle hinein, Ereignisse heraus).
 //! - [`anfragen`]: Vorschläge, Auskunft, Korrekturen, Formatieren direkt aus `dienst`.
 //! - [`sitzung`]: getippter und gespeicherter Text, Speicherzustand, Entwürfe (rein).

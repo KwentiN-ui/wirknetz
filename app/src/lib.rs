@@ -3,8 +3,9 @@
 //!
 //! Die Oberfläche läuft nativ und ruft `dienst` direkt auf, ohne HTTP. Gerechnet wird auf
 //! Arbeitsfäden, die Ansicht wartet nie. Regeln für den späteren Wechsel auf Dioxus Native
-//! (Blitz): kein `web-sys`, kein JavaScript außer im Modul der Codeansicht (`code::bruecke`), Zeichnen und
-//! Ziehen rechnen in Rust, schlichtes CSS (flex, grid, Variablen).
+//! (Blitz): kein `web-sys`, kein JavaScript außer im Modul der Codeansicht (`code::bruecke`)
+//! und für Zoomen und Schwenken im Ebenenbild (`ebene::kamera`, mit Rust als Ersatzweg),
+//! Zeichnen und Ziehen rechnen in Rust, schlichtes CSS (flex, grid, Variablen).
 
 #![forbid(unsafe_code)]
 

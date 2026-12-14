@@ -4,9 +4,11 @@
 
 - **Die Ansicht wartet nie.** Die App ruft `dienst` direkt auf, immer auf einem Arbeitsfaden;
   gerechnet wird nie im Faden der Oberfläche.
-- **Blitz-tauglich.** Kein `web-sys`, kein JavaScript außer in `app/src/code/` (Codeansicht),
-  Eingaben über `app::feld`, Zeichnen und Ziehen in Rust, schlichtes CSS. So kann die App
-  später auf Dioxus Native wechseln.
+- **Blitz-tauglich.** Kein `web-sys`, kein JavaScript außer in `app/src/code/` (Codeansicht)
+  und `app/src/ebene/kamera.js` (Zoomen und Schwenken im Webview, weil jedes Ereignis über
+  Rust zwei Bilder Verzug kostet; die Rust-Handler bleiben als Ersatz), Eingaben über
+  `app::feld`, Zeichnen und Ziehen in Rust, schlichtes CSS. So kann die App später auf
+  Dioxus Native wechseln.
 - **Die Ansicht zeigt nie alles.** Keine Liste, deren Länge mit dem Modell wächst, wird
   vollständig gezeichnet. Listen kommen begrenzt vom Dienst und nennen ihre Gesamtzahl.
   Modelle mit Tausenden Größen sollen flüssig bleiben.

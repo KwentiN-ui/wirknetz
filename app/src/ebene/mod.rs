@@ -15,6 +15,7 @@ pub mod aktion;
 pub mod bearbeiten;
 pub mod geometrie;
 pub mod kaertchen;
+pub mod kamera;
 pub mod kante;
 pub mod leiste;
 pub mod ort;
@@ -622,6 +623,8 @@ fn Lagebild(
     // Ein Druck mit der rechten Taste: Ohne Ziehen losgelassen, öffnet er das Menü.
     let mut rechts_druck = use_signal(|| None::<Schirmpunkt>);
     let mut druck = use_signal(|| None::<Druck>);
+    // Rad und Schwenken laufen im Webview (sofort im selben Bild), siehe [`kamera`].
+    let kamera_feld = kamera::use_schnelle_kamera(fenster);
     // Ob ein Baustein aus der Bibliothek gezogen wird: Das Bild zeigt sich als Ziel.
     let ablage = use_memo(move || crate::bauen::bibliothek::zieht(&fenster));
     // Was das Bild vom Zeiger und von der Kamera braucht, als Memos: Sie melden sich nur,
@@ -1215,6 +1218,7 @@ fn Lagebild(
             }
             div {
                 class: if schwenkt() { "ebene-feld schwenkt" } else { "ebene-feld" },
+                "data-kamera": kamera_feld,
                 onresize: move |e| {
                     if let Ok(s) = e.get_content_box_size() {
                         let neu = (s.width, s.height);
