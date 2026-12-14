@@ -1361,7 +1361,8 @@ fn nachweise_in_teilen(
         .collect()
 }
 
-/// Werte der Größen in Teilen, die Blöcke der Ebene verwenden, für die Verwendung `pfad`.
+/// Werte der Größen in Teilen, die Blöcke der Ebene verwenden, an Plätzen und in Symbolen
+/// stehen oder die die Frage nennt, für die Verwendung `pfad`.
 fn in_teilen(
     modell: &Modell,
     inhalt: &Ebeneninhalt,
@@ -1409,6 +1410,25 @@ fn in_teilen(
                     .map_or_else(|| voll.clone(), ToString::to_string);
                 (GroesseName::neu(voll), frage)
             }));
+        // Dazu jede Größe im Teil (in allen Tiefen), die die Frage nennt: Das Bild zeigt ihre
+        // Rolle am Teil.
+        let vorne_hier = format!("{}{}", name.als_str(), protokoll::PFAD_TRENNER);
+        let vorne = if pfad.als_str().is_empty() {
+            vorne_hier.clone()
+        } else {
+            format!("{pfad}{}{vorne_hier}", protokoll::PFAD_TRENNER)
+        };
+        let mut genannt: Vec<&str> = werte
+            .bekannt
+            .keys()
+            .chain(werte.gesucht.keys())
+            .filter_map(|g| g.strip_prefix(vorne.as_str()))
+            .collect();
+        genannt.sort_unstable();
+        let neu = neu.chain(genannt.into_iter().map(|i| {
+            let hier = format!("{vorne_hier}{i}");
+            (GroesseName::neu(hier.clone()), hier)
+        }));
         for n in neu {
             if !namen.iter().any(|(m, _)| *m == n.0) {
                 namen.push(n);
