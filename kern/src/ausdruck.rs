@@ -631,6 +631,37 @@ impl<E: Ebene> Ausdruck<E> {
         })
     }
 
+    /// Die Verläufe, deren Ableitung (`der(w)`, `der(w, n)`) im Ausdruck vorkommt,
+    /// aufsteigend und ohne Doppelte.
+    #[must_use]
+    pub fn abgeleitete(&self) -> Vec<GroesseId<E>> {
+        let mut gefunden = BTreeSet::new();
+        self.sammle_abgeleitete(&mut gefunden);
+        gefunden.into_iter().collect()
+    }
+
+    fn sammle_abgeleitete(&self, ziel: &mut BTreeSet<GroesseId<E>>) {
+        match self {
+            Zahl(_) | Pi | ZahlMitEinheit { .. } | Groesse(_) => {}
+            Umgerechnet { innen: a, .. } | Neg(a) | Fkt(_, a) => a.sammle_abgeleitete(ziel),
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
+                a.sammle_abgeleitete(ziel);
+                b.sammle_abgeleitete(ziel);
+            }
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => {
+                for t in [links, rechts, dann, sonst] {
+                    t.sammle_abgeleitete(ziel);
+                }
+            }
+            Feld(k) => k.abgeleitet(ziel),
+        }
+    }
+
     /// `true`, wenn eine Zahl mit Einheit vorkommt.
     #[must_use]
     pub fn hat_einheit(&self) -> bool {

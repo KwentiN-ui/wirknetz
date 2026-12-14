@@ -229,3 +229,59 @@ fn stationaere_werte_der_verlaeufe() {
             .is_empty()
     );
 }
+
+/// Speicherbausteine (eine Ableitung über `Time`) tragen am Teil und in der Bibliothek
+/// ein Uhrzeichen; Feder und Festpunkt nicht.
+#[test]
+fn speicher_am_teil_und_in_der_bibliothek() {
+    use protokoll::{EbenenAnfrage, Ebenenelement, Ebeneninhalt, Ebenenwahl};
+    let b = bestand();
+    let bild = b
+        .ebene(&EbenenAnfrage {
+            datei: DateiPfad::neu("schwinger.wn").unwrap(),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(lage) = &bild.inhalt else {
+        panic!("keine Lage");
+    };
+    let mut teile: Vec<(String, bool)> = lage
+        .knoten
+        .iter()
+        .filter_map(|k| match &k.element {
+            Ebenenelement::Teil { name, speicher, .. } => Some((name.to_string(), *speicher)),
+            _ => None,
+        })
+        .collect();
+    teile.sort();
+    assert_eq!(
+        teile,
+        [
+            ("dd".to_owned(), true),
+            ("k".to_owned(), false),
+            ("m1".to_owned(), true),
+            ("pull".to_owned(), false),
+            ("wall".to_owned(), false),
+        ]
+    );
+    let speicher: Vec<&str> = bild
+        .kopf
+        .einsetzbar
+        .iter()
+        .filter(|w| w.speicher)
+        .map(|w| w.name.als_str())
+        .collect();
+    // Auch die Bausteine aus `@std` (Capacitor …) stehen in der Bibliothek.
+    assert!(
+        speicher.contains(&"Damper") && speicher.contains(&"Mass"),
+        "{speicher:?}"
+    );
+    assert!(
+        !speicher.contains(&"Spring") && !speicher.contains(&"Fixed"),
+        "{speicher:?}"
+    );
+}

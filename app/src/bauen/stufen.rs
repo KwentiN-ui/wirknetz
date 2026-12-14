@@ -326,6 +326,9 @@ impl Mengenwahl {
     }
 }
 
+/// Name der gemeinsamen Zeit aus `@std/time.wn`.
+const ZEIT: &str = "Time";
+
 /// Was eine Größe ist: eine Zahl, eine Laufgröße oder ein Verlauf über einer Laufgröße.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rollenwahl {
@@ -381,26 +384,36 @@ impl Rollenwahl {
         }
     }
 
-    /// Die Wahlmöglichkeiten: Zahl, Laufgröße, Verlauf über jeder Laufgröße außer `selbst`.
+    /// Die Wahlmöglichkeiten: Zahl, Verlauf über der gemeinsamen Zeit `Time` (holt sie aus
+    /// `@std/time.wn`, wenn nötig), Verlauf über jeder eigenen Laufgröße außer `selbst`,
+    /// zuletzt eine neue Laufgröße.
     #[must_use]
     pub fn optionen(laeufe: &[String], selbst: &str) -> Vec<(Self, String)> {
-        let mut o = vec![
-            (Self::Zahl, t!("eine Zahl", "a number").to_owned()),
-            (
-                Self::Lauf,
-                t!(
-                    "Laufgröße (Domain), z. B. Zeit t oder Ort x",
-                    "domain, e.g. time t or position x"
-                )
-                .to_owned(),
-            ),
-        ];
-        o.extend(laeufe.iter().filter(|l| l.as_str() != selbst).map(|l| {
-            (
-                Self::Verlauf(l.clone()),
-                t!(format!("Verlauf über {l}"), format!("field over {l}")),
-            )
-        }));
+        let mut o = vec![(Self::Zahl, t!("eine Zahl", "a number").to_owned())];
+        if selbst != ZEIT {
+            o.push((
+                Self::Verlauf(ZEIT.to_owned()),
+                t!("Verlauf über Zeit (Time)", "field over time (Time)").to_owned(),
+            ));
+        }
+        o.extend(
+            laeufe
+                .iter()
+                .filter(|l| l.as_str() != selbst && l.as_str() != ZEIT)
+                .map(|l| {
+                    (
+                        Self::Verlauf(l.clone()),
+                        t!(
+                            format!("Verlauf über eigene Laufgröße {l}"),
+                            format!("field over own domain {l}")
+                        ),
+                    )
+                }),
+        );
+        o.push((
+            Self::Lauf,
+            t!("Laufgröße (Domain), z. B. Ort x", "domain, e.g. position x").to_owned(),
+        ));
         o
     }
 
@@ -594,6 +607,24 @@ mod tests {
             katalog_aus_auswahl("W", &["S235".into()], "R_e"),
             "catalog W: R_e\n    S235: 1\n"
         );
+    }
+
+    #[test]
+    fn zeit_zuerst_und_nie_als_eigene_laufgroesse() {
+        let o = Rollenwahl::optionen(&["x".into(), "Time".into()], "v");
+        let wahl: Vec<_> = o.iter().map(|(r, _)| r.clone()).collect();
+        assert_eq!(
+            wahl,
+            [
+                Rollenwahl::Zahl,
+                Rollenwahl::Verlauf("Time".into()),
+                Rollenwahl::Verlauf("x".into()),
+                Rollenwahl::Lauf,
+            ]
+        );
+        // Die Zeit selbst bekommt keinen Verlauf über sich.
+        let o = Rollenwahl::optionen(&[], "Time");
+        assert!(!o.iter().any(|(r, _)| matches!(r, Rollenwahl::Verlauf(_))));
     }
 
     #[test]

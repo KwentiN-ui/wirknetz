@@ -402,7 +402,10 @@ pub fn Vorschau(antwort: Antwort) -> Element {
                                 svg { class: "spur", width: "{SPUR_B}", height: "{SPUR_H}", view_box: "0 0 {SPUR_B} {SPUR_H}",
                                     if let Some(d) = d { path { d: "{d}" } }
                                 }
-                                span { class: "vorschau-wert", title: t!("größter Betrag", "largest magnitude"), "{groesst}" }
+                                span { class: "vorschau-wert", title: t!("Der Wert mit dem größten Betrag im Verlauf", "The value of largest magnitude in the plot"),
+                                    if !groesst.is_empty() { span { class: "leise", "max " } }
+                                    "{groesst}"
+                                }
                             }
                         }
                         if rest > 0 {

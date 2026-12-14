@@ -276,6 +276,39 @@ fn groesse(name: &str, a: &Groessenangaben, im_baustein: bool) -> Result<Groesse
     Ok(g)
 }
 
+/// Die Datei, die die geteilte Zeit anbietet, und ihr Name dort.
+const ZEITDATEI: &str = "@std/time.wn";
+const ZEIT: &str = "Time";
+
+/// Ein Verlauf über `Time`, den das Modell noch nicht kennt: Die Datei holt die Zeit aus
+/// `@std/time.wn` (K9 C3). Der Satz für den Hinweis, wenn eine Zeile dazukam.
+fn hole_zeit(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    lauf: &protokoll::Laufrolle,
+    wurzel: &Ordnerquelle<'_>,
+) -> Result<Option<String>, Abgewiesen> {
+    let protokoll::Laufrolle::Verlauf { lauf } = lauf else {
+        return Ok(None);
+    };
+    if lauf.trim() != ZEIT || q.finde(Elementart::Groesse, ZEIT, ebene).is_some() {
+        return Ok(None);
+    }
+    let geholt = q
+        .hole_import(ZEITDATEI, ZEIT, wurzel)
+        .map_err(|f| aus_kern(&f))?;
+    Ok(geholt.map(|n| {
+        t!(
+            format!(
+                "Dazu holt die Zeile import \"{n}\" am Dateianfang die gemeinsame Zeit {ZEIT}."
+            ),
+            format!(
+                "The line import \"{n}\" at the start of the file now gets the shared time {ZEIT}."
+            )
+        )
+    }))
+}
+
 /// Der Entwurf einer Größe mit ihrer Rolle für Verläufe: Eine Laufgröße braucht beide
 /// Grenzen, ein Verlauf den Namen seiner Laufgröße.
 fn groessenentwurf(g: Groesse, lauf: &protokoll::Laufrolle) -> Result<Entwurf, String> {
@@ -720,9 +753,12 @@ fn eins(
             let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
             let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
             grenzgroessen_anlegen(&mut q, ebene, &name, angaben, im_baustein)?;
+            let zeit = hole_zeit(&mut q, ebene, &angaben.lauf, &wurzel)?;
             q.fuege_entwurf_ein(ebene, &entwurf)
                 .map_err(|f| aus_kern(&f))?;
-            Ok(einzeln(q, Some(format!("groesse:{name}"))))
+            let mut a = einzeln(q, Some(format!("groesse:{name}")));
+            a.hinweis = zeit.unwrap_or_default();
+            Ok(a)
         }
         Befehl::BlockAnlegen { name, groessen } => {
             // Ohne Größen ein leerer Block (`depends` ohne Liste): Größen, Formel und Name
@@ -1052,6 +1088,9 @@ fn eins(
             }
             let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
             let text = format!("{}{}", einzug(&q, p), entwurf.text());
+            // Erst ersetzen, dann die Zeit holen: Eine neue `import`-Zeile verschiebt die
+            // Plätze.
+            let zeit_rolle = angaben.lauf.clone();
             // Die Formel der Kurzform bleibt stehen.
             let formel = q.groessenformel(p).map(str::to_owned);
             if formel.is_some() {
@@ -1063,7 +1102,10 @@ fn eins(
             } else {
                 q.ersetze(p, &text).map_err(|f| aus_kern(&f))?;
             }
-            Ok(einzeln(q, Some(format!("groesse:{name}"))))
+            let zeit = hole_zeit(&mut q, ebene, &zeit_rolle, &wurzel)?;
+            let mut a = einzeln(q, Some(format!("groesse:{name}")));
+            a.hinweis = zeit.unwrap_or_default();
+            Ok(a)
         }
         Befehl::Groessenformel { name, formel } => {
             let p = q.finde(Elementart::Groesse, name, ebene).ok_or_else(|| {

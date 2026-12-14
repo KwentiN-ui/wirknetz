@@ -1337,3 +1337,41 @@ fn verschwundenes_in_der_offenen_frage() {
         ]
     );
 }
+
+#[test]
+fn erster_verlauf_ueber_zeit_holt_die_zeit() {
+    let (ord, _) = ordner();
+    let mut a = angaben("v");
+    a.einheit = "m/s".to_owned();
+    a.lauf = Laufrolle::Verlauf {
+        lauf: "Time".into(),
+    };
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAnlegen { angaben: a.clone() },
+    );
+    let Befehlsergebnis::Gespeichert { nachsatz, .. } = erg else {
+        panic!("{erg:?}");
+    };
+    assert!(nachsatz.hinweis.contains("@std/time.wn"), "{nachsatz:?}");
+    let t = text(&ord, "m.wn");
+    assert!(t.starts_with("import \"@std/time.wn\": Time\n"), "{t}");
+    assert!(t.contains("quantity v(Time)"), "{t}");
+    // Der zweite Verlauf über Time holt nichts mehr.
+    a.name = "w".to_owned();
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAnlegen { angaben: a },
+    );
+    let Befehlsergebnis::Gespeichert { nachsatz, .. } = erg else {
+        panic!("{erg:?}");
+    };
+    assert!(nachsatz.hinweis.is_empty(), "{nachsatz:?}");
+    let t = text(&ord, "m.wn");
+    assert_eq!(t.matches("import").count(), 1, "{t}");
+    assert!(t.contains("quantity w(Time)"), "{t}");
+}
