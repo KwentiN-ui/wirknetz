@@ -32,6 +32,7 @@ use crate::modell::{
     Baustein, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge,
     pruefe_groessenname,
 };
+use crate::modell::{Beispielpunkt, Beispielwert};
 use crate::symbol::{SYMBOL, Symbol, SymbolFehler};
 use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, umfasst};
 use crate::werkzeug::{Rahmenfehler, RohWerkzeug, Werkzeugart};
@@ -370,8 +371,8 @@ pub(crate) struct Gliederung<'a> {
 }
 
 /// Was in einem Baustein nicht stehen darf.
-pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
-    ["component", "point", "data", "uncertainty", "row", "import"];
+pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 5] =
+    ["component", "data", "uncertainty", "row", "import"];
 
 /// Die Abschnitte, die bis zu ihrem `end` reichen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -979,6 +980,7 @@ impl Vorlagen {
         vorlage: Modell,
         fundort: Fundort,
         symbol: Symbol,
+        beispiele: Vec<Beispielpunkt>,
     ) -> bool {
         let Some((datei, _, platz)) = self.bausteine.get_mut(name) else {
             return false;
@@ -992,7 +994,7 @@ impl Vorlagen {
         let sichtbar = self.sicht.sieht(Datei::HAUPT, *datei, name);
         *platz = Some(Arc::clone(&vorlage));
         self.liste
-            .anhaengen(Baustein::neu(vorlage, fundort, sichtbar, symbol))
+            .anhaengen(Baustein::neu(vorlage, fundort, sichtbar, symbol, beispiele))
             .is_some()
     }
 
@@ -1300,4 +1302,32 @@ fn wertart_wort(wertart: Wertart) -> &'static str {
         Wertart::Positiv => t!("positiv", "positive"),
         Wertart::MitVorzeichen => t!("mit Vorzeichen", "signed"),
     }
+}
+
+/// Die Beispielpunkte eines Bausteins aus seinen Zeilen `point Name: a = 1[N], W = S355`:
+/// je Paar der Name, wie er dasteht, und der Wert, wie er dasteht (mit Einheit). Nur für
+/// einen fehlerfrei gelesenen Baustein, dessen Punkte der Leser schon geprüft hat.
+pub(crate) fn beispielpunkte(zeilen: &[Zeile<'_>]) -> Vec<Beispielpunkt> {
+    zeilen
+        .iter()
+        .filter(|z| z.wort == "point")
+        .filter_map(|z| {
+            let (name, nach) = z.rest.split_once(':')?;
+            let werte = crate::zeilenname::teile(nach, ',')
+                .map(str::trim)
+                .filter(|e| !e.is_empty())
+                .filter_map(|e| {
+                    let (n, w) = crate::zeilenname::teile_einmal(e, '=')?;
+                    Some(Beispielwert {
+                        name: n.trim().to_owned(),
+                        wert: w.trim().to_owned(),
+                    })
+                })
+                .collect();
+            Some(Beispielpunkt {
+                name: name.trim().to_owned(),
+                werte,
+            })
+        })
+        .collect()
 }
