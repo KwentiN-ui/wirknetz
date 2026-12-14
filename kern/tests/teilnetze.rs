@@ -136,3 +136,63 @@ fn zwei_teilnetze_in_einer_frage() {
     let fremd = los.einfluss(id("u_max"), id("r1.R")).map(|e| e.wert());
     assert!(fremd.is_none_or(|w| w == 0.0), "{fremd:?}");
 }
+
+/// Einfeldträger unter Streckenlast: `M(0) = M(L) = 0` legt die freien Werte von M und V
+/// allein fest (ihre Stufen liegen vor w und phi), `w(0) = w(L) = 0` dann die von w und
+/// phi. Die erste Runde der Zuordnung verteilt die vier freien Werte so auf zwei Teile;
+/// die zweite Runde koppelt sie, damit der Plan des Teilnetzes in einem Teil liegt.
+/// Handwert: größte Durchbiegung 5 q L⁴ / (384 EI).
+#[test]
+fn randwertproblem_ueber_zwei_stufen_gekoppelt() {
+    let text = "domain x [m] 0..L \"Ort\"
+quantity L [m] \"Länge\"
+quantity q [N/m] \"Streckenlast\"
+quantity EI [N*m^2] \"Biegesteifigkeit\"
+quantity f [m] \"größte Durchbiegung\"
+quantity w(x) [m] \"Durchbiegung\"
+quantity phi(x) [1] \"Neigung\"
+quantity M(x) [N*m] \"Biegemoment\"
+quantity V(x) [N] \"Querkraft\"
+block Biegelinie: der(w) = phi
+block Krümmung: der(phi) = M/EI
+block Momentenverlauf: der(M) = V
+block Gleichgewicht: der(V) = -q
+block Lager links: w(0) = 0
+block Gelenk links: M(0) = 0
+block Lager rechts: w(L) = 0
+block Gelenk rechts: M(L) = 0
+block Größte: f = max(abs(w))
+";
+    let gelesen = Quelltext::lies(text).modell();
+    assert!(gelesen.fehler.is_empty(), "{:#?}", gelesen.fehler);
+    let m: &'static Modell = Box::leak(Box::new(gelesen.modell.unwrap()));
+    let system = m.feldsystem();
+    // Eine Kette von Stufen: V, dann M, phi und w, jede nach allen davor.
+    let (_, netz) = system.netze().next().unwrap();
+    assert_eq!(netz.stufen().len(), 4, "{:?}", netz.stufen());
+    assert_eq!(netz.stufen().last().unwrap().vorlauf(), &[0, 1, 2, 3]);
+    let frage = wirknetz_kern::Frage::aus_namen(m, &["L", "q", "EI"], &["f"]).unwrap();
+    let struktur: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let gf = Box::leak(Box::new(struktur.pruefe(&frage).unwrap()));
+    // Alle vier freien Werte liegen in einem Teil.
+    let freie: Vec<_> = netz.freiheiten().to_vec();
+    assert_eq!(freie.len(), 4);
+    let teile_mit_freien = gf
+        .teile()
+        .iter()
+        .filter(|t| t.groessen().any(|g| freie.contains(&g)))
+        .count();
+    assert_eq!(teile_mit_freien, 1);
+    let (l, q, ei) = (3.0, 5e3, 2e6);
+    let mut belegung = wirknetz_kern::Belegung::neu();
+    for (n, w) in [("L", l), ("q", q), ("EI", ei)] {
+        belegung.setze(m.groesse_id(n).unwrap(), w);
+    }
+    let los = Ort::neu(gf, &belegung).unwrap().loese().unwrap();
+    let durchbiegung = wert(m, &los, "f");
+    let soll = 5.0 * q * l.powi(4) / (384.0 * ei);
+    assert!(
+        (durchbiegung / soll - 1.0).abs() < 1e-8,
+        "f = {durchbiegung}, soll {soll}"
+    );
+}
