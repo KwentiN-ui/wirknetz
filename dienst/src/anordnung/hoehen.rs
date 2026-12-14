@@ -129,8 +129,12 @@ impl<'a> Lage<'a> {
                         .iter()
                         .enumerate()
                         .map(|(p, pf)| match pf.symbolort {
-                            Some((x, _)) => Some(if x <= 0 { Seite::Links } else { Seite::Rechts }),
-                            None => stimmen
+                            // Ein Platz in der Mitte (oben oder unten am Symbol) gehört keiner
+                            // Seite: Er nimmt wie ein Platz ohne Ort die Seite seiner Linien.
+                            Some((x, _)) if x != 0 => {
+                                Some(if x < 0 { Seite::Links } else { Seite::Rechts })
+                            }
+                            _ => stimmen
                                 .get(&(i, p))
                                 .map(|&(l, r)| if l > r { Seite::Links } else { Seite::Rechts }),
                         })

@@ -24,8 +24,8 @@ component Fixed
         line -40, -30, -60, -10
         line -40, 0, -60, 20
         line -40, 30, -60, 50
-        line -40, 0, 0, 0
-        text 20, -50, 12 "{name}"
+        line -40, 0, 100, 0
+        text 20, -50, 16 "{name}"
         port a: 100, 0
     end
 end
@@ -47,8 +47,8 @@ component Spring
         polygon -60, 0, -45, -15, -30, 15, -15, -15, 0, 15, 15, -15, 30, 15, 45, -15, 60, 0
         line -100, 0, -60, 0
         line 60, 0, 100, 0
-        text 0, -35, 12 "{name}"
-        text 0, 35, 11 "c = {c}"
+        text 0, -35, 16 "{name}"
+        text 0, 35, 14 "c = {c}"
         port a: -100, 0
         port b: 100, 0
     end
@@ -67,8 +67,8 @@ component Force
         line -100, 0, -60, 0
         line -60, 0, 40, 0
         polygon 40, -12, 70, 0, 40, 12 filled
-        text 0, -30, 12 "{name}"
-        text 0, 30, 11 "F = {F}"
+        text 0, -30, 16 "{name}"
+        text 0, 30, 14 "F = {F}"
         port a: -100, 0
     end
 end
@@ -94,8 +94,8 @@ component Rod
         rect -70, -8, 70, 8 filled
         line -100, 0, -70, 0
         line 70, 0, 100, 0
-        text 0, -30, 12 "{name}"
-        text 0, 30, 11 "sig = {sig}"
+        text 0, -30, 16 "{name}"
+        text 0, 30, 14 "sig = {sig}"
         port a: -100, 0
         port b: 100, 0
     end

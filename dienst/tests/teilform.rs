@@ -104,3 +104,54 @@ fn bild_ohne_frage_traegt_kurzstatus_am_punkt() {
     assert!(s1.hoechste.is_some_and(|h| h > 1.0 && h < 1.1));
     assert_eq!(s1.massgebend, "Flanke Ritzel");
 }
+
+#[test]
+fn kurzstatus_zeigt_kennwerte_aus_dem_punkt_ohne_rechnung() {
+    // Das Symbol nennt nur einen Kennwert, den der Punkt vorgibt: Es bleibt nichts zu
+    // rechnen, der Wert steht trotzdem im Kurzstatus.
+    let text = "\
+component Feder
+    quantity c [N/mm] \"Federrate\"
+    quantity F [N] \"Kraft\"
+    quantity x [mm] \"Weg\"
+    block Hooke: F = c*x
+
+    symbol
+        rect -50, -20, 50, 20
+        text 0, 40, 14 \"c = {c}\"
+    end
+end
+
+part k: Feder
+point A: k.c = 2[N/mm], k.x = 3[mm]
+";
+    let d = p("feder.wn");
+    let ord = Ordner::neu(
+        [(d.clone(), Quelle::Text(text.to_owned()))],
+        Box::new(KeineAblage),
+    );
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: d,
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: Some(PunktName::neu("")),
+        })
+        .unwrap();
+    let status = bild.am_punkt.unwrap();
+    let (_, wert, einheit) = status
+        .in_teilen
+        .iter()
+        .find(|(n, _, _)| n.als_str() == "k.c")
+        .unwrap();
+    assert_eq!(
+        *wert,
+        protokoll::Elementwert::Bekannt {
+            wert: "2".to_owned()
+        }
+    );
+    assert_eq!(einheit, "N/mm");
+}
