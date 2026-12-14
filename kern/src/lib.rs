@@ -71,6 +71,7 @@ pub mod modell;
 pub mod quelltext;
 pub mod rechengang;
 pub mod rechnen;
+pub mod signatur;
 pub mod struktur;
 pub mod symbol;
 pub mod tendenz;

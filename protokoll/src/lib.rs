@@ -101,8 +101,8 @@ pub use ebene::{
     zeichen_in,
 };
 pub use editor::{
-    EditorOrt, Editorersetzung, Editorkorrektur, Editorschluessel, Editorvorschlaege,
-    Editorvorschlag, FormelOrt,
+    EditorOrt, Editorargument, Editorersetzung, Editorform, Editorkorrektur, Editorschluessel,
+    Editorsignatur, Editorvorschlaege, Editorvorschlag, FormelOrt,
 };
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FallInfo, Fallpruefung, Fallstand, Fallvergleich, Fallwahl,

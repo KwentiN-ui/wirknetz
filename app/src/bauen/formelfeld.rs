@@ -1,11 +1,21 @@
 //! Ein Formelfeld mit Vorschlägen wie im Code-Editor: Größen, Funktionen, Schlüsselwörter an
 //! der Stelle der Datei, an der das Feld steht (`dienst::Bestand::formel_vorschlaege`).
 //!
-//! Ohne JavaScript: Die Schreibmarke gilt als am Ende des Felds (dort tippt man fast immer);
-//! Pfeiltasten wählen, Eingabe oder Tab übernimmt, Esc schließt die Liste.
+//! In der offenen Klammer einer Funktion (`der(|`) steht über der Liste die Signatur mit dem
+//! Argument an der Schreibmarke und seiner Beschreibung, die Liste nennt, was zu diesem
+//! Argument passt (in `der(…)` die Verläufe). Eine Funktion kommt mit ihren Klammern ins
+//! Feld, die Marke dazwischen.
+//!
+//! Die Schreibmarke liest ein kleines Skript am Element (`selectionStart`); ohne Antwort gilt
+//! sie als am Ende des Felds. Pfeiltasten wählen, Eingabe oder Tab übernimmt, Esc schließt
+//! Liste und Signatur.
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dioxus::prelude::*;
-use protokoll::{DateiPfad, Ebenenwahl, Editorvorschlaege, Editorvorschlag, FormelOrt};
+use protokoll::{
+    DateiPfad, Ebenenwahl, Editorsignatur, Editorvorschlaege, Editorvorschlag, FormelOrt,
+};
 
 use crate::arbeit::{Folge, im_hintergrund};
 use crate::feld::Eingabefeld;
@@ -13,6 +23,9 @@ use crate::fenster::Fensterzustand;
 
 /// Höchstens so viele Vorschläge in der Liste.
 const HOECHSTENS: usize = 8;
+
+/// Zählt die Formelfelder für ihre Element-Ids.
+static FELDNUMMER: AtomicU64 = AtomicU64::new(0);
 
 /// Wo ein Formelfeld in der Datei steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,14 +39,32 @@ pub struct Formelstelle {
     pub block: Option<String>,
 }
 
-/// Die Vorschläge, die zum angefangenen Wort am Ende von `text` passen, und die Spalte
-/// (ab 0, in Zeichen), ab der das Wort steht.
+/// Was unter dem Feld steht: Signatur und Liste, mit dem Wort, das ein Vorschlag ersetzt.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Hilfe {
+    /// Spalte (ab 0, in Zeichen), ab der das angefangene Wort steht.
+    start: usize,
+    /// Die Schreibmarke (ab 0, in Zeichen), bis zu der ein Vorschlag ersetzt.
+    marke: usize,
+    liste: Vec<Editorvorschlag>,
+    signatur: Option<Editorsignatur>,
+}
+
+impl Hilfe {
+    fn leer(&self) -> bool {
+        self.liste.is_empty() && self.signatur.is_none()
+    }
+}
+
+/// Die Vorschläge, die zum angefangenen Wort vor der Marke `marke` (ab 0, in Zeichen) in
+/// `text` passen, und die Spalte (ab 0, in Zeichen), ab der das Wort steht.
 #[must_use]
-pub fn passende(v: &Editorvorschlaege, text: &str) -> (usize, Vec<Editorvorschlag>) {
+pub fn passende(v: &Editorvorschlaege, text: &str, marke: usize) -> (usize, Vec<Editorvorschlag>) {
     let zeichen: Vec<char> = text.chars().collect();
-    let start = v.spalte.saturating_sub(1).min(zeichen.len());
+    let marke = marke.min(zeichen.len());
+    let start = v.spalte.saturating_sub(1).min(marke);
     let wort: String = zeichen
-        .get(start..)
+        .get(start..marke)
         .map(|w| w.iter().collect())
         .unwrap_or_default();
     let wort_klein = wort.to_lowercase();
@@ -47,11 +78,75 @@ pub fn passende(v: &Editorvorschlaege, text: &str) -> (usize, Vec<Editorvorschla
     (start, liste)
 }
 
-/// `text` mit dem angefangenen Wort ab `start` durch `vorschlag` ersetzt.
+/// `text` mit dem angefangenen Wort zwischen `start` und `marke` (in Zeichen) durch
+/// `vorschlag` ersetzt, und die neue Marke. Eine Funktion bekommt ihre Klammern (wenn nicht
+/// schon eine folgt), die Marke steht dann dazwischen.
 #[must_use]
-pub fn eingesetzt(text: &str, start: usize, vorschlag: &str) -> String {
+pub fn eingesetzt(
+    text: &str,
+    start: usize,
+    marke: usize,
+    vorschlag: &Editorvorschlag,
+) -> (String, usize) {
     let vorne: String = text.chars().take(start).collect();
-    format!("{vorne}{vorschlag}")
+    let hinten: String = text.chars().skip(marke.max(start)).collect();
+    let mut neu = format!("{vorne}{}", vorschlag.text);
+    let mut neue_marke = neu.chars().count();
+    if vorschlag.klammer && !hinten.trim_start().starts_with('(') {
+        neu.push_str("()");
+        neue_marke += 1;
+    }
+    neu.push_str(&hinten);
+    (neu, neue_marke)
+}
+
+/// Eine Stelle in UTF-16 (wie `selectionStart`) als Stelle in Zeichen.
+fn zeichen_bis(text: &str, utf16: usize) -> usize {
+    let mut n = 0;
+    for (i, z) in text.chars().enumerate() {
+        if n >= utf16 {
+            return i;
+        }
+        n += z.len_utf16();
+    }
+    text.chars().count()
+}
+
+/// Eine Stelle in Zeichen als Stelle in UTF-16.
+fn utf16_bis(text: &str, zeichen: usize) -> usize {
+    text.chars().take(zeichen).map(char::len_utf16).sum()
+}
+
+/// Liest die Schreibmarke des Elements `id` (ab 0, in Zeichen von `text`); `None`, wenn
+/// das Skript nicht antwortet oder das Feld einen anderen Text hat.
+async fn lies_marke(id: &str, text: &str) -> Option<usize> {
+    let skript = format!(
+        "await new Promise((r) => setTimeout(r, 0));\
+         const f = document.getElementById({id:?});\
+         return f ? [f.value, f.selectionStart] : null;"
+    );
+    let (wert, marke) = document::eval(&skript)
+        .join::<Option<(String, usize)>>()
+        .await
+        .ok()
+        .flatten()?;
+    (wert == text).then(|| zeichen_bis(text, marke))
+}
+
+/// Setzt die Schreibmarke des Elements `id`, sobald es `text` zeigt.
+fn setze_marke(id: &str, text: &str, marke: usize) {
+    let pos = utf16_bis(text, marke);
+    let skript = format!(
+        "const id = {id:?}, text = {text:?};\
+         let n = 0;\
+         const los = () => {{\
+           const f = document.getElementById(id);\
+           if (f && f.value === text) {{ f.focus(); f.setSelectionRange({pos}, {pos}); }}\
+           else if (n++ < 30) setTimeout(los, 10);\
+         }};\
+         los();"
+    );
+    let _ = document::eval(&skript);
 }
 
 /// Ein Formelfeld. `wert` hält den Text; `los` übernimmt (Eingabe ohne offene Liste).
@@ -69,49 +164,84 @@ pub fn Formelfeld(
     #[props(default)] beim_verlassen: bool,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let mut liste = use_signal(|| (0usize, Vec::<Editorvorschlag>::new()));
+    let id = use_hook(|| {
+        format!(
+            "wn-formelfeld-{}",
+            FELDNUMMER.fetch_add(1, Ordering::Relaxed)
+        )
+    });
+    let mut hilfe = use_signal(Hilfe::default);
     let mut markiert = use_signal(|| 0usize);
     let folge = use_hook(Folge::default);
-    let frage = move |text: String| {
-        let Some(ordner) = fenster
-            .projekt
-            .peek()
-            .offen()
-            .map(|o| std::sync::Arc::clone(&o.projekt.ordner))
-        else {
-            return;
-        };
-        let marke = folge.neu();
-        let folge = folge.clone();
-        let ort = FormelOrt {
-            datei: stelle.datei.clone(),
-            ebene: stelle.ebene.clone(),
-            block: stelle.block.clone(),
-            spalte: text.chars().count() + 1,
-            text: text.clone(),
-        };
-        spawn(async move {
-            let antwort = im_hintergrund(move || ordner.bestand().formel_vorschlaege(&ort)).await;
-            if !folge.ist_neueste(marke) {
+    // Fragt nach Vorschlägen für `text`; `marke` (ab 0, in Zeichen) wenn bekannt, sonst
+    // liest sie das Skript.
+    let frage = use_callback({
+        let id = id.clone();
+        move |(text, marke): (String, Option<usize>)| {
+            let Some(ordner) = fenster
+                .projekt
+                .peek()
+                .offen()
+                .map(|o| std::sync::Arc::clone(&o.projekt.ordner))
+            else {
                 return;
-            }
-            let neu = antwort.map_or_else(|| (0, Vec::new()), |v| passende(&v, &text));
-            liste.set(neu);
-            markiert.set(0);
-        });
-    };
-    let mut nimm = move |i: usize| {
-        let (start, l) = liste.peek().clone();
-        if let Some(v) = l.get(i) {
-            let neu = eingesetzt(&wert.peek(), start, &v.text);
-            wert.set(neu);
+            };
+            let nr = folge.neu();
+            let folge = folge.clone();
+            let stelle = stelle.clone();
+            let id = id.clone();
+            spawn(async move {
+                let marke = match marke {
+                    Some(m) => m,
+                    None => lies_marke(&id, &text)
+                        .await
+                        .unwrap_or_else(|| text.chars().count()),
+                };
+                let ort = FormelOrt {
+                    datei: stelle.datei.clone(),
+                    ebene: stelle.ebene.clone(),
+                    block: stelle.block.clone(),
+                    spalte: marke + 1,
+                    text: text.clone(),
+                };
+                let antwort =
+                    im_hintergrund(move || ordner.bestand().formel_vorschlaege(&ort)).await;
+                if !folge.ist_neueste(nr) {
+                    return;
+                }
+                let neu = antwort.map_or_else(Hilfe::default, |v| {
+                    let (start, liste) = passende(&v, &text, marke);
+                    Hilfe {
+                        start,
+                        marke,
+                        liste,
+                        signatur: v.signatur,
+                    }
+                });
+                hilfe.set(neu);
+                markiert.set(0);
+            });
         }
-        liste.set((0, Vec::new()));
-    };
-    let eingabe = use_callback(move |v: String| frage(v));
+    });
+    let nimm = use_callback({
+        let id = id.clone();
+        move |i: usize| {
+            let h = hilfe.peek().clone();
+            hilfe.set(Hilfe::default());
+            let Some(v) = h.liste.get(i) else {
+                return;
+            };
+            let (neu, marke) = eingesetzt(&wert.peek(), h.start, h.marke, v);
+            wert.set(neu.clone());
+            setze_marke(&id, &neu, marke);
+            // In der neuen Klammer gleich Signatur und passende Argumente zeigen.
+            frage.call((neu, Some(marke)));
+        }
+    });
+    let eingabe = use_callback(move |v: String| frage.call((v, None)));
     let taste = use_callback(move |e: KeyboardEvent| {
-        let offen = !liste.peek().1.is_empty();
-        let n = liste.peek().1.len();
+        let offen = !hilfe.peek().liste.is_empty();
+        let n = hilfe.peek().liste.len();
         let jetzt = *markiert.peek();
         match e.key() {
             Key::ArrowDown if offen => {
@@ -124,46 +254,102 @@ pub fn Formelfeld(
             }
             Key::Enter | Key::Tab if offen => {
                 e.prevent_default();
-                nimm(jetzt);
+                nimm.call(jetzt);
             }
-            Key::Escape if offen => {
+            Key::Escape if !hilfe.peek().leer() => {
                 e.stop_propagation();
-                liste.set((0, Vec::new()));
+                hilfe.set(Hilfe::default());
             }
             Key::Enter => {
                 e.prevent_default();
                 los.call(());
             }
+            // Die Marke wandert: Signatur und Liste gelten für die neue Stelle.
+            Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End => {
+                frage.call((wert.peek().clone(), None));
+            }
             _ => {}
         }
     });
-    let verlassen = use_callback(move |()| liste.set((0, Vec::new())));
+    let verlassen = use_callback(move |()| hilfe.set(Hilfe::default()));
     let geaendert = use_callback(move |()| {
         if beim_verlassen {
             los.call(());
         }
     });
-    let (_, gezeigt) = liste.read().clone();
+    let Hilfe {
+        liste: gezeigt,
+        signatur,
+        ..
+    } = hilfe.read().clone();
     let jetzt = markiert();
     rsx! {
         span { class: "formelfeld",
-            Eingabefeld { wert, class: "mono", platzhalter, fokus,
+            Eingabefeld { wert, id: id.clone(), class: "mono", platzhalter, fokus,
                 oneingabe: eingabe, onkeydown: taste, onblur: verlassen, onchange: geaendert }
-            if !gezeigt.is_empty() {
-                ul { class: "vorschlagsliste", role: "listbox",
-                    for (i, v) in gezeigt.into_iter().enumerate() {
-                        li { key: "{v.text}",
-                            class: if i == jetzt { "an" },
-                            // Vor dem `blur` des Felds übernehmen.
-                            onmousedown: move |e| {
-                                e.prevent_default();
-                                nimm(i);
-                            },
-                            span { class: "mono", "{v.text}" }
-                            span { class: "leise", " {v.art}" }
-                            if !v.info.is_empty() { span { class: "leise info", " {v.info}" } }
+            if signatur.is_some() || !gezeigt.is_empty() {
+                div { class: "formelhilfe",
+                    if let Some(s) = signatur {
+                        Signaturanzeige { signatur: s }
+                    }
+                    if !gezeigt.is_empty() {
+                        ul { class: "vorschlagsliste", role: "listbox",
+                            for (i, v) in gezeigt.into_iter().enumerate() {
+                                li { key: "{v.text}",
+                                    class: if i == jetzt { "an" },
+                                    // Vor dem `blur` des Felds übernehmen.
+                                    onmousedown: move |e| {
+                                        e.prevent_default();
+                                        nimm.call(i);
+                                    },
+                                    span { class: "mono", "{v.text}" }
+                                    if v.klammer { span { class: "mono leise", "()" } }
+                                    span { class: "leise", " {v.art}" }
+                                    if !v.info.is_empty() { span { class: "leise info", " {v.info}" } }
+                                }
+                            }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Die Signatur wie in VS Code: alle Formen der Funktion, die passende hervorgehoben und in
+/// ihr das Argument an der Marke; darunter, was dieses Argument ist.
+#[component]
+pub fn Signaturanzeige(signatur: Editorsignatur) -> Element {
+    let aktiv = signatur.form;
+    let argument = signatur.argument;
+    let beschreibung = signatur
+        .formen
+        .get(aktiv)
+        .and_then(|f| f.argumente.get(argument))
+        .cloned();
+    let name = signatur.funktion.clone();
+    rsx! {
+        div { class: "signatur", onmousedown: move |e| e.prevent_default(),
+            for (i, form) in signatur.formen.into_iter().enumerate() {
+                div { key: "{i}", class: if i == aktiv { "form an" } else { "form" },
+                    span { class: "mono",
+                        "{name}("
+                        for (j, a) in form.argumente.iter().enumerate() {
+                            if j > 0 { ", " }
+                            span { class: if i == aktiv && j == argument { "argument an" } else { "argument" },
+                                "{a.name}"
+                            }
+                        }
+                        ")"
+                    }
+                    span { class: "leise", " · {form.beschreibung}" }
+                }
+            }
+            if let Some(a) = beschreibung {
+                div { class: "argumenttext",
+                    span { class: "mono argument an", "{a.name}" }
+                    span { class: "leise", " ({a.art}): " }
+                    "{a.beschreibung}"
                 }
             }
         }
@@ -179,6 +365,7 @@ mod tests {
             text: text.to_owned(),
             art: String::new(),
             info: String::new(),
+            klammer: false,
         }
     }
 
@@ -188,15 +375,44 @@ mod tests {
             spalte: 5,
             laenge: 2,
             liste: vec![v("M_b"), v("Masse"), v("F"), v("M_")],
+            signatur: None,
         };
-        let (start, l) = passende(&vs, "F = M_");
+        let (start, l) = passende(&vs, "F = M_", 6);
         // Spalte 5 zählt ab 1: das Wort beginnt bei Zeichen 4 (ab 0).
         assert_eq!(start, 4);
         assert_eq!(
             l.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(),
             ["M_b"]
         );
-        assert_eq!(eingesetzt("F = M_", start, "M_b"), "F = M_b");
-        assert_eq!(eingesetzt("ä = ", 4, "x"), "ä = x");
+        assert_eq!(eingesetzt("F = M_", start, 6, &v("M_b")).0, "F = M_b");
+        assert_eq!(eingesetzt("ä = ", 4, 4, &v("x")), ("ä = x".to_owned(), 5));
+    }
+
+    #[test]
+    fn funktion_mit_klammern_und_marke_dazwischen() {
+        let der = Editorvorschlag {
+            klammer: true,
+            ..v("der")
+        };
+        assert_eq!(
+            eingesetzt("v = de", 4, 6, &der),
+            ("v = der()".to_owned(), 8)
+        );
+        // Mitten im Text: der Rest bleibt hinter der Klammer.
+        assert_eq!(
+            eingesetzt("v = de + a", 4, 6, &der),
+            ("v = der() + a".to_owned(), 8)
+        );
+        // Folgt schon eine Klammer, keine zweite.
+        assert_eq!(
+            eingesetzt("v = de(w)", 4, 6, &der),
+            ("v = der(w)".to_owned(), 7)
+        );
+    }
+
+    #[test]
+    fn marke_in_utf16() {
+        assert_eq!(zeichen_bis("ä𝜑b", 3), 2);
+        assert_eq!(utf16_bis("ä𝜑b", 2), 3);
     }
 }

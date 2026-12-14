@@ -47,6 +47,9 @@ pub struct Editorvorschlag {
     pub art: String,
     /// Beschreibung und Einheit einer Größe, Baustein eines Teils; sonst leer.
     pub info: String,
+    /// Eine Funktion: Der Editor setzt die Klammern mit ein, die Marke dazwischen.
+    #[serde(default)]
+    pub klammer: bool,
 }
 
 /// Die Vorschläge an einem Ort.
@@ -58,6 +61,43 @@ pub struct Editorvorschlaege {
     pub laenge: usize,
     /// Die Vorschläge in der Reihenfolge des Kerns; der Editor filtert nach dem Wort.
     pub liste: Vec<Editorvorschlag>,
+    /// In der offenen Klammer einer eingebauten Funktion ihre Signatur (wie die
+    /// Signaturhilfe in VS Code).
+    #[serde(default)]
+    pub signatur: Option<Editorsignatur>,
+}
+
+/// Die Signatur der Funktion, in deren Klammer die Schreibmarke steht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Editorsignatur {
+    /// Name der Funktion.
+    pub funktion: String,
+    /// Ihre Formen (`max(a, b)` und `max(w)`).
+    pub formen: Vec<Editorform>,
+    /// Die Form, die zur Zahl der Argumente passt (Index in `formen`).
+    pub form: usize,
+    /// Das Argument an der Schreibmarke, ab 0.
+    pub argument: usize,
+}
+
+/// Eine Form einer Funktion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Editorform {
+    /// Die Argumente in ihrer Reihenfolge.
+    pub argumente: Vec<Editorargument>,
+    /// Was die Form liefert.
+    pub beschreibung: String,
+}
+
+/// Ein Argument einer Form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Editorargument {
+    /// Sein Name (`w`).
+    pub name: String,
+    /// Was dort stehen soll, kurz („Verlauf“, „Skizze“).
+    pub art: String,
+    /// Was es bedeutet.
+    pub beschreibung: String,
 }
 
 /// Eine Korrektur zu einer Meldung: der ganze Text danach.
