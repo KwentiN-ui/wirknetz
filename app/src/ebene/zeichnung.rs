@@ -604,6 +604,13 @@ struct Teilbild<'a> {
 impl Teilbild<'_> {
     /// Ob der Platz benutzt ist: übergeben, oder ein Block hier nennt `teil.name`.
     fn benutzt(&self, a: &Teilanschluss) -> bool {
+        // Ein Anschluss mit Fluss ist benutzt, sobald er in einem Knoten hängt, auch
+        // wenn erst ein anderes Teil ihn nennt.
+        if let Some(art) = &a.art
+            && art.fluss
+        {
+            return !art.offen;
+        }
         a.aussen.is_some()
             || self.aussen_benutzt.iter().any(|g| {
                 g.als_str()
@@ -620,6 +627,34 @@ impl Teilbild<'_> {
             |p| (p.x, p.y, p.links),
         )
     }
+}
+
+/// Für einen Anschluss mit Art: Stil (Farbe der Art), Titel mit Art und Gliedern; die
+/// Klasse bekommt `mit-art`. Sonst leer.
+fn artplatz(a: &Teilanschluss, klasse: &mut String) -> (String, Option<String>) {
+    let Some(art) = &a.art else {
+        return (String::new(), None);
+    };
+    klasse.push_str(" mit-art");
+    let glieder = art.glieder.join(", ");
+    let titel = if art.offen {
+        t!(
+            format!(
+                "{} ({}: {glieder}) ist offen: nichts verbunden, der Fluss ist eine Größe der Frage",
+                a.name, art.name
+            ),
+            format!(
+                "{} ({}: {glieder}) is open: nothing connected, the flow is a quantity of the question",
+                a.name, art.name
+            )
+        )
+    } else {
+        format!("{} ({}: {glieder})", a.name, art.name)
+    };
+    (
+        format!("--art: {}", super::geometrie::artfarbe(&art.name)),
+        Some(titel),
+    )
 }
 
 /// Ein Teil: Kasten mit Name, Baustein und Plätzen am Rand, oder das Symbol seines
@@ -648,6 +683,7 @@ fn teil(t: &Teilbild<'_>) -> Element {
         if !a.anschluss {
             klasse.push_str(" gestrichelt");
         }
+        let (stil, titel) = artplatz(a, &mut klasse);
         let platz = if aussen {
             16
         } else {
@@ -660,8 +696,15 @@ fn teil(t: &Teilbild<'_>) -> Element {
         };
         let ny = if aussen { y - 5.0 } else { y + 3.5 };
         rsx! {
-            g { class: klasse,
-                rect { class: "platz-marke", x: x - 4.0, y: y - 4.0, width: 8, height: 8 }
+            g { class: klasse, style: stil,
+                if let Some(titel) = titel {
+                    title { "{titel}" }
+                }
+                if a.art.is_some() {
+                    circle { class: "platz-marke", cx: x, cy: y, r: 4.5 }
+                } else {
+                    rect { class: "platz-marke", x: x - 4.0, y: y - 4.0, width: 8, height: 8 }
+                }
                 text { class: "platz-name", x: nx, y: ny, text_anchor: anker, {kurz_auf(&a.name, platz)} }
             }
         }

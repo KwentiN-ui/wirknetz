@@ -116,6 +116,7 @@ fn teil_masse(
 fn teilanschluesse<E: Ebene>(
     netz: &Modell<E>,
     modell: &Modell,
+    t: TeilId<E>,
     teil: &wirknetz_kern::TeilKnoten<E>,
     benutzt: &BTreeSet<String>,
 ) -> Vec<Teilanschluss> {
@@ -137,11 +138,44 @@ fn teilanschluesse<E: Ebene>(
         anschluss,
         aussen: uebergabe(g.name()),
         symbolort: symbol.platz(id).map(feldpunkt),
+        art: None,
     };
-    let mut liste: Vec<Teilanschluss> = baustein
-        .anschluesse()
-        .map(|(id, g)| platz(id, g, true))
-        .collect();
+    // Anschlüsse mit Art: ein Platz je Anschluss statt je Glied.
+    let buendel = teilbuendel(netz, t, teil);
+    let glied_von = |name: &str| {
+        name.split_once(protokoll::PFAD_TRENNER)
+            .and_then(|(vorn, _)| buendel.iter().find(|(n, _)| n == vorn))
+    };
+    let mut liste: Vec<Teilanschluss> = Vec::new();
+    for (id, g) in baustein.anschluesse() {
+        match glied_von(g.name()) {
+            Some((name, b)) => {
+                if liste.iter().any(|a| a.name == *name) {
+                    continue;
+                }
+                liste.push(Teilanschluss {
+                    name: name.clone(),
+                    beschreibung: b.beschreibung().unwrap_or_default().to_owned(),
+                    einheit: String::new(),
+                    anschluss: true,
+                    aussen: b.an().map(GroesseName::neu),
+                    symbolort: symbol.platz(id).map(feldpunkt),
+                    art: Some(protokoll::Anschlussartbild {
+                        name: b.art().name().to_owned(),
+                        fluss: b.art().hat_fluss(),
+                        offen: b.ist_offen(),
+                        glieder: b
+                            .art()
+                            .glieder()
+                            .iter()
+                            .map(|gl| gl.name().to_owned())
+                            .collect(),
+                    }),
+                });
+            }
+            None => liste.push(platz(id, g, true)),
+        }
+    }
     // Übergeben oder über einen Pfad `teil.name` benutzt, aber kein Anschluss.
     let vorsatz = format!("{}{}", teil.name(), protokoll::PFAD_TRENNER);
     let andere: Vec<String> = teil
@@ -156,7 +190,7 @@ fn teilanschluesse<E: Ebene>(
         )
         .collect();
     for name in andere {
-        if liste.iter().any(|a| a.name == name) {
+        if liste.iter().any(|a| a.name == name) || glied_von(&name).is_some() {
             continue;
         }
         if let Some((id, g)) = innen
@@ -167,6 +201,23 @@ fn teilanschluesse<E: Ebene>(
         }
     }
     liste
+}
+
+/// Die Anschlüsse mit Art des Teils `t`: Name im Baustein (`a`) und Bündel.
+fn teilbuendel<'n, E: Ebene>(
+    netz: &'n Modell<E>,
+    t: TeilId<E>,
+    teil: &wirknetz_kern::TeilKnoten<E>,
+) -> Vec<(String, &'n wirknetz_kern::anschlussart::Buendel<E>)> {
+    let vorsatz = format!("{}{}", teil.name(), protokoll::PFAD_TRENNER);
+    netz.buendel()
+        .iter()
+        .filter(|b| b.teil() == Some(t))
+        .filter_map(|b| {
+            let name = b.name().strip_prefix(vorsatz.as_str())?;
+            (!name.contains(protokoll::PFAD_TRENNER)).then(|| (name.to_owned(), b))
+        })
+        .collect()
 }
 
 fn feldpunkt(p: wirknetz_kern::symbol::Feldpunkt) -> (i32, i32) {
@@ -486,7 +537,7 @@ fn zeichne<E: Ebene>(
         };
         let z = stelle(Element::Teil(t));
         let benutzt_hier = benutzt.remove(&t).unwrap_or_default();
-        let anschluesse = teilanschluesse(netz, modell, teil, &benutzt_hier);
+        let anschluesse = teilanschluesse(netz, modell, t, teil, &benutzt_hier);
         let symbol = modell.baustein(teil.baustein_id()).and_then(symbolbild);
         let nachweise = nachweise_im_baustein(modell, teil.baustein_id());
         let masse = if symbol.is_some() {
@@ -690,7 +741,39 @@ fn verbindungen<E: Ebene>(
         let Some(teil) = netz.teil(t) else {
             continue;
         };
+        // Ein Anschluss mit Art: eine Linie je Anschluss zu dem, an dem er hängt, statt
+        // einer je Glied.
+        let buendel = teilbuendel(netz, t, teil);
+        let ist_glied = |innen: &str| {
+            innen
+                .split_once(protokoll::PFAD_TRENNER)
+                .is_some_and(|(vorn, _)| buendel.iter().any(|(n, _)| n == vorn))
+        };
+        for (name, b) in &buendel {
+            let Some(an) = b.an().and_then(|an| netz.buendel_namens(an)) else {
+                continue;
+            };
+            let j = match an.teil() {
+                Some(t2) => teil_nr.get(&t2).copied(),
+                None => an
+                    .glieder()
+                    .first()
+                    .and_then(|g| groesse_nr.get(g).copied()),
+            };
+            if let Some(j) = j.filter(|j| *j != i) {
+                verbindungen.insert((
+                    i,
+                    j,
+                    Verbindungsart::Uebergabe {
+                        innen: name.clone(),
+                    },
+                ));
+            }
+        }
         for (innen, g) in teil.gleichgesetzt() {
+            if ist_glied(innen) {
+                continue;
+            }
             if let Some(j) = ziel(g).filter(|j| *j != i) {
                 verbindungen.insert((
                     i,

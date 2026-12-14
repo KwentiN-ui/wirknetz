@@ -119,6 +119,8 @@ pub struct Linie {
     /// Von der Mitte (oder dem Platz am Rand) von `a` über die Wegpunkte des Dienstes zu
     /// `b`; mindestens zwei Lagepunkte.
     pub punkte: Vec<Lagepunkt>,
+    /// Die Farbe der Anschlussart, wenn die Linie einen Anschluss mit Art übergibt.
+    pub farbe: Option<String>,
     /// Kasten um den Linienzug, zum Ausschneiden.
     pub umfang: Kasten,
 }
@@ -156,12 +158,23 @@ pub fn linien(lage: &Ebenenlage) -> Vec<Linie> {
                 vec![ma, mb]
             };
             let umfang = umfang_punkte(&punkte)?;
+            let farbe = match (&v.art, &a.element) {
+                (Verbindungsart::Uebergabe { innen }, Ebenenelement::Teil { anschluesse, .. }) => {
+                    anschluesse
+                        .iter()
+                        .find(|p| p.name == *innen)
+                        .and_then(|p| p.art.as_ref())
+                        .map(|art| artfarbe(&art.name))
+                }
+                _ => None,
+            };
             Some(Linie {
                 a: v.a.stelle(),
                 b: v.b.stelle(),
                 art: Linienart::von(&v.art),
                 punkte,
                 umfang,
+                farbe,
             })
         })
         .collect()
@@ -313,6 +326,40 @@ pub fn innen(lage: &Ebenenlage) -> Vec<bool> {
         .zip(nachbarn)
         .map(|((k, u), n)| !u && n.len() >= 2 && matches!(&k.element, Ebenenelement::Groesse(_)))
         .collect()
+}
+
+/// Die Farbe einer Anschlussart nach ihrem Namen: Translation grün, Rotation grau,
+/// Elektrik blau, Thermik rot, Fluid hellblau, Werkstoff braun; jede andere bekommt einen
+/// festen Farbton aus ihrem Namen.
+#[must_use]
+pub fn artfarbe(name: &str) -> String {
+    let klein = name.to_lowercase();
+    let hat = |teile: &[&str]| teile.iter().any(|t| klein.contains(t));
+    let fest = if hat(&["rot", "dreh", "shaft", "welle"]) {
+        Some("#7a7f87")
+    } else if hat(&["flange", "transl", "mech"]) {
+        Some("#2e9a4b")
+    } else if hat(&["pin", "elec", "elektr"]) {
+        Some("#2a6fdb")
+    } else if hat(&["heat", "therm", "waerme", "wärme"]) {
+        Some("#d23c3c")
+    } else if hat(&["fluid", "hydr", "pneu"]) {
+        Some("#3fb6e0")
+    } else if hat(&["material", "werkstoff"]) {
+        Some("#8b5a2b")
+    } else {
+        None
+    };
+    fest.map_or_else(
+        || {
+            let ton = klein
+                .bytes()
+                .fold(17u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)))
+                % 360;
+            format!("hsl({ton}, 55%, 42%)")
+        },
+        str::to_owned,
+    )
 }
 
 /// Klasse eines Abzweigs.

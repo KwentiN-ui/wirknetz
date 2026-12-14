@@ -41,6 +41,7 @@ impl ModellBauer {
             teil: None,
             verbunden: false,
             beschreibung,
+            an: None,
         });
         Ok(platz)
     }
@@ -77,6 +78,11 @@ impl ModellBauer {
         let mut vereinigung = Vereinigung::neu(self.modell.buendel.len());
         for (a, b) in &verbindungen {
             vereinigung.vereinige(*a, *b);
+            // Gemerkt wird (außen, innen): Das Teil von `b` nennt `a` in seiner Zeile.
+            let an = self.modell.buendel.get(*a).map(|x| x.name.clone());
+            if let Some(innen) = self.modell.buendel.get_mut(*b) {
+                innen.an = an;
+            }
         }
         // Je Wurzel die Plätze im Knoten, in der Reihenfolge des Anlegens.
         let mut knoten: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -175,13 +181,14 @@ impl ModellBauer {
     ) -> Result<usize, ModellFehler> {
         let erster = self.modell.buendel.len();
         for b in &netz.buendel {
-            let neu = b
+            let mut neu = b
                 .umbenannt(
                     super::pfadname(praefix, &b.name),
                     groesse,
                     Some(teil_von(b.teil)),
                 )
                 .ok_or(ModellFehler::ZuVieleEintraege)?;
+            neu.an = b.an.as_deref().map(|an| super::pfadname(praefix, an));
             self.modell
                 .buendel_namen
                 .insert(neu.name.clone(), self.modell.buendel.len());

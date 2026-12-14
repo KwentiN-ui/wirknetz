@@ -751,14 +751,23 @@ fn Lagebild(
         }
         c
     };
-    let linien: Vec<(String, String)> = b
+    let linien: Vec<(String, String, String)> = b
         .linien
         .iter()
         .filter(|l| sichtbar(l.a) && sichtbar(l.b) && im_feld(&l.umfang))
         .map(|l| {
+            let grund = if l.farbe.is_some() {
+                "kante uebergabe mit-art"
+            } else {
+                l.art.klasse()
+            };
             (
-                linienklasse(l.a, l.b, l.art.klasse()),
+                linienklasse(l.a, l.b, grund),
                 geometrie::zug(&l.punkte),
+                l.farbe
+                    .as_ref()
+                    .map(|f| format!("--art: {f}"))
+                    .unwrap_or_default(),
             )
         })
         .collect();
@@ -1106,8 +1115,8 @@ fn Lagebild(
                 onwheel: rad,
                 svg { class: svg_klasse, width: "100%", height: "100%",
                     g { transform,
-                        for (c, zug) in linien {
-                            polyline { class: c, points: zug }
+                        for (c, zug, stil) in linien {
+                            polyline { class: c, points: zug, style: stil }
                         }
                         for (c, zug, bloecke) in direkte {
                             polyline { class: c, points: zug, title { "{bloecke}" } }
