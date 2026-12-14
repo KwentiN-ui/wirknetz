@@ -1,5 +1,7 @@
-//! Die Antwort in der Mitte: zuerst die gesuchten Werte, dann die Nachweise mit ihrer
-//! Auslastung, dann was an der Frage fehlt oder zu viel ist. Ohne Frage stehen hier die
+//! Die Antwort in der Mitte, quer gelegt, damit darunter das Bild Platz behält: eine Reihe
+//! Karten mit den gesuchten Werten und einer Vorschau der Verläufe (die ganzen Verläufe
+//! stehen rechts im Werkzeug), eine Reihe Karten mit den Nachweisen und ihrer Auslastung,
+//! dann was an der Frage fehlt oder zu viel ist. Ohne Frage stehen hier die
 //! Einstiege (gespeicherte Fragen, Vorschläge). Rechts, was gerechnet wurde.
 
 use dioxus::prelude::*;
@@ -14,6 +16,7 @@ use crate::arbeit::{Abfrage, use_abfrage, use_rechnung_in};
 #[component]
 pub fn AntwortMitte() -> Element {
     let lage = Fragelage::hole();
+    let fenster = use_context::<crate::fenster::Fensterzustand>();
     let z = lage.zustand();
     use_rechnung_in(
         move || {
@@ -39,6 +42,12 @@ pub fn AntwortMitte() -> Element {
                 .filter(|(d, _)| *d == o.datei)
                 .map(|(_, v)| v);
             super::faelle::merke_wechsel(z.faelle, vorher.as_ref(), a);
+            // Bekommt die Antwort Verläufe, die sie eben noch nicht hatte, gehen sie rechts
+            // im Werkzeug auf (sonst sähe man sie nur als Vorschau).
+            let hatte_laeufe = vorher.as_ref().is_some_and(|v| !v.laeufe.is_empty());
+            if !a.laeufe.is_empty() && !hatte_laeufe {
+                super::werkzeuge::zeige_verlaeufe(z.werkzeug, fenster.felder);
+            }
             gute.set(Some((o.datei, a.clone())));
         }
     });
@@ -126,6 +135,8 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
     rsx! {
         if let Some(t) = altstand { p { class: "meldung hinweis", "{t}" } }
         super::band::BereichKopf {}
+        // Ergebnisse, Vorschau der Verläufe und Nachweise als eine Reihe Karten.
+        div { class: "antwort-reihe",
         section { class: "ergebnisse",
             for e in ergebnisse {
                 div { key: "{e.name}", class: "ergebnis",
@@ -159,11 +170,10 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                     super::band::KopfVonBis { name: e.name.clone() }
                 }
             }
+            super::lauf::Vorschau { antwort: antwort.clone() }
         }
-        super::lauf::Laeufe { antwort: antwort.clone() }
         if !nachweise.is_empty() {
             section { class: "nachweise",
-                h3 { {t!("Nachweise", "Checks")} }
                 for n in nachweise {
                     div { key: "{n.name}", class: "nachweis-block",
                     onmouseenter: {
@@ -202,6 +212,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                     }
                 }
             }
+        }
         }
         super::faelle::Faelle { antwort: antwort.clone() }
         Hinweise { antwort: antwort.clone() }

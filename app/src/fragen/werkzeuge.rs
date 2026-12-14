@@ -1,5 +1,6 @@
-//! Rechts die Werkzeuge zur Antwort: Einfluss (wer treibt das Ergebnis), Reichweite der
-//! Nachweise (wie weit jeder Eingang noch darf), Rechengang und was gerechnet wurde.
+//! Rechts die Werkzeuge zur Antwort: Einfluss (wer treibt das Ergebnis), Verläufe über x
+//! (nur, wenn die Antwort welche hat), Reichweite der Nachweise (wie weit jeder Eingang noch
+//! darf), Rechengang und was gerechnet wurde.
 
 use dioxus::prelude::*;
 use protokoll::{Antwort, GroesseName, NachweisStand, Verzeichnis};
@@ -16,6 +17,8 @@ pub enum Werkzeug {
     /// Matrix der Einflüsse.
     #[default]
     Einfluss,
+    /// Die Verläufe über x (über t) mit Bedingungen, Marken, Band und Geisterkurven.
+    Verlaeufe,
     /// Reichweite je Nachweis.
     Reichweite,
     /// Rechengang und Potenzgesetz.
@@ -26,8 +29,9 @@ pub enum Werkzeug {
 
 impl Werkzeug {
     /// Alle in der Reihenfolge der Leiste.
-    pub const ALLE: [Self; 4] = [
+    pub const ALLE: [Self; 5] = [
         Self::Einfluss,
+        Self::Verlaeufe,
         Self::Reichweite,
         Self::Rechengang,
         Self::Rechnung,
@@ -38,10 +42,26 @@ impl Werkzeug {
     pub fn name(self) -> &'static str {
         match self {
             Self::Einfluss => t!("Einfluss", "Influence"),
+            Self::Verlaeufe => t!("Verläufe", "Plots"),
             Self::Reichweite => t!("Reichweite", "Reach"),
             Self::Rechengang => t!("Rechengang", "Derivation"),
             Self::Rechnung => t!("Rechnung", "Computation"),
         }
+    }
+}
+
+/// Kleinste Breite der Spalte rechts, wenn sie die Verläufe zeigt, in Pixeln: Darunter
+/// werden die Bilder zu schmal zum Lesen.
+const VERLAEUFE_PX: f64 = 520.0;
+
+/// Zeigt rechts das Werkzeug Verläufe: klappt die Spalte auf und macht sie breit genug.
+pub fn zeige_verlaeufe(mut reiter: Signal<Werkzeug>, mut felder: Signal<crate::werkbank::Felder>) {
+    reiter.set(Werkzeug::Verlaeufe);
+    let f = *felder.peek();
+    let rechts = crate::werkbank::Feld::Rechts;
+    let px = f64::from(f.groesse(rechts)).max(VERLAEUFE_PX);
+    if f.zu(rechts) || f64::from(f.groesse(rechts)) < VERLAEUFE_PX {
+        felder.set(f.mit_groesse(rechts, px));
     }
 }
 
@@ -61,11 +81,14 @@ fn satzgroesse<'a>(name: &'a GroesseName, v: &'a Verzeichnis) -> Satzgroesse<'a>
 pub fn Werkzeuge() -> Element {
     let lage = Fragelage::hole();
     let mut reiter = lage.zustand().werkzeug;
-    let jetzt = reiter();
     let gute = lage.gute();
+    // Den Reiter Verläufe gibt es nur, wenn die Antwort Verläufe hat.
+    let mit_laeufen = gute.as_ref().is_some_and(|a| !a.laeufe.is_empty());
+    let reiter_da = move |w: Werkzeug| w != Werkzeug::Verlaeufe || mit_laeufen;
+    let jetzt = Some(reiter()).filter(|w| reiter_da(*w)).unwrap_or_default();
     rsx! {
         div { class: "reiter",
-            for w in Werkzeug::ALLE {
+            for w in Werkzeug::ALLE.into_iter().filter(|w| reiter_da(*w)) {
                 button {
                     r#type: "button",
                     class: if w == jetzt { "aktiv" },
@@ -78,6 +101,7 @@ pub fn Werkzeuge() -> Element {
             None => rsx! { p { class: "leise", {t!("Erscheint mit der ersten Antwort.", "Appears with the first answer.")} } },
             Some(a) => match jetzt {
                 Werkzeug::Einfluss => rsx! { Einflussmatrix { antwort: a } },
+                Werkzeug::Verlaeufe => rsx! { super::lauf::Laeufe { antwort: a } },
                 Werkzeug::Reichweite => rsx! { Reichweiten { antwort: a } },
                 Werkzeug::Rechengang => rsx! { super::rechengang::Rechengaenge { antwort: a } },
                 Werkzeug::Rechnung => rsx! { super::antwort::Rechnungsangaben { antwort: a } },
