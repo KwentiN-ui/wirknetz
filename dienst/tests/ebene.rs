@@ -841,3 +841,40 @@ fn unbestimmte_gesuchte_haelt_die_anderen_nicht_auf() {
         a.unbestimmt
     );
 }
+
+/// Name des Knotens `nr`, wenn er eine Größe ist.
+fn groessenname(l: &Ebenenlage, nr: usize) -> Option<&str> {
+    match &l.knoten.get(nr)?.element {
+        Ebenenelement::Groesse(g) => Some(g.name.als_str()),
+        _ => None,
+    }
+}
+
+#[test]
+fn laufgroesse_haengt_an_ihren_grenzen() {
+    // Obere Grenze eine Größe, untere eine Formel über zwei Größen.
+    let text = "domain t [s] t_0*k..t_end \"Zeit\"\n\
+                quantity t_end [s] \"Endzeit\"\n\
+                quantity t_0 [s] \"Anfang\"\n\
+                quantity k [1] \"Faktor\"\n\
+                quantity v(t) [m/s] \"Geschwindigkeit\"\n\
+                block Bewegung: der(v) = 1[m/s^2]\n\
+                block Start: v(t_0*k) = 0[m/s]\n";
+    let b = Bestand::aus_dateien([(p("lauf.wn"), Quelle::Text(text.into()))]);
+    let bild = b.ebene(&anfrage("lauf.wn", Ebenenwahl::Oberste)).unwrap();
+    let l = lage(&bild);
+    let mut an_t: Vec<&str> = l
+        .verbindungen
+        .iter()
+        .filter(|v| v.art == Verbindungsart::Port)
+        .filter_map(|v| {
+            let (a, b) = (v.a.stelle(), v.b.stelle());
+            match (groessenname(l, a), groessenname(l, b)) {
+                (Some("t"), Some(x)) | (Some(x), Some("t")) => Some(x),
+                _ => None,
+            }
+        })
+        .collect();
+    an_t.sort_unstable();
+    assert_eq!(an_t, ["k", "t_0", "t_end"]);
+}
