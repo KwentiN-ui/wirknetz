@@ -277,19 +277,21 @@ fn frage_stellen_rollen_und_speichern() {
     stand.setze_rolle(&g("rho"), app::fragen::Rollenwahl::Gesucht, None);
     let rho = zahl(&o, &stand, "rho").unwrap();
     assert!((rho - 7850.0).abs() < 1e-6 * 7850.0, "rho = {rho}");
-    // Speichern wie die Spalte Frage: Danach ist sie unter den gespeicherten und öffnet
-    // sich gleich.
-    let ergebnis = daten::befehl(
-        &o,
-        datei(pfad),
-        Befehl::FrageSpeichern {
+    // Speichern wie die Spalte Frage (über `aendern`: oberste Ebene der Datei): Danach ist
+    // sie unter den gespeicherten und öffnet sich gleich.
+    let ergebnis = o.0.befehl(&BefehlAnfrage {
+        datei: datei(pfad),
+        ebene: Ebenenwahl::Oberste,
+        stand: o.0.stand(),
+        befehl: Befehl::FrageSpeichern {
             name: "Rueckwaerts".into(),
             beschreibung: String::new(),
             abfrage: stand.paare(),
             ersetzen: false,
         },
-    );
-    assert!(matches!(daten::ergebnis_text(ergebnis), Ok(Some(_))));
+        nur_vorschau: false,
+    });
+    assert!(matches!(ergebnis, Ok(Befehlsergebnis::Gespeichert { .. })));
     let wieder = gespeicherte_frage(&o, pfad, "Rueckwaerts");
     // Der Text ordnet Bekannte vor Gesuchte; dieselbe Frage heißt dieselben Rollen.
     let rollen = |s: &Fragestand| {

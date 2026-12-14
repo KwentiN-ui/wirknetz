@@ -5,6 +5,7 @@
 use dioxus::prelude::*;
 use protokoll::{Antwort, Fehlt, FrageFehler, Modellgueltigkeit, Rolle};
 
+use super::bild::werte::Hervor;
 use super::lesen::{self, Ergebniswert, Nachweisanzeige};
 use super::{Fragelage, Fragestand, daten};
 use crate::arbeit::{Abfrage, use_abfrage, use_rechnung_in};
@@ -107,6 +108,8 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
     };
     let ergebnisse = lesen::ergebnisse(a);
     let nachweise = lesen::nachweise(a);
+    // Überfahren hebt die Größe oder den Nachweis im Bild darunter hervor.
+    let mut hervor = lage.zustand().bild.hervor;
     let altstand = match &a.rechenstand.modell {
         Modellgueltigkeit::Fehlerfrei => None,
         Modellgueltigkeit::LetzterGuterStand { meldungen, erste } => Some(t!(
@@ -126,6 +129,11 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
         section { class: "ergebnisse",
             for e in ergebnisse {
                 div { key: "{e.name}", class: "ergebnis",
+                    onmouseenter: {
+                        let n = e.name.clone();
+                        move |_| hervor.set(Some(Hervor::Groesse(n.clone())))
+                    },
+                    onmouseleave: move |_| hervor.set(None),
                     if let Some(d) = aenderung(&e.name) { span { class: "aenderung", "{d}" } }
                     div { class: "ergebnis-name",
                         if !e.beschreibung.is_empty() { span { "{e.beschreibung} " } }
@@ -158,6 +166,11 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
                 h3 { {t!("Nachweise", "Checks")} }
                 for n in nachweise {
                     div { key: "{n.name}", class: "nachweis-block",
+                    onmouseenter: {
+                        let b = n.name.clone();
+                        move |_| hervor.set(Some(Hervor::Block(b.clone())))
+                    },
+                    onmouseleave: move |_| hervor.set(None),
                     div {
                         class: match (n.verletzt, n.massgebend) {
                             (true, _) => "nachweis verletzt",

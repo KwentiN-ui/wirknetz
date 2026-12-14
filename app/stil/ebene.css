@@ -199,6 +199,12 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .symbol-tipp { margin: 0.3rem 0 0; max-width: 32rem; }
 .symbol-form-wahl label { display: inline-flex; align-items: center; gap: 0.25rem; }
 .symbol-form-wahl input { min-height: 0; margin: 0; }
+/* Hervorheben aus der Leiste (Rollenzahl) oder der Antwort (Überfahren): die übrigen Knoten
+   und Leitungen treten zurück. */
+.ebene-svg:has(.knoten.betont) .knoten:not(.betont),
+.ebene-svg:has(.knoten.betont) polyline:not(.knoten polyline),
+.ebene-svg:has(.knoten.betont) circle.abzweig { opacity: 0.25; }
+.ebene-svg .knoten.betont > rect, .ebene-svg .knoten.betont > polygon, .ebene-svg .knoten.betont > ellipse { stroke: var(--akzent); stroke-width: 2.5; }
 .ebene-hilfe { font-size: 11px; margin: 0.25rem 0 0; }
 .ebene-leer { margin: 0.3rem 0; }
 .ebene-leer p { margin: 0 0 0.4rem; }

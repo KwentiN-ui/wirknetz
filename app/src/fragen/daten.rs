@@ -2,10 +2,9 @@
 //! (`fn` ohne Fangvariablen, siehe `arbeit::use_abfrage`).
 
 use protokoll::{
-    Antwort, Art, Befehl, BefehlAnfrage, Befehlsergebnis, BlockInfo, BlockName, DateiFehler,
-    DateiPfad, EbenenFehler, Ebenenwahl, Einstieg, Frage, FrageFehler, FragenAnfrage,
-    GespeicherteFrage, GroesseInfo, GroesseName, Liste, ModellName, Ordnerstand, PunktInfo,
-    SuchAnfrage,
+    Antwort, Art, BlockInfo, BlockName, DateiPfad, EbenenFehler, Einstieg, Frage, FrageFehler,
+    FragenAnfrage, GespeicherteFrage, GroesseInfo, GroesseName, Liste, ModellName, Ordnerstand,
+    PunktInfo, SuchAnfrage,
 };
 
 use crate::projekt::OrdnerZeiger;
@@ -318,47 +317,4 @@ pub fn gespeicherte(
 /// Die Datei gibt es nicht (mehr) oder sie ist nicht lesbar.
 pub fn einstieg((ordner, datei, _): DateiSchluessel) -> Result<Einstieg, EbenenFehler> {
     ordner.0.bestand().einstieg(&FragenAnfrage { datei })
-}
-
-/// Führt einen Befehl auf der obersten Ebene einer Datei aus (Frage speichern, Punkt
-/// anlegen, Korrektur einsetzen).
-///
-/// # Errors
-/// Die Datei ist nicht lesbar oder nicht schreibbar.
-pub fn befehl(
-    ordner: &OrdnerZeiger,
-    datei: DateiPfad,
-    befehl: Befehl,
-) -> Result<Befehlsergebnis, DateiFehler> {
-    let stand = ordner.0.stand();
-    ordner.0.befehl(&BefehlAnfrage {
-        datei,
-        ebene: Ebenenwahl::Oberste,
-        stand,
-        befehl,
-        nur_vorschau: false,
-    })
-}
-
-/// Was ein Befehl dem Nutzer sagt: `Ok` mit dem neuen Stand, sonst der Grund als Satz.
-///
-/// # Errors
-/// Der Befehl wurde nicht ausgeführt.
-pub fn ergebnis_text(
-    ergebnis: Result<Befehlsergebnis, DateiFehler>,
-) -> Result<Option<Ordnerstand>, String> {
-    match ergebnis {
-        Ok(Befehlsergebnis::Gespeichert { stand, .. }) => Ok(Some(stand)),
-        Ok(Befehlsergebnis::Unveraendert | Befehlsergebnis::Vorschau { .. }) => Ok(None),
-        Ok(Befehlsergebnis::Veraltet { .. }) => Err(t!(
-            "Die Datei hat sich eben geändert; bitte noch einmal.",
-            "The file just changed; please try again."
-        )
-        .to_owned()),
-        Ok(Befehlsergebnis::Abgelehnt { grund, .. }) => Err(grund),
-        Ok(Befehlsergebnis::NurLesen) => {
-            Err(t!("Das Projekt ist nur lesbar.", "The project is read-only.").to_owned())
-        }
-        Err(f) => Err(f.to_string()),
-    }
 }

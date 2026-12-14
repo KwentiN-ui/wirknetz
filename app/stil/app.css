@@ -483,11 +483,14 @@ table.nachbarn td, table.nachbarn th { white-space: nowrap; }
 .trenner-bild { flex: none; height: 7px; margin: -4px 0 -3px; position: relative; z-index: 3; cursor: row-resize; }
 .trenner-bild:hover, .fragen-mitte.zieht .trenner-bild { background: linear-gradient(var(--akzent), var(--akzent)) center / 100% 2px no-repeat; }
 .fragen-mitte.zieht { cursor: row-resize; user-select: none; -webkit-user-select: none; }
-.fragen-mitte.gezogen .fragen-antwort { flex: 1 1 0; max-height: none; min-height: 90px; }
+.fragen-mitte.gezogen .fragen-antwort { flex: 1 1 0; max-height: none; min-height: 120px; }
 .fragen-mitte.gezogen .frage-bild-huelle { flex: 0 1 var(--bild-hoehe); }
 .frage-bild-leiste { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: center; padding: 0.25rem 0.75rem; background: var(--flaeche); font-size: 12px; flex: none; }
 .frage-bild-flaeche { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rollenzahl { color: var(--leise); }
+button.rollenzahl { font: inherit; background: none; border: 1px solid transparent; border-radius: var(--r-klein); padding: 0 0.3rem; cursor: pointer; }
+button.rollenzahl:hover { border-color: var(--linie); }
+button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .rollenzahl.gesucht { color: #b35c00; font-weight: 600; }
 .rollenzahl.bekannt { color: #2f7d3a; font-weight: 600; }
 .rollenzahl.variiert { color: var(--akzent); }

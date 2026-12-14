@@ -80,7 +80,7 @@ fn FrageInhalt() -> Element {
                     }
                 }
             }
-            Rueckmeldung {}
+            crate::ebene::leiste::Rueckmeldung {}
             match reiter {
                 Reiter::Frage => rsx! {
                     Gespeicherte {}
@@ -101,26 +101,6 @@ fn FrageInhalt() -> Element {
                     }
                 },
             }
-        }
-    }
-}
-
-/// Rückmeldung des letzten Befehls.
-#[component]
-fn Rueckmeldung() -> Element {
-    let lage = Fragelage::hole();
-    let mut r = lage.zustand().rueckmeldung;
-    let Some(m) = r() else {
-        return rsx! {};
-    };
-    let (klasse, text) = match m {
-        Ok(t) => ("meldung hinweis", t),
-        Err(t) => ("meldung fehler", t),
-    };
-    rsx! {
-        div { class: "{klasse} rueckmeldung",
-            span { "{text}" }
-            button { r#type: "button", class: "klappe", onclick: move |_| r.set(None), "✕" }
         }
     }
 }
