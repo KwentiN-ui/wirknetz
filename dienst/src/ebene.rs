@@ -437,6 +437,7 @@ fn zeichne<E: Ebene>(
                 element: Ebenenelement::Groesse(protokoll::GroesseInfo {
                     lauf,
                     formel,
+                    randbedingung_fuer: crate::text::randbedingung_der_formel(netz, g),
                     ..groesse_angaben(groesse, Herkunft::direkt(groesse.name()))
                 }),
                 zeilen: z,
