@@ -97,21 +97,24 @@ impl Fragenzustand {
     }
 
     /// Vergisst, was zu Dateien des alten Projekts gehört: die Fragen je Datei, die letzte
-    /// gute Antwort, Rückmeldung, Gestenbezug und den Auftrag der Suche nach dem Besten.
+    /// gute Antwort, Hervorhebungen im Bild, Gestenbezug und den Auftrag der Suche nach dem
+    /// Besten. (Die Rückmeldung der Befehle gehört `aendern` und wird dort zurückgesetzt.)
     /// Reiter und Abschnitte der Spalte bleiben.
     pub fn projekt_gewechselt(self) {
         let Self {
             mut fragen,
             mut gute,
-            mut rueckmeldung,
             mut bezug,
             bestes,
+            bild,
             ..
         } = self;
         let mut auftrag = bestes.auftrag;
+        let (mut betont, mut hervor) = (bild.betont, bild.hervor);
         fragen.set(Fragen::default());
         gute.set(None);
-        rueckmeldung.set(None);
+        betont.set(None);
+        hervor.set(None);
         bezug.set(None);
         auftrag.set(None);
     }
