@@ -217,6 +217,16 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 button.bib-datei { display: flex; align-items: center; gap: 0.35rem; width: 100%; border: 0; background: transparent; text-align: left; min-height: 0; padding: 3px 0.3rem; font-size: 12px; font-weight: 600; color: var(--leise); }
 button.bib-datei:hover { background: var(--flaeche); }
 button.bib-datei .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bib-datei-zeile { display: flex; align-items: center; gap: 0.25rem; }
+.bib-datei-zeile button.bib-datei { flex: 1; min-width: 0; }
+button.bib-oeffnen { flex: none; min-height: 0; padding: 1px 0.4rem; font-size: 11px; border: 1px solid var(--linie-leise); background: transparent; color: var(--leise); border-radius: var(--r-klein); }
+button.bib-oeffnen:hover { color: inherit; background: var(--flaeche); }
+.bib-unter { margin-left: 0.7rem; }
+.bib-std { border-bottom: 1px solid var(--linie-leise); padding-bottom: 3px; margin-bottom: 2px; }
+button.bib-std-kopf { color: inherit; }
+.bib-std .schloss, .schreibschutz .schloss { font-size: 11px; }
+.schreibschutz { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.6rem; background: var(--akzent-leise); border-bottom: 1px solid var(--linie); font-size: 12px; flex: none; }
+.schreibschutz-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .klappe-zeichen { width: 0.8rem; flex: none; }
 .bib-eintrag { display: flex; align-items: center; gap: 0.45rem; padding: 3px 0.3rem 3px 1.1rem; border-radius: var(--r-klein); cursor: grab; user-select: none; -webkit-user-select: none; }
 .bib-eintrag:hover { background: var(--flaeche); }

@@ -1259,7 +1259,8 @@ pub(crate) fn lies_modell_alles_gehalten(text: &str, pfad: &str, quelle: &dyn Qu
 /// Wie [`lies_modell_alles_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel von
 /// `quelle`: Ihre `import`-Zeilen gelten relativ zu ihrem Ordner, die Pfade in
 /// [`Gelesen::dateien`] zählen ab der Wurzel.
-pub(crate) fn lies_modell_alles_in(text: &str, pfad: &str, quelle: &dyn Quelle) -> Gelesen {
+#[must_use]
+pub fn lies_modell_alles_in(text: &str, pfad: &str, quelle: &dyn Quelle) -> Gelesen {
     lies_alles_in(text, pfad, quelle, Fehlend::Fehlt)
 }
 

@@ -234,7 +234,7 @@ fn erste_modelldatei(ordner: &Ordner) -> Option<DateiPfad> {
         .dateiliste()
         .dateien
         .into_iter()
-        .find(|d| matches!(d.art, protokoll::Dateiart::Modell))
+        .find(|d| matches!(d.art, protokoll::Dateiart::Modell) && d.pfad.bibliothek().is_none())
         .map(|d| d.pfad)
 }
 

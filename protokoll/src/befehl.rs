@@ -233,7 +233,8 @@ pub enum Befehl {
         /// Hat der Baustein einen Beispielpunkt (`point` im `component`), kommen dessen Werte
         /// mit dem Namen des Teils davor in diesen Punkt (angelegt, wenn es ihn nicht gibt);
         /// nur für Größen, die nicht schon übergeben sind, und nur auf der obersten Ebene.
-        /// `None`: keine Beispielwerte.
+        /// Leer: der erste Punkt der Datei, ohne Punkt ein neuer `Beispiel`. `None`: keine
+        /// Beispielwerte.
         #[serde(default)]
         beispiel_in: Option<String>,
     },

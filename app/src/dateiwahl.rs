@@ -10,16 +10,16 @@ use crate::feld::{Eingabefeld, Feldart};
 use crate::fenster::Fensterzustand;
 use crate::projekt::{OrdnerZeiger, waehle_datei};
 
-/// Die Einträge, deren Pfad `filter` enthält (ohne Rücksicht auf Groß- und Kleinschreibung),
-/// begrenzt.
+/// Die Einträge des Modellordners, deren Pfad `filter` enthält (ohne Rücksicht auf Groß-
+/// und Kleinschreibung), begrenzt. Dateien der Standardbibliothek (`@std/…`) zeigt die
+/// Bibliothek in Bauen, nicht diese Liste.
 #[must_use]
 pub fn gefiltert<'a>(dateien: &'a [DateiEintrag], filter: &str) -> Liste<&'a DateiEintrag> {
     let filter = filter.trim().to_lowercase();
-    Liste::aus(
-        dateien
-            .iter()
-            .filter(|d| filter.is_empty() || d.pfad.als_str().to_lowercase().contains(&filter)),
-    )
+    Liste::aus(dateien.iter().filter(|d| {
+        d.pfad.bibliothek().is_none()
+            && (filter.is_empty() || d.pfad.als_str().to_lowercase().contains(&filter))
+    }))
 }
 
 /// Der Pfad für eine neue Datei aus dem Eingetippten: ohne Endung kommt `.wn` dazu.
@@ -151,7 +151,7 @@ pub fn Dateiwahl(
                     {t!(" gezeigt; der Filter grenzt ein.", " shown; the filter narrows it down.")}
                 }
             }
-            if dateien.is_empty() && matches!(&*liste, Abfrage::Da(_)) {
+            if gezeigt.gesamt() == 0 && filter.read().trim().is_empty() && matches!(&*liste, Abfrage::Da(_)) {
                 p { class: "rest", {t!("Keine .wn-Dateien im Ordner.", "No .wn files in the folder.")} }
             }
             NeueDatei { gewaehlt }

@@ -320,11 +320,22 @@ pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben, dann: 
     );
 }
 
-/// Setzt ein Teil des Bausteins `wahl` ein.
+/// Setzt ein Teil des Bausteins `wahl` ein. Auf der obersten Ebene kommen die Werte
+/// seines Beispielpunkts (wenn er einen hat) in den Punkt, an dem die Ebene ihre Werte
+/// zeigt (ohne Punkt in einen neuen); so rechnet das Teil sofort.
 pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: bool) {
     let Some(b) = gezeigt(&fenster) else {
         return;
     };
+    let beispiel_in = matches!(b.0.kopf.ebene, protokoll::Ebenenwahl::Oberste).then(|| {
+        fenster
+            .ebene
+            .peek()
+            .punkt
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default()
+    });
     let mut ebene = fenster.ebene;
     ebene.with_mut(|e| e.dialog = None);
     crate::tasten::fokus_zurueck();
@@ -336,7 +347,7 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
             name: String::new(),
             gleichnamige,
             datei: wahl.aus.clone(),
-            beispiel_in: None,
+            beispiel_in,
         },
         t!(
             "Teil eingesetzt: Plätze am Rand mit Größen verbinden; Doppelklick öffnet es",

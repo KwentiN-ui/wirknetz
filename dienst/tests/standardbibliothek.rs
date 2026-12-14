@@ -201,3 +201,47 @@ fn als_kopie_uebernehmen_stellt_importe_um() {
         Err(AnlegeFehler::Vorhanden { .. })
     ));
 }
+
+#[test]
+fn leerer_punktname_nimmt_den_ersten_punkt() {
+    let ord = Ordner::neu(
+        [(
+            p("m.wn"),
+            Quelle::Text(format!("{MODELL}\npoint Betrieb: F = 50[N]\n")),
+        )],
+        Box::new(Speicher::default()),
+    );
+    let erg = einsetzen(&ord, false, Some(""));
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    let punkt = t.lines().find(|z| z.starts_with("point Betrieb:")).unwrap();
+    assert!(punkt.contains("f.F = 200[N]"), "{t}");
+    assert_eq!(t.matches("point ").count(), 1, "{t}");
+}
+
+#[test]
+fn import_aus_einem_unterordner_nach_oben() {
+    let ord = Ordner::neu(
+        [
+            (
+                p("lager.wn"),
+                Quelle::Text("component Lager\n    port Fr [N] \"Radialkraft\"\nend\n".to_owned()),
+            ),
+            (
+                p("sub/m.wn"),
+                Quelle::Text("import \"../lager.wn\": Lager\n\npart l: Lager\n".to_owned()),
+            ),
+        ],
+        Box::new(Speicher::default()),
+    );
+    let liste = ord.bestand().dateiliste();
+    let m = liste
+        .dateien
+        .iter()
+        .find(|d| d.pfad == p("sub/m.wn"))
+        .unwrap();
+    assert_eq!((m.eigene_fehler, m.folgefehler), (0, 0));
+}

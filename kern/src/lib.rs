@@ -145,8 +145,8 @@ pub use kasten::{
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{
     Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, Schluesselwoerter,
-    ZEILENANFAENGE, lies_modell, lies_modell_alles, lies_modell_alles_mit, lies_modell_mit,
-    schluesselwoerter,
+    ZEILENANFAENGE, lies_modell, lies_modell_alles, lies_modell_alles_in, lies_modell_alles_mit,
+    lies_modell_mit, schluesselwoerter,
 };
 pub use modell::{
     Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt, Beispielwert,

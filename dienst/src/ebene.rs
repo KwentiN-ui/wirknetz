@@ -1935,7 +1935,7 @@ fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiP
     modell
         .dateien()
         .get(nummer)
-        .and_then(|relativ| crate::lesen::im_ordner_von(gelesen, relativ))
+        .and_then(|pfad| crate::lesen::im_modellordner(pfad))
         .unwrap_or_else(|| gelesen.clone())
 }
 

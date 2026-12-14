@@ -126,7 +126,13 @@ fn projekt_oeffnen_zeigt_ebene_und_einstieg() {
     let platz = Projektplatz::mit_modellen(&["balken.wn", "messgeraet_nachweise.wn"]);
     let o = platz.oeffne();
     let liste = o.0.bestand().dateiliste();
-    assert_eq!(liste.dateien.len(), 2);
+    // Die Dateien des Projekts und die der eingebetteten Standardbibliothek (`@std/…`).
+    let (standard, eigene): (Vec<_>, Vec<_>) = liste
+        .dateien
+        .iter()
+        .partition(|d| d.pfad.bibliothek().is_some());
+    assert_eq!(eigene.len(), 2);
+    assert!(!standard.is_empty());
     // Das Bild der obersten Ebene, wie Bauen es holt (mit Kurzstatus am ersten Punkt).
     let d = datei("messgeraet_nachweise.wn");
     let bild = app::ebene::hole((

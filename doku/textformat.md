@@ -402,6 +402,13 @@ Ein Pfad, der mit `@name/` beginnt, meint eine Bibliothek; `@std/` ist die mitge
 Standardbibliothek (schreibgeschützt, Version = Version der App). Ein solcher Pfad gilt nicht
 relativ zur Datei, `@name/` steht nur am Anfang, und `..` führt nicht aus der Bibliothek heraus.
 Dateien einer Bibliothek importieren einander relativ (`import "../werkstoffe/stahl.wn"`).
+Die Standardbibliothek liegt im Repo unter `bibliothek/` und wird beim Bauen in die App
+eingebettet; ein Ordner `@std` im Projektordner zählt nicht. In der App öffnet sich eine Datei
+unter `@std/` nur lesend; „Als Kopie übernehmen“ legt sie (mit dem, was sie relativ importiert)
+unter `bibliothek/` im Projektordner ab und stellt die `import`-Zeilen des Projekts auf die Kopie
+um. Jede Datei der Standardbibliothek muss den Vertrag in `kern/tests/bibliothek_vertrag.rs`
+halten: ohne Fehler und Hinweise lesbar, jede gespeicherte Frage rechnet, Bausteine und ihre
+Größen mit Einheit und Beschreibung in `de` und `en`, ein Symbol nennt alle Anschlüsse.
 Braucht eine Datei einen Baustein, den die gelesene unter einem Alias holt, selbst unter seinem
 eigenen Namen (als Teil eines anderen ihrer Bausteine), und hat die gelesene Datei einen eigenen
 Baustein dieses Namens, ist das der Fehler „Baustein steht in zwei Dateien“.
