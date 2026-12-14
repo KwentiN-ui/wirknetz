@@ -1,0 +1,8 @@
+# Zeit: die eine gemeinsame Laufgröße aller zeitabhängigen Bausteine.
+# en: Time: the one shared domain of all time-dependent components.
+#
+# Bausteine und Anschlussarten schreiben `quantity v(Time)` nach `import "@std/time.wn": Time`.
+# Ohne `span Time = …` in der Frage rechnet ein Modell stationär (Ableitungen null), mit
+# `span Time = 0[s]..T` über die Zeit.
+
+domain Time [s] de "Zeit" en "time"
