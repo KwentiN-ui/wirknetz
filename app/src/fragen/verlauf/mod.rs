@@ -560,9 +560,15 @@ fn StreifenSvg(
             line { class: "achse", x1: links, y1: unten, x2: rechts, y2: unten }
             line { class: "achse", x1: links, y1: oben, x2: links, y2: unten }
             if let Some(t) = &b.x_titel {
-                text { x: f64::midpoint(links, rechts), y: r.hoehe - 8.0, text_anchor: "middle", "{t}" }
+                text { x: f64::midpoint(links, rechts), y: r.hoehe - 8.0, text_anchor: "middle",
+                    title { "{t.voll}" }
+                    "{t.kurz}"
+                }
             }
-            text { class: "y-titel", x: links, y: oben - 8.0, "{b.y_titel}" }
+            text { class: "y-titel", x: links, y: oben - 8.0,
+                title { "{b.y_titel.voll}" }
+                "{b.y_titel.kurz}"
+            }
             for (i, m) in b.marken.iter().enumerate() {
                 g { key: "m{i}", class: m.art.klasse(),
                     line { x1: m.x, y1: oben, x2: m.x, y2: unten }

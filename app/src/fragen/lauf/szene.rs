@@ -10,7 +10,7 @@ use protokoll::{
     Laufkurve, Laufmarke, Markenart, Verzeichnis,
 };
 
-use crate::diagramm::{achsen, zeilen};
+use crate::diagramm::{Groessentitel, achsen, groessentitel, titelzeilen};
 use crate::format::{anzahl_f64, mit_einheit};
 
 /// Rand links für die Beschriftung der Streifen.
@@ -33,6 +33,12 @@ pub const BREITE_MIN: f64 = 420.0;
 /// Einheit einer Größe aus dem Verzeichnis.
 pub fn einheit<'v>(v: &'v Verzeichnis, n: &GroesseName) -> &'v str {
     v.groesse(n).map_or("", |g| g.einheit.as_str())
+}
+
+/// Beschreibung einer Größe, leer ohne.
+#[must_use]
+pub fn beschreibung<'v>(v: &'v Verzeichnis, n: &GroesseName) -> &'v str {
+    v.groesse(n).map_or("", |g| g.beschreibung.as_str())
 }
 
 /// Beschreibung vor dem Zeichen: „Durchbiegung w“, ohne Beschreibung nur „w“.
@@ -221,6 +227,8 @@ fn geist_aus(x: &[f64], werte: &[f64], dx: &[f64], dwerte: &[f64], faktor: f64) 
 /// Daten eines Streifens vor dem Zeichnen.
 #[derive(Debug, Clone)]
 struct Reihe {
+    /// Beschreibung (leer ohne) und Zeichen bzw. Name des Nachweises.
+    beschreibung: String,
     titel: String,
     einheit: String,
     werte: Vec<f64>,
@@ -321,8 +329,10 @@ pub struct Marke {
 pub struct Streifen {
     /// Oberkante.
     pub oben: f64,
-    /// Beschriftung links, in Zeilen.
+    /// Beschriftung links, in Zeilen (Beschreibung bei Platzmangel gekürzt).
     pub titel: Vec<Text>,
+    /// Ganze Beschriftung für den Tooltip.
+    pub titel_voll: String,
     /// Einheit unter der Beschriftung.
     pub einheit: Option<Text>,
     /// Gitter mit Skala: (y, Text).
@@ -376,7 +386,7 @@ pub struct Laufszene {
     /// Teilstriche der Achse: (x, Text).
     pub achse: Vec<(f64, String)>,
     /// Titel der Achse.
-    pub achsentitel: String,
+    pub achsentitel: Groessentitel,
     x0: f64,
     x1: f64,
     lauf: GroesseName,
@@ -461,7 +471,10 @@ fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
             let (faktor, einheit) = mit_vorsatz(einheit(v, &k.feld), groesst);
             let skaliert = |w: &[f64]| w.iter().map(|y| y * faktor).collect::<Vec<_>>();
             Reihe {
-                titel: benannt(v, &k.feld),
+                beschreibung: v
+                    .groesse(&k.feld)
+                    .map_or_else(String::new, |g| g.beschreibung.clone()),
+                titel: k.feld.to_string(),
                 einheit,
                 werte: skaliert(&k.werte),
                 alt: b
@@ -497,6 +510,7 @@ fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
         };
         let skaliert = |w: &[f64]| w.iter().map(|y| y * faktor).collect::<Vec<_>>();
         aus.push(Reihe {
+            beschreibung: String::new(),
             titel: n.block.name().to_string(),
             einheit,
             werte: skaliert(&n.werte),
@@ -544,15 +558,13 @@ pub fn laufszene(bild: &Laufbild, v: &Verzeichnis, breite: f64, b: &Beiwerk<'_>)
         .map(|t| (px(t.wert), crate::sprache::dezimal(&t.text)))
         .collect();
     let lauf_einheit = einheit(v, &bild.lauf).to_owned();
-    let achsentitel = {
-        let e = crate::format::einheit_schoen(&lauf_einheit);
-        let n = benannt(v, &bild.lauf);
-        if e.is_empty() || e == "1" {
-            n
-        } else {
-            format!("{n} [{e}]")
-        }
-    };
+    let achsentitel = groessentitel(
+        v.groesse(&bild.lauf)
+            .map_or("", |g| g.beschreibung.as_str()),
+        bild.lauf.als_str(),
+        &crate::format::einheit_schoen(&lauf_einheit),
+        innen,
+    );
     Laufszene {
         breite,
         hoehe,
@@ -770,7 +782,8 @@ fn streifen(
         );
     }
     // Beschriftung links in Zeilen.
-    let titelzeilen = zeilen(&reihe.titel, 15);
+    // Höchstens vier Zeilen; bei Platzmangel wird nur die Beschreibung gekürzt.
+    let (titelzeilen, titel_voll) = titelzeilen(&reihe.beschreibung, &reihe.titel, 15, 4);
     let n = titelzeilen.len();
     let mitte = oben + STREIFEN / 2.0 - (anzahl_f64(n) - 1.0) * 7.5;
     let titel = titelzeilen
@@ -809,6 +822,7 @@ fn streifen(
     Streifen {
         oben,
         titel,
+        titel_voll,
         einheit,
         skala,
         flaeche,
@@ -994,7 +1008,10 @@ mod tests {
             sprung(&[0.0, 1.0, 1.0, 2.0], &[0.0, 1.0, 3.0, 3.0], 1.0),
             Some(2.0)
         );
-        assert_eq!(zeilen("eine lange Beschreibung hier", 10).len(), 3);
+        assert_eq!(
+            crate::diagramm::zeilen("eine lange Beschreibung hier", 10).len(),
+            3
+        );
         assert_eq!(
             pfad(&[0.0, 1.0, 2.0], &[1.0, f64::NAN, 1.0], |x| x, |y| y)
                 .matches('M')

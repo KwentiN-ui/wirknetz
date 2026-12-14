@@ -169,6 +169,98 @@ pub fn textbreite(text: &str) -> f64 {
     crate::format::anzahl_f64(text.chars().count()) * 6.5
 }
 
+/// Beschriftung einer Größe in einem Diagramm: Beschreibung neben dem Formelzeichen, dahinter
+/// die Einheit. Bei Platzmangel wird nur die Beschreibung gekürzt (mit „…“) oder ganz
+/// weggelassen; Zeichen und Einheit bleiben immer ganz. `voll` ist der ungekürzte Text für
+/// den Tooltip.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Groessentitel {
+    /// Gezeigter Text, auf den Platz gekürzt.
+    pub kurz: String,
+    /// Ganzer Text: Beschreibung, Zeichen, Einheit.
+    pub voll: String,
+}
+
+impl Groessentitel {
+    /// Ob die Beschreibung gekürzt wurde (dann lohnt der Tooltip).
+    #[must_use]
+    pub fn gekuerzt(&self) -> bool {
+        self.kurz != self.voll
+    }
+}
+
+/// „[`MPa`]“ hinter dem Zeichen, ohne Einheit (leer oder „1“) nichts.
+fn einheit_klammer(einheit: &str) -> String {
+    if einheit.is_empty() || einheit == "1" {
+        String::new()
+    } else {
+        format!(" [{einheit}]")
+    }
+}
+
+/// „Beschreibung zeichen“ oder nur „zeichen“.
+fn mit_beschreibung(beschreibung: &str, zeichen: &str) -> String {
+    if beschreibung.is_empty() {
+        zeichen.to_owned()
+    } else {
+        format!("{beschreibung} {zeichen}")
+    }
+}
+
+/// Die längste Kürzung der Beschreibung, für die `passt` gilt: ganz, dann Zeichen für Zeichen
+/// kürzer mit „…“, zuletzt leer. Das Zeichen selbst wird nie gekürzt.
+fn kuerze(beschreibung: &str, passt: impl Fn(&str) -> bool) -> String {
+    let beschreibung = beschreibung.trim();
+    if passt(beschreibung) {
+        return beschreibung.to_owned();
+    }
+    let anzahl = beschreibung.chars().count();
+    for n in (1..anzahl).rev() {
+        let kopf: String = beschreibung.chars().take(n).collect();
+        let kurz = format!("{}…", kopf.trim_end());
+        if passt(&kurz) {
+            return kurz;
+        }
+    }
+    String::new()
+}
+
+/// Titel einer Größe in einer Zeile, höchstens `breite` Pixel breit (geschätzt wie
+/// [`textbreite`]). `einheit` ist schon schön gesetzt (etwa aus `format::einheit_schoen`).
+#[must_use]
+pub fn groessentitel(
+    beschreibung: &str,
+    zeichen: &str,
+    einheit: &str,
+    breite: f64,
+) -> Groessentitel {
+    let e = einheit_klammer(einheit);
+    let text = |b: &str| format!("{}{e}", mit_beschreibung(b, zeichen));
+    let b = kuerze(beschreibung, |b| textbreite(&text(b)) <= breite);
+    Groessentitel {
+        kurz: text(&b),
+        voll: text(beschreibung.trim()),
+    }
+}
+
+/// Titel einer Größe in höchstens `hoechstens` Zeilen von etwa `breite` Zeichen (ohne
+/// Einheit; die steht in der Ansicht eigens darunter). Das Zeichen steht ganz in einer Zeile.
+#[must_use]
+pub fn titelzeilen(
+    beschreibung: &str,
+    zeichen: &str,
+    breite: usize,
+    hoechstens: usize,
+) -> (Vec<String>, String) {
+    let b = kuerze(beschreibung, |b| {
+        zeilen(&mit_beschreibung(b, zeichen), breite).len() <= hoechstens
+    });
+    (
+        zeilen(&mit_beschreibung(&b, zeichen), breite),
+        mit_beschreibung(beschreibung.trim(), zeichen),
+    )
+}
+
 /// Bricht einen Text an Leerzeichen in Zeilen von höchstens etwa `breite` Zeichen.
 #[must_use]
 pub fn zeilen(text: &str, breite: usize) -> Vec<String> {
@@ -188,6 +280,46 @@ pub fn zeilen(text: &str, breite: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titel_kuerzt_nur_die_beschreibung() {
+        let t = groessentitel("Zahnfußspannung Ritzel", "sigF1", "MPa", 1000.0);
+        assert_eq!(t.kurz, "Zahnfußspannung Ritzel sigF1 [MPa]");
+        assert!(!t.gekuerzt());
+        let t = groessentitel(
+            "Zahnfußspannung Ritzel",
+            "sigF1",
+            "MPa",
+            textbreite("Zahnfuß… sigF1 [MPa]"),
+        );
+        assert_eq!(t.kurz, "Zahnfuß… sigF1 [MPa]");
+        assert_eq!(t.voll, "Zahnfußspannung Ritzel sigF1 [MPa]");
+        // Kein Platz: Zeichen und Einheit bleiben ganz.
+        let t = groessentitel("Zahnfußspannung", "sigF1", "MPa", 10.0);
+        assert_eq!(t.kurz, "sigF1 [MPa]");
+        assert_eq!(groessentitel("", "z1", "1", 10.0).kurz, "z1");
+    }
+
+    #[test]
+    fn titelzeilen_halten_die_zeilenzahl() {
+        let (z, voll) = titelzeilen(
+            "sehr lange Beschreibung einer Größe im Getriebe",
+            "sigH1",
+            15,
+            3,
+        );
+        assert!(z.len() <= 3);
+        assert_eq!(
+            z.last().map(String::as_str).map(|l| l.ends_with("sigH1")),
+            Some(true)
+        );
+        assert_eq!(
+            voll,
+            "sehr lange Beschreibung einer Größe im Getriebe sigH1"
+        );
+        let (z, _) = titelzeilen("", "einsehrlangeszeichen_ohne_ende", 15, 1);
+        assert_eq!(z, vec!["einsehrlangeszeichen_ohne_ende".to_owned()]);
+    }
 
     #[test]
     fn achse_hin_und_zurueck() {
