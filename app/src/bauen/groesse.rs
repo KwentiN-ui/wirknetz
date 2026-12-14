@@ -213,10 +213,17 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
     // Die Formel der Kurzform `quantity A [m^2] = Formel`.
     let hat_formel = g.formel.is_some();
     let formel = use_signal(|| g.formel.clone().unwrap_or_default());
+    // Zuletzt übergeben: Eingabe und danach Verlassen senden nur einmal; eine abgelehnte
+    // Formel bleibt im Feld und kommt erst geändert wieder.
+    let mut formel_gesendet = use_signal(|| g.formel.clone().unwrap_or_default());
     let formel_setzen = use_callback({
         let (karte, name) = (karte.clone(), name.clone());
         move |()| {
             let f = formel.peek().clone();
+            if f.trim() == formel_gesendet.peek().trim() {
+                return;
+            }
+            formel_gesendet.set(f.clone());
             let leer = f.trim().is_empty();
             fuehre(
                 fenster,
@@ -352,7 +359,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                     span { {t!("Formel", "Formula")} }
                     span { class: "formel-zeile",
                         span { class: "name", "{name}" } " = "
-                        Formelfeld { wert: formel, stelle, los: formel_setzen, platzhalter: t!("z. B. pi*d^2/4", "e.g. pi*d^2/4").to_owned() }
+                        Formelfeld { wert: formel, stelle, los: formel_setzen, beim_verlassen: true, platzhalter: t!("z. B. pi*d^2/4", "e.g. pi*d^2/4").to_owned() }
                         if hat_formel {
                             button { r#type: "button", title: t!("Schreibt die Formel als eigenen Block block A: A = …; für Fälle, Stufen oder mehr", "Writes the formula as a block of its own block A: A = …; for cases, steps or more"),
                                 onclick: als_block, {t!("als Block", "as block")}

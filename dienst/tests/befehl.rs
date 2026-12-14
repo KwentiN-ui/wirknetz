@@ -1081,3 +1081,88 @@ fn groesse_mit_formel() {
     );
     assert!(!text(&ord, "f.wn").contains('='));
 }
+
+/// Der Vorschlag „Größe … anlegen“ trägt die Einheit, wo sie eindeutig ist: die der
+/// Laufgröße für ihre Grenze, die der anderen Seite eines Nachweises.
+#[test]
+fn anlegen_vorschlag_mit_einheit() {
+    let (ord, _) = ordner();
+    let mut lauf = angaben("t");
+    lauf.einheit = "s".to_owned();
+    lauf.art = Art::Folgt;
+    lauf.beschreibung = "Zeit".to_owned();
+    lauf.lauf = Laufrolle::Laufgroesse {
+        von: "0".to_owned(),
+        bis: "10".to_owned(),
+    };
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAnlegen {
+            angaben: lauf.clone(),
+            ort: None,
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let erste_angaben = |erg: Befehlsergebnis| {
+        let Befehlsergebnis::Abgelehnt { vorschlaege, .. } = erg else {
+            panic!("{erg:?}");
+        };
+        let Befehl::Mehrere(v) = &vorschlaege[0].befehl else {
+            panic!("{vorschlaege:?}");
+        };
+        let Befehl::GroesseAnlegen { angaben, .. } = &v[0] else {
+            panic!("{v:?}");
+        };
+        angaben.clone()
+    };
+    // Obere Grenze einer bestehenden Laufgröße auf einen unbekannten Namen.
+    lauf.lauf = Laufrolle::Laufgroesse {
+        von: "0".to_owned(),
+        bis: "T_end".to_owned(),
+    };
+    let a = erste_angaben(befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAendern {
+            name: "t".to_owned(),
+            angaben: lauf,
+        },
+    ));
+    assert_eq!(
+        (a.name.as_str(), a.einheit.as_str(), a.beschreibung.as_str()),
+        ("T_end", "s", "Ende von t")
+    );
+    // Nachweis gegen eine unbekannte Grenze: deren Einheit ist die der linken Seite.
+    let a = erste_angaben(befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::NachweisAnlegen {
+            name: String::new(),
+            links: "sig".to_owned(),
+            rechts: "sig_zul".to_owned(),
+            ort: None,
+        },
+    ));
+    assert_eq!(
+        (a.name.as_str(), a.einheit.as_str(), a.beschreibung.as_str()),
+        ("sig_zul", "MPa", "Grenze für sig")
+    );
+    // Eine Formel sagt die Einheit nicht eindeutig: leer.
+    let a = erste_angaben(befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Inhalt {
+            block: "Spannung".to_owned(),
+            stufe: Blockstufe::Text("sig = k*F/A".to_owned()),
+        },
+    ));
+    assert_eq!((a.einheit.as_str(), a.beschreibung.as_str()), ("", ""));
+}

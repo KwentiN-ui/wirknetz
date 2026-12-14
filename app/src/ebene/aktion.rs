@@ -4,7 +4,7 @@
 
 use dioxus::prelude::*;
 use protokoll::{
-    Bausteinwahl, Befehl, Ebenenelement, Groessenangaben, Katalogaenderung, Werkzeugart,
+    Bausteinwahl, Befehl, Ebenenelement, Groessenangaben, Katalogaenderung, Laufrolle, Werkzeugart,
 };
 
 use super::Bildlage;
@@ -39,15 +39,20 @@ pub enum Dialog {
 pub struct Vorbelegt {
     /// Das Zeichen.
     pub name: String,
+    /// Die Einheit, wo der Vorschlag sie eindeutig kennt (etwa die der Laufgröße für eine
+    /// ihrer Grenzen).
+    pub einheit: String,
+    /// Die Beschreibung, wo der Vorschlag eine kennt.
+    pub beschreibung: String,
     /// Befehle danach (im selben Schritt, ein Rückgängig nimmt alles zurück).
     pub dann: Vec<Befehl>,
     /// Eine Laufgröße (Zeit t, Ort x …) mit Grenzen statt einer Zahl.
     pub laufgroesse: bool,
 }
 
-/// Ein Vorschlag „Größe x anlegen“ (zuerst `GroesseAnlegen` ohne Einheit und Beschreibung):
-/// das Formular, vorbelegt. Solche Vorschläge öffnen das Formular, statt eine Größe ohne
-/// Angaben anzulegen.
+/// Ein Vorschlag „Größe x anlegen“ (zuerst `GroesseAnlegen` einer gewöhnlichen Größe): das
+/// Formular, vorbelegt mit dem, was der Dienst schon weiß (Einheit, Beschreibung). Solche
+/// Vorschläge öffnen das Formular, statt eine Größe mit unvollständigen Angaben anzulegen.
 #[must_use]
 pub fn anlegen_vorschlag(befehl: &Befehl) -> Option<Vorbelegt> {
     let Befehl::Mehrere(v) = befehl else {
@@ -56,8 +61,10 @@ pub fn anlegen_vorschlag(befehl: &Befehl) -> Option<Vorbelegt> {
     let (Befehl::GroesseAnlegen { angaben, .. }, rest) = v.split_first()? else {
         return None;
     };
-    (angaben.einheit.is_empty() && angaben.beschreibung.is_empty()).then(|| Vorbelegt {
+    (angaben.lauf == Laufrolle::Keine).then(|| Vorbelegt {
         name: angaben.name.clone(),
+        einheit: angaben.einheit.clone(),
+        beschreibung: angaben.beschreibung.clone(),
         dann: rest.to_vec(),
         laufgroesse: false,
     })

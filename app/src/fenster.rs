@@ -287,6 +287,8 @@ pub fn Fenster() -> Element {
                             titel_unten: f.titel_unten,
                             unten: f.unten,
                         }
+                        // Ablehnungen und Hinweise schweben über allem: Sie schieben nichts.
+                        div { class: "rueckmeldung-schwebend", crate::ebene::leiste::Rueckmeldung {} }
                     }
                 }
             } else {
