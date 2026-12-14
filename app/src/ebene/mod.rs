@@ -1134,10 +1134,6 @@ fn Lagebild(
                 }
             }
         }
-        // Die Rückmeldung steht unter dem Bild, nicht darauf: Sie verdeckt so nichts.
-        if bearbeiten {
-            div { class: "bild-meldung", leiste::Rueckmeldung {} }
-        }
         div { class: "ebene-schalter",
             label {
                 input {

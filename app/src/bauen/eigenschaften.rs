@@ -12,8 +12,8 @@ use dioxus::prelude::*;
 use protokoll::{Befehl, Blockinhalt, Ebenenelement, Ebenenknoten, Ebenenwahl, GroesseInfo};
 
 use super::saetze::{
-    art_wort, bereich_text, bilanz_satz, form_wort, menge_text, werkzeug_anteil, werkzeug_wort,
-    zeilen_text,
+    art_schluessel, art_wort, bereich_text, bilanz_satz, form_wort, menge_text, werkzeug_anteil,
+    werkzeug_wort, zeilen_text,
 };
 use crate::aendern::{self, Ziel};
 use crate::auswahl::Gewaehlt;
@@ -114,10 +114,23 @@ impl Karte {
             })
     }
 
-    /// Ob ein Element mit dieser Beschreibung (etwa „Startwert v“) im Bild steht.
+    /// Die Blöcke der Ebene, die den Verlauf `feld` an einzelnen Stellen lesen: seine
+    /// Randbedingungen, in der Reihenfolge des Bilds.
     #[must_use]
-    pub fn hat_beschreibung(&self, text: &str) -> bool {
-        self.groessen().iter().any(|g| g.beschreibung == text)
+    pub fn randbedingungen(&self, feld: &str) -> Vec<protokoll::BlockInfo> {
+        self.b()
+            .lage
+            .knoten
+            .iter()
+            .filter_map(|k| match &k.element {
+                Ebenenelement::Block(b)
+                    if b.randbedingung_fuer.iter().any(|g| g.als_str() == feld) =>
+                {
+                    Some(b.clone())
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// Auswahlen und Kataloge der Ebene.
@@ -395,7 +408,7 @@ fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
         Ebenenelement::Groesse(g) => {
             let art = match art_wort(g.art) {
                 "" => t!("folgt aus dem Modell", "follows from the model").to_owned(),
-                a => a.to_owned(),
+                a => format!("{a} ({})", art_schluessel(g.art)),
             };
             let bereich = match bereich_text(g.bereich) {
                 b if b.is_empty() => t!("ohne", "none").to_owned(),

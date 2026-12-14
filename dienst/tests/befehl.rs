@@ -731,32 +731,89 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
         }
     );
     assert_eq!(rolle("F"), Laufrolle::Keine);
-    // Startwert eines Verlaufs: Größe v0 und Block `v(0) = v0` in einem Schritt; ist v0
-    // vergeben, nimmt der Dienst den nächsten freien Namen und nennt ihn im Block.
+    // Randbedingung eines Verlaufs: Größe v0 und Block `v(0) = v0` in einem Schritt; ist
+    // v0 vergeben, nimmt der Dienst den nächsten freien Namen und nennt ihn im Block.
     let mut v0 = angaben("v0");
     v0.einheit = "m/s".to_owned();
     v0.art = Art::Folgt;
-    let startwert = || Befehl::StartwertAnlegen {
-        feld: "v".to_owned(),
-        anfang: "0".to_owned(),
-        angaben: v0.clone(),
+    let rand = |ordnung: u8, rechts: &str, neu: Option<protokoll::Groessenangaben>| {
+        Befehl::RandbedingungAnlegen {
+            feld: "v".to_owned(),
+            ordnung,
+            stelle: "0".to_owned(),
+            rechts: rechts.to_owned(),
+            neu,
+        }
     };
-    let erg = befehl(&ord, "m.wn", Ebenenwahl::Oberste, startwert());
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        rand(0, "v0", Some(v0.clone())),
+    );
     assert!(
-        matches!(&erg, Befehlsergebnis::Gespeichert { waehle: Some(w), .. } if w == "groesse:v0"),
+        matches!(&erg, Befehlsergebnis::Gespeichert { waehle: Some(w), .. } if w == "groesse:v"),
         "{erg:?}"
     );
-    let erg = befehl(&ord, "m.wn", Ebenenwahl::Oberste, startwert());
-    let Befehlsergebnis::Gespeichert {
-        waehle: Some(w), ..
-    } = erg
-    else {
-        panic!("{erg:?}");
-    };
-    let neu = w.strip_prefix("groesse:").unwrap().to_owned();
-    assert_ne!(neu, "v0");
     let t = text(&ord, "m.wn");
-    assert!(t.contains(&format!("v(0) = {neu}")), "{t}");
+    assert!(
+        t.lines()
+            .any(|z| z.starts_with("quantity v0") && z.contains("[m/s]")),
+        "{t}"
+    );
+    assert!(t.contains("v(0) = v0"), "{t}");
+    // Das Bild nennt den Block als Randbedingung von v.
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(l) = bild.inhalt else {
+        panic!("keine Lage");
+    };
+    let raender: Vec<String> = l
+        .knoten
+        .iter()
+        .filter_map(|k| match &k.element {
+            Ebenenelement::Block(b) if b.randbedingung_fuer.iter().any(|g| g.als_str() == "v") => {
+                Some(b.formel.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(raender, vec!["v(0) = v0".to_owned()]);
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        rand(0, "v0", Some(v0.clone())),
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    assert!(
+        t.contains("quantity v02") && t.contains("v(0) = v02"),
+        "{t}"
+    );
+    // Eine Ableitung mit vorhandener Größe rechts: kein neuer Name.
+    let erg = befehl(&ord, "m.wn", Ebenenwahl::Oberste, rand(2, "0[m/s^3]", None));
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    assert!(t.contains("der(v, 2)(0) = 0[m/s^3]"), "{t}");
+    // Ohne rechte Seite abgelehnt.
+    let erg = befehl(&ord, "m.wn", Ebenenwahl::Oberste, rand(0, " ", None));
+    assert!(matches!(erg, Befehlsergebnis::Abgelehnt { .. }), "{erg:?}");
 }
 
 /// Den ganzen Text eines Blocks ersetzen (Stufentabelle aus dem Bild) und die Wertemenge

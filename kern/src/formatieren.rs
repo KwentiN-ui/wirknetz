@@ -1127,12 +1127,13 @@ enum Marke {
 fn luecke(davor: Marke, danach: Marke, leer: bool) -> bool {
     use Marke::{Auf, Komma, Mal, Plus, Sonst, Strich, Vergleich, Vorzeichen, Wort, Zu};
     match (davor, danach) {
-        // Vor einer Klammer bleibt der Leerraum: `wenn (a` ist nicht `wenn(a`.
-        (Sonst, _) | (_, Sonst) | (Wort, Auf) => leer,
+        // Vor einer Klammer bleibt der Leerraum: `wenn (a` ist nicht `wenn(a`. Ebenso nach
+        // einer: `der(w)(L)` liest den Verlauf an einer Stelle.
+        (Sonst, _) | (_, Sonst) | (Wort | Zu, Auf) => leer,
         (_, Komma | Zu) | (Auf | Vorzeichen, _) => false,
         (Komma | Vergleich | Strich | Plus, _)
         | (_, Vergleich | Strich | Plus)
-        | (Wort | Zu, Wort | Auf | Vorzeichen) => true,
+        | (Wort | Zu, Wort | Vorzeichen) => true,
         (Mal, _) | (_, Mal) => false,
     }
 }
@@ -1264,6 +1265,7 @@ mod tests {
                 "s1.n/s1.u \u{2212} 2\u{b7}pi",
             ),
             ("235e6", "235e6"),
+            ("der(w,2)(L)=0", "der(w, 2)(L) = 0"),
         ] {
             assert_eq!(formel(roh), erwartet, "{roh}");
         }

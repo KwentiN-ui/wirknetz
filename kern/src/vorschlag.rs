@@ -22,6 +22,7 @@ use crate::bild::Bildart;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort};
 use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, ohne_kommentar};
 use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
+use crate::signatur::{Argumentart, Signaturhilfe};
 use crate::symbol::{ANSCHLUSS, FORMEN};
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
@@ -167,6 +168,9 @@ pub struct Vorschlaege {
     pub ersetzt: Stelle,
     /// Alle am Ort gültigen Vorschläge in fester Reihenfolge.
     pub liste: Vec<Vorschlag>,
+    /// In der offenen Klammer einer eingebauten Funktion: ihre Signatur mit dem Argument an
+    /// der Marke. Die Vorschläge richten sich dann nach der Art dieses Arguments.
+    pub signatur: Option<Signaturhilfe>,
 }
 
 /// Was in einer Zeile des Abschnitts `question` hinter ihrem Wort vorgeschlagen wird.
@@ -436,6 +440,72 @@ impl Verzeichnis {
                     .first()
                     .map(|k| Vorschlag::wort(Vorschlagsart::Konstante, k)),
             )
+    }
+
+    /// Die Größen des Sichtbereichs, die Verläufe sind (`quantity w(x)`, `true`) oder
+    /// Laufgrößen (`domain x`, `false`), in der Reihenfolge des Texts.
+    fn laufende(&self, bereich: usize, verlauf: bool) -> Vec<Vorschlag> {
+        let Some(b) = self.bereiche.get(bereich) else {
+            return Vec::new();
+        };
+        b.folge
+            .iter()
+            .filter_map(|e| self.eintraege.get(*e))
+            .filter(|e| matches!(e.info, Info::Groesse))
+            .filter(|e| {
+                self.zeile_des_eintrags(e).is_some_and(|z| {
+                    if verlauf {
+                        matches!(z.wort, "quantity" | "port") && erstes_wort(z.rest).0.contains('(')
+                    } else {
+                        z.wort == "domain"
+                    }
+                })
+            })
+            .map(|e| Vorschlag {
+                herkunft: Some(b.sicht.clone()),
+                ..self.groessenvorschlag(e)
+            })
+            .collect()
+    }
+
+    /// Die Vorschläge einer Formel, geordnet nach der Art des Arguments an der Marke: in
+    /// einem Verlauf nur die Verläufe (gibt es keine, alles), in einer Ordnung nichts, an
+    /// einer Stelle die Laufgrößen zuerst; kann das Argument ein Verlauf oder etwas anderes
+    /// sein (`max(…)`), die Verläufe zuerst.
+    fn nach_argument(
+        &self,
+        bereich: usize,
+        arten: &[Argumentart],
+        alle: Vec<Vorschlag>,
+    ) -> Vec<Vorschlag> {
+        let vorn = |vorn: Vec<Vorschlag>| {
+            let mut liste = vorn;
+            for v in &alle {
+                if !liste.iter().any(|x| x.text == v.text) {
+                    liste.push(v.clone());
+                }
+            }
+            liste
+        };
+        match arten {
+            [Argumentart::Ordnung] => Vec::new(),
+            [Argumentart::Verlauf] => {
+                let verlaeufe = self.laufende(bereich, true);
+                if verlaeufe.is_empty() {
+                    alle
+                } else {
+                    verlaeufe
+                }
+            }
+            _ if arten
+                .iter()
+                .any(|a| matches!(a, Argumentart::Verlauf | Argumentart::Bedingung)) =>
+            {
+                vorn(self.laufende(bereich, true))
+            }
+            _ if arten.contains(&Argumentart::Stelle) => vorn(self.laufende(bereich, false)),
+            _ => alle,
+        }
     }
 
     /// Die Werkzeuge des Sichtbereichs mit ihrer Art, in der Reihenfolge des Texts.
@@ -912,6 +982,7 @@ impl Verzeichnis {
             ort: Vorschlagsort::Nichts,
             ersetzt: stelle(ort.spalte, 0),
             liste: Vec::new(),
+            signatur: None,
         };
         let Some(zeile) = self.zeile(ort.zeile) else {
             return nichts;
@@ -946,6 +1017,7 @@ impl Verzeichnis {
             ort,
             ersetzt,
             liste,
+            signatur: None,
         };
         let bereich = self.bereich_der_zeile(ort.zeile);
         if let Some(&(bereich, erste, letzte)) = self
@@ -1082,6 +1154,7 @@ impl Verzeichnis {
                             ort: art,
                             ersetzt: stelle(ort.spalte - zeichen, zeichen),
                             liste,
+                            signatur: None,
                         }
                     }
                     Some((ort, liste)) => fertig(ort, liste),
@@ -1107,26 +1180,44 @@ impl Verzeichnis {
             auswahlen: false,
             teile: true,
         };
+        // In der offenen Klammer einer eingebauten Funktion: ihre Signatur, und ob das
+        // Argument an der Marke vor dem angefangenen Wort noch leer ist.
+        let klammer = offene_argumente(davor).and_then(|(f, argumente)| {
+            let leer = argumente.last().is_none_or(|a| a.trim().is_empty());
+            Some((
+                Signaturhilfe::neu(f, argumente.len().checked_sub(1)?)?,
+                leer,
+            ))
+        });
         let formel = |ort: Vorschlagsort| {
+            let signatur = klammer.as_ref().map(|(h, _)| h.clone());
+            let mit = |liste| Vorschlaege {
+                signatur: signatur.clone(),
+                ..fertig(ort, liste)
+            };
             // Im zweiten Argument von `inertia_x(S, …)`: die Punkte der Skizze.
             if pfad.is_none()
                 && let Some(liste) = self.bezugspunkte(bereich, davor)
             {
-                return fertig(ort, liste);
+                return mit(liste);
             }
             // In `area(…)`, `distance(…)`: die Werkzeuge, die die Funktion liefern.
             if pfad.is_none()
                 && let Some(liste) =
                     offene_funktion(davor).and_then(|f| self.werkzeuge_fuer(bereich, f))
             {
-                return fertig(ort, liste);
+                return mit(liste);
             }
             let mut liste = self.namen(bereich, pfad, groessen, &[]);
             if pfad.is_none() {
                 liste.extend(Self::funktionen());
                 liste.extend(self.ergebnisfunktionen(bereich));
+                // Am Anfang eines Arguments: was zu seiner Art passt, zuerst oder allein.
+                if let Some((h, true)) = &klammer {
+                    liste = self.nach_argument(bereich, &h.arten(), liste);
+                }
             }
-            fertig(ort, liste)
+            mit(liste)
         };
         // Eine Zeile unter einem Kopf.
         if let Some((art, kopfzeile)) = kopf
@@ -1179,6 +1270,7 @@ impl Verzeichnis {
                         Vorschlag::wort(Vorschlagsart::Datei, &relativ(&ordner_von(&eigene), p))
                     })
                     .collect(),
+                signatur: None,
             };
         }
         if in_text {
@@ -1202,6 +1294,7 @@ impl Verzeichnis {
                             ort: Vorschlagsort::Einheiten,
                             ersetzt: stelle(ort.spalte - zeichen, zeichen),
                             liste: self.einheiten(),
+                            signatur: None,
                         }
                     }
                     (Some(_), true) if pfad.is_none() => fertig(

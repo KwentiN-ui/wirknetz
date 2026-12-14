@@ -646,6 +646,21 @@ fn verbindungen<E: Ebene>(
             .iter()
             .filter_map(|&(b, g)| Some((b, *groesse_nr.get(&g)?, Some(g)))),
     );
+    // Die Verbindung zur Größe `g` mit Knoten `j`; eine Größe direkt in einem Teil
+    // (`s1.n`): die Linie endet an ihrem Platz.
+    let art_zu = |g: GroesseId<E>, j: usize| {
+        let platz = match (&roh.get(j).map(|r| &r.element), netz.name(g)) {
+            (Some(Ebenenelement::Teil { name, .. }), Some(voll)) => voll
+                .strip_prefix(name.als_str())
+                .and_then(|r| r.strip_prefix(protokoll::PFAD_TRENNER))
+                .filter(|r| !r.contains(protokoll::PFAD_TRENNER))
+                .map(str::to_owned),
+            _ => None,
+        };
+        platz.map_or(Verbindungsart::Port, |innen| Verbindungsart::Teilgroesse {
+            innen,
+        })
+    };
     for (b, i, selbst) in quellen {
         let Some(block) = netz.block(b) else {
             continue;
@@ -657,23 +672,28 @@ fn verbindungen<E: Ebene>(
             let Some(j) = ziel(g) else {
                 continue;
             };
-            // Eine Größe direkt in einem Teil (`s1.n`): die Linie endet an ihrem Platz.
-            let platz = match (&roh.get(j).map(|r| &r.element), netz.name(g)) {
-                (Some(Ebenenelement::Teil { name, .. }), Some(voll)) => voll
-                    .strip_prefix(name.als_str())
-                    .and_then(|r| r.strip_prefix(protokoll::PFAD_TRENNER))
-                    .filter(|r| !r.contains(protokoll::PFAD_TRENNER))
-                    .map(str::to_owned),
-                _ => None,
-            };
-            let art = platz.map_or(Verbindungsart::Port, |innen| Verbindungsart::Teilgroesse {
-                innen,
-            });
-            verbindungen.insert((i, j, art));
+            verbindungen.insert((i, j, art_zu(g, j)));
         }
         for a in block.inhalt().auswahlen() {
             if let Some(&j) = auswahl_nr.get(&a) {
                 verbindungen.insert((i, j, Verbindungsart::Wahl));
+            }
+        }
+    }
+    // Eine Laufgröße hängt an den Größen in ihren Grenzen (`domain t 0..t_end`), auch wenn
+    // die Grenze eine Formel ist: Die Linie geht von der Laufgröße aus.
+    for (_, lauf) in netz.laeufe().alle().iter() {
+        let Some(&i) = groesse_nr.get(&lauf.groesse()) else {
+            continue;
+        };
+        for g in lauf
+            .von()
+            .groessen()
+            .into_iter()
+            .chain(lauf.bis().groessen())
+        {
+            if let Some(j) = ziel(g).filter(|j| *j != i) {
+                verbindungen.insert((i, j, art_zu(g, j)));
             }
         }
     }

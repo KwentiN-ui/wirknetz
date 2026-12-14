@@ -1,16 +1,15 @@
 //! Eine Größe bearbeiten: Zeichen, Beschreibung, Einheit, Rolle (Zahl, Laufgröße, Verlauf),
 //! Formel, Art, Bereich, Wertemenge, Anschluss, Katalog, Nachweis, entfernen. Dazu der
-//! Hinweis vom Bauen („Kein Block nennt diese Größe“) und der Startwert eines Verlaufs.
+//! Hinweis vom Bauen („Kein Block nennt diese Größe“) und die Randbedingungen eines Verlaufs.
 
 use dioxus::prelude::*;
 use protokoll::{Art, Befehl, GroesseInfo, Groessenangaben, Katalogaenderung, Laufrolle};
 
 use super::eigenschaften::{Feld, Karte, Namensfeld, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
-use super::saetze::arten;
+use super::saetze::{art_erklaerung, arten};
 use super::stufen::{
-    Mengenwahl, Rollenwahl, braucht_formel, katalog_aus_auswahl, startwert_bereich,
-    verlauf_vorschlag,
+    Mengenwahl, Rollenwahl, braucht_formel, katalog_aus_auswahl, verlauf_vorschlag,
 };
 use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
@@ -353,7 +352,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                 }
             }
             if let Some(h) = hinweis { p { class: "rest", "{h}" } }
-            if verlauf { Startwert { karte: karte.clone(), g: g.clone() } }
+            if verlauf { super::rand::Randbedingungen { karte: karte.clone(), g: g.clone() } }
             if !ist_lauf {
                 div { class: "eigenschaft-feld",
                     title: t!("Kurz für einen gleichnamigen Block: quantity A [m^2] = Formel. Leer: keine Formel.", "Short for a block of the same name: quantity A [m^2] = formula. Empty: no formula."),
@@ -382,6 +381,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                         }
                     }
                 }
+                p { class: "rest art-erklaerung", {art_erklaerung(art())} }
                 Feld { titel: t!("Bereich", "Range"), wert: bereich, platzhalter: t!("von..bis, z. B. 0.02..0.1 oder offen 0..", "from..to, e.g. 0.02..0.1 or open 0.."), los, mono: true }
                 label { class: "eigenschaft-feld",
                     span { {t!("Wertemenge", "Value set")} }
@@ -435,99 +435,6 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                 }
             }
             button { r#type: "button", class: "entfernen", onclick: entfernen, {t!("Größe entfernen", "Remove quantity")} }
-        }
-    }
-}
-
-/// Startwert eines Verlaufs festlegen: Bekannt ist sein Wert am Anfang. Der Knopf legt in
-/// einem Schritt die Größe `v0` und den Block `v(0) = v0` an.
-#[component]
-fn Startwert(karte: Karte, g: GroesseInfo) -> Element {
-    let fenster = use_context::<Fensterzustand>();
-    let Laufrolle::Verlauf { lauf } = g.lauf.clone() else {
-        return rsx! {};
-    };
-    let name = g.name.to_string();
-    let anfang = karte.untere_grenze(&lauf).unwrap_or_else(|| "0".to_owned());
-    let start_name = format!("{name}0");
-    let beschreibung = t!(
-        format!("Startwert von {name} bei {lauf} = {anfang}"),
-        format!("Initial value of {name} at {lauf} = {anfang}")
-    );
-    let schon = karte.hat_beschreibung(&beschreibung);
-    let wert = use_signal(String::new);
-    let mut fehler = use_signal(|| false);
-    let los = {
-        let (name, anfang, start_name, einheit) = (
-            name.clone(),
-            anfang.clone(),
-            start_name.clone(),
-            g.einheit.clone(),
-        );
-        move || {
-            let roh = wert.peek().trim().to_owned();
-            let w = protokoll::dezimalpunkt(&roh);
-            let zahl = w.parse::<f64>().ok().filter(|x| x.is_finite());
-            if !w.is_empty() && zahl.is_none() {
-                fehler.set(true);
-                return;
-            }
-            fehler.set(false);
-            fuehre(
-                fenster,
-                &karte,
-                Befehl::StartwertAnlegen {
-                    feld: name.clone(),
-                    anfang: anfang.clone(),
-                    angaben: Groessenangaben {
-                        name: start_name.clone(),
-                        einheit: einheit.clone(),
-                        art: Art::Folgt,
-                        bereich: startwert_bereich(zahl),
-                        beschreibung: beschreibung.clone(),
-                        anschluss: false,
-                        lauf: Laufrolle::Keine,
-                        menge: None,
-                    },
-                },
-                &t!(
-                    format!("Startwert angelegt: {name}({anfang}) = {start_name}"),
-                    format!("Initial value created: {name}({anfang}) = {start_name}")
-                ),
-            );
-        }
-    };
-    let mut los2 = los.clone();
-    let mut los3 = los;
-    let einheit = crate::format::einheit_schoen(&g.einheit);
-    rsx! {
-        div { class: "startwert",
-            p { class: "rest", {t!(
-                format!("Ein Verlauf ist nicht als Ganzes bekannt. Bekannt ist sein Wert am Anfang: {name}({anfang})."),
-                format!("A field is not known as a whole. What is known is its value at the start: {name}({anfang}).")
-            )} }
-            if !schon {
-                div { class: "zeile",
-                    label { class: "mono", "{name}({anfang}) = " }
-                    Eingabefeld { wert, class: "mono kurz", groesse: 6,
-                        onkeydown: move |e: KeyboardEvent| {
-                            if e.key() == Key::Enter {
-                                los2();
-                            }
-                        },
-                    }
-                    span { class: "einheit", "{einheit}" }
-                    button { r#type: "button",
-                        title: t!(
-                            format!("Legt die Größe {start_name} und den Block {name}({anfang}) = {start_name} an"),
-                            format!("Creates the quantity {start_name} and the block {name}({anfang}) = {start_name}")
-                        ),
-                        onclick: move |_| los3(),
-                        {t!("Startwert festlegen", "Set initial value")}
-                    }
-                }
-                if fehler() { p { class: "meldung fehler", {t!("Bitte eine Zahl eingeben, z. B. 0 oder 1,5", "Please enter a number, e.g. 0 or 1.5")} } }
-            }
         }
     }
 }

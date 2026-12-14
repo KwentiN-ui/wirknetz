@@ -28,10 +28,16 @@
 // die Datei in data-datei des Gastelements. Der Kern
 // zählt Spalten in Zeichen, CodeMirror in UTF-16: umgerechnet wird hier.
 //
+// Signaturhilfe wie in VS Code: Steht die Marke in der offenen Klammer einer eingebauten
+// Funktion, zeigt ein Kärtchen über der Zeile die Formen der Funktion mit dem Argument an der
+// Marke und seiner Beschreibung (aus editor_vorschlaege, Feld signatur); die Vorschläge
+// nennen dann, was zum Argument passt. Eine Funktion kommt mit ihren Klammern, die Marke
+// dazwischen.
+//
 // Zeilenenden: Der Text behält die Zeilenenden der Datei (\r\n oder \n), weil der Editor
 // mit dem Trenner der Datei liest und schreibt.
 
-import { EditorState, EditorSelection, Compartment } from "@codemirror/state";
+import { EditorState, EditorSelection, Compartment, StateField, StateEffect } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -40,10 +46,11 @@ import {
   highlightActiveLineGutter,
   drawSelection,
   hoverTooltip,
+  showTooltip,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
 import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit, indentOnInput } from "@codemirror/language";
-import { autocompletion, completionKeymap, acceptCompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { autocompletion, completionKeymap, acceptCompletion, closeBrackets, closeBracketsKeymap, startCompletion } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
@@ -258,6 +265,21 @@ export function erzeuge(gast, umgebung) {
     return lokal ? kaertchen(w, lokal) : null;
   });
 
+  // Eine Funktion mit ihren Klammern einsetzen, die Marke dazwischen (folgt schon eine
+  // Klammer, nur der Name), und gleich die Vorschläge für das erste Argument zeigen.
+  const mitKlammern = (v, vorschlag, from, to) => {
+    const name = vorschlag.label;
+    const folgt = /^\s*\(/.test(v.state.sliceDoc(to, Math.min(to + 20, v.state.doc.length)));
+    const insert = folgt ? name : `${name}()`;
+    const marke = from + name.length + (folgt ? 0 : 1);
+    v.dispatch({
+      changes: { from, to, insert },
+      selection: { anchor: marke },
+      userEvent: "input.complete",
+    });
+    if (!folgt) setTimeout(() => startCompletion(v), 0);
+  };
+
   // Vorschläge des Kerns an der Schreibmarke; CodeMirror filtert sie nach dem Wort.
   const vorschlaege = async (ctx) => {
     const datei = gast.dataset.datei;
@@ -266,7 +288,9 @@ export function erzeuge(gast, umgebung) {
     const davor = zeile.text.slice(0, ctx.pos - zeile.from);
     const wort = ctx.matchBefore(/[\p{L}\p{N}_]+$/u);
     const nachPunkt = /[\p{L}\p{N}_]\.$/u.test(davor);
-    if (!ctx.explicit && !wort && !nachPunkt) return null;
+    // Am Anfang eines Arguments (`der(`, `integral(q, `): was zum Argument passt.
+    const inKlammer = /[(,]\s*$/.test(davor);
+    if (!ctx.explicit && !wort && !nachPunkt && !inKlammer) return null;
     const antwort = await frageServer("editor_vorschlaege", {
       datei,
       text: ctx.state.sliceDoc(),
@@ -284,7 +308,8 @@ export function erzeuge(gast, umgebung) {
       options: liste.map((v, i) => ({
         label: v.text,
         detail: v.info,
-        type: TYPEN[v.art] ?? "text",
+        type: v.klammer ? "function" : TYPEN[v.art] ?? "text",
+        ...(v.klammer ? { apply: mitKlammern } : {}),
         // Reihenfolge des Kerns (Namen der Ebene zuerst) bei gleicher Tippnähe.
         boost: -Math.min(i, 99) / 100,
       })),
@@ -473,6 +498,126 @@ export function erzeuge(gast, umgebung) {
     }
   });
 
+  // Signaturhilfe: ein Kärtchen über der Marke, solange sie in der Klammer einer
+  // eingebauten Funktion steht. Gefragt wird nach einer kurzen Pause und nur, wenn vor der
+  // Marke in der Zeile eine Klammer offen ist.
+  const setzeSignatur = StateEffect.define();
+  const signaturFeld = StateField.define({
+    create: () => null,
+    update(wert, tr) {
+      for (const e of tr.effects) if (e.is(setzeSignatur)) return e.value;
+      if (!wert) return wert;
+      if (tr.docChanged) return { ...wert, pos: tr.changes.mapPos(wert.pos) };
+      return wert;
+    },
+    provide: (f) => showTooltip.from(f),
+  });
+  const signaturKarte = (pos, s) => ({
+    pos,
+    above: true,
+    strictSide: true,
+    arrow: false,
+    create() {
+      const dom = document.createElement("div");
+      dom.className = "wn-signatur";
+      s.formen.forEach((form, i) => {
+        const zeile = document.createElement("div");
+        zeile.className = i === s.form ? "wn-form wn-an" : "wn-form";
+        const code = document.createElement("span");
+        code.className = "wn-code";
+        code.append(`${s.funktion}(`);
+        form.argumente.forEach((a, j) => {
+          if (j > 0) code.append(", ");
+          const arg = document.createElement("span");
+          arg.textContent = a.name;
+          if (i === s.form && j === s.argument) arg.className = "wn-argument";
+          code.append(arg);
+        });
+        code.append(")");
+        zeile.append(code);
+        const satz = document.createElement("span");
+        satz.className = "wn-leise";
+        satz.textContent = ` · ${form.beschreibung}`;
+        zeile.append(satz);
+        dom.append(zeile);
+      });
+      const a = s.formen[s.form]?.argumente[s.argument];
+      if (a) {
+        const zeile = document.createElement("div");
+        zeile.className = "wn-argumenttext";
+        const name = document.createElement("span");
+        name.className = "wn-code wn-argument";
+        name.textContent = a.name;
+        const art = document.createElement("span");
+        art.className = "wn-leise";
+        art.textContent = ` (${a.art}): `;
+        zeile.append(name, art, a.beschreibung);
+        dom.append(zeile);
+      }
+      return { dom };
+    },
+  });
+  // Ob vor `bis` in der Zeile eine Klammer offen ist.
+  const klammerOffen = (text) => {
+    let tiefe = 0;
+    for (const z of text) {
+      if (z === "#") break;
+      if (z === "(") tiefe++;
+      else if (z === ")") tiefe = Math.max(0, tiefe - 1);
+    }
+    return tiefe > 0;
+  };
+  let signaturWarten = null;
+  let signaturNr = 0;
+  const frageSignatur = (v) => {
+    clearTimeout(signaturWarten);
+    signaturWarten = setTimeout(async () => {
+      signaturWarten = null;
+      const nr = ++signaturNr;
+      const state = v.state;
+      const pos = state.selection.main.head;
+      const zeile = state.doc.lineAt(pos);
+      const davor = zeile.text.slice(0, pos - zeile.from);
+      const datei = gast.dataset.datei;
+      const aus = () => {
+        if (v.state.field(signaturFeld, false)) v.dispatch({ effects: setzeSignatur.of(null) });
+      };
+      if (!datei || !state.selection.main.empty || !klammerOffen(davor)) return aus();
+      const antwort = await frageServer("editor_vorschlaege", {
+        datei,
+        text: state.sliceDoc(),
+        zeile: zeile.number,
+        spalte: zeichenBis(zeile.text, pos - zeile.from) + 1,
+      });
+      if (nr !== signaturNr || v.state.doc !== state.doc || v.state.selection.main.head !== pos) return;
+      if (!antwort || !antwort.signatur) return aus();
+      v.dispatch({ effects: setzeSignatur.of(signaturKarte(pos, antwort.signatur)) });
+    }, 120);
+  };
+  const signatur = [
+    signaturFeld,
+    EditorView.updateListener.of((u) => {
+      if (u.docChanged || u.selectionSet) frageSignatur(u.view);
+    }),
+    EditorView.domEventHandlers({
+      blur(_, v) {
+        clearTimeout(signaturWarten);
+        if (v.state.field(signaturFeld, false)) v.dispatch({ effects: setzeSignatur.of(null) });
+        return false;
+      },
+    }),
+  ];
+  const signaturTasten = [
+    {
+      key: "Escape",
+      run: (v) => {
+        if (!v.state.field(signaturFeld, false)) return false;
+        v.dispatch({ effects: setzeSignatur.of(null) });
+        return true;
+      },
+    },
+  ];
+
   const zustand = (text) =>
     EditorState.create({
       doc: text,
@@ -488,6 +633,7 @@ export function erzeuge(gast, umgebung) {
         syntaxHighlighting(stil),
         highlightSelectionMatches(),
         hinweis,
+        signatur,
         autocompletion({ override: [vorschlaege], activateOnTypingDelay: 150 }),
         indentOnInput(),
         closeBrackets(),
@@ -503,6 +649,7 @@ export function erzeuge(gast, umgebung) {
         keymap.of([
           ...formatTasten,
           ...completionKeymap,
+          ...signaturTasten,
           { key: "Tab", run: acceptCompletion },
           ...closeBracketsKeymap,
           ...defaultKeymap,

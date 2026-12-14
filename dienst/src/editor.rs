@@ -2,12 +2,13 @@
 //! Schreibmarke, Auskunft über einen Namen, Korrekturen zu den eigenen Fehlern, Formatieren.
 
 use protokoll::{
-    Ebenenwahl, EditorOrt, Editorersetzung, Editorkorrektur, Editorvorschlaege, Editorvorschlag,
-    FormelOrt, PruefAnfrage,
+    Ebenenwahl, EditorOrt, Editorargument, Editorersetzung, Editorform, Editorkorrektur,
+    Editorsignatur, Editorvorschlaege, Editorvorschlag, FormelOrt, PruefAnfrage,
 };
 use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::korrektur::{Ersetzungsart, Korrektur};
 use wirknetz_kern::quelltext::{Elementart, Quelltext, Stueckart};
+use wirknetz_kern::signatur::{Signaturhilfe, funktionstext};
 use wirknetz_kern::textstelle::{Stelle, Textort};
 use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
 use wirknetz_kern::vorschlag::Vorschlagsart;
@@ -82,7 +83,7 @@ impl Bestand {
                 .map(|x| {
                     let info = match (&x.beschreibung, &x.einheit, &x.baustein) {
                         _ if x.art == Vorschlagsart::Funktion => {
-                            funktionstext(&x.text).unwrap_or_default().to_owned()
+                            funktionstext(&x.text).unwrap_or_default()
                         }
                         _ if x.art == Vorschlagsart::Werkzeug => {
                             t!("Werkzeug im Modell", "tool in the model").to_owned()
@@ -94,12 +95,14 @@ impl Bestand {
                         (None, None, None) => String::new(),
                     };
                     Editorvorschlag {
+                        klammer: x.art == Vorschlagsart::Funktion,
                         text: x.text,
                         art: vorschlagsart(x.art).to_owned(),
                         info,
                     }
                 })
                 .collect(),
+            signatur: v.signatur.map(editorsignatur),
         }
     }
 
@@ -384,6 +387,31 @@ fn hat_korrekturen(h: &wirknetz_kern::bild::Hinweis) -> bool {
     ) && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
 }
 
+/// Die Signaturhilfe des Kerns für den Editor.
+fn editorsignatur(h: Signaturhilfe) -> Editorsignatur {
+    Editorsignatur {
+        formen: h
+            .formen
+            .into_iter()
+            .map(|f| Editorform {
+                beschreibung: f.beschreibung.to_owned(),
+                argumente: f
+                    .argumente
+                    .into_iter()
+                    .map(|a| Editorargument {
+                        name: a.name.to_owned(),
+                        art: a.art.name().to_owned(),
+                        beschreibung: a.beschreibung.to_owned(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        funktion: h.funktion,
+        form: h.form,
+        argument: h.argument,
+    }
+}
+
 fn vorschlagsart(art: Vorschlagsart) -> &'static str {
     match art {
         Vorschlagsart::Zeilenanfang | Vorschlagsart::Wort => t!("Schlüsselwort", "keyword"),
@@ -402,113 +430,6 @@ fn vorschlagsart(art: Vorschlagsart) -> &'static str {
         Vorschlagsart::Punkt => t!("Punkt", "point"),
         Vorschlagsart::Werkzeug => t!("Werkzeug", "tool"),
     }
-}
-
-/// Ein Satz zu einer Funktion des Textformats (Kärtchen beim Überfahren, Liste der
-/// Vorschläge); `None` für einen unbekannten Namen.
-#[expect(clippy::too_many_lines, reason = "ein Satz je Funktion")]
-fn funktionstext(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "sin" | "cos" | "tan" => t!(
-            "Winkelfunktion, Winkel im Bogenmaß",
-            "trigonometric function, angle in radians"
-        ),
-        "asin" | "acos" | "atan" => t!(
-            "Umkehrung der Winkelfunktion, Ergebnis im Bogenmaß",
-            "inverse trigonometric function, result in radians"
-        ),
-        "exp" => t!(
-            "e hoch x; x dimensionslos",
-            "e to the power of x; x dimensionless"
-        ),
-        "ln" => t!(
-            "natürlicher Logarithmus; x dimensionslos",
-            "natural logarithm; x dimensionless"
-        ),
-        "sqrt" => t!("Quadratwurzel", "square root"),
-        "abs" => t!("Betrag", "absolute value"),
-        "max" => t!(
-            "max(a, b): der größere Wert; max(w): größter Wert eines Verlaufs",
-            "max(a, b): the larger value; max(w): largest value of a curve"
-        ),
-        "min" => t!(
-            "min(a, b): der kleinere Wert; min(w): kleinster Wert eines Verlaufs",
-            "min(a, b): the smaller value; min(w): smallest value of a curve"
-        ),
-        "argmax" => t!(
-            "argmax(w): Stelle, an der der Verlauf am größten ist",
-            "argmax(w): position where the curve is largest"
-        ),
-        "argmin" => t!(
-            "argmin(w): Stelle, an der der Verlauf am kleinsten ist",
-            "argmin(w): position where the curve is smallest"
-        ),
-        "der" => t!(
-            "der(w), der(w, 2): Ableitung nach der Laufgröße; der(w)(L) an einer Stelle",
-            "der(w), der(w, 2): derivative with respect to the domain; der(w)(L) at one point"
-        ),
-        "integral" => t!(
-            "integral(q) über die ganze Laufgröße, integral(q, a, b) von a bis b, integral(q, 0, x) als laufendes Integral",
-            "integral(q) over the whole domain, integral(q, a, b) from a to b, integral(q, 0, x) as a running integral"
-        ),
-        "first" => t!(
-            "first(w > 0[m]): erste Stelle, an der die Bedingung gilt",
-            "first(w > 0[m]): first position where the condition holds"
-        ),
-        "jump" => t!(
-            "jump(V, a): Sprung des Verlaufs an der Stelle a (Einzellast)",
-            "jump(V, a): step of the curve at position a (point load)"
-        ),
-        "area" => t!(
-            "area(S): Fläche der geschlossenen Konturen der Skizze S",
-            "area(S): area of the closed contours of sketch S"
-        ),
-        "perimeter" => t!(
-            "perimeter(S): Umfang der Konturen der Skizze S",
-            "perimeter(S): perimeter of the contours of sketch S"
-        ),
-        "centroid_x" => t!(
-            "centroid_x(S): Schwerpunkt der Fläche in x (nach rechts); centroid_x(S, P): vom Punkt P der Skizze aus",
-            "centroid_x(S): centroid of the area in x (to the right); centroid_x(S, P): measured from point P of the sketch"
-        ),
-        "centroid_y" => t!(
-            "centroid_y(S): Schwerpunkt der Fläche in y (nach oben); centroid_y(S, P): vom Punkt P der Skizze aus",
-            "centroid_y(S): centroid of the area in y (upwards); centroid_y(S, P): measured from point P of the sketch"
-        ),
-        "inertia_x" => t!(
-            "inertia_x(S): Flächenmoment 2. Grades um die x-Achse durch den Schwerpunkt; inertia_x(S, P): durch den Punkt P der Skizze",
-            "inertia_x(S): second moment of area about the x axis through the centroid; inertia_x(S, P): through point P of the sketch"
-        ),
-        "inertia_y" => t!(
-            "inertia_y(S): Flächenmoment 2. Grades um die y-Achse durch den Schwerpunkt; inertia_y(S, P): durch den Punkt P der Skizze",
-            "inertia_y(S): second moment of area about the y axis through the centroid; inertia_y(S, P): through point P of the sketch"
-        ),
-        "inertia_xy" => t!(
-            "inertia_xy(S): Deviationsmoment im Schwerpunkt; inertia_xy(S, P): im Punkt P der Skizze",
-            "inertia_xy(S): product of inertia at the centroid; inertia_xy(S, P): at point P of the sketch"
-        ),
-        "inertia_1" => t!(
-            "inertia_1(S): größtes Hauptträgheitsmoment; inertia_1(S, P): um den Punkt P der Skizze",
-            "inertia_1(S): largest principal moment of area; inertia_1(S, P): about point P of the sketch"
-        ),
-        "inertia_2" => t!(
-            "inertia_2(S): kleinstes Hauptträgheitsmoment; inertia_2(S, P): um den Punkt P der Skizze",
-            "inertia_2(S): smallest principal moment of area; inertia_2(S, P): about point P of the sketch"
-        ),
-        "section_modulus_x" => t!(
-            "section_modulus_x(S): Widerstandsmoment um x, zur äußersten Faser",
-            "section_modulus_x(S): section modulus about x, to the outermost fibre"
-        ),
-        "section_modulus_y" => t!(
-            "section_modulus_y(S): Widerstandsmoment um y, zur äußersten Faser",
-            "section_modulus_y(S): section modulus about y, to the outermost fibre"
-        ),
-        "distance" => t!(
-            "distance(S.A, S.B): Abstand zweier Punkte der Skizze S",
-            "distance(S.A, S.B): distance between two points of sketch S"
-        ),
-        _ => return None,
-    })
 }
 
 /// Knopftext einer Ersetzung von `alt` durch `neu`.
@@ -823,9 +744,9 @@ fn bedeutung_text(name: &impl std::fmt::Display, bedeutung: &Bedeutung) -> Strin
     match bedeutung {
         Bedeutung::Groesse(Some(g)) => {
             let art = match g.art() {
-                Some(Art::Waehlbar) => t!(", wählbar", ", design"),
-                Some(Art::Abzudecken) => t!(", abzudecken", ", demand"),
-                Some(Art::Unsicher) => t!(", unsicher", ", uncertain"),
+                Some(Art::Waehlbar) => t!(", Entwurfsgröße (design)", ", design variable"),
+                Some(Art::Abzudecken) => t!(", Anforderung (demand)", ", requirement (demand)"),
+                Some(Art::Unsicher) => t!(", unsicher (uncertain)", ", uncertain"),
                 None => "",
             };
             let b = g.beschreibung().unwrap_or("");

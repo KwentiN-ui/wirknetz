@@ -499,7 +499,6 @@ fn Werkzeugansicht() -> Element {
                     {(e.flaeche)()}
                     div { class: "werkzeug-ueber",
                         binden::Bindedialog { groessen }
-                        crate::ebene::leiste::Rueckmeldung {}
                     }
                 } else {
                     p { class: "leise", {t!("Lädt …", "Loading …")} }

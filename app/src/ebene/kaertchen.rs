@@ -7,12 +7,7 @@ use protokoll::{Art, BlockForm, Ebenenelement, Laufrolle};
 /// Name der Art einer Größe für Menschen; leer für „folgt“.
 #[must_use]
 pub fn artname(art: Art) -> &'static str {
-    match art {
-        Art::Waehlbar => t!("wählbar", "choosable"),
-        Art::Abzudecken => t!("abzudecken", "to cover"),
-        Art::Unsicher => t!("unsicher", "uncertain"),
-        Art::Folgt => "",
-    }
+    crate::bauen::saetze::art_wort(art)
 }
 
 /// Name der Wissensform eines Blocks.
