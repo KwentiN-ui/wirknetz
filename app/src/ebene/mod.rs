@@ -616,6 +616,26 @@ fn Lagebild(
     let mut druck = use_signal(|| None::<Druck>);
     // Ob ein Baustein aus der Bibliothek gezogen wird: Das Bild zeigt sich als Ziel.
     let ablage = use_memo(move || crate::bauen::bibliothek::zieht(&fenster));
+    // Was das Bild vom Zeiger und von der Kamera braucht, als Memos: Sie melden sich nur,
+    // wenn sich ihr Wert ändert. Schwenken und Zoomen ändern so nur das `transform` (in
+    // [`Verschoben`]) und zeichnen die Lage erst neu, wenn das grobe Zeichenfenster wechselt.
+    let gezogen = use_memo(move || {
+        druck
+            .read()
+            .as_ref()
+            .is_some_and(|d| d.ziehen.ist_gezogen())
+    });
+    let geste = use_memo(move || {
+        druck
+            .read()
+            .as_ref()
+            .filter(|d| d.ziehen.ist_gezogen())
+            .and_then(|d| d.geste.clone())
+    });
+    let sicht = use_memo(move || {
+        let (w, h) = mass();
+        Zeichenfenster::von(kamera(), w, h)
+    });
     // Beim ersten Zeigen der Ebene: einpassen, sobald die Größe der Fläche bekannt ist.
     // `use_reactive`: Die Wirkung sieht die neue Lage, wenn das Bild eine andere bekommt.
     use_effect(use_reactive!(|lage| {
@@ -705,14 +725,12 @@ fn Lagebild(
         });
     }));
     let b = &lage.0;
-    let k = kamera();
-    let (w, h) = mass();
+    let Zeichenfenster { feld, ohne_schrift } = sicht();
     let stand = ebene.read();
     let (bloecke_aus, innen_aus) = (stand.bloecke_aus, stand.innen_aus);
     drop(stand);
     let sichtbar = |i: usize| b.sichtbar(i, bloecke_aus, innen_aus);
-    let feld = blickfeld(k, w, h);
-    let im_feld = |kasten: &Kasten| w > 0.0 && schneidet(kasten, &feld);
+    let im_feld = |kasten: &Kasten| feld.is_some_and(|f| schneidet(kasten, &f));
     let gewaehlt = b.gewaehlte(&auswahl.read());
     let kanten_gewaehlt = b.gewaehlte_kanten(&auswahl.read());
     let jetzt_ueber_kante = ueber_kante();
@@ -725,10 +743,6 @@ fn Lagebild(
         .filter(|n| !gewaehlt.contains(n))
         .collect();
     let jetzt_ueber = ueber();
-    let gezogen = druck
-        .read()
-        .as_ref()
-        .is_some_and(|d| d.ziehen.ist_gezogen());
     let ohne_verwendung: BTreeSet<&str> =
         b.bau.ohne_verwendung.iter().map(String::as_str).collect();
 
@@ -742,17 +756,12 @@ fn Lagebild(
             .map(|(i, _)| i)
             .collect()
     };
-    let geste = druck
-        .read()
-        .as_ref()
-        .filter(|d| d.ziehen.ist_gezogen())
-        .and_then(|d| d.geste.clone());
+    let geste = geste();
     let werte_jetzt = werte.as_ref().map(|w| w.read());
     let wert_von = |i: usize| {
         let w = werte_jetzt.as_ref()?;
         w.get(b.namen.get(i)?).cloned()
     };
-    let ohne_schrift = k.zoom() < OHNE_SCHRIFT;
     // Knoten im Blickfeld.
     let knoten: Vec<(usize, Knotenzustand, Option<zeichnung::Knotenwert>)> = b
         .lage
@@ -860,33 +869,9 @@ fn Lagebild(
         })
         .collect();
 
-    // Kärtchen am Knoten unter dem Zeiger, rechts daneben (links, wenn rechts kein Platz).
-    let hinweis = jetzt_ueber.filter(|_| !gezogen).and_then(|n| {
-        let kn = b.lage.knoten.get(n)?;
-        let rechts = k.zum_schirm(Lagepunkt {
-            x: kn.kasten.x + kn.kasten.breite,
-            y: kn.kasten.y,
-        });
-        let links = k.zum_schirm(Lagepunkt {
-            x: kn.kasten.x,
-            y: kn.kasten.y,
-        });
-        let x = if rechts.x + 8.0 + 300.0 > w {
-            (links.x - 308.0).max(0.0)
-        } else {
-            rechts.x + 8.0
-        };
-        Some((
-            x,
-            (rechts.y - 4.0).max(0.0),
-            kaertchen::kaertchen(&kn.element),
-        ))
-    });
+    // Kärtchen am Knoten unter dem Zeiger (nicht beim Ziehen).
+    let hinweis = jetzt_ueber.filter(|_| !gezogen());
 
-    let anzahl_gezeichnet = knoten.len();
-    let gesamt = b.lage.knoten.len();
-    let v = k.versatz();
-    let transform = format!("translate({:.2} {:.2}) scale({:.5})", v.x, v.y, k.zoom());
     let svg_klasse = if ohne_schrift {
         "bild ebene-svg ohne-schrift"
     } else {
@@ -1174,7 +1159,11 @@ fn Lagebild(
         let faktor = radfaktor(radschritte(e.delta()));
         let neu = kamera.peek().gezoomt(p, faktor);
         kamera.set(neu);
-        ebene.with_mut(|s| s.kamera_steht = true);
+        // Nur schreiben, wenn es sich ändert: Jede Schreibung weckt alle Leser des Stands
+        // (Baum, Eigenschaften, Leiste …), und das Rad feuert viele Male je Sekunde.
+        if !ebene.peek().kamera_steht {
+            ebene.with_mut(|s| s.kamera_steht = true);
+        }
     };
     let mut zoom = move |faktor: f64| {
         let (w, h) = *mass.peek();
@@ -1187,7 +1176,6 @@ fn Lagebild(
         );
         kamera.set(neu);
     };
-    let karte = (w > 0.0).then(|| Karte::neu(b, k, w, h)).flatten();
 
     rsx! {
         div { class: if ablage() { "ebene-rahmen ablage" } else { "ebene-rahmen" },
@@ -1223,7 +1211,7 @@ fn Lagebild(
                 ondoubleclick: doppelklick,
                 onwheel: rad,
                 svg { class: svg_klasse, width: "100%", height: "100%",
-                    g { transform,
+                    Verschoben {
                         for zug in saeume {
                             polyline { class: "kante-saum", points: zug }
                         }
@@ -1247,10 +1235,10 @@ fn Lagebild(
                 }
             }
             if bearbeiten {
-                leiste::Kontextmenue { breite: w, hoehe: h }
+                leiste::Kontextmenue { breite: mass().0, hoehe: mass().1 }
             }
-            if let Some((x, y, inhalt)) = hinweis {
-                div { class: "ebene-hinweis", style: "left: {x:.0}px; top: {y:.0}px;", {inhalt} }
+            if let Some(nr) = hinweis {
+                Kaertchen { lage: lage.clone(), nr, mass }
             }
             div { class: "ebene-zoom",
                 button { r#type: "button", title: t!("Verkleinern", "Zoom out"), onclick: move |_| zoom(1.0 / 1.25), "−" }
@@ -1267,9 +1255,7 @@ fn Lagebild(
                     "⛶"
                 }
             }
-            if let Some(karte) = karte {
-                Uebersicht { karte }
-            }
+            Kartenrand { lage: lage.clone(), mass }
             if bearbeiten {
                 div { class: "bild-ueber",
                     leiste::Bilddialog {}
@@ -1294,10 +1280,137 @@ fn Lagebild(
                 }
                 {t!(" Innere Größen ausblenden", " Hide inner quantities")}
             }
-            span { class: "rest",
-                {t!(format!("{anzahl_gezeichnet} von {gesamt} im Blickfeld"), format!("{anzahl_gezeichnet} of {gesamt} in view"))}
-            }
+            Blickzahl { lage: lage.clone(), mass, bloecke_aus, innen_aus }
             {legende(b)}
+        }
+    }
+}
+
+/// Was die Lage von der Kamera braucht, grob gerastert: Beim Schwenken und Zoomen bleibt es
+/// meist gleich, und dann zeichnet [`Lagebild`] nichts neu (nur [`Verschoben`] rückt).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Zeichenfenster {
+    /// Was gezeichnet wird: das Blickfeld, großzügig auf ein Raster erweitert (ohne, solange
+    /// die Fläche keine Größe hat).
+    feld: Option<Kasten>,
+    /// Zoom unter [`OHNE_SCHRIFT`].
+    ohne_schrift: bool,
+}
+
+impl Zeichenfenster {
+    fn von(kamera: Kamera, breite: f64, hoehe: f64) -> Self {
+        let feld = (breite > 0.0 && hoehe > 0.0).then(|| grob(blickfeld(kamera, breite, hoehe)));
+        Self {
+            feld,
+            ohne_schrift: kamera.zoom() < OHNE_SCHRIFT,
+        }
+    }
+}
+
+/// `feld`, nach allen Seiten um mindestens ein Rasterfeld erweitert und auf das Raster
+/// gelegt. Das Raster ist ein Viertel der nächsten Zweierpotenz über der Seite des Felds:
+/// Das grobe Feld wechselt erst nach einem Viertel Bild Schwenken oder bei Zoom um den
+/// Faktor zwei, und es ist höchstens gut doppelt so breit und hoch wie `feld`.
+fn grob(feld: Kasten) -> Kasten {
+    let seite = feld.breite.max(feld.hoehe);
+    if !seite.is_finite() || seite <= 0.0 {
+        return feld;
+    }
+    let raster = seite.log2().ceil().exp2() / 4.0;
+    let ab = |v: f64| (v / raster).floor() * raster - raster;
+    let bis = |v: f64| (v / raster).ceil() * raster + raster;
+    let (x, y) = (ab(feld.x), ab(feld.y));
+    Kasten {
+        x,
+        y,
+        breite: bis(feld.x + feld.breite) - x,
+        hoehe: bis(feld.y + feld.hoehe) - y,
+    }
+}
+
+/// Die Gruppe, die die Kamera verschiebt: Allein sie liest die Kamera bei jeder Bewegung und
+/// ändert dann nur ihr `transform`.
+#[component]
+fn Verschoben(children: Element) -> Element {
+    let k = (use_context::<Fensterzustand>().kamera)();
+    let v = k.versatz();
+    let transform = format!("translate({:.2} {:.2}) scale({:.5})", v.x, v.y, k.zoom());
+    rsx! {
+        g { transform, {children} }
+    }
+}
+
+/// Kärtchen am Knoten `nr`, rechts daneben (links, wenn rechts kein Platz ist).
+#[component]
+fn Kaertchen(lage: Geteilt<Bildlage>, nr: usize, mass: Signal<(f64, f64)>) -> Element {
+    let k = (use_context::<Fensterzustand>().kamera)();
+    let (w, _) = mass();
+    let Some(kn) = lage.0.lage.knoten.get(nr) else {
+        return rsx! {};
+    };
+    let rechts = k.zum_schirm(Lagepunkt {
+        x: kn.kasten.x + kn.kasten.breite,
+        y: kn.kasten.y,
+    });
+    let links = k.zum_schirm(Lagepunkt {
+        x: kn.kasten.x,
+        y: kn.kasten.y,
+    });
+    let x = if rechts.x + 8.0 + 300.0 > w {
+        (links.x - 308.0).max(0.0)
+    } else {
+        rechts.x + 8.0
+    };
+    let y = (rechts.y - 4.0).max(0.0);
+    rsx! {
+        div { class: "ebene-hinweis", style: "left: {x:.0}px; top: {y:.0}px;",
+            {kaertchen::kaertchen(&kn.element)}
+        }
+    }
+}
+
+/// Die Übersichtskarte, wenn das Blickfeld nicht alles zeigt.
+#[component]
+fn Kartenrand(lage: Geteilt<Bildlage>, mass: Signal<(f64, f64)>) -> Element {
+    let k = (use_context::<Fensterzustand>().kamera)();
+    let (w, h) = mass();
+    // Die Kästen hängen nur an der Lage, nicht an der Kamera.
+    let kaesten = use_memo(use_reactive!(|lage| Karte::kaesten(&lage.0)));
+    let karte = (w > 0.0)
+        .then(|| Karte::neu(&lage.0, &kaesten.read(), k, w, h))
+        .flatten();
+    rsx! {
+        if let Some(karte) = karte {
+            Uebersicht { karte }
+        }
+    }
+}
+
+/// Wie viele Knoten im Blickfeld liegen.
+#[component]
+fn Blickzahl(
+    lage: Geteilt<Bildlage>,
+    mass: Signal<(f64, f64)>,
+    bloecke_aus: bool,
+    innen_aus: bool,
+) -> Element {
+    let k = (use_context::<Fensterzustand>().kamera)();
+    let (w, h) = mass();
+    let b = &lage.0;
+    let feld = blickfeld(k, w, h);
+    let gezeichnet = b
+        .lage
+        .knoten
+        .iter()
+        .enumerate()
+        .filter(|(i, kn)| {
+            b.sichtbar(*i, bloecke_aus, innen_aus) && w > 0.0 && schneidet(&kn.kasten, &feld)
+        })
+        .count();
+    let gesamt = b.lage.knoten.len();
+    rsx! {
+        span { class: "rest",
+            {t!(format!("{gezeichnet} von {gesamt} im Blickfeld"), format!("{gezeichnet} of {gesamt} in view"))}
         }
     }
 }
@@ -1331,11 +1444,42 @@ fn karte_passt(w: f64, h: f64, kw: f64, kh: f64) -> bool {
 }
 
 impl Karte {
+    /// Maßstab Karte je Lage für die Lage `b`.
+    fn massstab(b: &Bildlage) -> f64 {
+        (KARTE_BREITE / b.umfang.breite).min(160.0 / b.umfang.hoehe)
+    }
+
+    /// Alle Kästen der Lage in Kartenpixeln.
+    fn kaesten(b: &Bildlage) -> Geteilt<Vec<(f64, f64, f64, f64)>> {
+        let u = b.umfang;
+        let massstab = Self::massstab(b);
+        Geteilt(Arc::new(
+            b.lage
+                .knoten
+                .iter()
+                .map(|kn| {
+                    (
+                        (kn.kasten.x - u.x) * massstab,
+                        (kn.kasten.y - u.y) * massstab,
+                        (kn.kasten.breite * massstab).max(1.0),
+                        (kn.kasten.hoehe * massstab).max(1.0),
+                    )
+                })
+                .collect(),
+        ))
+    }
+
     #[expect(
         clippy::many_single_char_names,
         reason = "Geometrie: Kamera, Maße, Umfang"
     )]
-    fn neu(b: &Bildlage, k: Kamera, w: f64, h: f64) -> Option<Self> {
+    fn neu(
+        b: &Bildlage,
+        kaesten: &Geteilt<Vec<(f64, f64, f64, f64)>>,
+        k: Kamera,
+        w: f64,
+        h: f64,
+    ) -> Option<Self> {
         let u = b.umfang;
         let oben_links = k.zum_schirm(Lagepunkt { x: u.x, y: u.y });
         let unten_rechts = k.zum_schirm(Lagepunkt {
@@ -1346,23 +1490,10 @@ impl Karte {
             && oben_links.y >= -1.0
             && unten_rechts.x <= w + 1.0
             && unten_rechts.y <= h + 1.0;
-        let massstab = (KARTE_BREITE / u.breite).min(160.0 / u.hoehe);
+        let massstab = Self::massstab(b);
         if alles_zu_sehen || !karte_passt(w, h, u.breite * massstab, u.hoehe * massstab) {
             return None;
         }
-        let kaesten = b
-            .lage
-            .knoten
-            .iter()
-            .map(|kn| {
-                (
-                    (kn.kasten.x - u.x) * massstab,
-                    (kn.kasten.y - u.y) * massstab,
-                    (kn.kasten.breite * massstab).max(1.0),
-                    (kn.kasten.hoehe * massstab).max(1.0),
-                )
-            })
-            .collect();
         let a = k.zur_lage(Schirmpunkt { x: 0.0, y: 0.0 });
         let e = k.zur_lage(Schirmpunkt { x: w, y: h });
         Some(Self {
@@ -1370,7 +1501,7 @@ impl Karte {
             ursprung: Lagepunkt { x: u.x, y: u.y },
             breite: u.breite * massstab,
             hoehe: u.hoehe * massstab,
-            kaesten: Geteilt(Arc::new(kaesten)),
+            kaesten: kaesten.clone(),
             sicht: (
                 (a.x - u.x) * massstab,
                 (a.y - u.y) * massstab,
@@ -1419,11 +1550,19 @@ fn Uebersicht(karte: Karte) -> Element {
             onpointerup: move |_| zieht.set(false),
             onpointerleave: move |_| zieht.set(false),
             svg { width: "100%", height: "100%",
-                for (x, y, b, h) in karte.kaesten.0.iter().copied() {
-                    rect { class: "karte-kasten", x, y, width: b, height: h }
-                }
+                Kartenkaesten { kaesten: karte.kaesten.clone() }
                 rect { class: "karte-sicht", x: sx, y: sy, width: sb, height: sh }
             }
+        }
+    }
+}
+
+/// Die Kästen der Übersichtskarte: eigenes Bauteil, damit Schwenken sie nicht neu zeichnet.
+#[component]
+fn Kartenkaesten(kaesten: Geteilt<Vec<(f64, f64, f64, f64)>>) -> Element {
+    rsx! {
+        for (x, y, b, h) in kaesten.0.iter().copied() {
+            rect { class: "karte-kasten", x, y, width: b, height: h }
         }
     }
 }
@@ -1522,6 +1661,23 @@ mod tests {
         // Die linke Spalte liegt links am Rand, senkrecht in der Mitte.
         let p = k.zum_schirm(Lagepunkt { x: 50.0, y: 5015.0 });
         assert!((p.x - RAND).abs() < 1e-6 && (p.y - 300.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn grobes_feld_deckt_das_blickfeld_und_steht_beim_schwenken() {
+        let k = Kamera::default().geschwenkt(-300.0, -120.0);
+        let a = Zeichenfenster::von(k, 1000.0, 700.0);
+        let feld = a.feld.unwrap();
+        let blick = blickfeld(k, 1000.0, 700.0);
+        assert!(feld.x <= blick.x && feld.y <= blick.y);
+        assert!(feld.x + feld.breite >= blick.x + blick.breite);
+        assert!(feld.y + feld.hoehe >= blick.y + blick.hoehe);
+        assert!(feld.breite <= 3.0 * blick.breite);
+        // Ein paar Pixel Schwenken ändern nichts: Die Lage zeichnet nicht neu.
+        let b = Zeichenfenster::von(k.geschwenkt(3.0, -2.0), 1000.0, 700.0);
+        assert_eq!(a, b);
+        // Ohne Größe der Fläche: nichts zeichnen.
+        assert_eq!(Zeichenfenster::von(k, 0.0, 0.0).feld, None);
     }
 
     #[test]
