@@ -86,6 +86,13 @@ pub(super) struct Paar {
     pub(super) wert: (usize, usize),
 }
 
+impl Paar {
+    /// Der Name, gefaltet.
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 /// Die Zeile eines Punkts, zerlegt.
 pub(super) struct Punktzeile {
     /// Byte hinter dem Doppelpunkt nach dem Namen.
