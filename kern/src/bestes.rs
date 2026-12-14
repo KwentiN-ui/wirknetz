@@ -669,6 +669,18 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
         &self.arbeitspunkt
     }
 
+    /// Dieselbe Frage mit anderen Startwerten der freien Größen im Arbeitspunkt (für den
+    /// Warmstart von einer Nachbarlösung).
+    #[must_use]
+    pub(crate) fn mit_start(mut self, werte: &[(GroesseId, f64)]) -> Self {
+        for &(g, x) in werte {
+            if self.frei.contains(&g) {
+                self.arbeitspunkt.setze(g, x);
+            }
+        }
+        self
+    }
+
     /// Dieselbe Frage mit diesen Auslegungsfällen; ersetzt frühere. Jeder Nachweis muss in jedem
     /// Auslegungsfall gelten, das Ziel zählt im ersten.
     ///

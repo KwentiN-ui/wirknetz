@@ -58,6 +58,7 @@ use crate::modell::{Groesse, Inhalt, Modell, pruefe_groessenname};
 use crate::rechnen::Belegung;
 use crate::struktur::{Frage, GepruefteFrage};
 use crate::textstelle::{Fundort, Spanne, Stelle};
+use crate::varianten::{AchsenFehler, Achsenart, Achswert, DiskreteAchse};
 use crate::wertangabe::{self, Wertfehler};
 use crate::zeilenname::{self, geschrieben, ohne_anfuehrungszeichen, teile_einmal};
 use crate::zusatz::{Blockkennung, ZusatzFehler, Zusatzblock};
@@ -515,6 +516,25 @@ pub enum Fragehindernis {
         /// Das Wort der anderen Zeile.
         wort: Fragewort,
     },
+    /// Eine Achse unter `range` oder `optimize` lässt sich nicht bilden.
+    Achse {
+        /// Warum.
+        fehler: AchsenFehler,
+    },
+    /// Eine Tabelle oder diskrete Größe steht unter zwei der Wörter `known`, `range`,
+    /// `optimize`.
+    AchseZweimal {
+        /// Name der Achse.
+        name: String,
+        /// Das andere Wort.
+        wort: Fragewort,
+    },
+    /// Eine stetige Größe unter `range` zusammen mit diskreten Achsen: noch nicht
+    /// unterstützt.
+    BereichGemischt {
+        /// Name der stetigen Größe.
+        name: String,
+    },
 }
 
 impl fmt::Display for Fragehindernis {
@@ -658,6 +678,21 @@ impl fmt::Display for Fragehindernis {
                 "\"{name}\" is under `fixed` but not under `known`; only a value can be \
                  fixed, e.g. known {name} = …"
             ),
+            Self::Achse { fehler } => fehler.fmt(f),
+            Self::AchseZweimal { name, wort } => schreibe!(
+                f,
+                "\"{name}\" steht auch unter `{wort}`; eine Achse steht unter höchstens einem \
+                 der Wörter `known`, `range`, `optimize`",
+                "\"{name}\" is also under `{wort}`; an axis is under at most one of the \
+                 words `known`, `range`, `optimize`"
+            ),
+            Self::BereichGemischt { name } => schreibe!(
+                f,
+                "die stetige Größe \"{name}\" unter `range` zusammen mit Tabellen oder \
+                 diskreten Größen ist noch nicht unterstützt; frage sie getrennt",
+                "the continuous quantity \"{name}\" under `range` together with tables or \
+                 discrete quantities is not supported yet; ask them separately"
+            ),
             Self::StreuungWiderspruch { name, wort } => schreibe!(
                 f,
                 "\"{name}\" steht unter `uncertain` und unter `{wort}`; eine streuende Größe \
@@ -706,6 +741,10 @@ pub enum Frageinhalt {
     Ziel(Ziel),
     /// Eine optimierte Größe mit ihrem Suchbereich.
     Optimiert(Variiert),
+    /// Eine diskrete Achse unter `range`: Jede Kombination wird gerechnet.
+    Bereichsachse(DiskreteAchse),
+    /// Eine diskrete Achse unter `optimize`: Die Suche zählt ihre Werte auf.
+    Suchachse(DiskreteAchse),
     /// Ein abweichender Wert eines Auslegungsfalls.
     Auslegungsfallwert {
         /// Der Auslegungsfall, nach seinem Platz in [`Fragestellung::auslegungsfaelle`].
@@ -743,9 +782,66 @@ pub struct Fragestellung {
     bereiche: Vec<Kastengroesse>,
     konstanten: Vec<GroesseId>,
     spanne: Option<crate::Zeitspanne>,
+    bereichsachsen: Vec<DiskreteAchse>,
+    suchachsen: Vec<DiskreteAchse>,
 }
 
 impl Fragestellung {
+    /// Die diskreten Achsen unter `range` (Tabellen, Größen mit Wertemenge), in der
+    /// Reihenfolge des Texts. Nicht leer heißt: Die Antwort ist eine
+    /// [`crate::Variantenliste`] über alle Kombinationen ([`Fragestellung::varianten`]).
+    /// Am Arbeitspunkt ([`Fragestellung::belegung`]) steht jede auf ihrem ersten Wert
+    /// (oder dem des Startpunkts, wenn er zu ihr gehört).
+    #[must_use]
+    pub fn bereichsachsen(&self) -> &[DiskreteAchse] {
+        &self.bereichsachsen
+    }
+
+    /// Die diskreten Achsen unter `optimize`, in der Reihenfolge des Texts. Nicht leer
+    /// heißt: Die Suche zählt ihre Kombinationen auf ([`Fragestellung::varianten`]); ohne
+    /// Ziel gilt die erste passende Kombination.
+    #[must_use]
+    pub fn suchachsen(&self) -> &[DiskreteAchse] {
+        &self.suchachsen
+    }
+
+    /// Die Rechnung über die diskreten Achsen der Frage, an der geprüften Frage
+    /// ([`Fragestellung::frage`]) und der Belegung: über `range` je Kombination die
+    /// gelöste Frage, über `optimize` je Kombination das Beste. `None` ohne diskrete
+    /// Achse.
+    ///
+    /// # Errors
+    /// [`crate::VariantenFehler`] wie [`crate::Variantensuche::neu`].
+    #[must_use]
+    pub fn varianten<'m>(
+        &self,
+        geprueft: &GepruefteFrage<'m>,
+    ) -> Option<Result<crate::Variantensuche<'m>, crate::VariantenFehler>> {
+        let (achsen, auftrag) = if !self.bereichsachsen.is_empty() {
+            (
+                self.bereichsachsen.clone(),
+                crate::Variantenauftrag::Bereich,
+            )
+        } else if !self.suchachsen.is_empty() {
+            (
+                self.suchachsen.clone(),
+                crate::Variantenauftrag::Suche {
+                    ziel: self.ziel,
+                    frei: self.variiert.clone(),
+                    auslegungsfaelle: self.auslegungsfaelle.clone(),
+                },
+            )
+        } else {
+            return None;
+        };
+        Some(crate::Variantensuche::neu(
+            geprueft,
+            &self.belegung,
+            achsen,
+            auftrag,
+        ))
+    }
+
     /// Die Spanne der geteilten Laufgröße (`span`); `None`: Die Frage ist stationär, oder
     /// das Modell hat keine geteilte Laufgröße ohne Spanne.
     #[must_use]
@@ -832,7 +928,8 @@ impl Fragestellung {
 
     /// Die Frage nach dem Besten zur geprüften Frage (aus [`Fragestellung::frage`]):
     /// Ziel, optimierte Größen und die Belegung als Arbeitspunkt; mit weiteren Auslegungsfällen
-    /// steht der Auslegungsfall [`ARBEITSPUNKT`] ohne Abweichung voran. `None` ohne Ziel.
+    /// steht der Auslegungsfall [`ARBEITSPUNKT`] ohne Abweichung voran. `None` ohne Ziel
+    /// und mit diskreten Achsen unter `optimize` (dann [`Fragestellung::varianten`]).
     ///
     /// # Errors
     /// [`BestesFehler`] wie [`BestesFrage::neu`] und [`BestesFrage::mit_auslegungsfaellen`].
@@ -841,6 +938,9 @@ impl Fragestellung {
         &self,
         geprueft: &'f GepruefteFrage<'m>,
     ) -> Option<Result<BestesFrage<'f, 'm>, BestesFehler>> {
+        if !self.suchachsen.is_empty() {
+            return None;
+        }
         let ziel = self.ziel?;
         let bau = || {
             let frage = BestesFrage::neu(geprueft, ziel, &self.variiert, self.belegung.clone())?;
@@ -935,12 +1035,61 @@ pub(crate) struct Paar<'a> {
     pub(crate) wert: &'a str,
 }
 
-/// Ein Eintrag nach `optimize`: die Größe und der Suchbereich `von..bis`, wie er dasteht.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Ein Eintrag nach `range` oder `optimize`: die Größe oder Tabelle, die Spanne `von..bis`
+/// (nach `=` oder Leerraum) oder die Zeilen einer Tabelle (`Werkstoff = S235, S355`), wie
+/// sie dastehen.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Frei<'a> {
     pub(crate) ganz: &'a str,
     pub(crate) name: &'a str,
     pub(crate) bereich: Option<&'a str>,
+    /// Die Zeilen einer Teilmenge, mit Anführungszeichen, wie sie dastehen; leer für alle
+    /// Zeilen oder eine Größe.
+    pub(crate) zeilen: Vec<&'a str>,
+}
+
+/// Die Einträge einer Zeile `range` oder `optimize`. Ein Eintrag `Name = Zeile` beginnt
+/// eine Teilmenge von Zeilen; ihr folgende Glieder ohne `=` und ohne `..` sind weitere
+/// Zeilen derselben Tabelle (`Werkstoff = S235, S355`). Eine Spanne steht nach `=` oder
+/// Leerraum (`n_R = 2..6`, `h 0.8..1.5[m]`).
+pub(crate) fn achsenglieder(rest: &str) -> Vec<Frei<'_>> {
+    let mut liste: Vec<Frei<'_>> = Vec::new();
+    for ganz in glieder(rest) {
+        let gleich = teile_einmal(ganz, '=');
+        let ist_spanne = |t: &str| !t.trim_start().starts_with('"') && t.contains("..");
+        if gleich.is_none()
+            && !ist_spanne(ganz)
+            && let Some(vorige) = liste.last_mut()
+            && !vorige.zeilen.is_empty()
+        {
+            vorige.zeilen.push(ganz);
+            continue;
+        }
+        let frei = if let Some((name, wert)) = gleich {
+            let wert = wert.trim();
+            let spanne = ist_spanne(wert);
+            Frei {
+                ganz,
+                name: name.trim(),
+                bereich: spanne.then_some(wert),
+                zeilen: if spanne || wert.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![wert]
+                },
+            }
+        } else {
+            let (name, bereich) = erstes_wort(ganz);
+            Frei {
+                ganz,
+                name,
+                bereich: (!bereich.is_empty()).then_some(bereich),
+                zeilen: Vec::new(),
+            }
+        };
+        liste.push(frei);
+    }
+    liste
 }
 
 /// Eine Zeile des Abschnitts, zerlegt in ihre Stücke, noch ohne Modell.
@@ -1057,23 +1206,7 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
     Ok(match wort {
         Fragewort::Bekannt => Fragezeile::Bekannt(paare(rest)?),
         Fragewort::Spanne => Fragezeile::Spanne(paare(rest)?),
-        Fragewort::Bereich => Fragezeile::Bereich(
-            glieder(rest)
-                .into_iter()
-                .map(|ganz| match ganz.split_once('=') {
-                    Some((name, bereich)) => Frei {
-                        ganz,
-                        name: name.trim(),
-                        bereich: Some(bereich.trim()),
-                    },
-                    None => Frei {
-                        ganz,
-                        name: ganz,
-                        bereich: None,
-                    },
-                })
-                .collect(),
-        ),
+        Fragewort::Bereich => Fragezeile::Bereich(achsenglieder(rest)),
         Fragewort::Streuung => Fragezeile::Streuung(paare(rest)?),
         Fragewort::Konstant => Fragezeile::Konstant(glieder(rest)),
         Fragewort::Gesucht => Fragezeile::Gesucht(glieder(rest)),
@@ -1103,19 +1236,7 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
             }
             Fragezeile::Ziel { groesse, richtung }
         }
-        Fragewort::Optimiere => Fragezeile::Optimiere(
-            glieder(rest)
-                .into_iter()
-                .map(|ganz| {
-                    let (name, bereich) = erstes_wort(ganz);
-                    Frei {
-                        ganz,
-                        name,
-                        bereich: (!bereich.is_empty()).then_some(bereich),
-                    }
-                })
-                .collect(),
-        ),
+        Fragewort::Optimiere => Fragezeile::Optimiere(achsenglieder(rest)),
         Fragewort::Auslegungsfall => {
             let (name, werte) = rest
                 .split_once(':')
@@ -1360,6 +1481,16 @@ impl Bau<'_, '_, '_, '_> {
     }
 }
 
+/// Was ein Eintrag unter `range` oder `optimize` als Achse ergibt.
+enum Achsenlesung {
+    /// Eine stetige (oder unbekannte) Größe: wie bisher.
+    Stetig,
+    /// Eine diskrete Achse.
+    Achse(DiskreteAchse),
+    /// Gemeldet (Lesefehler oder Hindernis), nichts weiter zu tun.
+    Erledigt,
+}
+
 /// Was die Zeilen einer Frage ohne Zusatzblöcke ergeben.
 #[derive(Default)]
 struct Angaben<'a> {
@@ -1377,6 +1508,9 @@ struct Angaben<'a> {
     spanne: Option<crate::Zeitspanne>,
     streuung: Vec<(Kastengroesse, &'a str)>,
     konstanten: Vec<(GroesseId, &'a str)>,
+    /// Diskrete Achsen unter `range` und unter `optimize`, je mit ihrem Namen.
+    bereichsachsen: Vec<(DiskreteAchse, &'a str)>,
+    suchachsen: Vec<(DiskreteAchse, &'a str)>,
     /// Das Wort der ersten Zeile `range`.
     erster_bereich: Option<&'a str>,
     /// Das Wort der ersten Zeile `optimize` und der ersten Zeile `designcase`.
@@ -1438,6 +1572,128 @@ impl<'a> Bau<'_, '_, '_, '_> {
             Some(paar.wert),
         );
         Ok(())
+    }
+
+    /// Ein Eintrag unter `range` oder `optimize` als diskrete Achse: eine Tabelle (alle
+    /// Zeilen oder die genannten) oder eine Größe mit Wertemenge (ihre Werte in der Spanne,
+    /// ohne Spanne alle). [`Achsenlesung::Stetig`] für eine stetige oder unbekannte Größe:
+    /// Dann gilt das Bisherige.
+    fn achse(&mut self, frei: &Frei<'a>, unlesbar: Roh<'a>) -> Result<Achsenlesung, Abbruch> {
+        let hindert_achse = |bau: &mut Self, fehler: AchsenFehler| {
+            bau.hindert(frei.name, Fragehindernis::Achse { fehler });
+            Ok(Achsenlesung::Erledigt)
+        };
+        if self.modell.groesse_id(frei.name).is_none()
+            && let Some(auswahl) = self.modell.auswahl_id(frei.name)
+        {
+            if frei.bereich.is_some() {
+                self.sammler.melde(unlesbar)?;
+                return Ok(Achsenlesung::Erledigt);
+            }
+            let mut nummern = Vec::with_capacity(frei.zeilen.len());
+            let mut heil = true;
+            for &zeile in &frei.zeilen {
+                if let Err(f) = zeilenname::lies(zeile) {
+                    self.sammler.melde(roh(zeile, LeseUrsache::Zeilenname(f)))?;
+                    heil = false;
+                    continue;
+                }
+                let name = ohne_anfuehrungszeichen(zeile);
+                if let Some(n) = self.modell.auswahl(auswahl).and_then(|t| t.zeile(name)) {
+                    nummern.push(n);
+                } else {
+                    self.hindert(
+                        zeile,
+                        Fragehindernis::UnbekannteZeile {
+                            auswahl: frei.name.to_owned(),
+                            zeile: name.to_owned(),
+                        },
+                    );
+                    heil = false;
+                }
+            }
+            if !heil {
+                return Ok(Achsenlesung::Erledigt);
+            }
+            let teilmenge = (!frei.zeilen.is_empty()).then_some(nummern);
+            return match DiskreteAchse::tabelle(self.modell, auswahl, teilmenge) {
+                Ok(achse) => Ok(Achsenlesung::Achse(achse)),
+                Err(fehler) => hindert_achse(self, fehler),
+            };
+        }
+        let groesse = self
+            .modell
+            .groesse_id(frei.name)
+            .and_then(|g| Some((g, self.groesse_zu(g)?)));
+        let Some((id, groesse)) = groesse else {
+            if frei.zeilen.is_empty() {
+                return Ok(Achsenlesung::Stetig);
+            }
+            self.hindert(
+                frei.name,
+                Fragehindernis::UnbekannteAuswahl {
+                    name: frei.name.to_owned(),
+                },
+            );
+            return Ok(Achsenlesung::Erledigt);
+        };
+        if !frei.zeilen.is_empty() {
+            self.sammler.melde(unlesbar)?;
+            return Ok(Achsenlesung::Erledigt);
+        }
+        if groesse.wertemenge().ist_stetig() {
+            return Ok(Achsenlesung::Stetig);
+        }
+        let spanne = match frei.bereich {
+            None => None,
+            Some(text) => match wertangabe::lies_spanne(text, &groesse) {
+                Some(Ok(spanne)) if spanne.0 <= spanne.1 => Some(spanne),
+                Some(Err(fehler)) => {
+                    self.melde_wertfehler(frei.name, text, fehler, unlesbar)?;
+                    return Ok(Achsenlesung::Erledigt);
+                }
+                Some(Ok(_)) | None => {
+                    self.sammler.melde(unlesbar)?;
+                    return Ok(Achsenlesung::Erledigt);
+                }
+            },
+        };
+        match DiskreteAchse::groesse(self.modell, id, spanne) {
+            Ok(achse) => Ok(Achsenlesung::Achse(achse)),
+            Err(fehler) => hindert_achse(self, fehler),
+        }
+    }
+
+    /// Nimmt eine gelesene Achse unter `range` (`bereich`) oder `optimize` auf.
+    fn nimm_achse(
+        &mut self,
+        a: &mut Angaben<'a>,
+        achse: DiskreteAchse,
+        frei: &Frei<'a>,
+        bereich: bool,
+    ) {
+        let liste = if bereich {
+            &mut a.bereichsachsen
+        } else {
+            &mut a.suchachsen
+        };
+        if liste.iter().any(|(b, _)| b.art() == achse.art()) {
+            self.hindert(
+                frei.name,
+                Fragehindernis::Doppelt {
+                    name: frei.name.to_owned(),
+                },
+            );
+            return;
+        }
+        liste.push((achse.clone(), frei.name));
+        let wert = frei.bereich.or_else(|| frei.zeilen.first().copied());
+        let inhalt = if bereich {
+            Frageinhalt::Bereichsachse(achse)
+        } else {
+            Frageinhalt::Suchachse(achse)
+        };
+        self.eintrag(inhalt, frei.ganz, frei.name, wert);
     }
 
     #[expect(clippy::too_many_lines, reason = "ein Zweig je Wort der Frage")]
@@ -1620,6 +1876,14 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     }
+                    match self.achse(&frei, unlesbar())? {
+                        Achsenlesung::Stetig => {}
+                        Achsenlesung::Erledigt => continue,
+                        Achsenlesung::Achse(achse) => {
+                            self.nimm_achse(a, achse, &frei, true);
+                            continue;
+                        }
+                    }
                     let Some(groesse) = self.groesse(frei.name) else {
                         continue;
                     };
@@ -1797,6 +2061,18 @@ impl<'a> Bau<'_, '_, '_, '_> {
                             },
                         )
                     };
+                    if frei.name.is_empty() {
+                        self.sammler.melde(unlesbar())?;
+                        continue;
+                    }
+                    match self.achse(&frei, unlesbar())? {
+                        Achsenlesung::Stetig => {}
+                        Achsenlesung::Erledigt => continue,
+                        Achsenlesung::Achse(achse) => {
+                            self.nimm_achse(a, achse, &frei, false);
+                            continue;
+                        }
+                    }
                     let Some(groesse) = self.groesse(frei.name) else {
                         continue;
                     };
@@ -1906,6 +2182,61 @@ impl<'a> Bau<'_, '_, '_, '_> {
         Ok(())
     }
 
+    /// Was die diskreten Achsen den übrigen Angaben widersprechen.
+    fn achsenwidersprueche(&mut self, a: &Angaben<'a>) {
+        let unter = |achse: &DiskreteAchse, wort: Fragewort| -> bool {
+            match (achse.art(), wort) {
+                (Achsenart::Tabelle(t), Fragewort::Bekannt) => {
+                    a.wahlen.iter().any(|(w, _)| *w == t)
+                }
+                (Achsenart::Groesse(g), Fragewort::Bekannt) => {
+                    a.bekannt.iter().any(|(b, _)| *b == g)
+                }
+                (Achsenart::Groesse(g), Fragewort::Gesucht) => {
+                    a.gesucht.iter().any(|(b, _)| *b == g)
+                }
+                (art, Fragewort::Optimiere) => a.suchachsen.iter().any(|(b, _)| b.art() == art),
+                _ => false,
+            }
+        };
+        for (achse, name) in &a.bereichsachsen {
+            for wort in [Fragewort::Bekannt, Fragewort::Gesucht, Fragewort::Optimiere] {
+                if unter(achse, wort) {
+                    self.hindert(
+                        name,
+                        Fragehindernis::AchseZweimal {
+                            name: (*name).to_owned(),
+                            wort,
+                        },
+                    );
+                }
+            }
+        }
+        for (achse, name) in &a.suchachsen {
+            for wort in [Fragewort::Bekannt, Fragewort::Gesucht] {
+                if unter(achse, wort) {
+                    self.hindert(
+                        name,
+                        Fragehindernis::AchseZweimal {
+                            name: (*name).to_owned(),
+                            wort,
+                        },
+                    );
+                }
+            }
+        }
+        if !a.bereichsachsen.is_empty() {
+            for (_, name) in &a.bereiche {
+                self.hindert(
+                    name,
+                    Fragehindernis::BereichGemischt {
+                        name: (*name).to_owned(),
+                    },
+                );
+            }
+        }
+    }
+
     /// Was die Angaben einander widersprechen.
     #[expect(
         clippy::too_many_lines,
@@ -1941,6 +2272,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
                 );
             }
         }
+        self.achsenwidersprueche(a);
         for (groesse, name) in &a.konstanten {
             if a.bekannt.iter().all(|(g, _)| g != groesse) {
                 self.hindert(
@@ -2009,10 +2341,19 @@ impl<'a> Bau<'_, '_, '_, '_> {
             }
             // Ein Ziel mit Hindernis ist schon vermerkt.
             None if a.ziel_gesehen => {}
+            // Nur diskrete Achsen unter `optimize`: ohne Ziel die erste passende Kombination.
             None => {
+                let ohne_achsen = a.suchachsen.is_empty();
                 for (stueck, wort) in [
-                    (a.erste_optimiere, Fragewort::Optimiere),
-                    (a.erster_auslegungsfall, Fragewort::Auslegungsfall),
+                    (
+                        a.erste_optimiere
+                            .filter(|_| ohne_achsen || !a.variiert.is_empty()),
+                        Fragewort::Optimiere,
+                    ),
+                    (
+                        a.erster_auslegungsfall.filter(|_| ohne_achsen),
+                        Fragewort::Auslegungsfall,
+                    ),
                 ] {
                     if let Some(stueck) = stueck {
                         self.hindert(stueck, Fragehindernis::OhneZiel { wort });
@@ -2127,10 +2468,18 @@ fn lies_frage(
             }
         }
     }
-    // Eine Größe mit Bereich ist bekannt; ihren Wert gibt die Belegung.
+    // Eine Größe mit Bereich ist bekannt; ihren Wert gibt die Belegung. Ebenso eine
+    // Größe als diskrete Achse.
     for (kastengroesse, _) in &angaben.bereiche {
         if !bekannt.contains(&kastengroesse.groesse()) {
             bekannt.push(kastengroesse.groesse());
+        }
+    }
+    for (achse, _) in angaben.bereichsachsen.iter().chain(&angaben.suchachsen) {
+        if let Achsenart::Groesse(g) = achse.art()
+            && !bekannt.contains(&g)
+        {
+            bekannt.push(g);
         }
     }
     let gesucht = angaben.gesucht.iter().map(|(g, _)| *g).collect();
@@ -2164,6 +2513,22 @@ fn lies_frage(
     }
     for (auswahl, zeile) in &angaben.wahlen {
         belegung.waehle(*auswahl, *zeile);
+    }
+    // Eine Achse steht am Arbeitspunkt auf dem Wert des Startpunkts, wenn er zu ihr gehört,
+    // sonst auf ihrem ersten.
+    for (achse, _) in angaben.bereichsachsen.iter().chain(&angaben.suchachsen) {
+        let jetzt = match achse.art() {
+            Achsenart::Tabelle(t) => belegung.wahl(t).map(Achswert::Zeile),
+            Achsenart::Groesse(g) => belegung.wert(g).map(Achswert::Wert),
+        };
+        let wert = jetzt
+            .filter(|w| achse.stelle(*w).is_some())
+            .or_else(|| achse.wert(0));
+        match (achse.art(), wert) {
+            (Achsenart::Tabelle(t), Some(Achswert::Zeile(z))) => belegung.waehle(t, z),
+            (Achsenart::Groesse(g), Some(Achswert::Wert(x))) => belegung.setze(g, x),
+            _ => {}
+        }
     }
     // Die Wahlen stehen fest: Fälle anderer Zeilen gehören nicht zur Frage.
     frage = frage.mit_festen_wahlen(belegung.wahlen());
@@ -2206,6 +2571,8 @@ fn lies_frage(
             bereiche: angaben.bereiche.iter().map(|(k, _)| *k).collect(),
             konstanten: angaben.konstanten.iter().map(|(g, _)| *g).collect(),
             spanne: angaben.spanne,
+            bereichsachsen: angaben.bereichsachsen.into_iter().map(|(a, _)| a).collect(),
+            suchachsen: angaben.suchachsen.into_iter().map(|(a, _)| a).collect(),
         },
     }))
 }
@@ -2317,8 +2684,15 @@ pub struct Frageentwurf {
     pub zusatzbloecke: Vec<String>,
     /// Das Ziel: Größe und Richtung.
     pub ziel: Option<(String, Zielrichtung)>,
-    /// Optimierte Größen, wahlweise mit Suchbereich als Text (untere, obere Grenze).
+    /// Optimierte Größen, wahlweise mit Suchbereich als Text (untere, obere Grenze); auch
+    /// Tabellen und Größen mit Wertemenge als diskrete Achsen.
     pub optimiert: Vec<(String, Option<(String, String)>)>,
+    /// Teilmengen der Tabellen unter `range`: Tabelle (wie in [`Frageentwurf::bereiche`])
+    /// und ihre Zeilen ohne Anführungszeichen. Eine Tabelle ohne Eintrag hier läuft über
+    /// alle Zeilen.
+    pub bereichszeilen: Vec<(String, Vec<String>)>,
+    /// Teilmengen der Tabellen unter `optimize` wie [`Frageentwurf::bereichszeilen`].
+    pub suchzeilen: Vec<(String, Vec<String>)>,
     /// Weitere Auslegungsfälle: Name und abweichende Werte.
     pub auslegungsfaelle: Vec<(String, Vec<(String, String)>)>,
 }
@@ -2357,6 +2731,44 @@ fn haenge_liste(
     }
     if !zeile.is_empty() {
         zeilen.push((wort, format!("{vorspann}{zeile}"), Vec::new()));
+    }
+}
+
+/// Glieder einer Zeile `range` oder `optimize`: Nach einer Teilmenge von Zeilen beginnt
+/// eine neue Zeile, damit das nächste Glied nicht als weitere Zeile gelesen wird.
+fn haenge_achsen(zeilen: &mut Vec<Entwurfszeile>, wort: Fragewort, glieder: Vec<(String, bool)>) {
+    let mut stueck: Vec<String> = Vec::new();
+    for (glied, teilmenge) in glieder {
+        stueck.push(glied);
+        if teilmenge {
+            haenge_liste(zeilen, wort, "", std::mem::take(&mut stueck));
+        }
+    }
+    haenge_liste(zeilen, wort, "", stueck);
+}
+
+/// Ein Glied einer Zeile `range` oder `optimize` (`trenner` vor einer Spanne), mit der
+/// Angabe, ob es eine Teilmenge von Zeilen ist.
+fn achsenglied(
+    name: &str,
+    spanne: Option<&(String, String)>,
+    zeilen: &[(String, Vec<String>)],
+    trenner: &str,
+) -> (String, bool) {
+    let name = name.trim();
+    if let Some((_, liste)) = zeilen
+        .iter()
+        .find(|(t, l)| t.trim() == name && !l.is_empty())
+    {
+        let liste: Vec<String> = liste.iter().map(|z| geschrieben(z).into_owned()).collect();
+        return (format!("{name} = {}", liste.join(", ")), true);
+    }
+    match spanne {
+        Some((von, bis)) => (
+            format!("{name}{trenner}{}..{}", von.trim(), bis.trim()),
+            false,
+        ),
+        None => (name.to_owned(), false),
     }
 }
 
@@ -2469,6 +2881,10 @@ impl Frageentwurf {
             texte.push(name);
             texte.extend(paare(werte));
         }
+        for (tabelle, zeilen) in self.bereichszeilen.iter().chain(&self.suchzeilen) {
+            texte.push(tabelle);
+            texte.extend(zeilen.iter().map(String::as_str));
+        }
         texte
     }
 
@@ -2503,18 +2919,12 @@ impl Frageentwurf {
                 )
                 .collect(),
         );
-        haenge_liste(
+        haenge_achsen(
             &mut zeilen,
             Fragewort::Bereich,
-            "",
             self.bereiche
                 .iter()
-                .map(|(groesse, bereich)| match bereich {
-                    Some((von, bis)) => {
-                        format!("{} = {}..{}", groesse.trim(), von.trim(), bis.trim())
-                    }
-                    None => groesse.trim().to_owned(),
-                })
+                .map(|(g, b)| achsenglied(g, b.as_ref(), &self.bereichszeilen, " = "))
                 .collect(),
         );
         haenge_liste(
@@ -2561,18 +2971,12 @@ impl Frageentwurf {
                 Vec::new(),
             ));
         }
-        haenge_liste(
+        haenge_achsen(
             &mut zeilen,
             Fragewort::Optimiere,
-            "",
             self.optimiert
                 .iter()
-                .map(|(groesse, bereich)| match bereich {
-                    Some((von, bis)) => {
-                        format!("{} {}..{}", groesse.trim(), von.trim(), bis.trim())
-                    }
-                    None => groesse.trim().to_owned(),
-                })
+                .map(|(g, b)| achsenglied(g, b.as_ref(), &self.suchzeilen, " "))
                 .collect(),
         );
         for (name, werte) in &self.auslegungsfaelle {
@@ -2713,26 +3117,20 @@ impl Frageentwurf {
                 }
                 Fragezeile::Bereich(freie) => {
                     for frei in freie {
-                        let bereich = match frei.bereich {
-                            Some(text) => {
-                                let (von, bis) = text.split_once("..")?;
-                                Some((von.trim().to_owned(), bis.trim().to_owned()))
-                            }
-                            None => None,
-                        };
-                        entwurf.bereiche.push((frei.name.to_owned(), bereich));
+                        let (name, bereich, zeilen) = entwurfsachse(&frei)?;
+                        entwurf.bereiche.push((name.clone(), bereich));
+                        if let Some(zeilen) = zeilen {
+                            entwurf.bereichszeilen.push((name, zeilen));
+                        }
                     }
                 }
                 Fragezeile::Optimiere(freie) => {
                     for frei in freie {
-                        let bereich = match frei.bereich {
-                            Some(text) => {
-                                let (von, bis) = text.split_once("..")?;
-                                Some((von.trim().to_owned(), bis.trim().to_owned()))
-                            }
-                            None => None,
-                        };
-                        entwurf.optimiert.push((frei.name.to_owned(), bereich));
+                        let (name, bereich, zeilen) = entwurfsachse(&frei)?;
+                        entwurf.optimiert.push((name.clone(), bereich));
+                        if let Some(zeilen) = zeilen {
+                            entwurf.suchzeilen.push((name, zeilen));
+                        }
                     }
                 }
                 Fragezeile::Auslegungsfall { name, werte } => {
@@ -2751,6 +3149,27 @@ impl Frageentwurf {
         }
         Some(entwurf)
     }
+}
+
+/// Name, Spanne und Teilmenge von Zeilen eines Eintrags unter `range` oder `optimize`
+/// für den Entwurf; `None`, wenn die Spanne kein `..` hat.
+type Entwurfsachse = (String, Option<(String, String)>, Option<Vec<String>>);
+
+fn entwurfsachse(frei: &Frei<'_>) -> Option<Entwurfsachse> {
+    let bereich = match frei.bereich {
+        Some(text) => {
+            let (von, bis) = text.split_once("..")?;
+            Some((von.trim().to_owned(), bis.trim().to_owned()))
+        }
+        None => None,
+    };
+    let zeilen = (!frei.zeilen.is_empty()).then(|| {
+        frei.zeilen
+            .iter()
+            .map(|z| ohne_anfuehrungszeichen(z).to_owned())
+            .collect()
+    });
+    Some((frei.name.to_owned(), bereich, zeilen))
 }
 
 #[cfg(test)]

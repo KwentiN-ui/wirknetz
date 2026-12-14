@@ -240,9 +240,12 @@ fn hindernisname(h: &wirknetz_kern::Fragehindernis) -> Option<String> {
         | H::VerlaufBekannt { name }
         | H::LaufgroesseGesucht { name }
         | H::KonstantOhneWert { name }
-        | H::StreuungWiderspruch { name, .. } => Some(name.clone()),
+        | H::StreuungWiderspruch { name, .. }
+        | H::AchseZweimal { name, .. }
+        | H::BereichGemischt { name } => Some(name.clone()),
         H::UnbekannteZeile { auswahl, .. } => Some(auswahl.clone()),
-        H::Doppelt { .. }
+        H::Achse { .. }
+        | H::Doppelt { .. }
         | H::ZielNichtGesucht { .. }
         | H::OhneZiel { .. }
         | H::AuslegungsfallArbeitspunkt { .. }

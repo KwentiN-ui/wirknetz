@@ -1697,12 +1697,25 @@ impl<'m> GepruefteFrage<'m> {
     /// [`StrukturFehler`], wenn die Frage mit der Zeile nicht bestimmt ist, etwa weil eine
     /// Skizze, die nur diese Zeile braucht, Maße ohne Wert hat.
     pub fn mit_wahl(&self, auswahl: AuswahlId, zeile: usize) -> Result<Self, StrukturFehler> {
+        self.mit_wahlen_in(None, &[(auswahl, zeile)])
+    }
+
+    /// Dieselbe Frage mit diesen festen Zeilen (sie ersetzen die Wahl derselben Auswahl),
+    /// mit `struktur` neu geprüft, wenn eine davon Fälle anders ausschließt; sonst eine
+    /// Kopie mit den neuen Wahlen. Ohne `struktur` wird der Strukturgraph gebaut.
+    pub(crate) fn mit_wahlen_in(
+        &self,
+        struktur: Option<&Struktur<'m>>,
+        wahlen: &[(AuswahlId, usize)],
+    ) -> Result<Self, StrukturFehler> {
         let mut feste_wahlen = self.feste_wahlen.clone();
-        match feste_wahlen.iter_mut().find(|(a, _)| *a == auswahl) {
-            Some(w) => w.1 = zeile,
-            None => feste_wahlen.push((auswahl, zeile)),
+        for &(auswahl, zeile) in wahlen {
+            match feste_wahlen.iter_mut().find(|(a, _)| *a == auswahl) {
+                Some(w) => w.1 = zeile,
+                None => feste_wahlen.push((auswahl, zeile)),
+            }
         }
-        if self.gilt_mit_wahl(auswahl, zeile) {
+        if wahlen.iter().all(|&(a, z)| self.gilt_mit_wahl(a, z)) {
             let mut kopie = self.clone();
             feste_wahlen.sort_unstable();
             kopie.feste_wahlen = feste_wahlen;
@@ -1718,7 +1731,10 @@ impl<'m> GepruefteFrage<'m> {
             streuung: self.streuung.clone(),
         }
         .mit_festen_wahlen(feste_wahlen);
-        Struktur::neu(self.modell).pruefe(&frage)
+        match struktur {
+            Some(s) => s.pruefe(&frage),
+            None => Struktur::neu(self.modell).pruefe(&frage),
+        }
     }
 
     /// Die Frage für die Wahlen einer Belegung: sie selbst, wenn keine abweichende Wahl Fälle

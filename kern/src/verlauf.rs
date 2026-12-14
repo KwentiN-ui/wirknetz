@@ -1317,12 +1317,23 @@ pub(crate) fn nachweiswert(
     block: Blockkennung,
     loesung: &Loesung<'_, '_>,
 ) -> Nachweiswert {
+    nachweis_mit_verletzung(frage, block, loesung).0
+}
+
+/// Wie [`nachweiswert`], dazu die Verletzung ohne Einheit (positiv heißt verletzt): `ln` der
+/// Auslastung, beim Abstand `(links - rechts) / max(|links|, |rechts|)`. Vergleichbar über
+/// Nachweise und Orte hinweg (Rangliste der Varianten). `None`, wenn nicht bewertbar.
+pub(crate) fn nachweis_mit_verletzung(
+    frage: &GepruefteFrage<'_>,
+    block: Blockkennung,
+    loesung: &Loesung<'_, '_>,
+) -> (Nachweiswert, Option<f64>) {
     let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
-        return Nachweiswert::NichtBewertbar;
+        return (Nachweiswert::NichtBewertbar, None);
     };
     // Gleiche Regel wie die Antwort: Auslastung, wenn beide Seiten positiv gebaut sind.
     let Some(mit_abstand) = crate::antwort::seiten_mit_abstand(loesung, links, rechts) else {
-        return Nachweiswert::NichtBewertbar;
+        return (Nachweiswert::NichtBewertbar, None);
     };
     let seiten = || {
         // Über Verläufe: Kennzahlen oder die ungünstigste Stelle.
@@ -1335,13 +1346,21 @@ pub(crate) fn nachweiswert(
         (l.is_finite() && r.is_finite()).then_some((l, r))
     };
     let wert = if mit_abstand {
-        seiten().map(|(l, r)| Nachweiswert::Abstand(r - l))
+        seiten().map(|(l, r)| {
+            let groesse = l.abs().max(r.abs());
+            let verletzung = if groesse > 0.0 {
+                (l - r) / groesse
+            } else {
+                0.0
+            };
+            (Nachweiswert::Abstand(r - l), Some(verletzung))
+        })
     } else {
         seiten()
             .filter(|&(l, r)| l > 0.0 && r > 0.0)
-            .map(|(l, r)| Nachweiswert::Auslastung(l / r))
+            .map(|(l, r)| (Nachweiswert::Auslastung(l / r), Some((l / r).ln())))
     };
-    wert.unwrap_or(Nachweiswert::NichtBewertbar)
+    wert.unwrap_or((Nachweiswert::NichtBewertbar, None))
 }
 
 /// Stellen einer Seite: `anzahl` gleich verteilte Schritte in `t` bis `t_rand`.
@@ -1998,54 +2017,46 @@ pub fn wahlverlauf_mit(
         .and_then(Ort::loese)
         .map_err(VerlaufFehler::Ort)?;
     let ort = loesung.ort().wahl(auswahl).ok_or(VerlaufFehler::intern())?;
-    let start = loesung.belegung();
-    let stand = |l: &Loesung<'_, '_>| -> Result<Wahlstand, RechenFehler> {
-        Ok(Wahlstand {
-            werte: frage
-                .gesucht_einzeln()
-                .iter()
-                .map(|&g| Some((g, l.wert(g)?)))
-                .collect::<Option<_>>()
-                .ok_or(RechenFehler::intern())?,
-            nachweise: frage
-                .nachweise()
-                .iter()
-                .map(|&b| nachweiswert(frage, b, l))
-                .collect(),
-            faelle: l.faelle().to_vec(),
-        })
-    };
-    let alle = a.zeilen().len();
-    let mut punkte = Vec::with_capacity(alle);
-    for zeile in 0..alle {
-        if !weiter(zeile, alle) {
+    // Der Sonderfall der Variantensuche mit einer Achse: alle Zeilen, vom Ort aus.
+    let achse = crate::varianten::DiskreteAchse::tabelle(modell, auswahl, None)
+        .map_err(|_| VerlaufFehler::intern())?;
+    let mut suche = crate::varianten::Variantensuche::neu(
+        frage,
+        &loesung.belegung(),
+        vec![achse],
+        crate::varianten::Variantenauftrag::Bereich,
+    )
+    .map_err(|_| VerlaufFehler::intern())?;
+    let alle = suche.kombinationen();
+    while !suche.ist_fertig() {
+        if !weiter(suche.fertig(), alle) {
             return Err(VerlaufFehler::Abgebrochen);
         }
-        punkte.push(Wahlpunkt {
-            zeile,
-            ergebnis: if zeile == ort {
-                stand(&loesung)
-            } else {
-                let mut b = start.clone();
-                b.waehle(auswahl, zeile);
-                if frage.gilt_mit_wahl(auswahl, zeile) {
-                    Ort::neu(frage, &b)
-                        .and_then(Ort::loese)
-                        .and_then(|l| stand(&l))
-                } else {
-                    // Die feste Wahl schließt Fälle aus: für diese Zeile neu geprüft.
-                    match frage.mit_wahl(auswahl, zeile) {
-                        Ok(neu) => Ort::neu(&neu, &b)
-                            .and_then(Ort::loese)
-                            .and_then(|l| stand(&l)),
-                        Err(grund) => {
-                            Err(crate::wahl::zeile_unbestimmt(frage, auswahl, zeile, grund))
-                        }
-                    }
-                }
-            },
-        });
+        suche.schritt();
     }
+    let liste = suche.ergebnis();
+    let punkte = liste
+        .varianten()
+        .iter()
+        .map(|v| {
+            let Some(&crate::varianten::Achswert::Zeile(zeile)) = v.wahl().first() else {
+                return Err(VerlaufFehler::intern());
+            };
+            let ergebnis = match v.ergebnis() {
+                Ok(stand) => Ok(Wahlstand {
+                    werte: stand.werte().to_vec(),
+                    nachweise: stand.nachweise().iter().map(|n| n.wert).collect(),
+                    faelle: stand.faelle().to_vec(),
+                }),
+                Err(crate::varianten::Variantengrund::Struktur(grund)) => Err(
+                    crate::wahl::zeile_unbestimmt(frage, auswahl, zeile, grund.clone()),
+                ),
+                Err(crate::varianten::Variantengrund::Rechnen(f)) => Err(f.clone()),
+                Err(crate::varianten::Variantengrund::Suche(_)) => Err(RechenFehler::intern()),
+            };
+            Ok(Wahlpunkt { zeile, ergebnis })
+        })
+        .collect::<Result<Vec<_>, VerlaufFehler>>()?;
     weiter(alle, alle);
     Ok(Wahlverlauf {
         auswahl,
