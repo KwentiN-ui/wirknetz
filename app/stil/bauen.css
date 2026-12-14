@@ -17,7 +17,7 @@ table.eigenschaften th { white-space: nowrap; }
 .leiter { display: flex; padding: 2px; background: var(--flaeche-2); border-radius: var(--r); gap: 2px; }
 .leiter .stufe { flex: 1; font-size: 12px; padding: 0 0.2rem; min-height: 26px; border: 0; border-radius: var(--r-klein); background: none; color: var(--leise); }
 .leiter .stufe.erreicht { color: var(--text); }
-.leiter .stufe.aktiv { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
+.leiter .stufe.aktiv { background: var(--grund); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
 .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .chip { display: inline-flex; align-items: center; gap: 0.2rem; border: 1px solid var(--linie); border-radius: 10px; padding: 0 0.4rem; background: var(--flaeche); font-family: var(--mono); font-size: 12px; min-height: 22px; }
 .chip button { border: 0; background: none; padding: 0; min-height: 0; color: var(--leise); }
@@ -55,10 +55,10 @@ button.aufklapper { align-self: flex-start; border: 0; background: none; padding
 .formelfeld { position: relative; flex: 1; min-width: 0; display: flex; }
 .formelfeld input { flex: 1; min-width: 0; width: 100%; }
 /* Unter dem Formelfeld: Signatur der offenen Funktion (wie in VS Code), darunter die Liste. */
-.formelhilfe { position: absolute; left: 0; top: 100%; z-index: 20; margin-top: 2px; min-width: 100%; max-width: 26rem; background: #fff; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 2px 8px rgba(0,0,0,0.12); font-size: 12px; }
-.formelhilfe .signatur { padding: 0.3rem 0.45rem; border-bottom: 1px solid var(--linie); background: #fafafa; white-space: normal; }
+.formelhilfe { position: absolute; left: 0; top: 100%; z-index: 20; margin-top: 2px; min-width: 100%; max-width: 26rem; background: var(--grund); border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 2px 8px rgba(0,0,0,0.12); font-size: 12px; }
+.formelhilfe .signatur { padding: 0.3rem 0.45rem; border-bottom: 1px solid var(--linie); background: var(--grund-2); white-space: normal; }
 .formelhilfe .signatur:last-child { border-bottom: none; }
-.formelhilfe .signatur .form { color: #777; }
+.formelhilfe .signatur .form { color: var(--leise); }
 .formelhilfe .signatur .form.an { color: inherit; }
 .formelhilfe .signatur .argument.an { font-weight: 600; text-decoration: underline; color: var(--akzent, inherit); }
 .formelhilfe .argumenttext { margin-top: 0.2rem; }
@@ -107,7 +107,7 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-zeichen { font-family: var(--mono); font-size: 12px; color: var(--leise); }
 .punkte-einheit { color: var(--leise); font-size: 12px; }
 .punkte-wert { width: 9rem; min-height: 24px; font-family: var(--mono); font-size: 12px; text-align: right; }
-.punkte-wert.ausserhalb { border-color: var(--warnung); background: #fff8e6; }
+.punkte-wert.ausserhalb { border-color: var(--warnung); background: var(--warn-grund); }
 .punkte-wert.folge { color: var(--leise); font-style: italic; }
 .punkte-wert.widerspricht { border-color: var(--fehler); }
 .punkte-wert.bestimmt::placeholder { color: var(--blass); }
@@ -159,7 +159,7 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .teilform-tabelle tr.verletzt td.wert { color: var(--warnung); font-weight: 600; }
 .teilform { display: flex; flex-direction: column; margin-bottom: 0.6rem; }
 .teilform-tabelle button.stern { border: 0; background: transparent; min-height: 22px; padding: 0 0.2rem; color: var(--blass); }
-.teilform-tabelle button.stern.an { color: #e3a008; }
+.teilform-tabelle button.stern.an { color: var(--orange); }
 .teilform-knoepfe button.klein { min-height: 22px; font-size: 12px; }
 .eigenschaft-feld.artanschluss-neu { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; margin-top: 0.6rem; }
 .kantenenden button.link { background: none; border: none; padding: 0; color: var(--akzent); text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; }

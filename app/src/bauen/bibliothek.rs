@@ -212,19 +212,20 @@ fn vorschau(w: &Bausteinwahl) -> Symbolbild {
 #[component]
 fn Symbolvorschau(wahl: Bausteinwahl, gross: bool) -> Element {
     let (b, h) = if gross { (88, 70) } else { (40, 32) };
+    // Farben als CSS-Variablen (hell/dunkel): darum `style`, SVG-Attribute kennen kein `var()`.
     if let Some(glieder) = &wahl.anschlussart {
         let farbe = crate::ebene::geometrie::artfarbe(wahl.name.als_str());
         let fluss = glieder.iter().any(|g| g.fluss);
         let fuellung = if fluss {
-            "#fff".to_owned()
+            "var(--grund)".to_owned()
         } else {
             farbe.clone()
         };
         return rsx! {
             svg { class: "bib-symbol bib-art", width: b, height: h, view_box: "-115 -95 230 190",
-                line { x1: -100, y1: 0, x2: -45, y2: 0, stroke: "{farbe}", stroke_width: 10 }
-                circle { cx: 0, cy: 0, r: 42, fill: "{fuellung}", stroke: "{farbe}", stroke_width: 14 }
-                circle { cx: 0, cy: 0, r: 12, fill: "{farbe}" }
+                line { x1: -100, y1: 0, x2: -45, y2: 0, style: "stroke: {farbe}", stroke_width: 10 }
+                circle { cx: 0, cy: 0, r: 42, style: "fill: {fuellung}; stroke: {farbe}", stroke_width: 14 }
+                circle { cx: 0, cy: 0, r: 12, style: "fill: {farbe}" }
             }
         };
     }
