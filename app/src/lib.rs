@@ -49,13 +49,12 @@ const STIL: &str = concat!(
 /// Das Symbol der App (aus `app/symbole/`, Quelle `wirknetz.svg`).
 const SYMBOL: &[u8] = include_bytes!("../symbole/256x256.png");
 
-/// Ob die Webview unter Wayland nativ läuft (`WIRKNETZ_WAYLAND=1`). Ohne den Schalter
-/// gilt die Vorgabe von Dioxus: `XWayland` und `WebKit` ohne DMA-BUF, weil das mit manchen
-/// Treibern sonst leer bleibt. Dieser Umweg kopiert aber jedes Bild über den Prozessor
-/// und kann Zoomen und Schwenken spürbar ruckeln lassen; mit dem Schalter zeichnet `WebKit`
-/// direkt über die Grafikkarte.
+/// Ob die Webview unter Wayland nativ läuft: ja, außer mit `WIRKNETZ_X11=1`. Dioxus würde
+/// sonst unter Wayland `XWayland` und `WebKit` ohne DMA-BUF erzwingen (ein Umweg für alte
+/// Treiber, der jedes Bild über den Prozessor kopiert und Zoomen und Schwenken ruckeln
+/// lässt). Ohne Wayland-Sitzung wählt GTK ohnehin X11.
 fn wayland_nativ() -> bool {
-    std::env::var_os("WIRKNETZ_WAYLAND").is_some_and(|w| w == "1")
+    std::env::var_os("WIRKNETZ_X11").is_none_or(|w| w != "1")
 }
 
 /// Startet die App: Einstellungen lesen, erstes Fenster öffnen. Kehrt erst zurück, wenn
