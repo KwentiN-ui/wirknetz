@@ -500,10 +500,7 @@ fn nutzer_der_groesse(q: &Quelltext, groesse: &str) -> Vec<String> {
     };
     m.bloecke()
         .iter()
-        .filter(|(_, b)| {
-            !matches!(b.inhalt(), wirknetz_kern::Inhalt::Katalogspalte { .. })
-                && b.ports().contains(&g)
-        })
+        .filter(|(id, b)| m.katalog_von(*id).is_none() && b.ports().contains(&g))
         .map(|(_, b)| b.name().to_owned())
         .collect()
 }

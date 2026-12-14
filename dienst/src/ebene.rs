@@ -369,8 +369,8 @@ impl Elemente<Modellebene> {
             bloecke: m
                 .bloecke()
                 .iter()
-                .filter(|(id, b)| {
-                    !matches!(b.inhalt(), Inhalt::Katalogspalte { .. })
+                .filter(|(id, _)| {
+                    m.katalog_von(*id).is_none()
                         && m.block_herkunft(*id).is_some_and(|h| h.pfad().is_empty())
                         && !m.ist_innenblock(*id)
                         && m.groesse_der_formel(*id).is_none()
@@ -429,9 +429,8 @@ impl Elemente<wirknetz_kern::Bausteinebene> {
             groessen: b.groessen().map(|(id, _)| id).collect(),
             bloecke: b
                 .bloecke()
-                .filter(|(id, k)| {
-                    !matches!(k.inhalt(), Inhalt::Katalogspalte { .. })
-                        && netz.groesse_der_formel(*id).is_none()
+                .filter(|(id, _)| {
+                    netz.katalog_von(*id).is_none() && netz.groesse_der_formel(*id).is_none()
                 })
                 .map(|(id, _)| id)
                 .collect(),

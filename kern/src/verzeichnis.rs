@@ -533,6 +533,27 @@ fn ist_namenszeichen(z: char) -> bool {
 /// die nicht mit einer Ziffer beginnen und nicht als Funktion aufgerufen werden. Ein Punkt
 /// der Skizze ohne ihren Namen davor (`P` in `inertia_x(S, P)`) ist keine Größe des Modells
 /// und fehlt.
+/// Die Stücke eines Texts außerhalb eckiger Klammern: `0.355[GPa]*b` gibt `0.355` und `*b`.
+fn ohne_einheiten(text: &str) -> Vec<&str> {
+    let mut stuecke = Vec::new();
+    let mut anfang = Some(0);
+    for (i, z) in text.char_indices() {
+        match z {
+            '[' => {
+                if let Some(a) = anfang.take() {
+                    stuecke.push(text.get(a..i).unwrap_or_default());
+                }
+            }
+            ']' => anfang = Some(i + 1),
+            _ => {}
+        }
+    }
+    if let Some(a) = anfang {
+        stuecke.push(text.get(a..).unwrap_or_default());
+    }
+    stuecke
+}
+
 pub(crate) fn namen_in(text: &str) -> Vec<&str> {
     let mut woerter = Vec::new();
     let mut anfang = None;
@@ -1461,11 +1482,19 @@ impl Verzeichnis {
         for (z, reihe) in gang(text) {
             match reihe {
                 Some(Reihenart::Katalog) => {
-                    let name = crate::lesen::tabellenzeile(z.inhalt).0;
+                    let (name, zellen) = crate::lesen::tabellenzeile(z.inhalt);
                     if let Some(k) = auswahl
                         && let Some(w) = self.wert_im_text(k, name)
                     {
                         self.vermerke(w, z.stelle(0, name));
+                    }
+                    // Eine Zelle mit Formel nennt Größen; Einheiten in `[...]` nicht.
+                    if let (Some(bereich), Some(zellen)) = (aktuell, zellen) {
+                        for zelle in crate::lesen::zellen_von(zellen) {
+                            for stueck in ohne_einheiten(zelle) {
+                                self.formel(bereich, &z, stueck);
+                            }
+                        }
                     }
                     continue;
                 }

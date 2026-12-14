@@ -231,6 +231,7 @@ fn hindernisname(h: &wirknetz_kern::Fragehindernis) -> Option<String> {
         | H::KeinNachweis { name }
         | H::UnbekannterPunkt { name }
         | H::UnbekannteAuswahl { name }
+        | H::UnbekannterName { name }
         | H::BekanntUndGesucht { name }
         | H::OptimiertUndGesucht { name }
         | H::OhneBereich { name }

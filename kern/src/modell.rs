@@ -976,6 +976,32 @@ pub fn katalogspalte_name(katalog: &str, spalte: &str) -> String {
     format!("{katalog} ({spalte})")
 }
 
+/// Die Zellen einer Spalte einer Variantentabelle, eine je Zeile.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Spalteninhalt {
+    /// Nur Zahlen, in der Einheit der Spaltengröße.
+    Werte(Vec<f64>),
+    /// Formeln über Größen des Modells (eine Zahl ist auch eine Formel).
+    Formeln(Vec<Ausdruck>),
+}
+
+impl Spalteninhalt {
+    /// Die Zahl der Zellen.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Werte(w) => w.len(),
+            Self::Formeln(f) => f.len(),
+        }
+    }
+
+    /// Ob die Spalte keine Zelle hat.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
 /// Ein Wert einer Datenreihe, wahlweise mit eigener Unschärfe.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Zelle {
@@ -2681,16 +2707,6 @@ impl ModellBauer {
         if spalten.is_empty() {
             return Err(ModellFehler::KatalogOhneSpalte { name: katalog });
         }
-        let mut gesehen = BTreeSet::new();
-        for &g in spalten {
-            let eintrag = self.pruefe_kennung(g)?;
-            if !gesehen.insert(g) {
-                return Err(ModellFehler::DoppelteKatalogspalte {
-                    katalog,
-                    groesse: eintrag.name.clone(),
-                });
-            }
-        }
         if zeilen.is_empty() {
             return Err(ModellFehler::AuswahlOhneZeile { name: katalog });
         }
@@ -2703,29 +2719,129 @@ impl ModellBauer {
                     gefunden: werte.len(),
                 });
             }
-            if werte.iter().any(|w| !w.is_finite()) {
+        }
+        self.pruefe_spalten(&katalog, spalten)?;
+        let namen = zeilen.iter().map(|(z, _)| z.clone()).collect();
+        let auswahl = self.auswahl(&katalog, namen)?;
+        let inhalte = spalten
+            .iter()
+            .enumerate()
+            .map(|(k, &g)| {
+                let werte = zeilen
+                    .iter()
+                    .map(|(_, w)| w.get(k).copied().unwrap_or(f64::NAN))
+                    .collect();
+                (g, Spalteninhalt::Werte(werte))
+            })
+            .collect();
+        self.spalten_zu_auswahl(auswahl, inhalte, einheiten)?;
+        Ok(auswahl)
+    }
+
+    /// Prüft die Spalten einer Tabelle: Kennungen dieses Modells, keine doppelt.
+    fn pruefe_spalten(&self, katalog: &str, spalten: &[GroesseId]) -> Result<(), ModellFehler> {
+        let mut gesehen = BTreeSet::new();
+        for &g in spalten {
+            let eintrag = self.pruefe_kennung(g)?;
+            if !gesehen.insert(g) {
+                return Err(ModellFehler::DoppelteKatalogspalte {
+                    katalog: katalog.to_owned(),
+                    groesse: eintrag.name.clone(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Gibt einer schon angelegten Auswahl ihre Spalten: Sie wird zur Variantentabelle mit
+    /// Spalten. Eine Spalte aus Zahlen wird ein Block [`Inhalt::Katalogspalte`], eine
+    /// Spalte mit Formeln ein Fallblock mit einem Fall `if Tabelle is Zeile: Spalte = Zelle`
+    /// je Zeile; beide heißen `Tabelle (spalte)` ([`katalogspalte_name`]). Die Zahlen stehen
+    /// in der Einheit der Spaltengröße, `einheiten` sind die Einheiten im Kopf, wie sie
+    /// dastehen (nur zum Zurückschreiben).
+    ///
+    /// # Errors
+    /// [`ModellFehler`] für eine fremde Kennung, keine oder eine doppelte Spalte, eine
+    /// Spalte mit falscher Zellenzahl, einen Wert, der nicht endlich ist, eine Auswahl, die
+    /// schon Spalten hat, oder einen Fallblock, der nicht passt (etwa Einheiten).
+    pub fn spalten_zu_auswahl(
+        &mut self,
+        auswahl: AuswahlId,
+        spalten: Vec<(GroesseId, Spalteninhalt)>,
+        einheiten: Vec<Option<Arc<str>>>,
+    ) -> Result<(), ModellFehler> {
+        let eintrag = self
+            .modell
+            .auswahlen
+            .get(auswahl)
+            .ok_or(ModellFehler::FremdeAuswahl { auswahl })?;
+        let katalog = eintrag.name.clone();
+        let zeilen = eintrag.zeilen.clone();
+        if spalten.is_empty() {
+            return Err(ModellFehler::KatalogOhneSpalte { name: katalog });
+        }
+        if self.modell.kataloge.iter().any(|k| k.auswahl == auswahl) {
+            return Err(ModellFehler::DoppelteAuswahl { name: katalog });
+        }
+        let ids: Vec<GroesseId> = spalten.iter().map(|(g, _)| *g).collect();
+        self.pruefe_spalten(&katalog, &ids)?;
+        for (_, inhalt) in &spalten {
+            if inhalt.len() != zeilen.len() {
+                return Err(ModellFehler::KatalogzeileUnvollstaendig {
+                    katalog,
+                    zeile: zeilen.get(inhalt.len()).cloned().unwrap_or_default(),
+                    erwartet: zeilen.len(),
+                    gefunden: inhalt.len(),
+                });
+            }
+            if let Spalteninhalt::Werte(werte) = inhalt
+                && werte.iter().any(|w| !w.is_finite())
+            {
                 return Err(ModellFehler::NichtEndlich);
             }
         }
-        let namen = zeilen.iter().map(|(z, _)| z.clone()).collect();
-        let auswahl = self.auswahl(&katalog, namen)?;
         let mut eintraege = Vec::with_capacity(spalten.len());
-        for (k, &groesse) in spalten.iter().enumerate() {
-            let werte: Arc<[f64]> = zeilen
-                .iter()
-                .map(|(_, w)| w.get(k).copied().ok_or(ModellFehler::NichtEndlich))
-                .collect::<Result<_, _>>()?;
+        for (groesse, inhalt) in spalten {
             let spalte = self.pruefe_kennung(groesse)?.name.clone();
-            let block = self.block_anlegen(
-                katalogspalte_name(&katalog, &spalte),
-                Inhalt::Katalogspalte {
-                    auswahl,
-                    groesse,
-                    werte,
-                },
-                None,
-                false,
-            )?;
+            let name = katalogspalte_name(&katalog, &spalte);
+            let block = match inhalt {
+                Spalteninhalt::Werte(werte) => self.block_anlegen(
+                    name,
+                    Inhalt::Katalogspalte {
+                        auswahl,
+                        groesse,
+                        werte: werte.into(),
+                    },
+                    None,
+                    false,
+                )?,
+                Spalteninhalt::Formeln(formeln) => {
+                    let faelle = formeln
+                        .into_iter()
+                        .zip(zeilen.iter())
+                        .enumerate()
+                        .map(|(zeile, (formel, zeilenname))| {
+                            crate::fall::Fall::neu(
+                                format!(
+                                    "if {katalog} is {}",
+                                    crate::zeilenname::geschrieben(zeilenname)
+                                ),
+                                crate::fall::Bedingung::Wenn {
+                                    vergleiche: Vec::new(),
+                                    ist: vec![Zeilenwahl { auswahl, zeile }],
+                                },
+                                Ausdruck::Groesse(groesse),
+                                formel,
+                            )
+                        })
+                        .collect();
+                    let faelle =
+                        Faelle::neu(faelle).map_err(|_| ModellFehler::AuswahlOhneZeile {
+                            name: katalog.clone(),
+                        })?;
+                    self.block_geprueft(name, Inhalt::Faelle(faelle))?
+                }
+            };
             eintraege.push((groesse, block));
         }
         let mut einheiten = einheiten;
@@ -2735,7 +2851,7 @@ impl ModellBauer {
             spalten: eintraege,
             einheiten,
         });
-        Ok(auswahl)
+        Ok(())
     }
 
     /// Legt einen Punkt an.
@@ -3533,12 +3649,18 @@ impl<E: Ebene> Modell<E> {
     /// Der Katalog, zu dem ein Block als Spalte gehört.
     #[must_use]
     pub fn katalog_von(&self, block: BlockId<E>) -> Option<&Katalog<E>> {
-        let Inhalt::Katalogspalte { auswahl, .. } = self.block(block)?.inhalt() else {
-            return None;
-        };
-        self.kataloge
-            .iter()
-            .find(|k| k.auswahl == *auswahl && k.spalten.iter().any(|(_, b)| *b == block))
+        match self.block(block)?.inhalt() {
+            Inhalt::Katalogspalte { auswahl, .. } => self
+                .kataloge
+                .iter()
+                .find(|k| k.auswahl == *auswahl && k.spalten.iter().any(|(_, b)| *b == block)),
+            // Eine Spalte mit Formeln ist ein Fallblock der Tabelle.
+            Inhalt::Faelle(_) => self
+                .kataloge
+                .iter()
+                .find(|k| k.spalten.iter().any(|(_, b)| *b == block)),
+            _ => None,
+        }
     }
 
     /// Name einer Auswahl oder ihre Kennung, für Meldungen.
