@@ -471,21 +471,6 @@ pub fn freie_zeile(zeilen: &[String]) -> String {
         .unwrap_or_default()
 }
 
-/// Bereich der neuen Größe eines Startwerts: Ohne Bereich nimmt wirknetz nur positive Werte.
-/// Null öffnet nach oben (`0..`), ein negativer Wert bekommt Platz um sich.
-#[must_use]
-pub fn startwert_bereich(zahl: Option<f64>) -> String {
-    match zahl {
-        Some(x) if x < 0.0 => {
-            let rand = (x.abs() * 10.0).max(10.0);
-            format!("{}..{}", -rand, rand)
-        }
-        Some(x) if x > 0.0 => String::new(),
-        Some(_) => "0..".to_owned(),
-        None => String::new(),
-    }
-}
-
 /// Dimension der Einheit einer Größe (leer heißt `1`).
 fn dimension_von(g: &protokoll::GroesseInfo) -> Option<wirknetz_einheit::Dimension> {
     let text = g.einheit.trim();
@@ -609,8 +594,6 @@ mod tests {
             katalog_aus_auswahl("W", &["S235".into()], "R_e"),
             "catalog W: R_e\n    S235: 1\n"
         );
-        assert_eq!(startwert_bereich(Some(0.0)), "0..");
-        assert_eq!(startwert_bereich(Some(-2.0)), "-20..20");
     }
 
     #[test]

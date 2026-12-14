@@ -780,26 +780,44 @@ fn eins(
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
-        Befehl::StartwertAnlegen {
+        Befehl::RandbedingungAnlegen {
             feld,
-            anfang,
-            angaben,
+            ordnung,
+            stelle,
+            rechts,
+            neu,
         } => {
-            let wunsch = angaben.name.trim();
-            let name = q
-                .freier_name(ebene, Elementart::Groesse, wunsch)
-                .ok_or_else(|| {
-                    abgelehnt(t!(
-                        format!("„{wunsch}“ ist kein gültiger Name"),
-                        format!("“{wunsch}” is not a valid name")
-                    ))
-                })?;
-            let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
-            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), None)
-                .map_err(|f| aus_kern(&f))?;
+            let feld = feld.trim();
+            let stelle = stelle.trim();
+            let mut rechts = rechts.trim().to_owned();
+            if feld.is_empty() || stelle.is_empty() || rechts.is_empty() {
+                return Err(abgelehnt(t!(
+                    "Die Bedingung braucht eine Stelle und eine rechte Seite",
+                    "The condition needs a position and a right-hand side"
+                )));
+            }
+            if let Some(angaben) = neu {
+                let wunsch = angaben.name.trim();
+                let name = q
+                    .freier_name(ebene, Elementart::Groesse, wunsch)
+                    .ok_or_else(|| {
+                        abgelehnt(t!(
+                            format!("„{wunsch}“ ist kein gültiger Name"),
+                            format!("“{wunsch}” is not a valid name")
+                        ))
+                    })?;
+                if rechts == wunsch {
+                    rechts.clone_from(&name);
+                }
+                let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
+                q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), None)
+                    .map_err(|f| aus_kern(&f))?;
+            }
+            let links = randstelle(feld, *ordnung, stelle);
             let block = [
-                t!(format!("Startwert {feld}"), format!("Initial value {feld}")),
-                t!("Startwert", "Initial value").to_owned(),
+                t!(format!("Rand {links}"), format!("Boundary {links}")),
+                t!(format!("Rand {feld}"), format!("Boundary {feld}")),
+                t!("Randbedingung", "Boundary condition").to_owned(),
             ]
             .into_iter()
             .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
@@ -811,11 +829,11 @@ fn eins(
             })?;
             let entwurf = Entwurf::Formel {
                 name: block,
-                formel: format!("{}({}) = {name}", feld.trim(), anfang.trim()),
+                formel: format!("{links} = {rechts}"),
             };
             q.fuege_entwurf_ein(ebene, &entwurf, None)
                 .map_err(|f| aus_kern(&f))?;
-            Ok(einzeln(q, Some(format!("groesse:{name}"))))
+            Ok(einzeln(q, Some(format!("groesse:{feld}"))))
         }
         Befehl::Verbinden {
             block,
@@ -2575,4 +2593,14 @@ fn katalog_aendern(
         angebote: Vec::new(),
         name: None,
     })
+}
+
+/// Die linke Seite einer Randbedingung: `w(a)`, `der(w)(a)` oder `der(w, n)(a)`.
+#[must_use]
+fn randstelle(feld: &str, ordnung: u8, stelle: &str) -> String {
+    match ordnung {
+        0 => format!("{feld}({stelle})"),
+        1 => format!("der({feld})({stelle})"),
+        n => format!("der({feld}, {n})({stelle})"),
+    }
 }

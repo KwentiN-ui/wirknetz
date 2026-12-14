@@ -10,6 +10,7 @@ pub mod katalog;
 pub mod meldungen;
 pub mod potenz;
 pub mod punkte;
+pub mod rand;
 pub mod saetze;
 pub mod stufen;
 pub mod teil;

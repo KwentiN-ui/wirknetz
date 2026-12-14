@@ -114,16 +114,22 @@ pub enum Befehl {
         /// Ort der Mitte.
         ort: Option<(i32, i32)>,
     },
-    /// Den Startwert eines Verlaufs anlegen: eine neue Größe (Wunschname in `angaben`; ist
-    /// er vergeben, der nächste freie) und den Block `feld(anfang) = neu`, in einem Schritt.
-    /// Gewählt ist danach die neue Größe (`groesse:name`).
-    StartwertAnlegen {
+    /// Eine Randbedingung eines Verlaufs anlegen: den Block `feld(stelle) = rechts`, mit
+    /// einer Ableitung `der(feld, ordnung)(stelle) = rechts`. Mit `neu` legt der Dienst im
+    /// selben Schritt die Größe der rechten Seite an (Wunschname in `neu`; ist er vergeben,
+    /// der nächste freie, und steht `rechts` genau auf dem Wunschnamen, auch dort).
+    /// Gewählt bleibt danach der Verlauf (`groesse:feld`).
+    RandbedingungAnlegen {
         /// Der Verlauf.
         feld: String,
-        /// Die Stelle, etwa die untere Grenze der Laufgröße (`0`).
-        anfang: String,
-        /// Die neue Größe.
-        angaben: Groessenangaben,
+        /// Ordnung der Ableitung, 0 für den Wert selbst.
+        ordnung: u8,
+        /// Die Stelle als Formel in der Einheit der Laufgröße, etwa `0`, `L` oder `L/2`.
+        stelle: String,
+        /// Die rechte Seite als Formel, etwa `v0` oder `0[m]`.
+        rechts: String,
+        /// Eine neue Größe für die rechte Seite.
+        neu: Option<Groessenangaben>,
     },
     /// Eine Größe an einen Block hängen (Abhängigkeit, Waage auf der linken Seite, Stärke
     /// mit Exponent 1) oder sie lösen.

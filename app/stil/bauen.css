@@ -38,7 +38,18 @@ button.aufklapper { align-self: flex-start; border: 0; background: none; padding
 .blocktext textarea { width: 100%; box-sizing: border-box; font-size: 12px; }
 .vorlagen { display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
 .blocktext-fuss { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
-.startwert .zeile { flex-wrap: nowrap; }
+.randbedingungen { display: flex; flex-direction: column; gap: 0.35rem; border-top: 1px solid var(--linie-leise); padding-top: 0.4rem; }
+.randbedingungen h4 { margin: 0; font-size: 13px; font-weight: 650; }
+.randbedingungen p.rest { margin: 0; font-size: 12px; }
+.randzeile { display: flex; flex-direction: column; gap: 0.15rem; }
+.randzeile button.blockname { align-self: flex-start; border: 0; background: none; padding: 0; min-height: 0; font-size: 11px; color: var(--leise); }
+.randzeile button.weg { border-color: transparent; background: none; color: var(--fehler); padding: 0 0.3rem; }
+.rand-neu { display: flex; flex-direction: column; gap: 0.3rem; background: var(--flaeche); border-radius: var(--r-klein); padding: 0.4rem; }
+.rand-neu .zeile { display: flex; align-items: center; gap: 0.25rem; min-width: 0; font-size: 13px; }
+.rand-neu .zeile > .formel-zeile { flex: 1; }
+.rand-neu select { font-size: 13px; min-width: 0; flex: 0 1 auto; }
+.rand-neu input.kurz { width: 4rem; flex: 1 1 3rem; min-width: 2.5rem; }
+.rand-neu .zeile > span.mono { white-space: nowrap; }
 
 /* Formelfeld mit Vorschlägen */
 .formelfeld { position: relative; flex: 1; min-width: 0; display: flex; }

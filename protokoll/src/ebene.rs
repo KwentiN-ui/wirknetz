@@ -1005,6 +1005,7 @@ mod tests {
                 formel: "b = 2*a".into(),
                 inhalt: Blockinhalt::Formel,
                 herkunft: Herkunft::direkt("B"),
+                randbedingung_fuer: Vec::new(),
             }),
             Ebenenelement::Auswahl(AuswahlInfo {
                 name: crate::AuswahlName::neu("W"),

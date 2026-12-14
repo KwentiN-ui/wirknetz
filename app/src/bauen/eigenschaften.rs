@@ -114,10 +114,23 @@ impl Karte {
             })
     }
 
-    /// Ob ein Element mit dieser Beschreibung (etwa „Startwert v“) im Bild steht.
+    /// Die Blöcke der Ebene, die den Verlauf `feld` an einzelnen Stellen lesen: seine
+    /// Randbedingungen, in der Reihenfolge des Bilds.
     #[must_use]
-    pub fn hat_beschreibung(&self, text: &str) -> bool {
-        self.groessen().iter().any(|g| g.beschreibung == text)
+    pub fn randbedingungen(&self, feld: &str) -> Vec<protokoll::BlockInfo> {
+        self.b()
+            .lage
+            .knoten
+            .iter()
+            .filter_map(|k| match &k.element {
+                Ebenenelement::Block(b)
+                    if b.randbedingung_fuer.iter().any(|g| g.als_str() == feld) =>
+                {
+                    Some(b.clone())
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// Auswahlen und Kataloge der Ebene.

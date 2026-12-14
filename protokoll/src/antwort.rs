@@ -253,6 +253,10 @@ pub struct BlockInfo {
     pub inhalt: Blockinhalt,
     /// Herkunft aus Teilen; ein Zusatzblock steht direkt in der Frage.
     pub herkunft: Herkunft,
+    /// Die Verläufe, die der Block an einzelnen Stellen liest (`w(L)`, `der(w)(0)`,
+    /// `jump(V, a)`): Für sie ist er eine Rand- oder Übergangsbedingung.
+    #[serde(default)]
+    pub randbedingung_fuer: Vec<GroesseName>,
 }
 
 impl Antwort {

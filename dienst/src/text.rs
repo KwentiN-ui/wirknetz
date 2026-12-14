@@ -268,12 +268,17 @@ pub(crate) fn block_angaben<E: Ebene>(
         | Inhalt::Gleichung { .. }
         | Inhalt::Ungleichung { .. } => Blockinhalt::Formel,
     };
+    let randbedingung_fuer = wirknetz_kern::feld::stellenfelder(block.inhalt())
+        .into_iter()
+        .map(|g| GroesseName::neu(name(g)))
+        .collect();
     Some(BlockInfo {
         name: Blockkennung::Modell(BlockName::neu(block.name())),
         form,
         formel,
         inhalt,
         herkunft,
+        randbedingung_fuer,
     })
 }
 
@@ -322,6 +327,7 @@ pub(crate) fn zusatz_info(modell: &Modell, block: &Zusatzblock) -> BlockInfo {
         formel,
         inhalt,
         herkunft: Herkunft::direkt(block.name()),
+        randbedingung_fuer: Vec::new(),
     }
 }
 
