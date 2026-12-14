@@ -215,22 +215,42 @@ pub fn wirkung(k: WirkungSchluessel) -> Option<Result<protokoll::WirkungAntwort,
     )
 }
 
-/// Schlüssel des Verlaufs über eine Auswahl.
-pub type WahlverlaufSchluessel = Option<(OrdnerZeiger, protokoll::WahlverlaufAnfrage, Ordnerstand)>;
+/// Schlüssel des Verlaufs über eine Auswahl: dazu der Griff für Fortschritt und Abbruch
+/// und eine Nummer, die nach einem Abbruch neu rechnen lässt.
+pub type WahlverlaufSchluessel = Option<(
+    OrdnerZeiger,
+    protokoll::WahlverlaufAnfrage,
+    Ordnerstand,
+    crate::arbeit::Fortschritt,
+    u32,
+)>;
 
-/// Der Verlauf über die Zeilen einer Auswahl.
+/// Warum ein Verlauf über eine Auswahl nichts zeigt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wahlfehler {
+    /// Auf Bitten der Ansicht abgebrochen.
+    Abgebrochen,
+    /// Die Frage oder Auswahl trägt nicht (Text des Dienstes).
+    Fehler(String),
+}
+
+/// Der Verlauf über die Zeilen einer Auswahl, mit Fortschritt je Zeile.
 #[must_use]
 pub fn wahlverlauf(
     k: WahlverlaufSchluessel,
-) -> Option<Result<protokoll::WahlverlaufAntwort, String>> {
-    let (ordner, anfrage, _) = k?;
-    Some(
-        ordner
-            .0
-            .bestand()
-            .wahlverlauf(&anfrage)
-            .map_err(|f| f.to_string()),
-    )
+) -> Option<Result<protokoll::WahlverlaufAntwort, Wahlfehler>> {
+    let (ordner, anfrage, _, fortschritt, _) = k?;
+    fortschritt.beginne();
+    let antwort = ordner
+        .0
+        .bestand()
+        .wahlverlauf_mit(&anfrage, &mut |fertig, alle| {
+            fortschritt.weiter(fertig, alle)
+        });
+    if fortschritt.abgebrochen() {
+        return Some(Err(Wahlfehler::Abgebrochen));
+    }
+    Some(antwort.map_err(|f| Wahlfehler::Fehler(f.to_string())))
 }
 
 /// Schlüssel einer Suche nach Größen oder Nachweisen.

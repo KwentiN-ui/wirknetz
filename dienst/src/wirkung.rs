@@ -95,6 +95,19 @@ impl Bestand {
         &self,
         anfrage: &WahlverlaufAnfrage,
     ) -> Result<WahlverlaufAntwort, FrageFehler> {
+        self.wahlverlauf_mit(anfrage, &mut |_, _| true)
+    }
+
+    /// Wie [`Bestand::wahlverlauf`], vor jeder Zeile mit `weiter(fertig, alle)`: Fortschritt
+    /// für lange Kataloge; `false` bricht ab.
+    ///
+    /// # Errors
+    /// Wie [`Bestand::wahlverlauf`]; abgebrochen als [`FrageFehler::Intern`].
+    pub fn wahlverlauf_mit(
+        &self,
+        anfrage: &WahlverlaufAnfrage,
+        weiter: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<WahlverlaufAntwort, FrageFehler> {
         let (
             Vorbereitet {
                 geladen,
@@ -105,15 +118,17 @@ impl Bestand {
         ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
         let modell = geladen.modell();
         let a = auswahl(modell, &anfrage.auswahl)?;
-        let verlauf = wirknetz_kern::wahlverlauf(&geprueft, &belegung, a).map_err(|f| match f {
-            VerlaufFehler::Ort(r) => rechen_fehler(&r),
-            VerlaufFehler::KeinEinfluss { .. } | VerlaufFehler::NichtBekannt { .. } => {
-                kein_nachbar(&Wirkungsquelle::Auswahl(anfrage.auswahl.clone()))
-            }
-            andere => FrageFehler::Intern {
-                text: andere.to_string(),
+        let verlauf = wirknetz_kern::wahlverlauf_mit(&geprueft, &belegung, a, weiter).map_err(
+            |f| match f {
+                VerlaufFehler::Ort(r) => rechen_fehler(&r),
+                VerlaufFehler::KeinEinfluss { .. } | VerlaufFehler::NichtBekannt { .. } => {
+                    kein_nachbar(&Wirkungsquelle::Auswahl(anfrage.auswahl.clone()))
+                }
+                andere => FrageFehler::Intern {
+                    text: andere.to_string(),
+                },
             },
-        })?;
+        )?;
         let mut t = Uebersetzer::neu(geladen, &geprueft);
         let gesucht = geprueft
             .gesucht()
@@ -126,6 +141,21 @@ impl Bestand {
             .map(|b| t.b(*b))
             .collect::<Result<Vec<_>, _>>()?;
         let alle = verlauf.punkte();
+        let erste_haltende = if geprueft.nachweise().is_empty() {
+            None
+        } else {
+            alle.iter()
+                .find(|p| {
+                    p.ergebnis().is_ok_and(|s| {
+                        s.nachweise()
+                            .iter()
+                            .map(nachweiswert)
+                            .all(|n| n.erfuellt() == Some(true))
+                    })
+                })
+                .map(|p| zeilenname(modell, a, p.zeile()))
+                .transpose()?
+        };
         let (von, bis) = fenster(alle.len(), verlauf.ort_index(), protokoll::HOECHSTENS);
         let punkte = alle
             .get(von..bis)
@@ -157,6 +187,7 @@ impl Bestand {
             punkte,
             gesamt: alle.len(),
             ort: verlauf.ort_index().saturating_sub(von),
+            erste_haltende,
             verzeichnis: t.verzeichnis(),
         })
     }
