@@ -35,7 +35,7 @@
 .werkzeug-meldungen li.fehler { background: #fde7ea; color: var(--fehler); }
 .werkzeug-meldungen li.hinweis { background: var(--flaeche); }
 .werkzeug-meldungen li.hervor { outline: 2px solid #e37400; }
-.werkzeug-liste { padding: 0.3rem 0.4rem; overflow: auto; }
+.werkzeug-liste { display: flex; flex-direction: column; gap: 0.5rem; overflow: auto; }
 .klein { font-size: 0.8rem; }
 
 .skizze-feld { position: absolute; left: 0; top: 0; right: 0; bottom: 0; touch-action: none; user-select: none; cursor: default; background: #fff; }
