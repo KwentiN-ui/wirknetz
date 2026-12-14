@@ -130,6 +130,10 @@ pub struct Bausteinwahl {
     /// Baustein ([`crate::Befehl::AnschlussAnlegen`]).
     #[serde(default)]
     pub anschlussart: Option<Vec<Artglied>>,
+    /// Ein Speicher (leitet einen Verlauf über eine geteilte Laufgröße wie `Time` ab):
+    /// Die Bibliothek zeigt ein Uhrzeichen.
+    #[serde(default)]
+    pub speicher: bool,
 }
 
 impl Bausteinwahl {
@@ -207,6 +211,10 @@ pub enum Ebenenelement {
         /// Teil, damit keiner übersehen wird.
         #[serde(default)]
         nachweise: usize,
+        /// Der Baustein ist ein Speicher (leitet einen Verlauf über eine geteilte
+        /// Laufgröße wie `Time` ab): Das Bild zeigt ein Uhrzeichen.
+        #[serde(default)]
+        speicher: bool,
     },
 }
 
@@ -1144,6 +1152,7 @@ mod tests {
                 name: TeilName::neu("s1"),
                 baustein: BausteinName::neu("Stufe"),
                 verwendungen: 2,
+                speicher: true,
                 gleichgesetzt: vec![Gleichsetzung {
                     innen: "n".into(),
                     aussen: GroesseName::neu("n2"),

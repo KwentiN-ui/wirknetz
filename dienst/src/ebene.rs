@@ -598,6 +598,9 @@ fn zeichne<E: Ebene>(
                     anschluesse,
                     symbol,
                     nachweise,
+                    speicher: modell
+                        .baustein(teil.baustein_id())
+                        .is_some_and(wirknetz_kern::Baustein::speicher),
                 },
                 zeilen: z,
                 bezug: Bezug::Teil(t),
@@ -1971,6 +1974,7 @@ impl Bestand {
                     beschreibung: String::new(),
                     symbol: symbolbild(b),
                     anschlussart: None,
+                    speicher: b.speicher(),
                 });
             }
             for art in m.anschlussarten() {
@@ -2058,6 +2062,7 @@ fn einsetzbar(
                 beschreibung: String::new(),
                 symbol: symbolbild(b),
                 anschlussart: None,
+                speicher: b.speicher(),
             }
         })
         .collect();
@@ -2084,6 +2089,7 @@ fn artwahl(
         aus,
         beschreibung: String::new(),
         symbol: None,
+        speicher: false,
         anschlussart: Some(
             art.glieder()
                 .iter()

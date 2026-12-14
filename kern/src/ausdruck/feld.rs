@@ -246,6 +246,15 @@ impl<E: Ebene> Feldknoten<E> {
                 .sum::<usize>()
     }
 
+    pub(super) fn abgeleitet(&self, ziel: &mut BTreeSet<GroesseId<E>>) {
+        if let Self::Ableitung { feld, .. } = self {
+            ziel.insert(*feld);
+        }
+        for teil in self.teile() {
+            teil.sammle_abgeleitete(ziel);
+        }
+    }
+
     pub(super) fn knoten(&self) -> usize {
         1 + self
             .teile()

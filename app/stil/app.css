@@ -773,3 +773,7 @@ th.spaltenkopf .kopf-beschreibung { font-weight: normal; font-size: 11px; color:
 .anfangswerte-liste li .beschreibung { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anfangswerte-liste li .zeichen { white-space: nowrap; }
 .anfangswerte .tipp { margin: 0.15rem 0 0; font-size: 0.85em; }
+/* Kleine Kurve statt Zahl an Verläufen über der Zeit (K9 C3) */
+.funkenkurve { fill: none; stroke: var(--steigt); stroke-width: 1.2; }
+.bib-uhr, .uhrzeichen { color: var(--leise); }
+svg .uhrzeichen { fill: var(--leise); font-size: 15px; }

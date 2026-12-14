@@ -207,6 +207,12 @@ pub fn FrageBild() -> Element {
             _ => Knotenwerte::new(),
         };
         werte::betone(&mut w, (z.betont)(), z.hervor.read().as_ref(), ort.as_ref());
+        // Mit Spanne: kleine Kurven statt Zahlen an Verläufen über der Zeit.
+        if lage.stand().is_some_and(|s| s.frage.spanne.is_some())
+            && let Some(a) = lage.gute()
+        {
+            werte::kurven(&mut w, &a, ort.as_ref());
+        }
         w
     });
     let mut an = z.an;
