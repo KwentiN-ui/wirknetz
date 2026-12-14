@@ -244,7 +244,7 @@ end
 
 question Cooling de "Wie weit kühlen die Körper in 100 s ab?" en "how far do the bodies cool down in 100 s?"
     span  Time = 0[s]..100[s]
-    known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W], cool.alpha = 5[W/(m^2*K)], cool.A = 1[m^2], c1.C = 300[J/K], c2.C = 200[J/K], c1.T_0 = 80[°C]
+    known inside.T0 = 20[°C], cool.alpha = 5[W/(m^2*K)], cool.A = 1[m^2], c1.C = 300[J/K], c2.C = 200[J/K], c1.T_0 = 80[°C]
     find  T_low, c2.T_0
     start Example
 end
