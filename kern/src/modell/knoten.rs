@@ -17,7 +17,7 @@ impl ModellBauer {
         &mut self,
         name: &str,
         art: &Arc<Anschlussart>,
-        beschreibung: Option<String>,
+        beschreibung: Option<crate::mehrsprachig::Beschreibung>,
     ) -> Result<usize, ModellFehler> {
         if self.modell.groesse_namen.contains_key(name) || self.buendel_platz(name).is_some() {
             return Err(ModellFehler::DoppelteGroesse {

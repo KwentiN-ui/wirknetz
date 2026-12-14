@@ -144,7 +144,7 @@ pub struct Buendel<E: Ebene> {
     /// Ob der Anschluss auf der Ebene seines Teils mit einem anderen verbunden ist.
     pub(crate) verbunden: bool,
     /// Die Beschreibung aus der Zeile `port`.
-    pub(crate) beschreibung: Option<String>,
+    pub(crate) beschreibung: Option<crate::mehrsprachig::Beschreibung>,
     /// Der Anschluss dieser Ebene, den die Zeile des Teils ihm übergibt (`f1.b` bei
     /// `part f2: Spring (a = f1.b)`, `a` für einen eigenen Anschluss).
     pub(crate) an: Option<String>,
@@ -197,10 +197,12 @@ impl<E: Ebene> Buendel<E> {
         !self.verbunden && self.art.hat_fluss()
     }
 
-    /// Die Beschreibung aus der Zeile `port`.
+    /// Die Beschreibung aus der Zeile `port`, in der Sprache von [`wirknetz_sprache::jetzt`].
     #[must_use]
     pub fn beschreibung(&self) -> Option<&str> {
-        self.beschreibung.as_deref()
+        self.beschreibung
+            .as_ref()
+            .map(crate::mehrsprachig::Beschreibung::jetzt)
     }
 
     /// Der Anschluss dieser Ebene, den die Zeile des Teils ihm übergibt (`f1.b` bei

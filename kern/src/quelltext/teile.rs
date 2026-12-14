@@ -610,7 +610,7 @@ impl Quelltext {
                 name: von_a.name().to_owned(),
             })?;
         let mut neue = Groesse::neu(name, von_a.einheit());
-        if let Some(beschreibung) = von_a.beschreibung() {
+        if let Some(beschreibung) = von_a.beschreibungen().cloned() {
             neue = neue.mit_beschreibung(beschreibung);
         }
         Ok(neue)

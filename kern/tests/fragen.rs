@@ -641,7 +641,7 @@ fn frage_setzen_und_zuruecklesen() {
     };
     let mut entwurf = Frageentwurf {
         name: "Leicht".to_owned(),
-        beschreibung: Some("Leichtesten Rücken finden".to_owned()),
+        beschreibung: Some("Leichtesten Rücken finden".into()),
         bekannt: paare(&[
             ("S", "50e3"),
             ("L", "0.2"),

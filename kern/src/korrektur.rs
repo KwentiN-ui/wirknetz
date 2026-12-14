@@ -100,6 +100,9 @@ pub enum Ersetzungsart {
     GrenzenTauschen,
     /// Die fehlenden Namen hinter dem Pfad einer `import`-Zeile: `: *` oder `: Baustein`.
     Importnamen,
+    /// Eine Sprachkennung einer Beschreibung setzen ([`crate::mehrsprachig`]): eine
+    /// unbekannte oder doppelte ersetzen, vor einem Text ohne Kennung eine einfügen.
+    Sprachkennung,
     /// Den Fluss eines offenen Anschlusses null setzen: ein Block hinter der Zeile des
     /// Teils ([`crate::anschlussart`]).
     FlussNull,
@@ -577,6 +580,7 @@ impl Verzeichnis {
         let s = fehler.stelle;
         let mut liste = Vec::new();
         match &fehler.ursache {
+            LeseUrsache::Beschreibung(f) => liste.extend(self.sprachkennungen(s, f)),
             LeseUrsache::EinheitLeer => liste.extend(self.einheit_eins(s.zeile)),
             LeseUrsache::BeschreibungOffen => liste.push(Self::schliessen(s, "\"")),
             LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {

@@ -143,7 +143,9 @@ pub(crate) fn entwurf_aus(
     let punkt = |w: &str| protokoll::dezimalpunkt(w.trim()).into_owned();
     let mut e = Frageentwurf {
         name: name.trim().to_owned(),
-        beschreibung: Some(beschreibung.trim().to_owned()).filter(|b| !b.is_empty()),
+        beschreibung: Some(beschreibung.trim())
+            .filter(|b| !b.is_empty())
+            .map(Into::into),
         ..Frageentwurf::default()
     };
     // Eine Größe über einem Bereich steht im Text nur unter `bereich`, ihr Wert in der
