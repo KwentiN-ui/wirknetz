@@ -22,6 +22,7 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
+use crate::anschlussart::{Anschlussart, CONNECTOR, FLOW, Glied, gleiche_art};
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::Sicht;
 use crate::bild::RohBild;
@@ -166,6 +167,48 @@ pub enum BausteinFehler {
         innen: String,
         /// Name der Größe außen.
         aussen: String,
+    },
+    /// In einer Anschlussart steht etwas anderes als `quantity` und `flow`.
+    VerbotenInArt {
+        /// Das Schlüsselwort.
+        wort: String,
+        /// Die Art.
+        art: String,
+    },
+    /// `flow` steht außerhalb einer Anschlussart.
+    FlussAusserhalbArt,
+    /// `port a: Art` nennt eine Art, die es nicht gibt (oder die die Datei nicht sieht).
+    UnbekannteArt {
+        /// Der Name der Art.
+        name: String,
+    },
+    /// Ein Fluss hat einen positiven Bereich; Flüsse haben immer ein Vorzeichen.
+    FlussPositiv {
+        /// Das Glied.
+        name: String,
+    },
+    /// Eine Übergabe verbindet zwei Anschlüsse verschiedener Art.
+    ArtUngleich {
+        /// Das Teil.
+        teil: Box<str>,
+        /// Anschluss im Baustein.
+        innen: Box<str>,
+        /// Anschluss außen.
+        aussen: Box<str>,
+        /// Die Arten innen und außen.
+        arten: Box<[String; 2]>,
+    },
+    /// Eine Übergabe verbindet einen Anschluss mit Art und etwas ohne diese Art (eine
+    /// Größe oder einen tieferen Pfad).
+    KeinBuendel {
+        /// Das Teil.
+        teil: Box<str>,
+        /// Anschluss im Baustein.
+        innen: Box<str>,
+        /// Was außen steht.
+        aussen: Box<str>,
+        /// Die Art des Anschlusses innen.
+        art: Box<str>,
     },
 }
 
@@ -319,6 +362,49 @@ impl fmt::Display for BausteinFehler {
                     "have different value sets"
                 ),
             ),
+            Self::VerbotenInArt { wort, art } => schreibe!(
+                f,
+                "\"{wort}\" ist in der Anschlussart \"{art}\" nicht erlaubt, dort stehen nur `quantity` und `flow`",
+                "\"{wort}\" is not allowed in connector \"{art}\", only `quantity` and `flow` go there"
+            ),
+            Self::FlussAusserhalbArt => schreibe!(
+                f,
+                "`flow` gibt es nur in einer Anschlussart (connector … end); im Baustein heißt die Zeile `port` oder `quantity`",
+                "`flow` only exists in a connector (connector … end); in a component the line is called `port` or `quantity`"
+            ),
+            Self::UnbekannteArt { name } => schreibe!(
+                f,
+                "Anschlussart \"{name}\" gibt es nicht; anlegen mit connector {name} … end oder holen mit import \"datei.wn\": {name}",
+                "connector \"{name}\" does not exist; define it with connector {name} … end or get it with import \"file.wn\": {name}"
+            ),
+            Self::FlussPositiv { name } => schreibe!(
+                f,
+                "Fluss \"{name}\" hat einen positiven Bereich; ein Fluss hat immer ein Vorzeichen, ohne Bereich gilt ..",
+                "flow \"{name}\" has a positive range; a flow is always signed, without a range .. applies"
+            ),
+            Self::ArtUngleich {
+                teil,
+                innen,
+                aussen,
+                arten,
+            } => {
+                let [art_innen, art_aussen] = arten.as_ref();
+                schreibe!(
+                    f,
+                    "Teil \"{teil}\": {teil}.{innen} ist ein {art_innen}, {aussen} ein {art_aussen}; verbinden lassen sich nur Anschlüsse gleicher Art",
+                    "part \"{teil}\": {teil}.{innen} is a {art_innen}, {aussen} a {art_aussen}; only connectors of the same kind can be connected"
+                )
+            }
+            Self::KeinBuendel {
+                teil,
+                innen,
+                aussen,
+                art,
+            } => schreibe!(
+                f,
+                "Teil \"{teil}\": {teil}.{innen} ist ein Anschluss der Art {art}, {aussen} ist keiner; einzelne Glieder verbindet {innen}.Glied = …",
+                "part \"{teil}\": {teil}.{innen} is a connector of kind {art}, {aussen} is not; single members are connected with {innen}.member = …"
+            ),
         }
     }
 }
@@ -354,6 +440,28 @@ pub(crate) struct RohBaustein<'a> {
     /// Der Baustein hat einen Fehler in seiner Gliederung (Kopf, `end`, Verbotenes, Kreis)
     /// und wird nicht verwendet.
     pub(crate) kaputt: bool,
+    /// Baustein (`component`) oder Anschlussart (`connector`).
+    pub(crate) art: Rohart,
+}
+
+/// Was zwischen Kopf und `end` steht: ein Baustein oder eine Anschlussart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rohart {
+    /// `component … end`.
+    Baustein,
+    /// `connector … end` ([`crate::anschlussart`]).
+    Anschlussart,
+}
+
+impl Rohart {
+    /// Die Art zum Schlüsselwort der Kopfzeile.
+    pub(crate) fn von(wort: &str) -> Option<Self> {
+        match wort {
+            "component" => Some(Self::Baustein),
+            CONNECTOR => Some(Self::Anschlussart),
+            _ => None,
+        }
+    }
 }
 
 /// Die Datei, aufgeteilt in Bausteine und die Zeilen des Modells selbst.
@@ -369,8 +477,18 @@ pub(crate) struct Gliederung<'a> {
 }
 
 /// Was in einem Baustein nicht stehen darf.
-pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
-    ["component", "point", "data", "uncertainty", "row", "import"];
+pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 7] = [
+    "component",
+    CONNECTOR,
+    "point",
+    "data",
+    "uncertainty",
+    "row",
+    "import",
+];
+
+/// Was in einer Anschlussart stehen darf.
+pub(crate) const ERLAUBT_IN_ART: [&str; 2] = ["quantity", FLOW];
 
 /// Die Abschnitte, die bis zu ihrem `end` reichen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -454,7 +572,7 @@ fn nimm_abschnittszeile<'a>(
         unerwartet(sammler)?;
         return Ok(true);
     };
-    if wort_normal == "component" {
+    if Rohart::von(wort_normal).is_some() {
         *offen = None;
         sammler.melde(roh(kopf.wort, art.ende_fehlt()))?;
         return Ok(false);
@@ -504,7 +622,7 @@ pub(crate) fn gliedere<'a>(
             if let Some((baustein, _)) = &mut offen {
                 baustein.ende = zeile.nummer;
             }
-            if matches!(wort_normal, "component" | FRAGE) {
+            if Rohart::von(wort_normal).is_some() || wort_normal == FRAGE {
                 sammler.melde(roh(frage.kopf.wort, FragenFehler::EndeFehlt))?;
                 frage.kaputt = true;
                 if zaehlt {
@@ -536,7 +654,7 @@ pub(crate) fn gliedere<'a>(
             if let Some((baustein, _)) = &mut offen {
                 baustein.ende = zeile.nummer;
             }
-            if wort_normal == "component" {
+            if Rohart::von(wort_normal).is_some() {
                 // Ohne `end` endet der Abschnitt vor dem nächsten Baustein.
                 werkzeug.kaputt = true;
                 sammler.melde(roh(
@@ -658,7 +776,8 @@ pub(crate) fn gliedere<'a>(
                     gliederung.bausteine.push(baustein);
                 }
             }
-            ("component", None) => {
+            (kopfwort, None) if Rohart::von(kopfwort).is_some() => {
+                let art = Rohart::von(kopfwort).unwrap_or(Rohart::Baustein);
                 let (name, name_stueck, mut kaputt) = match baustein_name(zeile) {
                     Ok((name, stueck)) => (name, stueck, false),
                     Err(fehler) => {
@@ -686,13 +805,26 @@ pub(crate) fn gliedere<'a>(
                         symbol: RohBild::default(),
                         werkzeuge: Vec::new(),
                         kaputt,
+                        art,
                     },
                     doppelt,
                 ));
             }
             (_, Some((mut baustein, doppelt))) => {
                 baustein.ende = zeile.nummer;
-                if VERBOTEN_IM_BAUSTEIN.contains(&wort_normal) {
+                if baustein.art == Rohart::Anschlussart && !ERLAUBT_IN_ART.contains(&wort_normal) {
+                    baustein.kaputt = true;
+                    sammler.melde(roh(
+                        zeile.wort,
+                        BausteinFehler::VerbotenInArt {
+                            wort: zeile.wort.to_owned(),
+                            art: baustein.name.clone(),
+                        },
+                    ))?;
+                } else if baustein.art == Rohart::Baustein && wort_normal == FLOW {
+                    baustein.kaputt = true;
+                    sammler.melde(roh(zeile.wort, BausteinFehler::FlussAusserhalbArt))?;
+                } else if VERBOTEN_IM_BAUSTEIN.contains(&wort_normal) {
                     baustein.kaputt = true;
                     sammler.melde(roh(
                         zeile.wort,
@@ -706,6 +838,7 @@ pub(crate) fn gliedere<'a>(
                 }
                 offen = Some((baustein, doppelt));
             }
+            (FLOW, None) => sammler.melde(roh(zeile.wort, BausteinFehler::FlussAusserhalbArt))?,
             (_, None) => gliederung.wurzel.push(*zeile),
         }
     }
@@ -742,6 +875,88 @@ pub(crate) fn gliedere<'a>(
         }
     }
     Ok(gliederung)
+}
+
+/// Liest eine Anschlussart: Zeilen `quantity` und `flow`. Ein Fluss ohne Bereich bekommt
+/// `..`, einer mit positivem Bereich ist ein Fehler. `None`, wenn eine Zeile fehlerhaft ist
+/// (gemeldet).
+pub(crate) fn lies_art(
+    roh: &RohBaustein<'_>,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<Option<Anschlussart>, Abbruch> {
+    if let Some(kopf) = roh.symbol.kopf {
+        sammler.melde(crate::lesen::roh(
+            kopf.wort,
+            BausteinFehler::VerbotenInArt {
+                wort: kopf.wort.to_owned(),
+                art: roh.name.clone(),
+            },
+        ))?;
+        return Ok(None);
+    }
+    if let Some(w) = roh.werkzeuge.first() {
+        sammler.melde(crate::lesen::roh(
+            w.kopf.wort,
+            BausteinFehler::VerbotenInArt {
+                wort: w.kopf.wort.to_owned(),
+                art: roh.name.clone(),
+            },
+        ))?;
+        return Ok(None);
+    }
+    // Ein eigener Bauer prüft Namen, Einheiten und Doppelte wie bei Größen.
+    let mut pruefer = ModellBauer::neu();
+    let mut glieder = Vec::new();
+    let mut heil = true;
+    for zeile in &roh.zeilen {
+        let fluss = zeile.wort == FLOW;
+        let ergebnis = crate::lesen::lies_groesse_teile(zeile.rest).and_then(|(groesse, teile)| {
+            if let Some((_, stueck)) = teile.lauf {
+                return Err(crate::lesen::roh(
+                    stueck,
+                    crate::modell::ModellFehler::Feld(Box::new(
+                        crate::feld::FeldFehler::FeldAlsAnschluss {
+                            feld: teile.name.to_owned(),
+                        },
+                    )),
+                ));
+            }
+            if let Some(formel) = teile.formel {
+                return Err(crate::lesen::roh(
+                    formel,
+                    LeseUrsache::UnerwarteterText {
+                        text: formel.to_owned(),
+                    },
+                ));
+            }
+            let groesse = match (fluss, groesse.bereich()) {
+                (true, None) => groesse.mit_bereich(Bereich::frei()),
+                (true, Some(b)) if b.wertart() == Wertart::Positiv => {
+                    return Err(crate::lesen::roh(
+                        teile.bereich().unwrap_or(teile.name),
+                        BausteinFehler::FlussPositiv {
+                            name: teile.name.to_owned(),
+                        },
+                    ));
+                }
+                _ => groesse,
+            };
+            let id = pruefer
+                .groesse(groesse)
+                .map_err(|f| crate::lesen::roh(teile.stueck_fuer(&f), f))?;
+            Ok(id)
+        });
+        match sammler.element(zeile, ergebnis)? {
+            Some(id) => {
+                if let Some(g) = pruefer.groesse_von(id) {
+                    glieder.push(Glied::neu(g.clone(), fluss));
+                }
+            }
+            None => heil = false,
+        }
+    }
+    let fundort = sammler.fundort(roh.name_stueck, roh.zeile, roh.ende);
+    Ok(heil.then(|| Anschlussart::neu(&roh.name, glieder, fundort)))
 }
 
 /// Legt einen geschlossenen Werkzeugabschnitt in den offenen Baustein oder ins Modell.
@@ -955,6 +1170,10 @@ pub(crate) struct Vorlagen {
     /// Die fehlerfrei gelesenen Bausteine in der Reihenfolge des Lesens.
     liste: TypVec<BausteinId, Baustein>,
     sicht: Sicht,
+    /// Die fehlerfrei gelesenen Anschlussarten, nach Namen.
+    arten: HashMap<String, Arc<Anschlussart>>,
+    /// Dieselben in der Reihenfolge des Lesens.
+    arten_liste: Vec<Arc<Anschlussart>>,
 }
 
 impl Vorlagen {
@@ -967,7 +1186,39 @@ impl Vorlagen {
                 .collect(),
             liste: TypVec::neu(),
             sicht,
+            arten: HashMap::new(),
+            arten_liste: Vec::new(),
         }
+    }
+
+    /// Legt eine fehlerfrei gelesene Anschlussart ab.
+    pub(crate) fn art_ablegen(&mut self, art: Anschlussart) {
+        let art = Arc::new(art);
+        self.arten.insert(art.name().to_owned(), Arc::clone(&art));
+        self.arten_liste.push(art);
+    }
+
+    /// Die Anschlussart `name`, wie die Datei `datei` sie sieht: eine eigene (an jeder
+    /// Stelle der Datei) oder eine importierte. Eine fehlerhafte gilt als unbekannt.
+    pub(crate) fn finde_art(
+        &self,
+        name: &str,
+        datei: Datei,
+    ) -> Result<&Arc<Anschlussart>, BausteinFehler> {
+        let name = gefaltet(name.trim());
+        let unbekannt = || BausteinFehler::UnbekannteArt {
+            name: name.to_string(),
+        };
+        let (ort, _, _) = self.bausteine.get(name.as_ref()).ok_or_else(unbekannt)?;
+        if !self.sicht.sieht(datei, *ort, &name) {
+            return Err(unbekannt());
+        }
+        self.arten.get(name.as_ref()).ok_or_else(unbekannt)
+    }
+
+    /// Die gelesenen Anschlussarten in der Reihenfolge des Lesens.
+    pub(crate) fn arten(&self) -> Vec<Arc<Anschlussart>> {
+        self.arten_liste.clone()
     }
 
     /// Legt die gelesene Vorlage eines Bausteins mit seiner Stelle ab und gibt ihm die
@@ -1058,9 +1309,17 @@ pub(crate) fn lies_teil<'a>(
     let mut gebunden: Vec<Option<GroesseId>> = vec![None; netz.groessen().len()];
     let mut gebunden_wahl: Vec<Option<AuswahlId>> = vec![None; netz.auswahlen().len()];
     let mut stellen = Vec::new();
+    // Verbundene Anschlüsse mit Art: Platz außen, Platz des eigenen Bündels der Vorlage.
+    let mut verbunden: Vec<(usize, usize)> = Vec::new();
     for bindung in kopf.bindungen() {
         let (paar, innen, aussen) = bindung?;
         stellen.push((Arc::from(gefaltet(innen).as_ref()), karten.stelle(paar)));
+        if let Some(innen_platz) = eigenes_buendel(netz, innen) {
+            let platz = binde_buendel(&name, innen_platz, aussen, netz, bauer, &mut gebunden)
+                .map_err(|f| roh(paar, f))?;
+            verbunden.push((platz, innen_platz));
+            continue;
+        }
         if let Some(innen_id) = netz.auswahl_id(innen) {
             binde_auswahl(&name, innen_id, aussen, netz, bauer, &mut gebunden_wahl).map_err(
                 |f| {
@@ -1167,13 +1426,93 @@ pub(crate) fn lies_teil<'a>(
         },
     );
     bauer.uebergabestellen(teil, stellen);
-    bauer
+    let erster = bauer
         .setze_ein(vorlage, teil, &name, &gebunden, &gebunden_wahl)
         .map_err(|f| {
             *verdorben = true;
             roh(kopf.name, f)
         })?;
+    for (aussen, innen) in verbunden {
+        bauer.verbinde(aussen, erster + innen);
+    }
     Ok(())
+}
+
+/// Der Platz des eigenen Anschlusses mit Art `name` in der Vorlage (nicht eines ihrer
+/// Teile).
+fn eigenes_buendel(netz: &Modell<Bausteinebene>, name: &str) -> Option<usize> {
+    let name = gefaltet(name.trim());
+    netz.buendel()
+        .iter()
+        .position(|b| b.teil().is_none() && b.name() == name.as_ref())
+}
+
+/// Bindet den eigenen Anschluss mit Art am Platz `innen` der Vorlage an den Anschluss
+/// `aussen` derselben Art: einen eigenen der Ebene (`a`) oder den eines Teils (`f1.b`).
+/// Die Glieder ohne Fluss werden gleichgesetzt; gibt den Platz außen.
+fn binde_buendel(
+    teil: &str,
+    innen: usize,
+    aussen: &str,
+    netz: &Modell<Bausteinebene>,
+    bauer: &ModellBauer,
+    gebunden: &mut [Option<GroesseId>],
+) -> Result<usize, BausteinFehler> {
+    let Some(ib) = netz.buendel().get(innen) else {
+        return Err(BausteinFehler::GleichsetzenInnenUnbekannt {
+            teil: teil.into(),
+            name: aussen.to_owned(),
+        });
+    };
+    let aussen_name = gefaltet(aussen.trim());
+    // Von außen nur eine Ebene tief: ein eigener Anschluss oder der eines Teils.
+    let platz = (aussen_name.matches('.').count() <= 1)
+        .then(|| bauer.buendel_platz(&aussen_name))
+        .flatten();
+    let Some((platz, ab)) = platz.and_then(|p| Some((p, bauer.buendel_an(p)?))) else {
+        if bauer.groesse_id(&aussen_name).is_none() && bauer.buendel_platz(&aussen_name).is_none() {
+            return Err(BausteinFehler::GleichsetzenAussenUnbekannt {
+                teil: teil.into(),
+                name: aussen.trim().to_owned(),
+            });
+        }
+        return Err(BausteinFehler::KeinBuendel {
+            teil: teil.into(),
+            innen: ib.name().into(),
+            aussen: aussen.trim().into(),
+            art: ib.art().name().into(),
+        });
+    };
+    if !gleiche_art(ib.art(), ab.art()) {
+        return Err(BausteinFehler::ArtUngleich {
+            teil: teil.into(),
+            innen: ib.name().into(),
+            aussen: aussen.trim().into(),
+            arten: Box::new([ib.art().name().to_owned(), ab.art().name().to_owned()]),
+        });
+    }
+    for ((glied, innen_id), aussen_id) in ib
+        .art()
+        .glieder()
+        .iter()
+        .zip(ib.glieder())
+        .zip(ab.glieder())
+    {
+        if glied.ist_fluss() {
+            continue;
+        }
+        let Some(platz) = gebunden.get_mut(innen_id.nummer()) else {
+            continue;
+        };
+        if platz.is_some() {
+            return Err(BausteinFehler::InnenDoppelt {
+                teil: teil.into(),
+                name: ib.name().to_owned(),
+            });
+        }
+        *platz = Some(*aussen_id);
+    }
+    Ok(platz)
 }
 
 /// Bindet die Auswahl `innen` des Bausteins an die Auswahl `aussen`: Beide brauchen

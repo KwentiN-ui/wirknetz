@@ -857,7 +857,7 @@ fn forme(text: &str) -> Form {
         }
     };
     match art {
-        "quantity" | "port" | "domain" => {
+        "quantity" | "port" | "domain" | crate::anschlussart::FLOW => {
             groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into()))
         }
         "block" => benannt().map_or(Form::Wie, |(kopf, nach)| {
@@ -880,7 +880,7 @@ fn forme(text: &str) -> Form {
         "part" => benannt()
             .and_then(|(kopf, nach)| Some(mit(kopf, teil(nach)?)))
             .unwrap_or(Form::Wie),
-        "component" | "end" => mit(wort.to_owned(), woerter(rest)),
+        "component" | crate::anschlussart::CONNECTOR | "end" => mit(wort.to_owned(), woerter(rest)),
         crate::bibliothek::IMPORT => match crate::bibliothek::zerlege_import(rest) {
             Ok(crate::bibliothek::Importzeile {
                 pfad,
