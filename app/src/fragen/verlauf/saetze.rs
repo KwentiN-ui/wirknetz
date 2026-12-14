@@ -1,12 +1,12 @@
-//! Der Verlauf in Worten und Zahlen: Sätze zu Tragweite, Übergängen, Fallwechseln und
-//! Enden, die Zahlentabelle. Rein, ohne Ansicht.
+//! Der Verlauf in Worten: Sätze zu Tragweite, Übergängen, Fallwechseln und Enden (als
+//! Tooltips an den Marken und als Hinweise im JSON-Export). Rein, ohne Ansicht.
 
 use protokoll::{
     Abstand, AmRand, Fallwechsel, FrageFehler, GroesseName, Kreuzung, Nachweiswert, Rand, Richtung,
     Stelle, Tragweitengrenze, VerlaufAntwort, VerlaufEnde,
 };
 
-use super::szene::{mass_von, mass_x, sprung, titel, ueber_menge};
+use super::szene::{mass_von, sprung, ueber_menge};
 use crate::diagramm::Mass;
 use crate::format::{self, knapp, kurz};
 
@@ -207,13 +207,6 @@ impl Grenzmass {
         match self {
             Self::Auslastung => t!("Auslastung 1", "utilisation 1"),
             Self::Abstand => t!("Abstand null", "margin zero"),
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Auslastung => t!("Auslastung", "Utilisation"),
-            Self::Abstand => t!("Abstand", "Margin"),
         }
     }
 }
@@ -480,210 +473,14 @@ pub fn kippt_zwischen(a: f64, b: f64) -> String {
     )
 }
 
-/// Erklärung unter dem Bild.
-pub fn legende(menge: bool) -> &'static str {
-    if menge {
-        t!(
-            "Punkte: die erlaubten Werte von x, dünn gestrichelt verbunden; zwischen ihnen gibt es keine Werte. Großer Punkt: Ort, waagerecht ziehbar, rastet auf die Werte. Rot getönt: ein Nachweis ist verletzt. Senkrecht: ein Nachweis kippt zwischen zwei Werten. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen.",
-            "Points: the allowed values of x, joined by thin dashes; there are no values between them. Large point: location, draggable horizontally, snaps to the values. Red tint: a check fails. Vertical: a check tips between two values. Axes logarithmic for positive quantities, linear for signed quantities."
-        )
-    } else {
-        t!(
-            "Linie: Verlauf. Gestrichelt: Kurzform mit dem Einfluss am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform. Rot getönt: ein Nachweis ist verletzt. Senkrecht: Grenze eines Nachweises (Auslastung 1 oder Abstand null); blau gestrichelt: Fallwechsel, dort gilt eine andere Gleichung, eine Lücke in der Linie ist ein Sprung. Blass: Verlauf vor dem Verstellen einer anderen Größe. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen.",
-            "Line: plot. Dashed: short form with the influence at the location. Point: location, draggable horizontally. Shaded: reach of the short form. Red tint: a check fails. Vertical: limit of a check (utilisation 1 or margin zero); blue dashed: case change, a different equation holds there, a gap in the line is a jump. Faint: plot before another quantity was changed. Axes logarithmic for positive quantities, linear for signed quantities."
-        )
-    }
-}
-
-/// Einflüsse der k-ten Gesuchten je Punkt im Maß ihres Satzes, mit Kopf nach der Form am
-/// Ort.
-pub fn einfluss_spalte(v: &VerlaufAntwort, k: usize, gesucht: &GroesseName) -> (Vec<f64>, String) {
-    let (bereich_x, einheit_x, einheit_z) = einheiten(v, gesucht);
-    let werte = v
-        .punkte
-        .iter()
-        .filter_map(|p| {
-            p.einfluesse
-                .get(k)
-                .map(|e| e.wert * format::mass_faktor(e.form, bereich_x))
-        })
-        .collect();
-    let form_am_ort = v
-        .punkte
-        .get(v.ort)
-        .and_then(|p| p.einfluesse.get(k))
-        .map(|e| e.form);
-    let kopf = match form_am_ort {
-        Some(protokoll::Wirkform::Exponent) | None => t!(
-            format!("Exponent über {}", v.ueber),
-            format!("Exponent over {}", v.ueber)
-        ),
-        Some(f) => t!(
-            format!(
-                "über {} ({})",
-                v.ueber,
-                format::mass_zusatz(f, bereich_x, einheit_x, einheit_z).trim()
-            ),
-            format!(
-                "over {} ({})",
-                v.ueber,
-                format::mass_zusatz(f, bereich_x, einheit_x, einheit_z).trim()
-            )
-        ),
-    };
-    (werte, kopf)
-}
-
-/// Höchstzahl der Zeilen der Zahlentabelle; die Kurve zeigt alle Punkte.
-pub const TABELLE_ZEILEN: usize = 41;
-
-/// Zeilen der Tabelle: jede n-te vom Ort aus, dazu Ort und beide Enden, höchstens
-/// [`TABELLE_ZEILEN`]. Gibt n und die Indizes aufsteigend.
-pub fn zeilen_auswahl(anzahl: usize, ort: usize) -> (usize, Vec<usize>) {
-    if anzahl <= TABELLE_ZEILEN {
-        return (1, (0..anzahl).collect());
-    }
-    // Vom Ort aus je Seite höchstens (anzahl - 1) / jede Zeilen, mit den Enden zusammen
-    // höchstens TABELLE_ZEILEN.
-    let jede = (anzahl - 1).div_ceil(TABELLE_ZEILEN - 3);
-    let indizes = (0..anzahl)
-        .filter(|&i| i == 0 || i + 1 == anzahl || i.abs_diff(ort) % jede == 0)
-        .collect();
-    (jede, indizes)
-}
-
-/// Die Zahlentabelle eines Verlaufs.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Tabelle {
-    /// Spaltenköpfe.
-    pub koepfe: Vec<String>,
-    /// Zeilen: Index des Punkts und Zellen.
-    pub zeilen: Vec<(usize, Vec<String>)>,
-    /// Hinweis zur Auswahl der Zeilen.
-    pub hinweis: String,
-}
-
-/// Die Zahlentabelle der k-ten Gesuchten.
-#[must_use]
-pub fn tabelle(v: &VerlaufAntwort, k: usize) -> Tabelle {
-    let Some(gesucht) = v.gesucht.get(k) else {
-        return Tabelle::default();
-    };
-    let ohne = |werte: Vec<f64>| -> Vec<String> {
-        format::spalte(&werte.into_iter().map(|w| (w, None)).collect::<Vec<_>>())
-    };
-    let mut spalten: Vec<Vec<String>> = Vec::new();
-    let mut koepfe = Vec::new();
-    if mass_x(v) == Mass::Log && !ueber_menge(v) {
-        spalten.push(ohne(
-            v.punkte
-                .iter()
-                .map(|p| p.stelle.faktor().unwrap_or(f64::NAN))
-                .collect(),
-        ));
-        koepfe.push(t!("Faktor", "Factor").to_owned());
-    }
-    spalten.push(ohne(v.punkte.iter().map(|p| p.x).collect()));
-    spalten.push(ohne(
-        v.punkte
-            .iter()
-            .map(|p| p.werte.get(k).copied().unwrap_or(f64::NAN))
-            .collect(),
-    ));
-    let (einfluesse, kopf_einfluss) = einfluss_spalte(v, k, gesucht);
-    spalten.push(ohne(einfluesse));
-    koepfe.extend([
-        titel(&v.verzeichnis, &v.ueber),
-        titel(&v.verzeichnis, gesucht),
-        kopf_einfluss,
-    ]);
-    for (j, n) in v.nachweise.iter().enumerate() {
-        let stand: Vec<Option<f64>> = v
-            .punkte
-            .iter()
-            .map(|p| match p.nachweise.get(j) {
-                Some(Nachweiswert::Auslastung(a) | Nachweiswert::Abstand(a)) => Some(*a),
-                Some(Nachweiswert::NichtBewertbar) | None => None,
-            })
-            .collect();
-        let texte = ohne(stand.iter().map(|a| a.unwrap_or(0.0)).collect());
-        spalten.push(
-            texte
-                .into_iter()
-                .zip(stand)
-                .map(|(t, a)| if a.is_some() { t } else { "–".to_owned() })
-                .collect(),
-        );
-        koepfe.push(format!("{} {n}", grenzmass(v, j).name()));
-    }
-    let (jede, gewaehlt) = zeilen_auswahl(v.punkte.len(), v.ort);
-    let anzahl = gewaehlt.len();
-    let zeilen = gewaehlt
-        .into_iter()
-        .map(|i| {
-            (
-                i,
-                spalten
-                    .iter()
-                    .map(|s| s.get(i).cloned().unwrap_or_default())
-                    .collect(),
-            )
-        })
-        .collect();
-    let hinweis = if jede > 1 {
-        t!(
-            format!(
-                "{anzahl} von {} Punkten: jede {jede}. Zeile, dazu Ort und beide Enden; die Zeile des Orts ist hervorgehoben.",
-                v.punkte.len()
-            ),
-            format!(
-                "{anzahl} of {} points: every {jede}th row, plus location and both ends; the location's row is highlighted.",
-                v.punkte.len()
-            )
-        )
-    } else {
-        t!(
-            format!("{anzahl} Punkte; die Zeile des Orts ist hervorgehoben."),
-            format!("{anzahl} points; the location's row is highlighted.")
-        )
-    };
-    Tabelle {
-        koepfe,
-        zeilen,
-        hinweis,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tabelle_hoechstens_41_zeilen() {
-        for (anzahl, ort) in [
-            (201, 100),
-            (201, 0),
-            (201, 200),
-            (150, 37),
-            (41, 20),
-            (5, 2),
-        ] {
-            let (_, z) = zeilen_auswahl(anzahl, ort);
-            assert!(z.len() <= TABELLE_ZEILEN, "{anzahl}/{ort}: {}", z.len());
-            assert!(z.contains(&0) && z.contains(&ort) && z.contains(&(anzahl - 1)));
-            assert!(z.windows(2).all(|w| w[0] < w[1]));
-        }
-        assert_eq!(zeilen_auswahl(201, 100).0, 6);
-    }
 
     #[test]
     fn saetze_nennen_das_ende() {
         let v = super::super::szene::tests::beispiel();
         let s = saetze(&v, 0);
         assert!(s.iter().any(|t| t.contains('x')), "{s:?}");
-        let t = tabelle(&v, 0);
-        assert_eq!(t.koepfe.len(), 5);
-        assert_eq!(t.zeilen.len(), v.punkte.len());
-        assert!(t.zeilen.iter().all(|(_, z)| z.len() == t.koepfe.len()));
     }
 }
