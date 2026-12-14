@@ -997,12 +997,19 @@ fn Skizzenflaeche() -> Element {
                 fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
                 return;
             }
-            // Doppelklick auf ein Maß: setzen oder binden.
-            if zeichenart.is_none()
-                && let Some(Teil::Bedingung(nr)) = treffer_bei(schirmpunkt(e.data().as_ref()))
-                && let Some((zeile, text)) = mass_von(&b, nr)
-            {
-                super::binden::oeffne(fenster, zeile, text);
+            if zeichenart.is_some() {
+                return;
+            }
+            match treffer_bei(schirmpunkt(e.data().as_ref())) {
+                // Doppelklick auf ein Maß: setzen oder binden.
+                Some(Teil::Bedingung(nr)) => {
+                    if let Some((zeile, text)) = mass_von(&b, nr) {
+                        super::binden::oeffne(fenster, zeile, text);
+                    }
+                }
+                // Doppelklick auf freien Grund setzt die Ansicht zurück (wie ⤢).
+                None => sicht_aendern(z, |s| s.kamera = None),
+                _ => {}
             }
         }
     };
