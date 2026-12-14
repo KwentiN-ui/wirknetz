@@ -16,8 +16,10 @@ use protokoll::{
 /// Die Rolle einer Größe, wie sie die Tabelle wählt (ohne Wert).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rollenwahl {
-    /// Bekannt mit einem Wert.
+    /// Bekannt mit einem Wert, am Schieber verstellbar.
     Bekannt,
+    /// Bekannt mit einem festen Wert (`fixed`): ohne Schieber, nicht im Einfluss.
+    Konstant,
     /// Gesucht.
     Gesucht,
     /// Gewählt, aber nicht in der Frage.
@@ -29,9 +31,15 @@ pub enum Rollenwahl {
 
 impl Rollenwahl {
     /// Alle in der Reihenfolge der Auswahl.
-    pub const ALLE: [Self; 4] = [Self::Bekannt, Self::Bereich, Self::Gesucht, Self::Frei];
+    pub const ALLE: [Self; 5] = [
+        Self::Bekannt,
+        Self::Konstant,
+        Self::Bereich,
+        Self::Gesucht,
+        Self::Frei,
+    ];
 
-    /// Die Wahl zu einer Rolle (ohne Bereich; den kennt nur die Frage, siehe
+    /// Die Wahl zu einer Rolle (ohne Bereich und Konstante; die kennt nur die Frage, siehe
     /// [`Fragestand::wahl`]).
     #[must_use]
     pub fn von(rolle: &Rolle) -> Self {
@@ -45,7 +53,7 @@ impl Rollenwahl {
     /// Ob die Größe einen Wert hat (bekannt, auch über Bereich).
     #[must_use]
     pub const fn mit_wert(self) -> bool {
-        matches!(self, Self::Bekannt | Self::Bereich)
+        matches!(self, Self::Bekannt | Self::Konstant | Self::Bereich)
     }
 
     /// Name in der Auswahl.
@@ -53,6 +61,7 @@ impl Rollenwahl {
     pub fn name(self) -> &'static str {
         match self {
             Self::Bekannt => t!("bekannt", "known"),
+            Self::Konstant => t!("konstant", "fixed"),
             Self::Gesucht => t!("gesucht", "sought"),
             Self::Frei => t!("frei", "free"),
             Self::Bereich => t!("Bereich", "range"),
@@ -64,6 +73,7 @@ impl Rollenwahl {
     pub const fn kennwort(self) -> &'static str {
         match self {
             Self::Bekannt => "bekannt",
+            Self::Konstant => "konstant",
             Self::Gesucht => "gesucht",
             Self::Frei => "frei",
             Self::Bereich => "bereich",
@@ -171,8 +181,15 @@ impl Fragestand {
         let bereich = self.frage.bereiche.iter().any(|b| &b.groesse == g);
         Some(match Rollenwahl::von(&e.rolle) {
             Rollenwahl::Bekannt if bereich => Rollenwahl::Bereich,
+            Rollenwahl::Bekannt if self.ist_konstant(g) => Rollenwahl::Konstant,
             w => w,
         })
+    }
+
+    /// Ob `g` als feste Größe in der Frage steht.
+    #[must_use]
+    pub fn ist_konstant(&self, g: &GroesseName) -> bool {
+        self.frage.konstanten.contains(g)
     }
 
     /// Die Spanne von `g`, falls sie über einem Bereich steht.
@@ -205,15 +222,26 @@ impl Fragestand {
             return;
         };
         e.rolle = match (wahl, &e.rolle) {
-            (Rollenwahl::Bekannt | Rollenwahl::Bereich, Rolle::Bekannt(w)) => {
-                Rolle::Bekannt(w.clone())
-            }
-            (Rollenwahl::Bekannt | Rollenwahl::Bereich, Rolle::Gesucht | Rolle::Frei) => {
+            (
+                Rollenwahl::Bekannt | Rollenwahl::Konstant | Rollenwahl::Bereich,
+                Rolle::Bekannt(w),
+            ) => Rolle::Bekannt(w.clone()),
+            (
+                Rollenwahl::Bekannt | Rollenwahl::Konstant | Rollenwahl::Bereich,
+                Rolle::Gesucht | Rolle::Frei,
+            ) => {
                 Rolle::Bekannt(vorschlag.unwrap_or_default())
             }
             (Rollenwahl::Gesucht, _) => Rolle::Gesucht,
             (Rollenwahl::Frei, _) => Rolle::Frei,
         };
+        if wahl == Rollenwahl::Konstant {
+            if !self.ist_konstant(g) {
+                self.frage.konstanten.push(g.clone());
+            }
+        } else {
+            self.frage.konstanten.retain(|k| k != g);
+        }
         if wahl == Rollenwahl::Bereich {
             if self.bereich(g).is_none() {
                 self.frage.bereiche.push(Bereichsangabe {
@@ -285,6 +313,7 @@ impl Fragestand {
     pub fn entferne(&mut self, g: &GroesseName) {
         self.frage.groessen.retain(|e| &e.groesse != g);
         self.frage.bereiche.retain(|b| &b.groesse != g);
+        self.frage.konstanten.retain(|k| k != g);
         self.vorgabe.optimiert.retain(|o| &o.groesse != g);
         if self.verlauf.as_ref().is_some_and(|v| &v.ueber == g) {
             self.verlauf = None;

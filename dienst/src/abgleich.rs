@@ -370,6 +370,7 @@ fn als_frage(
         wahlen: Vec::new(),
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        konstanten: Vec::new(),
     })
 }
 
