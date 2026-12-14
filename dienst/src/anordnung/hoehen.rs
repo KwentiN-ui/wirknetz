@@ -715,12 +715,18 @@ impl<'a> Lage<'a> {
                 let links = seiten.get(p).is_none_or(|s| *s == Seite::Links);
                 if let Some(ort) = pf.symbolort {
                     let (x, y) = protokoll::symbolpunkt(k, ort);
-                    return Platzlage { x, y, links };
+                    return Platzlage {
+                        x,
+                        y,
+                        links,
+                        senkrecht: false,
+                    };
                 }
                 Platzlage {
                     x: if links { k.x } else { k.x + k.breite },
                     y: k.y + dys.get(p).copied().unwrap_or(0.0),
                     links,
+                    senkrecht: false,
                 }
             })
             .collect()
@@ -805,10 +811,16 @@ pub(super) fn plaetze_ohne_linien(teil: &Teilform, kasten: &Kasten) -> Vec<Platz
                     x,
                     y,
                     links: ort.0 <= 0,
+                    senkrecht: false,
                 }
             } else {
                 let (x, y, links) = protokoll::anschlussplatz(kasten, nr, zahl);
-                Platzlage { x, y, links }
+                Platzlage {
+                    x,
+                    y,
+                    links,
+                    senkrecht: false,
+                }
             }
         })
         .collect()

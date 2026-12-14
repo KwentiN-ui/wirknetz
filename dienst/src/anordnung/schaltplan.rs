@@ -248,6 +248,7 @@ impl Plan {
         a.wege = wege;
         a.kaesten.truncate(self.zahl);
         a.plaetze.truncate(self.zahl);
+        a.drehungen.truncate(self.zahl);
         a
     }
 }

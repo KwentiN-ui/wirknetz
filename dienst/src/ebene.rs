@@ -699,10 +699,23 @@ fn verbindungen<E: Ebene>(
     // (`s1.n`): die Linie endet an ihrem Platz.
     let art_zu = |g: GroesseId<E>, j: usize| {
         let platz = match (&roh.get(j).map(|r| &r.element), netz.name(g)) {
-            (Some(Ebenenelement::Teil { name, .. }), Some(voll)) => voll
+            // Ein Glied eines Anschlusses mit Art (`r.n.v`): die Linie endet am Platz des
+            // Anschlusses `n`.
+            (
+                Some(Ebenenelement::Teil {
+                    name, anschluesse, ..
+                }),
+                Some(voll),
+            ) => voll
                 .strip_prefix(name.als_str())
                 .and_then(|r| r.strip_prefix(protokoll::PFAD_TRENNER))
-                .filter(|r| !r.contains(protokoll::PFAD_TRENNER))
+                .and_then(|r| match r.split_once(protokoll::PFAD_TRENNER) {
+                    None => Some(r),
+                    Some((vorn, _)) => anschluesse
+                        .iter()
+                        .any(|a| a.name == vorn && a.art.is_some())
+                        .then_some(vorn),
+                })
                 .map(str::to_owned),
             _ => None,
         };
@@ -853,6 +866,8 @@ pub(crate) struct Gelegt {
     abzweige: Vec<protokoll::Abzweig>,
     /// Je Element die Plätze am Rand (nur bei Teilen).
     plaetze: Vec<Vec<protokoll::Platzlage>>,
+    /// Je Element die Drehung seines Symbols.
+    drehungen: Vec<protokoll::Drehung>,
     breite: f64,
     hoehe: f64,
 }
@@ -900,9 +915,11 @@ fn lege_ebene<E: Ebene>(
                 Ebenenelement::Teil {
                     anschluesse,
                     symbol,
+                    baustein,
                     ..
                 } => Form::Teil(Teilform {
                     symbol: symbol.is_some(),
+                    baustein: baustein.als_str().to_owned(),
                     plaetze: anschluesse
                         .iter()
                         .map(|a| Platzform {
@@ -982,6 +999,7 @@ fn lege_ebene<E: Ebene>(
         wege: a.wege,
         abzweige,
         plaetze: a.plaetze,
+        drehungen: a.drehungen,
         breite: a.breite,
         hoehe: a.hoehe,
     }
@@ -1104,6 +1122,7 @@ fn inhalt<E: Ebene>(
             kasten: *kasten,
             zeilen: r.zeilen,
             plaetze: gelegt.plaetze.get(i).cloned().unwrap_or_default(),
+            drehung: gelegt.drehungen.get(i).copied().unwrap_or_default(),
         });
     }
     let nummer = |i: usize| nr.get(i).copied().flatten();

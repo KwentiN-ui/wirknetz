@@ -456,6 +456,7 @@ pub(super) fn lege(lage: &Lage<'_>, kanten: &[Kante]) -> Anordnung {
         }
     }
     Anordnung {
+        drehungen: vec![protokoll::Drehung::default(); kaesten.len()],
         kaesten,
         plaetze,
         wege,
