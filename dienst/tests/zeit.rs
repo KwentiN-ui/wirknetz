@@ -147,3 +147,65 @@ fn nur_mit_zeitspanne() {
         .unwrap();
     assert!(s_max.nur_mit_spanne);
 }
+
+/// Die Zeile „Zeit“ der Frage: geteilte Laufgröße, Speicher, Größen nur mit Zeitspanne
+/// und Anfangswerte; „aus stationärer Antwort übernehmen“ setzt den Weg der Ruhelage ein.
+#[test]
+fn zeitangaben_und_anfangswerte_aus_der_ruhelage() {
+    let b = bestand();
+    let z = b
+        .zeitangaben(&ModellName::neu("schwinger"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(z.lauf.name.als_str(), "Time");
+    assert!(z.speicher);
+    let nur: Vec<&str> = z.nur_mit_spanne.iter().map(GroesseName::als_str).collect();
+    assert!(nur.contains(&"s_max") && nur.contains(&"m1.s_0"), "{nur:?}");
+    let anfang: Vec<(&str, u8)> = z
+        .anfangswerte
+        .iter()
+        .map(|a| (a.groesse.name.als_str(), a.ordnung))
+        .collect();
+    assert_eq!(anfang, [("m1.s_0", 0), ("m1.v_0", 1)]);
+    // Die Ruhelage unter 100 N an 0,2 N/mm: 500 mm, Geschwindigkeit 0.
+    let werte = b
+        .stationaere_anfangswerte(&frage("s_max", Some(("0[s]", "2[s]"))))
+        .unwrap();
+    let s0 = werte
+        .iter()
+        .find(|(n, _)| n.als_str() == "m1.s_0")
+        .unwrap()
+        .1;
+    let v0 = werte
+        .iter()
+        .find(|(n, _)| n.als_str() == "m1.v_0")
+        .unwrap()
+        .1;
+    assert!((s0 - 500.0).abs() < 1e-6, "{s0}");
+    assert!(v0.abs() < 1e-12, "{v0}");
+}
+
+/// Ein Modell ohne geteilte Laufgröße hat keine Zeile „Zeit“.
+#[test]
+fn ohne_zeit_keine_zeitangaben() {
+    let b = Bestand::aus_dateien([(
+        DateiPfad::neu("a.wn").unwrap(),
+        Quelle::Text("quantity x [m] \"x\"\nquantity y [m] \"y\"\nblock B: y = 2*x\n".to_owned()),
+    )]);
+    assert!(b.zeitangaben(&ModellName::neu("a")).unwrap().is_none());
+}
+
+/// Stationär sind bekannte Anfangswerte kein „wirkt auf nichts Gesuchtes“.
+#[test]
+fn stationaer_stoeren_anfangswerte_nicht() {
+    let b = bestand();
+    let a = b.frage(&frage("k.b.s", None)).unwrap();
+    assert!(
+        !a.ueberzaehlig
+            .nicht_gebraucht
+            .iter()
+            .any(|g| matches!(g.als_str(), "m1.s_0" | "m1.v_0")),
+        "{:?}",
+        a.ueberzaehlig.nicht_gebraucht
+    );
+}

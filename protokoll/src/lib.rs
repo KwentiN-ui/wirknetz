@@ -59,11 +59,12 @@ pub use abgleich::{
     Halt, Kurve, Kurvenpunkt, Rand, SpaltenRolle, Stand, Vergleich, Zelle,
 };
 pub use antwort::{
-    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Bereich, Bewertung, BlockForm,
-    BlockInfo, Einfluss, Ergebnis, Gliedvon, Grenzen, GroesseInfo, LadeFehler, Laufrolle, Liste,
-    ModellEintrag, ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert,
-    Reichweite, Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
-    Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,
+    Abstand, AbstandErsterOrdnung, Anfangswertinfo, Antwort, Ausschnitt, Beitrag, Bereich,
+    Bewertung, BlockForm, BlockInfo, Einfluss, Ergebnis, Gliedvon, Grenzen, GroesseInfo,
+    LadeFehler, Laufrolle, Liste, ModellEintrag, ModellZustand, Nachweis, NachweisStand,
+    NichtAuswertbar, PunktInfo, PunktWert, Reichweite, Richtung, Spielraum, Startauskunft, Stuetze,
+    Stuetzen, Ueberbestimmt, Ueberzaehlig, Verzeichnis, Wertart, Widerspruchsstand, Wirkform,
+    Wirkung, Zeitangaben, Zustand,
 };
 pub use befehl::{
     Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Folgevorschlag,

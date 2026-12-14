@@ -316,10 +316,14 @@ fn FehltListe(fehlt: Vec<Fehlt>) -> Element {
     rsx! {
         ul { class: "fehlt",
             for f in fehlt {
-                li { key: "{f.gesucht}",
+                li { key: "{f.gesucht}", class: if f.nur_mit_spanne { "leise nur-spanne" } else { "" },
                     {
                         let wer = if f.beschreibung.is_empty() { f.gesucht.to_string() } else { format!("{} ({})", f.beschreibung, f.gesucht) };
-                        t!(format!("Für {wer} fehlt eine Angabe."), format!("{wer} lacks an input."))
+                        if f.nur_mit_spanne {
+                            t!(format!("{wer} gibt es nur mit Zeitspanne: links bei Zeit „Verlauf“ wählen."), format!("{wer} exists only with a time span: choose “curve” at Time on the left."))
+                        } else {
+                            t!(format!("Für {wer} fehlt eine Angabe."), format!("{wer} lacks an input."))
+                        }
                     }
                     if !f.vorschlaege.is_empty() {
                         span { class: "leise", {t!(" Bekannt geben:", " Make known:")} }
@@ -364,9 +368,11 @@ fn Fehleranzeige(fehler: FrageFehler, stand: Fragestand) -> Element {
         FrageFehler::Struktur { fehlt, .. } if !fehlt.is_empty() => {
             // Die Liste sagt dasselbe wie der Satz des Kerns, nur mit Knöpfen; der Satz
             // steht im Titel.
+            // Fehlt nur, was es stationär nicht gibt, ist das kein Fehler der Frage.
+            let nur_zeit = fehlt.iter().all(|f| f.nur_mit_spanne);
             return rsx! {
-                div { class: "meldung fehler", title: "{text}",
-                    p { {t!("Die Frage ist noch nicht bestimmt.", "The question is not determined yet.")} }
+                div { class: if nur_zeit { "meldung hinweis" } else { "meldung fehler" }, title: "{text}",
+                    if !nur_zeit { p { {t!("Die Frage ist noch nicht bestimmt.", "The question is not determined yet.")} } }
                     FehltListe { fehlt: fehlt.clone() }
                 }
             };
