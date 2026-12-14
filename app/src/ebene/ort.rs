@@ -149,6 +149,8 @@ pub struct Ebenenstand {
     pub flaeche: (f64, f64),
     /// Ein offenes Formular am Bild.
     pub dialog: Option<super::aktion::Dialog>,
+    /// Das offene Menü der rechten Maustaste.
+    pub menue: Option<super::aktion::Kontextmenue>,
     /// Der Punkt, an dem Teil-Formular und Bild die Werte der Teile zeigen; `None`: der
     /// erste Punkt der Datei.
     pub punkt: Option<PunktName>,
@@ -175,6 +177,7 @@ impl Ebenenstand {
         }
         self.ort = ort;
         self.werkstatt = None;
+        self.menue = None;
         let gemerkt = self.kameras.get(&self.ort).copied();
         self.kamera_steht = gemerkt.is_some();
         gemerkt

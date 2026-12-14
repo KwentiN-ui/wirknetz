@@ -110,6 +110,8 @@ impl Linienart {
 /// Eine gezeichnete Verbindung: ihre Enden (Nummern der Knoten) und ihr Linienzug.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Linie {
+    /// Nummer der Verbindung in der Lage.
+    pub nr: usize,
     /// Erstes Ende.
     pub a: usize,
     /// Zweites Ende.
@@ -144,7 +146,8 @@ pub fn zug(punkte: &[Lagepunkt]) -> String {
 pub fn linien(lage: &Ebenenlage) -> Vec<Linie> {
     lage.verbindungen
         .iter()
-        .filter_map(|v| {
+        .enumerate()
+        .filter_map(|(nr, v)| {
             let a = lage.knoten(v.a)?;
             let b = lage.knoten(v.b)?;
             let (pa, pb) =
@@ -169,6 +172,7 @@ pub fn linien(lage: &Ebenenlage) -> Vec<Linie> {
                 _ => None,
             };
             Some(Linie {
+                nr,
                 a: v.a.stelle(),
                 b: v.b.stelle(),
                 art: Linienart::von(&v.art),
