@@ -255,10 +255,7 @@ pub fn felder() -> Felderinhalt {
         titel_links: t!("Frage", "Question").to_owned(),
         links: rsx! { spalte::FrageSpalte {} },
         mitte: rsx! {
-            div { class: "fragen-mitte",
-                div { class: "fragen-antwort", antwort::AntwortMitte {} }
-                bild::FrageBild {}
-            }
+            bild::FragenMitte { antwort: rsx! { antwort::AntwortMitte {} } }
         },
         titel_rechts: t!("Werkzeuge", "Tools").to_owned(),
         rechts: rsx! { werkzeuge::Werkzeuge {} },

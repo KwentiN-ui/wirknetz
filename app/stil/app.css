@@ -473,8 +473,16 @@ table.nachbarn td, table.nachbarn th { white-space: nowrap; }
 .werkbank .feld.mitte:has(> .fragen-mitte) { overflow: hidden; }
 .fragen-mitte { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .fragen-antwort { flex: 0 1 auto; min-height: 0; max-height: 55%; overflow: auto; }
-.frage-bild { flex: 1 1 45%; min-height: 220px; display: flex; flex-direction: column; border-top: 1px solid var(--linie); }
-.frage-bild.zu { flex: none; min-height: 0; }
+.frage-bild-huelle { flex: 1 1 45%; min-height: 220px; display: flex; flex-direction: column; }
+.frage-bild-huelle:has(> .frage-bild.zu) { flex: none; min-height: 0; }
+.frage-bild { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--linie); }
+.frage-bild.zu { flex: none; }
+/* Trenner zwischen Antwort und Bild: schmale Linie (die Kante des Bilds), breite Griffzone. */
+.trenner-bild { flex: none; height: 7px; margin: -4px 0 -3px; position: relative; z-index: 3; cursor: row-resize; }
+.trenner-bild:hover, .fragen-mitte.zieht .trenner-bild { background: linear-gradient(var(--akzent), var(--akzent)) center / 100% 2px no-repeat; }
+.fragen-mitte.zieht { cursor: row-resize; user-select: none; -webkit-user-select: none; }
+.fragen-mitte.gezogen .fragen-antwort { flex: 1 1 0; max-height: none; min-height: 90px; }
+.fragen-mitte.gezogen .frage-bild-huelle { flex: 0 1 var(--bild-hoehe); }
 .frage-bild-leiste { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: center; padding: 0.25rem 0.75rem; background: var(--flaeche); font-size: 12px; flex: none; }
 .frage-bild-flaeche { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rollenzahl { color: var(--leise); }
