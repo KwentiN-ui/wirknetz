@@ -1335,8 +1335,20 @@ impl Feldrechnung {
                     let bezug = super::bezugswerte(frage, block, ports)?;
                     super::staerke_gleichung(&bezug)
                 }
+                // Ein Fallblock, dessen Fall die festen Wahlen der Frage bestimmen (etwa
+                // Randbedingungen je Lagerung), ist am Ort die Gleichung dieses Falls.
+                Seiten::Faelle(_) => {
+                    let fall = frage
+                        .moegliche_faelle(block)
+                        .and_then(|(faelle, nummern)| match nummern.as_slice() {
+                            [n] => faelle.fall(*n),
+                            _ => None,
+                        })
+                        .filter(|f| f.bedingung().vergleiche().is_empty())
+                        .ok_or_else(|| spaeter(&name, Spaeter::Faelle))?;
+                    (fall.links().clone(), fall.rechts().clone())
+                }
                 Seiten::Katalogspalte { .. }
-                | Seiten::Faelle(_)
                 | Seiten::Kennlinie(_)
                 | Seiten::Ungleichung(..)
                 | Seiten::Keine => return Err(spaeter(&name, Spaeter::Faelle)),
