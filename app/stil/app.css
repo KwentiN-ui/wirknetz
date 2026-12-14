@@ -584,3 +584,6 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .gz .feldmeldung { margin-left: 23px; }
 .sammel { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .modelltreffer p { margin: 0.2rem 0 0; font-size: 12px; }
+.modelltreffer .treffer li { flex-wrap: wrap; justify-content: flex-end; }
+.modelltreffer .treffer-name { flex: 1 1 100%; }
+.modelltreffer button.klein { min-height: 20px; padding: 0 0.4rem; }

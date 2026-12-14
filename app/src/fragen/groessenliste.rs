@@ -443,6 +443,11 @@ fn Zeile(
     } else {
         format!("{beschreibung} ({zeichen})")
     };
+    // Unter dem Kopf eines Teils genügt der Name im Teil (`T` statt `s1.T`).
+    let kurz = zeichen
+        .rsplit_once(protokoll::PFAD_TRENNER)
+        .map_or(zeichen.as_str(), |(_, k)| k)
+        .to_owned();
     let offen = menue.read().as_ref() == Some(&g);
     let meldung = einheitfehler.read().get(&g).cloned();
     let bereich_text =
@@ -474,7 +479,7 @@ fn Zeile(
                     {kuerzel(wahl)}
                 }
                 span { class: "gz-name", title: "{ganz}",
-                    span { class: "zeichen", "{zeichen}" }
+                    span { class: "zeichen", "{kurz}" }
                     if !beschreibung.is_empty() { span { class: "beschreibung", "{beschreibung}" } }
                 }
                 match &eintrag.rolle {
