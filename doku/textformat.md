@@ -71,6 +71,11 @@ Die Beschreibung eines Bausteins sind die `#`-Zeilen direkt über `component`. Z
 component CompressionSpring
 ```
 
+Anders als bei `"…"` ist das Mischen hier gewollt: Ein Kommentar kann einen gemeinsamen Teil
+haben (Norm, Quelle, Formelzeichen), der nicht übersetzt werden muss. Die App zeigt zuerst die
+Zeilen ohne Kennung und darunter die Zeilen der Sprache der Oberfläche; im Beispiel auf Deutsch
+„Zylindrische Schraubendruckfeder, DIN EN 13906-1, statisch.“ und „Druckfeder aus Runddraht“.
+
 ### Bereich und Vorzeichen
 
 Ohne Bereich ist eine Größe **positiv**: Der Kern rechnet sie in `ln x`, ihre Einflüsse sind

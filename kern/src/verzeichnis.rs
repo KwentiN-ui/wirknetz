@@ -941,6 +941,16 @@ impl Verzeichnis {
 
     /// Die Größe eines Eintrags, aus ihrer Zeile gelesen; `None`, wenn die Zeile nicht
     /// lesbar ist.
+    /// Für einen Anschluss mit Art (`port a: Flange "…"`) der Text hinter dem Doppelpunkt
+    /// (Art und Beschreibung), wie er dasteht; `None` für alles andere.
+    pub(crate) fn hinter_anschlussart(&self, eintrag: &Eintrag) -> Option<&str> {
+        let zeile = self.zeile_des_eintrags(eintrag)?;
+        if zeile.wort != "port" {
+            return None;
+        }
+        crate::lesen::buendelzeile(zeile.rest).map(|(_, hinter)| hinter.trim())
+    }
+
     pub(crate) fn groesse(&self, eintrag: &Eintrag) -> Option<Groesse> {
         let zeile = self.zeile_des_eintrags(eintrag)?;
         let anschluss = zeile.wort == "port"
