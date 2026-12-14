@@ -54,6 +54,8 @@ fn gleich(ist: f64, soll: f64, was: &str) {
 }
 
 /// Stab, Feder k1, dahinter k2 ∥ k3, Zug 100 N: Längungen F/c, Kraft teilt sich hälftig.
+/// Kraftmesser vor k1 sieht den vollen Zug, Abstandsmesser die Längung von k1, Wegmesser
+/// den Weg des Endes.
 #[test]
 fn federnetz() {
     let m = modell(TRANSLATION);
@@ -63,8 +65,9 @@ fn federnetz() {
         &[
             "rod.b.s",
             "rod.sig",
-            "k1.b.s",
-            "k2.b.s",
+            "load.F",
+            "stretch.d",
+            "tip.s",
             "k2.b.F",
             "k3.b.F",
             "ground.a.F",
@@ -73,44 +76,46 @@ fn federnetz() {
     let stab = 100.0 / (210e3 * 100.0 / 1000.0);
     gleich(w[0], stab, "rod.b.s");
     gleich(w[1], 1.0, "rod.sig");
-    gleich(w[2], stab + 100.0, "k1.b.s");
-    gleich(w[3], stab + 100.0 + 50.0, "k2.b.s");
-    gleich(w[4], 50.0, "k2.b.F");
-    gleich(w[5], 50.0, "k3.b.F");
-    gleich(w[6], 100.0, "Lagerkraft");
+    gleich(w[2], 100.0, "Kraftmesser");
+    gleich(w[3], 100.0, "Längung k1");
+    gleich(w[4], stab + 100.0 + 50.0, "Weg des Endes");
+    gleich(w[5], 50.0, "k2.b.F");
+    gleich(w[6], 50.0, "k3.b.F");
+    gleich(w[7], 100.0, "Lagerkraft");
 }
 
 /// Spannungsteiler 10 V, R1 = 1 kΩ, R2 ∥ RL = 1 kΩ ∥ 2 kΩ; mit 1 mA Einspeisung nach der
-/// Knotenregel (10 − v)/R1 + I = v/R2 + v/RL.
+/// Knotenregel (10 − v)/R1 + I = v/R2 + v/RL. Spannungsmesser an der Last, Strommesser
+/// vor R1.
 #[test]
 fn spannungsteiler() {
     let m = modell(GLEICHSTROM);
-    let w = antwort(&m, "Divider", &["r1.n.v", "r1.p.i", "rl.p.i", "rl.P"]);
+    let w = antwort(&m, "Divider", &["vm.U", "am.I", "rl.p.i", "rl.P"]);
     let parallel = 1000.0 * 2000.0 / 3000.0;
     let v = 10.0 * parallel / (1000.0 + parallel);
     gleich(w[0], v, "v");
     gleich(w[1], (10.0 - v) / 1000.0, "i1");
     gleich(w[2], v / 2000.0, "iL");
     gleich(w[3], v * v / 2000.0, "PL");
-    let w = antwort(&m, "Injection", &["r1.n.v"]);
-    gleich(
-        w[0],
-        (10.0 / 1000.0 + 1e-3) / (1.0 / 1000.0 + 1.0 / 1000.0 + 1.0 / 2000.0),
-        "v",
-    );
+    let w = antwort(&m, "Injection", &["vm.U", "am.I"]);
+    let v = (10.0 / 1000.0 + 1e-3) / (1.0 / 1000.0 + 1.0 / 1000.0 + 1.0 / 2000.0);
+    gleich(w[0], v, "v");
+    gleich(w[1], (10.0 - v) / 1000.0, "i1");
 }
 
 /// Wand als Reihe von Wärmewiderständen 1/(alpha A) + s/(lambda A) + 1/(alpha A); die Sonne
-/// außen teilt sich nach den Widerständen zu beiden Seiten.
+/// außen teilt sich nach den Widerständen zu beiden Seiten. Wärmestrommesser vor der Wand,
+/// Thermometer außen an der Wand (in °C), Differenz über die Wand.
 #[test]
 fn wand_mit_konvektion() {
     let m = modell(WAERMELEITUNG);
     let (r_i, r_w, r_a) = (1.0 / (8.0 * 10.0), 0.24 / (0.8 * 10.0), 1.0 / (25.0 * 10.0));
     let q = 30.0 / (r_i + r_w + r_a);
-    let w = antwort(&m, "Loss", &["wall.a.Q", "wall.a.T", "wall.b.T"]);
+    let w = antwort(&m, "Loss", &["flux.Q", "wall.a.T", "surface.T", "drop.dT"]);
     gleich(w[0], q, "Q");
     gleich(w[1], 273.15 + 20.0 - q * r_i, "T innen");
-    gleich(w[2], 273.15 - 10.0 + q * r_a, "T außen");
-    let w = antwort(&m, "Sun", &["wall.a.Q"]);
+    gleich(w[2], -10.0 + q * r_a, "T außen in °C");
+    gleich(w[3], q * r_w, "Differenz über die Wand");
+    let w = antwort(&m, "Sun", &["flux.Q"]);
     gleich(w[0], q - 200.0 * r_a / (r_i + r_w + r_a), "Q mit Sonne");
 }
