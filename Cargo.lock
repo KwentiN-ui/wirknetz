@@ -34,7 +34,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dienst",
  "dioxus",
@@ -633,7 +633,7 @@ dependencies = [
 
 [[package]]
 name = "dienst"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "protokoll",
  "self_cell",
@@ -3267,7 +3267,7 @@ dependencies = [
 
 [[package]]
 name = "protokoll"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5266,11 +5266,11 @@ dependencies = [
 
 [[package]]
 name = "wirknetz-einheit"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "wirknetz-kern"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "wirknetz-einheit",
  "wirknetz-sprache",
@@ -5278,7 +5278,7 @@ dependencies = [
 
 [[package]]
 name = "wirknetz-platte"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dienst",
  "notify",
@@ -5287,7 +5287,7 @@ dependencies = [
 
 [[package]]
 name = "wirknetz-sprache"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "wit-bindgen"
