@@ -30,6 +30,50 @@ use dioxus::prelude::*;
 
 use crate::tasten::im_feld;
 
+/// Skript für das ganze Fenster: Klickt man in ein einzeiliges Textfeld, das noch keinen Fokus
+/// hat, oder springt mit Tab hinein, ist sein Inhalt markiert, und Tippen überschreibt ihn.
+/// Ein weiterer Klick in das schon aktive Feld setzt die Schreibmarke wie gewohnt; wer beim
+/// ersten Klick einen Teil markiert (ziehen), behält diese Markierung.
+///
+/// Muster: Markieren beim Fokus, und das erste `mouseup` danach darf die Markierung nicht
+/// aufheben (die Webview setzt die Schreibmarke sonst an die Klickstelle). Fokus aus Skripten
+/// (Vorschlag übernommen, Fokus zurück nach einer Aktion) markiert nichts, nur Maus und Tab.
+/// Gilt für alle `input` vom Typ Text oder Suche, auch die ohne [`Eingabefeld`]; mehrzeilige
+/// Felder bleiben, wie sie sind.
+const VORAUSWAHL_SKRIPT: &str = r"(() => {
+  if (window.__wnVorauswahl) return;
+  window.__wnVorauswahl = true;
+  const textfeld = (f) => f instanceof HTMLInputElement
+    && (f.type === 'text' || f.type === 'search') && !f.readOnly && !f.disabled;
+  let geklickt = null;
+  let tab = false;
+  document.addEventListener('mousedown', (e) => {
+    const f = e.target;
+    geklickt = e.button === 0 && textfeld(f) && document.activeElement !== f ? f : null;
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') tab = true; }, true);
+  document.addEventListener('keyup', (e) => { if (e.key === 'Tab') tab = false; }, true);
+  document.addEventListener('focusin', (e) => {
+    const f = e.target;
+    if (textfeld(f) && (f === geklickt || tab)) f.select();
+    tab = false;
+  }, true);
+  document.addEventListener('mouseup', (e) => {
+    const f = geklickt;
+    geklickt = null;
+    if (!f || document.activeElement !== f) return;
+    if (f.selectionStart === f.selectionEnd) f.select();
+    e.preventDefault();
+  }, true);
+})();";
+
+/// Hängt [`VORAUSWAHL_SKRIPT`] einmal ins Fenster (im obersten Bauteil aufrufen).
+pub fn use_vorauswahl() {
+    use_hook(|| {
+        let _ = document::eval(VORAUSWAHL_SKRIPT);
+    });
+}
+
 /// Was das Feld über seinen Text weiß. Rein, damit die Regel ohne Fenster prüfbar ist.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Feldstand {

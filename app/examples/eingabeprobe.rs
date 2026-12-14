@@ -29,6 +29,7 @@ fn Probe() -> Element {
     let mut alt = use_signal(String::new);
     let mut neu = use_signal(String::new);
     let mut takt = use_signal(|| 0u64);
+    app::feld::use_vorauswahl();
     use_hook(|| {
         spawn(async move {
             loop {

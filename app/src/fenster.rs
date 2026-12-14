@@ -185,6 +185,8 @@ pub fn Fenster() -> Element {
             oeffne(zustand, ziel);
         }
     });
+    // Klick oder Tab in ein Textfeld markiert seinen Inhalt (Tippen überschreibt).
+    crate::feld::use_vorauswahl();
     // Größe und Lage des Fensters: beim Start prüfen, beim Schließen merken.
     crate::fensterlage::use_fensterlage();
     // Fenstertitel: Datei und Projekt.
