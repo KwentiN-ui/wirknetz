@@ -99,7 +99,13 @@ fn setzen_schreibt_genau_den_text_ueber_die_zwischendatei() {
     let platz = Ordnerplatz::neu(&[("klein.wn", KLEIN), ("lib/leer.wn", "")]);
     let o = wirknetz_platte::lade_ordner(&platz.0).unwrap();
     let liste = o.bestand().dateiliste();
-    let pfade: Vec<&str> = liste.dateien.iter().map(|e| e.pfad.als_str()).collect();
+    // Ohne die eingebettete Standardbibliothek (`@std/…`).
+    let pfade: Vec<&str> = liste
+        .dateien
+        .iter()
+        .filter(|e| e.pfad.bibliothek().is_none())
+        .map(|e| e.pfad.als_str())
+        .collect();
     assert_eq!(pfade, ["klein.wn", "lib/leer.wn"]);
     let neu = KLEIN.replace("2*a", "4*a");
     let g = o

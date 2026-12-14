@@ -115,7 +115,9 @@ pub use bestes::{
     Suchbereich, SuchbereichFehler, Suche, Suchort, Suchstand, Tal, Variiert, Verletzt, Ziel,
     Zielrichtung, Zielwert,
 };
-pub use bibliothek::{NutzeFehler, Quelle, STD, bibliothek_von, ist_bibliotheksname};
+pub use bibliothek::{
+    NutzeFehler, Quelle, STD, bibliothek_von, import_pfad, import_ziel, ist_bibliotheksname,
+};
 pub use bild::{Abschnitt, Bildart, Bildelement, Hinweis, Hinweisursache};
 pub use einheit::{Bruch, Dimension, Einheit, EinheitFehler, Umrechnung};
 pub use fall::{
@@ -143,8 +145,8 @@ pub use kasten::{
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{
     Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, Schluesselwoerter,
-    ZEILENANFAENGE, lies_modell, lies_modell_alles, lies_modell_alles_mit, lies_modell_mit,
-    schluesselwoerter,
+    ZEILENANFAENGE, lies_modell, lies_modell_alles, lies_modell_alles_in, lies_modell_alles_mit,
+    lies_modell_mit, schluesselwoerter,
 };
 pub use modell::{
     Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt, Beispielwert,

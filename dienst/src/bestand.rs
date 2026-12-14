@@ -217,10 +217,12 @@ impl Bestand {
     }
 
     /// Baut einen Bestand aus den Dateien des Modellordners, am Stand
-    /// [`Ordnerstand::ANFANG`].
+    /// [`Ordnerstand::ANFANG`]. Dazu kommen die Dateien der Standardbibliothek unter
+    /// `@std/…`; ein Ordner `@std` im Modellordner zählt nicht.
     pub fn aus_dateien(dateien: impl IntoIterator<Item = (DateiPfad, Quelle)>) -> Self {
         let inhalte: BTreeMap<DateiPfad, Dateiinhalt> = dateien
             .into_iter()
+            .filter(|(pfad, _)| pfad.bibliothek().is_none())
             .map(|(pfad, q)| {
                 let inhalt = match q {
                     Quelle::Text(t) => Dateiinhalt::Text(t.into()),
@@ -228,6 +230,10 @@ impl Bestand {
                 };
                 (pfad, inhalt)
             })
+            .chain(
+                crate::standard::dateien()
+                    .map(|(pfad, text)| (pfad, Dateiinhalt::Text(text.into()))),
+            )
             .collect();
         let texte: BTreeMap<&DateiPfad, &str> = inhalte
             .iter()

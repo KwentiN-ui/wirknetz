@@ -230,6 +230,13 @@ pub enum Befehl {
         /// ([`crate::Bausteinwahl::aus`]): Der Name kommt in die `import`-Zeile, wenn nötig.
         #[serde(default)]
         datei: Option<DateiPfad>,
+        /// Hat der Baustein einen Beispielpunkt (`point` im `component`), kommen dessen Werte
+        /// mit dem Namen des Teils davor in diesen Punkt (angelegt, wenn es ihn nicht gibt);
+        /// nur für Größen, die nicht schon übergeben sind, und nur auf der obersten Ebene.
+        /// Leer: der erste Punkt der Datei, ohne Punkt ein neuer `Beispiel`. `None`: keine
+        /// Beispielwerte.
+        #[serde(default)]
+        beispiel_in: Option<String>,
     },
     /// Eine Größe eines Teils mit einer Größe der Ebene gleichsetzen (Übergabe); was dort
     /// übergeben war, wird ersetzt.

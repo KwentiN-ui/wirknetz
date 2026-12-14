@@ -13,6 +13,7 @@ pub mod potenz;
 pub mod punkte;
 pub mod rand;
 pub mod saetze;
+pub mod standard;
 pub mod stufen;
 pub mod teil;
 pub mod teilform;

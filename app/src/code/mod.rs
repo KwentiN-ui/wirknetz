@@ -233,8 +233,13 @@ pub fn BauenMitte() -> Element {
         .read()
         .as_ref()
         .is_some_and(|s| !s.zustand.gut() || s.ungespeichert());
+    let bibliothek = crate::bauen::standard::offene_bibliotheksdatei(&fenster);
+    let bearbeiten = bibliothek.is_none();
     rsx! {
         div { class: "bauen-mitte",
+            if let Some(d) = bibliothek {
+                crate::bauen::standard::Schreibschutz { datei: d }
+            }
             div { class: "mitte-reiter", role: "tablist",
                 for a in Mittelansicht::ALLE {
                     button {
@@ -256,7 +261,7 @@ pub fn BauenMitte() -> Element {
             }
             div { class: "mitte-inhalt",
                 match jetzt {
-                    Mittelansicht::Ebene => rsx! { Ebenenansicht { bearbeiten: true } },
+                    Mittelansicht::Ebene => rsx! { Ebenenansicht { bearbeiten } },
                     Mittelansicht::Code => rsx! { ansicht::Codeansicht {} },
                     Mittelansicht::Punkte => rsx! {
                         crate::bauen::punkte::Punkteansicht {}

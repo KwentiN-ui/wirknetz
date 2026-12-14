@@ -369,6 +369,21 @@ pub fn bibliothek_von(pfad: &str) -> Option<&str> {
     ist_bibliotheksname(kopf).then_some(kopf)
 }
 
+/// Die Datei, die eine `import`-Zeile in der Datei `datei` mit dem Pfad `pfad` meint, als
+/// Pfad ab der Wurzel (`a/b.wn` mit `"../c.wn"` gibt `c.wn`; `"@std/x.wn"` bleibt);
+/// `None`, wenn der Pfad ungültig ist oder über die Wurzel führt.
+#[must_use]
+pub fn import_ziel(datei: &str, pfad: &str) -> Option<String> {
+    loese_auf(&ordner_von(datei), pfad).ok()
+}
+
+/// Der Pfad, unter dem die Datei `datei` die Datei `ziel` (ab der Wurzel) importiert:
+/// relativ zu ihrem Ordner, eine Datei einer anderen Bibliothek mit `@name/` davor.
+#[must_use]
+pub fn import_pfad(datei: &str, ziel: &str) -> String {
+    relativ(&ordner_von(datei), ziel)
+}
+
 /// Ob `name` als Name einer Bibliothek taugt: ein Bezeichner aus ASCII-Buchstaben,
 /// Ziffern und `_`, nicht mit einer Ziffer vorn.
 #[must_use]

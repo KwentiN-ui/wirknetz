@@ -134,6 +134,27 @@ impl DateiPfad {
             .map_or("", |i| self.0.get(..=i).unwrap_or(""))
     }
 
+    /// Der Name der Bibliothek, wenn der Pfad in einer liegt (`@std/mechanik/feder.wn`
+    /// gibt `std`). Dateien einer Bibliothek bringt die App mit; sie sind schreibgeschützt.
+    #[must_use]
+    pub fn bibliothek(&self) -> Option<&str> {
+        self.0
+            .split('/')
+            .next()
+            .and_then(|g| g.strip_prefix('@'))
+            .filter(|_| self.0.contains('/'))
+    }
+
+    /// Der Pfad ohne `@name/` davor (`mechanik/feder.wn`); außerhalb einer Bibliothek der
+    /// ganze Pfad.
+    #[must_use]
+    pub fn in_bibliothek(&self) -> &str {
+        match self.bibliothek() {
+            Some(name) => self.0.get(name.len() + 2..).unwrap_or(&self.0),
+            None => &self.0,
+        }
+    }
+
     /// Die Glieder des Pfads (Ordner und Dateiname).
     pub fn glieder(&self) -> impl Iterator<Item = &str> {
         self.0.split('/')
@@ -424,8 +445,18 @@ pub enum AnlegeFehler {
         /// Die Meldung.
         text: String,
     },
-    /// Der Ordner ist nur lesend geöffnet.
+    /// Der Ordner ist nur lesend geöffnet, oder der Pfad liegt in einer Bibliothek.
     NurLesen,
+    /// Zum Kopieren: Die Datei liegt in keiner Bibliothek oder ist unbekannt.
+    KeineBibliothek {
+        /// Der Pfad.
+        pfad: DateiPfad,
+    },
+    /// Seit dem genannten Stand hat sich der Ordner geändert.
+    Veraltet {
+        /// Der aktuelle Stand.
+        stand: Ordnerstand,
+    },
 }
 
 impl fmt::Display for AnlegeFehler {
@@ -444,6 +475,16 @@ impl fmt::Display for AnlegeFehler {
                 "Der Ordner ist nur lesend geöffnet; nichts wird angelegt",
                 "The folder is open read-only; nothing is created"
             )),
+            Self::KeineBibliothek { pfad } => schreibe!(
+                f,
+                "{pfad} ist keine Datei einer Bibliothek",
+                "{pfad} is not a library file"
+            ),
+            Self::Veraltet { stand } => schreibe!(
+                f,
+                "Der Ordner hat sich geändert ({stand}); bitte noch einmal",
+                "The folder has changed ({stand}); please try again"
+            ),
         }
     }
 }
@@ -453,6 +494,28 @@ impl fmt::Display for AnlegeFehler {
 pub struct Angelegt {
     /// Der Pfad.
     pub pfad: DateiPfad,
+    /// Der neue Stand.
+    pub stand: Ordnerstand,
+}
+
+/// Eine Datei einer Bibliothek (`@std/…`) als Kopie in den Modellordner übernehmen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KopieAnfrage {
+    /// Die Datei der Bibliothek.
+    pub datei: DateiPfad,
+    /// Der Stand, auf dem die Oberfläche sie zeigt.
+    pub stand: Ordnerstand,
+}
+
+/// Was „Als Kopie übernehmen“ getan hat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kopiert {
+    /// Die Kopie der gewählten Datei (`bibliothek/…` im Modellordner).
+    pub pfad: DateiPfad,
+    /// Alle angelegten Kopien: die gewählte Datei und was sie relativ importiert.
+    pub kopien: Vec<DateiPfad>,
+    /// Die Dateien des Modellordners, deren `import`-Zeilen jetzt auf die Kopien zeigen.
+    pub umgestellt: Vec<DateiPfad>,
     /// Der neue Stand.
     pub stand: Ordnerstand,
 }

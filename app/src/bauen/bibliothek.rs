@@ -264,42 +264,72 @@ pub fn Bibliothek() -> Element {
     drop(s);
     let gruppen = gruppen(&alle, &hier, &suchtext);
     let sucht = !suchtext.trim().is_empty();
+    let leer = gruppen.is_empty();
+    let (standard, eigene) = nach_bibliothek(gruppen);
     let details = gewaehlt().and_then(|n| alle.iter().find(|w| w.name.als_str() == n).cloned());
     rsx! {
         div { class: "bibliothek",
             crate::feld::Eingabefeld { wert: suche, class: "bib-suche", platzhalter: t!("Bausteine suchen …", "Search components …") }
             if alle.is_empty() {
                 p { class: "leise", {t!("Hier lässt sich kein Baustein einsetzen. Bausteine entstehen mit „Zu Baustein“ oder als `component` im Text; Dateien mit Bausteinen im Projektordner erscheinen hier.", "No component can be inserted here. Components come from “To component” or as `component` in the text; files with components in the project folder appear here.")} }
-            } else if gruppen.is_empty() {
+            } else if leer {
                 p { class: "leise", {t!("Kein Baustein passt zur Suche.", "No component matches the search.")} }
             }
             div { class: "bib-gruppen",
-                for g in gruppen {
+                if !standard.is_empty() {
                     {
-                        let schluessel = g.datei.to_string();
-                        let offen = sucht || !zu.contains(&schluessel);
-                        let titel = if g.hier { t!(format!("{} (diese Datei)", g.datei), format!("{} (this file)", g.datei)) } else { g.datei.to_string() };
-                        let anzahl = g.bausteine.len();
+                        let offen = sucht || !zu.contains(STD_SCHLUESSEL);
+                        let anzahl: usize = standard.iter().map(|(_, g)| g.iter().map(|g| g.bausteine.len()).sum::<usize>()).sum();
                         rsx! {
-                            div { key: "{schluessel}", class: "bib-gruppe",
-                                button { r#type: "button", class: "bib-datei",
-                                    title: if g.hier { t!("Bausteine dieser Datei", "Components of this file") } else { t!("Beim Einsetzen kommt die Zeile dazu, die diese Datei holt", "Inserting adds the line that imports this file") },
-                                    onclick: {
-                                        let k = schluessel.clone();
-                                        move |_| stand.with_mut(|s| { if !s.zu.remove(&k) { s.zu.insert(k.clone()); } })
-                                    },
+                            div { key: "{STD_SCHLUESSEL}", class: "bib-gruppe bib-std",
+                                button { r#type: "button", class: "bib-datei bib-std-kopf",
+                                    title: t!(
+                                        format!("Mitgeliefert mit wirknetz {}, schreibgeschützt; import \"@std/…\"", env!("CARGO_PKG_VERSION")),
+                                        format!("Shipped with wirknetz {}, read-only; import \"@std/…\"", env!("CARGO_PKG_VERSION"))
+                                    ),
+                                    onclick: move |_| klappe(stand, STD_SCHLUESSEL),
                                     span { class: "klappe-zeichen", if offen { "▾" } else { "▸" } }
-                                    span { class: "name", "{titel}" }
+                                    span { class: "schloss", "🔒" }
+                                    span { class: "name", {t!("Standardbibliothek", "Standard library")} }
                                     span { class: "baum-zusatz", "{anzahl}" }
                                 }
                                 if offen {
-                                    for w in g.bausteine {
-                                        {eintrag(&fenster, &w, gewaehlt, ziehend.as_deref(), gleichnamige)}
+                                    for (bereich, dateien) in standard {
+                                        {
+                                            let k = format!("{STD_SCHLUESSEL}/{bereich}");
+                                            let bereich_offen = sucht || !zu.contains(&k);
+                                            let anzahl: usize = dateien.iter().map(|g| g.bausteine.len()).sum();
+                                            rsx! {
+                                                div { key: "{k}", class: "bib-unter",
+                                                    if !bereich.is_empty() {
+                                                        button { r#type: "button", class: "bib-datei bib-bereich",
+                                                            onclick: {
+                                                                let k = k.clone();
+                                                                move |_| klappe(stand, &k)
+                                                            },
+                                                            span { class: "klappe-zeichen", if bereich_offen { "▾" } else { "▸" } }
+                                                            span { class: "name", "{bereich}" }
+                                                            span { class: "baum-zusatz", "{anzahl}" }
+                                                        }
+                                                    }
+                                                    if bereich_offen || bereich.is_empty() {
+                                                        div { class: if bereich.is_empty() { "" } else { "bib-unter" },
+                                                            for g in dateien {
+                                                                {dateigruppe(&fenster, g, &zu, sucht, gewaehlt, ziehend.as_deref(), gleichnamige)}
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
+                for g in eigene {
+                    {dateigruppe(&fenster, g, &zu, sucht, gewaehlt, ziehend.as_deref(), gleichnamige)}
                 }
             }
             if let Some(w) = details {
@@ -327,6 +357,131 @@ pub fn Bibliothek() -> Element {
                 {t!(" Anschlüsse an gleichnamige Größen hängen", " Attach ports to quantities of the same name")}
             }
             p { class: "leise klein", {t!("Ins Bild ziehen setzt ein Teil ein; Doppelklick auch.", "Drag into the picture to insert a part; double-click works too.")} }
+        }
+    }
+}
+
+/// Schlüssel der Gruppe der Standardbibliothek in [`Bibliothekstand::zu`].
+const STD_SCHLUESSEL: &str = "@std";
+
+/// Klappt die Gruppe `schluessel` auf oder zu.
+fn klappe(mut stand: Signal<Bibliothekstand>, schluessel: &str) {
+    stand.with_mut(|s| {
+        if !s.zu.remove(schluessel) {
+            s.zu.insert(schluessel.to_owned());
+        }
+    });
+}
+
+/// Teilt die Gruppen in die der Standardbibliothek, nach Bereich (erster Ordner unter
+/// `@std/`, leer für Dateien direkt darin) in der Reihenfolge der Pfade, und die übrigen.
+#[must_use]
+pub fn nach_bibliothek(gruppen: Vec<Gruppe>) -> (Vec<(String, Vec<Gruppe>)>, Vec<Gruppe>) {
+    let mut standard: Vec<(String, Vec<Gruppe>)> = Vec::new();
+    let mut eigene = Vec::new();
+    for g in gruppen {
+        if g.datei.bibliothek().is_none() {
+            eigene.push(g);
+            continue;
+        }
+        let bereich = g
+            .datei
+            .in_bibliothek()
+            .split_once('/')
+            .map(|(b, _)| b.to_owned())
+            .unwrap_or_default();
+        match standard.iter_mut().find(|(b, _)| *b == bereich) {
+            Some((_, liste)) => liste.push(g),
+            None => standard.push((bereich, vec![g])),
+        }
+    }
+    standard.sort_by(|a, b| a.0.cmp(&b.0));
+    (standard, eigene)
+}
+
+/// Eine Datei mit ihren Bausteinen; eine Datei der Bibliothek zeigt nur ihren Namen und
+/// bietet „Beispiel öffnen“.
+fn dateigruppe(
+    fenster: &Fensterzustand,
+    g: Gruppe,
+    zu: &HashSet<String>,
+    sucht: bool,
+    gewaehlt: Signal<Option<String>>,
+    ziehend: Option<&str>,
+    gleichnamige: bool,
+) -> Element {
+    let fenster = *fenster;
+    let stand = fenster.bibliothek;
+    let schluessel = g.datei.to_string();
+    let offen = sucht || !zu.contains(&schluessel);
+    let in_bibliothek = g.datei.bibliothek().is_some();
+    // In der Bibliothek steht der Ordner schon darüber: nur der Name der Datei.
+    let name = if in_bibliothek {
+        g.datei
+            .in_bibliothek()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(protokoll::ENDUNG)
+            .to_owned()
+    } else {
+        g.datei.to_string()
+    };
+    let titel = if g.hier {
+        t!(
+            format!("{name} (diese Datei)"),
+            format!("{name} (this file)")
+        )
+    } else {
+        name
+    };
+    let hinweis = if g.hier {
+        t!("Bausteine dieser Datei", "Components of this file").to_owned()
+    } else if in_bibliothek {
+        t!(
+            format!(
+                "{}: Beim Einsetzen kommt die Zeile dazu, die diese Datei holt",
+                g.datei
+            ),
+            format!(
+                "{}: Inserting adds the line that imports this file",
+                g.datei
+            )
+        )
+    } else {
+        t!(
+            "Beim Einsetzen kommt die Zeile dazu, die diese Datei holt",
+            "Inserting adds the line that imports this file"
+        )
+        .to_owned()
+    };
+    let anzahl = g.bausteine.len();
+    let datei = g.datei.clone();
+    rsx! {
+        div { key: "{schluessel}", class: "bib-gruppe",
+            div { class: "bib-datei-zeile",
+                button { r#type: "button", class: "bib-datei", title: hinweis,
+                    onclick: {
+                        let k = schluessel.clone();
+                        move |_| klappe(stand, &k)
+                    },
+                    span { class: "klappe-zeichen", if offen { "▾" } else { "▸" } }
+                    span { class: "name", "{titel}" }
+                    span { class: "baum-zusatz", "{anzahl}" }
+                }
+                if in_bibliothek {
+                    button { r#type: "button", class: "bib-oeffnen klein",
+                        title: t!("Öffnet die Datei schreibgeschützt: Bausteine, Beispielmodell und Fragen", "Opens the file read-only: components, example model and questions"),
+                        onclick: move |_| super::standard::oeffne(fenster, datei.clone()),
+                        {t!("Beispiel öffnen", "Open example")}
+                    }
+                }
+            }
+            if offen {
+                for w in g.bausteine {
+                    {eintrag(&fenster, &w, gewaehlt, ziehend, gleichnamige)}
+                }
+            }
         }
     }
 }
@@ -458,6 +613,24 @@ mod tests {
             ]
         );
         assert!(g[0].hier && !g[1].hier);
+    }
+
+    #[test]
+    fn standardbibliothek_nach_bereich() {
+        let alle = [
+            wahl("Feder", Some("@std/mechanik/translation.wn"), ""),
+            wahl("Widerstand", Some("@std/elektrik/grundlagen.wn"), ""),
+            wahl("Masse", Some("@std/mechanik/translation.wn"), ""),
+            wahl("Lager", Some("lager.wn"), ""),
+            wahl("Welle", None, ""),
+        ];
+        let hier = DateiPfad::neu("m.wn").unwrap();
+        let (standard, eigene) = nach_bibliothek(gruppen(&alle, &hier, ""));
+        let bereiche: Vec<&str> = standard.iter().map(|(b, _)| b.as_str()).collect();
+        assert_eq!(bereiche, ["elektrik", "mechanik"]);
+        assert_eq!(standard[1].1[0].bausteine.len(), 2);
+        let dateien: Vec<&str> = eigene.iter().map(|g| g.datei.als_str()).collect();
+        assert_eq!(dateien, ["m.wn", "lager.wn"]);
     }
 
     #[test]

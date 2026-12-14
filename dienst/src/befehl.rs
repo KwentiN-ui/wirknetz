@@ -42,6 +42,10 @@ pub(crate) struct Ausgefuehrt {
     pub(crate) name: Option<String>,
 }
 
+/// Der Punkt, den das Einsetzen eines Bausteins mit Beispielpunkt anlegt, wenn die Datei
+/// keinen hat.
+const BEISPIELPUNKT: &str = "Beispiel";
+
 fn abgelehnt(grund: impl Into<String>) -> Abgewiesen {
     Befehlsergebnis::Abgelehnt {
         grund: grund.into(),
@@ -1252,6 +1256,7 @@ fn eins(
             name,
             gleichnamige,
             datei: bausteindatei,
+            beispiel_in,
         } => {
             if ebene == Some(baustein.as_str()) {
                 return Err(abgelehnt(t!(
@@ -1260,8 +1265,9 @@ fn eins(
                 )));
             }
             let wurzel = Ordnerquelle { ordner: "", texte };
-            // Die Anschlüsse des Bausteins: aus dieser Datei oder aus seiner.
-            let anschluesse: Vec<String> = {
+            // Die Anschlüsse des Bausteins und sein erster Beispielpunkt: aus dieser Datei
+            // oder aus seiner.
+            let (anschluesse, beispiel): (Vec<String>, Option<wirknetz_kern::Beispielpunkt>) = {
                 let fremd = bausteindatei.as_ref().filter(|d| *d != datei).map(|d| {
                     let text = texte.get(d).copied().unwrap_or_default();
                     Quelltext::lies_in(d.als_str(), text, &wurzel)
@@ -1282,7 +1288,10 @@ fn eins(
                             format!("No component “{baustein}” found")
                         ))
                     })?;
-                b.anschluesse().map(|(_, g)| g.name().to_owned()).collect()
+                (
+                    b.anschluesse().map(|(_, g)| g.name().to_owned()).collect(),
+                    b.beispiele().first().cloned(),
+                )
             };
             let uebergaben: Vec<(String, String)> = if *gleichnamige {
                 anschluesse
@@ -1306,6 +1315,18 @@ fn eins(
                         format!("“{wunsch}” is not a valid name")
                     ))
                 })?;
+            let gebunden_innen: Vec<String> = uebergaben.iter().map(|(i, _)| i.clone()).collect();
+            // Leer: der erste Punkt der Datei, ohne Punkt einer namens `Beispiel`.
+            let beispiel_in = beispiel_in.as_deref().map(str::trim).map(|p| {
+                if p.is_empty() {
+                    q.modell()
+                        .modell
+                        .and_then(|m| m.punkte().first().map(|p| p.name().to_owned()))
+                        .unwrap_or_else(|| BEISPIELPUNKT.to_owned())
+                } else {
+                    p.to_owned()
+                }
+            });
             let entwurf = Entwurf::Teil {
                 name: name.clone(),
                 baustein: baustein.clone(),
@@ -1315,17 +1336,59 @@ fn eins(
             let eingesetzt = q
                 .fuege_teil_ein(ebene, &entwurf, ziel.als_str(), &wurzel)
                 .map_err(|f| aus_kern(&f))?;
+            let beispiel = match (beispiel_in.as_deref(), beispiel) {
+                (Some(punkt), Some(mut beispiel)) if ebene.is_none() => {
+                    // Übergebene Größen hängen an der Ebene: Ihr Wert gehört nicht dem Teil.
+                    let (frei, gebunden): (Vec<_>, Vec<_>) = beispiel
+                        .werte
+                        .into_iter()
+                        .partition(|w| !gebunden_innen.contains(&w.name));
+                    beispiel.werte = frei;
+                    let u = q
+                        .uebernimm_beispiel(punkt, &name, &beispiel)
+                        .map_err(|f| aus_kern(&f))?;
+                    let mut aus: Vec<String> = gebunden
+                        .into_iter()
+                        .map(|w| format!("{name}.{}", w.name))
+                        .collect();
+                    aus.extend(u.uebersprungen);
+                    Some((punkt.to_owned(), u.angelegt, aus))
+                }
+                _ => None,
+            };
             let mut a = einzeln(q, Some(format!("teil:{name}")));
+            let mut saetze: Vec<String> = Vec::new();
             if let Some(n) = eingesetzt.nutze {
-                a.hinweis = t!(
+                saetze.push(t!(
                     format!(
                         "Dazu holt die Zeile import \"{n}\" am Dateianfang den Baustein {baustein}."
                     ),
                     format!(
                         "The line import \"{n}\" at the start of the file now gets component {baustein}."
                     )
-                );
+                ));
             }
+            if let Some((punkt, angelegt, aus)) = beispiel {
+                saetze.push(if angelegt {
+                    t!(
+                        format!("Die Beispielwerte stehen im neuen Punkt {punkt}."),
+                        format!("The example values are in the new point {punkt}.")
+                    )
+                } else {
+                    t!(
+                        format!("Die Beispielwerte stehen im Punkt {punkt}."),
+                        format!("The example values are in point {punkt}.")
+                    )
+                });
+                if !aus.is_empty() {
+                    let liste = aus.join(", ");
+                    saetze.push(t!(
+                        format!("Ohne Beispielwert, weil schon belegt oder übergeben: {liste}."),
+                        format!("No example value, as already set or passed: {liste}.")
+                    ));
+                }
+            }
+            a.hinweis = saetze.join(" ");
             Ok(a)
         }
         Befehl::Uebergabe {

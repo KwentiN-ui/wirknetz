@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use protokoll::{DateiPfad, Dateiart, LadeFehler, Meldung, Meldungsart, Textstelle};
 use wirknetz_kern::quelltext::{Elementart, Quelltext, Stueckart};
-use wirknetz_kern::{Fehlerart, LeseFehler, Modell, lies_modell_alles_mit};
+use wirknetz_kern::{Fehlerart, LeseFehler, Modell, lies_modell_alles_in};
 use wirknetz_sprache::Beide;
 
 use crate::bestand::lade_fehler;
@@ -38,8 +38,8 @@ impl Lesung {
     }
 }
 
-/// Die Texte des Modellordners für `import`, aus Sicht der gelesenen Datei: Pfade relativ
-/// zu ihrem Ordner.
+/// Die Texte des Modellordners für `import`: Pfade ab der Wurzel des Ordners `ordner`
+/// (meist leer: der Modellordner selbst).
 pub(crate) struct Ordnerquelle<'a> {
     pub(crate) ordner: &'a str,
     pub(crate) texte: &'a BTreeMap<&'a DateiPfad, &'a str>,
@@ -47,13 +47,23 @@ pub(crate) struct Ordnerquelle<'a> {
 
 impl Ordnerquelle<'_> {
     fn pfad(&self, relativ: &str) -> Option<DateiPfad> {
-        DateiPfad::neu(&format!("{}{relativ}", self.ordner)).ok()
+        im_ordner(self.ordner, relativ)
     }
 }
 
-/// Die Datei, die `gelesen` mit `import "<relativ>": …` meint, als Pfad im Modellordner.
-pub(crate) fn im_ordner_von(gelesen: &DateiPfad, relativ: &str) -> Option<DateiPfad> {
-    DateiPfad::neu(&format!("{}{relativ}", gelesen.ordner())).ok()
+/// Eine Datei der Ladung (Pfad ab der Wurzel, wie [`wirknetz_kern::Gelesen::dateien`] und
+/// `Modell::dateien` ihn nennen) als Pfad im Modellordner.
+pub(crate) fn im_modellordner(pfad: &str) -> Option<DateiPfad> {
+    DateiPfad::neu(pfad).ok()
+}
+
+/// `relativ` im Ordner `ordner`; ein Pfad in einer Bibliothek (`@std/…`) gilt ab der
+/// Wurzel, gleich aus welchem Ordner.
+fn im_ordner(ordner: &str, relativ: &str) -> Option<DateiPfad> {
+    if wirknetz_kern::bibliothek_von(relativ).is_some() {
+        return DateiPfad::neu(relativ).ok();
+    }
+    DateiPfad::neu(&format!("{ordner}{relativ}")).ok()
 }
 
 impl wirknetz_kern::Quelle for Ordnerquelle<'_> {
@@ -66,11 +76,10 @@ impl wirknetz_kern::Quelle for Ordnerquelle<'_> {
 /// Liest die Datei `pfad` mit dem Text `text`; `import` findet die anderen Dateien in
 /// `texte` (der Text von `pfad` selbst darf dort fehlen oder veraltet sein).
 pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &str>) -> Lesung {
-    let quelle = Ordnerquelle {
-        ordner: pfad.ordner(),
-        texte,
-    };
-    let gelesen = lies_modell_alles_mit(text, &quelle);
+    // Ab der Wurzel gelesen: `import "../x.wn"` aus einem Unterordner (oder aus
+    // `@std/a/`) führt so nicht über die Wurzel der gelesenen Datei hinaus.
+    let quelle = Ordnerquelle { ordner: "", texte };
+    let gelesen = lies_modell_alles_in(text, pfad.als_str(), &quelle);
     let datei_von = |nummer: usize| -> DateiPfad {
         if nummer == wirknetz_kern::textstelle::Datei::HAUPT.nummer() {
             return pfad.clone();

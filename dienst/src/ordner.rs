@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use protokoll::{
     Aenderung, Angelegt, AnlegeAnfrage, AnlegeFehler, Befehl, BefehlAnfrage, Befehlsergebnis,
     DateiEintrag, DateiFehler, DateiPfad, DateiText, Dateiliste, Folgevorschlag, Gesetzt,
-    Groessenangaben, MeldungsAnfrage, Meldungsart, Modellmeldungen, Neugelesen, Ordnerstand,
-    PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
+    Groessenangaben, KopieAnfrage, Kopiert, MeldungsAnfrage, Meldungsart, Modellmeldungen,
+    Neugelesen, Ordnerstand, PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
 };
 
 use crate::befehl;
@@ -132,6 +132,9 @@ impl Ordner {
         let Some(ablage) = self.zugang.ablage() else {
             return Ok(Gesetzt::NurLesen);
         };
+        if anfrage.datei.bibliothek().is_some() {
+            return Ok(Gesetzt::NurLesen);
+        }
         let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
         let alt = self.bestand();
         if anfrage.stand != alt.stand {
@@ -243,6 +246,14 @@ impl Ordner {
         if geaendert.is_empty() {
             return Ok(Befehlsergebnis::Unveraendert);
         }
+        if let Some((pfad, _, _)) = geaendert.iter().find(|(p, _, _)| p.bibliothek().is_some()) {
+            return Ok(Befehlsergebnis::Abgelehnt {
+                grund: schreibgeschuetzt(pfad),
+                meldungen: Vec::new(),
+                vorschlaege: Vec::new(),
+                zeige: Vec::new(),
+            });
+        }
         for (pfad, _, text) in &geaendert {
             texte.insert(pfad, text);
         }
@@ -319,6 +330,9 @@ impl Ordner {
     pub fn lege_an(&self, anfrage: &AnlegeAnfrage) -> Result<Angelegt, AnlegeFehler> {
         let ablage = self.zugang.ablage().ok_or(AnlegeFehler::NurLesen)?;
         let pfad = DateiPfad::neu(anfrage.pfad.trim()).map_err(AnlegeFehler::Pfad)?;
+        if pfad.bibliothek().is_some() {
+            return Err(AnlegeFehler::NurLesen);
+        }
         let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
         let alt = self.bestand();
         if alt.dateien.contains_key(&pfad) {
@@ -333,6 +347,93 @@ impl Ordner {
         let stand = neu.stand;
         self.ersetze(neu);
         Ok(Angelegt { pfad, stand })
+    }
+
+    /// „Als Kopie übernehmen“: kopiert die Datei einer Bibliothek (`@std/a/b.wn`) und alle,
+    /// die sie (mittelbar) relativ importiert, nach `bibliothek/a/b.wn` im Modellordner;
+    /// ihre relativen `import`-Zeilen gelten dort weiter. Danach zeigt jede `import`-Zeile
+    /// des Modellordners, die eine kopierte Datei meinte, auf die Kopie. Alles oder nichts
+    /// bis aufs Schreiben (wie [`Ordner::befehl`]).
+    ///
+    /// # Errors
+    /// [`AnlegeFehler::KeineBibliothek`], [`AnlegeFehler::Vorhanden`], wenn es eine Kopie
+    /// schon gibt; [`AnlegeFehler::Veraltet`], [`AnlegeFehler::NurLesen`],
+    /// [`AnlegeFehler::Schreiben`].
+    pub fn uebernimm_kopie(&self, anfrage: &KopieAnfrage) -> Result<Kopiert, AnlegeFehler> {
+        let ablage = self.zugang.ablage().ok_or(AnlegeFehler::NurLesen)?;
+        let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
+        let alt = self.bestand();
+        if anfrage.stand != alt.stand {
+            return Err(AnlegeFehler::Veraltet { stand: alt.stand });
+        }
+        let keine = || AnlegeFehler::KeineBibliothek {
+            pfad: anfrage.datei.clone(),
+        };
+        if anfrage.datei.bibliothek().is_none() || !alt.dateien.contains_key(&anfrage.datei) {
+            return Err(keine());
+        }
+        // Die Datei und was sie relativ importiert, je mit dem Pfad ihrer Kopie.
+        let mut kopien: Vec<(DateiPfad, DateiPfad, String)> = Vec::new();
+        let mut offen = vec![anfrage.datei.clone()];
+        while let Some(quelle) = offen.pop() {
+            if kopien.iter().any(|(q, _, _)| *q == quelle) {
+                continue;
+            }
+            let Some(text) = alt.dateien.get(&quelle).and_then(|d| d.text()) else {
+                continue;
+            };
+            let ziel = DateiPfad::neu(&format!("{KOPIEN}{}", quelle.in_bibliothek()))
+                .map_err(AnlegeFehler::Pfad)?;
+            if alt.dateien.contains_key(&ziel) {
+                return Err(AnlegeFehler::Vorhanden { pfad: ziel });
+            }
+            for pfad in importpfade(text) {
+                if wirknetz_kern::bibliothek_von(pfad).is_none()
+                    && let Some(z) = wirknetz_kern::import_ziel(quelle.als_str(), pfad)
+                    && let Ok(z) = DateiPfad::neu(&z)
+                {
+                    offen.push(z);
+                }
+            }
+            kopien.push((quelle, ziel, text.to_string()));
+        }
+        // Die Dateien des Modellordners, die eine kopierte Datei importieren.
+        let mut umgestellt: Vec<(DateiPfad, String)> = Vec::new();
+        for (pfad, datei) in &alt.dateien {
+            let Some(text) = datei.text().filter(|_| pfad.bibliothek().is_none()) else {
+                continue;
+            };
+            let neu = stelle_importe_um(pfad, text, &kopien);
+            if neu != **text {
+                umgestellt.push((pfad.clone(), neu));
+            }
+        }
+        let schreibfehler = |f: std::io::Error| AnlegeFehler::Schreiben {
+            text: f.to_string(),
+        };
+        let mut bestand = Arc::clone(&alt);
+        for (_, ziel, text) in &kopien {
+            ablage.lege_an(ziel, text).map_err(schreibfehler)?;
+            let inhalt = Dateiinhalt::Text(text.as_str().into());
+            bestand = Arc::new(bestand.mit_text(ziel, &inhalt, None, true).0);
+        }
+        for (pfad, text) in &umgestellt {
+            ablage.schreibe(pfad, text).map_err(schreibfehler)?;
+            let inhalt = Dateiinhalt::Text(text.as_str().into());
+            bestand = Arc::new(bestand.mit_text(pfad, &inhalt, None, false).0);
+        }
+        let stand = bestand.stand;
+        *self.aktuell.write().unwrap_or_else(PoisonError::into_inner) = bestand;
+        let pfad = kopien
+            .first()
+            .map(|(_, z, _)| z.clone())
+            .ok_or_else(keine)?;
+        Ok(Kopiert {
+            pfad,
+            kopien: kopien.into_iter().map(|(_, z, _)| z).collect(),
+            umgestellt: umgestellt.into_iter().map(|(p, _)| p).collect(),
+            stand,
+        })
     }
 
     /// Nimmt eine Änderung von außen auf (ein anderer Editor, Git): wie ein gesetzter Text,
@@ -351,6 +452,9 @@ impl Ordner {
         pfad: &DateiPfad,
         lies: impl FnOnce() -> Option<Quelle>,
     ) -> Option<Ordnerstand> {
+        if pfad.bibliothek().is_some() {
+            return None;
+        }
         let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
         let quelle = lies();
         let alt = self.bestand();
@@ -580,6 +684,65 @@ impl Bestand {
     pub fn pfade(&self) -> Vec<DateiPfad> {
         self.dateien.keys().cloned().collect()
     }
+}
+
+/// Der Ordner im Modellordner, in den „Als Kopie übernehmen“ Dateien einer Bibliothek
+/// legt.
+const KOPIEN: &str = "bibliothek/";
+
+/// Die Pfade der `import`-Zeilen eines Texts, wie sie dastehen.
+fn importpfade(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(importpfad).map(|(_, p, _)| p)
+}
+
+/// Eine Zeile `import "<pfad>": …`, geteilt in das Stück vor dem Pfad, den Pfad und den
+/// Rest ab dem schließenden `"`.
+fn importpfad(zeile: &str) -> Option<(&str, &str, &str)> {
+    let rest = zeile.trim_start().strip_prefix("import")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let anfang = zeile.find('"')? + 1;
+    let laenge = zeile.get(anfang..)?.find('"')?;
+    Some((
+        zeile.get(..anfang)?,
+        zeile.get(anfang..anfang + laenge)?,
+        zeile.get(anfang + laenge..)?,
+    ))
+}
+
+/// `text` der Datei `pfad` mit jeder `import`-Zeile, die eine Datei aus `kopien` (Quelle,
+/// Kopie, Text) meint, auf die Kopie umgestellt; sonst zeichengenau gleich.
+fn stelle_importe_um(
+    pfad: &DateiPfad,
+    text: &str,
+    kopien: &[(DateiPfad, DateiPfad, String)],
+) -> String {
+    let mut aus = String::with_capacity(text.len());
+    for zeile in text.split_inclusive('\n') {
+        let neu = importpfad(zeile).and_then(|(vor, alt, nach)| {
+            let ziel = wirknetz_kern::import_ziel(pfad.als_str(), alt)?;
+            let (_, kopie, _) = kopien.iter().find(|(q, _, _)| q.als_str() == ziel)?;
+            Some(format!(
+                "{vor}{}{nach}",
+                wirknetz_kern::import_pfad(pfad.als_str(), kopie.als_str())
+            ))
+        });
+        aus.push_str(neu.as_deref().unwrap_or(zeile));
+    }
+    aus
+}
+
+/// Warum eine Datei einer Bibliothek sich nicht ändern lässt.
+pub(crate) fn schreibgeschuetzt(pfad: &DateiPfad) -> String {
+    t!(
+        format!(
+            "{pfad} gehört zur Standardbibliothek und ist schreibgeschützt. Zum Ändern „Als Kopie übernehmen“."
+        ),
+        format!(
+            "{pfad} belongs to the standard library and is read-only. To change it, use “Copy into project”."
+        )
+    )
 }
 
 /// Fehlt eine Größe (`fehlende_groesse`, aus der Art des Fehlers): der Vorschlag, sie
