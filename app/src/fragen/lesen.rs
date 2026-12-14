@@ -385,6 +385,59 @@ pub fn spaltenmaxima(m: &Einflussmatrix) -> Vec<f64> {
         .collect()
 }
 
+/// Eine Zeile von „Was fehlt für Zahlen“: Block, Form und Inhalt in seiner Wissensform.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hebezeile {
+    /// Der Block.
+    pub name: BlockName,
+    /// Die Wissensform heute (Waage, Abhängigkeit …).
+    pub form: &'static str,
+    /// Der Inhalt, ohne Schlüsselwort.
+    pub inhalt: String,
+}
+
+/// Die Blöcke unterhalb von Stärke, die eine Zahl verhindern (`Antwort::heben`), höchstens
+/// `n`, und ihre Gesamtzahl.
+#[must_use]
+pub fn heben(a: &Antwort, n: usize) -> (Vec<Hebezeile>, usize) {
+    use protokoll::{BlockForm, Wissensform};
+    let zeilen = a
+        .heben
+        .iter()
+        .take(n)
+        .map(|b| {
+            let info = a.verzeichnis.block(b.name());
+            let form = info.map_or("", |i| match i.form.wissensform() {
+                Wissensform::Abhaengigkeit => t!("Abhängigkeit", "dependency"),
+                Wissensform::Richtung => t!("Waage", "balance"),
+                Wissensform::Staerke => t!("Stärke", "scaling"),
+                Wissensform::Verlauf => t!("Verlauf", "curve"),
+            });
+            let inhalt = info.map_or_else(String::new, |i| {
+                let ohne = |wort: &str| {
+                    i.formel
+                        .strip_prefix(wort)
+                        .unwrap_or(&i.formel)
+                        .trim()
+                        .to_owned()
+                };
+                match i.form {
+                    BlockForm::Waage => ohne("balance"),
+                    BlockForm::Staerke => ohne("scaling").replace(" * ", " · "),
+                    BlockForm::Abhaengigkeit => ohne("depends"),
+                    _ => i.formel.clone(),
+                }
+            });
+            Hebezeile {
+                name: b.name().clone(),
+                form,
+                inhalt,
+            }
+        })
+        .collect();
+    (zeilen, a.heben.len())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

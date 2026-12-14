@@ -478,6 +478,9 @@ fn Einstieg() -> Element {
 pub fn Rechnungsangaben(antwort: Antwort) -> Element {
     let a = &antwort;
     let s = &a.start_auskunft;
+    let (heben, alle) = lesen::heben(a, 20);
+    let lage = Fragelage::hole();
+    let mut hervor = lage.zustand().bild.hervor;
     rsx! {
         dl { class: "angaben",
             dt { {t!("Ausschnitt", "Excerpt")} }
@@ -506,6 +509,28 @@ pub fn Rechnungsangaben(antwort: Antwort) -> Element {
             if !a.wahlen.is_empty() {
                 dt { {t!("Wahlen", "Picks")} }
                 dd { {a.wahlen.iter().map(|w| format!("{}: {}", w.auswahl, w.zeile)).collect::<Vec<_>>().join(", ")} }
+            }
+        }
+        if !heben.is_empty() {
+            h3 { {t!("Was fehlt für Zahlen", "What is missing for numbers")} }
+            p { class: "leise", {t!("Diese Blöcke müssten mindestens eine Stärke sein, damit jede gesuchte Größe eine Zahl bekommt:", "These blocks would need to be at least a scaling for every sought quantity to get a number:")} }
+            ul { class: "heben",
+                for z in heben {
+                    li { key: "{z.name}",
+                        onmouseenter: {
+                            let b = z.name.clone();
+                            move |_| hervor.set(Some(Hervor::Block(b.clone())))
+                        },
+                        onmouseleave: move |_| hervor.set(None),
+                        title: t!("Überfahren hebt den Block im Bild hervor", "Hover to highlight the block in the picture"),
+                        span { class: "zeichen", "{z.name}" }
+                        if !z.form.is_empty() { span { class: "leise", " ({z.form}): " } }
+                        code { "{z.inhalt}" }
+                    }
+                }
+            }
+            if alle > 20 {
+                p { class: "leise", {t!(format!("20 von {alle} gezeigt"), format!("20 of {alle} shown"))} }
             }
         }
     }
