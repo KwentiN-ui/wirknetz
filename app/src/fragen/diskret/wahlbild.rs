@@ -102,6 +102,8 @@ pub struct Saeulenstreifen {
     pub oben: f64,
     /// Titel links (Beschreibung und Zeichen), in Zeilen.
     pub titel: Vec<String>,
+    /// Ganzer Titel für den Tooltip.
+    pub titel_voll: String,
     /// Einheit unter dem Titel, leer ohne.
     pub einheit: String,
     /// Beschriftete Striche: (y, Text).
@@ -263,6 +265,7 @@ fn streifen(
         return Saeulenstreifen {
             oben,
             titel: Vec::new(),
+            titel_voll: String::new(),
             einheit: String::new(),
             skala: Vec::new(),
             null: oben + STREIFEN,
@@ -270,10 +273,13 @@ fn streifen(
         };
     };
     let info = verz.groesse(g);
-    let titel = match info.map(|i| i.beschreibung.as_str()) {
-        Some(b) if !b.is_empty() => format!("{b} {g}"),
-        _ => g.to_string(),
-    };
+    // Höchstens drei Zeilen; bei Platzmangel wird nur die Beschreibung gekürzt.
+    let (titel, titel_voll) = crate::diagramm::titelzeilen(
+        info.map_or("", |i| i.beschreibung.as_str()),
+        g.als_str(),
+        18,
+        3,
+    );
     let einheit = crate::format::einheit_schoen(info.map_or("", |i| i.einheit.as_str()));
     let skala = achsen::linear(lo, hi)
         .into_iter()
@@ -284,7 +290,8 @@ fn streifen(
     let jeder = skala.len().div_ceil(4).max(1);
     Saeulenstreifen {
         oben,
-        titel: crate::diagramm::zeilen(&titel, 18),
+        titel,
+        titel_voll,
         einheit: if einheit == "1" {
             String::new()
         } else {

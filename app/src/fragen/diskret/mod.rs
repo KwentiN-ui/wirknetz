@@ -481,8 +481,11 @@ fn Wahlverlaufbild(antwort: WahlverlaufAntwort, breite: f64) -> Element {
                     {
                         let mitte = s.oben + wahlbild::STREIFEN / 2.0 - crate::format::anzahl_f64(s.titel.len().saturating_sub(1)) * 7.0;
                         rsx! {
-                            for (j, z) in s.titel.iter().enumerate() {
-                                text { key: "t{j}", class: "streifen-titel", x: wahlbild::LINKS - 40.0, y: mitte + crate::format::anzahl_f64(j) * 14.0, text_anchor: "end", "{z}" }
+                            g { class: "streifen-beschriftung",
+                                title { "{s.titel_voll}" }
+                                for (j, z) in s.titel.iter().enumerate() {
+                                    text { key: "t{j}", class: "streifen-titel", x: wahlbild::LINKS - 40.0, y: mitte + crate::format::anzahl_f64(j) * 14.0, text_anchor: "end", "{z}" }
+                                }
                             }
                             if !s.einheit.is_empty() {
                                 text { class: "streifen-einheit", x: wahlbild::LINKS - 40.0, y: mitte + crate::format::anzahl_f64(s.titel.len()) * 14.0, text_anchor: "end", "[{s.einheit}]" }
