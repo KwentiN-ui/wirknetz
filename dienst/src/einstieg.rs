@@ -112,7 +112,10 @@ fn erklaerung(m: &Modell, f: &Frage) -> String {
             format!("Gesucht: {}", aufzaehlung(&gesucht)),
             format!("Sought: {}", aufzaehlung(&gesucht))
         ),
-        (false, false) => format!("{} aus {}", aufzaehlung(&gesucht), aufzaehlung(&bekannt)),
+        (false, false) => t!(
+            format!("{} aus {}", aufzaehlung(&gesucht), aufzaehlung(&bekannt)),
+            format!("{} from {}", aufzaehlung(&gesucht), aufzaehlung(&bekannt))
+        ),
     }
 }
 

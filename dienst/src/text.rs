@@ -224,20 +224,20 @@ pub(crate) fn block_angaben<E: Ebene>(
             werte,
         } => {
             let zeilen = modell.auswahl(*auswahl).map_or(&[][..], |a| a.zeilen());
-            (
-                BlockForm::Katalog,
-                format!(
-                    "{} aus {}: {}",
-                    name(*groesse),
-                    modell.auswahl(*auswahl).map_or("?", |a| a.name()),
-                    zeilen
-                        .iter()
-                        .zip(werte.iter())
-                        .map(|(z, w)| format!("{z} {w}"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            )
+            (BlockForm::Katalog, {
+                let spalte = zeilen
+                    .iter()
+                    .zip(werte.iter())
+                    .map(|(z, w)| format!("{z} {w}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let g = name(*groesse);
+                let a = modell.auswahl(*auswahl).map_or("?", |a| a.name());
+                t!(
+                    format!("{g} aus {a}: {spalte}"),
+                    format!("{g} from {a}: {spalte}")
+                )
+            })
         }
         // Eine Kennlinie legt Werte fest wie eine Gleichung; im Text Größen und Bereich.
         Inhalt::Kennlinie(kennlinie) => {

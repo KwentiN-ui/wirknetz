@@ -641,7 +641,10 @@ fn Zelle(
                     klasse.push_str(k);
                 }
             }
-            let bestimmt_text = bestimmt.map(lesbar).unwrap_or_default();
+            // Nur zum Lesen (blass, nichts einzutragen): gerundet wie in der Antwort.
+            let bestimmt_text = bestimmt
+                .map(|w| crate::format::mit_einheit(w, &einheit_zelle, 4))
+                .unwrap_or_default();
             let stelle = zelle.as_ref().map(|c| {
                 t!(
                     format!(
