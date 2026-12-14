@@ -7,7 +7,7 @@ use protokoll::{Art, Befehl, GroesseInfo, Groessenangaben, Katalogaenderung, Lau
 
 use super::eigenschaften::{Feld, Karte, Namensfeld, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
-use super::saetze::arten;
+use super::saetze::{art_erklaerung, arten};
 use super::stufen::{
     Mengenwahl, Rollenwahl, braucht_formel, katalog_aus_auswahl, startwert_bereich,
     verlauf_vorschlag,
@@ -375,6 +375,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                         }
                     }
                 }
+                p { class: "rest art-erklaerung", {art_erklaerung(art())} }
                 Feld { titel: t!("Bereich", "Range"), wert: bereich, platzhalter: t!("von..bis, z. B. 0.02..0.1 oder offen 0..", "from..to, e.g. 0.02..0.1 or open 0.."), los, mono: true }
                 label { class: "eigenschaft-feld",
                     span { {t!("Wertemenge", "Value set")} }

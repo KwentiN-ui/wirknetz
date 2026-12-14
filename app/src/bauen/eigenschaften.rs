@@ -12,8 +12,8 @@ use dioxus::prelude::*;
 use protokoll::{Befehl, Blockinhalt, Ebenenelement, Ebenenknoten, Ebenenwahl, GroesseInfo};
 
 use super::saetze::{
-    art_wort, bereich_text, bilanz_satz, form_wort, menge_text, werkzeug_anteil, werkzeug_wort,
-    zeilen_text,
+    art_schluessel, art_wort, bereich_text, bilanz_satz, form_wort, menge_text, werkzeug_anteil,
+    werkzeug_wort, zeilen_text,
 };
 use crate::aendern::{self, Ziel};
 use crate::auswahl::Gewaehlt;
@@ -395,7 +395,7 @@ fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
         Ebenenelement::Groesse(g) => {
             let art = match art_wort(g.art) {
                 "" => t!("folgt aus dem Modell", "follows from the model").to_owned(),
-                a => a.to_owned(),
+                a => format!("{a} ({})", art_schluessel(g.art)),
             };
             let bereich = match bereich_text(g.bereich) {
                 b if b.is_empty() => t!("ohne", "none").to_owned(),

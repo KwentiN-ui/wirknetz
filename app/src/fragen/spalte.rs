@@ -409,10 +409,10 @@ fn Groessensuche() -> Element {
                     title: t!("Nur Größen dieser Art", "Only quantities of this kind"),
                     onchange: move |e: Event<FormData>| art.set(art_aus(&e.value())),
                     option { value: "", {t!("jede Art", "any kind")} }
-                    option { value: "waehlbar", {t!("wählbar", "choosable")} }
-                    option { value: "unsicher", {t!("unsicher", "uncertain")} }
-                    option { value: "abzudecken", {t!("abzudecken", "to cover")} }
-                    option { value: "folgt", {t!("folgt", "follows")} }
+                    option { value: "waehlbar", {t!("Entwurfsgrößen", "design variables")} }
+                    option { value: "unsicher", {t!("unsichere", "uncertain")} }
+                    option { value: "abzudecken", {t!("Anforderungen", "requirements")} }
+                    option { value: "folgt", {t!("ohne Art", "no kind")} }
                 }
             }
             match &*treffer.read() {

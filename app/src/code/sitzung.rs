@@ -288,12 +288,7 @@ pub fn hinweis(g: &GroesseInfo) -> String {
     } else {
         format!("{}: {} [{}]", g.name, g.beschreibung, g.einheit)
     };
-    let art = match g.art {
-        protokoll::Art::Waehlbar => t!("wählbar", "design"),
-        protokoll::Art::Abzudecken => t!("abzudecken", "demand"),
-        protokoll::Art::Unsicher => t!("unsicher", "uncertain"),
-        protokoll::Art::Folgt => "",
-    };
+    let art = crate::bauen::saetze::art_wort(g.art);
     if !art.is_empty() {
         text.push_str(", ");
         text.push_str(art);

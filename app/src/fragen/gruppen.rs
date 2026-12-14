@@ -270,7 +270,7 @@ pub fn Gruppenkopf(
                     option { key: "punkt-{p}", value: "punkt:{p}", {t!(format!("wie Punkt {p}"), format!("as point {p}"))} }
                 }
                 if !gruppe.is_empty() {
-                    option { value: "waehlbar", {t!("wählbare gesucht", "design quantities sought")} }
+                    option { value: "waehlbar", {t!("Entwurfsgrößen gesucht", "design variables sought")} }
                 }
                 for x in geschwister {
                     option { key: "teil-{x}", value: "teil:{x}", {t!(format!("wie {x}"), format!("as {x}"))} }

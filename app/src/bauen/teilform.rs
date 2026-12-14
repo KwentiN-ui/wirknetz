@@ -550,8 +550,8 @@ fn Eingabezeile(
     let mut wert = use_signal(|| alt.clone());
     let platzhalter = e.wert.map(zahl).unwrap_or_default();
     let chip = match e.info.art {
-        Art::Waehlbar => ("art-waehlbar", t!("wählbar", "design")),
-        Art::Abzudecken => ("art-abzudecken", t!("Vorgabe", "demand")),
+        Art::Waehlbar => ("art-waehlbar", t!("Entwurf", "design")),
+        Art::Abzudecken => ("art-abzudecken", t!("Anforderung", "requirement")),
         Art::Unsicher => ("art-unsicher", t!("unsicher", "uncertain")),
         Art::Folgt => ("art-folgt", t!("vorgeben", "give")),
     };

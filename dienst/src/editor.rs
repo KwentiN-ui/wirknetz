@@ -823,9 +823,9 @@ fn bedeutung_text(name: &impl std::fmt::Display, bedeutung: &Bedeutung) -> Strin
     match bedeutung {
         Bedeutung::Groesse(Some(g)) => {
             let art = match g.art() {
-                Some(Art::Waehlbar) => t!(", wählbar", ", design"),
-                Some(Art::Abzudecken) => t!(", abzudecken", ", demand"),
-                Some(Art::Unsicher) => t!(", unsicher", ", uncertain"),
+                Some(Art::Waehlbar) => t!(", Entwurfsgröße (design)", ", design variable"),
+                Some(Art::Abzudecken) => t!(", Anforderung (demand)", ", requirement (demand)"),
+                Some(Art::Unsicher) => t!(", unsicher (uncertain)", ", uncertain"),
                 None => "",
             };
             let b = g.beschreibung().unwrap_or("");

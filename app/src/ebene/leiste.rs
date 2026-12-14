@@ -8,22 +8,9 @@ use protokoll::{Art, Groessenangaben, Laufrolle};
 use super::aktion::{self, Dialog};
 use crate::aendern;
 use crate::auswahl::Gewaehlt;
+use crate::bauen::saetze::{art_erklaerung, arten};
 use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
-
-/// Die Arten zur Wahl im Formular einer neuen Größe.
-fn arten() -> [(Art, &'static str, &'static str); 4] {
-    [
-        (
-            Art::Folgt,
-            "folgt",
-            t!("folgt aus dem Modell", "follows from the model"),
-        ),
-        (Art::Waehlbar, "waehlbar", t!("wählbar", "design")),
-        (Art::Abzudecken, "abzudecken", t!("abzudecken", "demand")),
-        (Art::Unsicher, "unsicher", t!("unsicher", "uncertain")),
-    ]
-}
 
 /// Leiste über dem Bild: anlegen, zusammenfassen, löschen, rückgängig.
 #[component]
@@ -254,6 +241,7 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
                         }
                     }
                 }
+                p { class: "rest art-erklaerung", {art_erklaerung(art())} }
             }
             div { class: "knoepfe",
                 button { r#type: "button", class: "haupt",

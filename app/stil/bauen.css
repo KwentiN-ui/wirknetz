@@ -148,3 +148,5 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-rueckmeldung { flex: 1 1 14rem; min-width: 0; }
 .punkte-rueckmeldung .rueckmeldung { box-shadow: none; flex-wrap: nowrap; padding: 0.1rem 0.4rem; }
 .punkte-rueckmeldung .rueckmeldung > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.art-erklaerung { margin: 0.1rem 0 0.2rem; font-size: 12px; line-height: 1.35; }
+.eigenschaft-feld + .art-erklaerung { margin: -0.2rem 0 0.15rem 7rem; }
