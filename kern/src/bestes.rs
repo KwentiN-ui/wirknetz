@@ -242,11 +242,15 @@ pub enum BestesFehler {
         /// Der Bereich im Modell.
         modell: Bereich,
     },
-    /// Eine freie Größe hat eine Wertemenge oder kommt aus einer Auswahl (noch nicht
-    /// unterstützt).
-    FreieDiskret {
+    /// Eine freie Größe ist diskret: Sie hat eine Wertemenge oder ist eine Spalte einer
+    /// Variantentabelle. Die stetige Suche nimmt sie nicht; diskrete Achsen zählt die
+    /// Variantensuche auf ([`crate::Variantensuche`], `optimize n_R = 1..4` oder
+    /// `optimize Werkstoff` in der Frage).
+    FreieIstAchse {
         /// Name der Größe.
         name: String,
+        /// Die Variantentabelle, wenn die Größe eine ihrer Spalten ist.
+        tabelle: Option<String>,
     },
     /// Das Ziel hängt von keiner freien Größe ab.
     ZielOhneFreie {
@@ -369,12 +373,25 @@ impl fmt::Display for BestesFehler {
                 suchbereich.obere(),
                 modell.text(|w| w.to_string())
             ),
-            Self::FreieDiskret { name } => schreibe!(
+            Self::FreieIstAchse {
+                name,
+                tabelle: Some(tabelle),
+            } => schreibe!(
                 f,
-                "freie Größe {name} hat eine Wertemenge oder kommt aus einer Auswahl; das ist \
-                 noch nicht unterstützt",
-                "free quantity {name} has a value set or comes from a choice; that is \
-                 not supported yet"
+                "{name} kommt aus der Variantentabelle {tabelle}: `optimize {tabelle}` zählt \
+                 ihre Zeilen auf",
+                "{name} comes from the variant table {tabelle}: `optimize {tabelle}` \
+                 enumerates its rows"
+            ),
+            Self::FreieIstAchse {
+                name,
+                tabelle: None,
+            } => schreibe!(
+                f,
+                "{name} ist diskret: Die Suche zählt ihre Werte als Achse auf \
+                 (`optimize {name} = von..bis`), nicht stetig",
+                "{name} is discrete: the search enumerates its values as an axis \
+                 (`optimize {name} = from..to`), not continuously"
             ),
             Self::ZielOhneFreie { name } => {
                 schreibe!(
@@ -466,7 +483,7 @@ impl Error for BestesFehler {
             | Self::SuchbereichDoppelt { .. }
             | Self::SuchbereichNichtPositiv { .. }
             | Self::SuchbereichAusserhalbModell { .. }
-            | Self::FreieDiskret { .. }
+            | Self::FreieIstAchse { .. }
             | Self::ZielOhneFreie { .. }
             | Self::UnterStaerke { .. }
             | Self::KeinAuslegungsfall
@@ -553,25 +570,13 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
                 name: name(ziel.groesse),
             });
         }
-        let katalogspalten: HashSet<GroesseId> = frage
-            .modell()
-            .kataloge()
-            .iter()
-            .flat_map(|k| k.spalten().iter().map(|(g, _)| *g))
-            .collect();
         for (&g, &suchbereich) in eindeutig.iter().zip(&suchbereiche) {
             if !frage.bekannt().contains(&g) {
                 return Err(BestesFehler::FreieNichtBekannt { name: name(g) });
             }
             let groesse = frage.groesse(g).ok_or(BestesFehler::intern())?;
             suchgrenzen(groesse.bereich(), suchbereich, || name(g))?;
-            let diskret = match groesse.wertemenge() {
-                Wertemenge::Stetig => false,
-                Wertemenge::Ganz | Wertemenge::Liste(_) => true,
-            };
-            if diskret || katalogspalten.contains(&g) {
-                return Err(BestesFehler::FreieDiskret { name: name(g) });
-            }
+            stetig(frage, g, groesse.wertemenge(), || name(g))?;
         }
         // Struktur: Blöcke auf dem Weg zum Ziel und zu den unbekannten Größen der Nachweise.
         let weg_ziel = frage
@@ -669,6 +674,18 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
         &self.arbeitspunkt
     }
 
+    /// Dieselbe Frage mit anderen Startwerten der freien Größen im Arbeitspunkt (für den
+    /// Warmstart von einer Nachbarlösung).
+    #[must_use]
+    pub(crate) fn mit_start(mut self, werte: &[(GroesseId, f64)]) -> Self {
+        for &(g, x) in werte {
+            if self.frei.contains(&g) {
+                self.arbeitspunkt.setze(g, x);
+            }
+        }
+        self
+    }
+
     /// Dieselbe Frage mit diesen Auslegungsfällen; ersetzt frühere. Jeder Nachweis muss in jedem
     /// Auslegungsfall gelten, das Ziel zählt im ersten.
     ///
@@ -729,6 +746,34 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
 
 /// Grenzen der Suche einer freien Größe als Wert, je mit Herkunft: der Bereich im Modell,
 /// eingeengt durch den Suchbereich der Frage. Ein Rand stammt aus der Frage, wenn er echt
+/// Prüft, dass eine freie Größe stetig ist: keine Spalte einer Variantentabelle und ohne
+/// Wertemenge. Diskrete Achsen zählt die Variantensuche auf.
+fn stetig(
+    frage: &GepruefteFrage<'_>,
+    g: GroesseId,
+    wertemenge: &Wertemenge,
+    name: impl Fn() -> String,
+) -> Result<(), BestesFehler> {
+    let modell = frage.modell();
+    if let Some(k) = modell
+        .kataloge()
+        .iter()
+        .find(|k| k.spalten().iter().any(|&(s, _)| s == g))
+    {
+        return Err(BestesFehler::FreieIstAchse {
+            name: name(),
+            tabelle: modell.auswahl(k.auswahl()).map(|t| t.name().to_owned()),
+        });
+    }
+    match wertemenge {
+        Wertemenge::Stetig => Ok(()),
+        Wertemenge::Ganz | Wertemenge::Liste(_) => Err(BestesFehler::FreieIstAchse {
+            name: name(),
+            tabelle: None,
+        }),
+    }
+}
+
 /// enger ist als der des Modells oder das Modell keinen Bereich hat.
 type Grenzen = ((f64, Randherkunft), (f64, Randherkunft));
 

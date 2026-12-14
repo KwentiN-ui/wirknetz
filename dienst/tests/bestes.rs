@@ -402,7 +402,7 @@ fn fehler_des_baus() {
     assert!(
         matches!(
             e,
-            BestesFehler::FreieDiskret { .. } | BestesFehler::FreieOhneBereich { .. }
+            BestesFehler::FreieIstAchse { .. } | BestesFehler::FreieOhneBereich { .. }
         ),
         "{e:?}"
     );

@@ -12,8 +12,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bereich, Blockkennung, Einfluss, FallName, Frage, FrageFehler, GroesseName, Nachweiswert, Rand,
-    Verzeichnis,
+    AuswahlName, Bereich, Blockkennung, Einfluss, FallName, Frage, FrageFehler, GroesseName,
+    Nachweiswert, Rand, Verzeichnis,
 };
 
 /// Schlüssel des Ziels im Abfrageteil, Wert `Größe:kleinstes` oder `Größe:groesstes`.
@@ -534,10 +534,13 @@ pub enum BestesFehler {
         /// Die Größe.
         groesse: GroesseName,
     },
-    /// Eine freie Größe ist diskret.
-    FreieDiskret {
+    /// Eine freie Größe ist diskret (Wertemenge oder Spalte einer Variantentabelle): Die
+    /// stetige Suche nimmt sie nicht, die Variantenanfrage zählt sie als Achse auf.
+    FreieIstAchse {
         /// Die Größe.
         groesse: GroesseName,
+        /// Die Variantentabelle, wenn die Größe eine ihrer Spalten ist.
+        tabelle: Option<AuswahlName>,
     },
     /// Das Ziel hängt von keiner freien Größe ab.
     ZielOhneFreie {
@@ -741,10 +744,25 @@ impl fmt::Display for BestesFehler {
                     "{groesse} is given with different search ranges."
                 )
             }
-            Self::FreieDiskret { groesse } => schreibe!(
+            Self::FreieIstAchse {
+                groesse,
+                tabelle: Some(tabelle),
+            } => schreibe!(
                 f,
-                "{groesse} ist diskret; diskrete Größen sucht die Optimierung noch nicht.",
-                "{groesse} is discrete; the optimisation does not search discrete quantities yet."
+                "{groesse} kommt aus der Variantentabelle {tabelle}; optimiere die Tabelle, \
+                 dann werden ihre Zeilen aufgezählt.",
+                "{groesse} comes from the variant table {tabelle}; optimise the table, then \
+                 its rows are enumerated."
+            ),
+            Self::FreieIstAchse {
+                groesse,
+                tabelle: None,
+            } => schreibe!(
+                f,
+                "{groesse} ist diskret; ihre Werte werden als Achse aufgezählt, nicht stetig \
+                 gesucht.",
+                "{groesse} is discrete; its values are enumerated as an axis, not searched \
+                 continuously."
             ),
             Self::ZielOhneFreie { ziel } => {
                 schreibe!(
@@ -888,7 +906,14 @@ mod tests {
             },
             BestesFehler::FreieBereichOffen { groesse: g() },
             BestesFehler::SuchbereichDoppelt { groesse: g() },
-            BestesFehler::FreieDiskret { groesse: g() },
+            BestesFehler::FreieIstAchse {
+                groesse: g(),
+                tabelle: None,
+            },
+            BestesFehler::FreieIstAchse {
+                groesse: g(),
+                tabelle: Some(AuswahlName::neu("W")),
+            },
             BestesFehler::ZielOhneFreie { ziel: g() },
             BestesFehler::UnterStaerke { bloecke: vec![] },
             BestesFehler::Arbeitspunkt(Box::new(ff.clone())),
