@@ -2718,7 +2718,7 @@ fn suchtexte(element: &Ebenenelement) -> (String, String) {
 
 /// Eine Zeile der Liste des Finders: Name und Rest schon in [`suchform`].
 pub(crate) struct Findzeile {
-    /// Der Baustein, in dem das Element steht, oder der Baustein selbst.
+    /// Der Baustein, in dem das Element steht (`None`: oberste Ebene oder ein Baustein selbst).
     ebene: Option<BausteinName>,
     name: String,
     rest: String,
@@ -2727,7 +2727,10 @@ pub(crate) struct Findzeile {
 
 enum Findart {
     /// Ein Baustein mit der Zahl seiner Verwendungen.
-    Baustein(usize),
+    Baustein {
+        name: BausteinName,
+        verwendungen: usize,
+    },
     /// Ein Element mit den Orten, an denen es steht (`None`: ohne Teilpfad).
     Element {
         element: Box<Ebenenelement>,
@@ -2766,10 +2769,13 @@ fn findliste(modell: &Modell) -> Vec<Findzeile> {
     for (_, b) in modell.bausteine().iter().filter(|(_, b)| b.sichtbar()) {
         let name = BausteinName::neu(b.name());
         liste.push(Findzeile {
-            ebene: Some(name.clone()),
+            ebene: None,
             name: suchform(b.name()),
             rest: String::new(),
-            art: Findart::Baustein(b.verwendungen().len()),
+            art: Findart::Baustein {
+                name: name.clone(),
+                verwendungen: b.verwendungen().len(),
+            },
         });
         let orte: Vec<Option<TeilPfad>> =
             if (1..=VERWENDUNGEN_EINZELN).contains(&b.verwendungen().len()) {
@@ -2942,10 +2948,10 @@ impl Bestand {
                     continue;
                 };
                 match &z.art {
-                    Findart::Baustein(verwendungen) => funde.push((
+                    Findart::Baustein { name, verwendungen } => funde.push((
                         g,
                         Fund::Baustein {
-                            name: z.ebene.clone().unwrap_or_else(|| BausteinName::neu("")),
+                            name: name.clone(),
                             verwendungen: *verwendungen,
                         },
                     )),
