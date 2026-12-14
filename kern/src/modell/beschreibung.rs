@@ -435,6 +435,8 @@ impl Modell {
             zeit: None,
             ruhend: std::collections::HashSet::new(),
             nur_mit_spanne: Vec::new(),
+            anfangswerte: Vec::new(),
+            speicher: false,
             werkzeuge: self
                 .werkzeuge
                 .into_iter()

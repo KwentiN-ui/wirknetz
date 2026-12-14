@@ -43,7 +43,7 @@ fn fehler_der_verlaeufe_an_ihrer_stelle() {
     for (text, stueck) in [
         ("domain x [m] 0..1[m]\nquantity w(y) [m]\n", "w(y)"),
         (
-            "domain x [m] 0..L\nquantity L [m]\nquantity w(x) [m]\nquantity v(x) [m]\nblock B: der(w) = v + L(2)\n",
+            "domain x [m] 0..L\nquantity L [m] 0..\nquantity w(x) [m]\nquantity v(x) [m]\nblock B: der(w) = v + L(2)\n",
             "B",
         ),
     ] {
@@ -182,7 +182,7 @@ fn umbenennen_kennt_verlaeufe() {
 #[test]
 fn first_mit_vergleich_in_einem_block() {
     let hochlauf = "domain t [s] 0..t_end\n\
-                    quantity t_end [s]\nquantity omega_0 [1/s]\nquantity tau [s]\nquantity t_95 [s]\n\
+                    quantity t_end [s] 0..\nquantity omega_0 [1/s] 0..\nquantity tau [s] 0..\nquantity t_95 [s] 0..\n\
                     quantity omega(t) [1/s]\n\
                     block Antrieb: der(omega) = (omega_0 - omega)/tau\n\
                     block Stillstand: omega(0) = 0\n\
@@ -208,7 +208,7 @@ fn laufgroesse_und_verlauf_als_entwurf() {
     use wirknetz_kern::entwurf::{Entwurf, Laufangabe};
     use wirknetz_kern::quelltext::Elementart;
 
-    let mut q = Quelltext::lies("quantity T [s] \"Dauer\"\n");
+    let mut q = Quelltext::lies("quantity T [s] 0.. \"Dauer\"\n");
     let lauf = Entwurf::Lauf {
         groesse: Groesse::neu("t", "s").mit_beschreibung("Zeit"),
         angabe: Laufangabe::Laufgroesse {
@@ -258,7 +258,7 @@ fn laufgroesse_und_verlauf_als_entwurf() {
 /// Ein Punkt gibt nur Zahlen: Ein Verlauf oder eine Laufgröße hat dort keinen Wert.
 #[test]
 fn punkt_mit_verlauf_ist_fehler() {
-    let text = "quantity T [s]\ndomain t [s] 0..T\nquantity x(t) [m]\nblock B: der(x) = 1[m/s]\nblock S: x(0) = 0[m]\npoint P: x = 1[m], T = 2[s]\n";
+    let text = "quantity T [s] 0..\ndomain t [s] 0..T\nquantity x(t) [m]\nblock B: der(x) = 1[m/s]\nblock S: x(0) = 0[m]\npoint P: x = 1[m], T = 2[s]\n";
     let gelesen = Quelltext::lies(text).modell();
     assert!(!gelesen.fehler.is_empty(), "Punktwert für einen Verlauf");
 }
@@ -267,7 +267,7 @@ fn punkt_mit_verlauf_ist_fehler() {
 /// sagt, dass Startwerte keine Gleichung für alle Stellen ersetzen.
 #[test]
 fn fehlende_gleichung_nennt_alle_kandidaten() {
-    let text = "quantity a(t) [m/s^2]\nquantity v(t) [m/s]\nquantity t_max [s]\nquantity x(t) [m]\ndomain t [s] 0..t_max\nquantity a0 [m/s^2]\nquantity v0 [m/s]\nquantity x0 [m]\nblock G: v = der(x)\nblock B: a = der(v)\nblock SA: a(0) = a0\nblock SV: v(0) = v0\nblock SX: x(0) = x0\n";
+    let text = "quantity a(t) [m/s^2]\nquantity v(t) [m/s]\nquantity t_max [s] 0..\nquantity x(t) [m]\ndomain t [s] 0..t_max\nquantity a0 [m/s^2] 0..\nquantity v0 [m/s] 0..\nquantity x0 [m] 0..\nblock G: v = der(x)\nblock B: a = der(v)\nblock SA: a(0) = a0\nblock SV: v(0) = v0\nblock SX: x(0) = x0\n";
     let m = modell(text);
     let fehler = format!(
         "{:?}",

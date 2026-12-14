@@ -61,8 +61,20 @@ impl Zeitmodelle {
     }
 }
 
-/// Ersetzt jede Ableitung eines Verlaufs aus `felder` durch 0.
-fn der_null(a: &mut Ausdruck, felder: &HashSet<GroesseId>) {
+/// Ein Anfangswert im stationären Modell ([`Modell::anfangswerte`]): Der Block
+/// `w(0) = w_0` oder `der(w, n)(0) = w_0` bestimmt die Größe `w_0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Anfangswert<E: crate::id::Ebene = crate::id::Modellebene> {
+    /// Die Größe `w_0`.
+    pub groesse: GroesseId<E>,
+    /// Der Verlauf `w` (stationär eine einfache Größe).
+    pub verlauf: GroesseId<E>,
+    /// Ordnung der Ableitung, 0 für `w(0)`. Stationär ist `w_0` dann 0.
+    pub ordnung: u8,
+}
+
+/// Ersetzt jede Ableitung eines Verlaufs aus `felder` durch 0; `true`, wenn es eine gab.
+fn der_null(a: &mut Ausdruck, felder: &HashSet<GroesseId>) -> bool {
     let ist_ableitung = |x: &Ausdruck| match x {
         Ausdruck::Feld(k) => {
             matches!(&**k, Feldknoten::Ableitung { feld, .. } if felder.contains(feld))
@@ -83,11 +95,76 @@ fn der_null(a: &mut Ausdruck, felder: &HashSet<GroesseId>) {
     };
     if treffer {
         *a = Ausdruck::Zahl(0.0);
-        return;
+        return true;
     }
+    let mut gab = false;
     for kind in kinder_mut(a) {
-        der_null(kind, felder);
+        gab |= der_null(kind, felder);
     }
+    gab
+}
+
+/// Ohne Umrechnung: `innen` von `Umgerechnet`, sonst der Ausdruck selbst.
+fn ohne_umrechnung(a: &Ausdruck) -> &Ausdruck {
+    match a {
+        Ausdruck::Umgerechnet { innen, .. } => ohne_umrechnung(innen),
+        x => x,
+    }
+}
+
+/// `w(0)` oder `der(w, n)(0)` mit `w` aus `felder`: der Verlauf und die Ordnung.
+fn stelle_null(a: &Ausdruck, felder: &HashSet<GroesseId>) -> Option<(GroesseId, u8)> {
+    let Ausdruck::Feld(k) = ohne_umrechnung(a) else {
+        return None;
+    };
+    let Feldknoten::Stelle { verlauf, an } = &**k else {
+        return None;
+    };
+    let null = match ohne_umrechnung(an) {
+        Ausdruck::Zahl(z) => *z == 0.0,
+        Ausdruck::ZahlMitEinheit { si, .. } => *si == 0.0,
+        _ => false,
+    };
+    if !null {
+        return None;
+    }
+    let (feld, ordnung) = match ohne_umrechnung(verlauf) {
+        Ausdruck::Groesse(g) => (*g, 0),
+        Ausdruck::Feld(k) => match &**k {
+            Feldknoten::Ableitung { feld, ordnung, .. } => (*feld, ordnung.get()),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    felder.contains(&feld).then_some((feld, ordnung))
+}
+
+/// Die Anfangswerte unter den Größen `nur`: Blöcke `w(0) = w_0` (beide Seiten).
+fn anfangswerte(
+    modell: &Modell,
+    felder: &HashSet<GroesseId>,
+    nur: &[GroesseId],
+) -> Vec<Anfangswert> {
+    let mut alle: Vec<Anfangswert> = Vec::new();
+    for (_, block) in modell.bloecke.iter() {
+        let Inhalt::Gleichung { links, rechts } = block.inhalt() else {
+            continue;
+        };
+        for (stelle, wert) in [(links, rechts), (rechts, links)] {
+            if let (Some((verlauf, ordnung)), Ausdruck::Groesse(g)) =
+                (stelle_null(stelle, felder), ohne_umrechnung(wert))
+                && nur.contains(g)
+                && !alle.iter().any(|a| a.groesse == *g)
+            {
+                alle.push(Anfangswert {
+                    groesse: *g,
+                    verlauf,
+                    ordnung,
+                });
+            }
+        }
+    }
+    alle
 }
 
 /// Die Formeln eines Blockinhalts zum Ändern.
@@ -133,6 +210,16 @@ fn stationaer(modell: &Modell, offen: &[LaufId]) -> Modell {
         })
         .map(|(id, _)| id)
         .collect();
+    // Ein Speicher: Ein Block, der nicht ruht, nennt eine Ableitung über die Laufgröße.
+    s.speicher = modell.bloecke.iter().any(|(id, block)| {
+        if s.ruhend.contains(&id) {
+            return false;
+        }
+        let mut inhalt = block.inhalt.clone();
+        formeln_mut(&mut inhalt)
+            .into_iter()
+            .fold(false, |gab, f| der_null(f, &felder) | gab)
+    });
     for block in s.bloecke.werte_mut() {
         for formel in formeln_mut(&mut block.inhalt) {
             der_null(formel, &felder);
@@ -141,6 +228,7 @@ fn stationaer(modell: &Modell, offen: &[LaufId]) -> Modell {
     s.laeufe.felder_loesen(&felder);
     s.feldsystem = Feldsystem::neu(&s.laeufe, &s.groessen, &s.bloecke);
     s.nur_mit_spanne = nur_mit_spanne(&s);
+    s.anfangswerte = anfangswerte(modell, &felder, &s.nur_mit_spanne);
     s
 }
 

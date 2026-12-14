@@ -3,11 +3,11 @@
 # gleicht (P = U^2/(4*R_i)); an beiden Enden des Lastbereichs ist sie kleiner. Wer nur die
 # Ecken des Bereichs rechnet, hält die Erwärmung für nachgewiesen.
 
-quantity U      [V]                   "Leerlaufspannung der Quelle"
-quantity R_i    [Ohm]                 "Innenwiderstand der Quelle"
+quantity U      [V] 0..               "Leerlaufspannung der Quelle"
+quantity R_i    [Ohm] 0..             "Innenwiderstand der Quelle"
 quantity R_L    [Ohm]         1..100  "Lastwiderstand"
-quantity P      [W]                   "Leistung an der Last"
-quantity P_zul  [W]                   "Zulässige Verlustleistung der Last"
+quantity P      [W] 0..               "Leistung an der Last"
+quantity P_zul  [W] 0..               "Zulässige Verlustleistung der Last"
 
 block Leistung:   P = U^2*R_L/(R_L + R_i)^2
 block Erwaermung: P <= P_zul

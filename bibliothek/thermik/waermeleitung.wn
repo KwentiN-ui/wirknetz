@@ -8,7 +8,7 @@ import "../time.wn": Time
 # en: Heat port: temperature T and heat flow Q. The heat flow counts positive when it flows
 # en: into the component; at a node the heat flows sum to zero.
 connector HeatPort
-    quantity T(Time) [K]  de "Temperatur" en "temperature"
+    quantity T(Time) [K] 0.. de "Temperatur" en "temperature"
     flow     Q(Time) [W]  de "Wärmestrom in den Baustein" en "heat flow into the component"
 end
 
@@ -34,7 +34,7 @@ end
 # en: Prescribed heat flow into the node, such as a heating power.
 component HeatFlow
     port a: HeatPort de "Anschluss" en "port"
-    quantity Q0 [W] .. de "Wärmestrom in den Knoten" en "heat flow into the node"
+    quantity Q0 [W] de "Wärmestrom in den Knoten" en "heat flow into the node"
     block Heat: a.Q = -Q0
 
     point Example: Q0 = 100[W]
@@ -56,10 +56,10 @@ end
 component ThermalConductor
     port a: HeatPort de "warme Seite" en "warm side"
     port b: HeatPort de "kalte Seite" en "cold side"
-    quantity lambda [W/(m*K)] de "Wärmeleitfähigkeit" en "thermal conductivity"
-    quantity A      [m^2]     de "Fläche" en "area"
-    quantity s      [mm]      de "Dicke" en "thickness"
-    quantity G      [W/K]     de "Wärmeleitwert" en "thermal conductance"
+    quantity lambda [W/(m*K)] 0.. de "Wärmeleitfähigkeit" en "thermal conductivity"
+    quantity A      [m^2] 0.. de "Fläche" en "area"
+    quantity s      [mm] 0..  de "Dicke" en "thickness"
+    quantity G      [W/K] 0.. de "Wärmeleitwert" en "thermal conductance"
     block Conductance: G = lambda*A/s
     block Balance:     a.Q + b.Q = 0
     block Conduction:  a.Q = G*(a.T - b.T)
@@ -84,8 +84,8 @@ end
 component Convection
     port a: HeatPort de "eine Seite" en "one side"
     port b: HeatPort de "andere Seite" en "other side"
-    quantity alpha [W/(m^2*K)] de "Wärmeübergangskoeffizient" en "heat transfer coefficient"
-    quantity A     [m^2]       de "Fläche" en "area"
+    quantity alpha [W/(m^2*K)] 0.. de "Wärmeübergangskoeffizient" en "heat transfer coefficient"
+    quantity A     [m^2] 0..   de "Fläche" en "area"
     block Balance:  a.Q + b.Q = 0
     block Transfer: a.Q = alpha*A*(a.T - b.T)
 
@@ -114,7 +114,7 @@ end
 # en: Source: Baehr/Stephan, Heat and Mass Transfer, chapter 2 (lumped capacity).
 component HeatCapacity
     port a: HeatPort de "Anschluss" en "port"
-    quantity C   [J/K]             de "Wärmekapazität" en "heat capacity"
+    quantity C   [J/K] 0..         de "Wärmekapazität" en "heat capacity"
     quantity T_0 [°C] -273.15..    de "Anfangstemperatur" en "initial temperature"
     block Storage: C*der(a.T) = a.Q
     block Start:   a.T(0) = T_0
@@ -156,7 +156,7 @@ end
 component RelativeTemperatureSensor
     port a: HeatPort de "erste Messstelle" en "first measuring point"
     port b: HeatPort de "zweite Messstelle" en "second measuring point"
-    quantity dT(Time) [K] .. de "gemessene Differenz a.T − b.T" en "measured difference a.T − b.T"
+    quantity dT(Time) [K] de "gemessene Differenz a.T − b.T" en "measured difference a.T − b.T"
     block NoHeatA: a.Q = 0
     block NoHeatB: b.Q = 0
     block Measure: dT = a.T - b.T
@@ -180,7 +180,7 @@ end
 component HeatFlowSensor
     port a: HeatPort de "Eingang des Wärmestroms" en "heat flow inlet"
     port b: HeatPort de "Ausgang des Wärmestroms" en "heat flow outlet"
-    quantity Q(Time) [W] .. de "gemessener Wärmestrom von a nach b" en "measured heat flow from a to b"
+    quantity Q(Time) [W] de "gemessener Wärmestrom von a nach b" en "measured heat flow from a to b"
     block Balance: a.Q + b.Q = 0
     block NoDrop:  a.T = b.T
     block Measure: Q = a.Q

@@ -20,8 +20,8 @@ const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 const ZWEITE: &str = "\
 import \"bibliothek/stufe.wn\": *
 # n bleibt, Stufe im Kommentar auch
-quantity n [1/s] \"Drehzahl am Eingang\"
-quantity m_ges [kg] \"Masse\"
+quantity n [1/s] 0.. \"Drehzahl am Eingang\"
+quantity m_ges [kg] 0.. \"Masse\"
 part g: Stufe (n = n)
 block Masse: m_ges = 100[kg/m]*g.a + n*0
 ";
@@ -30,15 +30,15 @@ block Masse: m_ges = 100[kg/m]*g.a + n*0
 const GETRIEBE: &str = "\
 import \"stufe.wn\": *
 component Getriebe
-    quantity i [1] \"Übersetzung\"
-    port n [1/s] \"Drehzahl\"
+    quantity i [1] 0.. \"Übersetzung\"
+    port n [1/s] 0.. \"Drehzahl\"
     part a: Stufe (n = n)
     block Uebersetzung: i = a.u*a.n/a.n
 end
 ";
 const DOPPELT: &str = "\
 import \"bibliothek/getriebe.wn\": *
-quantity x [1/s] \"Drehzahl\"
+quantity x [1/s] 0.. \"Drehzahl\"
 part g: Getriebe
 block Drehzahl: x = g.n
 point P: g.a.n = 25[1/s]
@@ -249,7 +249,7 @@ fn hindernisse_aendern_nichts() {
     mit_welle
         .get_mut("zweite.wn")
         .unwrap()
-        .push_str("component Welle\n    quantity d [m] \"Durchmesser\"\nend\n");
+        .push_str("component Welle\n    quantity d [m] 0.. \"Durchmesser\"\nend\n");
     let stufe = ziel(
         &mit_welle,
         "bibliothek/stufe.wn",
@@ -374,8 +374,8 @@ fn datei_eines_nutze() {
 fn auswahl_wert_und_katalog_eines_bausteins() {
     let bibliothek = "\
 component Traeger
-    quantity sig_y [Pa] \"Streckgrenze\"
-    quantity k [1] \"Zuschlag\"
+    quantity sig_y [Pa] 0.. \"Streckgrenze\"
+    quantity k [1] 0.. \"Zuschlag\"
     choice Guete: fein, grob
     catalog Werkstoff: sig_y
         S235: 235e6

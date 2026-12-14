@@ -335,7 +335,7 @@ mod tests {
                 art,
             }),
         };
-        let text = "quantity a [m]\nquantity b [m]\n";
+        let text = "quantity a [m] 0..\nquantity b [m] 0..\n";
         let im_editor = editormeldungen(
             text,
             &datei,

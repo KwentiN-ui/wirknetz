@@ -745,3 +745,30 @@ pub enum Widerspruchsstand {
     /// Lässt sich nicht beziffern (eine Größe folgt erst aus anderen Bekannten).
     OhneZahl,
 }
+
+/// Die geteilte Laufgröße eines Modells ohne Spanne (`domain Time [s]`, K9): was die Frage
+/// für ihre Zeile „Zeit“ braucht.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Zeitangaben {
+    /// Die geteilte Laufgröße (`Time`).
+    pub lauf: GroesseInfo,
+    /// Ob ein Block eine Ableitung über sie nennt (Masse, Kondensator …): Stationär sind
+    /// diese Speicher eingeschwungen.
+    pub speicher: bool,
+    /// Größen, die es nur mit Zeitspanne gibt (Anfangswerte, Kennwerte über der Zeit):
+    /// Stationär bestimmt sie kein Block.
+    pub nur_mit_spanne: Vec<GroesseName>,
+    /// Die Anfangswerte (`a.s(0) = s_0`), eine Teilmenge von `nur_mit_spanne`.
+    pub anfangswerte: Vec<Anfangswertinfo>,
+}
+
+/// Ein Anfangswert: Der Block `w(0) = w_0` oder `der(w, n)(0) = w_0` bestimmt ihn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Anfangswertinfo {
+    /// Die Größe `w_0`.
+    pub groesse: GroesseInfo,
+    /// Der Verlauf `w`.
+    pub verlauf: GroesseName,
+    /// Ordnung der Ableitung, 0 für `w(0)`.
+    pub ordnung: u8,
+}

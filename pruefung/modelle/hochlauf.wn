@@ -3,11 +3,11 @@
 
 domain t [s] 0..t_end "Zeit"
 
-quantity t_end   [s]             "betrachtete Dauer"
-quantity J       [kg*m^2]        "Trägheitsmoment"
-quantity T_k     [N*m]           "Kippmoment (vereinfacht)"
-quantity omega_0 [1/s]           "Leerlaufdrehzahl"
-quantity t_95    [s]             "Hochlaufzeit bis 95 %"
+quantity t_end   [s] 0..         "betrachtete Dauer"
+quantity J       [kg*m^2] 0..    "Trägheitsmoment"
+quantity T_k     [N*m] 0..       "Kippmoment (vereinfacht)"
+quantity omega_0 [1/s] 0..       "Leerlaufdrehzahl"
+quantity t_95    [s] 0..         "Hochlaufzeit bis 95 %"
 quantity omega(t) [1/s]          "Winkelgeschwindigkeit"
 
 block Bewegung:     J*der(omega) = T_k*(1 - omega/omega_0)

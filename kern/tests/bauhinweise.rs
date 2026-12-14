@@ -110,13 +110,13 @@ fn einer(groesse: &str, block: &str, baustein: Option<&str>) -> Hinweisursache {
 #[test]
 fn groesse_ohne_verwendung_und_in_einem_block() {
     let text = "\
-quantity F [N]
-quantity A [m^2]
-quantity sig [Pa]
-quantity sig_zul [Pa]
-quantity lose [1]
-quantity nur_punkt [1]
-quantity nur_nachweis [1]
+quantity F [N] 0..
+quantity A [m^2] 0..
+quantity sig [Pa] 0..
+quantity sig_zul [Pa] 0..
+quantity lose [1] 0..
+quantity nur_punkt [1] 0..
+quantity nur_nachweis [1] 0..
 block Spannung: sig = F/A
 block Nachweis: sig <= sig_zul
 block Grenze: nur_nachweis <= 1
@@ -146,20 +146,20 @@ end
 fn bausteine_anschluesse_und_uebergaben() {
     let text = "\
 component Feder
-    port F [N]
-    port s [m]
-    port frei [1]
-    quantity c [N/m]
-    quantity innen [1]
+    port F [N] 0..
+    port s [m] 0..
+    port frei [1] 0..
+    quantity c [N/m] 0..
+    quantity innen [1] 0..
     block Gesetz: F = c*s
 end
 component Unbenutzt
-    port x [1]
-    quantity y [1]
+    port x [1] 0..
+    quantity y [1] 0..
     block B: y = 2*x
 end
-quantity Last [N]
-quantity weg [m]
+quantity Last [N] 0..
+quantity weg [m] 0..
 part f1: Feder (F = Last)
 block Weg: weg = 2*f1.s
 ";
@@ -188,10 +188,10 @@ block Weg: weg = 2*f1.s
 fn bibliothek_bekommt_keinen_hinweis_auf_unbenutzte_bausteine() {
     let bibliothek = "\
 component Feder
-    port F [N]
-    port s [m]
-    quantity c [N/m]
-    quantity vergessen [1]
+    port F [N] 0..
+    port s [m] 0..
+    quantity c [N/m] 0..
+    quantity vergessen [1] 0..
     block Gesetz: F = c*s
 end
 ";
@@ -207,7 +207,7 @@ end
     let quelle: BTreeMap<String, String> = [("federn.wn".to_owned(), bibliothek.to_owned())]
         .into_iter()
         .collect();
-    let text = "import \"federn.wn\": *\nquantity Last [N]\npart f1: Feder (F = Last)\n";
+    let text = "import \"federn.wn\": *\nquantity Last [N] 0..\npart f1: Feder (F = Last)\n";
     assert_eq!(hinweise(text, &quelle), []);
 }
 
@@ -312,13 +312,13 @@ fn gerechnete_zahl_fuer_den_text() {
 fn beschreibung_fehlt_als_leiser_hinweis() {
     let text = "\
 component Feder
-    port F [N] \"Kraft\"
-    port s [m]
+    port F [N] 0.. \"Kraft\"
+    port s [m] 0..
 end
-quantity a [m] \"Breite\"
-quantity b [m] \"  \"
+quantity a [m] 0.. \"Breite\"
+quantity b [m] 0.. \"  \"
 quantity v0 [m/s] 0.. = 2*a/1[s]
-quantity Last [N] \"Last\"
+quantity Last [N] 0.. \"Last\"
 part f1: Feder (F = Last, s = a)
 ";
     let fehlt = |groesse: &str, baustein: Option<&str>| Hinweisursache::BeschreibungFehlt {

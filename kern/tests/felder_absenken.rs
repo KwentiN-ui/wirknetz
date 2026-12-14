@@ -36,10 +36,10 @@ fn wert(los: &Loesung<'_, '_>, m: &Modell, name: &str) -> f64 {
 fn laufendes_integral_als_verlauf() {
     let m = modell(
         "domain x [m] 0..L \"Ort\"
-quantity L [m] \"Länge\"
-quantity q [N/m] \"Last am Ende\"
-quantity Q0 [N] \"Querkraft am Anfang\"
-quantity QL [N] \"Querkraft am Ende\"
+quantity L [m] 0.. \"Länge\"
+quantity q [N/m] 0.. \"Last am Ende\"
+quantity Q0 [N] 0.. \"Querkraft am Anfang\"
+quantity QL [N] 0.. \"Querkraft am Ende\"
 quantity qx(x) [N/m] \"Last\"
 quantity Q(x) [N] \"Querkraft\"
 block Last: qx = q*x/L
@@ -64,9 +64,9 @@ block Ende: QL = Q(L)
 fn kennwert_im_feldblock_und_verschachtelt() {
     let m = modell(
         "domain x [m] 0..L \"Ort\"
-quantity L [m] \"Länge\"
-quantity uL [m^2] \"Wert am Ende\"
-quantity s [m] \"Spanne\"
+quantity L [m] 0.. \"Länge\"
+quantity uL [m^2] 0.. \"Wert am Ende\"
+quantity s [m] 0.. \"Spanne\"
 quantity v(x) [m] \"Ort als Verlauf\"
 quantity u(x) [m^2] \"Fläche\"
 block Steigung: der(v) = 1
@@ -90,10 +90,10 @@ block Spanne: s = max(v - v(0[m]))
 fn kennwert_gekoppelt() {
     let m = modell(
         "domain x [m] 0..L \"Ort\"
-quantity L [m] \"Länge\"
-quantity c [m] \"Länge der Abnahme\"
-quantity a [1] \"Anfangswert\"
-quantity yL [1] \"Wert am Ende\"
+quantity L [m] 0.. \"Länge\"
+quantity c [m] 0.. \"Länge der Abnahme\"
+quantity a [1] 0.. \"Anfangswert\"
+quantity yL [1] 0.. \"Wert am Ende\"
 quantity y(x) [1] \"Verlauf\"
 block Abnahme: der(y) = -y*max(y)/c
 block Anfang: y(0[m]) = a
@@ -108,11 +108,11 @@ block Ende: yL = y(L)
 }
 
 const HOCHLAUF: &str = "domain t [s] 0..t_end \"Zeit\"
-quantity t_end [s] \"betrachtete Dauer\"
+quantity t_end [s] 0.. \"betrachtete Dauer\"
 quantity J [kg*m^2] 1e-6..1e3 \"Trägheitsmoment\"
-quantity T_k [N*m] \"Kippmoment\"
-quantity omega_0 [1/s] \"Leerlaufdrehzahl\"
-quantity t_95 [s] \"Hochlaufzeit bis 95 %\"
+quantity T_k [N*m] 0.. \"Kippmoment\"
+quantity omega_0 [1/s] 0.. \"Leerlaufdrehzahl\"
+quantity t_95 [s] 0.. \"Hochlaufzeit bis 95 %\"
 quantity omega(t) [1/s] \"Winkelgeschwindigkeit\"
 block Bewegung: J*der(omega) = T_k*(1 - omega/omega_0)
 block Stillstand: omega(0[s]) = 0[1/s]
@@ -141,7 +141,7 @@ const BALKEN: &str = include_str!("../../modelle/balken.wn");
 #[test]
 fn argmax_als_bedingung() {
     let text = format!(
-        "{BALKEN}\nquantity xf [m] \"Ort der größten Durchbiegung\"\nblock Ort: xf = argmax(abs(w))\n"
+        "{BALKEN}\nquantity xf [m] 0.. \"Ort der größten Durchbiegung\"\nblock Ort: xf = argmax(abs(w))\n"
     );
     let m = modell(&text);
     let fest = [

@@ -298,7 +298,7 @@ fn rollen_ueber_teile_hinweg() {
 fn auskunft_an_langer_kette() {
     use std::fmt::Write as _;
     let glieder = 100_000;
-    let mut text = String::from("quantity k [1]\nquantity x0 [1]\nblock B0: x0 = k\n");
+    let mut text = String::from("quantity k [1] 0..\nquantity x0 [1] 0..\nblock B0: x0 = k\n");
     for i in 1..=glieder {
         writeln!(
             text,

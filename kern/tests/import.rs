@@ -15,30 +15,30 @@ use wirknetz_kern::{Gelesen, LeseUrsache, NutzeFehler, lies_modell_alles_mit};
 /// liest, solange ihn keiner importiert.
 const GETRIEBE: &str = "\
 component Welle
-    port d [m] \"Durchmesser\"
-    port M [N*m] \"Moment\"
-    quantity tau [Pa] \"Spannung\"
+    port d [m] 0.. \"Durchmesser\"
+    port M [N*m] 0.. \"Moment\"
+    quantity tau [Pa] 0.. \"Spannung\"
     block Torsion: tau = 16*M/(3.14159*d^3)
 end
 
 component Stufe
-    port M_an [N*m] \"Moment an\"
-    port M_ab [N*m] \"Moment ab\"
-    quantity i [1] \"Übersetzung\"
+    port M_an [N*m] 0.. \"Moment an\"
+    port M_ab [N*m] 0.. \"Moment ab\"
+    quantity i [1] 0.. \"Übersetzung\"
     part w: Welle (M = M_an)
     block Moment: M_ab = i*M_an
 end
 
 component Lager
-    port F [N] \"Kraft\"
+    port F [N] 0.. \"Kraft\"
 end
 
 component Fehlerhaft
     block B: x = gibtsnicht
 end
 
-quantity M0 [N*m] \"Antrieb\"
-quantity M1 [N*m] \"Abtrieb\"
+quantity M0 [N*m] 0.. \"Antrieb\"
+quantity M1 [N*m] 0.. \"Abtrieb\"
 part s: Stufe (M_an = M0, M_ab = M1)
 block kaputt: M0 = unbekannt
 
@@ -64,7 +64,7 @@ fn lies(haupt: &str) -> Gelesen {
 
 #[test]
 fn baustein_aus_ganzem_modell() {
-    let haupt = "import \"getriebe.wn\": Stufe\n\nquantity A [N*m]\nquantity B [N*m]\npart s1: Stufe (M_an = A, M_ab = B)\n";
+    let haupt = "import \"getriebe.wn\": Stufe\n\nquantity A [N*m] 0..\nquantity B [N*m] 0..\npart s1: Stufe (M_an = A, M_ab = B)\n";
     let gelesen = lies(haupt);
     // Der Rest von getriebe.wn (kaputter Block, Punkt, Frage, Fehlerhaft) zählt nicht.
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
@@ -107,7 +107,7 @@ fn baustein_aus_ganzem_modell() {
 fn eigener_baustein_gleichen_namens_wie_ein_nicht_importierter() {
     // getriebe.wn hat ein Lager; die gelesene Datei hat ihr eigenes und holt nur Stufe.
     let haupt =
-        "import \"getriebe.wn\": Stufe\ncomponent Lager\n    port G [N]\nend\npart l: Lager\n";
+        "import \"getriebe.wn\": Stufe\ncomponent Lager\n    port G [N] 0..\nend\npart l: Lager\n";
     let gelesen = lies(haupt);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(gelesen.modell.unwrap().groesse_id("l.G").is_some());
@@ -220,7 +220,7 @@ fn vervollstaendigung_auskunft_und_umbenennen() {
 #[test]
 fn einsetzen_ergaenzt_die_zeile() {
     use wirknetz_kern::entwurf::Entwurf;
-    let haupt = "# Kopf\n\nimport \"getriebe.wn\": Stufe\n\nquantity x [1]\n";
+    let haupt = "# Kopf\n\nimport \"getriebe.wn\": Stufe\n\nquantity x [1] 0..\n";
     let alle = dateien(haupt);
     let mut q = Quelltext::lies_in("haupt.wn", haupt, &alle);
     let teil = |name: &str, baustein: &str| Entwurf::Teil {
@@ -277,7 +277,7 @@ fn weitergereicht_mit_namen() {
         ("getriebe.wn".to_owned(), GETRIEBE.to_owned()),
         (
             "mitte.wn".to_owned(),
-            "import \"getriebe.wn\": Welle\nquantity z [1]\n".to_owned(),
+            "import \"getriebe.wn\": Welle\nquantity z [1] 0..\n".to_owned(),
         ),
     ]
     .into();
@@ -291,7 +291,7 @@ fn weitergereicht_mit_namen() {
 #[test]
 fn alias_neben_eigenem_baustein_gleichen_namens() {
     // Die gelesene Datei hat ihr eigenes Lager und holt das aus getriebe.wn als GLager.
-    let haupt = "import \"getriebe.wn\": Lager as GLager\ncomponent Lager\n    port G [N] \"eigen\"\nend\npart l: Lager\npart g: GLager\n";
+    let haupt = "import \"getriebe.wn\": Lager as GLager\ncomponent Lager\n    port G [N] 0.. \"eigen\"\nend\npart l: Lager\npart g: GLager\n";
     let gelesen = lies(haupt);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     let modell = gelesen.modell.unwrap();
@@ -375,11 +375,11 @@ fn standardbibliothek_pfade() {
     let q: HashMap<String, String> = [
         (
             "@std/werkstoffe/stahl.wn".to_owned(),
-            "component Stahl\n    port E [GPa] \"E-Modul\"\nend\n".to_owned(),
+            "component Stahl\n    port E [GPa] 0.. \"E-Modul\"\nend\n".to_owned(),
         ),
         (
             "@std/maschinenelemente/welle.wn".to_owned(),
-            "import \"../werkstoffe/stahl.wn\": Stahl\ncomponent Welle\n    port d [mm] \"d\"\n    part w: Stahl\nend\n".to_owned(),
+            "import \"../werkstoffe/stahl.wn\": Stahl\ncomponent Welle\n    port d [mm] 0.. \"d\"\n    part w: Stahl\nend\n".to_owned(),
         ),
     ]
     .into();
@@ -430,7 +430,7 @@ fn standardbibliothek_pfade() {
     );
 
     // Einsetzen schreibt den @std-Pfad, wie er ist.
-    let mut quelltext = Quelltext::lies_in("modelle/haupt.wn", "quantity x [1]\n", &q);
+    let mut quelltext = Quelltext::lies_in("modelle/haupt.wn", "quantity x [1] 0..\n", &q);
     let e = quelltext
         .fuege_teil_ein(
             None,
@@ -463,7 +463,7 @@ fn unbekannte_bibliothek_nennt_die_bekannten() {
         ("@std/x.wn".to_owned(), String::new()),
         (
             "@werk/v.wn".to_owned(),
-            "component V\n    port a [m] \"a\"\nend\n".to_owned(),
+            "component V\n    port a [m] 0.. \"a\"\nend\n".to_owned(),
         ),
     ]);
     let gelesen = wirknetz_kern::lies_modell_alles_in(haupt, "haupt.wn", &dateien);

@@ -27,7 +27,7 @@ end
 component Spring
     port a: Flange \"linkes Ende\"
     port b: Flange \"rechtes Ende\"
-    quantity c [N/m] \"Federsteifigkeit\"
+    quantity c [N/m] 0.. \"Federsteifigkeit\"
     block Balance: a.F + b.F = 0
     block Hooke:   b.F = c*(b.s - a.s)
 end

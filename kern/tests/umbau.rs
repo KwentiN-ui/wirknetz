@@ -183,15 +183,15 @@ fn ruecken_des_messgeraets_wird_baustein() {
     );
     // Die Spalten bleiben stehen.
     assert!(text.contains(
-        "component Ruecken\n    port L      [m]                   \"Stützweite der äußeren Rollen\"\n"
+        "component Ruecken\n    port L      [m] 0..               \"Stützweite der äußeren Rollen\"\n"
     ), "{text}");
     assert!(
         text.contains(
-            "\nquantity L      [m]                   \"Stützweite der äußeren Rollen\"\n"
+            "\nquantity L      [m] 0..               \"Stützweite der äußeren Rollen\"\n"
         ),
         "{text}"
     );
-    assert!(text.contains("    port W      [m^3]                 \"Widerstandsmoment\"\n    quantity I      [m^4]                 \"Flächenmoment\"\n"), "{text}");
+    assert!(text.contains("    port W      [m^3] 0..             \"Widerstandsmoment\"\n    quantity I      [m^4] 0..             \"Flächenmoment\"\n"), "{text}");
     // Ohne Teilzeile auf der Ebene: hinter ihrer letzten Größe, nicht mitten in der Liste.
     assert!(
         text.contains(
@@ -201,7 +201,7 @@ fn ruecken_des_messgeraets_wird_baustein() {
     );
     assert!(
         text.contains(
-            "\nquantity W      [m^3]                 \"Widerstandsmoment\"\nquantity alpha"
+            "\nquantity W      [m^3] 0..             \"Widerstandsmoment\"\nquantity alpha"
         ),
         "{text}"
     );
@@ -273,7 +273,7 @@ fn kette_teil_im_teil_und_aufloesen() {
         .unwrap();
     let text = ergebnis.quelltext.schreibe();
     assert!(
-        text.contains("end\n\ncomponent Vorstufe\n    port alpha    [1]    \"Eingriffswinkel\"\n"),
+        text.contains("end\n\ncomponent Vorstufe\n    port alpha    [1] 0.. \"Eingriffswinkel\"\n"),
         "{text}"
     );
     assert!(text.contains("    part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max)\n\n    block Drehzahl 1-2: n2 = s1.n/s1.u\nend\n"), "{text}");
@@ -295,7 +295,7 @@ fn kette_teil_im_teil_und_aufloesen() {
     let text = aufgeloest.quelltext.schreibe();
     assert!(!text.contains("part s2"));
     assert!(
-        text.contains("\nquantity T        [N*m]          \"Drehmoment am Ritzel\"\nquantity z1 "),
+        text.contains("\nquantity T        [N*m] 0..      \"Drehmoment am Ritzel\"\nquantity z1 "),
         "{text}"
     );
     assert!(
@@ -332,7 +332,7 @@ fn kette_teil_im_teil_und_aufloesen() {
         ]
     );
     let text = ergebnis.quelltext.schreibe();
-    assert!(text.contains("component Regel\n    port s1_n [1/s] \"Drehzahl des Ritzels\"\n    port s1_u [1] \"Zähnezahlverhältnis\"\n    port n2       [1/s]  \"Drehzahl der Zwischenwelle\"\n    block Drehzahl 1-2: n2 = s1_n/s1_u\nend\n"), "{text}");
+    assert!(text.contains("component Regel\n    port s1_n [1/s] 0.. \"Drehzahl des Ritzels\"\n    port s1_u [1] 0.. \"Zähnezahlverhältnis\"\n    port n2       [1/s] 0.. \"Drehzahl der Zwischenwelle\"\n    block Drehzahl 1-2: n2 = s1_n/s1_u\nend\n"), "{text}");
     let m = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&m, "AP2_Stufe1", "n2"), drehzahl);
     let zurueck = ergebnis.quelltext.loese_auf(None, "regel").unwrap();

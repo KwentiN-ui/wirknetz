@@ -196,7 +196,7 @@ fn exp_ring_zufallsstarts() {
     // exp(x) + x*y = k, y = x^3 + sqrt(x), k so, dass x = 2.
     let k = 2_f64.exp() + 2.0 * (8.0 + 2_f64.sqrt());
     let modell = lies_modell(
-        "quantity x [1]\nquantity y [1]\nquantity k [1]\n\
+        "quantity x [1] 0..\nquantity y [1] 0..\nquantity k [1] 0..\n\
          block R1: exp(x) + x*y = k\nblock R2: y = x^3 + sqrt(x)\n",
     )
     .unwrap();
@@ -224,14 +224,13 @@ fn bereiche_binden() {
     );
     assert!(fehler.to_string().contains("0.0001..1"), "{fehler}");
 
-    // Ohne Startwerte: Teile mit Bereich starten in der Mitte, die übrigen bei 1.
+    // Ohne Startwerte: Teile mit Bereich starten in der Mitte (`0..` bei 1).
     let fa = frage(&struktur, &BEKANNT_A, &GESUCHT_A);
     let loesung = Ort::neu(&fa, &bekannte_werte(&modell, &[]))
         .unwrap()
         .loese()
         .unwrap();
-    assert!(loesung.starts().contains(&Start::Bereichsmitte));
-    assert!(loesung.starts().contains(&Start::Eins));
+    assert!(loesung.starts().iter().all(|s| *s == Start::Bereichsmitte));
 
     // Kein Winkel im Bereich 1.0..1.5 passt: Fehler mit den Blöcken des Rings.
     let text = MESSGERAET.replace("0.001..1.5", "1.0..1.5");
@@ -265,7 +264,7 @@ fn bereiche_binden() {
 #[test]
 fn ring_ohne_bereich_weit_von_eins() {
     // x*y = k, x = y^3*1e-9 + y mit k = 1e24: Lösung y um 1.8e8, x um 5.6e15.
-    let text = "quantity x [1]\nquantity y [1]\nquantity k [1]\n\
+    let text = "quantity x [1] 0..\nquantity y [1] 0..\nquantity k [1] 0..\n\
                 block P: x*y = k\nblock Q: x = y^3*1e-9 + y\n";
     let modell = lies_modell(text).unwrap();
     let struktur = Struktur::neu(&modell);
@@ -282,7 +281,8 @@ fn ring_ohne_bereich_weit_von_eins() {
     println!("x = {x:e}, y = {y:e}, Start {:?}", loesung.starts());
 
     // Ohne Lösung: Der Fehler nennt die Unbekannten ohne Bereich.
-    let modell = lies_modell("quantity x [1]\nquantity k [1]\nblock A: x + 1/x = k\n").unwrap();
+    let modell =
+        lies_modell("quantity x [1] 0..\nquantity k [1] 0..\nblock A: x + 1/x = k\n").unwrap();
     let struktur = Struktur::neu(&modell);
     let f = frage(&struktur, &["k"], &["x"]);
     let mut bekannt = Belegung::neu();

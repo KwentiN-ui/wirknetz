@@ -145,8 +145,8 @@ fn kran_schlechteste_stelle_je_nachweis() {
 }
 
 const KLEIN: &str = "quantity a [1] 1..10\n\
-                     quantity b [1]\n\
-                     quantity c [1]\n\
+                     quantity b [1] 0..\n\
+                     quantity c [1] 0..\n\
                      block C: c = a*b\n\
                      block Grenze: c <= 50\n\
                      point P: a = 2, b = 3\n";
