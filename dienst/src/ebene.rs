@@ -1902,7 +1902,16 @@ impl Bestand {
                     aus: Some(pfad.clone()),
                     beschreibung: String::new(),
                     symbol: symbolbild(b),
+                    anschlussart: None,
                 });
+            }
+            for art in m.anschlussarten() {
+                if genutzte_datei(pfad, m, art.stelle().name.datei.nummer()) != *pfad
+                    || liste.iter().any(|w| w.name.als_str() == art.name())
+                {
+                    continue;
+                }
+                liste.push(artwahl(art, Some(pfad.clone())));
             }
         }
         // Die Beschreibung aus dem Text der Datei, in der der Baustein steht.
@@ -1980,13 +1989,45 @@ fn einsetzbar(
                 aus: (datei != *ort).then_some(datei),
                 beschreibung: String::new(),
                 symbol: symbolbild(b),
+                anschlussart: None,
             }
         })
         .collect();
+    // Die Anschlussarten: einsetzbar als `port` in einem Baustein.
+    liste.extend(modell.anschlussarten().iter().map(|art| {
+        let datei = genutzte_datei(gelesen, modell, art.stelle().name.datei.nummer());
+        artwahl(art, (datei != *ort).then_some(datei))
+    }));
     liste.sort_by(|a, b| {
         (a.aus.is_some(), a.name.als_str()).cmp(&(b.aus.is_some(), b.name.als_str()))
     });
     liste
+}
+
+/// Eine Anschlussart als Eintrag der Bibliothek (Beschreibung trägt
+/// `Bestand::mit_weiteren` nach).
+fn artwahl(
+    art: &wirknetz_kern::anschlussart::Anschlussart,
+    aus: Option<DateiPfad>,
+) -> protokoll::Bausteinwahl {
+    protokoll::Bausteinwahl {
+        name: BausteinName::neu(art.name()),
+        anschluesse: Vec::new(),
+        aus,
+        beschreibung: String::new(),
+        symbol: None,
+        anschlussart: Some(
+            art.glieder()
+                .iter()
+                .map(|g| protokoll::Artglied {
+                    name: g.name().to_owned(),
+                    einheit: g.groesse().einheit().to_owned(),
+                    fluss: g.ist_fluss(),
+                    beschreibung: g.groesse().beschreibung().unwrap_or_default().to_owned(),
+                })
+                .collect(),
+        ),
+    }
 }
 
 /// Die Kommentarzeilen direkt über der Kopfzeile `component name` in `text`, ohne `#` und

@@ -1251,6 +1251,69 @@ fn eins(
             }
             Ok(einzeln(q, erste))
         }
+        Befehl::AnschlussAnlegen {
+            art,
+            name,
+            datei: artdatei,
+        } => {
+            if !im_baustein {
+                return Err(abgelehnt(t!(
+                    format!(
+                        "Ein Anschluss der Art {art} gehört in einen Baustein: Öffne dessen Ebene (oder lege mit „+ Block“ und „Zu Baustein“ einen an) und setze ihn dort ein."
+                    ),
+                    format!(
+                        "A connector of kind {art} belongs in a component: open its level (or make one with “+ Block” and “To component”) and insert it there."
+                    )
+                )));
+            }
+            let wunsch = name.trim();
+            let name = if wunsch.is_empty() {
+                ('a'..='z')
+                    .map(String::from)
+                    .find(|n| {
+                        q.freier_name(ebene, Elementart::Groesse, n).as_deref() == Some(n.as_str())
+                    })
+                    .unwrap_or_else(|| "p".to_owned())
+            } else {
+                wunsch.to_owned()
+            };
+            let name = q
+                .freier_name(ebene, Elementart::Groesse, &name)
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("„{name}“ ist kein gültiger Name"),
+                        format!("“{name}” is not a valid name")
+                    ))
+                })?;
+            let wurzel = Ordnerquelle { ordner: "", texte };
+            let entwurf = Entwurf::Anschluss {
+                name: name.clone(),
+                art: art.clone(),
+            };
+            let ziel = artdatei.as_ref().unwrap_or(datei);
+            let eingesetzt = q
+                .fuege_teil_ein(ebene, &entwurf, ziel.als_str(), &wurzel)
+                .map_err(|f| aus_kern(&f))?;
+            let mut a = einzeln(q, None);
+            let mut saetze = vec![t!(
+                format!(
+                    "{name} ist ein Anschluss der Art {art}, ein Platz am Rand jedes Teils. Seine Glieder heißen {name}.… und stehen in den Formeln des Bausteins zur Verfügung."
+                ),
+                format!(
+                    "{name} is a connector of kind {art}, a place at the edge of every part. Its members are called {name}.… and can be used in the component's formulas."
+                )
+            )];
+            if let Some(n) = eingesetzt.nutze {
+                saetze.push(t!(
+                    format!("Dazu holt die Zeile import \"{n}\" am Dateianfang die Art {art}."),
+                    format!(
+                        "The line import \"{n}\" at the start of the file now gets kind {art}."
+                    )
+                ));
+            }
+            a.hinweis = saetze.join(" ");
+            Ok(a)
+        }
         Befehl::TeilAnlegen {
             baustein,
             name,

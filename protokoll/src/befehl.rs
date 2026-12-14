@@ -216,6 +216,18 @@ pub enum Befehl {
         /// Anschluss (sonst: wieder eine gewöhnliche Größe).
         an: bool,
     },
+    /// Einen Anschluss mit Art (`port name: Flange`) in den Baustein der Ebene setzen. Nur
+    /// in der Ebene eines Bausteins.
+    AnschlussAnlegen {
+        /// Die Anschlussart.
+        art: String,
+        /// Wunschname; leer: der erste freie aus `a`, `b`, `c`, …
+        name: String,
+        /// Die Datei der Art, wenn es nicht die Datei der Ebene ist: Der Name kommt in die
+        /// `import`-Zeile, wenn nötig.
+        #[serde(default)]
+        datei: Option<DateiPfad>,
+    },
     /// Ein Teil eines Bausteins einsetzen, mit Ort.
     TeilAnlegen {
         /// Der Baustein.

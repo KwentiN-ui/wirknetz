@@ -322,14 +322,15 @@ pub fn aus_kommentaren<'a>(zeilen: impl IntoIterator<Item = &'a str>) -> Option<
     ))
 }
 
-/// Die Beschreibung des Bausteins `name` in `text`: die `#`-Zeilen direkt über seiner
-/// Zeile `component` ([`aus_kommentaren`]).
+/// Die Beschreibung des Bausteins (oder der Anschlussart) `name` in `text`: die `#`-Zeilen
+/// direkt über seiner Zeile `component` (`connector`) ([`aus_kommentaren`]).
 #[must_use]
 pub fn ueber_baustein(text: &str, name: &str) -> Option<Beschreibung> {
     let zeilen: Vec<&str> = text.lines().collect();
     let kopf = zeilen.iter().position(|z| {
         let mut w = z.split_whitespace();
-        w.next() == Some("component") && w.next() == Some(name)
+        matches!(w.next(), Some("component" | crate::anschlussart::CONNECTOR))
+            && w.next() == Some(name)
     })?;
     let mut oben: Vec<&str> = zeilen
         .get(..kopf)

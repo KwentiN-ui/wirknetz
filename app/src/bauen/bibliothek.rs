@@ -8,6 +8,10 @@
 //! Baustein ([`Bibliothekstand::zug`]); die Werkbank meldet jede Bewegung
 //! ([`bewegt`]) und jedes Loslassen ([`ende`]); das Ebenenbild nimmt den Baustein beim
 //! Loslassen über sich ab ([`abgelegt`]).
+//!
+//! Neben den Bausteinen stehen die Anschlussarten (`connector Flange … end`) mit runder
+//! Marke in ihrer Farbe: Einsetzen (Ziehen, Doppelklick, Knopf) schreibt in der Ebene eines
+//! Bausteins `port a: Flange` und holt die Art mit `import`.
 
 use std::collections::HashSet;
 
@@ -79,15 +83,28 @@ pub struct Gruppe {
 }
 
 /// Ob `w` zum Suchtext `suche` passt: jedes Wort kommt im Namen, der Beschreibung, den
-/// Anschlüssen oder dem Dateinamen vor (ohne Groß und Klein).
+/// Anschlüssen, dem Dateinamen oder (bei einer Anschlussart) den Gliedern oder dem Wort
+/// „Anschlussart“ vor (ohne Groß und Klein).
 #[must_use]
 pub fn passt(w: &Bausteinwahl, suche: &str) -> bool {
+    let glieder: Vec<String> = w
+        .anschlussart
+        .iter()
+        .flatten()
+        .map(|g| format!("{} {}", g.name, g.beschreibung))
+        .collect();
+    let art = if w.ist_anschlussart() {
+        "anschlussart anschluss connector port"
+    } else {
+        ""
+    };
     let heu = format!(
-        "{} {} {} {}",
+        "{} {} {} {} {} {art}",
         w.name,
         w.beschreibung,
         w.anschluesse.join(" "),
-        w.aus.as_ref().map(ToString::to_string).unwrap_or_default()
+        w.aus.as_ref().map(ToString::to_string).unwrap_or_default(),
+        glieder.join(" ")
     )
     .to_lowercase();
     suche
@@ -97,7 +114,8 @@ pub fn passt(w: &Bausteinwahl, suche: &str) -> bool {
 }
 
 /// Die Bausteine nach Datei gruppiert: zuerst die Datei der Ebene (`hier`), dann die
-/// übrigen nach Pfad; in jeder Gruppe nach Namen. Leere Gruppen fallen weg.
+/// übrigen nach Pfad; in jeder Gruppe erst die Anschlussarten, dann die Bausteine, je nach
+/// Namen. Leere Gruppen fallen weg.
 #[must_use]
 pub fn gruppen(einsetzbar: &[Bausteinwahl], hier: &DateiPfad, suche: &str) -> Vec<Gruppe> {
     let mut gruppen: Vec<Gruppe> = Vec::new();
@@ -115,7 +133,9 @@ pub fn gruppen(einsetzbar: &[Bausteinwahl], hier: &DateiPfad, suche: &str) -> Ve
     }
     gruppen.sort_by(|a, b| (!a.hier, &a.datei).cmp(&(!b.hier, &b.datei)));
     for g in &mut gruppen {
-        g.bausteine.sort_by(|a, b| a.name.cmp(&b.name));
+        g.bausteine.sort_by(|a, b| {
+            (!a.ist_anschlussart(), &a.name).cmp(&(!b.ist_anschlussart(), &b.name))
+        });
     }
     gruppen
 }
@@ -187,12 +207,29 @@ fn vorschau(w: &Bausteinwahl) -> Symbolbild {
         .unwrap_or_else(|| super::teilform::startsymbol(&w.anschluesse))
 }
 
-/// Die kleine Vorschau eines Symbols.
+/// Die kleine Vorschau eines Symbols; für eine Anschlussart ihre runde Marke in der Farbe
+/// der Art (hohl mit Fluss, wie ein offener Anschluss im Bild).
 #[component]
 fn Symbolvorschau(wahl: Bausteinwahl, gross: bool) -> Element {
+    let (b, h) = if gross { (88, 70) } else { (40, 32) };
+    if let Some(glieder) = &wahl.anschlussart {
+        let farbe = crate::ebene::geometrie::artfarbe(wahl.name.als_str());
+        let fluss = glieder.iter().any(|g| g.fluss);
+        let fuellung = if fluss {
+            "#fff".to_owned()
+        } else {
+            farbe.clone()
+        };
+        return rsx! {
+            svg { class: "bib-symbol bib-art", width: b, height: h, view_box: "-115 -95 230 190",
+                line { x1: -100, y1: 0, x2: -45, y2: 0, stroke: "{farbe}", stroke_width: 10 }
+                circle { cx: 0, cy: 0, r: 42, fill: "{fuellung}", stroke: "{farbe}", stroke_width: 14 }
+                circle { cx: 0, cy: 0, r: 12, fill: "{farbe}" }
+            }
+        };
+    }
     let symbol = vorschau(&wahl);
     let name = wahl.name.to_string();
-    let (b, h) = if gross { (88, 70) } else { (40, 32) };
     rsx! {
         svg { class: "bib-symbol ebene-svg", width: b, height: h, view_box: "-115 -95 230 190",
             g { class: "symbol",
@@ -249,6 +286,7 @@ pub fn Bibliothek() -> Element {
         };
     };
     let kopf = &bild.0.kopf;
+    let im_baustein = matches!(kopf.ebene, protokoll::Ebenenwahl::Baustein(_));
     let hier = kopf.datei.clone();
     let alle = kopf.einsetzbar.clone();
     drop(ebene);
@@ -281,7 +319,7 @@ pub fn Bibliothek() -> Element {
     let details = gewaehlt().and_then(|n| alle.iter().find(|w| w.name.als_str() == n).cloned());
     rsx! {
         div { class: "bibliothek",
-            crate::feld::Eingabefeld { wert: suche, class: "bib-suche", platzhalter: t!("Bausteine suchen …", "Search components …") }
+            crate::feld::Eingabefeld { wert: suche, class: "bib-suche", platzhalter: t!("Bausteine und Anschlussarten suchen …", "Search components and connectors …") }
             if alle.is_empty() {
                 p { class: "leise", {t!("Hier lässt sich kein Baustein einsetzen. Bausteine entstehen mit „Zu Baustein“ oder als `component` im Text; Dateien mit Bausteinen im Projektordner erscheinen hier.", "No component can be inserted here. Components come from “To component” or as `component` in the text; files with components in the project folder appear here.")} }
             } else if leer {
@@ -306,17 +344,40 @@ pub fn Bibliothek() -> Element {
                     Symbolvorschau { wahl: w.clone(), gross: true }
                     div { class: "bib-details-text",
                         div { class: "mono stark", "{w.name}" }
-                        if !w.beschreibung.is_empty() { p { class: "bib-beschreibung", "{w.beschreibung}" } }
-                        p { class: "leise klein",
-                            {t!("Anschlüsse: ", "Ports: ")}
-                            span { class: "mono", if w.anschluesse.is_empty() { "–" } else { {w.anschluesse.join(", ")} } }
+                        if w.ist_anschlussart() {
+                            div { class: "leise klein", {t!("Anschlussart", "Connector kind")} }
                         }
-                        button { r#type: "button", class: "haupt",
-                            onclick: {
-                                let w = w.clone();
-                                move |_| aktion::teil_anlegen(fenster, &w, gleichnamige)
-                            },
-                            {t!("Einsetzen", "Insert")}
+                        if !w.beschreibung.is_empty() { p { class: "bib-beschreibung", "{w.beschreibung}" } }
+                        if let Some(glieder) = &w.anschlussart {
+                            {artglieder(glieder)}
+                            p { class: "leise klein",
+                                if im_baustein {
+                                    {t!(format!("Einsetzen schreibt „port a: {}“ in diesen Baustein.", w.name), format!("Inserting writes “port a: {}” into this component.", w.name))}
+                                } else {
+                                    {t!("Für eigene Bausteine: In der Ebene eines Bausteins einsetzen (ziehen oder Knopf); dort entsteht „port a: …“ samt import-Zeile.", "For your own components: insert in a component's level (drag or button); that writes “port a: …” plus the import line.")}
+                                }
+                            }
+                            if im_baustein {
+                                button { r#type: "button", class: "haupt",
+                                    onclick: {
+                                        let w = w.clone();
+                                        move |_| aktion::teil_anlegen(fenster, &w, gleichnamige)
+                                    },
+                                    {t!("Als Anschluss einsetzen", "Insert as connector")}
+                                }
+                            }
+                        } else {
+                            p { class: "leise klein",
+                                {t!("Anschlüsse: ", "Ports: ")}
+                                span { class: "mono", if w.anschluesse.is_empty() { "–" } else { {w.anschluesse.join(", ")} } }
+                            }
+                            button { r#type: "button", class: "haupt",
+                                onclick: {
+                                    let w = w.clone();
+                                    move |_| aktion::teil_anlegen(fenster, &w, gleichnamige)
+                                },
+                                {t!("Einsetzen", "Insert")}
+                            }
                         }
                     }
                 }
@@ -325,7 +386,7 @@ pub fn Bibliothek() -> Element {
                 input { r#type: "checkbox", checked: gleichnamige, onchange: move |e| stand.with_mut(|s| s.gleichnamige = e.checked()) }
                 {t!(" Anschlüsse an gleichnamige Größen hängen", " Attach ports to quantities of the same name")}
             }
-            p { class: "leise klein", {t!("Ins Bild ziehen setzt ein Teil ein; Doppelklick auch.", "Drag into the picture to insert a part; double-click works too.")} }
+            p { class: "leise klein", {t!("Ins Bild ziehen setzt ein Teil ein; Doppelklick auch. Eine Anschlussart (runde Marke) wird in einem Baustein zum Anschluss.", "Drag into the picture to insert a part; double-click works too. A connector kind (round mark) becomes a port in a component.")} }
         }
     }
 }
@@ -683,6 +744,23 @@ fn eintrag(
         klasse.push_str(" zieht");
     }
     let anschluesse = w.anschluesse.len();
+    let (zusatz, zusatz_titel) = match &w.anschlussart {
+        Some(glieder) => (
+            t!("Anschlussart", "connector").to_owned(),
+            glieder
+                .iter()
+                .map(|g| {
+                    let fluss = if g.fluss { "flow " } else { "" };
+                    format!("{fluss}{} [{}]", g.name, g.einheit)
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        None => (
+            format!("{anschluesse} ⇄"),
+            t!("Anschlüsse", "Ports").to_owned(),
+        ),
+    };
     rsx! {
         div { key: "{name}", class: klasse, role: "button", tabindex: 0, title: titel,
             onpointerdown: {
@@ -716,9 +794,24 @@ fn eintrag(
             div { class: "bib-text",
                 div { class: "bib-kopf",
                     span { class: "mono name", "{name}" }
-                    span { class: "baum-zusatz", title: t!("Anschlüsse", "Ports"), "{anschluesse} ⇄" }
+                    span { class: "baum-zusatz", title: zusatz_titel, "{zusatz}" }
                 }
                 if !erste.is_empty() { div { class: "bib-zeile leise", "{erste}" } }
+            }
+        }
+    }
+}
+
+/// Die Glieder einer Anschlussart als kleine Tabelle: Name, Einheit, Fluss, Beschreibung.
+fn artglieder(glieder: &[protokoll::Artglied]) -> Element {
+    rsx! {
+        table { class: "bib-glieder klein",
+            for g in glieder.iter() {
+                tr { key: "{g.name}",
+                    td { class: "mono", if g.fluss { span { class: "leise", "flow " } } "{g.name}" }
+                    td { class: "mono leise", "[{g.einheit}]" }
+                    td { "{g.beschreibung}" }
+                }
             }
         }
     }
@@ -754,7 +847,35 @@ mod tests {
             aus: aus.map(|a| DateiPfad::neu(a).unwrap()),
             beschreibung: beschreibung.into(),
             symbol: None,
+            anschlussart: None,
         }
+    }
+
+    #[test]
+    fn anschlussarten_zuerst_und_ueber_glieder_suchbar() {
+        let hier = DateiPfad::neu("m.wn").unwrap();
+        let mut flange = wahl("Flange", Some("@std/mechanik/translation.wn"), "");
+        flange.anschluesse.clear();
+        flange.anschlussart = Some(vec![protokoll::Artglied {
+            name: "F".into(),
+            einheit: "N".into(),
+            fluss: true,
+            beschreibung: "Kraft in den Baustein".into(),
+        }]);
+        let alle = [
+            wahl("Spring", Some("@std/mechanik/translation.wn"), ""),
+            flange,
+        ];
+        let namen = |s: &str| -> Vec<String> {
+            gruppen(&alle, &hier, s)
+                .into_iter()
+                .flat_map(|g| g.bausteine)
+                .map(|w| w.name.to_string())
+                .collect()
+        };
+        assert_eq!(namen(""), ["Flange", "Spring"]);
+        assert_eq!(namen("kraft"), ["Flange"]);
+        assert_eq!(namen("anschlussart"), ["Flange"]);
     }
 
     #[test]

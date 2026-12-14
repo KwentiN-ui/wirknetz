@@ -713,7 +713,8 @@ impl Quelltext {
     /// keine, am Dateianfang hinter dem Kopfkommentar (Kommentarzeilen, denen eine
     /// Leerzeile folgt), von beidem durch eine Leerzeile getrennt. Beides ist eine
     /// Änderung, ein Stand. Liegt der Baustein in dieser Datei selbst, ist es
-    /// [`Quelltext::fuege_entwurf_ein`].
+    /// [`Quelltext::fuege_entwurf_ein`]. Ebenso für einen Anschluss mit Art
+    /// ([`Entwurf::Anschluss`]): Dann holt die Zeile die Anschlussart.
     ///
     /// # Errors
     /// Wie [`Quelltext::fuege_entwurf_ein`]; dazu [`Aenderungsfehler::Lesen`] mit
@@ -729,7 +730,12 @@ impl Quelltext {
     ) -> Result<Eingesetzt, Aenderungsfehler> {
         let mut neu = self.clone();
         let mut nutze = None;
-        if let Entwurf::Teil { baustein, .. } = entwurf
+        let geholt = match entwurf {
+            Entwurf::Teil { baustein, .. } => Some(baustein),
+            Entwurf::Anschluss { art, .. } => Some(art),
+            _ => None,
+        };
+        if let Some(baustein) = geholt
             && !datei.is_empty()
             && datei != self.pfad
             && !self.importiert(datei, baustein)
