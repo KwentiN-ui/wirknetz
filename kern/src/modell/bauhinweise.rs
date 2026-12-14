@@ -301,10 +301,13 @@ impl<E: Ebene> Modell<E> {
 
 impl Modell {
     /// Je offenen Anschluss mit Fluss eines Teils der obersten Ebene ein Hinweis am Namen des
-    /// Teils ([`Hinweisursache::AnschlussOffen`]).
-    fn offene_anschluesse(&self, hinweise: &mut Vec<Hinweis>) {
+    /// Teils ([`Hinweisursache::AnschlussOffen`]). Nicht offen ist ein Fluss, den ein Block
+    /// der obersten Ebene nennt oder den eine gespeicherte Frage vorgibt (dort ist er die
+    /// Last); darum erst nach dem Lesen der Fragen.
+    pub(crate) fn offene_anschluesse(&self) -> Vec<Hinweis> {
+        let mut hinweise = Vec::new();
         if self.buendel.is_empty() {
-            return;
+            return hinweise;
         }
         // Flüsse, die ein Block der obersten Ebene nennt (etwa `f2.b.F = 0` oder eine Last):
         // Sie haben eine Gleichung, der Anschluss ist nicht mehr offen.
@@ -318,6 +321,20 @@ impl Modell {
                 continue;
             }
             for g in block.inhalt.alle_ports() {
+                if let Some(platz) = genannt.get_mut(g.nummer()) {
+                    *platz = true;
+                }
+            }
+        }
+        for frage in &self.fragen {
+            for eintrag in frage.eintraege() {
+                let g = match &eintrag.inhalt {
+                    crate::frage::Frageinhalt::Bekannt { groesse, .. }
+                    | crate::frage::Frageinhalt::Konstant(groesse) => *groesse,
+                    crate::frage::Frageinhalt::Bereich(k)
+                    | crate::frage::Frageinhalt::Streuung(k) => k.groesse(),
+                    _ => continue,
+                };
                 if let Some(platz) = genannt.get_mut(g.nummer()) {
                     *platz = true;
                 }
@@ -350,6 +367,7 @@ impl Modell {
                 },
             });
         }
+        hinweise
     }
 
     /// Die Bilanz der obersten Ebene: ihre Größen und Gleichungen, die ihrer Teile und
@@ -379,7 +397,6 @@ impl Modell {
     pub(crate) fn hinweise_beim_bauen(&self) -> Vec<Hinweis> {
         let mut hinweise = Vec::new();
         self.hinweise_an_groessen(None, &mut hinweise);
-        self.offene_anschluesse(&mut hinweise);
         // Eine Datei, die nur Bausteine trägt, ist eine Bibliothek.
         let bibliothek = self.groessen.is_empty()
             && self.bloecke.is_empty()
