@@ -507,7 +507,6 @@ svg.verlauf-svg .kreuz-grund { fill: var(--grund); opacity: 0.85; }
 .spanne-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.2rem 0; font-size: 12px; }
 input.spanne { width: 6rem; min-height: 24px; }
 .verlauf-details summary { cursor: pointer; font-size: 12px; color: var(--leise); }
-.verlauf-saetze { margin: 0.2rem 0; padding-left: 1.2rem; font-size: 12px; }
 .verlauf-zahlen { overflow-x: auto; }
 .verlauf-zahlen table { border-collapse: collapse; font-size: 12px; }
 .verlauf-zahlen th, .verlauf-zahlen td { padding: 0.1rem 0.5rem; text-align: right; border-bottom: 1px solid var(--linie-leise); }

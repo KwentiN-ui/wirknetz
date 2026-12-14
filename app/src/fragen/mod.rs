@@ -15,6 +15,7 @@ mod bestes;
 mod bild;
 pub mod daten;
 mod diskret;
+mod export;
 mod faelle;
 mod groessenliste;
 mod gruppen;
