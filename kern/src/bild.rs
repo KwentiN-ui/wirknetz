@@ -460,6 +460,15 @@ pub enum Hinweisursache {
         /// Name des Bausteins.
         baustein: String,
     },
+    /// Eine Größe oder ein Anschluss der gelesenen Datei hat keine Beschreibung in
+    /// Anführungszeichen. Ohne sie steht in Listen und im Bild nur das Formelzeichen. Ein
+    /// leiser Hinweis vom Bauen. Die Stelle ist der Name der Größe.
+    BeschreibungFehlt {
+        /// Name der Größe.
+        groesse: String,
+        /// Der Baustein, in dem sie steht; `None` auf der obersten Ebene.
+        baustein: Option<String>,
+    },
     /// Ein Werkzeug (etwa eine Skizze) lässt Teile frei beweglich: Es fehlen Bedingungen.
     /// Eine Frage, die das Werkzeug braucht, ist dann unterbestimmt. Die Stelle ist der
     /// Name des Werkzeugs.
@@ -493,14 +502,19 @@ pub enum Hinweisursache {
 
 impl Hinweisursache {
     /// Ob der Hinweis leise ist: etwas, das oft richtig ist und das die Oberfläche
-    /// getrennt und zurückhaltend zeigt ([`Hinweisursache::GroesseInEinemBlock`]).
+    /// getrennt und zurückhaltend zeigt ([`Hinweisursache::GroesseInEinemBlock`],
+    /// [`Hinweisursache::BeschreibungFehlt`]).
     #[must_use]
     pub fn ist_leise(&self) -> bool {
-        matches!(self, Self::GroesseInEinemBlock { .. })
+        matches!(
+            self,
+            Self::GroesseInEinemBlock { .. } | Self::BeschreibungFehlt { .. }
+        )
     }
 
     /// Ob der Hinweis einer vom Bauen ist: Er fällt am Netz ohne eine Frage auf
-    /// (Größe ohne Verwendung, Größe in nur einem Block, Baustein ohne Verwendung) und
+    /// (Größe ohne Verwendung, Größe in nur einem Block, Baustein ohne Verwendung,
+    /// Beschreibung fehlt) und
     /// steht an fast jedem halb gebauten Modell. Die Oberfläche zeigt diese Gruppe für sich.
     #[must_use]
     pub fn ist_bauhinweis(&self) -> bool {
@@ -509,6 +523,7 @@ impl Hinweisursache {
             Self::GroesseOhneVerwendung { .. }
                 | Self::GroesseInEinemBlock { .. }
                 | Self::BausteinOhneVerwendung { .. }
+                | Self::BeschreibungFehlt { .. }
         )
     }
 }
@@ -660,6 +675,11 @@ impl fmt::Display for Hinweisursache {
                     "no part uses the component \"{baustein}\""
                 )
             }
+            Self::BeschreibungFehlt { groesse, .. } => schreibe!(
+                f,
+                "Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, z. B. \"Breite des Balkens\". Sie steht dann neben {groesse} in Listen und im Bild.",
+                "Description missing: at the end of the line in quotes, e.g. \"Width of the beam\". It then appears next to {groesse} in lists and in the picture."
+            ),
         }
     }
 }

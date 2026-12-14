@@ -72,8 +72,16 @@ fn gepflegte_modelle_werden_nicht_zugeschuettet() {
     }
 }
 
-/// Die Hinweise beim Bauen eines Texts als (Zeile, Ursache), ohne Fehler beim Lesen.
+/// Die Hinweise beim Bauen eines Texts als (Zeile, Ursache), ohne Fehler beim Lesen und
+/// ohne fehlende Beschreibungen (die prüft [`beschreibung_fehlt_als_leiser_hinweis`]).
 fn hinweise(text: &str, quelle: &BTreeMap<String, String>) -> Vec<(usize, Hinweisursache)> {
+    alle_hinweise(text, quelle)
+        .into_iter()
+        .filter(|(_, u)| !matches!(u, Hinweisursache::BeschreibungFehlt { .. }))
+        .collect()
+}
+
+fn alle_hinweise(text: &str, quelle: &BTreeMap<String, String>) -> Vec<(usize, Hinweisursache)> {
     let gelesen = Quelltext::lies_in("modell.wn", text, quelle).modell();
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     gelesen
@@ -293,4 +301,42 @@ fn gerechnete_zahl_fuer_den_text() {
     }
     assert_eq!(zahl_gekuerzt(f64::NAN, 6), None);
     assert_eq!(zahl_gekuerzt(f64::INFINITY, 6), None);
+}
+
+#[test]
+fn beschreibung_fehlt_als_leiser_hinweis() {
+    let text = "\
+component Feder
+    port F [N] \"Kraft\"
+    port s [m]
+end
+quantity a [m] \"Breite\"
+quantity b [m] \"  \"
+quantity v0 [m/s] 0.. = 2*a/1[s]
+quantity Last [N] \"Last\"
+part f1: Feder (F = Last, s = a)
+";
+    let fehlt = |groesse: &str, baustein: Option<&str>| Hinweisursache::BeschreibungFehlt {
+        groesse: groesse.to_owned(),
+        baustein: baustein.map(str::to_owned),
+    };
+    let liste: Vec<_> = alle_hinweise(text, &BTreeMap::new())
+        .into_iter()
+        .filter(|(_, u)| matches!(u, Hinweisursache::BeschreibungFehlt { .. }))
+        .collect();
+    // Anschlüsse und Größen gleich, leere Beschreibung zählt als fehlend; Größen der Teile
+    // (f1.F) gehören dem Baustein.
+    assert_eq!(
+        liste,
+        [
+            (3, fehlt("s", Some("Feder"))),
+            (6, fehlt("b", None)),
+            (7, fehlt("v0", None)),
+        ]
+    );
+    assert!(
+        liste
+            .iter()
+            .all(|(_, u)| u.ist_leise() && u.ist_bauhinweis())
+    );
 }
