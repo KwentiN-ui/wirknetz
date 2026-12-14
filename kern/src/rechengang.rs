@@ -838,10 +838,22 @@ fn umgestellt(
         Some(Seiten::Faelle(faelle)) => {
             let nummer = wahl.fall.ok_or(Grund::Intern)?;
             let eintrag = faelle.fall(nummer).ok_or(Grund::Intern)?;
-            (
-                eintrag.links(),
-                eintrag.rechts(),
-                Gueltigkeit::ImFall {
+            // Eine Spalte mit Formeln einer Variantentabelle: Ihr Fall ist die Zeile, die
+            // Formel gilt für die Wahl wie der Wert einer Spalte von Zahlen.
+            let zeile_der_tabelle = match (block, eintrag.bedingung()) {
+                (Blockkennung::Modell(id), crate::fall::Bedingung::Wenn { ist, .. })
+                    if frage.modell().katalog_von(id).is_some() =>
+                {
+                    ist.first().copied()
+                }
+                _ => None,
+            };
+            let dort = match zeile_der_tabelle {
+                Some(wahl) => Gueltigkeit::FuerDieWahl {
+                    wahlen: vec![wahl],
+                    dazu: Box::new(Gueltigkeit::Allgemein),
+                },
+                None => Gueltigkeit::ImFall {
                     faelle: vec![Fallwahl {
                         block,
                         fall: nummer,
@@ -849,7 +861,8 @@ fn umgestellt(
                     segmente: Vec::new(),
                     ast_des_orts: false,
                 },
-            )
+            };
+            (eintrag.links(), eintrag.rechts(), dort)
         }
         Some(Seiten::Kennlinie(kennlinie)) => {
             let segment = wahl.segment.ok_or(Grund::Intern)?;

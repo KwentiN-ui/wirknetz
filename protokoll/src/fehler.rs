@@ -226,6 +226,14 @@ pub enum FrageFehler {
         /// Die Auswahl.
         auswahl: crate::AuswahlName,
     },
+    /// Die Frage wählt eine Zeile einer Variantentabelle, deren Zeile eine andere Tabelle
+    /// festlegt (sie ist dort Spalte); gewählt wird dort.
+    BestimmteTabelle {
+        /// Die festgelegte Tabelle.
+        auswahl: crate::AuswahlName,
+        /// Die Tabelle, deren Zeile sie festlegt.
+        durch: crate::AuswahlName,
+    },
     /// Auswahlen und Größen mit Wertemenge im Ausschnitt unterstützt der Abgleich noch
     /// nicht.
     DiskretImAbgleich {
@@ -265,6 +273,7 @@ impl FrageFehler {
                 | Kennung::Zeile(_),
             )
             | Self::WahlFehlt { .. }
+            | Self::BestimmteTabelle { .. }
             | Self::DiskretImAbgleich { .. }
             | Self::ModellNichtGeladen { .. }
             | Self::Zusatzblock { .. }
@@ -304,6 +313,7 @@ impl FrageFehler {
             )
             | Self::NichtInMenge { .. }
             | Self::WahlFehlt { .. }
+            | Self::BestimmteTabelle { .. }
             | Self::DiskretImAbgleich { .. }
             | Self::Zusatzblock { .. }
             | Self::EingabeUnlesbar { .. }
@@ -468,6 +478,11 @@ impl fmt::Display for FrageFehler {
                 f,
                 "Die Auswahl {auswahl} braucht eine Wahl, in der Frage oder im Punkt",
                 "The choice {auswahl} needs a pick, in the question or in the point"
+            ),
+            Self::BestimmteTabelle { auswahl, durch } => schreibe!(
+                f,
+                "Die Zeile von {auswahl} legt {durch} fest; dort eine Zeile wählen",
+                "The row of {auswahl} is set by {durch}; choose a row there"
             ),
             Self::DiskretImAbgleich { text }
             | Self::Struktur { text, .. }

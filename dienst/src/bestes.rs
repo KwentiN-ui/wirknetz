@@ -268,6 +268,71 @@ fn rand(r: wirknetz_kern::Rand) -> Rand {
     }
 }
 
+/// Ein bindendes Ding mit den Namen der Frage; `namen` sind die Auslegungsfälle (der
+/// Arbeitspunkt zuerst), `grenze` gibt den Wert eines Rands der Suche.
+pub(crate) fn bindend(
+    t: &mut Uebersetzer<'_>,
+    namen: &[String],
+    b: &wirknetz_kern::Bindend,
+    grenze: impl Fn(GroesseId, wirknetz_kern::Rand) -> f64,
+) -> Result<Bindend, FrageFehler> {
+    let fallname = |k: usize| namen.get(k).cloned().unwrap_or_default();
+    Ok(match b {
+        wirknetz_kern::Bindend::Nachweis {
+            block,
+            auslegungsfall,
+            preis,
+        } => Bindend::Nachweis {
+            block: t.b(*block)?,
+            auslegungsfall: fallname(*auslegungsfall),
+            preis: einfluss(*preis),
+        },
+        wirknetz_kern::Bindend::Rand {
+            groesse,
+            rand: r,
+            preis,
+            herkunft: h,
+        } => {
+            let wert = grenze(*groesse, *r);
+            Bindend::Rand {
+                groesse: t.g(*groesse)?,
+                rand: rand(*r),
+                herkunft: herkunft(*h),
+                wert,
+                preis: einfluss(*preis),
+            }
+        }
+        wirknetz_kern::Bindend::Fallgrenze {
+            block,
+            auslegungsfall,
+            fall,
+            nachbar,
+        } => Bindend::Fallgrenze {
+            block: t.b(*block)?,
+            auslegungsfall: fallname(*auslegungsfall),
+            fall: t.fall(*block, *fall)?,
+            nachbar: t.fall(*block, *nachbar)?,
+        },
+        wirknetz_kern::Bindend::Loesbarkeit {
+            auslegungsfall,
+            grenze,
+        } => Bindend::Loesbarkeit {
+            auslegungsfall: fallname(*auslegungsfall),
+            grenze: match grenze {
+                wirknetz_kern::Loesbarkeitsgrenze::Bereich { groesse, rand: r } => {
+                    Loesbarkeitsgrenze::Bereich {
+                        groesse: t.g(*groesse)?,
+                        rand: rand(*r),
+                    }
+                }
+                wirknetz_kern::Loesbarkeitsgrenze::Fehler(f) => {
+                    Loesbarkeitsgrenze::Fehler(rechen_fehler(f))
+                }
+            },
+        },
+    })
+}
+
 /// Baut die Teile der Antwort mit den Namen der Frage.
 struct Bau<'a, 'g> {
     t: &'a mut Uebersetzer<'g>,
@@ -455,60 +520,11 @@ impl Bau<'_, '_> {
     }
 
     fn bindend(&mut self, b: &wirknetz_kern::Bindend) -> Result<Bindend, BestesFehler> {
-        Ok(match b {
-            wirknetz_kern::Bindend::Nachweis {
-                block,
-                auslegungsfall,
-                preis,
-            } => Bindend::Nachweis {
-                block: self.t.b(*block).map_err(frage_fehler)?,
-                auslegungsfall: self.auslegungsfall(*auslegungsfall),
-                preis: einfluss(*preis),
-            },
-            wirknetz_kern::Bindend::Rand {
-                groesse,
-                rand: r,
-                preis,
-                herkunft: h,
-            } => {
-                let wert = self.frage.grenze(*groesse, *r).map_or(f64::NAN, |(x, _)| x);
-                Bindend::Rand {
-                    groesse: self.g(*groesse)?,
-                    rand: rand(*r),
-                    herkunft: herkunft(*h),
-                    wert,
-                    preis: einfluss(*preis),
-                }
-            }
-            wirknetz_kern::Bindend::Fallgrenze {
-                block,
-                auslegungsfall,
-                fall,
-                nachbar,
-            } => Bindend::Fallgrenze {
-                block: self.t.b(*block).map_err(frage_fehler)?,
-                auslegungsfall: self.auslegungsfall(*auslegungsfall),
-                fall: self.t.fall(*block, *fall).map_err(frage_fehler)?,
-                nachbar: self.t.fall(*block, *nachbar).map_err(frage_fehler)?,
-            },
-            wirknetz_kern::Bindend::Loesbarkeit {
-                auslegungsfall,
-                grenze,
-            } => Bindend::Loesbarkeit {
-                auslegungsfall: self.auslegungsfall(*auslegungsfall),
-                grenze: match grenze {
-                    wirknetz_kern::Loesbarkeitsgrenze::Bereich { groesse, rand: r } => {
-                        Loesbarkeitsgrenze::Bereich {
-                            groesse: self.g(*groesse)?,
-                            rand: rand(*r),
-                        }
-                    }
-                    wirknetz_kern::Loesbarkeitsgrenze::Fehler(f) => {
-                        Loesbarkeitsgrenze::Fehler(rechen_fehler(f))
-                    }
-                },
-            },
+        let frage = self.frage;
+        bindend(self.t, self.namen, b, |g, r| {
+            frage.grenze(g, r).map_or(f64::NAN, |(x, _)| x)
         })
+        .map_err(frage_fehler)
     }
 }
 

@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use super::{Auswahl, Block, Groesse, Katalog, Modell, TeilKnoten, Ursprung, Vorlage};
+use super::{Auswahl, Block, Groesse, Katalog, Kette, Modell, TeilKnoten, Ursprung, Vorlage};
 use crate::id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, GroesseId, Kennung, TeilId, TypVec,
 };
@@ -449,6 +449,16 @@ impl Modell {
                         .map(|(g, b)| (g.auf(), b.auf()))
                         .collect(),
                     einheiten: k.einheiten,
+                })
+                .collect(),
+            ketten: self
+                .ketten
+                .into_iter()
+                .map(|k| Kette {
+                    aussen: k.aussen.auf(),
+                    innen: k.innen.auf(),
+                    stelle: k.stelle,
+                    zeilen: k.zeilen,
                 })
                 .collect(),
             fundorte: self.fundorte,

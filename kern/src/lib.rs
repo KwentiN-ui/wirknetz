@@ -153,7 +153,7 @@ pub use lesen::{
 pub use modell::zeit::{Anfangswert, Spannenfehler, Zeitspanne};
 pub use modell::{
     Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt, Beispielwert,
-    Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell, ModellBauer,
+    Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Kette, Modell, ModellBauer,
     ModellFehler, Nutzer, Punkt, Rand, Spalteninhalt, StaerkePort, TOLERANZ_MENGE, TeilKnoten,
     Uebergabe, Uebergaben, Uebergeben, Wertart, Wertemenge, Wissensform, Zeilenwahl, Zelle,
     katalogspalte_name,
