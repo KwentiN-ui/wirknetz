@@ -439,14 +439,18 @@ td.eingang:hover { text-decoration: underline; }
 .lauf-band-satz .band-muster { display: inline-block; width: 1.4em; height: 0.8em; margin-right: 0.4em; vertical-align: -0.05em; background: var(--akzent); opacity: 0.3; border: 1px solid var(--akzent); }
 .geist-legende { font-size: 0.85rem; color: #c06a1b; margin: 0.2rem 0; }
 .geist-wahl { display: flex; flex-wrap: wrap; gap: 0.25rem 0.35rem; align-items: center; font-size: 12px; margin: 0.1rem 0 0.2rem; }
+.geist-chip .beschreibung { margin-right: 0.3em; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: inline-block; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .geist-chip { font-family: var(--mono); border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0 0.35rem; cursor: default; background: #fff; }
 .geist-chip:hover, .geist-chip.an { border-color: #c06a1b; color: #c06a1b; }
 /* Vorschau der Verläufe in der Reihe der Ergebnisse; das ganze Bild steht im Werkzeug. */
 button.lauf-vorschau { text-align: left; font: inherit; color: inherit; cursor: pointer; gap: 0.1rem; }
 button.lauf-vorschau:hover { border-color: var(--akzent); }
 .lauf-vorschau .pfeil { color: var(--akzent); }
-.vorschau-zeile { display: grid; grid-template-columns: 3.2rem auto minmax(4.5rem, auto); align-items: center; gap: 0.4rem; }
-.vorschau-zeile .zeichen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vorschau-zeile { display: grid; grid-template-columns: 10rem auto minmax(4.5rem, auto); align-items: center; gap: 0.4rem; }
+/* Beschreibung neben dem Zeichen: nur die Beschreibung wird gekürzt, das Zeichen nie. */
+.vorschau-name { display: flex; gap: 0.3rem; align-items: baseline; min-width: 0; white-space: nowrap; }
+.vorschau-name .beschreibung { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 12px; }
+.vorschau-name .zeichen { flex: none; }
 .vorschau-zeile .spur { display: block; }
 .vorschau-zeile .spur path { fill: none; stroke: var(--akzent); stroke-width: 1.4; }
 .vorschau-wert { font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
@@ -548,3 +552,7 @@ button.rollenzahl.an { border-color: var(--akzent); background: #fff; }
 .teilgruppe-umklappen { border: 0; background: transparent; padding: 0; font-weight: 600; min-height: 0; }
 .teilgruppe-summe { font-size: 12px; }
 .teilrolle { margin-left: auto; font-size: 12px; max-width: 12rem; }
+
+/* Spaltenkopf einer Größe: Beschreibung über dem Zeichen, nur die Beschreibung wird gekürzt. */
+th.spaltenkopf { vertical-align: bottom; }
+th.spaltenkopf .kopf-beschreibung { font-weight: normal; font-size: 11px; color: var(--leise); max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; }
