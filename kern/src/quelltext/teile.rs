@@ -747,6 +747,27 @@ impl Quelltext {
         Ok(Eingesetzt { platz, nutze })
     }
 
+    /// Holt `name` (Baustein, Anschlussart oder geteilte Laufgröße wie `Time`) aus der
+    /// Datei `datei` (Pfad ab der Wurzel oder `@std/…`), wenn noch keine `import`-Zeile
+    /// ihn holt. Gibt den Pfad, wie er in der Zeile steht, wenn sich etwas änderte.
+    ///
+    /// # Errors
+    /// Die Datei lässt sich nicht holen ([`Aenderungsfehler`]).
+    pub fn hole_import(
+        &mut self,
+        datei: &str,
+        name: &str,
+        quelle: &dyn Quelle,
+    ) -> Result<Option<String>, Aenderungsfehler> {
+        if datei == self.pfad || self.importiert(datei, name) {
+            return Ok(None);
+        }
+        let mut neu = self.clone();
+        let pfad = neu.importiere(datei, name, quelle)?;
+        *self = neu;
+        Ok(Some(pfad))
+    }
+
     /// Ob eine `import`-Zeile dieser Datei den Baustein `baustein` aus der Datei `datei`
     /// (Pfad ab der Wurzel) holt, mit Namen oder mit `*`.
     pub(super) fn importiert(&self, datei: &str, baustein: &str) -> bool {

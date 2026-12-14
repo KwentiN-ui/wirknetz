@@ -60,6 +60,29 @@ pub struct Beispielwert {
 }
 
 impl Baustein {
+    /// Ob der Baustein ein Speicher ist: Ein Block in ihm (auch in seinen Teilen) leitet
+    /// einen Verlauf über eine geteilte Laufgröße ohne Spanne ab (`m*der(a.s, 2) = a.F`
+    /// über `Time`). Die App zeigt daran ein Uhrzeichen.
+    #[must_use]
+    pub fn speicher(&self) -> bool {
+        let m = self.beschreibung();
+        m.bloecke().iter().any(|(_, block)| {
+            let formeln: Vec<&crate::ausdruck::Ausdruck<Bausteinebene>> = match block.inhalt() {
+                super::Inhalt::Gleichung { links, rechts }
+                | super::Inhalt::Ungleichung { links, rechts } => vec![links, rechts],
+                _ => Vec::new(),
+            };
+            formeln.into_iter().any(|f| {
+                f.abgeleitete().into_iter().any(|feld| {
+                    m.laeufe
+                        .rolle(feld)
+                        .and_then(|r| m.laeufe.lauf(r.lauf()))
+                        .is_some_and(crate::feld::Lauf::ohne_spanne)
+                })
+            })
+        })
+    }
+
     pub(crate) fn neu(
         vorlage: Arc<Vorlage>,
         fundort: Fundort,

@@ -709,6 +709,7 @@ impl Verzeichnis {
         let ganz = match hindernis {
             Fragehindernis::UnbekannteGroesse { .. }
             | Fragehindernis::UnbekannteAuswahl { .. }
+            | Fragehindernis::UnbekannterName { .. }
             | Fragehindernis::UnbekannteZeile { .. } => false,
             Fragehindernis::UnbekannterNachweis { .. }
             | Fragehindernis::UnbekannterPunkt { .. } => true,

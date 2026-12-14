@@ -264,6 +264,7 @@ fn teilfrage(
             rolle,
             wert: text.unwrap_or_default(),
             betont: false,
+            kurve: None,
         });
     }
     aus.rollen
@@ -504,6 +505,29 @@ pub fn zaehle(werte: &Knotenwerte) -> Zahlen {
         z.bindend += usize::from(w.marken.bindend);
     }
     z
+}
+
+/// Bei einer Frage mit Spanne: Verläufe über der Zeit zeigen am Knoten und am Platz im Teil
+/// eine kleine Kurve statt der Zahl (aus den Verläufen der Antwort).
+pub fn kurven(werte: &mut Knotenwerte, antwort: &protokoll::Antwort, ort: Option<&TeilPfad>) {
+    use crate::ebene::zeichnung::{KURVE_B, KURVE_H};
+    let kurve = |name: &str| -> Option<String> {
+        let voll = GroesseName::neu(voll(ort, name));
+        antwort.laeufe.iter().find_map(|b| {
+            let k = b.kurve(&voll)?;
+            crate::fragen::lauf::spur(&b.x, &k.werte, KURVE_B, KURVE_H)
+        })
+    };
+    for (g, kw) in werte.iter_mut() {
+        if let Gewaehlt::Groesse(n) = g {
+            kw.kurve = kurve(n.als_str());
+        }
+        if let Some(t) = &mut kw.teil {
+            for r in &mut t.rollen {
+                r.kurve = kurve(r.name.als_str());
+            }
+        }
+    }
 }
 
 #[cfg(test)]

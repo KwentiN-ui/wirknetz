@@ -297,7 +297,9 @@ impl Fehlend {
                 H::UnbekannteGroesse { name } => aus.groessen.push(gf(name)),
                 H::UnbekannterNachweis { name } => aus.nachweise.push(gf(name)),
                 H::UnbekannterPunkt { .. } => aus.punkt = true,
-                H::UnbekannteAuswahl { name } => aus.auswahlen.push(gf(name)),
+                H::UnbekannteAuswahl { name } | H::UnbekannterName { name } => {
+                    aus.auswahlen.push(gf(name));
+                }
                 H::UnbekannteZeile { auswahl, zeile: z } => {
                     aus.zeilen.push((gf(auswahl), zeile(z)));
                 }

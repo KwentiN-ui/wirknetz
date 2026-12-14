@@ -422,6 +422,11 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
+    /// `known Name = Zeile` nennt einen Namen, der weder Größe noch Variantentabelle ist.
+    UnbekannterName {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
     /// `known Tabelle = Zeile` nennt eine Zeile, die die Tabelle nicht hat.
     UnbekannteZeile {
         /// Die Auswahl.
@@ -581,6 +586,13 @@ impl fmt::Display for Fragehindernis {
                     f,
                     "die Variantentabelle \"{name}\" gibt es nicht",
                     "the variant table \"{name}\" does not exist"
+                )
+            }
+            Self::UnbekannterName { name } => {
+                schreibe!(
+                    f,
+                    "\"{name}\" ist weder eine Größe noch eine Variantentabelle",
+                    "\"{name}\" is neither a quantity nor a variant table"
                 )
             }
             Self::UnbekannteZeile { auswahl, zeile } => {
@@ -1517,9 +1529,10 @@ impl<'a> Bau<'_, '_, '_, '_> {
                 .melde(roh(paar.wert, LeseUrsache::Zeilenname(f)));
         }
         let Some(auswahl) = self.modell.auswahl_id(paar.name) else {
+            // Hierher kommt nur ein Name, der auch keine Größe ist.
             self.hindert(
                 paar.name,
-                Fragehindernis::UnbekannteAuswahl {
+                Fragehindernis::UnbekannterName {
                     name: paar.name.to_owned(),
                 },
             );
