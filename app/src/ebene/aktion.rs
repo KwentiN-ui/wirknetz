@@ -41,6 +41,8 @@ pub struct Vorbelegt {
     pub name: String,
     /// Befehle danach (im selben Schritt, ein Rückgängig nimmt alles zurück).
     pub dann: Vec<Befehl>,
+    /// Eine Laufgröße (Zeit t, Ort x …) mit Grenzen statt einer Zahl.
+    pub laufgroesse: bool,
 }
 
 /// Ein Vorschlag „Größe x anlegen“ (zuerst `GroesseAnlegen` ohne Einheit und Beschreibung):
@@ -57,6 +59,7 @@ pub fn anlegen_vorschlag(befehl: &Befehl) -> Option<Vorbelegt> {
     (angaben.einheit.is_empty() && angaben.beschreibung.is_empty()).then(|| Vorbelegt {
         name: angaben.name.clone(),
         dann: rest.to_vec(),
+        laufgroesse: false,
     })
 }
 
