@@ -413,7 +413,7 @@ impl<'f, 'm> Mehrstart<'f, 'm> {
                     Startausgang::Uebersprungen(e) => Some(e),
                     Startausgang::Ergebnis(_) => None,
                 })
-                .unwrap_or(BestesFehler::Intern);
+                .unwrap_or(BestesFehler::intern());
             return Err(BestesFehler::KeinStartLoesbar {
                 starts,
                 erster: Box::new(erster),
@@ -527,7 +527,7 @@ type Raster = (Vec<Vec<(GroesseId, f64)>>, Vec<Mass>);
 fn raster(frage: &BestesFrage<'_, '_>) -> Result<Raster, BestesFehler> {
     let mut achsen = Vec::with_capacity(frage.frei.len());
     for (&g, &suchbereich) in frage.frei.iter().zip(&frage.suchbereiche) {
-        let groesse = frage.frage.groesse(g).ok_or(BestesFehler::Intern)?;
+        let groesse = frage.frage.groesse(g).ok_or(BestesFehler::intern())?;
         let ((x0, _), (x1, _)) = suchgrenzen(groesse.bereich(), suchbereich, || {
             frage.frage.name_oder_kennung(g)
         })?;

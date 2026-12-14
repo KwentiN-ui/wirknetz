@@ -461,6 +461,8 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
             },
             anders => anders,
         },
-        AbgleichFehler::FremdeDatenreihe | AbgleichFehler::Intern => FrageFehler::Intern { text },
+        AbgleichFehler::FremdeDatenreihe | AbgleichFehler::Intern(_) => {
+            FrageFehler::Intern { text }
+        }
     }
 }

@@ -576,12 +576,11 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
             auslegungsfall,
             fehler: Box::new(rechen_fehler(&fehler)),
         },
-        K::Intern => BestesFehler::Intern {
+        K::Intern(stelle) => BestesFehler::Intern {
             text: t!(
-                "Annahme der Suche verletzt",
-                "assumption of the search violated"
-            )
-            .to_owned(),
+                format!("Annahme der Suche verletzt (an {stelle})"),
+                format!("assumption of the search violated (at {stelle})")
+            ),
         },
     }
 }

@@ -490,13 +490,13 @@ impl Ort<'_, '_> {
         fest_gitter: &HashMap<LaufId, Gitterloesung>,
         stand: &mut Stand,
     ) -> Result<usize, RechenFehler> {
-        let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
+        let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
         let bloecke = teil.map(|t| self.blocknamen(t)).unwrap_or_default();
         let ort_wert = |werte: &[f64], g| self.index.get(&g).and_then(|&i| werte.get(i)).copied();
         let mut anteile: Vec<Option<f64>> = vec![None; plan.kennstellen.len()];
         let werte = self.werte.clone();
         let (lage, p) = rechnung.lage(nr, &|g| ort_wert(&werte, g), &anteile)?;
-        let von = *p.first().ok_or(RechenFehler::Intern)?;
+        let von = *p.first().ok_or(RechenFehler::intern())?;
         let y0 = self
             .startwerte(rechnung, feldteil, plan, von)
             .ok_or_else(|| RechenFehler::Singulaer {
@@ -504,7 +504,7 @@ impl Ort<'_, '_> {
             })?;
         let mut ort = vec![0.0; rechnung.laenge];
         ort.get_mut(..self.werte.len())
-            .ok_or(RechenFehler::Intern)?
+            .ok_or(RechenFehler::intern())?
             .copy_from_slice(&self.werte);
         let mut marsch = Marsch {
             plan,
@@ -526,7 +526,7 @@ impl Ort<'_, '_> {
             };
             marsch.wahl = plan
                 .waehle(&geo, &mut marsch.werte, &mut marsch.stapel)
-                .ok_or(RechenFehler::Intern)?;
+                .ok_or(RechenFehler::intern())?;
             marsch.zustand.iter_mut().for_each(|z| *z = 0.0);
             marsch.alg.iter_mut().for_each(|z| *z = 0.0);
             let (netz, gitter, _) = marsch.laufe(&p, &y0, vorne).map_err(|e| match e {
@@ -535,7 +535,7 @@ impl Ort<'_, '_> {
                     erreicht,
                     intervalle,
                 }),
-                None => RechenFehler::Intern,
+                None => RechenFehler::intern(),
             })?;
             lage.netz = Arc::new(netz);
             aufbau.aktiv = vec![(nr, 0)];
@@ -543,7 +543,7 @@ impl Ort<'_, '_> {
             stand.gitter = gitter;
             lagen.insert(nr, lage.clone());
             self.geometrie_setzen(rechnung, aufbau, lagen, fest_gitter, stand)
-                .ok_or(RechenFehler::Intern)?;
+                .ok_or(RechenFehler::intern())?;
             // Kennstellen nachrücken.
             let rechner = rechnung.rechner(aufbau, &self.masse, fest_gitter, lagen);
             let nutzbar = aufbau.nutzbar.get(&nr);
@@ -569,18 +569,18 @@ impl Ort<'_, '_> {
                     }
                 }
             }
-            let geo = stand.geometrie.get(&nr).ok_or(RechenFehler::Intern)?;
+            let geo = stand.geometrie.get(&nr).ok_or(RechenFehler::intern())?;
             let je = plan.je_intervall();
             vorne = Vec::new();
             for i in 0..geo.intervalle() {
-                let iv = geo.intervall(i).ok_or(RechenFehler::Intern)?;
+                let iv = geo.intervall(i).ok_or(RechenFehler::intern())?;
                 if iv.x + iv.h >= ab - 1e-9 * spanne {
                     break;
                 }
                 let daten = stand
                     .gitter
                     .get(i * je..(i + 1) * je)
-                    .ok_or(RechenFehler::Intern)?
+                    .ok_or(RechenFehler::intern())?
                     .to_vec();
                 vorne.push(Schritt {
                     x: iv.x,
@@ -592,6 +592,6 @@ impl Ort<'_, '_> {
             let werte = self.werte.clone();
             (lage, p) = rechnung.lage(nr, &|g| ort_wert(&werte, g), &anteile)?;
         }
-        Err(RechenFehler::Intern)
+        Err(RechenFehler::intern())
     }
 }

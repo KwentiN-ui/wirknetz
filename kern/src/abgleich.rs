@@ -20,6 +20,7 @@
 //! [`Halt`], die Eigenrichtungen von `JᵀJ` als [`Freiheit`]en und je Messwert der
 //! [`Vergleich`] mit dem Modell. Es enthält nur Kennungen und Zahlen.
 
+use crate::innen::Innen;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
@@ -287,7 +288,16 @@ pub enum AbgleichFehler {
         fehler: RechenFehler,
     },
     /// Ein Fehler im Rechenkern, der nicht vorkommen sollte.
-    Intern,
+    Intern(crate::innen::Innen),
+}
+
+impl AbgleichFehler {
+    /// Ein innerer Fehler an der Stelle des Aufrufs.
+    #[must_use]
+    #[track_caller]
+    pub fn intern() -> Self {
+        Self::Intern(Innen::hier())
+    }
 }
 
 impl fmt::Display for AbgleichFehler {
@@ -424,10 +434,10 @@ impl fmt::Display for AbgleichFehler {
                 "Zeile {zeile} der Reihe: {fehler}",
                 "row {zeile} of the series: {fehler}"
             ),
-            Self::Intern => schreibe!(
+            Self::Intern(stelle) => schreibe!(
                 f,
-                "interner Fehler im Abgleich",
-                "internal error in the fit"
+                "interner Fehler im Abgleich: eine Annahme im Programm hielt nicht (an {stelle}). Das liegt an wirknetz, nicht am Modell; bitte mit dem Modell melden",
+                "internal error in the fit: an assumption in the program did not hold (at {stelle}). This is a bug in wirknetz, not in the model; please report it with the model"
             ),
         }
     }
@@ -464,7 +474,7 @@ impl Error for AbgleichFehler {
             | Self::KeineEingestellteWirkt { .. }
             | Self::ZuWenigMesswerte { .. }
             | Self::TeilweiseUnschaerfe { .. }
-            | Self::Intern => None,
+            | Self::Intern(_) => None,
         }
     }
 }
@@ -876,7 +886,7 @@ fn baue_auf<'m>(modell: &'m Modell, frage: &Abgleichsfrage) -> Result<Aufbau<'m>
     let mut messungen = Vec::with_capacity(messwerte);
     for (nummer, zeile) in reihe.zeilen().enumerate() {
         for &(stelle, groesse) in &gemessen {
-            let zelle = zeile.get(stelle).ok_or(AbgleichFehler::Intern)?;
+            let zelle = zeile.get(stelle).ok_or(AbgleichFehler::intern())?;
             let unschaerfe = reihe.unschaerfe(stelle, zelle);
             messungen.push(Messung {
                 zeile: nummer,
@@ -1003,15 +1013,15 @@ impl Rechner<'_, '_> {
                 belegung.setze(g, self.aufbau.wert(j, t));
             }
             for &(stelle, g) in &self.aufbau.eingestellt {
-                let zelle = zeile.get(stelle).ok_or(AbgleichFehler::Intern)?;
+                let zelle = zeile.get(stelle).ok_or(AbgleichFehler::intern())?;
                 belegung.setze(g, zelle.wert());
             }
             let loesung = Ort::neu(self.frage, &belegung)
                 .and_then(Ort::loese)
                 .map_err(fehler)?;
             for &(_, g) in &self.aufbau.gemessen {
-                let messung = messungen.next().ok_or(AbgleichFehler::Intern)?;
-                let wert = loesung.wert(g).ok_or(AbgleichFehler::Intern)?;
+                let messung = messungen.next().ok_or(AbgleichFehler::intern())?;
+                let wert = loesung.wert(g).ok_or(AbgleichFehler::intern())?;
                 let rest = (wert.ln() - messung.ln_wert) / messung.s;
                 aus.kosten += rest * rest;
                 aus.reste.push(rest);
