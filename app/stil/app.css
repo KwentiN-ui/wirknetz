@@ -483,3 +483,6 @@ table.nachbarn td, table.nachbarn th { white-space: nowrap; }
 .rollenzahl.variiert { color: var(--akzent); }
 .rollenzahl.bindend { color: #8a5a00; }
 .schnellwahl { display: inline-flex; gap: 0.3rem; align-items: center; margin-left: auto; }
+
+/* Zahlfeld der Fragen: Hülle nur für Fokusereignisse, ohne eigene Box. */
+.zahlfeld { display: contents; }

@@ -15,6 +15,7 @@ use protokoll::{FrageFehler, GroesseName, Schlauchantwort, VerlaufAnfrage, Verla
 
 use super::{Fragelage, daten};
 use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
+use crate::feld::Eingabefeld;
 use szene::{Beiwerk, Rahmen, Streifenbild};
 
 /// Höchstzahl der Streifen; die übrigen gesuchten Größen nennt ein Satz.
@@ -692,9 +693,9 @@ fn Spannenfeld(antwort: VerlaufAntwort) -> Element {
     rsx! {
         p { class: "spanne-zeile",
             span { "{was}: " }
-            input { class: "spanne", size: "8", value: "{unten}", oninput: move |e| unten.set(e.value()) }
+            Eingabefeld { wert: unten, class: "spanne", groesse: 8 }
             span { {t!(" bis ", " to ")} }
-            input { class: "spanne", size: "8", value: "{oben}", oninput: move |e| oben.set(e.value()) }
+            Eingabefeld { wert: oben, class: "spanne", groesse: 8 }
             button { r#type: "button", class: "klein", onclick: setzen, {t!("Spanne setzen", "Set span")} }
             if eigene {
                 button {

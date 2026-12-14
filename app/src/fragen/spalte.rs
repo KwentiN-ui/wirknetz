@@ -11,10 +11,12 @@ use protokoll::{
 use super::abschnitt::Reiter;
 use super::daten::{self, Angaben};
 use super::lesen;
+use super::zahlfeld::Zahlfeld;
 use super::zustand::Rollenwahl;
 use super::{Fragelage, Fragestand};
 use crate::arbeit::{Abfrage, use_abfrage};
 use crate::eingabe::{Umgerechnet, in_einheit};
+use crate::feld::{Eingabefeld, Feldart};
 
 /// „12 von 340 gezeigt“, wenn etwas fehlt.
 fn rest<T>(l: &Liste<T>) -> Option<String> {
@@ -266,8 +268,8 @@ fn Speichern(stand: Fragestand, fragen: Vec<GespeicherteFrage>, formular: Signal
         .find(|f| f.name == vorgabe)
         .and_then(|f| f.beschreibung.clone())
         .unwrap_or_default();
-    let mut name = use_signal(move || vorgabe);
-    let mut beschreibung = use_signal(move || alte);
+    let name = use_signal(move || vorgabe);
+    let beschreibung = use_signal(move || alte);
     let wort = name().trim().replace(char::is_whitespace, "_");
     let vergeben = fragen.iter().any(|f| f.name == wort);
     let mut speichere = move |ersetzen: bool| {
@@ -297,11 +299,11 @@ fn Speichern(stand: Fragestand, fragen: Vec<GespeicherteFrage>, formular: Signal
         div { class: "formular",
             label {
                 {t!("Name (ein Wort)", "Name (one word)")}
-                input { value: "{name}", oninput: move |e| name.set(e.value()) }
+                Eingabefeld { wert: name }
             }
             label {
                 {t!("Beschreibung", "Description")}
-                input { value: "{beschreibung}", oninput: move |e| beschreibung.set(e.value()) }
+                Eingabefeld { wert: beschreibung }
             }
             div { class: "zeile",
                 if vergeben {
@@ -356,12 +358,11 @@ fn Groessensuche() -> Element {
     rsx! {
         div { class: "suche",
             div { class: "zeile",
-                input {
-                    r#type: "search",
+                Eingabefeld {
+                    wert: text,
+                    art: Feldart::Suche,
                     class: "breit",
-                    placeholder: t!("Größe suchen: Name oder Beschreibung", "Search quantity: name or description"),
-                    value: "{text}",
-                    oninput: move |e| text.set(e.value()),
+                    platzhalter: t!("Größe suchen: Name oder Beschreibung", "Search quantity: name or description"),
                 }
                 select {
                     title: t!("Nur Größen dieser Art", "Only quantities of this kind"),
@@ -545,28 +546,22 @@ fn Spannenfeld(
     let lage = Fragelage::hole();
     let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
     // Außerhalb der Bearbeitung in handlicher Einheit, wie das Wertfeld.
-    let mut fokus = use_signal(|| None::<bool>);
     let feld = |oben: bool, text: String| {
         let (name, einheit) = (name.clone(), einheit.clone());
         let name2 = name.clone();
-        let gezeigt = if fokus() == Some(oben) {
-            text.clone()
-        } else {
-            super::lesen::handlich(&text, &einheit).unwrap_or_else(|| text.clone())
-        };
+        let handlich = super::lesen::handlich(&text, &einheit);
         rsx! {
-            input {
+            Zahlfeld {
                 class: "wertfeld spanne",
-                value: "{gezeigt}",
-                title: "{text}",
-                onfocus: move |_| fokus.set(Some(oben)),
-                onblur: move |_| fokus.set(None),
-                placeholder: if oben { t!("bis", "to") } else { t!("von", "from") },
-                oninput: move |e: Event<FormData>| {
-                    let (g, t) = (name.clone(), e.value());
+                roh: text.clone(),
+                handlich,
+                titel: text,
+                platzhalter: if oben { t!("bis", "to") } else { t!("von", "from") },
+                oneingabe: move |t: String| {
+                    let g = name.clone();
                     lage.aendere(move |s| s.setze_grenze(&g, oben, t));
                 },
-                onchange: move |e: Event<FormData>| match in_einheit(&e.value(), &einheit) {
+                onchange: move |t: String| match in_einheit(&t, &einheit) {
                     Umgerechnet::OhneEinheit => {
                         einheitfehler.write().remove(&name2);
                     }
@@ -617,31 +612,26 @@ fn Wertfeld(
     let schoen = crate::format::einheit_schoen(&einheit);
     let leer = text.trim().is_empty();
     // Außerhalb der Bearbeitung in handlicher Einheit (50 kN statt 50000 N).
-    let mut fokus = use_signal(|| false);
-    let handlich = (!fokus())
-        .then(|| super::lesen::handlich(&text, &einheit))
-        .flatten();
-    let gezeigt = handlich.clone().unwrap_or_else(|| text.clone());
+    let handlich = super::lesen::handlich(&text, &einheit);
     rsx! {
         div { class: "wertzeile",
-            input {
+            Zahlfeld {
                 class: if leer { "wertfeld leer" } else { "wertfeld" },
-                value: "{gezeigt}",
-                title: "{text}",
-                onfocus: move |_| fokus.set(true),
-                onblur: move |_| fokus.set(false),
-                placeholder: t!("Wert", "value"),
-                oninput: {
+                roh: text.clone(),
+                handlich: handlich.clone(),
+                titel: text.clone(),
+                platzhalter: t!("Wert", "value"),
+                oneingabe: {
                     let name = name.clone();
-                    move |e: Event<FormData>| {
-                        let (g, t) = (name.clone(), e.value());
+                    move |t: String| {
+                        let g = name.clone();
                         lage.aendere(move |s| s.setze_wert(&g, t));
                     }
                 },
                 onchange: {
                     let (name, einheit) = (name.clone(), einheit.clone());
-                    move |e: Event<FormData>| {
-                        match in_einheit(&e.value(), &einheit) {
+                    move |t: String| {
+                        match in_einheit(&t, &einheit) {
                             Umgerechnet::OhneEinheit => {
                                 einheitfehler.write().remove(&name);
                             }
@@ -668,7 +658,8 @@ fn Wertfeld(
 #[component]
 fn Punkte(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
     let lage = Fragelage::hole();
-    let mut neu = use_signal(|| None::<String>);
+    let mut neu = use_signal(|| false);
+    let mut punktname = use_signal(String::new);
     let start = stand.frage.start.clone();
     let startpunkt = start
         .as_ref()
@@ -743,29 +734,30 @@ fn Punkte(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
                     }
                 }
             }
-            match neu() {
-                None => rsx! {
+            if !neu() {
                     button {
                         r#type: "button",
                         class: "klein",
                         disabled: bekannte.is_empty(),
                         title: t!("Die bekannten Werte und Wahlen als neuen Punkt in die Datei schreiben", "Write the known values and picks as a new point into the file"),
-                        onclick: move |_| neu.set(Some(String::new())),
+                        onclick: move |_| {
+                            punktname.set(String::new());
+                            neu.set(true);
+                        },
                         {t!("als Punkt speichern …", "save as point …")}
                     }
-                },
-                Some(name) => rsx! {
+            } else {
                     div { class: "zeile",
-                        input {
-                            placeholder: t!("Name des Punkts", "Name of the point"),
-                            value: "{name}",
-                            oninput: move |e| neu.set(Some(e.value())),
+                        Eingabefeld {
+                            wert: punktname,
+                            platzhalter: t!("Name des Punkts", "Name of the point"),
+                            fokus: true,
                         }
                         button {
                             r#type: "button",
                             class: "primaer",
                             onclick: move |_| {
-                                let name = neu.peek().clone().unwrap_or_default().trim().replace(char::is_whitespace, "_");
+                                let name = punktname.peek().trim().replace(char::is_whitespace, "_");
                                 let befehl = Befehl::PunktAnlegen {
                                     name: name.clone(),
                                     werte: bekannte.clone(),
@@ -773,13 +765,12 @@ fn Punkte(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
                                     ersetzen: false,
                                 };
                                 lage.befehl(befehl, t!("Punkt gespeichert.", "Point saved.").to_owned(), || {});
-                                neu.set(None);
+                                neu.set(false);
                             },
                             {t!("speichern", "save")}
                         }
-                        button { r#type: "button", onclick: move |_| neu.set(None), {t!("abbrechen", "cancel")} }
+                        button { r#type: "button", onclick: move |_| neu.set(false), {t!("abbrechen", "cancel")} }
                     }
-                },
             }
         }
     }
@@ -840,12 +831,11 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
                 }
             }
             div { class: "zeile",
-                input {
-                    r#type: "search",
+                Eingabefeld {
+                    wert: text,
+                    art: Feldart::Suche,
                     class: "breit",
-                    placeholder: t!("Nachweis suchen: Name oder Formel", "Search check: name or formula"),
-                    value: "{text}",
-                    oninput: move |e| text.set(e.value()),
+                    platzhalter: t!("Nachweis suchen: Name oder Formel", "Search check: name or formula"),
                 }
                 button {
                     r#type: "button",
