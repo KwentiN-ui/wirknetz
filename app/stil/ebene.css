@@ -16,6 +16,8 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg .kante, .ebene-svg polyline { fill: none; stroke: #9aa0a6; stroke-width: 1.2; }
 .ebene-svg polyline.wahl { stroke-dasharray: 4 3; }
 .ebene-svg polyline.uebergabe { stroke: var(--akzent); }
+/* Anschlüsse mit Art: Farbe der Art an Linie und Platz, offen hohl. */
+.ebene-svg polyline.uebergabe.mit-art { stroke: var(--art); stroke-width: 2.2; }
 .ebene-svg polyline.direkt { stroke-dasharray: 6 3; }
 .ebene-svg circle.abzweig { fill: #9aa0a6; stroke: none; }
 .ebene-svg circle.abzweig.uebergabe { fill: var(--akzent); }
@@ -54,6 +56,8 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg .knoten.teil .platz.offen .platz-marke { fill: #fff; stroke: var(--akzent); stroke-width: 1.5; }
 .ebene-svg .knoten.teil .platz.gestrichelt .platz-marke { fill: #fff; stroke: var(--fehler); stroke-width: 1.2; stroke-dasharray: 2 1.5; }
 .ebene-svg .knoten.teil .platz.gestrichelt.offen .platz-marke { fill: #fff; }
+.ebene-svg .knoten.teil .platz.mit-art .platz-marke { fill: var(--art); stroke: #fff; stroke-width: 1; }
+.ebene-svg .knoten.teil .platz.mit-art.offen .platz-marke { fill: #fff; stroke: var(--art); stroke-width: 2; }
 .ebene-svg .knoten.teil .platz .platz-name { font-size: 10px; fill: var(--text); }
 .ebene-svg .knoten.teil .platz.gestrichelt .platz-name { fill: var(--fehler); font-style: italic; }
 .ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche { fill: transparent; stroke: transparent; }
