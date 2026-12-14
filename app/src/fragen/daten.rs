@@ -256,6 +256,21 @@ pub fn suche_nachweise(
     ordner.0.bestand().suche_nachweise(&anfrage)
 }
 
+/// Schlüssel der passenden Nachweise: Ordner, Frage, Stand. Die ganze Frage, Werte
+/// eingeschlossen: Ein leerer Wert ohne Bereich macht sie unlesbar.
+pub type PassendSchluessel = (OrdnerZeiger, Frage, Ordnerstand);
+
+/// Nachweise, die sich mit der Frage zusätzlich auswerten lassen (nur die Struktur wird
+/// geprüft, nichts gerechnet).
+///
+/// # Errors
+/// Die Frage ist (noch) nicht bestimmt oder das Modell unbekannt.
+pub fn passende_nachweise(
+    (ordner, frage, _): PassendSchluessel,
+) -> Result<Vec<BlockInfo>, FrageFehler> {
+    ordner.0.bestand().passende_nachweise(&frage)
+}
+
 /// Schlüssel der Suche nach dem Besten.
 pub type BestesSchluessel = (OrdnerZeiger, protokoll::BestesAnfrage, Ordnerstand);
 

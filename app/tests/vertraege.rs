@@ -3,7 +3,8 @@
 //! Prüft nicht, wie es aussieht, sondern dass die Antworten tragen, was die App braucht.
 //!
 //! Arbeitsgänge: Projekt öffnen (Ordner lesen, Ebene, Einstieg), ein großes Modell öffnen,
-//! Befehle mit Rückgängig über Dateien, Frage stellen und speichern, Bestes, Skizze.
+//! Befehle mit Rückgängig über Dateien, Frage stellen und speichern, Bestes, Skizze,
+//! passende Nachweise, Finder, neue Datei.
 
 #![expect(
     clippy::unwrap_used,
@@ -390,4 +391,78 @@ fn skizze_laden_und_ziehen() {
     assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
     let s = lade();
     assert!((flaeche(&s) - 3200.0).abs() < 1e-6, "{}", flaeche(&s));
+}
+
+#[test]
+fn passende_nachweise_ohne_die_gewaehlten() {
+    let platz = Projektplatz::mit_modellen(&["messgeraet_nachweise.wn"]);
+    let o = platz.oeffne();
+    let mut stand = gespeicherte_frage(&o, "messgeraet_nachweise.wn", "Auslegung");
+    let passend = |s: &Fragestand| -> Vec<String> {
+        daten::passende_nachweise((o.clone(), s.frage.clone(), o.0.stand()))
+            .unwrap()
+            .iter()
+            .map(|b| b.name.name().als_str().to_owned())
+            .collect()
+    };
+    // Beide Nachweise stehen schon in der Frage: keiner kommt noch dazu.
+    assert!(!passend(&stand).iter().any(|n| n == "Spannungsnachweis"));
+    // Herausgenommen lässt er sich wieder auswerten.
+    stand.entferne_nachweis(&protokoll::BlockName::neu("Spannungsnachweis"));
+    assert!(passend(&stand).iter().any(|n| n == "Spannungsnachweis"));
+}
+
+#[test]
+fn finder_findet_und_fuehrt_hin() {
+    let platz = Projektplatz::mit_modellen(&["getriebe_kette.wn"]);
+    let o = platz.oeffne();
+    let d = datei("getriebe_kette.wn");
+    let funde =
+        o.0.bestand()
+            .finde(&protokoll::FindAnfrage {
+                datei: d.clone(),
+                text: "sigH".to_owned(),
+            })
+            .unwrap();
+    // Die Größe im Teil s1 wird mit Teilpfad aufgenommen und führt in die Ebene.
+    let fund = funde
+        .iter()
+        .find(|f| {
+            matches!(app::finder::aufnahme(f),
+                Some(app::finder::Aufnahme::Groesse(n)) if n == "s1.sigH1")
+        })
+        .unwrap();
+    assert!(matches!(
+        app::finder::ziel_von(fund),
+        app::finder::Ziel::Ebene { .. }
+    ));
+    // Leerer Text in Fragen: Vorschläge zur Frage, jeder mit Grund.
+    let mut stand = Fragestand::aus_paaren(d.modell(), &[], None);
+    stand.nimm_auf(g("s1.sigH1"), Rolle::Gesucht);
+    let vorschlaege = o.0.bestand().vorschlage(&d, &stand.frage).unwrap();
+    assert!(!vorschlaege.is_empty());
+}
+
+#[test]
+fn neue_datei_anlegen() {
+    let platz = Projektplatz::neu(&[("balken.wn", "")]);
+    let o = platz.oeffne();
+    let pfad = app::dateiwahl::mit_endung("lager/neu");
+    let a = o.0.lege_an(&protokoll::AnlegeAnfrage { pfad }).unwrap();
+    assert_eq!(a.pfad, datei("lager/neu.wn"));
+    assert!(platz.0.join("lager/neu.wn").exists());
+    assert!(
+        o.0.bestand()
+            .dateiliste()
+            .dateien
+            .iter()
+            .any(|e| e.pfad == a.pfad)
+    );
+    // Anlegen über eine bestehende Datei geht nicht.
+    assert!(
+        o.0.lege_an(&protokoll::AnlegeAnfrage {
+            pfad: "balken.wn".to_owned()
+        })
+        .is_err()
+    );
 }

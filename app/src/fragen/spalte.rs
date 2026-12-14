@@ -465,6 +465,7 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
     let lage = Fragelage::hole();
     // Meldungen zur Einheit je Größe (nach dem Verlassen des Felds).
     let mut einheitfehler = use_signal(HashMap::<GroesseName, String>::new);
+    let mut zu_gruppen = use_signal(std::collections::HashSet::<String>::new);
     let fehler = lage.fehler();
     let gute = lage.gute();
     if stand.frage.groessen.is_empty() {
@@ -480,9 +481,47 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
             .find(|e| &e.gesucht == g)
             .map(|e| e.wert)
     };
+    // Gruppen je Teil (sobald eine Größe in einem Teil steht): Kopf vor der ersten Größe
+    // jeder Gruppe, zugeklappte Gruppen ohne ihre Größen.
+    let alle_gruppen = super::gruppen::gruppen(&stand);
+    let gruppiert = super::gruppen::gruppiert(&alle_gruppen);
+    let zu = zu_gruppen.read().clone();
+    let zeilen: Vec<(Option<String>, Option<protokoll::Eintrag>)> = alle_gruppen
+        .iter()
+        .flat_map(|gr| {
+            let kopf = gruppiert.then(|| (Some(gr.clone()), None));
+            let eintraege: Vec<(Option<String>, Option<protokoll::Eintrag>)> =
+                if gruppiert && zu.contains(gr) {
+                    Vec::new()
+                } else {
+                    stand
+                        .frage
+                        .groessen
+                        .iter()
+                        .filter(|e| super::gruppen::gruppe_von(e.groesse.als_str()) == gr.as_str())
+                        .map(|e| (None, Some(e.clone())))
+                        .collect()
+                };
+            kopf.into_iter().chain(eintraege)
+        })
+        .collect();
     rsx! {
         div { class: "groessen",
-            for e in stand.frage.groessen.iter().cloned() {
+            for (kopf, eintrag) in zeilen {
+                if let Some(gr) = kopf {
+                    super::gruppen::Gruppenkopf {
+                        key: "gruppe:{gr}",
+                        gruppe: gr.clone(),
+                        stand: stand.clone(),
+                        punkte: angaben.punkte.clone(),
+                        zu: zu.contains(&gr),
+                        onumklappen: move |()| {
+                            let gr = gr.clone();
+                            zu_gruppen.with_mut(|z| if !z.remove(&gr) { z.insert(gr); });
+                        },
+                    }
+                }
+                if let Some(e) = eintrag {
                 {
                     let info = angaben.groesse(&e.groesse).cloned();
                     let wahl = stand.wahl(&e.groesse).unwrap_or_else(|| Rollenwahl::von(&e.rolle));
@@ -568,6 +607,7 @@ fn Groessentabelle(stand: Fragestand, angaben: Angaben) -> Element {
                             if let Some(m) = meldung { div { class: "feldmeldung", "{m}" } }
                         }
                     }
+                }
                 }
             }
         }
@@ -839,6 +879,32 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
         },
         |k| k.map(daten::suche_nachweise),
     );
+    // Nachweise, die sich mit der Frage zusätzlich auswerten lassen: ein Klick nimmt sie auf
+    // (die alte Oberfläche nahm sie bei jeder neuen Gestalt von selbst auf; hier ändert sich
+    // die Frage nur auf Klick).
+    let passend = use_abfrage(
+        move || {
+            let s = lage.stand()?;
+            let fragt = s
+                .frage
+                .groessen
+                .iter()
+                .any(|e| e.rolle == protokoll::Rolle::Gesucht);
+            if !fragt && s.frage.nachweise.is_empty() {
+                return None;
+            }
+            Some((lage.offen()?.ordner, s.frage.clone(), lage.ordnerstand()))
+        },
+        |k| k.map(daten::passende_nachweise),
+    );
+    let weitere: Vec<protokoll::BlockInfo> = match &*passend.read() {
+        Abfrage::Da(Some(Ok(l))) => l
+            .iter()
+            .filter(|b| !stand.frage.nachweise.contains(b.name.name()))
+            .cloned()
+            .collect(),
+        Abfrage::Da(Some(Err(_)) | None) | Abfrage::Laeuft | Abfrage::Ausgefallen => Vec::new(),
+    };
     let formel = |n: &protokoll::BlockName| -> String {
         angaben
             .as_ref()
@@ -867,6 +933,46 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
                                 }
                             },
                             "✕"
+                        }
+                    }
+                }
+            }
+            if !weitere.is_empty() {
+                div { class: "passend",
+                    span { class: "leise", {t!("Lassen sich auswerten: ", "Can be evaluated: ")} }
+                    for b in weitere.iter().cloned() {
+                        button {
+                            key: "{b.name}",
+                            r#type: "button",
+                            class: "klein",
+                            title: "{b.formel}",
+                            onclick: {
+                                let n = b.name.name().clone();
+                                move |_| {
+                                    let n = n.clone();
+                                    lage.aendere(move |s| s.nimm_nachweis(n));
+                                }
+                            },
+                            "+ {b.name}"
+                        }
+                    }
+                    if weitere.len() > 1 {
+                        button {
+                            r#type: "button",
+                            class: "klein",
+                            title: t!("alle diese Nachweise in die Frage", "all these checks into the question"),
+                            onclick: {
+                                let namen: Vec<protokoll::BlockName> = weitere.iter().map(|b| b.name.name().clone()).collect();
+                                move |_| {
+                                    let namen = namen.clone();
+                                    lage.aendere(move |s| {
+                                        for n in namen {
+                                            s.nimm_nachweis(n);
+                                        }
+                                    });
+                                }
+                            },
+                            {t!("alle dazu", "add all")}
                         }
                     }
                 }
