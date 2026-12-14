@@ -18,6 +18,43 @@ pub enum Gewaehlt {
     Teil(TeilName),
     /// Ein Baustein (etwa in der Liste der Struktur).
     Baustein(BausteinName),
+    /// Eine Linie des Ebenenbilds zwischen zwei Elementen.
+    Kante(Kante),
+}
+
+/// Eine Linie des Ebenenbilds: ihre beiden Enden, wie sie in der Auswahl heißen, und was
+/// sie bedeutet. Sie hat keinen eigenen Namen im Text; sie gilt, solange die Lage eine
+/// Verbindung mit diesen Enden und dieser Art zeigt.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Kante {
+    /// Erstes Ende (siehe [`Kantenart`]).
+    pub a: Box<Gewaehlt>,
+    /// Zweites Ende.
+    pub b: Box<Gewaehlt>,
+    /// Was die Linie bedeutet.
+    pub art: Kantenart,
+    /// Der Platz von `b`, an dem die Linie endet, wenn `b` ein Teil ist und sie an einem
+    /// Platz endet (etwa `spring.b`).
+    pub b_platz: Option<String>,
+    /// Ob `a` ein Block auf der Leiter ist (Abhängigkeit, Waage, Stärke): Seine Größen
+    /// sind eine Liste, aus der man eine streichen kann. Bei einer Formel nicht.
+    pub leiter: bool,
+}
+
+/// Was eine Linie bedeutet (wie [`protokoll::Verbindungsart`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Kantenart {
+    /// `a` (Block, Werkzeug, Größe mit Formel oder Laufgröße) verwendet `b`.
+    Port,
+    /// Ein Fallblock `a` fragt die Auswahl `b` ab.
+    Wahl,
+    /// Der Katalog `a` hat die Spalte `b`.
+    Spalte,
+    /// Dem Teil `a` ist an seinem Platz `innen` die Größe, Auswahl oder ein Platz von `b`
+    /// übergeben.
+    Uebergabe(String),
+    /// Der Block `a` verwendet die Größe `innen` des Teils `b`.
+    Teilgroesse(String),
 }
 
 /// Die Auswahl: geordnet (das zuerst gewählte zuerst), ohne Doppelte. Sie gehört zur

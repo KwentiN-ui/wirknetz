@@ -60,6 +60,18 @@ pub fn anlegen_vorschlag(befehl: &Befehl) -> Option<Vorbelegt> {
     })
 }
 
+/// Das Menü der rechten Maustaste am Bild: wo es steht (Bildpunkte in der Fläche) und
+/// worauf geklickt wurde.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kontextmenue {
+    /// Links, in Bildpunkten der Fläche.
+    pub x: f64,
+    /// Oben.
+    pub y: f64,
+    /// Das Element oder die Linie unter dem Zeiger.
+    pub was: Gewaehlt,
+}
+
 /// Wohin Befehle an dieses Bild gehen.
 #[must_use]
 pub fn ziel(b: &Bildlage) -> Ziel {
@@ -118,7 +130,9 @@ pub fn abbrechen(fenster: Fensterzustand) -> bool {
         mut auswahl,
         ..
     } = fenster;
-    if ebene.peek().dialog.is_some() {
+    if ebene.peek().menue.is_some() {
+        ebene.with_mut(|e| e.menue = None);
+    } else if ebene.peek().dialog.is_some() {
         ebene.with_mut(|e| e.dialog = None);
         crate::tasten::fokus_zurueck();
     } else if aendern.peek().vorschau.is_some() {
@@ -131,34 +145,72 @@ pub fn abbrechen(fenster: Fensterzustand) -> bool {
     true
 }
 
-/// Entfernt das Gewählte (mit seinen Lagezeilen).
+/// Der Befehl, der alles Gewählte entfernt: gewählte Linien werden gelöst (zuerst, damit
+/// ein Element danach frei ist), Elemente entfernt. `Err` mit dem Satz, warum nichts geht,
+/// wenn nur Linien gewählt sind, die aus einer Formel folgen; `Ok(None)`, wenn nichts
+/// gewählt ist.
+///
+/// # Errors
+/// Wenn keine der gewählten Linien sich lösen lässt und nichts anderes gewählt ist.
+pub fn loeschbefehl(auswahl: &Auswahl) -> Result<Option<(Befehl, &'static str)>, &'static str> {
+    let mut befehle = Vec::new();
+    let mut texte = Vec::new();
+    let mut grund = None;
+    for g in auswahl.elemente() {
+        if let Gewaehlt::Kante(k) = g {
+            match super::kante::loesen(k) {
+                Ok((b, t)) => {
+                    befehle.push(b);
+                    texte.push(t);
+                }
+                Err(e) => grund = grund.or(Some(e)),
+            }
+        }
+    }
+    let namen: Vec<String> = auswahl
+        .elemente()
+        .iter()
+        .filter_map(Gewaehlt::als_wahl)
+        .collect();
+    let n = namen.len() + befehle.len();
+    if !namen.is_empty() {
+        befehle.push(Befehl::Entfernen(namen));
+    }
+    let text = match (n, texte.as_slice()) {
+        (0, _) => return grund.map_or(Ok(None), Err),
+        (1, [t]) => t,
+        (1, _) => t!(
+            "Entfernt (Strg+Z holt es zurück)",
+            "Removed (Ctrl+Z brings it back)"
+        ),
+        _ => t!(
+            "Entfernt (Strg+Z holt alles zurück)",
+            "Removed (Ctrl+Z brings everything back)"
+        ),
+    };
+    let befehl = if befehle.len() == 1 {
+        befehle.remove(0)
+    } else {
+        Befehl::Mehrere(befehle)
+    };
+    Ok(Some((befehl, text)))
+}
+
+/// Entfernt das Gewählte (mit seinen Lagezeilen) und löst gewählte Linien.
 #[must_use]
 pub fn loeschen(fenster: Fensterzustand) -> bool {
     let Some(b) = gezeigt(&fenster) else {
         return false;
     };
-    let namen: Vec<String> = fenster
-        .auswahl
-        .peek()
-        .elemente()
-        .iter()
-        .filter_map(Gewaehlt::als_wahl)
-        .collect();
-    if namen.is_empty() {
-        return false;
+    let befehl = loeschbefehl(&fenster.auswahl.peek());
+    match befehl {
+        Ok(Some((befehl, text))) => aendern::fuehre(fenster, ziel(&b.0), befehl, text),
+        Ok(None) => return false,
+        Err(grund) => {
+            let mut a = fenster.aendern;
+            a.with_mut(|a| a.melde(grund, false));
+        }
     }
-    let text = if namen.len() == 1 {
-        t!(
-            "Entfernt (Strg+Z holt es zurück)",
-            "Removed (Ctrl+Z brings it back)"
-        )
-    } else {
-        t!(
-            "Entfernt (Strg+Z holt alles zurück)",
-            "Removed (Ctrl+Z brings everything back)"
-        )
-    };
-    aendern::fuehre(fenster, ziel(&b.0), Befehl::Entfernen(namen), text);
     true
 }
 

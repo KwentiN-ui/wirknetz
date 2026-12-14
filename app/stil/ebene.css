@@ -275,3 +275,17 @@ button.bib-hinzufuegen:hover { color: inherit; background: var(--flaeche); }
 .artanschluss-zeile { display: flex; gap: 0.3rem; align-items: center; }
 .artanschluss-zeile select { flex: 1; min-width: 0; }
 .artanschluss-zeile .artanschluss-name { width: 5rem; }
+
+/* Gewählte Linie: Saum darunter, Linie in der Wahlfarbe; Linie unter dem Zeiger leuchtet. */
+.ebene-svg polyline.kante-saum { stroke: #f29900; stroke-opacity: 0.3; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.ebene-svg polyline.gewaehlt, .ebene-svg polyline.uebergabe.mit-art.gewaehlt { stroke: #f29900; stroke-width: 3; }
+.ebene-svg polyline.ueber { stroke-width: 3; }
+
+/* Menü der rechten Maustaste. */
+.kontextmenue { position: absolute; z-index: 6; min-width: 12rem; max-width: 280px; background: #fff; border: 1px solid var(--linie); border-radius: var(--r); box-shadow: var(--schatten); padding: 0.3rem 0; font-size: 0.9rem; }
+.kontextmenue .menue-titel { margin: 0.2rem 0.7rem; font-weight: 600; }
+.kontextmenue .menue-satz { margin: 0.15rem 0.7rem 0.3rem; font-size: 0.82rem; }
+.kontextmenue .menue-satz.leise { color: var(--leise); }
+.kontextmenue button { display: flex; width: 100%; justify-content: space-between; gap: 1rem; border: none; background: none; text-align: left; padding: 0.3rem 0.7rem; border-radius: 0; cursor: pointer; }
+.kontextmenue button:hover { background: var(--akzent-leise); }
+.kontextmenue kbd { color: var(--leise); font-family: var(--mono); font-size: 0.78rem; }

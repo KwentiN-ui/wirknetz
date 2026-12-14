@@ -124,6 +124,64 @@ pub fn Bilddialog() -> Element {
     }
 }
 
+/// Das Menü der rechten Maustaste: zu einer Linie „Verbindung lösen“ (oder warum das so
+/// nicht geht), zu Elementen „Entfernen“ und „Zu Baustein machen“. `breite` und `hoehe`
+/// sind die Maße der Fläche (das Menü bleibt darin).
+#[component]
+pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let Some(m) = fenster.ebene.read().menue.clone() else {
+        return rsx! {};
+    };
+    let mut ebene = fenster.ebene;
+    let mut zu = move || ebene.with_mut(|e| e.menue = None);
+    let (x, y) = (
+        m.x.min(breite - 280.0).max(0.0),
+        m.y.min(hoehe - 140.0).max(0.0),
+    );
+    let stil = format!("left: {x:.0}px; top: {y:.0}px;");
+    let inhalt = if let Gewaehlt::Kante(k) = &m.was {
+        let titel = super::kante::titel(k);
+        let bedeutung = super::kante::bedeutung(k);
+        match super::kante::loesen(k) {
+            Ok(_) => rsx! {
+                p { class: "menue-titel mono", "{titel}" }
+                p { class: "menue-satz", "{bedeutung}" }
+                button { r#type: "button",
+                    onclick: move |_| { zu(); let _ = aktion::loeschen(fenster); },
+                    span { {t!("Verbindung lösen", "Remove connection")} }
+                    kbd { {t!("Entf", "Del")} }
+                }
+            },
+            Err(grund) => rsx! {
+                p { class: "menue-titel mono", "{titel}" }
+                p { class: "menue-satz", "{bedeutung}" }
+                p { class: "menue-satz leise", "{grund}" }
+            },
+        }
+    } else {
+        let n = fenster.auswahl.read().elemente().len();
+        rsx! {
+            button { r#type: "button",
+                onclick: move |_| { zu(); let _ = aktion::loeschen(fenster); },
+                span { {if n > 1 { t!(format!("{n} entfernen"), format!("Remove {n}")) } else { t!("Entfernen", "Remove").to_owned() }} }
+                kbd { {t!("Entf", "Del")} }
+            }
+            button { r#type: "button",
+                onclick: move |_| { zu(); let _ = aktion::zu_baustein(fenster); },
+                span { {t!("Zu Baustein machen …", "Make component …")} }
+                kbd { {t!("Strg+G", "Ctrl+G")} }
+            }
+        }
+    };
+    rsx! {
+        div { class: "kontextmenue", role: "menu", style: stil,
+            oncontextmenu: move |e: MouseEvent| e.prevent_default(),
+            {inhalt}
+        }
+    }
+}
+
 fn schliessen(fenster: &Fensterzustand) {
     let mut ebene = fenster.ebene;
     ebene.with_mut(|e| e.dialog = None);
