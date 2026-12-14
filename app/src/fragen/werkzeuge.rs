@@ -134,6 +134,13 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
         return rsx! { p { class: "leise", "{text}" } };
     }
     let maxima = lesen::spaltenmaxima(&m);
+    let mit_null = m.zeilen.iter().any(|(_, zellen)| {
+        zellen
+            .iter()
+            .flatten()
+            .any(|e| e.richtung == protokoll::Richtung::KeinEinfluss)
+    });
+    let mit_strich = m.zeilen.iter().any(|(_, zellen)| zellen.contains(&None));
     // Anteil an der Streuung (Unschärfe): je unsicherer Größe, für das gewählte Ziel, sonst
     // die erste gesuchte Größe.
     let lage = Fragelage::hole();
@@ -287,6 +294,16 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                 }
             }
         }
+        }
+        if mit_null {
+            p { class: "leise klein",
+                {t!("0: Der Eingang hängt mit dem Ergebnis zusammen, sein Einfluss verschwindet aber genau an diesem Punkt (etwa weil das Ergebnis hier null ist, wie bei einer abgeglichenen Brücke). An einem anderen Punkt kann er auftauchen.", "0: the input is linked to the result, but its influence vanishes exactly at this point (for example because the result is zero here, as in a balanced bridge). At another point it can appear.")}
+            }
+        }
+        if mit_strich {
+            p { class: "leise klein",
+                {t!("–: Kein Weg von diesem Eingang zu dieser Größe; sie hängt an keinem Punkt davon ab.", "–: no path from this input to this quantity; it does not depend on it at any point.")}
+            }
         }
         super::diskret::NachbarWirkung { antwort: antwort.clone() }
     }

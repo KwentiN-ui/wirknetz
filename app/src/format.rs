@@ -256,8 +256,12 @@ fn wirkungssatz(x: Satzgroesse<'_>, z: Satzgroesse<'_>, e: protokoll::Einfluss) 
     let (bekannt, gesucht) = (x.benannt(), z.benannt());
     if e.richtung == Richtung::KeinEinfluss {
         return t!(
-            format!("{bekannt} wirkt nicht auf {gesucht}"),
-            format!("{bekannt} does not act on {gesucht}")
+            format!(
+                "{bekannt} wirkt an diesem Punkt nicht auf {gesucht}: Der Einfluss ist hier genau null (etwa weil das Ergebnis hier null ist), an einem anderen Punkt kann er auftauchen"
+            ),
+            format!(
+                "{bekannt} does not act on {gesucht} at this point: the influence is exactly zero here (for example because the result is zero here); at another point it can appear"
+            )
         );
     }
     let mehr = |w: f64| {
@@ -828,7 +832,7 @@ mod tests {
         assert_eq!(faktor(0.5447), "0,5447");
         assert_eq!(
             satz(wirkung(1e-18, Richtung::KeinEinfluss)),
-            "h wirkt nicht auf eps"
+            "h wirkt an diesem Punkt nicht auf eps: Der Einfluss ist hier genau null (etwa weil das Ergebnis hier null ist), an einem anderen Punkt kann er auftauchen"
         );
         let reichweite = |zustand, abstand| Aussage::Reichweite {
             bekannt: g(&s),

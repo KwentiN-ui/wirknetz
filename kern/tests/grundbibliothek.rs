@@ -119,3 +119,47 @@ fn wand_mit_konvektion() {
     let w = antwort(&m, "Sun", &["flux.Q"]);
     gleich(w[0], q - 200.0 * r_a / (r_i + r_w + r_a), "Q mit Sonne");
 }
+
+/// Brücke im Abgleich (vier gleiche Widerstände): Die Brückenspannung ist null, also auch
+/// ihre Änderung mit der Quellspannung. Die Quelle wirkt trotzdem strukturell und steht als
+/// Wirkung 0 in der Antwort, statt zu fehlen; fehlen hieße „kein Weg zum Ergebnis“.
+#[test]
+fn bruecke_im_abgleich_zeigt_quelle_mit_null() {
+    let text = format!(
+        "{GLEICHSTROM}\n{}",
+        "\
+part b1: Resistor
+part b2: Resistor (p = b1.n)
+part b3: Resistor (p = b1.p)
+part b4: Resistor (p = b3.n, n = b2.n)
+part bq: VoltageSource (p = b3.p, n = b4.n)
+part bg: Ground (p = bq.p)
+point BStart: b1.R = 1000[Ohm], b2.R = 1000[Ohm], b3.R = 1000[Ohm], b4.R = 1000[Ohm], bq.U = 10[V]
+question Bridge
+    known b1.R = 1000[Ohm], b2.R = 1000[Ohm], b3.R = 1000[Ohm], b4.R = 1000[Ohm]
+    known bq.U = 10[V]
+    find  bdV
+    start BStart
+end
+quantity bdV [V] .. = b1.n.v - b3.n.v
+"
+    );
+    let m = modell(&text);
+    let stellung = m.frage("Bridge").unwrap().stellung().unwrap();
+    let struktur = Struktur::neu(&m);
+    let geprueft = struktur.pruefe(stellung.frage()).unwrap();
+    let loesung = Ort::neu(&geprueft, stellung.belegung())
+        .and_then(Ort::loese)
+        .unwrap();
+    let antwort = wirknetz_kern::Antwort::aus(&loesung).unwrap();
+    let e = antwort.ergebnisse().first().unwrap();
+    gleich(e.wert(), 0.0, "Brückenspannung");
+    let u = e
+        .wirkung(m.groesse_id("bq.U").unwrap())
+        .unwrap_or_else(|| panic!("Quellspannung fehlt in den Wirkungen"));
+    assert_eq!(
+        u.einfluss().richtung(),
+        wirknetz_kern::Richtung::KeinEinfluss
+    );
+    assert_eq!(e.wirkungen().len(), 5, "vier Widerstände und die Quelle");
+}
