@@ -15,6 +15,7 @@ mod bild;
 pub mod daten;
 mod diskret;
 mod faelle;
+mod gruppen;
 mod lauf;
 mod lesen;
 mod rechengang;
