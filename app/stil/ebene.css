@@ -84,7 +84,7 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-hinweis .kaertchen-angaben { color: var(--leise); font-size: 0.8rem; }
 .ebene-hinweis .kaertchen-liste { margin: 0.2rem 0; padding-left: 1rem; font-size: 0.85rem; }
 .kaertchen-liste li.gestrichelt { color: var(--leise); font-style: italic; }
-.ebene-karte { position: absolute; right: 8px; bottom: 8px; opacity: 0.8; background: rgba(255,255,255,0.92); border: 1px solid var(--linie); border-radius: 3px; cursor: crosshair; box-shadow: var(--schatten); }
+.ebene-karte { position: absolute; right: 8px; bottom: 8px; opacity: 0.45; transition: opacity 0.12s; background: rgba(255,255,255,0.92); border: 1px solid var(--linie); border-radius: 3px; cursor: crosshair; box-shadow: var(--schatten); }
 .ebene-karte:hover { opacity: 1; }
 .ebene-karte svg { display: block; pointer-events: none; }
 .ebene-karte .karte-kasten { fill: #9aa0a6; }
