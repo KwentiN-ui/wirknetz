@@ -422,6 +422,7 @@ pub fn Knotenbild(
             nachweise: *nachweise,
             kasten: k,
             plaetze: &knoten.plaetze,
+            drehung: knoten.drehung,
             am_punkt: lage.0.am_punkt.as_ref(),
             frage_werte: wert
                 .as_ref()
@@ -798,6 +799,8 @@ struct Teilbild<'a> {
     nachweise: usize,
     kasten: Kasten,
     plaetze: &'a [protokoll::Platzlage],
+    /// Drehung des Symbols (Schaltpläne).
+    drehung: protokoll::Drehung,
     /// Kurzstatus am Punkt (Bauen, oberste Ebene).
     am_punkt: Option<&'a Kurzstatus>,
     /// Werte im Symbol aus der Frage (gehen vor dem Kurzstatus).
@@ -823,11 +826,15 @@ impl Teilbild<'_> {
             })
     }
 
-    /// Mitte und Seite des Platzes `i`.
-    fn platz(&self, i: usize) -> (f64, f64, bool) {
+    /// Mitte und Seite des Platzes `i`; ob er oben oder unten am gedrehten Symbol sitzt.
+    fn platz(&self, i: usize) -> (f64, f64, bool, bool) {
         self.plaetze.get(i).map_or_else(
-            || protokoll::anschlussplatz(&self.kasten, i, self.anschluesse.len()),
-            |p| (p.x, p.y, p.links),
+            || {
+                let (x, y, links) =
+                    protokoll::anschlussplatz(&self.kasten, i, self.anschluesse.len());
+                (x, y, links, false)
+            },
+            |p| (p.x, p.y, p.links, p.senkrecht),
         )
     }
 }
@@ -864,7 +871,8 @@ fn artplatz(a: &Teilanschluss, klasse: &mut String) -> (String, Option<String>) 
 /// Bausteins mit den Namen der Plätze außen.
 #[expect(
     clippy::many_single_char_names,
-    reason = "Geometrie: Kasten, Mitte, Maße"
+    clippy::too_many_lines,
+    reason = "Geometrie: Kasten, Mitte, Maße; Plätze mit und ohne Drehung in einem Bild"
 )]
 fn teil(t: &Teilbild<'_>) -> Element {
     let k = t.kasten;
@@ -878,7 +886,7 @@ fn teil(t: &Teilbild<'_>) -> Element {
         "teil-nachweise"
     };
     let plaetze = t.anschluesse.iter().enumerate().map(|(i, a)| {
-        let (x, y, links) = t.platz(i);
+        let (x, y, links, senkrecht) = t.platz(i);
         let mut klasse = "platz".to_owned();
         if !t.benutzt(a) {
             klasse.push_str(" offen");
@@ -892,12 +900,21 @@ fn teil(t: &Teilbild<'_>) -> Element {
         } else {
             zeichen_in((k.breite / 2.0 - 10.0).max(20.0)) * 5 / 4
         };
-        let (nx, anker) = if links == aussen {
+        let (nx, anker) = if senkrecht {
+            (x + 6.0, "start")
+        } else if links == aussen {
             (x - 8.0, "end")
         } else {
             (x + 8.0, "start")
         };
-        let ny = if aussen { y - 5.0 } else { y + 3.5 };
+        // Oben oder unten am gedrehten Symbol: rechts neben der Linie, außerhalb.
+        let ny = if senkrecht {
+            if y < m.y { y - 6.0 } else { y + 14.0 }
+        } else if aussen {
+            y - 5.0
+        } else {
+            y + 3.5
+        };
         rsx! {
             g { class: klasse, style: stil,
                 if let Some(titel) = titel {
@@ -923,8 +940,8 @@ fn teil(t: &Teilbild<'_>) -> Element {
         return rsx! {
             g { class: "teil-oeffnen mit-symbol",
                 rect { class: if freie { "symbol-flaeche mit-freien" } else { "symbol-flaeche" }, x: k.x, y: k.y, width: k.breite, height: k.hoehe }
-                g { class: "symbol", transform: format!("translate({:.1} {:.1}) scale({massstab:.4})", m.x, m.y),
-                    {symbolformen(symbol, t.name, t.baustein, werte.as_ref())}
+                g { class: "symbol", transform: format!("translate({:.1} {:.1}) scale({massstab:.4}){}", m.x, m.y, t.drehung.svg()),
+                    {symbolformen(symbol, t.name, t.baustein, werte.as_ref(), t.drehung)}
                 }
                 if !zeigt || marke.is_some() {
                     text { class: "symbol-name", x: m.x, y: k.y + k.hoehe + 12.0, text_anchor: "middle",
@@ -1019,16 +1036,66 @@ fn punkte(p: &[(i32, i32)]) -> String {
         .join(" ")
 }
 
-/// Die Formen eines Symbols in Feldkoordinaten (−100..100), in Zeichenreihenfolge.
+/// Die Formen eines Symbols in Feldkoordinaten (−100..100), in Zeichenreihenfolge. Unter
+/// einer Drehung (die Gruppe darum dreht) bleiben Texte aufrecht und rücken neben die Form.
 pub(crate) fn symbolformen(
     symbol: &Symbolbild,
     name: &str,
     baustein: &str,
     werte: Option<&Symbolwerte>,
+    drehung: protokoll::Drehung,
 ) -> Element {
     rsx! {
         for form in symbol.formen.iter() {
-            {symbolform(form, name, baustein, werte)}
+            if drehung.ist_keine() {
+                {symbolform(form, name, baustein, werte)}
+            } else {
+                {gedrehte_form(form, name, baustein, werte, drehung)}
+            }
+        }
+    }
+}
+
+/// Eine Form unter einer Drehung: Texte drehen zurück (aufrecht) und hängen sich seitlich an,
+/// wenn sie nach der Drehung neben der Mitte stehen.
+fn gedrehte_form(
+    form: &Symbolform,
+    name: &str,
+    baustein: &str,
+    werte: Option<&Symbolwerte>,
+    drehung: protokoll::Drehung,
+) -> Element {
+    let Symbolform::Text {
+        mitte,
+        hoehe,
+        stuecke,
+        ..
+    } = form
+    else {
+        return symbolform(form, name, baustein, werte);
+    };
+    let (cx, cy) = (f64::from(mitte.0), f64::from(mitte.1));
+    let (wx, wy) = drehung.wende((cx, cy));
+    let anker = if wx.abs() > wy.abs() + 1.0 {
+        if wx > 0.0 { "start" } else { "end" }
+    } else {
+        "middle"
+    };
+    // Rückdrehung um den Mittelpunkt des Texts: erst zurückdrehen, dann zurückspiegeln.
+    let spiegel = if drehung.gespiegelt {
+        " scale(-1 1)"
+    } else {
+        ""
+    };
+    let zurueck = format!(
+        "translate({cx} {cy}){spiegel} rotate({}) translate({} {})",
+        -i32::from(drehung.viertel % 4) * 90,
+        -cx,
+        -cy
+    );
+    rsx! {
+        text { class: "symbol-text", transform: zurueck, x: cx, y: cy + f64::from(*hoehe) * 0.35, font_size: *hoehe, text_anchor: anker,
+            {symboltext(stuecke, name, baustein, werte)}
         }
     }
 }

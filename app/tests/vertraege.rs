@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use app::aendern::{Geschichte, Richtung, ziel_des_schritts};
+use app::aendern::{Geschichte, Richtung, Schritt, ziel_des_schritts};
 use app::ebene::{Bildantwort, Ebenenort};
 use app::fragen::Fragestand;
 use app::fragen::daten;
@@ -224,7 +224,7 @@ fn rueckgaengig_ueber_dateien() {
 
     // Rückgängig: erst b.wn, dann a.wn, jeweils an die Datei des Schritts.
     for erwartet in [("b.wn", B), ("a.wn", A)] {
-        let schritt = geschichte.nimm_zurueck().unwrap();
+        let schritt = geschichte.nimm_zurueck().and_then(Schritt::befehl).unwrap();
         let ziel = ziel_des_schritts(&schritt).unwrap();
         assert_eq!(ziel.datei, datei(erwartet.0));
         let e = befehl(&o.0, &ziel, schritt);
@@ -235,7 +235,7 @@ fn rueckgaengig_ueber_dateien() {
         assert_eq!(platz.text(erwartet.0), erwartet.1);
     }
     // Wiederholen bringt a.wn wieder in den geänderten Stand.
-    let schritt = geschichte.nimm_vor().unwrap();
+    let schritt = geschichte.nimm_vor().and_then(Schritt::befehl).unwrap();
     let ziel = ziel_des_schritts(&schritt).unwrap();
     let e = befehl(&o.0, &ziel, schritt);
     let Befehlsergebnis::Gespeichert { aenderungen, .. } = e else {
@@ -249,7 +249,7 @@ fn rueckgaengig_ueber_dateien() {
     let aussen = "quantity w [m]\n";
     std::fs::write(platz.0.join("a.wn"), aussen).unwrap();
     assert!(wirknetz_platte::gleiche_ab(&o.0, &platz.0));
-    let schritt = geschichte.nimm_zurueck().unwrap();
+    let schritt = geschichte.nimm_zurueck().and_then(Schritt::befehl).unwrap();
     let ziel = ziel_des_schritts(&schritt).unwrap();
     let e = befehl(&o.0, &ziel, schritt.clone());
     assert!(

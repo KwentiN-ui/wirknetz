@@ -251,6 +251,11 @@ button.zuletzt-ordner:hover { background: var(--akzent-leise); }
 .dateiwahl-name { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dateiwahl-neu { display: flex; gap: 0.4rem; margin-top: 0.3rem; padding-top: 0.4rem; border-top: 1px solid var(--linie-leise); }
 .dateiwahl-neu input { flex: 1 1 auto; min-width: 0; }
+.dateiwahl-zeile { position: relative; }
+.dateiwahl-menue { top: 100%; right: 0.4rem; }
+.dateiwahl-zeile .dateiwahl-menue button { justify-content: space-between; min-height: 0; padding: 0.3rem 0.7rem; font-size: 0.9rem; }
+.dateiwahl-umbenennen { display: flex; gap: 0.3rem; align-items: center; padding: 0.15rem 0; }
+.dateiwahl-umbenennen input { flex: 1 1 auto; min-width: 0; font-family: var(--mono); font-size: 13px; }
 .dateiwahl-art { color: var(--blass); font-size: 11px; margin-left: auto; white-space: nowrap; }
 .fehlerzahl { font-size: 11px; color: var(--leise); white-space: nowrap; }
 .fehlerzahl.schlecht { color: var(--fehler); font-weight: 600; }

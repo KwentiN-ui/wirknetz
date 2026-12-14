@@ -27,6 +27,7 @@
 
 mod hoehen;
 mod kanal;
+mod netzbild;
 mod schaltplan;
 mod spalten;
 
@@ -79,6 +80,9 @@ pub(crate) struct Teilform {
     pub(crate) symbol: bool,
     /// Je Platz der Ort im Symbol (fest) und die Breite seines Namens außen.
     pub(crate) plaetze: Vec<Platzform>,
+    /// Name des Bausteins: Im Schaltplan steht ein Teil, dessen Baustein sonst nicht
+    /// vorkommt, als Quelle links ([`netzbild`]).
+    pub(crate) baustein: String,
 }
 
 /// Ein Platz eines Teils.
@@ -134,6 +138,8 @@ pub(crate) struct Anordnung {
     pub(crate) kaesten: Vec<Kasten>,
     /// Je Element (Teil) die Plätze am Rand.
     pub(crate) plaetze: Vec<Vec<Platzlage>>,
+    /// Je Element die Drehung seines Symbols (Schaltpläne, [`netzbild`]).
+    pub(crate) drehungen: Vec<protokoll::Drehung>,
     /// Je Verbindung der ganze Linienzug vom Rand von `a` zum Rand von `b` (leer, wenn
     /// beide Enden dasselbe Element sind).
     pub(crate) wege: Vec<Vec<Wegpunkt>>,
@@ -172,6 +178,18 @@ pub(crate) fn ordne(knoten: &[Knoten], kanten: &[Kante]) -> Anordnung {
         l.dedup();
     }
     let (gruppen, einzeln) = spalten::gruppen(&nachbarn);
+    // Schaltpläne, die sich wie im Lehrbuch zeichnen lassen, stehen oben; der Rest wird
+    // wie bisher angeordnet und darunter gesetzt.
+    let bilder: Vec<netzbild::Netzbild> = gruppen
+        .iter()
+        .filter_map(|g| {
+            let glieder: Vec<usize> = g.iter().flatten().copied().collect();
+            netzbild::zeichne(knoten, kanten, &glieder)
+        })
+        .collect();
+    if !bilder.is_empty() {
+        return mit_netzbildern(knoten, kanten, bilder);
+    }
     let mut ergebnis = if let Some(plan) = schaltplan::plane(knoten, kanten, &gruppen) {
         let mut lage = hoehen::Lage::neu(&plan.knoten, &plan.kanten, &plan.baender);
         lage.dicht.clone_from(&plan.dicht);
@@ -218,6 +236,143 @@ pub(crate) fn ordne(knoten: &[Knoten], kanten: &[Kante]) -> Anordnung {
         ergebnis.hoehe = y0 - ZEILENABSTAND + RAND;
     }
     ergebnis
+}
+
+/// Setzt die Schaltpläne `bilder` untereinander und ordnet alle übrigen Elemente darunter
+/// wie sonst an.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Bänder setzen und den Rest umnummern, ein Durchgang"
+)]
+fn mit_netzbildern(
+    knoten: &[Knoten],
+    kanten: &[Kante],
+    bilder: Vec<netzbild::Netzbild>,
+) -> Anordnung {
+    let n = knoten.len();
+    let mut im_bild = vec![false; n];
+    for b in &bilder {
+        for (u, ..) in &b.elemente {
+            if let Some(x) = im_bild.get_mut(*u) {
+                *x = true;
+            }
+        }
+    }
+    let rest: Vec<usize> = (0..n)
+        .filter(|&u| !im_bild.get(u).copied().unwrap_or(true))
+        .collect();
+    let mut neu_nr = vec![usize::MAX; n];
+    for (i, &u) in rest.iter().enumerate() {
+        if let Some(x) = neu_nr.get_mut(u) {
+            *x = i;
+        }
+    }
+    let rest_knoten: Vec<Knoten> = rest
+        .iter()
+        .filter_map(|&u| knoten.get(u).cloned())
+        .collect();
+    let mut rest_kanten = Vec::new();
+    let mut rest_kante_nr = Vec::new();
+    for (i, k) in kanten.iter().enumerate() {
+        let (Some(&a), Some(&b)) = (neu_nr.get(k.a.knoten), neu_nr.get(k.b.knoten)) else {
+            continue;
+        };
+        if a == usize::MAX || b == usize::MAX {
+            continue;
+        }
+        let mut k = *k;
+        k.a.knoten = a;
+        k.b.knoten = b;
+        rest_kanten.push(k);
+        rest_kante_nr.push(i);
+    }
+    let leer = Kasten {
+        x: 0.0,
+        y: 0.0,
+        breite: 0.0,
+        hoehe: 0.0,
+    };
+    let mut aus = Anordnung {
+        kaesten: vec![leer; n],
+        plaetze: vec![Vec::new(); n],
+        drehungen: vec![protokoll::Drehung::default(); n],
+        wege: vec![Vec::new(); kanten.len()],
+        abzweige: Vec::new(),
+        breite: 0.0,
+        hoehe: 0.0,
+    };
+    let mut y = RAND;
+    let verschiebe = |p: &mut Wegpunkt, dx: f64, dy: f64| {
+        p.x += dx;
+        p.y += dy;
+    };
+    for b in bilder {
+        let dx = RAND;
+        for (u, mut k, mut plaetze, d) in b.elemente {
+            k.x += dx;
+            k.y += y;
+            for p in &mut plaetze {
+                p.x += dx;
+                p.y += y;
+            }
+            if let Some(x) = aus.kaesten.get_mut(u) {
+                *x = k;
+            }
+            if let Some(x) = aus.plaetze.get_mut(u) {
+                *x = plaetze;
+            }
+            if let Some(x) = aus.drehungen.get_mut(u) {
+                *x = d;
+            }
+        }
+        for (i, mut w) in b.wege {
+            for p in &mut w {
+                verschiebe(p, dx, y);
+            }
+            if let Some(x) = aus.wege.get_mut(i) {
+                *x = w;
+            }
+        }
+        for mut a in b.abzweige {
+            verschiebe(&mut a.ort, dx, y);
+            aus.abzweige.push(a);
+        }
+        aus.breite = aus.breite.max(b.breite + dx + RAND);
+        y += b.hoehe + BANDABSTAND;
+    }
+    aus.hoehe = y - BANDABSTAND + RAND;
+    if rest.is_empty() {
+        return aus;
+    }
+    let r = ordne(&rest_knoten, &rest_kanten);
+    let dy = y - RAND;
+    for (j, &u) in rest.iter().enumerate() {
+        if let (Some(x), Some(mut k)) = (aus.kaesten.get_mut(u), r.kaesten.get(j).copied()) {
+            k.y += dy;
+            *x = k;
+        }
+        if let (Some(x), Some(p)) = (aus.plaetze.get_mut(u), r.plaetze.get(j)) {
+            *x = p.iter().map(|q| Platzlage { y: q.y + dy, ..*q }).collect();
+        }
+    }
+    for (j, &i) in rest_kante_nr.iter().enumerate() {
+        if let (Some(x), Some(w)) = (aus.wege.get_mut(i), r.wege.get(j)) {
+            *x = w
+                .iter()
+                .map(|p| Wegpunkt {
+                    x: p.x,
+                    y: p.y + dy,
+                })
+                .collect();
+        }
+    }
+    for mut a in r.abzweige {
+        a.ort.y += dy;
+        aus.abzweige.push(a);
+    }
+    aus.breite = aus.breite.max(r.breite);
+    aus.hoehe = r.hoehe + dy;
+    aus
 }
 
 pub(crate) fn to_f64(n: usize) -> f64 {
