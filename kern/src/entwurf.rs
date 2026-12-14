@@ -5,9 +5,8 @@
 //! zusammen: Er füllt einen [`Entwurf`], und [`Quelltext::fuege_entwurf_ein`] schreibt das
 //! Element an die passende Stelle seiner Ebene (Größen zu den Größen, Blöcke zu den
 //! Blöcken, Teile zu den Teilen, Punkte zu den Punkten, sonst ans Ende der Ebene vor den
-//! Abschnitt `layout`),
-//! geprüft wie jeder neue Text, in den Spalten seiner Nachbarn und auf Wunsch mit seiner
-//! Zeile im Abschnitt `layout`. Das ist eine Änderung, ein Stand. Was ein Entwurf nicht
+//! Abschnitt `symbol`), geprüft wie jeder neue Text und in den Spalten seiner Nachbarn.
+//! Das ist eine Änderung, ein Stand. Was ein Entwurf nicht
 //! ausdrücken kann (Formeln, Fälle, Tabellen), schreibt der Nutzer im Text.
 //!
 //! Dazu gibt der Quelltext den nächsten freien Namen einer Ebene

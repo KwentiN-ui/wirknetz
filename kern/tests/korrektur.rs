@@ -355,7 +355,7 @@ fn nichts_zu_folgefehlern_und_fremden_dateien() {
 #[test]
 fn korrekturen_aus_der_zeile() {
     const AB: &str = "quantity a [m] \"x\"\nquantity b [m] \"y\"\n";
-    let faelle: [(String, &str); 16] = [
+    let faelle: [(String, &str); 15] = [
         ("quantity a [] \"x\"".into(), "quantity a [1] \"x\""),
         ("quantity a [m] \"x".into(), "quantity a [m] \"x\""),
         (
@@ -389,10 +389,6 @@ fn korrekturen_aus_der_zeile() {
             format!("{AB}block B: a = b\nquestion Q\n  bekannt b = 2[m]\n  find a\nend"),
             "  known b = 2[m]",
         ),
-        (
-            format!("{AB}block B: a = b\nlayout\n  quantity a 1, 2\nend"),
-            "  quantity a: 1, 2",
-        ),
     ];
     for (text, erwartet) in &faelle {
         let liste = korrekturen(text, &Dateien::new());
@@ -419,32 +415,4 @@ fn korrekturen_aus_der_zeile() {
         ersetzungen(&liste),
         [(Ersetzungsart::Schreibweise, "bibliothek/stufe.wn")]
     );
-}
-
-/// Hinweise am Abschnitt `layout`: ein doppelter Eintrag kann weg, ein Eintrag für ein
-/// Element, das es nicht gibt, bekommt ähnliche Namen (ohne Eintrag) und das Entfernen.
-#[test]
-fn korrekturen_zu_hinweisen_im_bild() {
-    use wirknetz_kern::bild::Hinweisursache;
-    let text = "quantity alpha [m] \"x\"\nquantity b [m] \"y\"\nblock B: alpha = b\nlayout\n  quantity alpha: 1, 2\n  quantity alpha: 3, 4\n  quantity bb: 5, 6\nend\n";
-    let gelesen = lies_modell_alles_mit(text, &Dateien::new());
-    let verzeichnis = Verzeichnis::neu("modell.wn", text, &Dateien::new());
-    let zu = |pruefe: fn(&Hinweisursache) -> bool| {
-        let h = gelesen
-            .hinweise
-            .iter()
-            .find(|h| pruefe(&h.ursache))
-            .unwrap();
-        verzeichnis.korrekturen_zu_hinweis(h, &Dateien::new())
-    };
-    let doppelt = zu(|u| matches!(u, Hinweisursache::BildDoppelt { .. }));
-    assert_eq!(doppelt, [Korrektur::ZeileEntfernen { zeile: 6 }]);
-    let ohne = zu(|u| matches!(u, Hinweisursache::BildOhneElement { .. }));
-    assert!(matches!(
-        ohne.as_slice(),
-        [
-            Korrektur::Ersetze { art: AEHNLICH, text, .. },
-            Korrektur::ZeileEntfernen { zeile: 7 }
-        ] if text == "b"
-    ));
 }

@@ -253,17 +253,14 @@ impl Quelltext {
             }
             (None, true) => {}
             (None, false) => {
-                // Vor den Abschnitt `bild` des Bausteins, sonst vor sein `ende`.
+                // Vor das `end` des Bausteins.
                 let ende = self.ende_von(kopf);
                 let ist_ende = self
                     .stuecke
                     .get(ende)
                     .and_then(Stueck::schluessel)
                     .is_some_and(|k| k.art == Elementart::Ende);
-                let stelle = self
-                    .bildplatz(Some(&name))
-                    .unwrap_or(if ist_ende { ende } else { ende + 1 })
-                    .min(self.stuecke.len());
+                let stelle = if ist_ende { ende } else { ende + 1 }.min(self.stuecke.len());
                 if let Some(davor) = stelle.checked_sub(1).and_then(|i| self.stuecke.get_mut(i))
                     && !davor.text.ends_with('\n')
                 {
@@ -289,7 +286,7 @@ impl Quelltext {
     /// trägt danach genau diese Formen in dieser Reihenfolge und diese Plätze von
     /// Anschlüssen (Name und Punkt), in Spalten wie der Formatierer sie schreibt.
     /// Kommentare und unlesbare Zeilen im alten Abschnitt gehen dabei verloren. Legt den
-    /// Abschnitt an, wenn er fehlt (vor dem Abschnitt `layout`, sonst vor `end`); mit
+    /// Abschnitt an, wenn er fehlt (vor `end`); mit
     /// leeren Listen wird er entfernt. Nennt die Liste einen Anschluss zweimal, gilt der
     /// letzte Platz. Platzhalter in Texten werden nicht geprüft: Einer ohne Größe ist ein
     /// Hinweis beim Lesen.

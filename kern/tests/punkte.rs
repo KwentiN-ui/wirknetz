@@ -12,7 +12,6 @@ use std::fmt::Write as _;
 use std::sync::LazyLock;
 use std::time::Instant;
 
-use wirknetz_kern::bild::Bildort;
 use wirknetz_kern::entwurf::Entwurf;
 use wirknetz_kern::quelltext::{Aenderungsfehler, Elementart, Punktaenderung, Quelltext};
 use wirknetz_kern::textstelle::{Punkteintrag, Stelle};
@@ -287,30 +286,19 @@ fn ablehnungen_aendern_nichts() {
         assert_eq!(q.setze_punktwerte(punkt, &[gut, schlecht]), Err(fehler));
         assert_eq!(q.schreibe(), *KRAN);
     }
-    // Ein Punkt gehört auf die oberste Ebene und hat keine Lage im Bild.
+    // Ein Punkt gehört auf die oberste Ebene.
     let entwurf = Entwurf::Punkt {
         name: "Neu".to_owned(),
         werte: vec![("Q".to_owned(), "eins".to_owned())],
         wahlen: Vec::new(),
     };
-    let Err(Aenderungsfehler::Lesen(fehler)) = q.fuege_entwurf_ein(None, &entwurf, None) else {
+    let Err(Aenderungsfehler::Lesen(fehler)) = q.fuege_entwurf_ein(None, &entwurf) else {
         panic!("ein Wert, der keine Zahl ist, wird abgelehnt");
     };
     assert!(matches!(
         fehler.ursache,
         LeseUrsache::PunktwertUnlesbar { .. }
     ));
-    let entwurf = Entwurf::Punkt {
-        name: "Neu".to_owned(),
-        werte: vec![("Q".to_owned(), "1".to_owned())],
-        wahlen: Vec::new(),
-    };
-    assert_eq!(
-        q.fuege_entwurf_ein(None, &entwurf, Some(Bildort { x: 0, y: 0 })),
-        Err(Aenderungsfehler::OhneLage {
-            name: "Neu".to_owned()
-        })
-    );
     assert_eq!(q.schreibe(), *KRAN);
 }
 
@@ -408,7 +396,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
         werte: werte.clone(),
         wahlen: Vec::new(),
     };
-    let platz = q.fuege_entwurf_ein(None, &entwurf, None).unwrap();
+    let platz = q.fuege_entwurf_ein(None, &entwurf).unwrap();
     // Hinter dem letzten Punkt, eine neue Zeile, sonst nichts.
     let text = q.schreibe();
     // Die Werte tragen die Einheit ihrer Größe.
@@ -440,7 +428,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
         werte: vec![("Q".to_owned(), "5e3".to_owned())],
         wahlen: vec![("Werkstoff".to_owned(), "S460".to_owned())],
     };
-    kran.fuege_entwurf_ein(None, &entwurf, None).unwrap();
+    kran.fuege_entwurf_ein(None, &entwurf).unwrap();
     assert_eq!(
         kran.schreibe().strip_prefix(KRAN.as_str()).unwrap(),
         "point Leicht: Q = 5e3[kg], Werkstoff = S460\n"

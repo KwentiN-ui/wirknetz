@@ -312,7 +312,6 @@ fn verlauf_ueber_groesse_mit_gesuchtem_feld() {
         start: None,
         zusatz: vec![],
         wahlen: vec![],
-        zusatzgroessen: vec![],
         bereiche: Vec::new(),
     };
     let v = bestand

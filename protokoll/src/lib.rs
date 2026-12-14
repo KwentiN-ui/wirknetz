@@ -66,7 +66,7 @@ pub use antwort::{
 };
 pub use befehl::{
     Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Folgevorschlag,
-    Groessenangaben, Nachsatz, Ortwunsch,
+    Groessenangaben, Nachsatz,
 };
 pub use bestes::{
     ARBEITSPUNKT, AUSLEGUNGSFALL_SCHLUESSEL, Auslegungsfall, BestesAnfrage, BestesAntwort,

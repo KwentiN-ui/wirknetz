@@ -57,8 +57,6 @@ pub struct Knotenzustand {
     pub bearbeitbar: bool,
     /// Beim Bearbeiten: kein Block und kein Teil nennt die Größe.
     pub ohne_verwendung: bool,
-    /// Vorläufige Verschiebung beim Ziehen.
-    pub versatz: Option<(f64, f64)>,
     /// Weit herausgezoomt: nur der Umriss, ohne Schrift (spart Knoten im Bild).
     pub einfach: bool,
     /// Eine Ablehnung nennt das Element (`aendern.zeige`): hervorgehoben.
@@ -305,12 +303,9 @@ pub fn Knotenbild(
         }
         klasse.push_str(&w.marken.klassen());
     }
-    let transform = zustand
-        .versatz
-        .map(|(x, y)| format!("translate({x:.1} {y:.1})"));
     if zustand.einfach {
         return rsx! {
-            g { class: klasse, transform,
+            g { class: klasse,
                 rect { class: "umriss", x: k.x, y: k.y, width: k.breite, height: k.hoehe, rx: 4 }
             }
         };
@@ -372,7 +367,7 @@ pub fn Knotenbild(
         }
     });
     rsx! {
-        g { class: klasse, transform,
+        g { class: klasse,
             {form}
             {anfasser}
             {wertbild}

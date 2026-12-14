@@ -112,7 +112,7 @@ impl Quelltext {
 
     /// Macht aus dem Block an `platz` der Form `block A: A = Formel`, wenn `A` eine Größe
     /// derselben Ebene ohne Formel ist, die Kurzform `quantity A [...] = Formel` in der
-    /// Zeile der Größe; der Block (mit seiner Zeile in `layout`) geht weg.
+    /// Zeile der Größe; der Block geht weg.
     ///
     /// # Errors
     /// [`Aenderungsfehler::KeinPlatz`], wenn dort kein Block steht;

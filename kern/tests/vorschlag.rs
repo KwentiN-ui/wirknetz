@@ -88,7 +88,6 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
             "use",
             "component",
             "question",
-            "layout",
             "sketch"
         ]
     );
@@ -101,7 +100,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
         texte(&v),
         [
             "quantity", "domain", "port", "choice", "catalog", "block", "cases", "steps", "curve",
-            "part", "layout", "symbol", "sketch", "end"
+            "part", "symbol", "sketch", "end"
         ]
     );
 }

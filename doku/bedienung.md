@@ -28,11 +28,11 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen drei Ansichten derselben D
   - Doppelklick auf die freie Fläche legt eine Größe an, `T` ein Teil.
   - Einen Punkt am Rand eines Kastens auf einen anderen ziehen verbindet die beiden.
   - Den Platz eines Anschlusses am Teil auf eine Größe ziehen übergibt sie an das Teil.
-  - Ziehen verschiebt. Mit Umschalt oder einem Rahmen wählt man mehrere Elemente, die sich
+  - Die App ordnet das Bild immer selbst an; Ziehen auf der freien Fläche oder auf einem
+    Kasten verschiebt die Ansicht. Mit Umschalt oder einem Rahmen wählt man mehrere Elemente, die sich
     dann zu einem Baustein zusammenfassen lassen.
   - `Entf` entfernt, **Strg+Z** nimmt jede Änderung zurück.
   - Ein Doppelklick auf ein Teil öffnet seine Ebene. Die Leiste über dem Bild führt zurück.
-  - „Aufräumen“ ordnet das Bild neu an.
 ![Der Text der Datei](bilder/03_code.png)
 
 - **Code**: der Text der Datei in einem Editor mit Vorschlägen beim Tippen,

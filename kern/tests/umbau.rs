@@ -365,9 +365,9 @@ fn kette_teil_im_teil_und_aufloesen() {
 }
 
 #[test]
-fn ebene_im_baustein_lage_und_namensvorsatz() {
-    // Zusammenfassen in einem Baustein: der neue steht davor; die Lage wandert mit.
-    let text = "# Kopf\n\ncomponent Feder\n    port F [N] \"Kraft\"\n    port s [m] \"Weg\"\n    quantity c [N/m] \"Rate\"\n    quantity G [N/m^5] \"Schubmodul\"\n    quantity d [m] \"Draht\"\n    # Rate aus dem Draht\n    block Rate: c = G*d^4\n    block Kennlinie: F = c*s\n    layout\n        quantity c: 100, 100\n        block Rate: 200, 100\n        quantity d: 300, 200\n        block Kennlinie: 0, 0\n    end\nend\n\nquantity F [N] \"Kraft\"\nquantity s [m] \"Weg\"\nquantity c [N/m] \"Rate außen\"\npart f: Feder (F = F, s = s)\nblock Rate: c = F/s\npoint P: F = 10[N], f.G = 80e9[N/m^5], f.d = 0.002[m]\n\nlayout\n    part f: 500, 500\nend\n";
+fn ebene_im_baustein_und_namensvorsatz() {
+    // Zusammenfassen in einem Baustein: der neue steht davor.
+    let text = "# Kopf\n\ncomponent Feder\n    port F [N] \"Kraft\"\n    port s [m] \"Weg\"\n    quantity c [N/m] \"Rate\"\n    quantity G [N/m^5] \"Schubmodul\"\n    quantity d [m] \"Draht\"\n    # Rate aus dem Draht\n    block Rate: c = G*d^4\n    block Kennlinie: F = c*s\nend\n\nquantity F [N] \"Kraft\"\nquantity s [m] \"Weg\"\nquantity c [N/m] \"Rate außen\"\npart f: Feder (F = F, s = s)\nblock Rate: c = F/s\npoint P: F = 10[N], f.G = 80e9[N/m^5], f.d = 0.002[m]\n";
     let q = Quelltext::lies(text);
     let vorher = modell(&q);
     let weg = antwort(&vorher, "P", "s");
@@ -377,31 +377,25 @@ fn ebene_im_baustein_lage_und_namensvorsatz() {
         .unwrap();
     assert_eq!(
         ergebnis.quelltext.schreibe(),
-        "# Kopf\n\ncomponent Draht\n    port c [N/m] \"Rate\"\n    quantity G [N/m^5] \"Schubmodul\"\n    quantity d [m] \"Draht\"\n    # Rate aus dem Draht\n    block Rate: c = G*d^4\n    layout\n        block Rate: 200, 100\n        quantity d: 300, 200\n    end\nend\n\ncomponent Feder\n    port F [N] \"Kraft\"\n    port s [m] \"Weg\"\n    quantity c [N/m] \"Rate\"\n    part draht: Draht (c = c)\n    block Kennlinie: F = c*s\n    layout\n        quantity c: 100, 100\n        block Kennlinie: 0, 0\n        part draht:      250, 150\n    end\nend\n\nquantity F [N] \"Kraft\"\nquantity s [m] \"Weg\"\nquantity c [N/m] \"Rate außen\"\npart f: Feder (F = F, s = s)\nblock Rate: c = F/s\npoint P: F = 10[N], f.draht.G = 80e9[N/m^5], f.draht.d = 0.002[m]\n\nlayout\n    part f: 500, 500\nend\n"
+        "# Kopf\n\ncomponent Draht\n    port c [N/m] \"Rate\"\n    quantity G [N/m^5] \"Schubmodul\"\n    quantity d [m] \"Draht\"\n    # Rate aus dem Draht\n    block Rate: c = G*d^4\nend\n\ncomponent Feder\n    port F [N] \"Kraft\"\n    port s [m] \"Weg\"\n    quantity c [N/m] \"Rate\"\n    part draht: Draht (c = c)\n    block Kennlinie: F = c*s\nend\n\nquantity F [N] \"Kraft\"\nquantity s [m] \"Weg\"\nquantity c [N/m] \"Rate außen\"\npart f: Feder (F = F, s = s)\nblock Rate: c = F/s\npoint P: F = 10[N], f.draht.G = 80e9[N/m^5], f.draht.d = 0.002[m]\n"
     );
     let nachher = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&nachher, "P", "s"), weg);
-    // Zurück im Baustein: Lage wieder an ihrem Ort.
+    // Zurück im Baustein.
     let zurueck = ergebnis
         .quelltext
         .loese_auf(Some("Feder"), "draht")
         .unwrap();
     assert_eq!(gestalt(&modell(&zurueck.quelltext)), gestalt(&vorher));
-    let zurueck_text = zurueck.quelltext.schreibe();
-    assert!(
-        zurueck_text
-            .contains("        block Rate:      200, 100\n        quantity d:      300, 200\n"),
-        "{zurueck_text}"
-    );
-    assert!(!zurueck_text.contains("part draht"));
+    assert!(!zurueck.quelltext.schreibe().contains("part draht"));
 
     // Auflösen auf der obersten Ebene: `c` und der Block `Rate` sind dort vergeben und
     // bekommen den Vorsatz; Verweise von außen nennen die neuen Namen; Anschlüsse werden
-    // Größen; der Inhalt liegt um die Mitte des Teils.
+    // Größen.
     let aufgeloest = q.loese_auf(None, "f").unwrap();
     assert!(aufgeloest.baustein_ohne_verwendung);
     let neu = aufgeloest.quelltext.schreibe();
-    assert!(neu.ends_with("quantity F [N] \"Kraft\"\nquantity s [m] \"Weg\"\nquantity c [N/m] \"Rate außen\"\nquantity f_c [N/m] \"Rate\"\nquantity G [N/m^5] \"Schubmodul\"\nquantity d [m] \"Draht\"\n# Rate aus dem Draht\nblock f Rate: f_c = G*d^4\nblock Kennlinie: F = f_c*s\nblock Rate: c = F/s\npoint P: F = 10[N], G = 80e9[N/m^5], d = 0.002[m]\n\nlayout\n    quantity f_c:    450, 500\n    block f Rate:    550, 500\n    quantity d:      650, 600\n    block Kennlinie: 350, 400\nend\n"), "{neu}");
+    assert!(neu.ends_with("quantity F [N] \"Kraft\"\nquantity s [m] \"Weg\"\nquantity c [N/m] \"Rate außen\"\nquantity f_c [N/m] \"Rate\"\nquantity G [N/m^5] \"Schubmodul\"\nquantity d [m] \"Draht\"\n# Rate aus dem Draht\nblock f Rate: f_c = G*d^4\nblock Kennlinie: F = f_c*s\nblock Rate: c = F/s\npoint P: F = 10[N], G = 80e9[N/m^5], d = 0.002[m]\n"), "{neu}");
     assert_eq!(
         aufgeloest
             .eingesetzt
@@ -595,7 +589,7 @@ fn zeit_an_der_grossen_kette() {
 fn aufloesen_meldet_einen_engeren_bereich() {
     // Der Anschluss im Baustein ist enger begrenzt als die Größe außen: Nach dem Auflösen
     // gilt sein Bereich nicht mehr; der Bericht nennt es, verhindert wird nichts.
-    let text = "component Feder\n    port F [N] 1..100 \"Kraft\"\n    port s [m] 0.001..0.1 \"Weg\"\n    quantity c [N/m] \"Rate\"\n    block Kennlinie: F = c*s\n    layout\n        quantity c: 0, 0\n        block Kennlinie: 100, 0\n    end\nend\n\nquantity F [N] 1..1000 \"Kraft\"\nquantity s [m] 0.001..0.1 \"Weg\"\npart f: Feder (F = F, s = s)\n\nlayout\n    quantity F: 0, 0\n    quantity s: 100, 0\n    part f: 50, 100\nend\n";
+    let text = "component Feder\n    port F [N] 1..100 \"Kraft\"\n    port s [m] 0.001..0.1 \"Weg\"\n    quantity c [N/m] \"Rate\"\n    block Kennlinie: F = c*s\nend\n\nquantity F [N] 1..1000 \"Kraft\"\nquantity s [m] 0.001..0.1 \"Weg\"\npart f: Feder (F = F, s = s)\n";
     let aufgeloest = Quelltext::lies(text).loese_auf(None, "f").unwrap();
     let [verlust] = aufgeloest.bereich_verloren.as_slice() else {
         panic!("{:?}", aufgeloest.bereich_verloren);
@@ -606,10 +600,4 @@ fn aufloesen_meldet_einen_engeren_bereich() {
     );
     assert_eq!(verlust.bereich_innen.geschlossen(), Some((1.0, 100.0)));
     assert_eq!(verlust.bereich_aussen.and_then(|b| b.obere()), Some(1000.0));
-    // Der Abschnitt `bild` steht danach in Spalten, alte wie neue Zeilen.
-    let neu = aufgeloest.quelltext.schreibe();
-    assert!(
-        neu.ends_with("layout\n    quantity F:      0, 0\n    quantity s:      100, 0\n    quantity c:      0, 100\n    block Kennlinie: 100, 100\nend\n"),
-        "{neu}"
-    );
 }

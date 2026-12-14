@@ -718,7 +718,6 @@ fn katalog_und_auswahl_als_entwurf() {
                     ("R1000".to_owned(), vec!["1".to_owned(), "200e3".to_owned()]),
                 ],
             },
-            None,
         )
         .unwrap();
     assert_eq!(q.finde(Elementart::Katalog, "Rad", None), Some(platz));
@@ -745,7 +744,6 @@ fn katalog_und_auswahl_als_entwurf() {
                 name: "Lager".to_owned(),
                 zeilen: vec!["fest".to_owned(), "los".to_owned()],
             },
-            None,
         )
         .unwrap();
     assert_eq!(q.stueck(platz).unwrap().text(), "choice Lager: fest, los\n");
@@ -760,7 +758,7 @@ fn katalog_und_auswahl_als_entwurf() {
             zeilen: vec![("x".to_owned(), vec!["1".to_owned()])],
         };
         assert!(matches!(
-            q.fuege_entwurf_ein(None, &entwurf, None),
+            q.fuege_entwurf_ein(None, &entwurf),
             Err(Aenderungsfehler::Lesen(_))
         ));
     }

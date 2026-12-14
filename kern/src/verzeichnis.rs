@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_funktionsname, ist_kombinierend};
 use crate::bibliothek::{Fehlend, Quelle, lade_in, loese_auf, ordner_von};
-use crate::bild::{BILD, Bildart};
+use crate::bild::Bildart;
 use crate::frage::{FRAGE, Fragewort, Fragezeile, wahlpaare, zerlege_zeile};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
@@ -82,7 +82,7 @@ pub enum Ziel {
         name: String,
     },
     /// Ein Werkzeug (`sketch`): sein Name steht im Kopf, in `f(Name)`, vor den Pfaden
-    /// seiner inneren Größen (`Name.P.y`) und im Abschnitt `layout`.
+    /// seiner inneren Größen (`Name.P.y`).
     Werkzeug {
         /// Wo es festgelegt ist.
         bereich: Sichtbereich,
@@ -391,10 +391,6 @@ pub struct Verzeichnis {
     /// Vorkommen darin (ein Eintrag mehr als Einträge, als Ende des letzten).
     nach_eintrag: Vec<usize>,
     ab: Vec<usize>,
-    /// Die Abschnitte `layout` der gelesenen Datei: Sichtbereich, Zeile von `layout` und die
-    /// letzte Zeile, die zu ihm gehört (`end`; fehlt es, die Zeile vor dem nächsten
-    /// Baustein oder das Ende der Datei).
-    pub(crate) bilder: Vec<(usize, usize, usize)>,
     /// Die Abschnitte `symbol` der gelesenen Datei: Sichtbereich des Bausteins, Zeile von
     /// `symbol`, Zeile von `end` (fehlt es, die letzte Zeile des Abschnitts).
     pub(crate) symbole: Vec<(usize, usize, usize)>,
@@ -459,8 +455,6 @@ pub(crate) enum Reihenart {
     Faelle,
     Stufen,
     Kennlinie,
-    /// Im Abschnitt `layout`, bis zu seinem `end` (eingeschlossen).
-    Bild,
     /// Im Abschnitt `symbol`, bis zu seinem `end` (eingeschlossen).
     Symbol,
     /// Im Abschnitt `question`, bis zu seinem `end` (eingeschlossen).
@@ -476,7 +470,6 @@ impl Reihenart {
             "cases" => Some(Self::Faelle),
             "steps" => Some(Self::Stufen),
             "curve" => Some(Self::Kennlinie),
-            BILD => Some(Self::Bild),
             SYMBOL => Some(Self::Symbol),
             FRAGE => Some(Self::Frage),
             w => Werkzeugart::von(w).map(Self::Werkzeug),
@@ -490,7 +483,7 @@ impl Reihenart {
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
-            Self::Bild | Self::Symbol | Self::Werkzeug(_) => wort != "component",
+            Self::Symbol | Self::Werkzeug(_) => wort != "component",
             Self::Frage => !matches!(wort, "component" | FRAGE),
         }
     }
@@ -509,7 +502,7 @@ pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihen
         {
             if matches!(
                 art,
-                Reihenart::Bild | Reihenart::Symbol | Reihenart::Frage | Reihenart::Werkzeug(_)
+                Reihenart::Symbol | Reihenart::Frage | Reihenart::Werkzeug(_)
             ) && zeile.wort == "end"
             {
                 kopf = None;
@@ -622,7 +615,6 @@ impl Verzeichnis {
             vorkommen: Vec::new(),
             nach_eintrag: Vec::new(),
             ab: Vec::new(),
-            bilder: Vec::new(),
             symbole: Vec::new(),
             fragenabschnitte: Vec::new(),
             texte: ladung
@@ -907,15 +899,6 @@ impl Verzeichnis {
                     }
                     continue;
                 }
-                Some(Reihenart::Bild) => {
-                    if haupt
-                        && z.wort == "end"
-                        && let Some(bild) = self.bilder.last_mut()
-                    {
-                        bild.2 = z.nummer;
-                    }
-                    continue;
-                }
                 Some(Reihenart::Symbol) => {
                     if haupt
                         && z.wort == "end"
@@ -947,24 +930,12 @@ impl Verzeichnis {
                 }
                 continue;
             }
-            // Ein Abschnitt `bild` ohne `ende` reicht bis vor die nächste Zeile außerhalb.
-            if haupt
-                && let Some(bild) = self.bilder.last_mut()
-                && bild.2 == usize::MAX
-            {
-                bild.2 = z.nummer.saturating_sub(1);
-            }
+            // Ein Abschnitt `symbol` ohne `end` reicht bis vor die nächste Zeile außerhalb.
             if haupt
                 && let Some(symbol) = self.symbole.last_mut()
                 && symbol.2 == usize::MAX
             {
                 symbol.2 = z.nummer.saturating_sub(1);
-            }
-            if wort == BILD {
-                if haupt && let Some(bereich) = aktuell {
-                    self.bilder.push((bereich, z.nummer, usize::MAX));
-                }
-                continue;
             }
             if wort == SYMBOL {
                 if haupt && let Some(bereich) = aktuell {
@@ -1415,16 +1386,6 @@ impl Verzeichnis {
                     continue;
                 }
                 Some(Reihenart::Kennlinie) => continue,
-                Some(Reihenart::Bild) => {
-                    // Der Name des Elements zwischen Art und Doppelpunkt.
-                    if let (Some(bereich), Some(art), Some((name, _))) =
-                        (aktuell, Bildart::von(z.wort), z.benannt())
-                        && let Some(e) = self.bildeintrag(bereich, art, name)
-                    {
-                        self.vermerke(e, z.stelle(0, name));
-                    }
-                    continue;
-                }
                 Some(Reihenart::Symbol) => {
                     // Der Anschluss eines Platzes und die Größen in den Platzhaltern.
                     let Some(bereich) = aktuell else { continue };
@@ -1665,8 +1626,8 @@ impl Verzeichnis {
         }
     }
 
-    /// Der Eintrag des Elements dieser Art und dieses Namens im Sichtbereich, wie ihn eine
-    /// Zeile im Abschnitt `layout` nennt.
+    /// Der Eintrag des Elements dieser Art und dieses Namens im Sichtbereich (etwa der
+    /// Anschluss eines Platzes im Abschnitt `symbol`).
     pub(crate) fn bildeintrag(&self, bereich: usize, art: Bildart, name: &str) -> Option<usize> {
         let b = self.bereiche.get(bereich)?;
         let name = gefaltet(name);
