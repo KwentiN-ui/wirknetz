@@ -476,7 +476,10 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "question Spannung \"Hält der Stab?\"\n    known F = 1[kN], A = 20[mm^2]\n    find  sig\n    checks Nachweis Spannung\nend",
             },
             Eintrag {
-                titel: zwei!("Fest und streuend in der Frage", "Fixed and scattering in the question"),
+                titel: zwei!(
+                    "Fest und streuend in der Frage",
+                    "Fixed and scattering in the question"
+                ),
                 satz: zwei!(
                     "fixed: bekannte Größen ohne Schieber, nicht im Einfluss. uncertain: bekannte Größe streut von..bis (Reibwert, Werkstoffkennwert); die Antwort zeigt das Band.",
                     "fixed: known quantities without slider, not in influence. uncertain: a known quantity scatters from..to (friction coefficient, material property); the answer shows the band."

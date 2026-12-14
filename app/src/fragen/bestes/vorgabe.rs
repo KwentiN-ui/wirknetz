@@ -226,7 +226,6 @@ mod tests {
             herkunft: protokoll::Herkunft::direkt("h"),
             name: GroesseName::neu("h"),
             einheit: "m".into(),
-            art: protokoll::Art::Waehlbar,
             beschreibung: String::new(),
             bereich,
             wertart,

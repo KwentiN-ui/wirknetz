@@ -3,12 +3,11 @@
 //! Befehl mit ihren Vorschlägen.
 
 use dioxus::prelude::*;
-use protokoll::{Art, Groessenangaben, Laufrolle};
+use protokoll::{Groessenangaben, Laufrolle};
 
 use super::aktion::{self, Dialog};
 use crate::aendern;
 use crate::auswahl::Gewaehlt;
-use crate::bauen::saetze::{art_erklaerung, arten};
 use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 
@@ -165,7 +164,6 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
     let bis = use_signal(String::new);
     let einheit = use_signal(|| vorbelegt.einheit.clone());
     let beschreibung = use_signal(|| vorbelegt.beschreibung.clone());
-    let mut art = use_signal(|| Art::Folgt);
     let anlegen = use_callback(move |()| {
         let n = name.peek().trim().to_owned();
         if n.is_empty() || (lauf && (von.peek().trim().is_empty() || bis.peek().trim().is_empty()))
@@ -177,7 +175,6 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
             Groessenangaben {
                 name: n,
                 einheit: einheit.peek().trim().to_owned(),
-                art: *art.peek(),
                 bereich: String::new(),
                 beschreibung: beschreibung.peek().trim().to_owned(),
                 anschluss: false,
@@ -228,20 +225,6 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
                         Eingabefeld { wert: bis, class: "mono", platzhalter: "T", onkeydown: taste }
                     }
                 }
-            } else {
-                label { {t!("Art", "Kind")}
-                    select {
-                        onchange: move |e| {
-                            if let Some((a, _, _)) = arten().into_iter().find(|(_, w, _)| *w == e.value()) {
-                                art.set(a);
-                            }
-                        },
-                        for (a, w, text) in arten() {
-                            option { value: w, selected: a == art(), "{text}" }
-                        }
-                    }
-                }
-                p { class: "rest art-erklaerung", {art_erklaerung(art())} }
             }
             div { class: "knoepfe",
                 button { r#type: "button", class: "haupt",

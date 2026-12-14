@@ -775,6 +775,7 @@ impl Verzeichnis {
 
     /// Die Vorschläge in einer Zeile des Abschnitts `question` hinter ihrem Wort. `rest` ist
     /// die Zeile nach dem Wort bis zum angefangenen Wort.
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Wort der Frage")]
     fn in_frage(
         &self,
         wort: Fragewort,

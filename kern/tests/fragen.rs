@@ -310,7 +310,10 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
             "checks    Spannungsnachweis, Mindesbreite",
         )
         .replace("find      eps, N, m", "find      epss, N, m")
-        .replace("find      S\n    start     Bezug", "find      S\n    start     Bezugg");
+        .replace(
+            "find      S\n    start     Bezug",
+            "find      S\n    start     Bezugg",
+        );
     let q = Quelltext::lies(&vertippt);
     let mut gelesen = q.modell();
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());

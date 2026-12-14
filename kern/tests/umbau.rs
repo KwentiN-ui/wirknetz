@@ -186,7 +186,9 @@ fn ruecken_des_messgeraets_wird_baustein() {
         "component Ruecken\n    port L      [m]                   \"Stützweite der äußeren Rollen\"\n"
     ), "{text}");
     assert!(
-        text.contains("\nquantity L      [m]                   \"Stützweite der äußeren Rollen\"\n"),
+        text.contains(
+            "\nquantity L      [m]                   \"Stützweite der äußeren Rollen\"\n"
+        ),
         "{text}"
     );
     assert!(text.contains("    port W      [m^3]                 \"Widerstandsmoment\"\n    quantity I      [m^4]                 \"Flächenmoment\"\n"), "{text}");

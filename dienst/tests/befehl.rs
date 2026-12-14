@@ -164,10 +164,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
     };
     assert_eq!(waehle.as_deref(), Some("groesse:F2"));
     let t = text(&ord, "m.wn");
-    assert!(
-        t.contains("quantity F2") && t.contains("[kW]"),
-        "{t}"
-    );
+    assert!(t.contains("quantity F2") && t.contains("[kW]"), "{t}");
     let erg = befehl(
         &ord,
         "m.wn",

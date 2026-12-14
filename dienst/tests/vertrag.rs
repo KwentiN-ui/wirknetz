@@ -369,8 +369,10 @@ fn unbestimmt_und_ueberzaehlig() {
     };
     // Eine einzige Größe genügt, etwa die Querkraft P statt der Last S.
     assert!(
-        fehlt.iter().any(|x| x.gesucht.als_str() == "eps"
-            && x.vorschlaege.first().is_some_and(|v| v.len() == 1)),
+        fehlt
+            .iter()
+            .any(|x| x.gesucht.als_str() == "eps"
+                && x.vorschlaege.first().is_some_and(|v| v.len() == 1)),
         "{fehlt:?}"
     );
 

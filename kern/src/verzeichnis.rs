@@ -1334,11 +1334,6 @@ impl Verzeichnis {
                     self.pfad(0, z, paar.name);
                 }
             }
-            Fragezeile::Konstant(namen) => {
-                for name in namen {
-                    self.pfad(0, z, name);
-                }
-            }
             Fragezeile::Wahl(paare) => {
                 for paar in paare {
                     if let Some(e) = self.pfad(0, z, paar.name)
@@ -1348,7 +1343,7 @@ impl Verzeichnis {
                     }
                 }
             }
-            Fragezeile::Gesucht(namen) => {
+            Fragezeile::Gesucht(namen) | Fragezeile::Konstant(namen) => {
                 for name in namen {
                     self.pfad(0, z, name);
                 }

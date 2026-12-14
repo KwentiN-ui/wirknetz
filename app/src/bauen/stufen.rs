@@ -112,8 +112,8 @@ pub fn kurz(x: f64) -> String {
     t.strip_suffix(".0").map_or(t.clone(), str::to_owned)
 }
 
-/// Formel aus einem Potenzgesetz: nach der letzten Größe mit negativem Exponenten, die aus
-/// dem Modell folgt (sonst einer anderen), aufgelöst, mit einem Beiwert `k`. Aus
+/// Formel aus einem Potenzgesetz: nach der letzten Größe mit negativem Exponenten, für die
+/// `folgt` gilt (sonst einer anderen), aufgelöst, mit einem Beiwert `k`. Aus
 /// `p * s^-1 * sig^-1 * D` wird `sig = k*p*D/s`.
 #[must_use]
 pub fn formel_vorschlag(v: &[(String, f64)], folgt: impl Fn(&str) -> bool) -> Option<String> {

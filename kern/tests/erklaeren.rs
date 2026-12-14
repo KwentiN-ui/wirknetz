@@ -104,7 +104,10 @@ fn auskunft_nur_fuer_die_unbestimmte_groesse() {
     let fehlt_m = fehlt(&struktur, &bekannt, &["alpha", "eps"]);
     assert_eq!(fehlt_m.len(), 1);
     assert_eq!(fehlt_m[0].name(), "eps");
-    assert_eq!(vorschlaege(&fehlt_m[0]), vec![vec!["h"], vec!["c"], vec!["W"]]);
+    assert_eq!(
+        vorschlaege(&fehlt_m[0]),
+        vec![vec!["h"], vec!["c"], vec!["W"]]
+    );
     pruefe_vorschlaege(&struktur, &bekannt, &fehlt_m[0]);
 
     // Kran ohne Zahl der Räder: Die Trägermasse steht, die Gesamtmasse hängt an der Schleife.

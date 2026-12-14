@@ -1796,6 +1796,10 @@ impl<'a> Bau<'_, '_, '_, '_> {
     }
 
     /// Was die Angaben einander widersprechen.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Prüfung je Paar von Wörtern der Frage"
+    )]
     fn widersprueche(&mut self, a: &Angaben<'a>) {
         for (groesse, name) in &a.gesucht {
             if a.bekannt.iter().any(|(g, _)| g == groesse) {
@@ -2479,6 +2483,7 @@ impl Frageentwurf {
     /// und Leerzeilen dazwischen). `None`, wenn sich der Kopf oder eine Zeile nicht
     /// zerlegen lässt. Gelesen wird ohne Modell: Ob es die Namen gibt, spielt keine Rolle.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Wort der Frage")]
     pub fn aus_text(text: &str) -> Option<Self> {
         let mut zeilen = text
             .lines()

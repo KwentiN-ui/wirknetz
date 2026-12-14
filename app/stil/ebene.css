@@ -26,11 +26,7 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg text.zeichen { font-size: 10px; fill: var(--leise); font-family: var(--mono); }
 .ebene-svg text.ohne-beschreibung { fill: #b9770e; font-weight: 700; font-size: 15px; }
 
-.ebene-svg .knoten.groesse rect { fill: #fff; stroke: var(--leise); }
-.ebene-svg .knoten.art-waehlbar rect { stroke: #188038; stroke-width: 1.8; }
-.ebene-svg .knoten.art-abzudecken rect { stroke: #7b3fb5; stroke-width: 2.6; }
-.ebene-svg .knoten.art-unsicher rect { stroke: #e37400; stroke-width: 1.8; stroke-dasharray: 5 3; }
-.ebene-svg .knoten.art-folgt rect { stroke: #b0b5ba; }
+.ebene-svg .knoten.groesse rect { fill: #fff; stroke: #b0b5ba; }
 .ebene-svg .knoten.groesse.ohne-verwendung > rect { stroke-dasharray: 4 3; stroke: #c9a063; }
 .ebene-svg .knoten.groesse .anschluss-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
 .ebene-svg .knoten.groesse .rollenbild { fill: none; stroke: var(--text); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }

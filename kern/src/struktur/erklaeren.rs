@@ -19,8 +19,8 @@ use super::{
     Frage, GepruefteFrage, Komponente, Sicht, Struktur, StrukturFehler, Teil, Unterbestimmt, hol,
     name_oder_kurz, setz,
 };
-use crate::id::{GroesseId, TypVec};
 use crate::ausdruck::Ausdruck;
+use crate::id::{GroesseId, TypVec};
 use crate::modell::{Inhalt, Punkt};
 use crate::zusatz::Blockkennung;
 
