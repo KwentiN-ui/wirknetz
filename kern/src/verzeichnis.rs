@@ -859,9 +859,8 @@ impl Verzeichnis {
         self.anfaenge.len()
     }
 
-    /// Die Größe eines Eintrags, aus ihrer Zeile gelesen; `None`, wenn die Zeile nicht
-    /// lesbar ist.
-    pub(crate) fn groesse(&self, eintrag: &Eintrag) -> Option<Groesse> {
+    /// Die Zeile, in der ein Eintrag festgelegt ist, auch in einer genutzten Datei.
+    pub(crate) fn zeile_des_eintrags(&self, eintrag: &Eintrag) -> Option<Zeile<'_>> {
         let datei = eintrag.stelle.datei.nummer();
         let zeile = if datei == 0 {
             self.zeile(eintrag.stelle.zeile)?
@@ -871,7 +870,13 @@ impl Verzeichnis {
                 .lines()
                 .nth(eintrag.stelle.zeile.checked_sub(1)?)?
         };
-        let zeile = Zeile::neu(eintrag.stelle.zeile, zeile);
+        Some(Zeile::neu(eintrag.stelle.zeile, zeile))
+    }
+
+    /// Die Größe eines Eintrags, aus ihrer Zeile gelesen; `None`, wenn die Zeile nicht
+    /// lesbar ist.
+    pub(crate) fn groesse(&self, eintrag: &Eintrag) -> Option<Groesse> {
+        let zeile = self.zeile_des_eintrags(eintrag)?;
         let anschluss = zeile.wort == "port"
             && self
                 .bereiche

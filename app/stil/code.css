@@ -38,3 +38,11 @@ input.wn-umbenennen { font-family: var(--mono); font-size: 13px; padding: 0.1rem
 .kurzreferenz .ref-kopf { display: flex; justify-content: space-between; align-items: center; }
 .kurzreferenz p { margin: 0.1rem 0; color: var(--leise); }
 .kurzreferenz pre { margin: 0.1rem 0; padding: 0.2rem 0.4rem; background: #fff; border: 1px solid var(--linie); white-space: pre-wrap; font-size: 12px; font-family: var(--mono); }
+/* Signaturhilfe über der Marke: Formen der Funktion, Argument an der Marke hervorgehoben. */
+.wn-signatur { padding: 0.25rem 0.5rem; font-size: 13px; max-width: 34rem; }
+.wn-signatur .wn-form { color: #777; }
+.wn-signatur .wn-form.wn-an { color: inherit; }
+.wn-signatur .wn-code { font-family: var(--mono, monospace); }
+.wn-signatur .wn-argument { font-weight: 600; text-decoration: underline; color: var(--akzent, inherit); }
+.wn-signatur .wn-leise { color: #777; }
+.wn-signatur .wn-argumenttext { margin-top: 0.2rem; border-top: 1px solid #e3e3e3; padding-top: 0.2rem; }

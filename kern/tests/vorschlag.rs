@@ -372,3 +372,43 @@ fn zeitmass() {
         );
     }
 }
+
+const BALKEN: &str = include_str!("../../modelle/balken.wn");
+
+#[test]
+fn argumente_eingebauter_funktionen() {
+    use wirknetz_kern::signatur::Argumentart;
+    // In `der(` nur die Verläufe, mit der Signatur und dem ersten Argument an der Marke.
+    let v = am_ende(BALKEN, "block Neu: f = der(");
+    assert_eq!(texte(&v), ["w", "phi", "M", "V"]);
+    let s = v.signatur.as_ref().unwrap();
+    assert_eq!((s.funktion.as_str(), s.form, s.argument), ("der", 0, 0));
+    // Ein angefangenes Wort zählt nicht als Inhalt des Arguments.
+    assert_eq!(
+        texte(&am_ende(BALKEN, "block Neu: f = der(p")),
+        ["w", "phi", "M", "V"]
+    );
+    // Zweites Argument von `der`: eine Ordnung, keine Namen.
+    let v = am_ende(BALKEN, "block Neu: f = der(w, ");
+    assert!(v.liste.is_empty());
+    let s = v.signatur.unwrap();
+    assert_eq!((s.form, s.argument), (1, 1));
+    assert_eq!(s.formen[1].argumente[1].art, Argumentart::Ordnung);
+    // In einem Ausdruck im Argument: wieder alles.
+    let v = am_ende(BALKEN, "block Neu: f = der(w*");
+    assert!(texte(&v).contains(&"L") && texte(&v).contains(&"sin"));
+    // `max(`: Verläufe zuerst, dann alles andere.
+    let v = am_ende(BALKEN, "block Neu: f = max(");
+    assert_eq!(texte(&v)[..4], ["w", "phi", "M", "V"]);
+    assert!(texte(&v).contains(&"L"));
+    // Grenze eines Integrals: die Laufgröße zuerst.
+    let v = am_ende(BALKEN, "block Neu: f = integral(q, ");
+    assert_eq!(texte(&v)[0], "x");
+    assert_eq!(v.signatur.unwrap().form, 1);
+    // Außerhalb einer Klammer keine Signatur.
+    assert!(
+        am_ende(BALKEN, "block Neu: f = der(w) + ")
+            .signatur
+            .is_none()
+    );
+}

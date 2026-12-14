@@ -104,6 +104,7 @@ pub enum Feldart {
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Feldattribute {
     art: Feldart,
+    id: String,
     class: String,
     platzhalter: String,
     titel: String,
@@ -142,6 +143,9 @@ struct Feldkern {
 pub fn Eingabefeld(
     wert: Signal<String>,
     #[props(default)] art: Feldart,
+    /// Id des Elements (für Skripte wie die Schreibmarke im Formelfeld); leer: keine.
+    #[props(default, into)]
+    id: String,
     #[props(default, into)] class: String,
     #[props(default, into)] platzhalter: String,
     #[props(default, into)] titel: String,
@@ -164,6 +168,7 @@ pub fn Eingabefeld(
 ) -> Element {
     let attribute = Feldattribute {
         art,
+        id,
         class,
         platzhalter,
         titel,
@@ -253,6 +258,7 @@ fn Feldelement(
     };
     let Feldattribute {
         art,
+        id,
         class,
         platzhalter,
         titel,
@@ -263,7 +269,7 @@ fn Feldelement(
     } = attribute;
     match art {
         Feldart::Mehrzeilig(zeilen) => rsx! {
-            textarea { class: "{class}", rows: "{zeilen}", value: "{anfang}",
+            textarea { id: (!id.is_empty()).then_some(id), class: "{class}", rows: "{zeilen}", value: "{anfang}",
                 placeholder: "{platzhalter}", title: "{titel}", disabled: gesperrt, spellcheck: "false",
                 onmounted: eingehaengt,
                 oninput: eingabe,
@@ -278,6 +284,7 @@ fn Feldelement(
         },
         Feldart::Text | Feldart::Suche => rsx! {
             input { r#type: if art == Feldart::Suche { "search" } else { "text" },
+                id: (!id.is_empty()).then_some(id),
                 class: "{class}", value: "{anfang}",
                 placeholder: "{platzhalter}", title: "{titel}",
                 list: (!liste.is_empty()).then_some(liste),

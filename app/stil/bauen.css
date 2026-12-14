@@ -43,7 +43,15 @@ button.aufklapper { align-self: flex-start; border: 0; background: none; padding
 /* Formelfeld mit Vorschlägen */
 .formelfeld { position: relative; flex: 1; min-width: 0; display: flex; }
 .formelfeld input { flex: 1; min-width: 0; width: 100%; }
-ul.vorschlagsliste { position: absolute; left: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: 2px 0; list-style: none; background: #fff; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 2px 8px rgba(0,0,0,0.12); min-width: 100%; max-width: 22rem; font-size: 12px; }
+/* Unter dem Formelfeld: Signatur der offenen Funktion (wie in VS Code), darunter die Liste. */
+.formelhilfe { position: absolute; left: 0; top: 100%; z-index: 20; margin-top: 2px; min-width: 100%; max-width: 26rem; background: #fff; border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: 0 2px 8px rgba(0,0,0,0.12); font-size: 12px; }
+.formelhilfe .signatur { padding: 0.3rem 0.45rem; border-bottom: 1px solid var(--linie); background: #fafafa; white-space: normal; }
+.formelhilfe .signatur:last-child { border-bottom: none; }
+.formelhilfe .signatur .form { color: #777; }
+.formelhilfe .signatur .form.an { color: inherit; }
+.formelhilfe .signatur .argument.an { font-weight: 600; text-decoration: underline; color: var(--akzent, inherit); }
+.formelhilfe .argumenttext { margin-top: 0.2rem; }
+ul.vorschlagsliste { margin: 0; padding: 2px 0; list-style: none; }
 ul.vorschlagsliste li { padding: 0.15rem 0.45rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 ul.vorschlagsliste li.an { background: var(--akzent-leise); }
 .eigenschaft-feld.formel { grid-template-columns: 1fr; gap: 0.2rem; }
