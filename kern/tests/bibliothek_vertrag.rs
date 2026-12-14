@@ -93,7 +93,6 @@ fn standardbibliothek_haelt_ihren_vertrag() {
                 }
             }
         }
-        let struktur = Struktur::neu(&modell);
         for frage in modell.fragen() {
             let Some(stellung) = frage.stellung() else {
                 melde(format!("Frage {}: nicht stellbar", frage.name()));
@@ -102,6 +101,8 @@ fn standardbibliothek_haelt_ihren_vertrag() {
             if !stellung.bereiche().is_empty() {
                 continue;
             }
+            // Mit `span` rechnet die Frage am zeitlichen Modell, sonst am stationären.
+            let struktur = Struktur::neu(stellung.modell(&modell));
             let ergebnis = struktur
                 .pruefe(stellung.frage())
                 .map_err(|f| format!("{f:?}"))

@@ -149,7 +149,7 @@ pub use lesen::{
     ZEILENANFAENGE, lies_modell, lies_modell_alles, lies_modell_alles_in, lies_modell_alles_mit,
     lies_modell_mit, schluesselwoerter,
 };
-pub use modell::zeit::{Spannenfehler, Zeitspanne};
+pub use modell::zeit::{Anfangswert, Spannenfehler, Zeitspanne};
 pub use modell::{
     Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt, Beispielwert,
     Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell, ModellBauer,

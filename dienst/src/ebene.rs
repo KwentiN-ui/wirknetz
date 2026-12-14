@@ -18,6 +18,7 @@ use protokoll::{
     Teilanschluss, UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart,
     Verwendung, Verwendungswerte, Zeilen,
 };
+use wirknetz_kern::entwurf::Laufangabe;
 use wirknetz_kern::textstelle::{Element, Fundort};
 use wirknetz_kern::{
     AuswahlId, Baustein, BlockId, Ebene, GroesseId, Inhalt, Modell, Modellebene, TeilId,
@@ -111,6 +112,14 @@ fn teil_masse(
     (breite, hoehe)
 }
 
+/// Eine geteilte Laufgröße wie `Time`, die diese Ebene nicht selbst schreibt, sondern
+/// über ihre Teile mitbringt: Sie verbindet alles, was über die Zeit verläuft, und steht
+/// deshalb weder als Knoten noch als Platz noch als Linie im Bild.
+fn mitgebrachte_zeit<E: Ebene>(netz: &Modell<E>, g: GroesseId<E>) -> bool {
+    matches!(netz.laufangabe(g), Some(Laufangabe::Geteilt))
+        && netz.stelle(Element::Groesse(g)).is_none()
+}
+
 /// Die Plätze am Rand eines Teils: die Anschlüsse seines Bausteins, dann die übrigen Größen,
 /// die von außen benutzt werden (übergeben oder über einen Pfad), mit ihrer Übergabe.
 fn teilanschluesse<E: Ebene>(
@@ -180,6 +189,7 @@ fn teilanschluesse<E: Ebene>(
     let vorsatz = format!("{}{}", teil.name(), protokoll::PFAD_TRENNER);
     let andere: Vec<String> = teil
         .gleichgesetzt()
+        .filter(|(_, g)| !mitgebrachte_zeit(netz, *g))
         .map(|(i, _)| i.to_owned())
         .chain(
             benutzt
@@ -365,6 +375,7 @@ impl Elemente<Modellebene> {
                 .map(|(id, _)| id)
                 .filter(|g| m.herkunft(*g).is_some_and(|h| h.pfad().is_empty()))
                 .filter(|g| m.werkzeug_von_groesse(*g).is_none())
+                .filter(|g| !mitgebrachte_zeit(m, *g))
                 .collect(),
             bloecke: m
                 .bloecke()
@@ -426,7 +437,11 @@ impl Elemente<wirknetz_kern::Bausteinebene> {
     fn baustein(b: &Baustein) -> Self {
         let netz = b.beschreibung();
         Self {
-            groessen: b.groessen().map(|(id, _)| id).collect(),
+            groessen: b
+                .groessen()
+                .map(|(id, _)| id)
+                .filter(|g| !mitgebrachte_zeit(netz, *g))
+                .collect(),
             bloecke: b
                 .bloecke()
                 .filter(|(id, _)| {

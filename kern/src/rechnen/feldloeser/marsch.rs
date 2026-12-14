@@ -35,6 +35,9 @@ const LOKAL: f64 = 1e-12;
 const STUFEN_NEWTON: usize = 25;
 /// Ein Newton-Schritt der Stufen unter diesem Anteil ihrer Größenordnung: gelöst.
 const STUFEN_GELOEST: f64 = 1e-13;
+/// Beträge unter diesem Anteil des größten Betrags aller Unbekannten sind Rundungsrauschen
+/// einer Größe, die eigentlich null ist; als Größenordnung zählt dann 1 wie bei null.
+const RAUSCHEN: f64 = 1e-12;
 /// Erster Schritt als Anteil des Abschnitts.
 const ERSTER_SCHRITT: f64 = 1e-3;
 /// Kleinster Schritt als Anteil des Bereichs; darunter meldet der Löser die erreichte
@@ -144,14 +147,15 @@ impl Marsch<'_> {
         gitter.extend_from_slice(start.get(..m)?);
         gitter.extend(std::iter::repeat_n(0.0, ny));
         // Größenordnung jeder Unbekannten.
+        let groesster = self.groesster();
         let mut ref_u = Vec::with_capacity(m);
         for _ in 0..STUFEN {
             for s in 0..ny {
-                ref_u.push(fest(*self.zustand.get(s)?) / h);
+                ref_u.push(ordnung(*self.zustand.get(s)?, groesster) / h);
             }
         }
         for _ in 0..STUFEN {
-            ref_u.extend(self.alg.iter().map(|&a| fest(a)));
+            ref_u.extend(self.alg.iter().map(|&a| ordnung(a, groesster)));
         }
         let c = Verfahren::Radau.stellen();
         for _ in 0..STUFEN_NEWTON {
@@ -228,11 +232,19 @@ impl Marsch<'_> {
     }
 
     /// Größenordnung je Zustand für den Fehler eines Schritts.
-    fn skala(&self, s: usize, y: &[f64], neu: &[f64]) -> f64 {
+    fn skala(&self, s: usize, y: &[f64], neu: &[f64], groesster: f64) -> f64 {
         let z = self.zustand.get(s).copied().unwrap_or(0.0);
         let a = y.get(s).map_or(0.0, |v| v.abs());
         let b = neu.get(s).map_or(0.0, |v| v.abs());
-        fest(z.max(a).max(b))
+        ordnung(z.max(a).max(b), groesster)
+    }
+
+    /// Der größte bisher gesehene Betrag aller Unbekannten, für [`ordnung`].
+    fn groesster(&self) -> f64 {
+        self.zustand
+            .iter()
+            .chain(&self.alg)
+            .fold(0.0_f64, |g, v| g.max(*v))
     }
 
     /// Merkt die Beträge eines angenommenen Intervalls.
@@ -327,10 +339,11 @@ impl Marsch<'_> {
                     continue;
                 };
                 let mut fehler = 0.0_f64;
+                let groesster = self.groesster();
                 for s in 0..ny {
                     let d = y_ganz.get(s).zip(y_halb.get(s)).map(|(g, hb)| g - hb);
                     let d = d.unwrap_or(f64::NAN);
-                    fehler = fehler.max(d.abs() / 31.0 / self.skala(s, &y, &y_halb));
+                    fehler = fehler.max(d.abs() / 31.0 / self.skala(s, &y, &y_halb, groesster));
                 }
                 if fehler.is_nan() {
                     h *= 0.25;
@@ -594,4 +607,16 @@ impl Ort<'_, '_> {
         }
         Err(RechenFehler::intern())
     }
+}
+
+/// Größenordnung eines Betrags: Rundungsrauschen (unter [`RAUSCHEN`] mal dem größten
+/// bisher gesehenen Betrag `groesster`) zählt wie null. Sonst würde eine Größe, die
+/// eigentlich null ist, an ihrem Rauschen von 1e-32 gemessen, und der Newton der Stufen
+/// käme nie an.
+fn ordnung(betrag: f64, groesster: f64) -> f64 {
+    fest(if betrag > RAUSCHEN * groesster {
+        betrag
+    } else {
+        0.0
+    })
 }

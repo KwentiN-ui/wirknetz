@@ -927,6 +927,7 @@ fn kleine_aenderung_laesst_das_bild_stehen() {
 }
 
 const GLEICHSTROM: &str = include_str!("../../bibliothek/elektrik/gleichstrom.wn");
+const ZEIT: &str = include_str!("../../bibliothek/time.wn");
 
 fn kasten_von(l: &Ebenenlage, teil: &str) -> (Kasten, protokoll::Drehung) {
     l.knoten
@@ -958,9 +959,15 @@ fn rechtwinklig(l: &Ebenenlage) {
 /// Zweige sind gedreht, die Masse nicht; jede Linie rechtwinklig, keine durch einen Kasten.
 #[test]
 fn schaltplan_wie_im_lehrbuch() {
-    let b = Bestand::aus_dateien([(p("gleichstrom.wn"), Quelle::Text(GLEICHSTROM.into()))]);
+    let b = Bestand::aus_dateien([
+        (
+            p("elektrik/gleichstrom.wn"),
+            Quelle::Text(GLEICHSTROM.into()),
+        ),
+        (p("time.wn"), Quelle::Text(ZEIT.into())),
+    ]);
     let bild = b
-        .ebene(&anfrage("gleichstrom.wn", Ebenenwahl::Oberste))
+        .ebene(&anfrage("elektrik/gleichstrom.wn", Ebenenwahl::Oberste))
         .unwrap();
     let l = lage(&bild);
     ohne_ueberdeckung(l);
@@ -1022,6 +1029,13 @@ quantity V_bruecke [V] = resistor.n.v - resistor3.n.v \"Voltmeter\"
         "Reihe senkrecht"
     );
     assert!(mx(k("voltageSource")) < mx(k("resistor")), "Quelle links");
+    // Die geteilte Zeit, die die Teile mitbringen, steht nicht im Bild.
+    assert!(
+        !l.knoten
+            .iter()
+            .any(|k| matches!(&k.element, Ebenenelement::Groesse(g) if g.name.als_str() == "Time")),
+        "Time als Knoten"
+    );
     let voltmeter = l
         .knoten
         .iter()

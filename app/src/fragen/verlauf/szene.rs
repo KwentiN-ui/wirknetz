@@ -7,8 +7,12 @@ use protokoll::{
     Verzeichnis, Wertart,
 };
 
-use super::saetze::{ende_marke, ende_text, grenzmass, kippt_zwischen, stelle_text, wechsel_marke};
-use crate::diagramm::{Achse, Groessentitel, Mass, auf_kurve, groessentitel, punkte, textbreite};
+use super::saetze::{
+    ende_kurz, ende_marke, ende_text, grenzmass, kippt_zwischen, stelle_text, wechsel_marke,
+};
+use crate::diagramm::{
+    Achse, Groessentitel, Mass, auf_kurve, groessentitel, punkte, textbreite, zeilen,
+};
 
 /// Rand links (Beschriftung der y-Achse).
 pub const LINKS: f64 = 70.0;
@@ -365,6 +369,8 @@ pub struct Streifenbild {
     pub stufen: Vec<(f64, f64)>,
     /// Senkrechte Marken.
     pub marken: Vec<Marke>,
+    /// Hinweise in der leeren Fläche neben einer vorzeitig endenden Seite.
+    pub leer: Vec<Leerhinweis>,
     /// Der Ort.
     pub ort: (f64, f64),
     /// Titel der x-Achse (nur am untersten Streifen).
@@ -374,6 +380,23 @@ pub struct Streifenbild {
     /// Zeigerlogik.
     pub lage: Lage,
 }
+
+/// Warum neben der Kurve keine Lösung steht: in der Mitte der leeren Fläche einer Seite,
+/// die vor dem Rand des Bilds endet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Leerhinweis {
+    /// Mitte der Fläche (x).
+    pub x: f64,
+    /// Grundlinie der ersten Zeile.
+    pub y: f64,
+    /// Zeilen des kurzen Grunds.
+    pub zeilen: Vec<String>,
+    /// Der ganze Satz für den Tooltip.
+    pub titel: String,
+}
+
+/// Schmalste leere Fläche, in der ein [`Leerhinweis`] steht.
+const LEER_MIN: f64 = 70.0;
 
 /// Achsentitel für `breite` Pixel: bei Platzmangel nur die Beschreibung gekürzt.
 #[must_use]
@@ -418,7 +441,17 @@ pub fn streifenbild(
         .get(v.ort)
         .and_then(|p| p.werte.get(k).map(|y| (p.x, *y)))
         .filter(|(x, y)| mx.gilt(*x) && my.gilt(*y))?;
-    let (lx, ly) = achsen(beiwerk.sicht, (mx, my), alle, r)?;
+    // Endet eine Seite vorzeitig, reicht die x-Achse ohne gewählten Ausschnitt so weit wie
+    // die andere Seite: Die leere Fläche zeigt, dass dort keine Lösung ist, und warum.
+    let weiter: Vec<(f64, f64)> = if beiwerk.sicht.is_none() && !ueber_menge(v) {
+        leere_seiten(v, mx, x0, &werte)
+            .into_iter()
+            .map(|x| (x, y0))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let (lx, ly) = achsen(beiwerk.sicht, (mx, my), || alle().chain(weiter.iter()), r)?;
     let innen = |px: f64| (LINKS - 0.5..=r.rechts() + 0.5).contains(&px);
     let menge = ueber_menge(v);
     let px = |(x, y): (f64, f64)| (lx.px(x), ly.px(y));
@@ -452,6 +485,7 @@ pub fn streifenbild(
     staffeln(&mut marken, r.rechts());
 
     let schlauch = schlauch(&beiwerk.schlauch, lx, ly);
+    let leer = leerhinweise(v, lx, &werte, r);
 
     Some(Streifenbild {
         rahmen: r,
@@ -479,6 +513,7 @@ pub fn streifenbild(
             Vec::new()
         },
         marken,
+        leer,
         ort: px((x0, y0)),
         x_titel: r
             .x_beschriftet
@@ -494,6 +529,82 @@ pub fn streifenbild(
             rechts: r.rechts(),
         },
     })
+}
+
+/// Zusätzliche x-Werte für die Achse: Endet eine Seite vorzeitig, ihr Spiegelbild der
+/// anderen Seite um den Ort `x0` (im Maß `mx`); sind beide kurz, eine Dekade bzw. `|x0|`.
+fn leere_seiten(v: &VerlaufAntwort, mx: Mass, x0: f64, werte: &[(f64, f64)]) -> Vec<f64> {
+    let kurz_unten = ende_kurz(v, &v.ende_unten).is_some();
+    let kurz_oben = ende_kurz(v, &v.ende_oben).is_some();
+    if !(kurz_unten || kurz_oben) || !mx.gilt(x0) {
+        return Vec::new();
+    }
+    let m0 = mx.hin(x0);
+    let (mut a, mut b) = (m0, m0);
+    for &(x, _) in werte.iter().filter(|(x, _)| mx.gilt(*x)) {
+        a = a.min(mx.hin(x));
+        b = b.max(mx.hin(x));
+    }
+    let mut spanne = (b - m0).max(m0 - a);
+    if spanne <= f64::EPSILON * m0.abs().max(1.0) {
+        spanne = match mx {
+            Mass::Log => std::f64::consts::LN_10,
+            Mass::Linear => x0.abs().max(1.0),
+        };
+    }
+    let mut aus = Vec::new();
+    if kurz_unten && m0 - spanne < a {
+        aus.push(mx.her(m0 - spanne));
+    }
+    if kurz_oben && m0 + spanne > b {
+        aus.push(mx.her(m0 + spanne));
+    }
+    aus
+}
+
+/// Je vorzeitig endender Seite mit genug leerer Fläche daneben ein [`Leerhinweis`].
+fn leerhinweise(
+    v: &VerlaufAntwort,
+    lx: Achse,
+    werte: &[(f64, f64)],
+    r: Rahmen,
+) -> Vec<Leerhinweis> {
+    let (Some(erster), Some(letzter)) = (werte.first(), werte.last()) else {
+        return Vec::new();
+    };
+    let mitte_y = f64::midpoint(OBEN, r.unten());
+    [
+        (&v.ende_unten, LINKS, lx.px(erster.0).max(LINKS), false),
+        (
+            &v.ende_oben,
+            lx.px(letzter.0).min(r.rechts()),
+            r.rechts(),
+            true,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(ende, a, b, oben)| {
+        let grund = ende_kurz(v, ende)?;
+        let breite = b - a;
+        if breite < LEER_MIN {
+            return None;
+        }
+        let zeichen = ((breite - 12.0) / textbreite("x")).floor().max(8.0);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "Zeichenzahl ist klein und positiv"
+        )]
+        let zeilen = zeilen(&grund, zeichen as usize);
+        let hoehe = 14.0 * crate::format::anzahl_f64(zeilen.len());
+        Some(Leerhinweis {
+            x: f64::midpoint(a, b),
+            y: mitte_y - 0.5 * hoehe + 11.0,
+            zeilen,
+            titel: ende_text(v, ende, oben).unwrap_or(grund),
+        })
+    })
+    .collect()
 }
 
 /// Der Bereich der Frage (von, bis, schlechteste Stelle) in Pixeln, auf die Zeichenfläche
@@ -829,6 +940,45 @@ pub(in crate::fragen) mod tests {
         // y/9 > 1 ab x = 3, bis zum Ende.
         assert!((von - 3.0).abs() < 0.02, "{von}");
         assert!((bis - 4.0).abs() < 1e-9);
+    }
+
+    /// Endet die obere Seite, weil y (Bereich `0..`) null würde, reicht die x-Achse so weit
+    /// wie die untere Seite, und die leere Fläche nennt y und den Bereich.
+    #[test]
+    fn leere_seite_sagt_warum() {
+        let mut v = beispiel();
+        v.ort = 25;
+        v.punkte.truncate(31);
+        v.verzeichnis.groessen[1].bereich = Some(protokoll::Grenzen {
+            unten: Some(0.0),
+            oben: None,
+        });
+        v.ende_oben = VerlaufEnde::AstEndet {
+            stelle: Stelle::Faktor(1.7),
+            erreicht: Stelle::Faktor(4.0 / 3.5),
+            am_rand: vec![protokoll::AmRand {
+                groesse: GroesseName::neu("y"),
+                rand: protokoll::Rand::Unten,
+            }],
+        };
+        let rahmen = Rahmen {
+            breite: 600.0,
+            hoehe: 200.0,
+            x_beschriftet: true,
+        };
+        let Some(bild) = streifenbild(&v, 0, rahmen, false, &Beiwerk::default()) else {
+            panic!("Bild");
+        };
+        assert_eq!(bild.leer.len(), 1, "{:?}", bild.leer);
+        let h = &bild.leer[0];
+        assert!(h.x > bild.ort.0, "{h:?}");
+        let text = h.zeilen.join(" ");
+        assert!(text.contains('y') && text.contains("0.."), "{text}");
+        assert!(h.titel.contains("0.."), "{}", h.titel);
+        // Vollständige Seite: kein Hinweis, Achse wie bisher.
+        v.ende_oben = VerlaufEnde::Vollstaendig;
+        let bild = streifenbild(&v, 0, rahmen, false, &Beiwerk::default()).expect("Bild");
+        assert!(bild.leer.is_empty());
     }
 
     #[test]

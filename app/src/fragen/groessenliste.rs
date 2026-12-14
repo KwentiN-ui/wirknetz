@@ -298,6 +298,7 @@ pub fn Groessen(
                             eintrag: e.clone(),
                             info: info(&e.groesse),
                             gruppe: teile.gruppe(e.groesse.als_str()).to_owned(),
+                            nur_spanne: super::zeit::nur_mit_spanne(&stand.frage, angaben.as_ref().and_then(|a| a.zeit.as_ref()), &e.groesse),
                             menue,
                             einheitfehler,
                         }
@@ -442,6 +443,10 @@ fn Zeile(
     info: Option<GroesseInfo>,
     /// Das Teil, unter dessen Kopf die Zeile steht (leer oben).
     gruppe: String,
+    /// Die Frage ist stationär, und die Größe gibt es nur mit Zeitspanne: ausgegraut mit
+    /// diesem Grund, nicht als fehlend.
+    #[props(default)]
+    nur_spanne: bool,
     menue: Signal<Option<GroesseName>>,
     einheitfehler: Signal<HashMap<GroesseName, String>>,
 ) -> Element {
@@ -467,10 +472,11 @@ fn Zeile(
     let wahl = stand
         .wahl(&g)
         .unwrap_or_else(|| Rollenwahl::von(&eintrag.rolle));
-    let falsch = lage
-        .fehler()
-        .as_ref()
-        .is_some_and(|f| f.betrifft_groesse(&g));
+    let falsch = !nur_spanne
+        && lage
+            .fehler()
+            .as_ref()
+            .is_some_and(|f| f.betrifft_groesse(&g));
     let antwortwert = lage
         .gute()
         .and_then(|a| a.mit_zahl().find(|e| e.gesucht == g).map(|e| e.wert));
@@ -498,7 +504,8 @@ fn Zeile(
         format!("{}\nClick to change.", wahl.erklaerung())
     );
     rsx! {
-        div { class: if gewaehlt { format!("{} gewaehlt", klasse(wahl, falsch)) } else { klasse(wahl, falsch).to_owned() },
+        div { class: format!("{}{}{}", klasse(wahl, falsch), if gewaehlt { " gewaehlt" } else { "" }, if nur_spanne { " ohne-spanne" } else { "" }),
+            title: if nur_spanne { t!("Nur mit Zeitspanne: Stationär bestimmt sie kein Block (Anfangswert, Kennwert über der Zeit). Oben bei Zeit „Verlauf“ wählen.", "Only with a time span: in steady state no block determines it (initial value, characteristic over time). Choose “curve” at Time above.") } else { "" },
             onmounted: move |e| knoten.set(Some(e.data())),
             onmouseenter: {
                 let g = g.clone();
@@ -523,6 +530,7 @@ fn Zeile(
                 span { class: "gz-name", title: "{ganz}",
                     span { class: "zeichen", "{kurz}" }
                     if !beschreibung.is_empty() { span { class: "beschreibung", "{beschreibung}" } }
+                    if nur_spanne { span { class: "leise nur-spanne", {t!("nur mit Zeitspanne", "only with time span")} } }
                 }
                 match &eintrag.rolle {
                     Rolle::Bekannt(w) => rsx! {

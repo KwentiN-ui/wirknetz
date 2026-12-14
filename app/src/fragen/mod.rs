@@ -27,6 +27,7 @@ mod spalte;
 mod verlauf;
 mod werkzeuge;
 mod zahlfeld;
+mod zeit;
 mod zusatz;
 mod zustand;
 

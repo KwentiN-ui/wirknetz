@@ -1,13 +1,15 @@
-# Thermik, stationär: Temperaturen und Wärmeströme.
-# en: Thermal, steady state: temperatures and heat flows.
+# Thermik: Temperaturen und Wärmeströme, stationär oder über die Zeit.
+# en: Thermal: temperatures and heat flows, steady state or over time.
+
+import "../time.wn": Time
 
 # de: Wärmeanschluss: Temperatur T und Wärmestrom Q. Der Wärmestrom zählt positiv, wenn er
 # de: in den Baustein hineinfließt; an einem Knoten ist ihre Summe null.
 # en: Heat port: temperature T and heat flow Q. The heat flow counts positive when it flows
 # en: into the component; at a node the heat flows sum to zero.
 connector HeatPort
-    quantity T [K] 0.. de "Temperatur" en "temperature"
-    flow     Q [W]  de "Wärmestrom in den Baustein" en "heat flow into the component"
+    quantity T(Time) [K] 0.. de "Temperatur" en "temperature"
+    flow     Q(Time) [W]  de "Wärmestrom in den Baustein" en "heat flow into the component"
 end
 
 # de: Feste Temperatur, etwa Raumluft oder Außenluft. Nimmt jeden Wärmestrom auf.
@@ -48,9 +50,9 @@ component HeatFlow
 end
 
 # de: Wärmeleitung durch eine ebene Schicht der Dicke s: Q = lambda A (a.T − b.T)/s.
-# de: Stationär, eindimensional. Quelle: VDI-Wärmeatlas, Kap. E1.
+# de: Ohne eigene Wärmekapazität, eindimensional. Quelle: VDI-Wärmeatlas, Kap. E1.
 # en: Heat conduction through a plane layer of thickness s: Q = lambda A (a.T − b.T)/s.
-# en: Steady state, one-dimensional. Source: VDI Heat Atlas, chapter E1.
+# en: Without its own heat capacity, one-dimensional. Source: VDI Heat Atlas, chapter E1.
 component ThermalConductor
     port a: HeatPort de "warme Seite" en "warm side"
     port b: HeatPort de "kalte Seite" en "cold side"
@@ -102,11 +104,38 @@ component Convection
     end
 end
 
+# de: Wärmekapazität, etwa ein Körper mit gleichmäßiger Temperatur: C T' = Q mit dem
+# de: Wärmestrom, der am Anschluss hineinfließt, C = m c_p. Ein Anschluss; Anfangstemperatur
+# de: T_0 zu Beginn der Spanne. Ohne Spanne nimmt sie keine Wärme auf.
+# de: Quelle: Baehr/Stephan, Wärme- und Stoffübertragung, Kap. 2 (Blockkapazität).
+# en: Heat capacity, such as a body at uniform temperature: C T' = Q with the heat flow into
+# en: it at the port, C = m c_p. One port; initial temperature T_0 at the start of the span.
+# en: Without a span it takes up no heat.
+# en: Source: Baehr/Stephan, Heat and Mass Transfer, chapter 2 (lumped capacity).
+component HeatCapacity
+    port a: HeatPort de "Anschluss" en "port"
+    quantity C   [J/K] 0..         de "Wärmekapazität" en "heat capacity"
+    quantity T_0 [°C] -273.15..    de "Anfangstemperatur" en "initial temperature"
+    block Storage: C*der(a.T) = a.Q
+    block Start:   a.T(0) = T_0
+
+    point Example: C = 1000[J/K], T_0 = 20[°C]
+
+    symbol
+        rect -40, -40, 40, 40
+        line -100, 0, -40, 0
+        text 0, 6, 22 "C"
+        text 0, -55, 16 "{name}"
+        text 0, 60, 14 "C = {C}"
+        port a: -100, 0
+    end
+end
+
 # de: Thermometer: misst die Temperatur T des Knotens. Ideal: nimmt keine Wärme auf.
 # en: Temperature sensor: measures the temperature T of the node. Ideal: takes up no heat.
 component TemperatureSensor
     port a: HeatPort de "Messstelle" en "measuring point"
-    quantity T [°C] -273.15.. de "gemessene Temperatur" en "measured temperature"
+    quantity T(Time) [°C] -273.15.. de "gemessene Temperatur" en "measured temperature"
     block NoHeat:  a.Q = 0
     block Measure: T = a.T
 
@@ -127,7 +156,7 @@ end
 component RelativeTemperatureSensor
     port a: HeatPort de "erste Messstelle" en "first measuring point"
     port b: HeatPort de "zweite Messstelle" en "second measuring point"
-    quantity dT [K] de "gemessene Differenz a.T − b.T" en "measured difference a.T − b.T"
+    quantity dT(Time) [K] de "gemessene Differenz a.T − b.T" en "measured difference a.T − b.T"
     block NoHeatA: a.Q = 0
     block NoHeatB: b.Q = 0
     block Measure: dT = a.T - b.T
@@ -151,7 +180,7 @@ end
 component HeatFlowSensor
     port a: HeatPort de "Eingang des Wärmestroms" en "heat flow inlet"
     port b: HeatPort de "Ausgang des Wärmestroms" en "heat flow outlet"
-    quantity Q [W] de "gemessener Wärmestrom von a nach b" en "measured heat flow from a to b"
+    quantity Q(Time) [W] de "gemessener Wärmestrom von a nach b" en "measured heat flow from a to b"
     block Balance: a.Q + b.Q = 0
     block NoDrop:  a.T = b.T
     block Measure: Q = a.Q
@@ -183,7 +212,17 @@ part sun:      HeatFlow         (a = wall.b)
 part surface:  TemperatureSensor (a = wall.b)
 part drop:     RelativeTemperatureSensor (a = wall.a, b = wall.b)
 
-point Example: inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
+# Zweites Beispiel, über die Zeit: Zwei Körper c1 (300 J/K) und c2 (200 J/K) liegen fest
+# aneinander, also auf einer Temperatur, und kühlen über cool (alpha A = 5 W/K) an der
+# Raumluft inside (20 °C) ab. Beide beginnen bei 80 °C; c2 übernimmt die Anfangstemperatur
+# von c1. τ = (C1 + C2)/(alpha A) = 100 s: nach 100 s sind es 20 °C + 60 K/e = 42,0728 °C.
+part cool: Convection   (a = inside.a)
+part c1:   HeatCapacity (a = cool.b)
+part c2:   HeatCapacity (a = cool.b)
+quantity T_low [°C] -273.15.. de "tiefste Temperatur der Körper" en "lowest temperature of the bodies"
+block Cooled: T_low = min(c1.a.T)
+
+point Example: inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W], cool.alpha = 5[W/(m^2*K)], cool.A = 1[m^2], c1.C = 300[J/K], c2.C = 200[J/K], c1.T_0 = 80[°C]
 
 question Loss de "Wärmeverlust und Oberflächentemperaturen" en "heat loss and surface temperatures"
     known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
@@ -194,5 +233,18 @@ end
 question Sun de "Wie viel spart die Sonne auf der Außenseite?" en "how much does sunshine on the outside save?"
     known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 200[W]
     find  flux.Q, surface.T
+    start Example
+end
+
+question Settled de "Welche Temperatur nehmen die Körper auf Dauer an?" en "which temperature do the bodies settle at?"
+    known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W], cool.alpha = 5[W/(m^2*K)], cool.A = 1[m^2], c1.C = 300[J/K], c2.C = 200[J/K]
+    find  c1.a.T, cool.a.Q
+    start Example
+end
+
+question Cooling de "Wie weit kühlen die Körper in 100 s ab?" en "how far do the bodies cool down in 100 s?"
+    span  Time = 0[s]..100[s]
+    known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W], cool.alpha = 5[W/(m^2*K)], cool.A = 1[m^2], c1.C = 300[J/K], c2.C = 200[J/K], c1.T_0 = 80[°C]
+    find  T_low, c2.T_0
     start Example
 end

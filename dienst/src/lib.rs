@@ -39,6 +39,7 @@ mod text;
 mod verlauf;
 mod werkzeug;
 mod wirkung;
+mod zeit;
 
 pub use bestand::{Bestand, Quelle};
 pub use bestes::FRIST;
