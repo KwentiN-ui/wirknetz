@@ -1,0 +1,119 @@
+# Mechanik, Translation, statisch: Kräfte und Wege längs einer Achse.
+# en: Mechanics, translation, static: forces and positions along one axis.
+
+# de: Anschluss für Bewegung längs einer Achse: Weg s und Kraft F. Die Kraft zählt positiv,
+# de: wenn sie in den Baustein hineinwirkt; an einem Knoten ist ihre Summe null.
+# en: Connector for motion along one axis: position s and force F. The force counts positive
+# en: when it acts into the component; at a node the forces sum to zero.
+connector Flange
+    quantity s [mm] .. de "Weg" en "position"
+    flow     F [N]     de "Kraft in den Baustein" en "force into the component"
+end
+
+# de: Fester Punkt an der Lage s0. Nimmt jede Kraft auf (Lagerkraft = a.F).
+# en: Fixed point at position s0. Takes up any force (support force = a.F).
+component Fixed
+    port a: Flange de "Anschluss" en "connector"
+    quantity s0 [mm] .. de "Lage" en "position"
+    block Position: a.s = s0
+
+    point Example: s0 = 0[mm]
+
+    symbol
+        line -40, -40, -40, 40
+        line -40, -30, -60, -10
+        line -40, 0, -60, 20
+        line -40, 30, -60, 50
+        line -40, 0, 0, 0
+        text 20, -50, 12 "{name}"
+        port a: 100, 0
+    end
+end
+
+# de: Lineare Feder: Die Kraft wächst mit der Längung b.s − a.s. Masselos, statisch.
+# de: Quelle: Gross/Hauger/Schröder/Wall, Technische Mechanik 1.
+# en: Linear spring: the force grows with the elongation b.s − a.s. Massless, static.
+# en: Source: Gross/Hauger/Schröder/Wall, Engineering Mechanics 1.
+component Spring
+    port a: Flange de "linkes Ende" en "left end"
+    port b: Flange de "rechtes Ende" en "right end"
+    quantity c [N/mm] de "Federrate" en "spring rate"
+    block Balance: a.F + b.F = 0
+    block Hooke:   b.F = c*(b.s - a.s)
+
+    point Example: c = 1[N/mm]
+
+    symbol
+        polygon -60, 0, -45, -15, -30, 15, -15, -15, 0, 15, 15, -15, 30, 15, 45, -15, 60, 0
+        line -100, 0, -60, 0
+        line 60, 0, 100, 0
+        text 0, -35, 12 "{name}"
+        text 0, 35, 11 "c = {c}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
+# de: Äußere Kraft F am Anschluss, positiv in Richtung +s.
+# en: External force F at the connector, positive in the +s direction.
+component Force
+    port a: Flange de "Angriffspunkt" en "point of application"
+    quantity F [N] .. de "Kraft, positiv in Richtung +s" en "force, positive in the +s direction"
+    block Load: a.F = -F
+
+    point Example: F = 100[N]
+
+    symbol
+        line -60, 0, 40, 0
+        polygon 40, -12, 70, 0, 40, 12 filled
+        text 0, -30, 12 "{name}"
+        text 0, 30, 11 "F = {F}"
+        port a: -100, 0
+    end
+end
+
+# de: Elastischer Zug-Druck-Stab: Federrate c = E A / L, Normalspannung sig = F/A.
+# de: Linear elastisch, ohne Knicken (dafür ein Knicknachweis). Quelle: Roloff/Matek Kap. 3.
+# en: Elastic tension-compression rod: spring rate c = E A / L, normal stress sig = F/A.
+# en: Linear elastic, without buckling (check buckling separately). Source: Roloff/Matek chapter 3.
+component Rod
+    port a: Flange de "linkes Ende" en "left end"
+    port b: Flange de "rechtes Ende" en "right end"
+    quantity E   [GPa]  de "Elastizitätsmodul" en "Young's modulus"
+    quantity A   [mm^2] de "Querschnittsfläche" en "cross-section area"
+    quantity L   [mm]   de "Länge" en "length"
+    quantity sig [MPa] .. de "Normalspannung, Zug positiv" en "normal stress, tension positive"
+    block Balance: a.F + b.F = 0
+    block Hooke:   b.F = E*A/L*(b.s - a.s)
+    block Stress:  sig = b.F/A
+
+    point Example: E = 210[GPa], A = 100[mm^2], L = 1000[mm]
+
+    symbol
+        rect -70, -8, 70, 8 filled
+        line -100, 0, -70, 0
+        line 70, 0, 100, 0
+        text 0, -30, 12 "{name}"
+        text 0, 30, 11 "sig = {sig}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
+# Beispiel: Federnetz mit Parallelzweig. Ein Stahlstab hängt am festen Punkt, daran die Feder
+# k1, dahinter liegen k2 und k3 parallel; am Ende zieht eine Kraft von 100 N. Mit c = 1 N/mm
+# längt sich k1 um 100 mm, das Ende wandert um 150 mm (plus die kleine Längung des Stabs).
+part ground: Fixed
+part rod:    Rod    (a = ground.a)
+part k1:     Spring (a = rod.b)
+part k2:     Spring (a = k1.b)
+part k3:     Spring (a = k1.b, b = k2.b)
+part pull:   Force  (a = k2.b)
+
+point Beispiel: ground.s0 = 0[mm], rod.E = 210[GPa], rod.A = 100[mm^2], rod.L = 1000[mm], k1.c = 1[N/mm], k2.c = 1[N/mm], k3.c = 1[N/mm], pull.F = 100[N]
+
+question Network de "Wie weit wandert das Ende des Federnetzes?" en "how far does the end of the spring network move?"
+    known ground.s0 = 0[mm], rod.E = 210[GPa], rod.A = 100[mm^2], rod.L = 1000[mm], k1.c = 1[N/mm], k2.c = 1[N/mm], k3.c = 1[N/mm], pull.F = 100[N]
+    find  rod.b.s, rod.sig, k1.b.s, k2.b.s, k2.b.F, k3.b.F, ground.a.F
+    start Beispiel
+end

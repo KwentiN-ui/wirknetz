@@ -1,0 +1,125 @@
+# Thermik, stationär: Temperaturen und Wärmeströme.
+# en: Thermal, steady state: temperatures and heat flows.
+
+# de: Wärmeanschluss: Temperatur T und Wärmestrom Q. Der Wärmestrom zählt positiv, wenn er
+# de: in den Baustein hineinfließt; an einem Knoten ist ihre Summe null.
+# en: Heat port: temperature T and heat flow Q. The heat flow counts positive when it flows
+# en: into the component; at a node the heat flows sum to zero.
+connector HeatPort
+    quantity T [K]  de "Temperatur" en "temperature"
+    flow     Q [W]  de "Wärmestrom in den Baustein" en "heat flow into the component"
+end
+
+# de: Feste Temperatur, etwa Raumluft oder Außenluft. Nimmt jeden Wärmestrom auf.
+# en: Fixed temperature, such as room air or outside air. Takes up any heat flow.
+component FixedTemperature
+    port a: HeatPort de "Anschluss" en "port"
+    quantity T0 [°C] -273.15.. de "Temperatur" en "temperature"
+    block Temperature: a.T = T0
+
+    point Example: T0 = 20[°C]
+
+    symbol
+        rect -40, -30, 40, 30
+        text 0, 0, 12 "{T0}"
+        text 0, -45, 12 "{name}"
+        port a: 100, 0
+    end
+end
+
+# de: Vorgegebener Wärmestrom in den Knoten, etwa eine Heizleistung.
+# en: Prescribed heat flow into the node, such as a heating power.
+component HeatFlow
+    port a: HeatPort de "Anschluss" en "port"
+    quantity Q0 [W] .. de "Wärmestrom in den Knoten" en "heat flow into the node"
+    block Heat: a.Q = -Q0
+
+    point Example: Q0 = 100[W]
+
+    symbol
+        line -60, 0, 40, 0
+        polygon 40, -12, 70, 0, 40, 12 filled
+        text 0, -30, 12 "{name}"
+        text 0, 30, 11 "Q = {Q0}"
+        port a: 100, 0
+    end
+end
+
+# de: Wärmeleitung durch eine ebene Schicht der Dicke s: Q = lambda A (a.T − b.T)/s.
+# de: Stationär, eindimensional. Quelle: VDI-Wärmeatlas, Kap. E1.
+# en: Heat conduction through a plane layer of thickness s: Q = lambda A (a.T − b.T)/s.
+# en: Steady state, one-dimensional. Source: VDI Heat Atlas, chapter E1.
+component ThermalConductor
+    port a: HeatPort de "warme Seite" en "warm side"
+    port b: HeatPort de "kalte Seite" en "cold side"
+    quantity lambda [W/(m*K)] de "Wärmeleitfähigkeit" en "thermal conductivity"
+    quantity A      [m^2]     de "Fläche" en "area"
+    quantity s      [mm]      de "Dicke" en "thickness"
+    quantity G      [W/K]     de "Wärmeleitwert" en "thermal conductance"
+    block Conductance: G = lambda*A/s
+    block Balance:     a.Q + b.Q = 0
+    block Conduction:  a.Q = G*(a.T - b.T)
+
+    point Example: lambda = 0.8[W/(m*K)], A = 10[m^2], s = 240[mm]
+
+    symbol
+        rect -20, -50, 20, 50 filled
+        line -100, 0, -20, 0
+        line 20, 0, 100, 0
+        text 0, -65, 12 "{name}"
+        text 0, 68, 11 "s = {s}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
+# de: Konvektiver Wärmeübergang zwischen Fläche und Fluid: Q = alpha A (a.T − b.T).
+# de: alpha als Zahl vorgeben (Richtwerte VDI-Wärmeatlas, Kap. F/G).
+# en: Convective heat transfer between surface and fluid: Q = alpha A (a.T − b.T).
+# en: alpha is given as a number (guide values VDI Heat Atlas, chapters F/G).
+component Convection
+    port a: HeatPort de "eine Seite" en "one side"
+    port b: HeatPort de "andere Seite" en "other side"
+    quantity alpha [W/(m^2*K)] de "Wärmeübergangskoeffizient" en "heat transfer coefficient"
+    quantity A     [m^2]       de "Fläche" en "area"
+    block Balance:  a.Q + b.Q = 0
+    block Transfer: a.Q = alpha*A*(a.T - b.T)
+
+    point Example: alpha = 8[W/(m^2*K)], A = 10[m^2]
+
+    symbol
+        line -60, -30, 60, -30
+        line -60, 0, 60, 0
+        line -60, 30, 60, 30
+        line -100, 0, -60, 0
+        line 60, 0, 100, 0
+        text 0, -50, 12 "{name}"
+        text 0, 52, 11 "α = {alpha}"
+        port a: -100, 0
+        port b: 100, 0
+    end
+end
+
+# Beispiel: Außenwand, 10 m² Mauerwerk 240 mm (lambda = 0,8 W/(m K)), innen 20 °C mit
+# alpha = 8 W/(m² K), außen −10 °C mit alpha = 25 W/(m² K). Ohne Sonne verliert die Wand
+# etwa 645 W; die Sonne bringt außen 200 W auf die Wand.
+part inside:   FixedTemperature
+part conv_in:  Convection       (a = inside.a)
+part wall:     ThermalConductor (a = conv_in.b)
+part conv_out: Convection       (a = wall.b)
+part outside:  FixedTemperature (a = conv_out.b)
+part sun:      HeatFlow         (a = wall.b)
+
+point Beispiel: inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
+
+question Loss de "Wärmeverlust und Oberflächentemperaturen" en "heat loss and surface temperatures"
+    known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 0[W]
+    find  wall.a.Q, wall.a.T, wall.b.T
+    start Beispiel
+end
+
+question Sun de "Wie viel spart die Sonne auf der Außenseite?" en "how much does sunshine on the outside save?"
+    known inside.T0 = 20[°C], outside.T0 = -10[°C], conv_in.alpha = 8[W/(m^2*K)], conv_in.A = 10[m^2], wall.lambda = 0.8[W/(m*K)], wall.A = 10[m^2], wall.s = 240[mm], conv_out.alpha = 25[W/(m^2*K)], conv_out.A = 10[m^2], sun.Q0 = 200[W]
+    find  wall.a.Q, wall.b.T
+    start Beispiel
+end
