@@ -27,6 +27,8 @@ pub enum Treffer {
     },
     /// Der Anfasser am rechten Rand einer Größe oder eines Blocks (Linie ziehen).
     Anfasser(usize),
+    /// Eine Linie (Nummer ihrer Verbindung in der Lage), nur beim Bearbeiten.
+    Kante(usize),
 }
 
 impl Treffer {
@@ -34,7 +36,7 @@ impl Treffer {
     #[must_use]
     pub const fn knoten(&self) -> Option<usize> {
         match self {
-            Self::Grund => None,
+            Self::Grund | Self::Kante(_) => None,
             Self::Knoten(n) | Self::Anfasser(n) | Self::Platz { teil: n, .. } => Some(*n),
         }
     }
