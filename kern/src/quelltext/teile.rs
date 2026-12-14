@@ -153,14 +153,14 @@ impl Teilzeile {
     }
 
     /// Was an `innen` (gefaltet) übergeben ist.
-    fn aussen<'t>(&self, text: &'t str, innen: &str) -> Option<&'t str> {
+    pub(super) fn aussen<'t>(&self, text: &'t str, innen: &str) -> Option<&'t str> {
         let paar = self.paare.iter().find(|p| p.innen == innen)?;
         text.get(paar.aussen.0..paar.aussen.1)
     }
 
     /// Der Text der Zeile mit der Übergabe `innen = aussen`: ersetzt, wenn `innen` schon
     /// übergeben ist, sonst als letztes Paar.
-    fn mit(&self, text: &str, innen: &str, aussen: &str) -> String {
+    pub(super) fn mit(&self, text: &str, innen: &str, aussen: &str) -> String {
         let innen_gefaltet = gefaltet(innen);
         let (von, bis, neu) = match (
             self.paare
@@ -225,6 +225,39 @@ impl Fund {
         }
         let inhalt = ohne_kommentar(self.text.trim_end_matches(['\n', '\r'])).trim();
         lies_groesse(erstes_wort(inhalt).1).ok()
+    }
+
+    /// Die Art eines Anschlusses mit Art (`port a: Flange`), wie sie dasteht; `None` für
+    /// alles andere.
+    pub(super) fn anschlussart(&self) -> Option<String> {
+        if self.art != Elementart::Groesse {
+            return None;
+        }
+        let inhalt = ohne_kommentar(self.text.trim_end_matches(['\n', '\r'])).trim();
+        let (wort, rest) = erstes_wort(inhalt);
+        if wort != "port" {
+            return None;
+        }
+        let (_, art) = crate::lesen::buendelzeile(rest)?;
+        let art = art.split_whitespace().next()?;
+        Some(art.to_owned())
+    }
+}
+
+/// Prüft, dass zwei Enden dieselbe Anschlussart haben oder beide keine. Gibt zurück, ob
+/// es Anschlüsse mit Art sind.
+fn pruefe_anschlussart(
+    (innen, von_innen): (&str, &Fund),
+    (aussen, von_aussen): (&str, &Fund),
+) -> Result<bool, Aenderungsfehler> {
+    match (von_innen.anschlussart(), von_aussen.anschlussart()) {
+        (None, None) => Ok(false),
+        (Some(a), Some(b)) if gefaltet(&a) == gefaltet(&b) => Ok(true),
+        (a, b) => Err(Aenderungsfehler::AnschlussartUngleich {
+            innen: innen.trim().to_owned(),
+            aussen: aussen.trim().to_owned(),
+            arten: Box::new([a, b]),
+        }),
     }
 }
 
@@ -361,13 +394,18 @@ impl Quelltext {
             .loese(Some(&zeile.baustein), innen)
             .ok_or_else(|| unbekannt(innen))?;
         let fund_aussen = self.loese(ebene, aussen).ok_or_else(|| unbekannt(aussen))?;
-        if (fund_innen.art == Elementart::Groesse) != (fund_aussen.art == Elementart::Groesse) {
+        let mit_art = pruefe_anschlussart((innen, &fund_innen), (aussen, &fund_aussen))?;
+        if !mit_art
+            && (fund_innen.art == Elementart::Groesse) != (fund_aussen.art == Elementart::Groesse)
+        {
             return Err(Aenderungsfehler::UngleicheArt {
                 innen: innen.to_owned(),
                 aussen: aussen.to_owned(),
             });
         }
-        if let (Some(von_innen), Some(von_aussen)) = (fund_innen.groesse(), fund_aussen.groesse()) {
+        if let (false, Some(von_innen), Some(von_aussen)) =
+            (mit_art, fund_innen.groesse(), fund_aussen.groesse())
+        {
             pruefe_einheit((innen, &von_innen), (aussen, &von_aussen))?;
         }
         let stueck = self
@@ -394,11 +432,20 @@ impl Quelltext {
     ///   die Art, wenn die Größe von `b` ihr nicht widerspricht. Sie steht bei den Größen
     ///   der Ebene.
     ///
+    /// Zwei Anschlüsse mit Art (`port a: Flange`) verbinden sich ohne Größe der Ebene, denn
+    /// der Knoten fasst alle so verbundenen Anschlüsse zusammen: Das spätere der beiden
+    /// Teile bekommt den Pfad des früheren übergeben (`f2 (a = f1.b)`; ein Teil nennt nur
+    /// Teile vor ihm). Hängt das spätere schon und das frühe nicht, hängt sich das frühe an
+    /// dasselbe, wenn das vor ihm steht; sonst wird die Übergabe des späteren ersetzt.
+    /// [`Verbindung::groesse`] nennt den übergebenen Pfad.
+    ///
     /// Ein Zug, ein Stand.
     ///
     /// # Errors
     /// Wie [`Quelltext::verbinde`]; dazu [`Aenderungsfehler::NurGroessen`], wenn eine neue
-    /// Größe nötig wäre und eine der beiden eine Auswahl ist.
+    /// Größe nötig wäre und eine der beiden eine Auswahl ist;
+    /// [`Aenderungsfehler::AnschlussartUngleich`] für zwei Anschlüsse verschiedener Art
+    /// oder einen Anschluss mit Art gegen eine Größe.
     pub fn verbinde_teile(
         &mut self,
         ebene: Option<&str>,
@@ -407,6 +454,15 @@ impl Quelltext {
     ) -> Result<Verbindung, Aenderungsfehler> {
         let name = self.ebene(ebene)?.map(|(name, _)| name);
         let name = name.as_deref();
+        let fund = |q: &Self, an: Teilgroesse<'_>| -> Result<Fund, Aenderungsfehler> {
+            let (_, zeile) = q.teilzeile(name, an.teil)?;
+            q.loese(Some(&zeile.baustein), an.groesse)
+                .ok_or_else(|| unbekannt(an.groesse))
+        };
+        let (fund_a, fund_b) = (fund(self, a)?, fund(self, b)?);
+        if pruefe_anschlussart((a.groesse, &fund_a), (b.groesse, &fund_b))? {
+            return self.verbinde_anschluesse(name, a, b);
+        }
         let haengt = |q: &Self, an: Teilgroesse<'_>| -> Result<Option<String>, Aenderungsfehler> {
             let (platz, zeile) = q.teilzeile(name, an.teil)?;
             q.loese(Some(&zeile.baustein), an.groesse)
@@ -454,6 +510,76 @@ impl Quelltext {
                 })
             }
         }
+    }
+
+    /// [`Quelltext::verbinde_teile`] für zwei Anschlüsse mit Art derselben Art auf der
+    /// geprüften Ebene `ebene` (gefaltet).
+    fn verbinde_anschluesse(
+        &mut self,
+        ebene: Option<&str>,
+        a: Teilgroesse<'_>,
+        b: Teilgroesse<'_>,
+    ) -> Result<Verbindung, Aenderungsfehler> {
+        // Ein Teil kann nur Teile nennen, die vor ihm stehen: Geschrieben wird in die
+        // Zeile des späteren.
+        let platz_a = self.teilzeile(ebene, a.teil)?.0;
+        let platz_b = self.teilzeile(ebene, b.teil)?.0;
+        let (frueh, spaet) = if platz_b < platz_a { (b, a) } else { (a, b) };
+        let pfad = |an: Teilgroesse<'_>| format!("{}.{}", an.teil.trim(), an.groesse.trim());
+        let (pfad_frueh, pfad_spaet) = (pfad(frueh), pfad(spaet));
+        let haengt = |an: Teilgroesse<'_>| -> Result<(usize, Option<String>), Aenderungsfehler> {
+            let (platz, zeile) = self.teilzeile(ebene, an.teil)?;
+            let aussen = self.stuecke.get(platz).and_then(|s| {
+                zeile
+                    .aussen(&s.text, &gefaltet(an.groesse.trim()))
+                    .map(str::to_owned)
+            });
+            Ok((platz, aussen))
+        };
+        let ((platz_frueh, an_frueh), (_, an_spaet)) = (haengt(frueh)?, haengt(spaet)?);
+        let gleich =
+            |x: &Option<String>, y: &str| x.as_deref().is_some_and(|x| gefaltet(x) == gefaltet(y));
+        let schon = if gleich(&an_spaet, &pfad_frueh) {
+            Some(pfad_frueh.clone())
+        } else if gleich(&an_frueh, &pfad_spaet) {
+            Some(pfad_spaet.clone())
+        } else {
+            an_frueh.clone().filter(|x| gleich(&an_spaet, x))
+        };
+        if let Some(groesse) = schon {
+            return Ok(Verbindung {
+                groesse,
+                angelegt: None,
+                ersetzt: None,
+            });
+        }
+        // Hängt das spätere schon und das frühe nicht, hängt sich das frühe an dasselbe,
+        // wenn das vor ihm steht (ein eigener Anschluss der Ebene oder ein früheres Teil).
+        if let (None, Some(x)) = (&an_frueh, &an_spaet) {
+            let davor = match x.split_once('.') {
+                None => true,
+                Some((teil, _)) => self
+                    .teilzeile(ebene, teil)
+                    .is_ok_and(|(platz, _)| platz < platz_frueh),
+            };
+            if davor {
+                let x = x.clone();
+                self.verbinde_in(ebene, frueh.teil, frueh.groesse, &x)?;
+                return Ok(Verbindung {
+                    groesse: x,
+                    angelegt: None,
+                    ersetzt: None,
+                });
+            }
+        }
+        let ersetzt = self
+            .verbinde_in(ebene, spaet.teil, spaet.groesse, &pfad_frueh)?
+            .vorher;
+        Ok(Verbindung {
+            groesse: pfad_frueh,
+            angelegt: None,
+            ersetzt,
+        })
     }
 
     /// Die neue Größe der Ebene `ebene` (gefaltet) zwischen den Größen `a` und `b` zweier
