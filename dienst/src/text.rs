@@ -68,6 +68,7 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
         lauf: protokoll::Laufrolle::Keine,
         formel: None,
         randbedingung_fuer: Vec::new(),
+        glied_von: None,
     }
 }
 

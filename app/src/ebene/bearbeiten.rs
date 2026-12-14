@@ -98,7 +98,7 @@ fn art(lage: &Ebenenlage, nr: usize) -> Option<(Art<'_>, &Kasten)> {
 
 fn linie_vom_knoten(lage: &Ebenenlage, a: usize, ziel: &Treffer) -> Ergebnis {
     let Some(b) = ziel.knoten().filter(|b| *b != a) else {
-        return if *ziel == Treffer::Grund {
+        return if matches!(ziel, Treffer::Grund | Treffer::Kante(_)) {
             Ergebnis::Hinweis(t!(
                 "Die Linie auf eine andere Größe ziehen (gibt einen neuen Block) oder auf einen Block (hängt die Größe an).",
                 "Drag the line onto another quantity (gives a new block) or onto a block (attaches the quantity)."
@@ -220,7 +220,7 @@ fn linie_vom_platz(
                 "A place is connected to a quantity, to another part's place or, released on free ground, to a new quantity."
             )),
         },
-        Treffer::Grund => {
+        Treffer::Grund | Treffer::Kante(_) => {
             // Nahe am eigenen Teil losgelassen: ein Versehen, nichts tun.
             if super::geometrie::enthaelt(kt, p, 8.0) {
                 return Ergebnis::Nichts;

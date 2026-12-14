@@ -46,6 +46,8 @@ pub struct Angaben {
     pub punkte: Liste<PunktInfo>,
     /// Die Auswahlen und Kataloge des Modells (diskrete Wahlen der Frage).
     pub auswahlen: Vec<protokoll::AuswahlInfo>,
+    /// Die Pfade aller Teile des Modells (Gruppen der Größen je Teil).
+    pub teile: super::gruppen::Teile,
 }
 
 impl Angaben {
@@ -95,7 +97,18 @@ pub fn angaben((ordner, g, _): AngabenSchluessel) -> Result<Angaben, FrageFehler
         nachweise,
         punkte: b.punkte(&g.modell)?,
         auswahlen: b.auswahlen(&g.modell).unwrap_or_default(),
+        teile: super::gruppen::Teile::neu(alle_teile(&b.teile(&g.modell).unwrap_or_default())),
     })
+}
+
+/// Die Pfade aller Teile im Baum, auch der inneren.
+fn alle_teile(baum: &[protokoll::TeilInfo]) -> Vec<String> {
+    let mut aus = Vec::new();
+    for t in baum {
+        aus.push(t.pfad.als_str().to_owned());
+        aus.extend(alle_teile(&t.kinder));
+    }
+    aus
 }
 
 /// Schlüssel der Antwort.

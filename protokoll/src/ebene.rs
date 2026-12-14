@@ -125,6 +125,32 @@ pub struct Bausteinwahl {
     /// Sein Symbol (ohne Abschnitt `symbol`: `None`), für die Vorschau.
     #[serde(default)]
     pub symbol: Option<Symbolbild>,
+    /// Kein Baustein, sondern eine Anschlussart (`connector … end`): ihre Glieder. Sie
+    /// lässt sich nicht als Teil einsetzen, sondern als `port name: Art` in einem
+    /// Baustein ([`crate::Befehl::AnschlussAnlegen`]).
+    #[serde(default)]
+    pub anschlussart: Option<Vec<Artglied>>,
+}
+
+impl Bausteinwahl {
+    /// Ob es eine Anschlussart ist (kein Baustein).
+    #[must_use]
+    pub fn ist_anschlussart(&self) -> bool {
+        self.anschlussart.is_some()
+    }
+}
+
+/// Ein Glied einer Anschlussart, für die Bibliothek.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artglied {
+    /// Name (`s`).
+    pub name: String,
+    /// Einheit, wie sie dasteht (`mm`).
+    pub einheit: String,
+    /// `flow`: summiert sich im Knoten zu null.
+    pub fluss: bool,
+    /// Beschreibung in der Sprache der Oberfläche; leer ohne.
+    pub beschreibung: String,
 }
 
 /// Ein Werkzeug (etwa eine Skizze) als ein Knoten der Ebene; seine inneren Größen und
@@ -428,6 +454,86 @@ pub struct Ebenenknoten {
     /// [`Ebenenelement::Teil`]`::anschluesse`, jeder auf der Seite, zu der seine Linie führt.
     #[serde(default)]
     pub plaetze: Vec<Platzlage>,
+    /// Bei einem Teil mit Symbol: wie die Anordnung das Symbol gedreht oder gespiegelt hat
+    /// (Schaltpläne). Plätze und Formen drehen mit, Texte bleiben aufrecht.
+    #[serde(default)]
+    pub drehung: Drehung,
+}
+
+/// Drehung eines Symbols im Bild: erst gespiegelt (links und rechts getauscht), dann
+/// `viertel` Vierteldrehungen im Uhrzeigersinn. Allein Sache der Anordnung, nicht des Texts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Drehung {
+    /// Vierteldrehungen im Uhrzeigersinn (0..4).
+    pub viertel: u8,
+    /// Vor der Drehung links und rechts getauscht.
+    pub gespiegelt: bool,
+}
+
+impl Drehung {
+    /// Alle acht Lagen, die ungedrehte zuerst.
+    pub const ALLE: [Self; 8] = [
+        Self::neu(0, false),
+        Self::neu(0, true),
+        Self::neu(1, false),
+        Self::neu(1, true),
+        Self::neu(3, false),
+        Self::neu(3, true),
+        Self::neu(2, false),
+        Self::neu(2, true),
+    ];
+
+    /// Die Lage aus Vierteln und Spiegelung.
+    #[must_use]
+    pub const fn neu(viertel: u8, gespiegelt: bool) -> Self {
+        Self {
+            viertel: viertel % 4,
+            gespiegelt,
+        }
+    }
+
+    /// Ob das Symbol unverändert steht.
+    #[must_use]
+    pub const fn ist_keine(self) -> bool {
+        self.viertel.is_multiple_of(4) && !self.gespiegelt
+    }
+
+    /// Ein Punkt des Felds (Mitte 0, 0) nach Spiegelung und Drehung.
+    #[must_use]
+    pub fn wende(self, (x, y): (f64, f64)) -> (f64, f64) {
+        let x = if self.gespiegelt { -x } else { x };
+        match self.viertel % 4 {
+            1 => (-y, x),
+            2 => (-x, -y),
+            3 => (y, -x),
+            _ => (x, y),
+        }
+    }
+
+    /// Wie [`Self::wende`] für ganzzahlige Feldpunkte.
+    #[must_use]
+    pub fn wende_feld(self, (x, y): (i32, i32)) -> (i32, i32) {
+        let x = if self.gespiegelt { -x } else { x };
+        match self.viertel % 4 {
+            1 => (-y, x),
+            2 => (-x, -y),
+            3 => (y, -x),
+            _ => (x, y),
+        }
+    }
+
+    /// Die Umformung für SVG (rechts zuerst angewandt): Drehung nach Spiegelung.
+    #[must_use]
+    pub fn svg(self) -> String {
+        let mut s = String::new();
+        if !self.viertel.is_multiple_of(4) {
+            s = format!(" rotate({})", u32::from(self.viertel % 4) * 90);
+        }
+        if self.gespiegelt {
+            s.push_str(" scale(-1 1)");
+        }
+        s
+    }
 }
 
 /// Art einer Verbindung.
@@ -503,6 +609,10 @@ pub struct Platzlage {
     pub y: f64,
     /// Am linken Rand (sonst am rechten).
     pub links: bool,
+    /// Oben oder unten am gedrehten Symbol: Die Linie verlässt den Platz senkrecht, der
+    /// Name steht rechts daneben.
+    #[serde(default)]
+    pub senkrecht: bool,
 }
 
 /// Punkt im Linienzug einer Verbindung.
@@ -637,8 +747,9 @@ pub struct Verwendungswerte {
     /// Wert je Knoten, der in der Frage vorkommt.
     pub werte: Vec<(KnotenNr, Elementwert)>,
     /// Werte der Größen in Teilen, die Blöcke dieser Ebene verwenden
-    /// ([`Ebenenelement::Teil`] `aussen_benutzt`), mit dem Namen wie auf dieser Ebene und
-    /// der Einheit.
+    /// ([`Ebenenelement::Teil`] `aussen_benutzt`), die an Plätzen oder in Texten des Symbols
+    /// stehen oder die die Frage als bekannt oder gesucht nennt (in allen Tiefen), mit dem
+    /// Namen wie auf dieser Ebene und der Einheit.
     #[serde(default)]
     pub in_teilen: Vec<(crate::GroesseName, Elementwert, String)>,
     /// Nachweise der Frage in Teilen dieser Ebene, je Teil zusammengefasst (Marke am Teil).
@@ -1014,6 +1125,7 @@ mod tests {
                 lauf: crate::Laufrolle::Verlauf { lauf: "t".into() },
                 formel: None,
                 randbedingung_fuer: Vec::new(),
+                glied_von: None,
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -1077,6 +1189,7 @@ mod tests {
                     kasten,
                     zeilen,
                     plaetze: Vec::new(),
+                    drehung: Drehung::default(),
                 })
                 .collect(),
             verbindungen: [
@@ -1240,6 +1353,7 @@ mod tests {
                 lauf: crate::Laufrolle::Keine,
                 formel: None,
                 randbedingung_fuer: Vec::new(),
+                glied_von: None,
             }],
         });
     }

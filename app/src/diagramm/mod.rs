@@ -96,6 +96,22 @@ impl Achse {
         })
     }
 
+    /// Fester Ausschnitt `unten`..`oben` (Werte, ohne Rand) auf die Strecke `von`..`bis`.
+    /// `None`, wenn ein Rand nicht auf eine Achse dieses Maßes passt oder der Ausschnitt
+    /// leer ist.
+    #[must_use]
+    pub fn fest(mass: Mass, unten: f64, oben: f64, von: f64, bis: f64) -> Option<Self> {
+        let (lo, hi) = (mass.hin(unten), mass.hin(oben));
+        (mass.gilt(unten) && mass.gilt(oben) && lo.is_finite() && hi.is_finite() && hi > lo)
+            .then_some(Self {
+                mass,
+                lo,
+                hi,
+                von,
+                bis,
+            })
+    }
+
     /// Pixel zum Wert.
     #[must_use]
     pub fn px(self, w: f64) -> f64 {

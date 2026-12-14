@@ -127,6 +127,16 @@ fn kuerzel(wahl: Rollenwahl) -> &'static str {
 }
 
 /// Klasse der Zeile zur Rolle.
+/// Ob die Größe `g` (voller Name) im Ebenenbild gewählt ist.
+fn im_bild_gewaehlt(g: &GroesseName) -> bool {
+    let fenster = use_context::<crate::fenster::Fensterzustand>();
+    let ort = fenster.ebene.read().ort.ort();
+    fenster.auswahl.read().elemente().iter().any(|e| {
+        matches!(e, crate::auswahl::Gewaehlt::Groesse(n)
+            if super::bild::werte::voll(ort.as_ref(), n.als_str()) == g.als_str())
+    })
+}
+
 const fn klasse(wahl: Rollenwahl, falsch: bool) -> &'static str {
     if falsch {
         return "gz falsch";
@@ -186,7 +196,11 @@ pub fn Groessen(
         let beschreibung = info(&e.groesse).map(|i| i.beschreibung).unwrap_or_default();
         sicht.zeigt(wahl) && passt(&filter, e.groesse.als_str(), &beschreibung)
     };
-    let alle_gruppen = super::gruppen::gruppen(&stand);
+    let teile = angaben
+        .as_ref()
+        .map(|a| a.teile.clone())
+        .unwrap_or_default();
+    let alle_gruppen = super::gruppen::gruppen(&stand, &teile);
     let gruppiert = super::gruppen::gruppiert(&alle_gruppen);
     let zu = zu_gruppen.read().clone();
     let mut zeilen: Vec<(Option<String>, Option<protokoll::Eintrag>)> = Vec::new();
@@ -196,7 +210,7 @@ pub fn Groessen(
             .frage
             .groessen
             .iter()
-            .filter(|e| super::gruppen::gruppe_von(e.groesse.als_str()) == gr.as_str())
+            .filter(|e| teile.gruppe(e.groesse.als_str()) == gr.as_str())
             .filter(|e| gezeigt(e))
             .cloned()
             .collect();
@@ -269,6 +283,7 @@ pub fn Groessen(
                             gruppe: gr.clone(),
                             stand: stand.clone(),
                             punkte: punkte.clone(),
+                            teile: teile.clone(),
                             zu: zu.contains(&gr),
                             onumklappen: move |()| {
                                 let gr = gr.clone();
@@ -282,6 +297,7 @@ pub fn Groessen(
                             stand: stand.clone(),
                             eintrag: e.clone(),
                             info: info(&e.groesse),
+                            gruppe: teile.gruppe(e.groesse.als_str()).to_owned(),
                             menue,
                             einheitfehler,
                         }
@@ -424,12 +440,30 @@ fn Zeile(
     stand: Fragestand,
     eintrag: protokoll::Eintrag,
     info: Option<GroesseInfo>,
+    /// Das Teil, unter dessen Kopf die Zeile steht (leer oben).
+    gruppe: String,
     menue: Signal<Option<GroesseName>>,
     einheitfehler: Signal<HashMap<GroesseName, String>>,
 ) -> Element {
     let lage = Fragelage::hole();
     let mut hervor = lage.zustand().bild.hervor;
     let g = eintrag.groesse.clone();
+    let gewaehlt = im_bild_gewaehlt(&g);
+    // Neu im Bild gewählt: die Zeile in die Liste holen.
+    let mut knoten = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_effect(use_reactive!(|gewaehlt| {
+        if gewaehlt && let Some(k) = knoten.peek().clone() {
+            spawn(async move {
+                let _ = k
+                    .scroll_to_with_options(ScrollToOptions {
+                        behavior: ScrollBehavior::Smooth,
+                        vertical: ScrollLogicalPosition::Nearest,
+                        horizontal: ScrollLogicalPosition::Nearest,
+                    })
+                    .await;
+            });
+        }
+    }));
     let wahl = stand
         .wahl(&g)
         .unwrap_or_else(|| Rollenwahl::von(&eintrag.rolle));
@@ -448,21 +482,24 @@ fn Zeile(
     } else {
         format!("{beschreibung} ({zeichen})")
     };
-    // Unter dem Kopf eines Teils genügt der Name im Teil (`T` statt `s1.T`).
+    // Unter dem Kopf eines Teils genügt der Name im Teil (`T` statt `s1.T`, `a.F` am
+    // Anschluss `a`).
     let kurz = zeichen
-        .rsplit_once(protokoll::PFAD_TRENNER)
-        .map_or(zeichen.as_str(), |(_, k)| k)
+        .strip_prefix(gruppe.as_str())
+        .and_then(|k| k.strip_prefix(protokoll::PFAD_TRENNER))
+        .unwrap_or(zeichen.as_str())
         .to_owned();
     let offen = menue.read().as_ref() == Some(&g);
     let meldung = einheitfehler.read().get(&g).cloned();
     let bereich_text =
         lesen::bereich_text(grenzen, info.as_ref().map_or("", |i| i.einheit.as_str()));
     let rollentitel = t!(
-        format!("Rolle: {}. Klicken zum Ändern.", wahl.name()),
-        format!("Role: {}. Click to change.", wahl.name())
+        format!("{}\nKlicken zum Ändern.", wahl.erklaerung()),
+        format!("{}\nClick to change.", wahl.erklaerung())
     );
     rsx! {
-        div { class: klasse(wahl, falsch),
+        div { class: if gewaehlt { format!("{} gewaehlt", klasse(wahl, falsch)) } else { klasse(wahl, falsch).to_owned() },
+            onmounted: move |e| knoten.set(Some(e.data())),
             onmouseenter: {
                 let g = g.clone();
                 move |_| hervor.set(Some(Hervor::Groesse(g.clone())))
@@ -505,6 +542,7 @@ fn Zeile(
                         button {
                             r#type: "button",
                             class: if r == wahl { "klein aktiv" } else { "klein" },
+                            title: r.erklaerung(),
                             onclick: {
                                 let (g, v) = (g.clone(), vorschlag.clone());
                                 let mut menue = menue;
@@ -523,7 +561,7 @@ fn Zeile(
                     button {
                         r#type: "button",
                         class: "klein entfernen",
-                        title: t!("aus der Frage nehmen", "remove from the question"),
+                        title: t!("Aus der Frage nehmen: Die Größe spielt in dieser Frage keine Rolle mehr.", "Remove from the question: the quantity plays no part in this question any more."),
                         onclick: {
                             let g = g.clone();
                             let mut menue = menue;

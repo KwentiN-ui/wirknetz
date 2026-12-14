@@ -91,6 +91,16 @@ impl Default for Kamera {
 }
 
 impl Kamera {
+    /// Die Kamera des Ebenenbilds mit `versatz` und `zoom` (im [`Zoombereich::EBENE`]).
+    #[must_use]
+    pub fn gesetzt(versatz: Schirmpunkt, zoom: f64) -> Self {
+        Self {
+            versatz,
+            zoom: Zoombereich::EBENE.begrenzt(zoom),
+            bereich: Zoombereich::EBENE,
+        }
+    }
+
     /// Der Zoom.
     #[must_use]
     pub const fn zoom(self) -> f64 {

@@ -89,6 +89,21 @@ pub struct GroesseInfo {
     /// (`quantity x0 [m] = x(0)`): Für sie ist die Größe eine Randbedingung.
     #[serde(default)]
     pub randbedingung_fuer: Vec<GroesseName>,
+    /// Ein Glied eines Anschlusses mit Art (`a.s` von `port a: Flange`): Einheit, Bereich
+    /// und Beschreibung kommen aus der Art, außen zeigt das Teil nur den Anschluss `a`.
+    #[serde(default)]
+    pub glied_von: Option<Box<Gliedvon>>,
+}
+
+/// Der Anschluss mit Art, zu dem eine Größe als Glied gehört.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gliedvon {
+    /// Der Anschluss (`a`).
+    pub anschluss: String,
+    /// Seine Art (`Flange`).
+    pub art: String,
+    /// Alle Glieder des Anschlusses mit vollem Namen (`a.s`, `a.F`).
+    pub glieder: Vec<GroesseName>,
 }
 
 /// Die Rolle einer Größe für Verläufe (Konzept `konzept_dgl.md`).

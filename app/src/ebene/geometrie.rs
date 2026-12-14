@@ -110,6 +110,8 @@ impl Linienart {
 /// Eine gezeichnete Verbindung: ihre Enden (Nummern der Knoten) und ihr Linienzug.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Linie {
+    /// Nummer der Verbindung in der Lage.
+    pub nr: usize,
     /// Erstes Ende.
     pub a: usize,
     /// Zweites Ende.
@@ -144,7 +146,8 @@ pub fn zug(punkte: &[Lagepunkt]) -> String {
 pub fn linien(lage: &Ebenenlage) -> Vec<Linie> {
     lage.verbindungen
         .iter()
-        .filter_map(|v| {
+        .enumerate()
+        .filter_map(|(nr, v)| {
             let a = lage.knoten(v.a)?;
             let b = lage.knoten(v.b)?;
             let (pa, pb) =
@@ -169,6 +172,7 @@ pub fn linien(lage: &Ebenenlage) -> Vec<Linie> {
                 _ => None,
             };
             Some(Linie {
+                nr,
                 a: v.a.stelle(),
                 b: v.b.stelle(),
                 art: Linienart::von(&v.art),
@@ -330,23 +334,24 @@ pub fn innen(lage: &Ebenenlage) -> Vec<bool> {
 
 /// Die Farbe einer Anschlussart nach ihrem Namen: Translation grün, Rotation grau,
 /// Elektrik blau, Thermik rot, Fluid hellblau, Werkstoff braun; jede andere bekommt einen
-/// festen Farbton aus ihrem Namen.
+/// festen Farbton aus ihrem Namen. Gibt einen CSS-Wert mit Variablen zurück (hell/dunkel
+/// in `app/stil/app.css`); taugt darum nur für `style`, nicht für SVG-Attribute.
 #[must_use]
 pub fn artfarbe(name: &str) -> String {
     let klein = name.to_lowercase();
     let hat = |teile: &[&str]| teile.iter().any(|t| klein.contains(t));
     let fest = if hat(&["rot", "dreh", "shaft", "welle"]) {
-        Some("#7a7f87")
+        Some("var(--art-rotation)")
     } else if hat(&["flange", "transl", "mech"]) {
-        Some("#2e9a4b")
+        Some("var(--art-translation)")
     } else if hat(&["pin", "elec", "elektr"]) {
-        Some("#2a6fdb")
+        Some("var(--art-elektrik)")
     } else if hat(&["heat", "therm", "waerme", "wärme"]) {
-        Some("#d23c3c")
+        Some("var(--art-waerme)")
     } else if hat(&["fluid", "hydr", "pneu"]) {
-        Some("#3fb6e0")
+        Some("var(--art-fluid)")
     } else if hat(&["material", "werkstoff"]) {
-        Some("#8b5a2b")
+        Some("var(--art-werkstoff)")
     } else {
         None
     };
@@ -356,7 +361,7 @@ pub fn artfarbe(name: &str) -> String {
                 .bytes()
                 .fold(17u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)))
                 % 360;
-            format!("hsl({ton}, 55%, 42%)")
+            format!("hsl({ton}, 55%, var(--art-hell))")
         },
         str::to_owned,
     )

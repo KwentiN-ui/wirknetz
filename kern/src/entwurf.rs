@@ -72,6 +72,14 @@ pub enum Entwurf {
         /// gleichgesetzt ist.
         uebergaben: Vec<(String, String)>,
     },
+    /// Ein Anschluss mit Art im Baustein: `port name: Art` ([`crate::anschlussart`]).
+    /// Liegt die Art in einer anderen Datei, holt [`Quelltext::fuege_teil_ein`] sie mit.
+    Anschluss {
+        /// Name des Anschlusses.
+        name: String,
+        /// Die Anschlussart.
+        art: String,
+    },
     /// Ein Punkt: ein benannter Satz von Werten und gewählten Zeilen, etwa aus allen
     /// Werten einer Lösung. Punkte stehen nur auf der obersten Ebene einer Datei und
     /// liegen nicht im Bild. Einzelne Werte eines bestehenden Punkts ändert
@@ -134,7 +142,7 @@ impl Entwurf {
     #[must_use]
     pub fn art(&self) -> Option<Bildart> {
         match self {
-            Self::Groesse(_) | Self::Lauf { .. } => Some(Bildart::Groesse),
+            Self::Groesse(_) | Self::Lauf { .. } | Self::Anschluss { .. } => Some(Bildart::Groesse),
             Self::Abhaengigkeit { .. } | Self::Nachweis { .. } | Self::Formel { .. } => {
                 Some(Bildart::Block)
             }
@@ -149,7 +157,7 @@ impl Entwurf {
     #[must_use]
     pub fn elementart(&self) -> Elementart {
         match self {
-            Self::Groesse(_) | Self::Lauf { .. } => Elementart::Groesse,
+            Self::Groesse(_) | Self::Lauf { .. } | Self::Anschluss { .. } => Elementart::Groesse,
             Self::Abhaengigkeit { .. } | Self::Nachweis { .. } | Self::Formel { .. } => {
                 Elementart::Block
             }
@@ -169,6 +177,7 @@ impl Entwurf {
             | Self::Nachweis { name, .. }
             | Self::Formel { name, .. }
             | Self::Teil { name, .. }
+            | Self::Anschluss { name, .. }
             | Self::Punkt { name, .. }
             | Self::Katalog { name, .. }
             | Self::Auswahl { name, .. } => name,
@@ -216,6 +225,7 @@ impl Entwurf {
                 };
                 format!("part {}: {}{klammer}", name.trim(), baustein.trim())
             }
+            Self::Anschluss { name, art } => format!("port {}: {}", name.trim(), art.trim()),
             Self::Punkt {
                 name,
                 werte,

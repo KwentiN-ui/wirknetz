@@ -81,6 +81,7 @@ mod punkte;
 mod symbol;
 mod teile;
 mod umbau;
+mod verweise;
 mod werkzeug;
 pub use katalog::{Katalogzeile, Wahlort, Wahlstelle, Zeilenort, Zeilenverlust};
 pub use punkte::{Beispieluebernahme, Punktaenderung};
@@ -89,6 +90,7 @@ pub use teile::{Eingesetzt, Getrennt, Teilgroesse, Verbindung, Verbunden};
 pub use umbau::{
     Aufgeloest, Bereichsverlust, Umbaufehler, Umbauhindernis, Umbaunamen, Zusammengefasst,
 };
+pub use verweise::Mitgenommen;
 
 /// Art eines Elements im Quelltext, nach seinem Schlüsselwort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -418,6 +418,22 @@ impl crate::Bestand {
         Ok(self.fragen_von(&anfrage.datei, datei, geladen.modell()))
     }
 
+    /// Was [`protokoll::Befehl::FragenAufraeumen`] aus den gespeicherten Fragen von `datei`
+    /// nähme (je Eintrag Frage und Name), ohne etwas zu ändern; leer bei einer unbekannten
+    /// Datei oder einem Text mit Lesefehlern.
+    #[must_use]
+    pub fn aufzuraeumen(&self, datei: &DateiPfad) -> Vec<(String, String)> {
+        let texte = self.texte();
+        let Some(text) = texte.get(datei).copied() else {
+            return Vec::new();
+        };
+        let wurzel = Ordnerquelle {
+            ordner: "",
+            texte: &texte,
+        };
+        Quelltext::lies_in(datei.als_str(), text, &wurzel).raeume_fragen()
+    }
+
     /// Die gespeicherten Fragen von `datei` aus ihrem guten Modell. Vorschläge nur, wenn
     /// der Text der Datei das Modell ergab (ohne eigenen Fehler), sonst passen die Stellen
     /// nicht.

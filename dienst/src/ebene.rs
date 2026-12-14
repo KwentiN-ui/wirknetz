@@ -203,6 +203,24 @@ fn teilanschluesse<E: Ebene>(
     liste
 }
 
+/// Der eigene Anschluss mit Art (`port a: Flange`), dessen Glied die Größe `g` ist.
+fn glied_von<E: Ebene>(netz: &Modell<E>, g: GroesseId<E>) -> Option<Box<protokoll::Gliedvon>> {
+    let b = netz
+        .buendel()
+        .iter()
+        .find(|b| b.teil().is_none() && b.glieder().contains(&g))?;
+    Some(Box::new(protokoll::Gliedvon {
+        anschluss: b.name().to_owned(),
+        art: b.art().name().to_owned(),
+        glieder: b
+            .glieder()
+            .iter()
+            .filter_map(|x| netz.name(*x))
+            .map(GroesseName::neu)
+            .collect(),
+    }))
+}
+
 /// Die Anschlüsse mit Art des Teils `t`: Name im Baustein (`a`) und Bündel.
 fn teilbuendel<'n, E: Ebene>(
     netz: &'n Modell<E>,
@@ -475,6 +493,7 @@ fn zeichne<E: Ebene>(
                     lauf,
                     formel,
                     randbedingung_fuer: crate::text::randbedingung_der_formel(netz, g),
+                    glied_von: glied_von(netz, g),
                     ..groesse_angaben(groesse, Herkunft::direkt(groesse.name()))
                 }),
                 zeilen: z,
@@ -680,10 +699,23 @@ fn verbindungen<E: Ebene>(
     // (`s1.n`): die Linie endet an ihrem Platz.
     let art_zu = |g: GroesseId<E>, j: usize| {
         let platz = match (&roh.get(j).map(|r| &r.element), netz.name(g)) {
-            (Some(Ebenenelement::Teil { name, .. }), Some(voll)) => voll
+            // Ein Glied eines Anschlusses mit Art (`r.n.v`): die Linie endet am Platz des
+            // Anschlusses `n`.
+            (
+                Some(Ebenenelement::Teil {
+                    name, anschluesse, ..
+                }),
+                Some(voll),
+            ) => voll
                 .strip_prefix(name.als_str())
                 .and_then(|r| r.strip_prefix(protokoll::PFAD_TRENNER))
-                .filter(|r| !r.contains(protokoll::PFAD_TRENNER))
+                .and_then(|r| match r.split_once(protokoll::PFAD_TRENNER) {
+                    None => Some(r),
+                    Some((vorn, _)) => anschluesse
+                        .iter()
+                        .any(|a| a.name == vorn && a.art.is_some())
+                        .then_some(vorn),
+                })
                 .map(str::to_owned),
             _ => None,
         };
@@ -829,6 +861,8 @@ pub(crate) struct Gelegt {
     abzweige: Vec<protokoll::Abzweig>,
     /// Je Element die Plätze am Rand (nur bei Teilen).
     plaetze: Vec<Vec<protokoll::Platzlage>>,
+    /// Je Element die Drehung seines Symbols.
+    drehungen: Vec<protokoll::Drehung>,
     breite: f64,
     hoehe: f64,
 }
@@ -876,9 +910,11 @@ fn lege_ebene<E: Ebene>(
                 Ebenenelement::Teil {
                     anschluesse,
                     symbol,
+                    baustein,
                     ..
                 } => Form::Teil(Teilform {
                     symbol: symbol.is_some(),
+                    baustein: baustein.als_str().to_owned(),
                     plaetze: anschluesse
                         .iter()
                         .map(|a| Platzform {
@@ -958,6 +994,7 @@ fn lege_ebene<E: Ebene>(
         wege: a.wege,
         abzweige,
         plaetze: a.plaetze,
+        drehungen: a.drehungen,
         breite: a.breite,
         hoehe: a.hoehe,
     }
@@ -1080,6 +1117,7 @@ fn inhalt<E: Ebene>(
             kasten: *kasten,
             zeilen: r.zeilen,
             plaetze: gelegt.plaetze.get(i).cloned().unwrap_or_default(),
+            drehung: gelegt.drehungen.get(i).copied().unwrap_or_default(),
         });
     }
     let nummer = |i: usize| nr.get(i).copied().flatten();
@@ -1356,7 +1394,8 @@ fn nachweise_in_teilen(
         .collect()
 }
 
-/// Werte der Größen in Teilen, die Blöcke der Ebene verwenden, für die Verwendung `pfad`.
+/// Werte der Größen in Teilen, die Blöcke der Ebene verwenden, an Plätzen und in Symbolen
+/// stehen oder die die Frage nennt, für die Verwendung `pfad`.
 fn in_teilen(
     modell: &Modell,
     inhalt: &Ebeneninhalt,
@@ -1404,6 +1443,25 @@ fn in_teilen(
                     .map_or_else(|| voll.clone(), ToString::to_string);
                 (GroesseName::neu(voll), frage)
             }));
+        // Dazu jede Größe im Teil (in allen Tiefen), die die Frage nennt: Das Bild zeigt ihre
+        // Rolle am Teil.
+        let vorne_hier = format!("{}{}", name.als_str(), protokoll::PFAD_TRENNER);
+        let vorne = if pfad.als_str().is_empty() {
+            vorne_hier.clone()
+        } else {
+            format!("{pfad}{}{vorne_hier}", protokoll::PFAD_TRENNER)
+        };
+        let mut genannt: Vec<&str> = werte
+            .bekannt
+            .keys()
+            .chain(werte.gesucht.keys())
+            .filter_map(|g| g.strip_prefix(vorne.as_str()))
+            .collect();
+        genannt.sort_unstable();
+        let neu = neu.chain(genannt.into_iter().map(|i| {
+            let hier = format!("{vorne_hier}{i}");
+            (GroesseName::neu(hier.clone()), hier)
+        }));
         for n in neu {
             if !namen.iter().any(|(m, _)| *m == n.0) {
                 namen.push(n);
@@ -1897,7 +1955,16 @@ impl Bestand {
                     aus: Some(pfad.clone()),
                     beschreibung: String::new(),
                     symbol: symbolbild(b),
+                    anschlussart: None,
                 });
+            }
+            for art in m.anschlussarten() {
+                if genutzte_datei(pfad, m, art.stelle().name.datei.nummer()) != *pfad
+                    || liste.iter().any(|w| w.name.als_str() == art.name())
+                {
+                    continue;
+                }
+                liste.push(artwahl(art, Some(pfad.clone())));
             }
         }
         // Die Beschreibung aus dem Text der Datei, in der der Baustein steht.
@@ -1975,13 +2042,45 @@ fn einsetzbar(
                 aus: (datei != *ort).then_some(datei),
                 beschreibung: String::new(),
                 symbol: symbolbild(b),
+                anschlussart: None,
             }
         })
         .collect();
+    // Die Anschlussarten: einsetzbar als `port` in einem Baustein.
+    liste.extend(modell.anschlussarten().iter().map(|art| {
+        let datei = genutzte_datei(gelesen, modell, art.stelle().name.datei.nummer());
+        artwahl(art, (datei != *ort).then_some(datei))
+    }));
     liste.sort_by(|a, b| {
         (a.aus.is_some(), a.name.als_str()).cmp(&(b.aus.is_some(), b.name.als_str()))
     });
     liste
+}
+
+/// Eine Anschlussart als Eintrag der Bibliothek (Beschreibung trägt
+/// `Bestand::mit_weiteren` nach).
+fn artwahl(
+    art: &wirknetz_kern::anschlussart::Anschlussart,
+    aus: Option<DateiPfad>,
+) -> protokoll::Bausteinwahl {
+    protokoll::Bausteinwahl {
+        name: BausteinName::neu(art.name()),
+        anschluesse: Vec::new(),
+        aus,
+        beschreibung: String::new(),
+        symbol: None,
+        anschlussart: Some(
+            art.glieder()
+                .iter()
+                .map(|g| protokoll::Artglied {
+                    name: g.name().to_owned(),
+                    einheit: g.groesse().einheit().to_owned(),
+                    fluss: g.ist_fluss(),
+                    beschreibung: g.groesse().beschreibung().unwrap_or_default().to_owned(),
+                })
+                .collect(),
+        ),
+    }
 }
 
 /// Die Kommentarzeilen direkt über der Kopfzeile `component name` in `text`, ohne `#` und

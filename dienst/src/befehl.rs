@@ -1224,16 +1224,80 @@ fn eins(
                 }
                 .into());
             }
+            // Ein Teil, das eine Formel nennt, die bleibt: sagen, welche es sind.
+            let mut formeln: Vec<String> = Vec::new();
+            let mut genannte: Vec<&str> = Vec::new();
+            for e in liste {
+                if let Some((Elementart::Teil, name)) = element(e) {
+                    let bleiben: Vec<String> = q
+                        .nennende_formeln(ebene, name)
+                        .into_iter()
+                        .map(|(art, n)| match art {
+                            Elementart::Groesse => format!("groesse:{n}"),
+                            _ => format!("block:{n}"),
+                        })
+                        .filter(|w| !liste.contains(w))
+                        .collect();
+                    if !bleiben.is_empty() {
+                        genannte.push(name);
+                    }
+                    for b in bleiben {
+                        if !formeln.contains(&b) {
+                            formeln.push(b);
+                        }
+                    }
+                }
+            }
+            if !formeln.is_empty() {
+                let namen: Vec<&str> = formeln
+                    .iter()
+                    .map(|w| w.split_once(':').map_or(w.as_str(), |(_, n)| n))
+                    .collect();
+                let (f, t) = (aufzaehlung(&namen), aufzaehlung(&genannte));
+                let mut alle = liste.clone();
+                alle.extend(formeln.iter().cloned());
+                return Err(Befehlsergebnis::Abgelehnt {
+                    grund: t!(
+                        format!("Die Formel von {f} nennt {t}: erst die Formel ändern oder sie mit entfernen."),
+                        format!("The formula of {f} names {t}: change the formula first or remove it as well.")
+                    ),
+                    meldungen: Vec::new(),
+                    vorschlaege: vec![Folgevorschlag {
+                        text: t!("mit entfernen", "remove together").to_owned(),
+                        befehl: Befehl::Entfernen(alle),
+                    }],
+                    zeige: formeln,
+                }
+                .into());
+            }
+            let mut mit = wirknetz_kern::quelltext::Mitgenommen::default();
             for e in liste {
                 let Some((art, name)) = element(e) else {
                     continue;
                 };
+                if matches!(
+                    art,
+                    Elementart::Teil
+                        | Elementart::Groesse
+                        | Elementart::Auswahl
+                        | Elementart::Katalog
+                ) && platz(&q, art, name, ebene).is_some()
+                {
+                    let m = q.entferne_verweise(ebene, name);
+                    mit.uebergaben.extend(m.uebergaben);
+                    mit.punktwerte.extend(m.punktwerte);
+                    mit.frageeintraege.extend(m.frageeintraege);
+                }
                 let Some(p) = platz(&q, art, name, ebene) else {
                     continue;
                 };
                 q.entferne(p).map_err(|f| aus_kern(&f))?;
             }
-            Ok(einzeln(q, None))
+            let mut a = einzeln(q, None);
+            if !mit.ist_leer() {
+                a.hinweis = mitgenommen_satz(&mit);
+            }
+            Ok(a)
         }
         Befehl::Anschluss { groessen, an } => {
             if !im_baustein && *an {
@@ -1254,6 +1318,69 @@ fn eins(
                 erste.get_or_insert_with(|| format!("groesse:{name}"));
             }
             Ok(einzeln(q, erste))
+        }
+        Befehl::AnschlussAnlegen {
+            art,
+            name,
+            datei: artdatei,
+        } => {
+            if !im_baustein {
+                return Err(abgelehnt(t!(
+                    format!(
+                        "Ein Anschluss der Art {art} gehört in einen Baustein: Öffne dessen Ebene (oder lege mit „+ Block“ und „Zu Baustein“ einen an) und setze ihn dort ein."
+                    ),
+                    format!(
+                        "A connector of kind {art} belongs in a component: open its level (or make one with “+ Block” and “To component”) and insert it there."
+                    )
+                )));
+            }
+            let wunsch = name.trim();
+            let name = if wunsch.is_empty() {
+                ('a'..='z')
+                    .map(String::from)
+                    .find(|n| {
+                        q.freier_name(ebene, Elementart::Groesse, n).as_deref() == Some(n.as_str())
+                    })
+                    .unwrap_or_else(|| "p".to_owned())
+            } else {
+                wunsch.to_owned()
+            };
+            let name = q
+                .freier_name(ebene, Elementart::Groesse, &name)
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("„{name}“ ist kein gültiger Name"),
+                        format!("“{name}” is not a valid name")
+                    ))
+                })?;
+            let wurzel = Ordnerquelle { ordner: "", texte };
+            let entwurf = Entwurf::Anschluss {
+                name: name.clone(),
+                art: art.clone(),
+            };
+            let ziel = artdatei.as_ref().unwrap_or(datei);
+            let eingesetzt = q
+                .fuege_teil_ein(ebene, &entwurf, ziel.als_str(), &wurzel)
+                .map_err(|f| aus_kern(&f))?;
+            let mut a = einzeln(q, None);
+            let mut saetze = vec![t!(
+                format!(
+                    "{name} ist ein Anschluss der Art {art}, ein Platz am Rand jedes Teils. Seine Glieder heißen {name}.… und stehen in den Formeln des Bausteins zur Verfügung."
+                ),
+                format!(
+                    "{name} is a connector of kind {art}, a place at the edge of every part. Its members are called {name}.… and can be used in the component's formulas."
+                )
+            )];
+            if let Some(n) = eingesetzt.nutze {
+                saetze.push(t!(
+                    format!("Dazu holt die Zeile import \"{n}\" am Dateianfang die Art {art}."),
+                    format!(
+                        "The line import \"{n}\" at the start of the file now gets kind {art}."
+                    )
+                ));
+            }
+            a.hinweis = saetze.join(" ");
+            Ok(a)
         }
         Befehl::TeilAnlegen {
             baustein,
@@ -1857,6 +1984,21 @@ fn eins(
             q.setze_frage(&entwurf).map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("frage:{wunsch}"))))
         }
+        Befehl::FragenAufraeumen => {
+            if im_baustein {
+                return Err(abgelehnt(t!(
+                    "Fragen stehen auf der obersten Ebene einer Datei.",
+                    "Questions are on the top level of a file."
+                )));
+            }
+            let weg = q.raeume_fragen();
+            if weg.is_empty() {
+                return Err(Befehlsergebnis::Unveraendert.into());
+            }
+            let mut a = einzeln(q, None);
+            a.hinweis = aufgeraeumt_satz(&weg);
+            Ok(a)
+        }
         Befehl::Ersetzen {
             zeile,
             spalte,
@@ -2242,6 +2384,56 @@ fn entfernen_angebot(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<F
         text: format!("{name} entfernen"),
         befehl: Befehl::Entfernen(vec![format!("groesse:{name}")]),
     })
+}
+
+/// Was aus den gespeicherten Fragen genommen wurde, als Satz je Frage.
+fn aufgeraeumt_satz(weg: &[(String, String)]) -> String {
+    let mut fragen: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (frage, name) in weg {
+        match fragen.iter_mut().find(|(f, _)| f == frage) {
+            Some((_, namen)) => namen.push(name),
+            None => fragen.push((frage, vec![name])),
+        }
+    }
+    fragen
+        .into_iter()
+        .map(|(frage, namen)| {
+            let liste = namen.join(", ");
+            t!(
+                format!("Aus der gespeicherten Frage {frage} entfernt: {liste}."),
+                format!("Removed from saved question {frage}: {liste}.")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Was beim Entfernen mitging, als Satz.
+fn mitgenommen_satz(m: &wirknetz_kern::quelltext::Mitgenommen) -> String {
+    let mut teile: Vec<String> = Vec::new();
+    for (teil, innen) in &m.uebergaben {
+        teile.push(t!(
+            format!("die Übergabe {teil}.{innen}"),
+            format!("the binding {teil}.{innen}")
+        ));
+    }
+    for (punkt, name) in &m.punktwerte {
+        teile.push(t!(
+            format!("{name} im Punkt {punkt}"),
+            format!("{name} in point {punkt}")
+        ));
+    }
+    for (frage, name) in &m.frageeintraege {
+        teile.push(t!(
+            format!("{name} in der Frage {frage}"),
+            format!("{name} in question {frage}")
+        ));
+    }
+    let liste = aufzaehlung(&teile.iter().map(String::as_str).collect::<Vec<_>>());
+    t!(
+        format!("Mit entfernt: {liste}."),
+        format!("Also removed: {liste}.")
+    )
 }
 
 fn groessen_nutzer(q: &Quelltext, ebene: Option<&str>, name: &str) -> Vec<String> {

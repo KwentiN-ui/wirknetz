@@ -56,13 +56,25 @@ impl Karte {
         let datei = kopf
             .einsetzbar
             .iter()
-            .find(|w| w.name.als_str() == baustein)
+            .find(|w| !w.ist_anschlussart() && w.name.als_str() == baustein)
             .and_then(|w| w.aus.clone())
             .unwrap_or_else(|| kopf.datei.clone());
         Ziel {
             datei,
             ebene: Ebenenwahl::Baustein(protokoll::BausteinName::neu(baustein)),
         }
+    }
+
+    /// Die Anschlussarten, die sich in dieser Ebene als `port` einsetzen lassen.
+    #[must_use]
+    pub fn anschlussarten(&self) -> Vec<protokoll::Bausteinwahl> {
+        self.b()
+            .kopf
+            .einsetzbar
+            .iter()
+            .filter(|w| w.ist_anschlussart())
+            .cloned()
+            .collect()
     }
 
     /// Ob die Ebene ein Baustein ist.
@@ -254,6 +266,62 @@ fn Leer(karte: Karte) -> Element {
             p { class: "rest", {t!("Wähle ein Element im Bild der Ebene.", "Pick an element in the level picture.")} }
         }
         if let Some(t) = bilanz { p { class: "bilanz", "{t}" } }
+        if karte.im_baustein() && !punkte {
+            NeuerArtanschluss { karte: karte.clone() }
+        }
+    }
+}
+
+/// In der Ebene eines Bausteins: einen Anschluss mit Art (`port a: Flange`) anlegen, die
+/// Art aus allen, die das Projekt und die Bibliotheken kennen.
+#[component]
+fn NeuerArtanschluss(karte: Karte) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let arten = karte.anschlussarten();
+    let mut gewaehlt = use_signal(String::new);
+    let name = use_signal(String::new);
+    if arten.is_empty() {
+        return rsx! {};
+    }
+    let schluessel = |w: &protokoll::Bausteinwahl| {
+        format!(
+            "{}|{}",
+            w.aus.as_ref().map(ToString::to_string).unwrap_or_default(),
+            w.name
+        )
+    };
+    let jetzt = gewaehlt();
+    let wahl = arten
+        .iter()
+        .find(|w| schluessel(w) == jetzt)
+        .or_else(|| arten.first())
+        .cloned();
+    rsx! {
+        div { class: "eigenschaft-feld artanschluss-neu",
+            title: t!("Ein Anschluss mit Art bündelt Größen (etwa Weg und Kraft eines Flange): Teile verbinden ihn mit einer Linie, Flüsse summieren sich im Knoten zu null.", "A connector with a kind bundles quantities (e.g. position and force of a Flange): parts connect it with one line, flows sum to zero at the node."),
+            span { {t!("Anschluss mit Art", "Connector")} }
+            div { class: "artanschluss-zeile",
+                select {
+                    onchange: move |e| gewaehlt.set(e.value()),
+                    for w in arten.iter() {
+                        option { value: "{schluessel(w)}", selected: wahl.as_ref() == Some(w),
+                            title: w.aus.as_ref().map(ToString::to_string).unwrap_or_default(),
+                            "{w.name}"
+                        }
+                    }
+                }
+                crate::feld::Eingabefeld { wert: name, class: "mono artanschluss-name", platzhalter: t!("Name (a)", "name (a)") }
+                button { r#type: "button",
+                    disabled: wahl.is_none(),
+                    onclick: move |_| {
+                        if let Some(w) = &wahl {
+                            crate::ebene::aktion::anschluss_anlegen(fenster, w.name.als_str(), w.aus.clone(), &name.peek());
+                        }
+                    },
+                    {t!("Anlegen", "Add")}
+                }
+            }
+        }
     }
 }
 
@@ -262,7 +330,6 @@ fn Leer(karte: Karte) -> Element {
 fn Mehrfach(karte: Karte, gewaehlt: Vec<Gewaehlt>) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let n = gewaehlt.len();
-    let wahl: Vec<String> = gewaehlt.iter().filter_map(Gewaehlt::als_wahl).collect();
     let groessen: Vec<String> = gewaehlt
         .iter()
         .filter_map(|g| match g {
@@ -274,7 +341,6 @@ fn Mehrfach(karte: Karte, gewaehlt: Vec<Gewaehlt>) -> Element {
     let anschluesse = karte.im_baustein() && k > 0;
     let (an, ab) = (groessen.clone(), groessen);
     let (k1, k2) = (karte.clone(), karte.clone());
-    let weg = wahl.clone();
     rsx! {
         div { class: "bearbeiten",
             p { strong { {t!(format!("{n} Elemente gewählt"), format!("{n} elements chosen"))} } }
@@ -300,7 +366,7 @@ fn Mehrfach(karte: Karte, gewaehlt: Vec<Gewaehlt>) -> Element {
                 }
             }
             button { r#type: "button", class: "entfernen",
-                onclick: move |_| fuehre(fenster, &karte, Befehl::Entfernen(weg.clone()), t!("Entfernt (Strg+Z holt alles zurück)", "Removed (Ctrl+Z brings everything back)")),
+                onclick: move |_| { let _ = crate::ebene::aktion::loeschen(fenster); },
                 {t!(format!("{n} entfernen"), format!("remove {n}"))}
             }
         }
@@ -311,6 +377,9 @@ fn Mehrfach(karte: Karte, gewaehlt: Vec<Gewaehlt>) -> Element {
 /// was im Text steht.
 #[component]
 fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
+    if let Gewaehlt::Kante(k) = &gewaehlt {
+        return rsx! { Kantenkarte { karte, kante: k.clone() } };
+    }
     let Some(k) = karte.knoten(&gewaehlt).cloned() else {
         let name = gewaehlt.als_wahl().unwrap_or_default();
         return rsx! {
@@ -328,7 +397,11 @@ fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
     let formular = match &k.element {
         Ebenenelement::Groesse(g) => rsx! {
             super::groesse::BauSatz { karte: karte.clone(), name: g.name.to_string() }
-            super::groesse::GroesseBearbeiten { karte: karte.clone(), g: g.clone() }
+            if let Some(v) = &g.glied_von {
+                super::groesse::GliedEinesAnschlusses { von: (**v).clone(), g: g.clone() }
+            } else {
+                super::groesse::GroesseBearbeiten { karte: karte.clone(), g: g.clone() }
+            }
         },
         Ebenenelement::Block(b) => rsx! {
             super::block::BlockBearbeiten { karte: karte.clone(), blk: b.clone(), zeilen: k.zeilen }
@@ -421,7 +494,14 @@ fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
                     {zeile(t!("Einheit", "Unit"), g.einheit.clone())}
                     {zeile(t!("Bereich", "Range"), bereich)}
                     {zeile(t!("Wertemenge", "Value set"), menge_text(&g.menge, g.wertart))}
-                    if g.anschluss { {zeile(t!("Anschluss", "Port"), t!("ja, am Rand jedes Teils", "yes, at the edge of every part").to_owned())} }
+                    if let Some(v) = &g.glied_von {
+                        {zeile(t!("Anschluss", "Port"), t!(
+                            format!("Teil von Anschluss {} ({})", v.anschluss, v.art),
+                            format!("part of port {} ({})", v.anschluss, v.art)
+                        ))}
+                    } else if g.anschluss {
+                        {zeile(t!("Anschluss", "Port"), t!("ja, am Rand jedes Teils", "yes, at the edge of every part").to_owned())}
+                    }
                     {zeile(titel_zeilen, zeilen)}
                 }
             }
@@ -648,6 +728,61 @@ pub fn Feld(
                         los.call(());
                     }
                 },
+            }
+        }
+    }
+}
+
+/// Eine Linie gewählt: was sie verbindet, was sie bedeutet, und lösen (oder wo man sie
+/// ändert, wenn sie aus einer Formel folgt).
+#[component]
+fn Kantenkarte(karte: Karte, kante: crate::auswahl::Kante) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let titel = crate::ebene::kante::titel(&kante);
+    let bedeutung = crate::ebene::kante::bedeutung(&kante);
+    let fehlt = karte
+        .0
+        .0
+        .gewaehlte_kanten(&crate::auswahl::Auswahl::nur(Gewaehlt::Kante(
+            kante.clone(),
+        )))
+        .is_empty();
+
+    if fehlt {
+        return rsx! {
+            p { class: "rest", {t!("Diese Verbindung gibt es nicht mehr.", "This connection no longer exists.")} }
+        };
+    }
+    let enden = [kante.a.as_ref().clone(), kante.b.as_ref().clone()];
+    rsx! {
+        div { class: "bearbeiten",
+            p { strong { {t!("Verbindung", "Connection")} } " " code { "{titel}" } }
+            p { class: "rest", "{bedeutung}" }
+            match crate::ebene::kante::loesen(&kante) {
+                Ok(_) => rsx! {
+                    button { r#type: "button", class: "entfernen",
+                        title: t!("Nimmt die Verbindung aus dem Text (Entf)", "Removes the connection from the text (Del)"),
+                        onclick: move |_| { let _ = crate::ebene::aktion::loeschen(fenster); },
+                        {t!("Verbindung lösen", "Remove connection")}
+                    }
+                },
+                Err(grund) => rsx! { p { class: "rest", "{grund}" } },
+            }
+            p { class: "rest kantenenden",
+                {t!("Enden: ", "Ends: ")}
+                for (i, g) in enden.into_iter().enumerate() {
+                    if i > 0 { ", " }
+                    button { r#type: "button", class: "link",
+                        onclick: {
+                            let g = g.clone();
+                            move |_| {
+                                let mut a = fenster.auswahl;
+                                a.set(crate::auswahl::Auswahl::nur(g.clone()));
+                            }
+                        },
+                        {g.als_wahl().and_then(|w| w.split_once(':').map(|(_, n)| n.to_owned())).unwrap_or_default()}
+                    }
+                }
             }
         }
     }

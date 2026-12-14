@@ -15,6 +15,7 @@ use protokoll::{
 };
 
 use super::Fragelage;
+use super::zustand::Rollenwahl;
 use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
 use crate::auswahl::Gewaehlt;
 use crate::ebene::{Ebenenansicht, Ebenenort, Knotenwerte};
@@ -290,7 +291,7 @@ fn Schnellwahl() -> Element {
     match gewaehlt {
         Gewaehlt::Groesse(g) => {
             let name = GroesseName::neu(werte::voll(ort.as_ref(), g.als_str()));
-            let rolle = stand.eintrag(&name).map(|e| e.rolle.clone());
+            let wahl = stand.wahl(&name);
             // Ein Wert für „bekannt“: was die Größe zuletzt bekam.
             let zwischen = match &*z.rechnung.ergebnis.read() {
                 Abfrage::Da(Some(bild)) => wert_von(bild, ort.as_ref(), &g),
@@ -306,18 +307,38 @@ fn Schnellwahl() -> Element {
                     });
                 }
             };
+            let gesucht = wahl == Some(Rollenwahl::Gesucht);
+            let bekannt = matches!(
+                wahl,
+                Some(
+                    Rollenwahl::Bekannt
+                        | Rollenwahl::Konstant
+                        | Rollenwahl::Bereich
+                        | Rollenwahl::Streut
+                )
+            );
+            // Konstant, Bereich und streuend sind Arten von bekannt: Der Knopf nennt die Art.
+            let bekannt_text = match wahl {
+                Some(w) if bekannt => format!("▶ {}", w.name()),
+                _ => t!("▶ bekannt", "▶ known").to_owned(),
+            };
+            let klasse = |an: bool| if an { "klein aktiv" } else { "klein" };
             rsx! {
-                span { class: "schnellwahl",
+                span { class: "schnellwahl", role: "group",
+                    title: t!("Rolle der gewählten Größe in der Frage", "Role of the selected quantity in the question"),
                     span { class: "zeichen", "{g}" }
-                    if !matches!(rolle, Some(Rolle::Gesucht)) {
-                        button { r#type: "button", class: "klein", onclick: setze(Some(Rolle::Gesucht)), {t!("? gesucht", "? sought")} }
+                    button { r#type: "button", class: klasse(gesucht), aria_pressed: gesucht,
+                        title: Rollenwahl::Gesucht.erklaerung(),
+                        onclick: setze(Some(Rolle::Gesucht)), {t!("? gesucht", "? sought")} }
+                    button { r#type: "button", class: klasse(bekannt), aria_pressed: bekannt,
+                        title: wahl.filter(|_| bekannt).unwrap_or(Rollenwahl::Bekannt).erklaerung(),
+                        onclick: setze(Some(Rolle::Bekannt(zwischen.unwrap_or_default()))), "{bekannt_text}" }
+                    if wahl == Some(Rollenwahl::Frei) {
+                        button { r#type: "button", class: "klein aktiv", aria_pressed: true, title: Rollenwahl::Frei.erklaerung(), {Rollenwahl::Frei.name()} }
                     }
-                    if !matches!(rolle, Some(Rolle::Bekannt(_))) {
-                        button { r#type: "button", class: "klein", onclick: setze(Some(Rolle::Bekannt(zwischen.unwrap_or_default()))), {t!("▶ bekannt", "▶ known")} }
-                    }
-                    if rolle.is_some() {
-                        button { r#type: "button", class: "klein", onclick: setze(None), {t!("aus der Frage", "remove")} }
-                    }
+                    button { r#type: "button", class: klasse(wahl.is_none()), aria_pressed: wahl.is_none(),
+                        title: t!("Aus der Frage nehmen", "Remove from the question"),
+                        onclick: setze(None), {t!("✕ nicht in der Frage", "✕ not in the question")} }
                 }
             }
         }

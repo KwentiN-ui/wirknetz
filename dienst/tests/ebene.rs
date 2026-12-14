@@ -928,48 +928,19 @@ fn kleine_aenderung_laesst_das_bild_stehen() {
 
 const GLEICHSTROM: &str = include_str!("../../bibliothek/elektrik/gleichstrom.wn");
 
-/// Schaltplan: Die Spalten folgen den Seiten der Anschlüsse im Symbol. Der belastete
-/// Spannungsteiler steht als Leiter: r1 vor den drei parallelen Zweigen, die Quelle unter r1,
-/// die Masse rechts unten; jede Linie rechtwinklig, keine durch einen Kasten.
-#[test]
-fn schaltplan_folgt_den_seiten_der_anschluesse() {
-    let b = Bestand::aus_dateien([(p("gleichstrom.wn"), Quelle::Text(GLEICHSTROM.into()))]);
-    let bild = b
-        .ebene(&anfrage("gleichstrom.wn", Ebenenwahl::Oberste))
-        .unwrap();
-    let l = lage(&bild);
-    ohne_ueberdeckung(l);
-    let kasten = |teil: &str| {
-        l.knoten
-            .iter()
-            .find_map(|k| match &k.element {
-                Ebenenelement::Teil { name, .. } if name.als_str() == teil => Some(k.kasten),
-                _ => None,
-            })
-            .unwrap()
-    };
-    let mitte = |k: Kasten| k.x + k.breite / 2.0;
-    let (r1, r2, rl, inj, src, gnd) = (
-        kasten("r1"),
-        kasten("r2"),
-        kasten("rl"),
-        kasten("inj"),
-        kasten("src"),
-        kasten("gnd"),
-    );
-    for k in [rl, inj] {
-        assert!((mitte(k) - mitte(r2)).abs() < 0.5, "Zweige in einer Spalte");
-    }
-    assert!(
-        (mitte(src) - mitte(r1)).abs() < 0.5,
-        "Quelle in der Spalte von r1"
-    );
-    assert!(r1.x + r1.breite < r2.x && src.y > r1.y);
-    assert!(gnd.x > r2.x + r2.breite);
-    assert!(
-        [r2, rl, inj, src].iter().all(|k| gnd.y >= k.y),
-        "Masse unten"
-    );
+fn kasten_von(l: &Ebenenlage, teil: &str) -> (Kasten, protokoll::Drehung) {
+    l.knoten
+        .iter()
+        .find_map(|k| match &k.element {
+            Ebenenelement::Teil { name, .. } if name.als_str() == teil => {
+                Some((k.kasten, k.drehung))
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn rechtwinklig(l: &Ebenenlage) {
     for v in &l.verbindungen {
         for paar in v.weg.windows(2) {
             let [a, b] = paar else { continue };
@@ -980,4 +951,89 @@ fn schaltplan_folgt_den_seiten_der_anschluesse() {
             );
         }
     }
+}
+
+/// Schaltplan wie im Lehrbuch: Der belastete Spannungsteiler steht senkrecht, die Quelle
+/// links, r1 über den drei parallelen Zweigen, die Masse unter der unteren Schiene. Die
+/// Zweige sind gedreht, die Masse nicht; jede Linie rechtwinklig, keine durch einen Kasten.
+#[test]
+fn schaltplan_wie_im_lehrbuch() {
+    let b = Bestand::aus_dateien([(p("gleichstrom.wn"), Quelle::Text(GLEICHSTROM.into()))]);
+    let bild = b
+        .ebene(&anfrage("gleichstrom.wn", Ebenenwahl::Oberste))
+        .unwrap();
+    let l = lage(&bild);
+    ohne_ueberdeckung(l);
+    rechtwinklig(l);
+    let mitte = |k: Kasten| (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0);
+    let k = |n: &str| kasten_von(l, n);
+    let (src, r1, r2, rl, inj, gnd) = (k("src"), k("r1"), k("r2"), k("rl"), k("inj"), k("gnd"));
+    for (t, _) in [r1, r2, rl, inj] {
+        assert!(mitte(src.0).0 < mitte(t).0, "Quelle links");
+    }
+    for (_, d) in [src, r1, r2, rl, inj] {
+        assert_eq!(d.viertel % 2, 1, "Zweige senkrecht");
+    }
+    assert!(gnd.1.ist_keine(), "Masse ungedreht");
+    for (t, _) in [r2, rl, inj] {
+        assert!(
+            (mitte(t).1 - mitte(r2.0).1).abs() < 0.5,
+            "Zweige nebeneinander"
+        );
+        assert!(mitte(t).1 > mitte(r1.0).1, "unter r1");
+        assert!(gnd.0.y > t.y + t.hoehe, "Masse unten");
+    }
+    // Plätze oben und unten am gedrehten Symbol.
+    for kn in &l.knoten {
+        if !kn.drehung.ist_keine() && kn.drehung.viertel % 2 == 1 {
+            assert!(kn.plaetze.iter().all(|p| p.senkrecht));
+        }
+    }
+}
+
+/// Brücke mit Voltmeter (Quentins Modell): zwei Reihen parallel zur Quelle, die Masse am
+/// Pluspol. Das Voltmeter steht rechts; seine Linien enden an den Mittelknoten, die Plätze
+/// `n` der Teile nennen sie.
+#[test]
+fn bruecke_mit_voltmeter() {
+    let text = "\
+import \"@std/elektrik/gleichstrom.wn\": Resistor, VoltageSource, Ground
+part resistor: Resistor
+part resistor2: Resistor (p = resistor.n)
+part resistor3: Resistor (p = resistor.p)
+part resistor4: Resistor (p = resistor3.n, n = resistor2.n)
+part voltageSource: VoltageSource (p = resistor3.p, n = resistor4.n)
+part ground: Ground (p = voltageSource.p)
+quantity V_bruecke [V] = resistor.n.v - resistor3.n.v \"Voltmeter\"
+";
+    let b = Bestand::aus_dateien([(p("b.wn"), Quelle::Text(text.into()))]);
+    let bild = b.ebene(&anfrage("b.wn", Ebenenwahl::Oberste)).unwrap();
+    let l = lage(&bild);
+    ohne_ueberdeckung(l);
+    rechtwinklig(l);
+    let k = |n: &str| kasten_von(l, n).0;
+    let mx = |k: Kasten| k.x + k.breite / 2.0;
+    assert!(
+        (mx(k("resistor")) - mx(k("resistor2"))).abs() < 0.5,
+        "Reihe senkrecht"
+    );
+    assert!(
+        (mx(k("resistor3")) - mx(k("resistor4"))).abs() < 0.5,
+        "Reihe senkrecht"
+    );
+    assert!(mx(k("voltageSource")) < mx(k("resistor")), "Quelle links");
+    let voltmeter = l
+        .knoten
+        .iter()
+        .find(|k| matches!(&k.element, Ebenenelement::Groesse(_)))
+        .unwrap();
+    assert!(voltmeter.kasten.x > k("resistor4").x + 120.0);
+    let teilgroessen = l
+        .verbindungen
+        .iter()
+        .filter(
+            |v| matches!(&v.art, protokoll::Verbindungsart::Teilgroesse { innen } if innen == "n"),
+        )
+        .count();
+    assert_eq!(teilgroessen, 2, "{:?}", l.verbindungen);
 }
