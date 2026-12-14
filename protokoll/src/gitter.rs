@@ -232,6 +232,17 @@ pub enum Katalogaenderung {
         /// Die Größen der Spalten.
         spalten: Vec<String>,
     },
+    /// Einen Parametersatz aus Größen machen: eine Variantentabelle mit diesen Größen als
+    /// Spalten und einer ersten Zeile aus den Werten des Punkts; der Punkt wählt dann
+    /// diese Zeile statt die Werte einzeln zu nennen.
+    Parametersatz {
+        /// Wunschname; leer: der Dienst wählt einen.
+        name: String,
+        /// Die Größen der Spalten.
+        groessen: Vec<String>,
+        /// Der Punkt, dessen Werte die erste Zeile füllen; ohne: der erste Punkt.
+        punkt: Option<String>,
+    },
 }
 
 /// Höchstzahl der Größen und Auswahlen, bis zu der das Gitter alle als Zeilen zeigt.

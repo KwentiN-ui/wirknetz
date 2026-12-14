@@ -186,3 +186,35 @@ fn einfuegen_mit_namen_aendert_bekannte_und_legt_neue_an() {
     assert_eq!(w.zeilen[1].zellen[0].text, "205");
     assert_eq!(w.zeilen[2].zellen[1].text, "460");
 }
+
+#[test]
+fn parametersatz_nimmt_die_werte_des_punkts_und_der_punkt_waehlt_die_zeile() {
+    let text = "quantity F [N] 0.. \"Last\"\nquantity L [m] 0.. \"Länge\"\nquantity A [mm^2] 0.. \"Fläche\"\n\npoint P1: F = 1000[N], L = 1.5[m], A = 400[mm^2]\n";
+    let speicher = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(speicher.clone()),
+    );
+    let r = aendere(
+        &ord,
+        Katalogaenderung::Parametersatz {
+            name: "Last".to_owned(),
+            groessen: vec!["F".to_owned(), "L".to_owned()],
+            punkt: None,
+        },
+    );
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    let neu = speicher.0.lock().unwrap().get(&p("m.wn")).cloned().unwrap();
+    let l = tabellen(&ord);
+    let t = &l.tabellen[0];
+    assert_eq!(t.name, "Last", "{neu}");
+    assert_eq!(t.zeilen[0].name, "P1", "{neu}");
+    // Die Einheit steht im Kopf, die Zelle trägt die Zahl.
+    assert_eq!(t.zeilen[0].zellen[0].text, "1000", "{neu}");
+    assert_eq!(t.spalten[0].kopfeinheit.as_deref(), Some("N"), "{neu}");
+    assert_eq!(t.am_punkt.as_deref(), Some("P1"), "{neu}");
+    let punkt = neu.lines().find(|z| z.starts_with("point")).unwrap();
+    assert!(!punkt.contains("F ="), "{punkt}");
+    assert!(punkt.contains("A = 400[mm^2]"), "{punkt}");
+    assert!(punkt.contains(&format!("{} = P1", t.name)), "{punkt}");
+}

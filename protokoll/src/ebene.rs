@@ -1147,6 +1147,7 @@ mod tests {
                 name: crate::AuswahlName::neu("W"),
                 zeilen: crate::Liste::aus(std::iter::empty()),
                 katalog: None,
+                am_punkt: None,
             }),
             Ebenenelement::Teil {
                 name: TeilName::neu("s1"),
