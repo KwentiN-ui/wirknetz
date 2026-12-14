@@ -48,6 +48,7 @@ macro_rules! formatiere {
 }
 
 pub mod abgleich;
+pub mod anschlussart;
 pub mod antwort;
 pub mod ausdruck;
 mod baustein;

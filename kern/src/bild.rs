@@ -247,6 +247,15 @@ pub enum Hinweisursache {
         /// Die Bedingung, wie sie dasteht.
         bedingung: String,
     },
+    /// Ein Anschluss mit Fluss ist nicht verbunden ([`crate::anschlussart`]): Sein Fluss hat
+    /// keine Gleichung und ist eine gewöhnliche Größe der Frage (oft die Last). Die
+    /// Korrektur setzt den Fluss null. Die Stelle ist der Name des Teils.
+    AnschlussOffen {
+        /// Der Anschluss, `f2.b`.
+        anschluss: String,
+        /// Die Flussglieder, `f2.b.F`.
+        fluesse: Vec<String>,
+    },
     /// Eine Kette von Elementen einer Skizze ist offen: Sie zählt nicht zur Fläche. Die
     /// Stelle ist der Punkt am ersten Ende in der Zeile seines Elements.
     KonturOffen {
@@ -283,6 +292,7 @@ impl Hinweisursache {
                 | Self::GroesseInEinemBlock { .. }
                 | Self::BausteinOhneVerwendung { .. }
                 | Self::BeschreibungFehlt { .. }
+                | Self::AnschlussOffen { .. }
         )
     }
 }
@@ -319,6 +329,12 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "{werkzeug}: die Bedingung \"{bedingung}\" folgt schon aus den früheren oder widerspricht ihnen",
                 "{werkzeug}: the constraint \"{bedingung}\" already follows from the earlier ones or contradicts them"
+            ),
+            Self::AnschlussOffen { anschluss, fluesse } => schreibe!(
+                f,
+                "Anschluss {anschluss} ist offen: {} hat keine Gleichung und ist eine Größe der Frage; null setzen, wenn nichts angreift",
+                "connector {anschluss} is open: {} has no equation and is a quantity of the question; set it to zero if nothing acts there",
+                fluesse.join(", ")
             ),
             Self::KonturOffen { werkzeug, von, bis } => schreibe!(
                 f,

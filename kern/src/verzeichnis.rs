@@ -488,8 +488,10 @@ impl Reihenart {
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
-            Self::Symbol | Self::Werkzeug(_) => wort != "component",
-            Self::Frage => !matches!(wort, "component" | FRAGE),
+            Self::Symbol | Self::Werkzeug(_) => {
+                !matches!(wort, "component" | crate::anschlussart::CONNECTOR)
+            }
+            Self::Frage => !matches!(wort, "component" | crate::anschlussart::CONNECTOR | FRAGE),
         }
     }
 }
@@ -958,7 +960,7 @@ impl Verzeichnis {
                 }
                 continue;
             }
-            if wort == "component" {
+            if matches!(wort, "component" | crate::anschlussart::CONNECTOR) {
                 let name = erstes_wort(z.rest).0;
                 let g = gefaltet(name).into_owned();
                 if let Some(offen) = aktuell.filter(|b| Some(*b) != wurzel)
@@ -1004,7 +1006,7 @@ impl Verzeichnis {
             }
             let Some(bereich) = aktuell else { continue };
             match wort {
-                "quantity" | "port" | "domain" => {
+                "quantity" | "port" | "domain" | crate::anschlussart::FLOW => {
                     let name = kopfname_stueck(Elementart::Groesse, z.rest);
                     self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
                 }
@@ -1449,7 +1451,7 @@ impl Verzeichnis {
                     tabelle = None;
                     continue;
                 }
-                "component" => {
+                "component" | crate::anschlussart::CONNECTOR => {
                     let name = erstes_wort(z.rest).0;
                     let stelle = z.stelle(0, name);
                     aktuell = None;
@@ -1526,7 +1528,7 @@ impl Verzeichnis {
                     .copied()
             };
             match wort {
-                "quantity" | "port" | "domain" => {
+                "quantity" | "port" | "domain" | crate::anschlussart::FLOW => {
                     let name = kopfname_stueck(Elementart::Groesse, z.rest);
                     let e = name_in(self, name);
                     fest(self, e, name);

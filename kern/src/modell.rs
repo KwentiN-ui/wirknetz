@@ -29,6 +29,7 @@ mod anschluss;
 mod bauhinweise;
 mod beschreibung;
 mod bildelemente;
+mod knoten;
 mod schreiben;
 mod uebergabe;
 pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
@@ -83,6 +84,15 @@ impl Bereich {
             untere: Some(untere),
             obere: Some(obere),
         })
+    }
+
+    /// Bereich ohne Grenzen (`..`): mit Vorzeichen, Maßstab 1 in der Einheit der Größe.
+    #[must_use]
+    pub fn frei() -> Self {
+        Self {
+            untere: None,
+            obere: None,
+        }
     }
 
     /// Bereich ab `untere`, nach oben offen (`0..`).
@@ -2056,7 +2066,7 @@ impl ModellBauer {
         praefix: &str,
         gebunden: &[Option<GroesseId>],
         gebunden_wahl: &[Option<AuswahlId>],
-    ) -> Result<(), ModellFehler> {
+    ) -> Result<usize, ModellFehler> {
         let netz = &vorlage.modell;
         // Teile der Vorlage, Eltern vor Kindern.
         let mut teile: Vec<TeilId> = Vec::with_capacity(netz.teile.len());
@@ -2243,7 +2253,17 @@ impl ModellBauer {
                 self.modell.kataloge.push(Katalog { auswahl, spalten });
             }
         }
-        Ok(())
+        // Anschlüsse mit Art und Knoten der Vorlage.
+        self.uebernimm_buendel(
+            netz,
+            praefix,
+            &|g| neu.get(g.nummer()).copied(),
+            &|t| {
+                t.and_then(|t| teile.get(t.nummer()).copied())
+                    .unwrap_or(teil)
+            },
+            &|b| bloecke.get(b.nummer()).copied(),
+        )
     }
 
     /// Auswahlen einer Vorlage: gebundene übernehmen, übrige unter dem Pfadnamen neu
@@ -2995,6 +3015,18 @@ pub struct Modell<E: Ebene = Modellebene> {
     /// Die Blöcke der Kurzform `quantity A [m^2] = Formel` mit ihrer Größe und der Formel,
     /// wie sie im Text steht.
     formelbloecke: HashMap<BlockId<E>, (GroesseId<E>, String)>,
+    /// Die Anschlüsse mit Art dieser Ebene: eigene (`port a: Flange`) und die aller Teile,
+    /// in der Reihenfolge des Anlegens ([`crate::anschlussart`]).
+    buendel: Vec<crate::anschlussart::Buendel<E>>,
+    /// Je Pfadname eines Bündels sein Platz in `buendel`.
+    buendel_namen: HashMap<String, usize>,
+    /// Die inneren Blöcke "Flusssumme null" mit ihrem Knoten.
+    knoten: HashMap<BlockId<E>, crate::anschlussart::Knoten>,
+    /// Die gelesenen Anschlussarten; leer in der Beschreibung eines Bausteins.
+    anschlussarten: Vec<Arc<crate::anschlussart::Anschlussart>>,
+    /// Verbindungen zweier Bündel dieser Ebene (Plätze in `buendel`), bis die Knoten
+    /// abgesenkt sind; nur beim Bauen.
+    verbindungen: Vec<(usize, usize)>,
 }
 
 impl Modell {
@@ -3086,7 +3118,23 @@ impl Modell {
     /// Oberfläche zeigt ihn im Werkzeug, nicht als eigenen Knoten der Ebene.
     #[must_use]
     pub fn ist_innenblock(&self, block: BlockId) -> bool {
-        self.werkzeug_je_block.contains_key(&block) || self.abgesenkt.contains(&block)
+        self.werkzeug_je_block.contains_key(&block)
+            || self.abgesenkt.contains(&block)
+            || self.knoten.contains_key(&block)
+    }
+
+    /// Die gelesenen Anschlussarten aller Dateien des Modells, in der Reihenfolge des
+    /// Lesens ([`crate::anschlussart`]).
+    #[must_use]
+    pub fn anschlussarten(&self) -> &[Arc<crate::anschlussart::Anschlussart>] {
+        &self.anschlussarten
+    }
+
+    pub(crate) fn setze_anschlussarten(
+        &mut self,
+        arten: Vec<Arc<crate::anschlussart::Anschlussart>>,
+    ) {
+        self.anschlussarten = arten;
     }
 
     /// Die gespeicherte Frage mit diesem Namen.
@@ -3196,6 +3244,40 @@ impl Modell {
 }
 
 impl<E: Ebene> Modell<E> {
+    /// Die Anschlüsse mit Art dieser Ebene: eigene und die aller Teile, auch tiefer, in
+    /// der Reihenfolge des Anlegens.
+    #[must_use]
+    pub fn buendel(&self) -> &[crate::anschlussart::Buendel<E>] {
+        &self.buendel
+    }
+
+    /// Der Anschluss mit Art unter diesem Pfadnamen (`a`, `f1.b`).
+    #[must_use]
+    pub fn buendel_namens(&self, name: &str) -> Option<&crate::anschlussart::Buendel<E>> {
+        let platz = *self.buendel_namen.get(gefaltet(name.trim()).as_ref())?;
+        self.buendel.get(platz)
+    }
+
+    /// Der Anschluss mit Art, zu dem die Größe als Glied gehört, mit dem Platz des Glieds.
+    #[must_use]
+    pub fn buendel_von(
+        &self,
+        groesse: GroesseId<E>,
+    ) -> Option<(&crate::anschlussart::Buendel<E>, usize)> {
+        self.buendel.iter().find_map(|b| {
+            b.glieder
+                .iter()
+                .position(|g| *g == groesse)
+                .map(|platz| (b, platz))
+        })
+    }
+
+    /// Der Knoten eines inneren Blocks "Flusssumme null".
+    #[must_use]
+    pub fn knoten_von(&self, block: BlockId<E>) -> Option<&crate::anschlussart::Knoten> {
+        self.knoten.get(&block)
+    }
+
     /// Die Größe, deren Formel dieser Block ist (Kurzform `quantity A [m^2] = Formel`):
     /// Er steht in ihrer Zeile, trägt ihren Namen und ist kein eigener Knoten der Ebene.
     #[must_use]

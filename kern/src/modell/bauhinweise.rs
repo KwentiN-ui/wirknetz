@@ -223,6 +223,16 @@ impl<E: Ebene> Modell<E> {
                 }
             }
         }
+        // Die Glieder der Anschlüsse mit Art beschreibt die Art; ob er verwendet ist, sagt
+        // der Hinweis auf offene Anschlüsse.
+        let mut glied = vec![false; anzahl];
+        for b in &self.buendel {
+            for g in &b.glieder {
+                if let Some(platz) = glied.get_mut(g.nummer()) {
+                    *platz = true;
+                }
+            }
+        }
         let mut uebergeben = vec![false; anzahl];
         for (_, teil) in self.teile.iter() {
             for (_, aussen) in &teil.gleichgesetzt {
@@ -240,7 +250,8 @@ impl<E: Ebene> Modell<E> {
                 self.laeufe.rolle(id),
                 Some(crate::feld::Feldrolle::Laufgroesse(_))
             );
-            if !eigen || laufgroesse || groesse.ist_innen() {
+            let glied = glied.get(g).copied().unwrap_or(false);
+            if !eigen || laufgroesse || groesse.ist_innen() || glied {
                 continue;
             }
             if groesse.beschreibung().is_none_or(|b| b.trim().is_empty())
@@ -289,6 +300,58 @@ impl<E: Ebene> Modell<E> {
 }
 
 impl Modell {
+    /// Je offenen Anschluss mit Fluss eines Teils der obersten Ebene ein Hinweis am Namen des
+    /// Teils ([`Hinweisursache::AnschlussOffen`]).
+    fn offene_anschluesse(&self, hinweise: &mut Vec<Hinweis>) {
+        if self.buendel.is_empty() {
+            return;
+        }
+        // Flüsse, die ein Block der obersten Ebene nennt (etwa `f2.b.F = 0` oder eine Last):
+        // Sie haben eine Gleichung, der Anschluss ist nicht mehr offen.
+        let mut genannt = vec![false; self.groessen.len()];
+        for (id, block) in self.bloecke.iter() {
+            if self
+                .block_ursprung
+                .get(id.nummer())
+                .is_some_and(Option::is_some)
+            {
+                continue;
+            }
+            for g in block.inhalt.alle_ports() {
+                if let Some(platz) = genannt.get_mut(g.nummer()) {
+                    *platz = true;
+                }
+            }
+        }
+        for b in &self.buendel {
+            let Some(teil) = b.teil else { continue };
+            let oben = self.teile.get(teil).is_some_and(|t| t.pfad.len() == 1);
+            let frei = b
+                .fluesse()
+                .any(|g| !genannt.get(g.nummer()).copied().unwrap_or(false));
+            if !oben || !b.ist_offen() || !frei {
+                continue;
+            }
+            let Some(fundort) = self.fundorte.von(Element::Teil(teil)) else {
+                continue;
+            };
+            if fundort.name.datei != Datei::HAUPT {
+                continue;
+            }
+            let fluesse = b
+                .fluesse()
+                .filter_map(|g| self.groessen.get(g).map(|g| g.name.clone()))
+                .collect();
+            hinweise.push(Hinweis {
+                stelle: fundort.name,
+                ursache: Hinweisursache::AnschlussOffen {
+                    anschluss: b.name.clone(),
+                    fluesse,
+                },
+            });
+        }
+    }
+
     /// Die Bilanz der obersten Ebene: ihre Größen und Gleichungen, die ihrer Teile und
     /// daraus die Zahl der Werte, die vorzugeben sind ([`Freiheiten::vorzugeben`]).
     /// Aufwand linear in der Größe des Modells.
@@ -316,6 +379,7 @@ impl Modell {
     pub(crate) fn hinweise_beim_bauen(&self) -> Vec<Hinweis> {
         let mut hinweise = Vec::new();
         self.hinweise_an_groessen(None, &mut hinweise);
+        self.offene_anschluesse(&mut hinweise);
         // Eine Datei, die nur Bausteine trägt, ist eine Bibliothek.
         let bibliothek = self.groessen.is_empty()
             && self.bloecke.is_empty()

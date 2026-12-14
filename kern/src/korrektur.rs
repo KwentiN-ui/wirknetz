@@ -39,6 +39,8 @@
 //! Zu einem Folgefehler ([`Fehlerart::Folge`]) gibt es nichts anzulegen: Das Element steht
 //! im Text und hat einen eigenen Fehler.
 
+use std::fmt::Write as _;
+
 use crate::BausteinFehler;
 use crate::ausdruck::{FormelFehler, KONSTANTEN, gefaltet};
 use crate::baustein::VERBOTEN_IM_BAUSTEIN;
@@ -98,6 +100,9 @@ pub enum Ersetzungsart {
     GrenzenTauschen,
     /// Die fehlenden Namen hinter dem Pfad einer `import`-Zeile: `: *` oder `: Baustein`.
     Importnamen,
+    /// Den Fluss eines offenen Anschlusses null setzen: ein Block hinter der Zeile des
+    /// Teils ([`crate::anschlussart`]).
+    FlussNull,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -650,6 +655,12 @@ impl Verzeichnis {
                 name: Some(name),
                 ..
             } => return self.offener_bereich(*name, wert).into_iter().collect(),
+            Hinweisursache::AnschlussOffen { anschluss, fluesse } => {
+                return self
+                    .fluss_null(hinweis.stelle.zeile, anschluss, fluesse)
+                    .into_iter()
+                    .collect();
+            }
             _ => return Vec::new(),
         };
         let ganz = match hindernis {
@@ -699,6 +710,36 @@ impl Verzeichnis {
                 laenge: 0,
             },
             text: format!(" {unten}..{nach}"),
+        })
+    }
+
+    /// Hinter der Zeile `nummer` (der Zeile des Teils) je Fluss des offenen Anschlusses ein
+    /// Block, der ihn null setzt: `block f2_b_frei: f2.b.F = 0`. Ein gewöhnlicher Block,
+    /// kein neues Wort: Er steht im Bild und im Rechenweg wie jeder andere und lässt sich
+    /// durch eine Last ersetzen. `None`, wenn es die Zeile nicht gibt.
+    fn fluss_null(&self, nummer: usize, anschluss: &str, fluesse: &[String]) -> Option<Korrektur> {
+        let zeile = self.zeile(nummer)?;
+        let einzug: String = zeile.chars().take_while(|c| c.is_whitespace()).collect();
+        let stamm = anschluss.replace('.', "_");
+        let mut text = String::new();
+        for fluss in fluesse {
+            let glied = fluss.rsplit('.').next().unwrap_or(fluss);
+            let name = if fluesse.len() == 1 {
+                format!("{stamm}_{}", t!("frei", "free"))
+            } else {
+                format!("{stamm}_{glied}_{}", t!("frei", "free"))
+            };
+            let _ = write!(text, "\n{einzug}block {name}: {fluss} = 0");
+        }
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::FlussNull,
+            stelle: Stelle {
+                datei: Datei::HAUPT,
+                zeile: nummer,
+                spalte: zeile.chars().count() + 1,
+                laenge: 0,
+            },
+            text,
         })
     }
 
