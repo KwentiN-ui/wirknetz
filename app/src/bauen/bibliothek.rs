@@ -234,7 +234,7 @@ fn Symbolvorschau(wahl: Bausteinwahl, gross: bool) -> Element {
     rsx! {
         svg { class: "bib-symbol ebene-svg", width: b, height: h, view_box: "-115 -95 230 190",
             g { class: "symbol",
-                {symbolformen(&symbol, &name, &name, None)}
+                {symbolformen(&symbol, &name, &name, None, protokoll::Drehung::default())}
                 for (_, (x, y)) in symbol.plaetze.iter() {
                     circle { class: "bib-platz", cx: *x, cy: *y, r: 9 }
                 }
