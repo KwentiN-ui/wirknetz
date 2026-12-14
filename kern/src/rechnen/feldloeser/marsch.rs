@@ -20,8 +20,8 @@ use super::{
     STUFEN, Stand, Verfahren, fest, setze_punkt,
 };
 use super::{HOECHSTE_ANPASSUNGEN, HOECHSTE_INTERVALLE};
+use crate::feld::Teilnetz;
 use crate::feld::Verlaufsgrund;
-use crate::id::LaufId;
 use crate::rechnen::{Ort, RechenFehler, loese_linear};
 use crate::struktur::Teil;
 
@@ -500,7 +500,7 @@ impl Ort<'_, '_> {
         teil: Option<&Teil>,
         aufbau: &mut Aufbau,
         lagen: &mut HashMap<usize, Lage>,
-        fest_gitter: &HashMap<LaufId, Gitterloesung>,
+        fest_gitter: &HashMap<Teilnetz, Gitterloesung>,
         stand: &mut Stand,
     ) -> Result<usize, RechenFehler> {
         let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::intern())?;
