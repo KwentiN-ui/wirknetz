@@ -35,7 +35,7 @@ fn p(t: &str) -> DateiPfad {
 const STD: &str = "@std/mechanik/translation.wn";
 const MODELL: &str = "\
 component Daempfer
-    quantity d [N*s/mm] \"Dämpfung\"
+    quantity d [N*s/mm] 0.. \"Dämpfung\"
 end
 ";
 

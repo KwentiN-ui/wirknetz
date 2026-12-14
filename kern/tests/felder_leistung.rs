@@ -149,7 +149,7 @@ fn balken_zeiten() {
     }
     writeln!(
         text,
-        "quantity E0 [Pa] \"Grundmodul\"\nblock Modul: E = E0*{}",
+        "quantity E0 [Pa] 0.. \"Grundmodul\"\nblock Modul: E = E0*{}",
         faktoren.join("*")
     )
     .unwrap();
@@ -265,7 +265,7 @@ fn warm_bei_verschobener_bruchstelle() {
 fn kasten_und_bestes_zeiten() {
     let text = BALKEN
         .replace(
-            "quantity E       [Pa]                     \"Elastizitätsmodul\"",
+            "quantity E       [Pa] 0..                     \"Elastizitätsmodul\"",
             "quantity E       [Pa] 200e9..215e9 \"Elastizitätsmodul\"",
         )
         .replace(

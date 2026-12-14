@@ -125,10 +125,14 @@ fn wertart_aus_dem_bereich() {
             .mitte(),
         0.5
     );
-    // Ein Bereich mit unterer Grenze null hat ein Vorzeichen und braucht eine Breite.
-    let null = lies_modell("quantity z [1] 0..1\nblock B: z = 1").unwrap();
+    // Ein Bereich ab null ist positiv (die Null gehört nicht dazu); ohne Bereich frei.
+    let null = lies_modell("quantity z [1] 0..1\nquantity f [1]\nblock B: z = 1 + f").unwrap();
     assert_eq!(
         null.groesse(id(&null, "z")).unwrap().wertart(),
+        Wertart::Positiv
+    );
+    assert_eq!(
+        null.groesse(id(&null, "f")).unwrap().wertart(),
         Wertart::MitVorzeichen
     );
     for falsch in ["0..0", "-1..-1", "1..-1"] {
@@ -362,7 +366,7 @@ fn abnahme_7_kleine_modelle() {
 
 #[test]
 fn abnahme_8_null_und_negativ_als_bekannter_wert() {
-    let modell = klein("quantity p [1]\nquantity s [1] -1..1\nblock B: p = s + 2");
+    let modell = klein("quantity p [1] 0..\nquantity s [1] -1..1\nblock B: p = s + 2");
     for (s, p) in [(0.0, 2.0), (-0.5, 1.5)] {
         let r = rechne(&modell, &[("s".to_owned(), s)], &["p"], &[]).unwrap();
         absolut(r.werte[0], p, 1e-12, "p");
@@ -383,7 +387,7 @@ fn abnahme_8_null_und_negativ_als_bekannter_wert() {
 
 #[test]
 fn abnahme_9_ohne_wert_nennt_block_und_groesse() {
-    let modell = klein("quantity x [1] -1..1\nquantity y [1]\nblock Wurzel: y = sqrt(x)");
+    let modell = klein("quantity x [1] -1..1\nquantity y [1] 0..\nblock Wurzel: y = sqrt(x)");
     let fehler = rechne(&modell, &[("x".to_owned(), -0.5)], &["y"], &[])
         .err()
         .unwrap();
@@ -419,8 +423,8 @@ fn abnahme_9_ohne_wert_nennt_block_und_groesse() {
 }
 
 const ABGLEICH: &str = "quantity e [1] 1..10
-quantity g [1]
-quantity c [1]
+quantity g [1] 0..
+quantity c [1] 0..
 quantity s [1] -1..1
 block B: g = c*e*(1 + s)
 data D: e, g
@@ -471,7 +475,7 @@ fn abnahme_10_abgleich_mit_vorzeichen_noch_nicht() {
 }
 
 #[test]
-fn bausteine_gleichsetzen_nur_mit_gleicher_wertart() {
+fn bausteine_gleichsetzen_schneidet_die_bereiche() {
     let baustein = "component Glied
   port x [1] -1..1
   port y [1]
@@ -485,13 +489,17 @@ end
             andere => panic!("Bausteinfehler erwartet, nicht {andere:?}"),
         }
     };
-    // Zwei Bereiche verschiedener Wertart passen nicht zusammen.
+    // Zwei Bereiche verschiedener Wertart schneiden sich; der Schnitt gibt die Wertart.
+    let modell = lies_modell(&format!(
+        "{baustein}quantity q [1] 0.5..2\npart g: Glied (x = q)"
+    ))
+    .unwrap();
+    let q = modell.groesse(id(&modell, "q")).unwrap();
+    assert_eq!(q.wertart(), Wertart::Positiv);
+    assert_eq!(q.bereich().and_then(|b| b.geschlossen()), Some((0.5, 1.0)));
     assert!(matches!(
-        fehler("quantity q [1] 0.5..2\npart g: Glied (x = q)"),
-        BausteinFehler::WertartUngleich {
-            wertarten: [Wertart::MitVorzeichen, Wertart::Positiv],
-            ..
-        }
+        fehler("quantity q [1] 2..3\npart g: Glied (x = q)"),
+        BausteinFehler::BereichLeer { .. }
     ));
     // Hat nur eine Seite einen Bereich, gilt er: innen -1..1, außen ohne Bereich macht
     // die Größe außen zu einer mit Vorzeichen.
@@ -529,8 +537,9 @@ end
 fn datenzellen_mit_vorzeichen() {
     let modell = klein(ABGLEICH);
     assert!(modell.datenreihe_id("Mit").is_some());
-    let falsch =
-        lies_modell("quantity e [1]\nquantity g [1]\nblock B: g = e\ndata D: e, g\nrow D: 0, 1");
+    let falsch = lies_modell(
+        "quantity e [1] 0..\nquantity g [1] 0..\nblock B: g = e\ndata D: e, g\nrow D: 0, 1",
+    );
     assert!(falsch.is_err());
 }
 

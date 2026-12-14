@@ -52,7 +52,7 @@ fn wert(los: &Loesung<'_, '_>, m: &Modell, name: &str) -> f64 {
 #[test]
 fn streckenlast_groesste_durchbiegung_und_ort() {
     let text = format!(
-        "{BALKEN}\nquantity xf [m] \"Ort der größten Durchbiegung\"\nblock Ort: xf = argmax(abs(w))\n"
+        "{BALKEN}\nquantity xf [m] 0.. \"Ort der größten Durchbiegung\"\nblock Ort: xf = argmax(abs(w))\n"
     );
     let m = modell(&text);
     let (q, l, e, b, h) = (10e3, 2.0, 210e9, 0.05, 0.1);
@@ -84,7 +84,7 @@ fn streckenlast_groesste_durchbiegung_und_ort() {
 #[test]
 fn ungunstige_stelle_und_kennort_genau() {
     let text = format!(
-        "{BALKEN}\nquantity w_zul [m] \"zulässige Durchbiegung\"\nblock Nachweis frei: abs(w) <= w_zul\n"
+        "{BALKEN}\nquantity w_zul [m] 0.. \"zulässige Durchbiegung\"\nblock Nachweis frei: abs(w) <= w_zul\n"
     );
     let m = modell(&text);
     let (q, l, e, b, h) = (10e3, 2.0_f64, 210e9, 0.05, 0.1);
@@ -136,12 +136,12 @@ fn ungunstige_stelle_und_kennort_genau() {
 }
 
 const EINFELD: &str = "domain x [m] 0..L \"Ort\"
-quantity L [m] \"Länge\"
-quantity q [N/m] \"Streckenlast\"
-quantity EI [N*m^2] \"Biegesteifigkeit\"
-quantity xm [m] \"Ort der größten Durchbiegung\"
-quantity R [N] \"Lagerkraft rechts\"
-quantity Ma [N*m] \"Moment an der Lastgrenze\"
+quantity L [m] 0.. \"Länge\"
+quantity q [N/m] 0.. \"Streckenlast\"
+quantity EI [N*m^2] 0.. \"Biegesteifigkeit\"
+quantity xm [m] 0.. \"Ort der größten Durchbiegung\"
+quantity R [N] 0.. \"Lagerkraft rechts\"
+quantity Ma [N*m] 0.. \"Moment an der Lastgrenze\"
 quantity w(x) [m] \"Durchbiegung\"
 quantity phi(x) [1] \"Neigung\"
 quantity M(x) [N*m] \"Biegemoment\"
@@ -174,7 +174,7 @@ fn einfeldtraeger_maximum_in_der_mitte() {
 #[test]
 fn abschnittsweise_last_mit_faellen() {
     let text = format!(
-        "{EINFELD}quantity a [m] \"Lastende\"\nblock Moment an a: Ma = M(a)\ncases Last:\n  if x < a: qx = q\n  else: qx = 0[N/m]\n"
+        "{EINFELD}quantity a [m] 0.. \"Lastende\"\nblock Moment an a: Ma = M(a)\ncases Last:\n  if x < a: qx = q\n  else: qx = 0[N/m]\n"
     );
     let m = modell(&text);
     let (l, q, a) = (3.0, 5e3, 1.1);

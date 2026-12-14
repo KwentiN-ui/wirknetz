@@ -36,9 +36,9 @@ fn nahe(a: f64, b: f64) -> bool {
 /// Eckenweg allein gäbe das Band 6..9 (mit dem Wert); die Suche findet 10.
 const PARABEL: &str = "quantity x [1] 1..5\n\
                        quantity a [1] 0.9..1.1\n\
-                       quantity r [1]\n\
-                       quantity y [1]\n\
-                       quantity z [1]\n\
+                       quantity r [1] 0..\n\
+                       quantity y [1] 0..\n\
+                       quantity z [1] 0..\n\
                        block Y: y = 10 - (x - 3)^2\n\
                        block Z: z = a*y*r\n\
                        block Grenze: y <= 9.5\n\
@@ -334,12 +334,12 @@ fn messgeraet_band_der_anzeige() {
 /// sie und wird gemeldet. Eine streuende Größe ohne Wert trägt nichts bei.
 #[test]
 fn unsichere_katalogspalte_ist_eine_vorgabe() {
-    let text = "quantity F [N]\n\
-             quantity A [mm^2]\n\
-             quantity R_p [MPa]\n\
-             quantity d [mm]\n\
-             quantity sig [MPa]\n\
-             quantity laenge [mm]\n\
+    let text = "quantity F [N] 0..\n\
+             quantity A [mm^2] 0..\n\
+             quantity R_p [MPa] 0..\n\
+             quantity d [mm] 0..\n\
+             quantity sig [MPa] 0..\n\
+             quantity laenge [mm] 0..\n\
              block Spannung: sig = F / A\n\
              block Laenge: laenge = 3*d\n\
              block Fest: sig <= R_p\n\

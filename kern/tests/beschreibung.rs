@@ -41,7 +41,7 @@ fn stueck(text: &str, zeile: usize, spalte: usize, laenge: usize) -> String {
 fn abnahme_1_baustein_ohne_verwendung() {
     let text = "# Feder\n\
                 component Feder\n\
-                quantity F [N] \"Kraft\"\n\
+                quantity F [N] 0.. \"Kraft\"\n\
                 quantity s [m] 0..0.1\n\
                 quantity c [N/m]\n\
                 block Gesetz: F = c*s\n\
@@ -209,7 +209,7 @@ fn abnahme_3_baustein_aus_genutzter_datei() {
         ),
         (
             "b.wn".to_owned(),
-            "component B\nquantity x [m]\nend\n".to_owned(),
+            "component B\nquantity x [m] 0..\nend\n".to_owned(),
         ),
     ]
     .into();
@@ -309,8 +309,8 @@ fn abnahme_4_geschachtelt() {
 
 /// Ein Baustein mit allen Wissensformen, Fallblock, Stufentabelle, Kennlinie, Auswahl und
 /// Katalog; derselbe Inhalt steht im Vergleich direkt im Modell.
-const INHALT: &str = "quantity a [1]\n\
-                      quantity b [1]\n\
+const INHALT: &str = "quantity a [1] 0..\n\
+                      quantity b [1] 0..\n\
                       quantity c [1]\n\
                       quantity F [N]\n\
                       quantity s [m]\n\

@@ -9,7 +9,7 @@ pub const GERUEST: Text = Text {
     de: "\
 # Spannung in einem Stab.
 quantity F    [N]  \"Kraft\"
-quantity A    [m^2]  \"Querschnitt\"
+quantity A    [m^2] 0..  \"Querschnitt\"
 quantity sig  [Pa]           \"Spannung\"
 
 block Spannung: sig = F/A
@@ -20,7 +20,7 @@ point Beispiel: F = 1000[N], A = 1e-4[m^2]
     en: "\
 # Stress in a bar.
 quantity F    [N]  \"Force\"
-quantity A    [m^2]  \"Cross section\"
+quantity A    [m^2] 0..  \"Cross section\"
 quantity sig  [Pa]           \"Stress\"
 
 block Stress: sig = F/A
@@ -59,7 +59,7 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Zeichen, Einheit in eckigen Klammern, Beschreibung in Anführungszeichen.",
                     "Symbol, unit in square brackets, description in quotes."
                 ),
-                text: "quantity x [m] \"Beschreibung\"",
+                text: "quantity x [m] 0.. \"Beschreibung\"",
             },
             Eintrag {
                 titel: zwei!("Bereich und Vorzeichen", "Range and sign"),
@@ -99,7 +99,7 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "= Formel vor der Beschreibung: kurz für einen gleichnamigen Block A: A = …, auch rückwärts lösbar. Für Nachweise, Fälle oder Stufen einen Block schreiben.",
                     "= formula before the description: short for a block of the same name A: A = …, also solvable backwards. For checks, cases or steps write a block."
                 ),
-                text: "quantity A [m^2] = pi*d^2/4 \"Querschnitt\"",
+                text: "quantity A [m^2] 0.. = pi*d^2/4 \"Querschnitt\"",
             },
         ],
     ),
@@ -428,7 +428,7 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Wiederverwendbare Einheit mit eigenen Größen und Blöcken, endet mit end.",
                     "Reusable unit with its own quantities and blocks, ends with end."
                 ),
-                text: "component Stufe\n    quantity T [N*m] \"Drehmoment\"\n    block Moment: T = F*r\nend",
+                text: "component Stufe\n    quantity T [N*m] 0.. \"Drehmoment\"\n    block Moment: T = F*r\nend",
             },
             Eintrag {
                 titel: zwei!("Teil", "Part"),

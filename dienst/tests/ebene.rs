@@ -864,9 +864,9 @@ fn groessenname(l: &Ebenenlage, nr: usize) -> Option<&str> {
 fn laufgroesse_haengt_an_ihren_grenzen() {
     // Obere Grenze eine Größe, untere eine Formel über zwei Größen.
     let text = "domain t [s] t_0*k..t_end \"Zeit\"\n\
-                quantity t_end [s] \"Endzeit\"\n\
-                quantity t_0 [s] \"Anfang\"\n\
-                quantity k [1] \"Faktor\"\n\
+                quantity t_end [s] 0.. \"Endzeit\"\n\
+                quantity t_0 [s] 0.. \"Anfang\"\n\
+                quantity k [1] 0.. \"Faktor\"\n\
                 quantity v(t) [m/s] \"Geschwindigkeit\"\n\
                 block Bewegung: der(v) = 1[m/s^2]\n\
                 block Start: v(t_0*k) = 0[m/s]\n";
@@ -905,14 +905,14 @@ fn kleine_aenderung_laesst_das_bild_stehen() {
         lage(&bild).knoten.clone()
     };
     let vorher = mit("");
-    let nachher = mit("quantity Neu [kg]");
+    let nachher = mit("quantity Neu [kg] 0..");
     assert_eq!(nachher.len(), vorher.len() + 1);
     for k in &vorher {
         assert!(nachher.contains(k), "{:?} ist gesprungen", k.element);
     }
     // Ein neuer Block an einer Größe: Kästen rücken höchstens um drei Spuren der Kanäle
     // zur Seite und um wenige Zeilen in ihrer Spalte.
-    let verbunden = mit("quantity Neu [kg]\nblock Neuer: Neu = 2*Q");
+    let verbunden = mit("quantity Neu [kg] 0..\nblock Neuer: Neu = 2*Q");
     assert_eq!(verbunden.len(), vorher.len() + 2);
     for k in &vorher {
         let n = verbunden.iter().find(|n| n.element == k.element).unwrap();

@@ -542,7 +542,7 @@ mod tests {
     #[test]
     fn formel_liest_sich_zurueck() {
         let modell = lies_modell(
-            "quantity a [1]\nquantity b [1]\nquantity c [1]\n\
+            "quantity a [1] 0..\nquantity b [1] 0..\nquantity c [1] 0..\n\
              block X: a = b*c^2/6 - (b - c) + -(b + c)*2^-1 + sin(a/b)/(b*c)\n",
         )
         .unwrap();
@@ -554,7 +554,7 @@ mod tests {
         );
         // Derselbe Text ergibt wieder dasselbe Modell.
         let wieder = lies_modell(&format!(
-            "quantity a [1]\nquantity b [1]\nquantity c [1]\nblock X: {}\n",
+            "quantity a [1] 0..\nquantity b [1] 0..\nquantity c [1] 0..\nblock X: {}\n",
             info.formel
         ))
         .unwrap();

@@ -45,7 +45,7 @@ fn frage<'m>(
     struktur.pruefe(&f).unwrap()
 }
 
-const POTENZ: &str = "quantity x [1]\nquantity y [1]\nblock Gesetz: scaling y^1 * x^-2\n\
+const POTENZ: &str = "quantity x [1] 0..\nquantity y [1] 0..\nblock Gesetz: scaling y^1 * x^-2\n\
 point P: x = 2, y = 8\n";
 
 #[test]
@@ -243,7 +243,7 @@ fn abnahme_3_dynamikfaktor_als_staerke() {
 #[test]
 fn abnahme_4_rechengang_mit_staerke() {
     let modell = lies_modell(
-        "quantity x [1]\nquantity y [1]\nquantity z [1]\nblock Gesetz: scaling y^1 * x^-2\n\
+        "quantity x [1] 0..\nquantity y [1] 0..\nquantity z [1] 0..\nblock Gesetz: scaling y^1 * x^-2\n\
          block Doppelt: z = 2*y\npoint P: x = 2, y = 8\n",
     )
     .unwrap();
@@ -297,7 +297,7 @@ fn abnahme_4_rechengang_mit_staerke() {
 #[test]
 fn abnahme_5_staerke_mit_vorzeichen() {
     let fehler =
-        lies_modell("quantity x [1] -1..1\nquantity y [1]\nblock Gesetz: scaling y * x^2\n")
+        lies_modell("quantity x [1] -1..1\nquantity y [1] 0..\nblock Gesetz: scaling y * x^2\n")
             .unwrap_err();
     assert!(
         matches!(
@@ -315,7 +315,7 @@ fn wissensform_ist_geordnet() {
     assert!(Wissensform::Richtung < Wissensform::Staerke);
     assert!(Wissensform::Staerke < Wissensform::Verlauf);
     let modell = lies_modell(
-        "quantity a [1]\nquantity b [1]\nquantity c [1]\nblock A: depends a, b\n\
+        "quantity a [1] 0..\nquantity b [1] 0..\nquantity c [1] 0..\nblock A: depends a, b\n\
          block W: balance a | b\nblock S: scaling a * b^2\nblock G: c = a\n",
     )
     .unwrap();

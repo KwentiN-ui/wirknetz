@@ -163,3 +163,55 @@ quantity bdV [V] .. = b1.n.v - b3.n.v
     );
     assert_eq!(e.wirkungen().len(), 5, "vier Widerstände und die Quelle");
 }
+
+/// Quentins Vollbrücke (2026-12-14): `V_brücke` ohne Bereich ist frei. Der Verlauf über den
+/// ersten Widerstand läuft durch den Abgleich bei 1000 Ω, links und rechts mit Lösungen,
+/// und die Brückenspannung wechselt ihr Vorzeichen.
+#[test]
+fn bruecke_verlauf_durch_den_abgleich() {
+    use wirknetz_kern::{Belegung, Ende, Frage, Verlaufsfrage, verlauf};
+    let text = format!(
+        "{GLEICHSTROM}\n{}",
+        "\
+part resistor: Resistor
+part resistor2: Resistor (p = resistor.n)
+part resistor3: Resistor (p = resistor.p)
+part resistor4: Resistor (p = resistor3.n, n = resistor2.n)
+part voltageSource: VoltageSource (p = resistor3.p, n = resistor4.n)
+part ground: Ground (p = voltageSource.p)
+quantity V_brücke [V] = resistor.n.v - resistor3.n.v \"Voltmeter\"
+"
+    );
+    let m = modell(&text);
+    let bekannt = [
+        ("resistor.R", 1000.0),
+        ("resistor2.R", 1000.0),
+        ("resistor3.R", 1000.0),
+        ("resistor4.R", 1000.0),
+        ("voltageSource.U", 10.0),
+    ];
+    let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
+    let struktur = Struktur::neu(&m);
+    let frage = struktur
+        .pruefe(&Frage::aus_namen(&m, &namen, &["V_brücke"]).unwrap())
+        .unwrap();
+    let mut belegung = Belegung::neu();
+    for (n, w) in bekannt {
+        belegung.setze(m.groesse_id(n).unwrap(), w);
+    }
+    let r1 = m.groesse_id("resistor.R").unwrap();
+    let v = verlauf(&frage, &belegung, &Verlaufsfrage::neu(r1)).unwrap();
+    assert_eq!(v.ende_unten(), &Ende::Vollstaendig, "{:?}", v.ende_unten());
+    assert_eq!(v.ende_oben(), &Ende::Vollstaendig, "{:?}", v.ende_oben());
+    let ziel = m.groesse_id("V_brücke").unwrap();
+    let werte: Vec<f64> = v
+        .punkte()
+        .iter()
+        .map(|p| p.wert(ziel).unwrap().wert())
+        .collect();
+    assert!(werte.len() > 10);
+    assert!(
+        werte.first().unwrap() * werte.last().unwrap() < 0.0,
+        "{werte:?}"
+    );
+}

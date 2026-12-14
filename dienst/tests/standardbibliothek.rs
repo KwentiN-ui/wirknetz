@@ -38,14 +38,14 @@ const STD: &str = "@std/mechanik/translation.wn";
 const FEDER: &str = "feder.wn";
 const FEDERTEXT: &str = "\
 component Feder
-    port F [N] \"Kraft\"
-    port s [mm] \"Weg\"
-    quantity c [N/mm] \"Federrate\"
+    port F [N] 0.. \"Kraft\"
+    port s [mm] 0.. \"Weg\"
+    quantity c [N/mm] 0.. \"Federrate\"
     block Hooke: F = c*s
     point Example: F = 200[N], s = 10[mm], c = 20[N/mm]
 end
 ";
-const MODELL: &str = "quantity F [N] \"Kraft\"\n";
+const MODELL: &str = "quantity F [N] 0.. \"Kraft\"\n";
 
 fn ordner() -> (Ordner, Speicher) {
     let s = Speicher::default();
@@ -248,7 +248,9 @@ fn import_aus_einem_unterordner_nach_oben() {
         [
             (
                 p("lager.wn"),
-                Quelle::Text("component Lager\n    port Fr [N] \"Radialkraft\"\nend\n".to_owned()),
+                Quelle::Text(
+                    "component Lager\n    port Fr [N] 0.. \"Radialkraft\"\nend\n".to_owned(),
+                ),
             ),
             (
                 p("sub/m.wn"),

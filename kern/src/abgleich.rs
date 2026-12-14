@@ -796,7 +796,11 @@ struct Messung {
 /// endlich, für positive Größen positiv.
 fn pruefe_vorgaben(modell: &Modell, frage: &Abgleichsfrage) -> Result<(), AbgleichFehler> {
     let name = |g: GroesseId| modell.name_oder_kennung(g);
-    let wertart = |g: GroesseId| modell.groesse(g).map_or(Wertart::Positiv, Groesse::wertart);
+    let wertart = |g: GroesseId| {
+        modell
+            .groesse(g)
+            .map_or(Wertart::MitVorzeichen, Groesse::wertart)
+    };
     if let Some(g) = frage
         .frei
         .iter()

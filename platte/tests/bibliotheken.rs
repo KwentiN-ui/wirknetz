@@ -56,16 +56,16 @@ impl Drop for Platz {
 
 const DOPPEL: &str = "\
 component Doppel
-    port a [m] \"ein\"
-    port b [m] \"aus\"
+    port a [m] 0.. \"ein\"
+    port b [m] 0.. \"aus\"
     block B: b = 2*a
 end
 ";
 
 const HAUPT: &str = "\
 import \"@werk/doppel.wn\": Doppel
-quantity x [m] \"ein\"
-quantity y [m] \"aus\"
+quantity x [m] 0.. \"ein\"
+quantity y [m] 0.. \"aus\"
 part d: Doppel (a = x, b = y)
 ";
 
@@ -217,7 +217,7 @@ fn aenderungen_in_bibliothek_und_projektdatei_kommen_an() {
         "werk/doppel.wn",
         &format!("import \"@hilfe/h.wn\": H\n{DOPPEL}"),
     );
-    platz.schreibe("hilfe/h.wn", "component H\n    port c [m] \"c\"\nend\n");
+    platz.schreibe("hilfe/h.wn", "component H\n    port c [m] 0.. \"c\"\nend\n");
     assert!(wirknetz_platte::gleiche_ab(&o, &wurzel));
     assert!(eigene_fehler(&o, "@werk/doppel.wn") > 0);
     wirknetz_platte::trage_ein(

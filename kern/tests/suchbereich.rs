@@ -32,7 +32,7 @@ fn klein(bereich_x: &str) -> Modell {
     lies_modell(&format!(
         "quantity x [1] {bereich_x}\n\
          quantity y [1] 0.1..10\n\
-         quantity s [1]\n\
+         quantity s [1] 0..\n\
          block Summe: s = x + y\n\
          block Produkt: 1 <= x*y\n"
     ))
@@ -125,7 +125,7 @@ fn nur_modell_wie_heute() {
 /// wie mit demselben Bereich im Modell, Bit für Bit.
 #[test]
 fn nur_suchbereich() {
-    let frage = klein_suche("", Some(sb(2.0, 10.0))).unwrap();
+    let frage = klein_suche("0..", Some(sb(2.0, 10.0))).unwrap();
     let modell = klein_suche("2..10", None).unwrap();
     assert_eq!(bits(&frage), bits(&modell));
     assert_eq!(raender(&frage), [(Rand::Unten, Randherkunft::Frage)]);
@@ -196,9 +196,9 @@ fn ohne_beides_wie_heute() {
 
 #[test]
 fn suchbereich_einer_positiven_groesse_bis_null() {
-    // Ohne Bereich im Modell ist x positiv.
+    // Mit Bereich ab null im Modell ist x positiv.
     assert!(matches!(
-        klein_suche("", Some(sb(-1.0, 1.0))),
+        klein_suche("0..", Some(sb(-1.0, 1.0))),
         Err(BestesFehler::SuchbereichNichtPositiv { name, .. }) if name == "x"
     ));
     assert!(matches!(
@@ -401,7 +401,7 @@ fn messgeraet(nachweise: &[&str]) -> Result<(Bestes, Vec<String>), BestesFehler>
             &[id(&modell, "L"), id(&modell, "b")],
             start.clone()
         ),
-        Err(BestesFehler::FreieOhneBereich { name }) if name == "L"
+        Err(BestesFehler::FreieBereichOffen { name, .. }) if name == "L"
     ));
     let frei = [
         Variiert {

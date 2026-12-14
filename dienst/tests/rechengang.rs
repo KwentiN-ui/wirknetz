@@ -170,8 +170,8 @@ fn rueckwaerts_numerisch_und_nicht_geschlossen() {
 
 #[test]
 fn kleines_modell_geschlossen_eingesetzt() {
-    let quelle = "quantity m [kg]\nquantity g [m/s^2]\nquantity A [m^2]\nquantity F [N]\n\
-                  quantity sig [Pa]\nblock Last: F = m*g\nblock Spannung: sig = F/A";
+    let quelle = "quantity m [kg] 0..\nquantity g [m/s^2] 0..\nquantity A [m^2] 0..\nquantity F [N] 0..\n\
+                  quantity sig [Pa] 0..\nblock Last: F = m*g\nblock Spannung: sig = F/A";
     let g = gang(
         quelle,
         &[("m", "2"), ("g", "9.81"), ("A", "0.01")],

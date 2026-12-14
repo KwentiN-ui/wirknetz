@@ -2,7 +2,7 @@
 # "sonst" bei x < 1. Für s = 5 gibt es keine Lösung, der Löser springt zwischen den Fällen.
 quantity x  [1]  0..20
 quantity y  [1]  -20..20
-quantity s  [1]
+quantity s  [1] 0..
 cases S:
     if x < 1: y = 0
     else:     y = 10

@@ -109,7 +109,7 @@ fn wert_in(ausdruck: &Ausdruck, loesung: &Loesung<'_, '_>) -> f64 {
 #[test]
 fn abnahme_1_kraft_und_spannung() {
     let modell = lies_modell(
-        "quantity m [kg]\nquantity g [m/s^2]\nquantity F [N]\nquantity A [m^2]\nquantity sig [Pa]\n\
+        "quantity m [kg] 0..\nquantity g [m/s^2] 0..\nquantity F [N] 0..\nquantity A [m^2] 0..\nquantity sig [Pa] 0..\n\
          block Gewicht: F = m*g\nblock Spannung: sig = F/A",
     )
     .unwrap();
@@ -235,7 +235,7 @@ fn abnahme_3_getriebe_rueckwaerts() {
 #[test]
 fn abnahme_4_schleife_gemeinsam() {
     let modell = lies_modell(
-        "quantity x [1] -10..10\nquantity y [1] -10..10\nquantity c [1]\n\
+        "quantity x [1] -10..10\nquantity y [1] -10..10\nquantity c [1] 0..\n\
          block S: x + y = c\nblock D: x - y = 3",
     )
     .unwrap();
@@ -305,7 +305,8 @@ fn abnahme_6_sinus_nur_im_hauptwert() {
 
 #[test]
 fn abnahme_7_exponent_und_dritte_wurzel() {
-    let modell = lies_modell("quantity x [1] -10..10\nquantity y [1]\nblock P: y = 2^x").unwrap();
+    let modell =
+        lies_modell("quantity x [1] -10..10\nquantity y [1] 0..\nblock P: y = 2^x").unwrap();
     let f = frage(&modell, &["y"], &["x"]);
     let l = loese(&f, &belegung(&modell, &[("y", 8.0)]));
     let gang = Rechengang::aus(&l);
@@ -512,7 +513,7 @@ fn abnahme_10_naeherung_am_ort() {
 #[test]
 fn abnahme_11_arkusfunktionen_im_modell() {
     let modell = lies_modell(
-        "quantity x [1] 0.1..0.9\nquantity y [1]\nblock B: y = asin(x) + acos(x/2) * atan(3*x)",
+        "quantity x [1] 0.1..0.9\nquantity y [1] 0..\nblock B: y = asin(x) + acos(x/2) * atan(3*x)",
     )
     .unwrap();
     let x = id(&modell, "x");
@@ -543,7 +544,7 @@ fn abnahme_11_arkusfunktionen_im_modell() {
 
 /// Kette `y_i^2 = y_(i-1)`: jeder Schritt `y_i = sqrt(y_(i-1))`.
 fn kette(anzahl: usize) -> String {
-    let mut text = String::from("quantity y0 [1]\n");
+    let mut text = String::from("quantity y0 [1] 0..\n");
     for i in 1..=anzahl {
         let _ = writeln!(text, "quantity y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
     }

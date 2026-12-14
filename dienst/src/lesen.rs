@@ -402,6 +402,6 @@ mod komma_tests {
             komma_hinweis("quantity b [m] 0,04..0,2 \"Breite\"").as_deref(),
             Some(" Zahlen mit Dezimalpunkt schreiben: „0.04“ statt „0,04“.")
         );
-        assert_eq!(komma_hinweis("quantity b [m] \"Maß 1,5 fach\""), None);
+        assert_eq!(komma_hinweis("quantity b [m] 0.. \"Maß 1,5 fach\""), None);
     }
 }

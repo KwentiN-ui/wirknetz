@@ -124,9 +124,9 @@ fn umkehrfrage_hoehe_fuer_l_durch_500() {
 }
 
 const KNICK: &str = "domain x [m] 0..L \"Ort\"
-quantity L [m] \"Länge\"
-quantity E [Pa] \"E-Modul\"
-quantity I [m^4] \"Flächenmoment\"
+quantity L [m] 0.. \"Länge\"
+quantity E [Pa] 0.. \"E-Modul\"
+quantity I [m^4] 0.. \"Flächenmoment\"
 quantity F [N] 1e3..1e6 \"Druckkraft\"
 quantity w(x) [m] \"Auslenkung\"
 quantity phi(x) [1] \"Neigung\"
@@ -201,12 +201,12 @@ fn antwort_mit_verlauf_und_nachweisen() {
 }
 
 const HOCHLAUF: &str = "domain t [s] 0..t_end \"Zeit\"
-quantity t_end [s] \"betrachtete Dauer\"
-quantity J [kg*m^2] \"Trägheitsmoment\"
-quantity T_k [N*m] \"Kippmoment\"
-quantity omega_0 [1/s] \"Leerlaufdrehzahl\"
-quantity t_95 [s] \"Hochlaufzeit bis 95 %\"
-quantity phi_end [1] \"Drehwinkel bis t_end\"
+quantity t_end [s] 0.. \"betrachtete Dauer\"
+quantity J [kg*m^2] 0.. \"Trägheitsmoment\"
+quantity T_k [N*m] 0.. \"Kippmoment\"
+quantity omega_0 [1/s] 0.. \"Leerlaufdrehzahl\"
+quantity t_95 [s] 0.. \"Hochlaufzeit bis 95 %\"
+quantity phi_end [1] 0.. \"Drehwinkel bis t_end\"
 quantity omega(t) [1/s] \"Winkelgeschwindigkeit\"
 block Bewegung: J*der(omega) = T_k*(1 - omega/omega_0)
 block Stillstand: omega(0) = 0[1/s]
@@ -239,12 +239,12 @@ fn hochlauf_mit_first_und_integral() {
 /// Balken, dessen Randbedingungen eine Auswahl der Lagerung umschaltet (Fallblöcke über
 /// Stellenwerte, wie `Beam` der Standardbibliothek).
 const LAGERUNG: &str = "domain x [m] 0..L \"Ort\"
-quantity L [m] \"Länge\"
+quantity L [m] 0.. \"Länge\"
 quantity F [N] 0.. \"Einzellast\"
 quantity a [m] 0.. \"Ort der Last\"
-quantity E [Pa] \"E-Modul\"
-quantity I [m^4] \"Flächenmoment\"
-quantity f [m] \"größte Durchbiegung\"
+quantity E [Pa] 0.. \"E-Modul\"
+quantity I [m^4] 0.. \"Flächenmoment\"
+quantity f [m] 0.. \"größte Durchbiegung\"
 quantity w(x) [m] -10..10 \"Durchbiegung\"
 quantity phi(x) [1] -1..1 \"Neigung\"
 quantity M(x) [N*m] -1e9..1e9 \"Moment\"
