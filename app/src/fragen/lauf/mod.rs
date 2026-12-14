@@ -171,7 +171,10 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                                 move |_| geist_ueber.set(Some(b.clone()))
                             },
                             onmouseleave: move |_| geist_ueber.set(None),
-                            "{b}"
+                            if !szene::beschreibung(v, &b).is_empty() {
+                                span { class: "beschreibung", "{szene::beschreibung(v, &b)}" }
+                            }
+                            span { class: "zeichen", "{b}" }
                         }
                     }
                 }
@@ -278,7 +281,7 @@ pub fn Vorschau(antwort: Antwort) -> Element {
                 let mut kurven: Vec<_> = bild.kurven.iter().collect();
                 kurven.sort_by_key(|k| !k.gesucht);
                 let rest = kurven.len().saturating_sub(VORSCHAU_HOECHSTENS);
-                let zeilen: Vec<(String, String, Option<String>, String)> = kurven
+                let zeilen: Vec<(String, String, String, Option<String>, String)> = kurven
                     .into_iter()
                     .take(VORSCHAU_HOECHSTENS)
                     .map(|k| {
@@ -287,6 +290,7 @@ pub fn Vorschau(antwort: Antwort) -> Element {
                         });
                         (
                             k.feld.to_string(),
+                            szene::beschreibung(v, &k.feld).to_owned(),
                             szene::benannt(v, &k.feld),
                             spur(&bild.x, &k.werte, SPUR_B, SPUR_H),
                             groesst,
@@ -304,9 +308,15 @@ pub fn Vorschau(antwort: Antwort) -> Element {
                             {t!(format!("Verläufe über {}", szene::benannt(v, &bild.lauf)), format!("Plots over {}", szene::benannt(v, &bild.lauf)))}
                             span { class: "pfeil", " ▸" }
                         }
-                        for (feld, name, d, groesst) in zeilen {
+                        for (feld, beschreibung, name, d, groesst) in zeilen {
                             div { key: "{feld}", class: "vorschau-zeile", title: "{name}",
-                                span { class: "zeichen", "{feld}" }
+                                // Beschreibung wird bei Platzmangel gekürzt, das Zeichen nie.
+                                span { class: "vorschau-name",
+                                    if !beschreibung.is_empty() {
+                                        span { class: "beschreibung", "{beschreibung}" }
+                                    }
+                                    span { class: "zeichen", "{feld}" }
+                                }
                                 svg { class: "spur", width: "{SPUR_B}", height: "{SPUR_H}", view_box: "0 0 {SPUR_B} {SPUR_H}",
                                     if let Some(d) = d { path { d: "{d}" } }
                                 }
@@ -363,8 +373,11 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                 for (i, st) in s.streifen.iter().enumerate() {
                     g { key: "s{i}", class: if st.gesucht { "lauf-streifen gesucht" } else { "lauf-streifen" },
                         rect { class: "streifen-grund", x: szene::LINKS, y: st.oben, width: (rechts - szene::LINKS).max(0.0), height: szene::STREIFEN }
-                        for (j, t) in st.titel.iter().enumerate() {
-                            text { key: "t{j}", class: "streifen-titel", x: t.x, y: t.y, text_anchor: t.anker, "{t.inhalt}" }
+                        g { class: "streifen-beschriftung",
+                            title { "{st.titel_voll}" }
+                            for (j, t) in st.titel.iter().enumerate() {
+                                text { key: "t{j}", class: "streifen-titel", x: t.x, y: t.y, text_anchor: t.anker, "{t.inhalt}" }
+                            }
                         }
                         if let Some(t) = &st.einheit {
                             text { class: "streifen-einheit", x: t.x, y: t.y, text_anchor: t.anker, "{t.inhalt}" }
@@ -418,7 +431,10 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                         text { class: "achse-text", x: *x, y: unten + 18.0, text_anchor: "middle", "{t}" }
                     }
                 }
-                text { class: "achse-titel", x: f64::midpoint(szene::LINKS, rechts), y: s.hoehe - 4.0, text_anchor: "middle", "{s.achsentitel}" }
+                text { class: "achse-titel", x: f64::midpoint(szene::LINKS, rechts), y: s.hoehe - 4.0, text_anchor: "middle",
+                    title { "{s.achsentitel.voll}" }
+                    "{s.achsentitel.kurz}"
+                }
                 if let Some(k) = kreuz {
                     g { class: "lauf-kreuz",
                         line { class: "kreuz", x1: k.px, y1: szene::SCHEMA - 10.0, x2: k.px, y2: unten }

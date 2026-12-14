@@ -775,7 +775,6 @@ impl Verzeichnis {
 
     /// Die Vorschläge in einer Zeile des Abschnitts `question` hinter ihrem Wort. `rest` ist
     /// die Zeile nach dem Wort bis zum angefangenen Wort.
-    #[expect(clippy::too_many_lines, reason = "ein Zweig je Wort der Frage")]
     fn in_frage(
         &self,
         wort: Fragewort,
@@ -804,11 +803,7 @@ impl Verzeichnis {
         let frei = eintrag.trim().is_empty();
         let ohne_pfad = pfad.is_none();
         aus(match wort {
-            Fragewort::Groesse
-            | Fragewort::Block
-            | Fragewort::Faelle
-            | Fragewort::Stufen
-            | Fragewort::Kennlinie => {
+            Fragewort::Block | Fragewort::Faelle | Fragewort::Stufen | Fragewort::Kennlinie => {
                 return InFrage::WieImModell;
             }
             Fragewort::Bekannt
@@ -856,7 +851,7 @@ impl Verzeichnis {
                 let mut liste: Vec<Vorschlag> = nachweise
                     .iter()
                     .map(String::as_str)
-                    .chain(self.eigene_der_frage(abschnitt, hier, Fragewort::Block))
+                    .chain(self.eigene_nachweise_der_frage(abschnitt, hier))
                     .filter(|n| !genannt.iter().any(|g| *g == gefaltet(n)))
                     .map(|n| Vorschlag::wort(Vorschlagsart::Block, n))
                     .collect();
@@ -881,17 +876,7 @@ impl Verzeichnis {
             Fragewort::Ziel => {
                 let woerter = rest.split_whitespace().count();
                 match woerter {
-                    0 => Some((Vorschlagsort::Groessen, {
-                        let mut liste = self.namen(0, pfad, groessen, &[]);
-                        if ohne_pfad {
-                            liste.extend(
-                                self.eigene_der_frage(abschnitt, hier, Fragewort::Groesse)
-                                    .into_iter()
-                                    .map(|n| Vorschlag::wort(Vorschlagsart::Groesse, n)),
-                            );
-                        }
-                        liste
-                    })),
+                    0 => Some((Vorschlagsort::Groessen, self.namen(0, pfad, groessen, &[]))),
                     1 if ohne_pfad => Some((
                         Vorschlagsort::Richtung,
                         [Zielrichtung::Kleinstes, Zielrichtung::Groesstes]
@@ -944,27 +929,18 @@ impl Verzeichnis {
         liste
     }
 
-    /// Die Namen der eigenen Größen (`quantity`) oder Nachweise (`block` mit `<=`, `>=`)
-    /// einer Frage, in der Reihenfolge des Texts; die Zeile `hier` zählt nicht mit.
-    fn eigene_der_frage(
-        &self,
-        abschnitt: (usize, usize),
-        hier: usize,
-        art: Fragewort,
-    ) -> Vec<&str> {
+    /// Die Namen der eigenen Nachweise (`block` mit `<=`, `>=`) einer Frage, in der
+    /// Reihenfolge des Texts; die Zeile `hier` zählt nicht mit.
+    fn eigene_nachweise_der_frage(&self, abschnitt: (usize, usize), hier: usize) -> Vec<&str> {
         (abschnitt.0 + 1..=abschnitt.1.min(self.anzahl_zeilen()))
             .filter(|nummer| *nummer != hier)
             .filter_map(|nummer| {
                 let z = Zeile::neu(nummer, self.zeile(nummer)?);
-                if Fragewort::von(z.wort) != Some(art) {
+                if Fragewort::von(z.wort) != Some(Fragewort::Block) {
                     return None;
                 }
-                if art == Fragewort::Groesse {
-                    Some(erstes_wort(z.rest).0)
-                } else {
-                    let (name, nach) = z.rest.split_once(':')?;
-                    (nach.contains("<=") || nach.contains(">=")).then_some(name.trim())
-                }
+                let (name, nach) = z.rest.split_once(':')?;
+                (nach.contains("<=") || nach.contains(">=")).then_some(name.trim())
             })
             .filter(|n| !n.is_empty())
             .collect()

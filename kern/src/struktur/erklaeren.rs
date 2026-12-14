@@ -17,7 +17,7 @@ use std::fmt;
 
 use super::{
     Frage, GepruefteFrage, Komponente, Sicht, Struktur, StrukturFehler, Teil, Unterbestimmt, hol,
-    name_mit_zusatz, setz,
+    name_oder_kurz, setz,
 };
 use crate::id::{GroesseId, TypVec};
 use crate::ausdruck::Ausdruck;
@@ -412,8 +412,7 @@ pub(super) fn fehlende(
     unbestimmt: &[GroesseId],
 ) -> Result<Vec<Fehlend>, StrukturFehler> {
     let modell = struktur.modell;
-    let zusatzgroessen = frage.zusatzgroessen.as_ref();
-    let name = |g: GroesseId| name_mit_zusatz(modell, zusatzgroessen, g);
+    let name = |g: GroesseId| name_oder_kurz(modell, g);
     let komponente = &lage.komponente;
     let lokal = |v: usize| hol(&komponente.groessen, v);
     let paarung = Paarung::neu(komponente, lage.groesse_zu.clone(), lage.block_zu.clone());

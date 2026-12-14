@@ -765,16 +765,6 @@ fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
             liste(woerter).join(", ")
         }
         Fragewort::Start => woerter(rest),
-        Fragewort::Groesse => {
-            // Die Beschreibung bleibt zeichengenau.
-            let (davor, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
-            let davor = woerter(davor);
-            match (davor.is_empty(), beschreibung.is_empty()) {
-                (_, true) => davor,
-                (true, false) => beschreibung.trim().to_owned(),
-                (false, false) => format!("{davor} {}", beschreibung.trim()),
-            }
-        }
         Fragewort::Block => {
             let (name, nach) = rest.split_once(':')?;
             format!("{}: {}", woerter(name), formel(nach))

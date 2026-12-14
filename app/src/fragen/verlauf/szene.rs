@@ -8,7 +8,7 @@ use protokoll::{
 };
 
 use super::saetze::{ende_marke, grenzmass, kippt_zwischen, stelle_text, wechsel_marke};
-use crate::diagramm::{Achse, Mass, auf_kurve, punkte, textbreite};
+use crate::diagramm::{Achse, Groessentitel, Mass, auf_kurve, groessentitel, punkte, textbreite};
 
 /// Rand links (Beschriftung der y-Achse).
 pub const LINKS: f64 = 70.0;
@@ -318,22 +318,30 @@ pub struct Streifenbild {
     /// Der Ort.
     pub ort: (f64, f64),
     /// Titel der x-Achse (nur am untersten Streifen).
-    pub x_titel: Option<String>,
+    pub x_titel: Option<Groessentitel>,
     /// Titel der y-Achse.
-    pub y_titel: String,
+    pub y_titel: Groessentitel,
     /// Zeigerlogik.
     pub lage: Lage,
 }
 
-/// Achsentitel: Name mit Einheit.
+/// Achsentitel ganz: Beschreibung, Zeichen und Einheit („Zähnezahl Ritzel z1“).
 #[must_use]
 pub fn titel(v: &Verzeichnis, name: &GroesseName) -> String {
-    let e = crate::format::einheit_schoen(v.groesse(name).map_or("", |g| g.einheit.as_str()));
-    if e.is_empty() || e == "1" {
-        name.to_string()
-    } else {
-        format!("{name} [{e}]")
-    }
+    titel_in(v, name, f64::INFINITY).voll
+}
+
+/// Achsentitel für `breite` Pixel: bei Platzmangel nur die Beschreibung gekürzt.
+#[must_use]
+pub fn titel_in(v: &Verzeichnis, name: &GroesseName, breite: f64) -> Groessentitel {
+    let g = v.groesse(name);
+    let e = crate::format::einheit_schoen(g.map_or("", |g| g.einheit.as_str()));
+    groessentitel(
+        g.map_or("", |g| g.beschreibung.as_str()),
+        name.als_str(),
+        &e,
+        breite,
+    )
 }
 
 /// Das Bild der k-ten Gesuchten. `None`, wenn die Werte nicht auf die Achsen passen (etwa
@@ -435,8 +443,10 @@ pub fn streifenbild(
         },
         marken,
         ort: px((x0, y0)),
-        x_titel: r.x_beschriftet.then(|| titel(&v.verzeichnis, &v.ueber)),
-        y_titel: titel(&v.verzeichnis, gesucht),
+        x_titel: r
+            .x_beschriftet
+            .then(|| titel_in(&v.verzeichnis, &v.ueber, r.rechts() - LINKS)),
+        y_titel: titel_in(&v.verzeichnis, gesucht, r.breite - LINKS - 4.0),
         lage: Lage {
             lx,
             ly,

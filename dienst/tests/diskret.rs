@@ -71,7 +71,6 @@ fn frage(
         start: start.map(PunktName::neu),
         zusatz: vec![],
         wahlen,
-        zusatzgroessen: vec![],
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),

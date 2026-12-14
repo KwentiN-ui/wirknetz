@@ -130,8 +130,9 @@ impl Bestand {
             },
         )?;
         let mut t = Uebersetzer::neu(geladen, &geprueft);
-        let gesucht = geprueft
-            .gesucht()
+        // Gesuchte Verläufe haben keine einzelne Zahl je Zeile; sie bleiben hier weg.
+        let einzeln = geprueft.gesucht_einzeln();
+        let gesucht = einzeln
             .iter()
             .map(|g| t.g(*g))
             .collect::<Result<Vec<_>, _>>()?;
@@ -166,8 +167,7 @@ impl Bestand {
                     zeile: zeilenname(modell, a, p.zeile())?,
                     stand: match p.ergebnis() {
                         Ok(s) => Ok(Wahlstand {
-                            werte: geprueft
-                                .gesucht()
+                            werte: einzeln
                                 .iter()
                                 .map(|g| s.wert(*g).unwrap_or(f64::NAN))
                                 .collect(),

@@ -83,11 +83,6 @@ pub(crate) fn abfrage_aus(
             .map(|(k, w)| (k.as_str(), w.as_str()))
             .chain(e.nachweise.iter().map(|n| ("nachweis", n.as_str())))
             .chain(e.start.iter().map(|s| ("start", s.as_str())))
-            .chain(
-                e.zusatzgroessen
-                    .iter()
-                    .map(|z| ("zusatzgroesse", z.as_str())),
-            )
             .chain(e.zusatzbloecke.iter().map(|z| ("zusatz", z.as_str()))),
     );
     for (a, z) in &e.wahlen {
@@ -183,7 +178,6 @@ pub(crate) fn entwurf_aus(
         .iter()
         .map(|w| (w.auswahl.to_string(), w.zeile.to_string()))
         .collect();
-    e.zusatzgroessen = frage.zusatzgroessen;
     e.zusatzbloecke = frage.zusatz;
     e.ziel = vorgabe.ziel.map(|(g, r)| (g.to_string(), richtung_kern(r)));
     e.optimiert = vorgabe

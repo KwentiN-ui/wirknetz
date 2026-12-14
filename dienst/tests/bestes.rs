@@ -1,5 +1,5 @@
 //! Frageart "Bestes" (M15 Teil B) über das Protokoll: jede Variante des Ergebnisses, die
-//! Fehler des Baus, Auslegungsfälle und Zusatzgrößen.
+//! Fehler des Baus und Auslegungsfälle.
 #![expect(
     clippy::panic,
     clippy::many_single_char_names,
@@ -199,60 +199,6 @@ fn abbruch_nach_zeit_mit_bestem_stand() {
         panic!("{:?}", a.ergebnis);
     };
     assert_eq!(vorschlag.schritte, 0);
-}
-
-#[test]
-fn getriebe_mit_zusatzgroesse_als_ziel() {
-    let mut f = frage(
-        "getriebe",
-        &[
-            ("T", "205.0593"),
-            ("n", "25"),
-            ("z1", "21"),
-            ("z2", "60"),
-            ("m", "0.003"),
-            ("a", "0.125"),
-            ("bw", "0.035"),
-            ("alpha", "0.3490658503988659"),
-            ("KA", "1.1"),
-            ("ZE", "0.1898"),
-            ("KHb", "1.7"),
-            ("fK", "290.58"),
-            ("sigHzul", "1200"),
-            ("x_max", "1.5"),
-        ],
-        &["vol"],
-        "AP2_Stufe1",
-    );
-    f.zusatzgroessen = vec!["vol [m^3]".into()];
-    f.zusatz = vec!["Volumen: vol = a^2*bw".into()];
-    f.nachweise = vec![BlockName::neu("Flanke Ritzel")];
-    let a = bestand()
-        .bestes(&BestesAnfrage {
-            frage: f,
-            ziel: GroesseName::neu("vol"),
-            richtung: Zielrichtung::Kleinstes,
-            optimiert: ["a", "bw"]
-                .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
-                .to_vec(),
-            auslegungsfaelle: vec![],
-        })
-        .unwrap();
-    let bindend = gefunden(&a);
-    let v = a.ergebnis.vorschlag();
-    // Der Arbeitspunkt verletzt die Flanke knapp; der Vorschlag ist zulässig, die Flanke
-    // bindet mit Preis.
-    assert!(v.zulaessig);
-    assert!(
-        matches!(bindend, [Bindend::Nachweis { preis, .. }] if preis.wert < 0.0),
-        "{bindend:?}"
-    );
-    assert_eq!(
-        a.verzeichnis
-            .groesse(&GroesseName::neu("vol"))
-            .map(|g| g.einheit.as_str()),
-        Some("m^3")
-    );
 }
 
 #[test]

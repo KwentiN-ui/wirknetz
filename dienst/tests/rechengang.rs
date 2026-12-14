@@ -49,7 +49,6 @@ fn frage(modell: &str, bekannt: &[(&str, &str)], gesucht: &[&str], start: Option
         start: start.map(PunktName::neu),
         zusatz: vec![],
         wahlen: vec![],
-        zusatzgroessen: vec![],
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),

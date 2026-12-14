@@ -56,7 +56,7 @@ impl Bestand {
         let (fallbloecke, namen, fallwechsel) = faelle(&mut t, &verlauf)?;
         let ueber = t.g(verlauf.ueber())?;
         let gesucht = geprueft
-            .gesucht()
+            .gesucht_einzeln()
             .iter()
             .map(|id| t.g(*id))
             .collect::<Result<Vec<_>, _>>()?;

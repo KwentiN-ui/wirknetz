@@ -346,7 +346,6 @@ fn als_frage(
         start: None,
         zusatz: Vec::new(),
         wahlen: Vec::new(),
-        zusatzgroessen: vec![],
         bereiche: Vec::new(),
         streuungen: Vec::new(),
         konstanten: Vec::new(),

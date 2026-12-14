@@ -24,15 +24,15 @@ use wirknetz_kern::{
 /// Das Testmodell des Test-Threads (Lagerkatalog), mit den Zeilennamen der Praxis und
 /// jeder Stelle, an der der Text eine Zeile nennt.
 const LAGER: &str = r#"# Rillenkugellager und Schraube: Zeilen heißen wie im Katalog des Herstellers.
-quantity P_r  [N]  "Äquivalente Lagerlast"
-quantity C    [N]               "Dynamische Tragzahl"
-quantity d_i  [mm]              "Bohrungsdurchmesser"
-quantity L10  [1]               "Lebensdauer in Millionen Umdrehungen"
-quantity Re   [N/mm^2]          "Streckgrenze"
-quantity d_g  [mm]              "Gewindedurchmesser"
-quantity P    [mm]              "Steigung"
-quantity W    [mm^3]            "Widerstandsmoment"
-quantity fz   [1]               "Zuschlag"
+quantity P_r  [N]       "Äquivalente Lagerlast"
+quantity C    [N]       "Dynamische Tragzahl"
+quantity d_i  [mm]      "Bohrungsdurchmesser"
+quantity L10  [1]       "Lebensdauer in Millionen Umdrehungen"
+quantity Re   [N/mm^2]  "Streckgrenze"
+quantity d_g  [mm]      "Gewindedurchmesser"
+quantity P    [mm]      "Steigung"
+quantity W    [mm^3]    "Widerstandsmoment"
+quantity fz   [1]       "Zuschlag"
 block Lebensdauer: L10 = (C/P_r)^3
 catalog Lager: C, d_i
     "6204": 13500, 20

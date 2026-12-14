@@ -471,20 +471,15 @@ fn baureihe_ueber_einen_bereich() {
 /// Teil 3: Unschärfe über Verläufe. `f ∝ q/E`, Spannung hängt nicht von `E` ab.
 #[test]
 fn unschaerfe_mit_verlaeufen() {
-    let text = BALKEN
-        .replace(
-            "quantity E       [Pa]                     \"Elastizitätsmodul\"",
-            "quantity E       [Pa] 200e9..215e9 \"Elastizitätsmodul\"",
-        )
-        .replace(
-            "quantity q       [N/m] 0..1e6    \"Streckenlast\"",
-            "quantity q       [N/m] 9e3..11e3 \"Streckenlast\"",
-        );
-    let m = modell(&text);
+    let m = modell(BALKEN);
+    let spanne = |n: &str, von: f64, bis: f64| {
+        wirknetz_kern::Kastengroesse::neu(m.groesse_id(n).unwrap(), von, bis).unwrap()
+    };
     let frage = Frage::aus_namen(m, &["q", "F", "a", "L", "E", "b", "h", "sig_zul"], &["f"])
         .unwrap()
         .mit_nachweisen_aus_namen(m, &["Nachweis Durchbiegung", "Nachweis Spannung"])
-        .unwrap();
+        .unwrap()
+        .mit_streuung([spanne("E", 200e9, 215e9), spanne("q", 9e3, 11e3)]);
     let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
     let frage = s.pruefe(&frage).unwrap();
     let mut b = Belegung::neu();

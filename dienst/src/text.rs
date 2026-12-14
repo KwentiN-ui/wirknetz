@@ -75,25 +75,6 @@ pub(crate) fn groessenformel<E: Ebene>(modell: &Modell<E>, g: GroesseId<E>) -> O
     modell.formeltext(g).map(str::to_owned)
 }
 
-/// Angaben zu einer Zusatzgröße der Frage: wie eine Größe direkt im Modell.
-pub(crate) fn zusatzgroesse_info(groesse: &wirknetz_kern::Groesse) -> GroesseInfo {
-    GroesseInfo {
-        name: GroesseName::neu(groesse.name()),
-        einheit: groesse.einheit().to_owned(),
-        beschreibung: groesse.beschreibung().unwrap_or_default().to_owned(),
-        bereich: groesse.bereich().map(|b| protokoll::Grenzen {
-            unten: b.untere(),
-            oben: b.obere(),
-        }),
-        wertart: wertart(groesse.wertart()),
-        herkunft: Herkunft::direkt(groesse.name()),
-        menge: protokoll::Wertemenge::Stetig,
-        anschluss: false,
-        lauf: protokoll::Laufrolle::Keine,
-        formel: None,
-    }
-}
-
 /// Eine Wahl auf der Leitung, `None` bei fremder Kennung.
 pub(crate) fn wahl<E: Ebene>(modell: &Modell<E>, w: wirknetz_kern::Zeilenwahl<E>) -> Option<Wahl> {
     let auswahl = modell.auswahl(w.auswahl)?;

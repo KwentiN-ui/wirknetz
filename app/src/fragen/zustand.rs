@@ -505,34 +505,6 @@ impl Fragestand {
         }
     }
 
-    /// Legt eine Zusatzgröße an (Text wie eine `quantity`-Zeile ohne Schlüsselwort) und nimmt
-    /// sie gesucht in die Frage auf, damit sie Ziel werden kann. `None` ohne lesbaren Namen,
-    /// sonst ihr Name.
-    pub fn nimm_zusatzgroesse(&mut self, text: &str) -> Option<GroesseName> {
-        let text = text.trim();
-        let name = zusatzgroesse_name(text)?;
-        if !self
-            .frage
-            .zusatzgroessen
-            .iter()
-            .any(|t| zusatzgroesse_name(t).as_ref() == Some(&name))
-        {
-            self.frage.zusatzgroessen.push(text.to_owned());
-        }
-        if self.eintrag(&name).is_none() {
-            self.nimm_auf(name.clone(), Rolle::Gesucht);
-        }
-        Some(name)
-    }
-
-    /// Nimmt eine Zusatzgröße heraus, samt ihrer Zeile in der Frage.
-    pub fn entferne_zusatzgroesse(&mut self, text: &str) {
-        if let Some(n) = zusatzgroesse_name(text) {
-            self.entferne(&n);
-        }
-        self.frage.zusatzgroessen.retain(|t| t != text);
-    }
-
     /// Übernimmt einen Punkt: Seine Eingänge (nicht die Folgewerte) werden bekannt mit
     /// seinem Wert, außer wo eine Größe gesucht ist; seine Wahlen gelten; er wird
     /// Startpunkt.
@@ -592,18 +564,6 @@ pub fn spanne_vorschlag(grenzen: Option<Grenzen>, wert: Option<f64>) -> Option<(
         }
         (None, None) => None,
     }
-}
-
-/// Name einer Zusatzgröße aus ihrer Eingabe `Name [Einheit] von..bis "Beschreibung"`; `None`
-/// ohne Namen. Den Rest liest der Kern.
-#[must_use]
-pub fn zusatzgroesse_name(text: &str) -> Option<GroesseName> {
-    let name: String = text
-        .trim()
-        .chars()
-        .take_while(|c| !c.is_whitespace() && *c != '[')
-        .collect();
-    (!name.is_empty()).then(|| GroesseName::neu(name))
 }
 
 /// Ein Wert für die Frage: sechs geltende Stellen, Punkt als Dezimalzeichen.
@@ -838,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn zusatzbloecke_und_zusatzgroessen() {
+    fn zusatzbloecke() {
         let mut s = stand();
         assert!(!s.nimm_zusatz("  "));
         assert!(s.nimm_zusatz("Grenze: h <= 2*b "));
@@ -853,18 +813,6 @@ mod tests {
         s.entferne_zusatz("Grenze: h <= 2*b");
         assert!(s.frage.nachweise.is_empty());
         assert_eq!(s.frage.zusatz.len(), 1);
-
-        assert_eq!(s.nimm_zusatzgroesse("  "), None);
-        assert_eq!(
-            s.nimm_zusatzgroesse("vol[m^3] 0..1 \"Volumen\""),
-            Some(g("vol"))
-        );
-        assert_eq!(s.wahl(&g("vol")), Some(Rollenwahl::Gesucht));
-        s.nimm_zusatzgroesse("vol [m^3]");
-        assert_eq!(s.frage.zusatzgroessen.len(), 1);
-        s.entferne_zusatzgroesse("vol[m^3] 0..1 \"Volumen\"");
-        assert!(s.frage.zusatzgroessen.is_empty());
-        assert_eq!(s.eintrag(&g("vol")), None);
     }
 
     #[test]

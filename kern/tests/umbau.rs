@@ -173,7 +173,7 @@ fn ruecken_des_messgeraets_wird_baustein() {
     assert_eq!(ergebnis.umgeschrieben.len(), 5);
     assert!(
         text.contains(
-            "E = 210e9[Pa]\n    known ruecken.rho = 7850[kg/m^3]\n    find  eps, N, ruecken.m\n"
+            "E = 210e9[Pa]\n    known     ruecken.rho = 7850[kg/m^3]\n    uncertain E = 200e9..215e9[Pa]\n    find      eps, N, ruecken.m\n"
         ),
         "{text}"
     );
@@ -181,21 +181,15 @@ fn ruecken_des_messgeraets_wird_baustein() {
         text.contains("E = 210e9[Pa], ruecken.rho = 7850[kg/m^3], sig_zul = 250e6[Pa]"),
         "{text}"
     );
-    // Die Anschlüsse tragen keine Art, sie bleibt an der Größe der Ebene; die Spalten
-    // bleiben stehen.
+    // Die Spalten bleiben stehen.
     assert!(text.contains(
-        "component Ruecken\n    port L      [m]                               \"Stützweite der äußeren Rollen\"\n"
+        "component Ruecken\n    port L      [m]                   \"Stützweite der äußeren Rollen\"\n"
     ), "{text}");
-    let innen = text.split("\nend\n").next().unwrap();
     assert!(
-        !innen.contains("design") && !innen.contains("demand"),
-        "{innen}"
-    );
-    assert!(
-        text.contains("\nquantity L      [m]                  \"Stützweite der äußeren Rollen\"\n"),
+        text.contains("\nquantity L      [m]                   \"Stützweite der äußeren Rollen\"\n"),
         "{text}"
     );
-    assert!(text.contains("    port W      [m^3]                             \"Widerstandsmoment\"\n    quantity I      [m^4]                             \"Flächenmoment\"\n"), "{text}");
+    assert!(text.contains("    port W      [m^3]                 \"Widerstandsmoment\"\n    quantity I      [m^4]                 \"Flächenmoment\"\n"), "{text}");
     // Ohne Teilzeile auf der Ebene: hinter ihrer letzten Größe, nicht mitten in der Liste.
     assert!(
         text.contains(
@@ -205,13 +199,13 @@ fn ruecken_des_messgeraets_wird_baustein() {
     );
     assert!(
         text.contains(
-            "\nquantity W      [m^3]                             \"Widerstandsmoment\"\nquantity alpha"
+            "\nquantity W      [m^3]                 \"Widerstandsmoment\"\nquantity alpha"
         ),
         "{text}"
     );
     let nachher = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&nachher, "Bezug", "eps"), eps);
-    // Art und Rollen wie vorher: Die Art kommt von der Größe außen.
+    // Rollen wie vorher.
     assert_eq!(rollen(&nachher, "Bezug"), rollen(&vorher, "Bezug"));
     assert!(nachher.groesse_id("ruecken.I").is_some());
     assert!(nachher.groesse_id("I").is_none());
@@ -299,7 +293,7 @@ fn kette_teil_im_teil_und_aufloesen() {
     let text = aufgeloest.quelltext.schreibe();
     assert!(!text.contains("part s2"));
     assert!(
-        text.contains("\nquantity T        [N*m]  \"Drehmoment am Ritzel\"\nquantity z1 "),
+        text.contains("\nquantity T        [N*m]          \"Drehmoment am Ritzel\"\nquantity z1 "),
         "{text}"
     );
     assert!(

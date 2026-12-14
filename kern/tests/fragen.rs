@@ -306,11 +306,11 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
     // Tippfehler in Nachweis, Größe und Punkt: je ein Hinweis mit dem ähnlichen Namen.
     let vertippt = MESSGERAET
         .replace(
-            "checks Spannungsnachweis, Mindestbreite",
-            "checks Spannungsnachweis, Mindesbreite",
+            "checks    Spannungsnachweis, Mindestbreite",
+            "checks    Spannungsnachweis, Mindesbreite",
         )
-        .replace("find  eps, N, m", "find  epss, N, m")
-        .replace("find  S\n    start Bezug", "find  S\n    start Bezugg");
+        .replace("find      eps, N, m", "find      epss, N, m")
+        .replace("find      S\n    start     Bezug", "find      S\n    start     Bezugg");
     let q = Quelltext::lies(&vertippt);
     let mut gelesen = q.modell();
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
@@ -486,11 +486,12 @@ end
         Some("Pruefen2")
     );
     // Auch in der Formel eines eigenen Blocks der Frage und unter `faelle` zieht der Name mit.
-    let mit_block = neu["halle.wn"].replace(
-        "    start  Beginn\n",
-        "    start  Beginn\n    quantity k [1]\n    block  Reserve: k = zul/sig\n    \
-         cases  Stufe:\n        if Kraft < 1: k = zul\n        else:          k = 2*zul\n",
-    );
+    let mit_block = "quantity k [1]\n".to_owned()
+        + &neu["halle.wn"].replace(
+            "    start  Beginn\n",
+            "    start  Beginn\n    block  Reserve: k = zul/sig\n    \
+             cases  Stufe:\n        if Kraft < 1: k = zul\n        else:          k = 2*zul\n",
+        );
     let mut stand = neu.clone();
     stand.insert("halle.wn".to_owned(), mit_block);
     let zul = Namensziel::Groesse {
@@ -545,7 +546,7 @@ fn umbau_fuehrt_die_frage_mit() {
     let text = zusammen.quelltext.schreibe();
     assert!(
         text.contains(
-            "E = 210e9[Pa]\n    known masse.rho = 7850[kg/m^3]\n    find  eps, N, masse.m\n"
+            "E = 210e9[Pa]\n    known     masse.rho = 7850[kg/m^3]\n    uncertain E = 200e9..215e9[Pa]\n    find      eps, N, masse.m\n"
         ),
         "{text}"
     );
@@ -570,16 +571,16 @@ fn umbau_fuehrt_die_frage_mit() {
     let mit_nachweis = q.fasse_zusammen(None, &menge, namen).unwrap();
     let text = mit_nachweis.quelltext.schreibe();
     assert!(
-        text.contains("    known  sig_zul = 250e6[Pa], br.b_min = 0.030[m]\n")
-            && text.contains("    checks Spannungsnachweis, br.Mindestbreite\n"),
+        text.contains("    known     sig_zul = 250e6[Pa], br.b_min = 0.030[m]\n")
+            && text.contains("    checks    Spannungsnachweis, br.Mindestbreite\n"),
         "{text}"
     );
     // Die Vorschläge hinter `nachweise` nennen auch den Nachweis im Teil.
     let offen = text.replace(
-        "    checks Spannungsnachweis, br.Mindestbreite\n",
-        "    checks \n",
+        "    checks    Spannungsnachweis, br.Mindestbreite\n",
+        "    checks    \n",
     );
-    let v = vorschlaege(&offen, "    checks ");
+    let v = vorschlaege(&offen, "    checks    ");
     assert_eq!(v.ort, Vorschlagsort::Nachweise);
     assert!(
         texte(&v).contains(&"br.Mindestbreite") && texte(&v).contains(&"Spannungsnachweis"),
@@ -604,14 +605,14 @@ fn umbau_fuehrt_die_frage_mit() {
         .quelltext
         .schreibe();
     assert!(
-        text.contains("    known  sig_zul = 250e6[Pa], b_min = 0.030[m]\n")
-            && text.contains("    checks Spannungsnachweis, Mindestbreite\n"),
+        text.contains("    known     sig_zul = 250e6[Pa], b_min = 0.030[m]\n")
+            && text.contains("    checks    Spannungsnachweis, Mindestbreite\n"),
         "{text}"
     );
     let zurueck = zusammen.quelltext.loese_auf(None, "masse").unwrap();
     let text = zurueck.quelltext.schreibe();
     assert!(
-        text.contains("E = 210e9[Pa]\n    known rho = 7850[kg/m^3]\n    find  eps, N, m\n"),
+        text.contains("E = 210e9[Pa]\n    known     rho = 7850[kg/m^3]\n    uncertain E = 200e9..215e9[Pa]\n    find      eps, N, m\n"),
         "{text}"
     );
     assert!(
@@ -648,14 +649,10 @@ fn frage_setzen_und_zuruecklesen() {
             ("sig_zul", "250e6"),
             ("b_min", "0.030"),
         ]),
-        gesucht: vec!["m".to_owned(), "vol".to_owned(), "eps".to_owned()],
+        gesucht: vec!["m".to_owned(), "eps".to_owned()],
         nachweise: vec!["Spannungsnachweis".to_owned(), "Schlank".to_owned()],
         start: Some("Bezug".to_owned()),
-        zusatzgroessen: vec!["vol [m^3] 1e-9..1 \"Bauvolumen\"".to_owned()],
-        zusatzbloecke: vec![
-            "Volumen: vol=b*h*L".to_owned(),
-            "Schlank: h<=0.5*b".to_owned(),
-        ],
+        zusatzbloecke: vec!["Schlank: h<=0.5*b".to_owned()],
         ziel: Some(("m".to_owned(), Zielrichtung::Kleinstes)),
         optimiert: vec![("b".to_owned(), Some(("0.03".to_owned(), "0.1".to_owned())))],
         auslegungsfaelle: vec![("schwer".to_owned(), paare(&[("S", "60e3")]))],
@@ -666,11 +663,9 @@ fn frage_setzen_und_zuruecklesen() {
 question Leicht \"Leichtesten Rücken finden\"
     known      S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], h = 0.0133[m]
     known      sig_zul = 250e6[Pa], b_min = 0.030[m]
-    find       m, vol, eps
+    find       m, eps
     checks     Spannungsnachweis, Schlank
     start      Bezug
-    quantity   vol [m^3] 1e-9..1 \"Bauvolumen\"
-    block      Volumen: vol = b*h*L
     block      Schlank: h <= 0.5*b
     goal       m min
     optimize   b 0.03..0.1[m]
@@ -698,10 +693,7 @@ end
 
     // Der Entwurf aus dem Text ist der gesetzte, in der Schreibweise des Formatierers.
     let gelesen = q.frage_entwurf("Leicht").unwrap();
-    entwurf.zusatzbloecke = vec![
-        "Volumen: vol = b*h*L".to_owned(),
-        "Schlank: h <= 0.5*b".to_owned(),
-    ];
+    entwurf.zusatzbloecke = vec!["Schlank: h <= 0.5*b".to_owned()];
     // Die Werte tragen danach die Einheit ihrer Größe.
     entwurf.bekannt = paare(&[
         ("S", "50e3[N]"),
@@ -821,7 +813,7 @@ fn schreibfehler_treffen_nur_die_frage() {
             + 1
     };
     // Ein unbekanntes Wort: der Fehler steht an seiner Zeile, ähnliche Wörter als Korrektur.
-    let text = MESSGERAET.replace("    find  eps, N, m", "    fnd eps, N, m");
+    let text = MESSGERAET.replace("    find      eps, N, m", "    fnd eps, N, m");
     let fehler = fehler_von(&text);
     assert_eq!(fehler.len(), 1);
     assert_eq!(fehler[0].0, zeile(&text, "fnd "));
@@ -859,8 +851,8 @@ fn schreibfehler_treffen_nur_die_frage() {
             },
         ),
         (
-            "    start Bezug\nend\n\nquestion Aus",
-            "    start Bezug\n\nquestion Aus",
+            "    start     Bezug\nend\n\nquestion Aus",
+            "    start     Bezug\n\nquestion Aus",
             FragenFehler::EndeFehlt,
         ),
     ] {
@@ -913,12 +905,13 @@ fn vorschlaege_im_abschnitt() {
         texte(&v),
         [
             "known",
+            "fixed",
+            "uncertain",
             "range",
             "find",
             "checks",
             "start",
             "pick",
-            "quantity",
             "block",
             "cases",
             "steps",

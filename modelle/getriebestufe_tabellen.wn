@@ -9,13 +9,13 @@
 # Zähnezahlen als Wahl.
 # Einheiten wie im alten Rechengang: Längen in m, Spannungen in MPa, ZE in sqrt(MPa)/1000.
 
-quantity T        [N*m]  "Drehmoment am Ritzel"
-quantity n        [1/s]  "Drehzahl des Ritzels"
-quantity z1       [1]    "Zähnezahl Ritzel"
-quantity z2       [1]    "Zähnezahl Rad"
-quantity m        [m]    "Modul"
-quantity a        [m]    "Achsabstand"
-quantity bw       [m]    "Gemeinsame Zahnbreite"
+quantity T        [N*m]          "Drehmoment am Ritzel"
+quantity n        [1/s]          "Drehzahl des Ritzels"
+quantity z1       [1]              "Zähnezahl Ritzel"
+quantity z2       [1]              "Zähnezahl Rad"
+quantity m        [m]              "Modul"
+quantity a        [m]              "Achsabstand"
+quantity bw       [m]              "Gemeinsame Zahnbreite"
 quantity alpha    [1]                "Eingriffswinkel"
 quantity KA       [1]                "Anwendungsfaktor"
 quantity KHb      [1]                "Breitenfaktor Flanke (Tabelle, Qualität)"

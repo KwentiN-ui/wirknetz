@@ -5,18 +5,18 @@
 # E = 210e9 Pa, nu = 0.3, Sicherheit gamma = 1.5, Beulwert K0 = 23.9.
 # Radlast und Kopfträger hängen im Kreis voneinander ab (dort ein Fixpunkt, hier ein Netz).
 
-quantity Q      [kg]             "Nutzlast"
-quantity L      [m]             "Spannweite"
+quantity Q      [kg]                      "Nutzlast"
+quantity L      [m]                       "Spannweite"
 quantity HK     [1]                       "Hubklassenbeiwert"
-quantity v_h    [m/s]             "Hubgeschwindigkeit"
+quantity v_h    [m/s]                     "Hubgeschwindigkeit"
 quantity R_zul  [N]                       "Zulässige Radlast"
 quantity sig_y  [Pa]                      "Streckgrenze"
-quantity h      [m] 0.3..3      "Trägerhöhe"
-quantity b      [m] 0.1..2      "Gurtbreite"
-quantity a      [m]             "Abstand der Beulsteifen"
-quantity t_w    [m] 0.001..0.1  "Stegdicke"
-quantity t_f    [m] 0.001..0.2  "Gurtdicke"
-quantity n_R    [1]             "Zahl der Räder je Seite (stetig gerechnet)"
+quantity h      [m]           0.3..3      "Trägerhöhe"
+quantity b      [m]           0.1..2      "Gurtbreite"
+quantity a      [m]                       "Abstand der Beulsteifen"
+quantity t_w    [m]           0.001..0.1  "Stegdicke"
+quantity t_f    [m]           0.001..0.2  "Gurtdicke"
+quantity n_R    [1]                       "Zahl der Räder je Seite (stetig gerechnet)"
 
 quantity A         [m^2]  "Querschnittsfläche"
 quantity I_w       [m^4]  "Flächenmoment der Stege"

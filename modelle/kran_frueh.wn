@@ -7,22 +7,22 @@
 # sind Stärken (Potenzgesetze um den Punkt). Einheiten SI: kg, m, N, Pa.
 
 # Vorgaben
-quantity Q      [kg]  "Nutzlast"
-quantity L      [m]  "Spannweite"
-quantity HK     [1]  "Hubklassenbeiwert"
-quantity v_h    [m/s]  "Hubgeschwindigkeit"
-quantity H_max  [m]  "Größte Bauhöhe"
-quantity R_zul  [N]  "Zulässige Radlast"
+quantity Q      [kg]           "Nutzlast"
+quantity L      [m]            "Spannweite"
+quantity HK     [1]            "Hubklassenbeiwert"
+quantity v_h    [m/s]          "Hubgeschwindigkeit"
+quantity H_max  [m]            "Größte Bauhöhe"
+quantity R_zul  [N]            "Zulässige Radlast"
 
 # Entwurf
-quantity h      [m]  "Trägerhöhe"
-quantity b      [m]  "Gurtbreite"
-quantity t_w    [m]  "Stegdicke"
-quantity t_f    [m]  "Gurtdicke"
-quantity a      [m]  "Steifenabstand"
-quantity sig_y  [Pa]  "Streckgrenze"
-quantity n_R    [1]  "Zahl der Räder je Kopfträger"
-quantity D_R    [m]  "Raddurchmesser"
+quantity h      [m]           "Trägerhöhe"
+quantity b      [m]           "Gurtbreite"
+quantity t_w    [m]           "Stegdicke"
+quantity t_f    [m]           "Gurtdicke"
+quantity a      [m]           "Steifenabstand"
+quantity sig_y  [Pa]          "Streckgrenze"
+quantity n_R    [1]           "Zahl der Räder je Kopfträger"
+quantity D_R    [m]           "Raddurchmesser"
 
 quantity A         [m^2]  "Querschnittsfläche"
 quantity I         [m^4]  "Flächenmoment"

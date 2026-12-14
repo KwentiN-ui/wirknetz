@@ -96,9 +96,9 @@ fn formatieren_setzt_die_formel_in_eine_spalte() {
     let f = quelltext(text).formatiert();
     assert_eq!(
         f.text,
-        "quantity d     [mm]                                 \"Durchmesser\"\n\
-         quantity A     [mm^2]                = pi*d^2/4     \"Querschnitt\"\n\
-         quantity Fmax  [N] 0..10  = A*2[N/mm^2]\n",
+        "quantity d     [mm]                          \"Durchmesser\"\n\
+         quantity A     [mm^2]         = pi*d^2/4     \"Querschnitt\"\n\
+         quantity Fmax  [N]     0..10  = A*2[N/mm^2]\n",
         "{}",
         f.text
     );
@@ -179,30 +179,20 @@ part s: Stab
     assert_eq!(q.schreibe(), vorher);
 }
 
+/// Eine Frage legt keine eigenen Größen an: `quantity` ist dort ein Lesefehler.
 #[test]
-fn kurzform_in_der_frage() {
+fn keine_groesse_in_der_frage() {
     let text = "\
 quantity d [m]
 quantity A [m^2] = pi*d^2/4
 question Volumen
     quantity V [m^3] = A*2[m]
     known d = 0.1[m]
-    find  V
+    find  A
 end
 ";
-    let m = lies_modell(text).unwrap();
-    let f = m.frage("Volumen").unwrap();
-    assert!(f.ist_stellbar(), "{f:?}");
-    let bloecke: Vec<_> = f
-        .eintraege()
-        .iter()
-        .filter_map(|e| match e.inhalt {
-            wirknetz_kern::Frageinhalt::Zusatzblock(id) => f.zusatzblock(id),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(bloecke.len(), 1);
-    assert_eq!(bloecke[0].name(), "V");
+    let gelesen = wirknetz_kern::lies_modell_alles(text);
+    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
 }
 
 #[test]
@@ -214,14 +204,14 @@ fn formel_setzen_ersetzen_und_wegnehmen() {
     q.setze_groessenformel(a, Some("pi*d^2/4")).unwrap();
     assert!(
         q.schreibe()
-            .contains("demand = pi*d^2/4  \"Fläche\"  # Kommentar"),
+            .contains("[mm^2] = pi*d^2/4  \"Fläche\"  # Kommentar"),
         "{}",
         q.schreibe()
     );
     assert_eq!(q.groessenformel(a), Some("pi*d^2/4"));
     q.setze_groessenformel(a, Some("d^2")).unwrap();
     assert!(
-        q.schreibe().contains("demand = d^2  \"Fläche\""),
+        q.schreibe().contains("[mm^2] = d^2  \"Fläche\""),
         "{}",
         q.schreibe()
     );

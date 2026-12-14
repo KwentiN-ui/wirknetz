@@ -10,8 +10,7 @@
 //!     checks Spannungsnachweis, Mindestbreite
 //!     start     Bezug
 //!     pick      Werkstoff = S235
-//!     quantity   vol [m^3] 1e-6..1 "Bauvolumen"
-//!     block     Volumen: vol = b*h*L
+//!     block     Verhaeltnis: h <= 3*b
 //!     goal      vol min
 //!     optimize b 0.03..0.1, h
 //!     designcase  schwer: S = 80e3
@@ -19,8 +18,8 @@
 //! ```
 //!
 //! Jede Zeile beginnt mit einem [`Fragewort`]; jedes Wort darf mehrfach stehen, die Listen
-//! hängen sich aneinander, die Reihenfolge ist frei. `quantity`, `block`, `cases`,
-//! `steps` und `curve` stehen wie im Modell (die Zeilen eines Fallblocks, einer
+//! hängen sich aneinander, die Reihenfolge ist frei. `block`, `cases`, `steps` und
+//! `curve` stehen wie im Modell (die Zeilen eines Fallblocks, einer
 //! Stufentabelle und einer Kennlinie darunter) und gelten nur in dieser Frage. Eine Größe
 //! unter `optimize` darf in `known` fehlen: Sie startet dann nur aus dem Raster.
 //!
@@ -33,7 +32,7 @@
 //! Das Modell gibt seine Fragen heraus ([`Modell::fragen`]): Name, Beschreibung, Stelle,
 //! die Einträge mit aufgelösten Kennungen und Stellen ([`Frageeintrag`]) und, wenn sie
 //! stellbar ist, alles zum Stellen ([`Fragestellung`]): die [`Frage`] des Kerns mit
-//! Zusatzgrößen, Zusatzblöcken, Nachweisen und Bezug, die Belegung des Orts und für die
+//! Zusatzblöcken, Nachweisen und Bezug, die Belegung des Orts und für die
 //! Suche nach dem Besten Ziel, optimierte Größen und Auslegungsfälle. Prüfen
 //! ([`crate::Struktur::pruefe`]) und Rechnen bleiben beim Aufrufer.
 //!
@@ -53,7 +52,7 @@ use crate::id::{AuswahlId, GroesseId, Kennung, ZusatzId};
 use crate::kasten::{Kastengroesse, Kastenstelle};
 use crate::lesen::{
     Abbruch, An, Blockart, Fallzeile, LeseUrsache, Roh, Sammler, Zeile, einheiten_fehlen,
-    erstes_wort, ist_stuetzpunkt, lies_groesse_teile, roh,
+    erstes_wort, ist_stuetzpunkt, roh,
 };
 use crate::modell::{Groesse, Inhalt, Modell, pruefe_groessenname};
 use crate::rechnen::Belegung;
@@ -61,7 +60,7 @@ use crate::struktur::{Frage, GepruefteFrage};
 use crate::textstelle::{Fundort, Spanne, Stelle};
 use crate::wertangabe::{self, Wertfehler};
 use crate::zeilenname::{self, geschrieben, ohne_anfuehrungszeichen, teile_einmal};
-use crate::zusatz::{Blockkennung, ZusatzFehler, Zusatzblock, Zusatzgroessen};
+use crate::zusatz::{Blockkennung, ZusatzFehler, Zusatzblock};
 use crate::{Zielrichtung, formatieren::EINRUECKUNG};
 
 /// Das Schlüsselwort, mit dem der Abschnitt beginnt.
@@ -95,8 +94,6 @@ pub enum Fragewort {
     Start,
     /// `pick`: Paare `Auswahl = Zeile`.
     Wahl,
-    /// `quantity`: eine Zusatzgröße.
-    Groesse,
     /// `block`: ein Zusatzblock in einer Zeile.
     Block,
     /// `cases`: ein Zusatz-Fallblock mit seinen Zeilen.
@@ -115,7 +112,7 @@ pub enum Fragewort {
 
 impl Fragewort {
     /// Alle Wörter in der Reihenfolge, in der Vorschläge und Entwürfe sie schreiben.
-    pub const ALLE: [Self; 16] = [
+    pub const ALLE: [Self; 15] = [
         Self::Bekannt,
         Self::Konstant,
         Self::Streuung,
@@ -124,7 +121,6 @@ impl Fragewort {
         Self::Nachweise,
         Self::Start,
         Self::Wahl,
-        Self::Groesse,
         Self::Block,
         Self::Faelle,
         Self::Stufen,
@@ -146,7 +142,6 @@ impl Fragewort {
             Self::Nachweise => "checks",
             Self::Start => "start",
             Self::Wahl => "pick",
-            Self::Groesse => "quantity",
             Self::Block => "block",
             Self::Faelle => "cases",
             Self::Stufen => "steps",
@@ -258,7 +253,7 @@ pub enum FragenFehler {
         /// Der gelesene Text.
         text: String,
     },
-    /// Eine Zusatzgröße oder ein Zusatzblock ist für sich fehlerhaft.
+    /// Ein Zusatzblock ist für sich fehlerhaft.
     Zusatz(Box<ZusatzFehler>),
 }
 
@@ -380,8 +375,7 @@ impl From<FragenFehler> for LeseUrsache {
 /// Modell oder nicht zu ihr selbst passt. Ein [`Hinweis`], kein Lesefehler.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Fragehindernis {
-    /// Die Frage nennt eine Größe, die es weder im Modell noch unter ihren Zusatzgrößen
-    /// gibt.
+    /// Die Frage nennt eine Größe, die es im Modell nicht gibt.
     UnbekannteGroesse {
         /// Der Name, wie er dasteht.
         name: String,
@@ -448,7 +442,7 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// Eine Zusatzgröße oder ein Zusatzblock trägt einen Namen des Modells.
+    /// Ein Zusatzblock trägt einen Namen des Modells.
     NameImModell {
         /// Der Name.
         name: String,
@@ -652,7 +646,7 @@ impl fmt::Display for Fragehindernis {
 pub enum Frageinhalt {
     /// Eine bekannte Größe mit ihrem Wert.
     Bekannt {
-        /// Die Größe (auch eine Zusatzgröße der Frage).
+        /// Die Größe.
         groesse: GroesseId,
         /// Der Wert als Zahl; wie er geschrieben ist, steht an [`Frageeintrag::wert`].
         wert: f64,
@@ -676,8 +670,6 @@ pub enum Frageinhalt {
         /// Die Zeile, nach Nummer in der Auswahl.
         zeile: usize,
     },
-    /// Eine Zusatzgröße der Frage.
-    Zusatzgroesse(GroesseId),
     /// Ein Zusatzblock der Frage.
     Zusatzblock(ZusatzId),
     /// Das Ziel der Suche nach dem Besten.
@@ -700,8 +692,8 @@ pub enum Frageinhalt {
 pub struct Frageeintrag {
     /// Was er sagt.
     pub inhalt: Frageinhalt,
-    /// Der ganze Eintrag: das Paar, der Name in einer Liste, die Zeile einer Zusatzgröße
-    /// oder der Kopf eines Zusatzblocks.
+    /// Der ganze Eintrag: das Paar, der Name in einer Liste oder der Kopf eines
+    /// Zusatzblocks.
     pub stelle: Stelle,
     /// Der Name darin (Größe, Block, Punkt, Auswahl), wie er dasteht.
     pub name: Stelle,
@@ -755,7 +747,7 @@ impl Fragestellung {
     }
 
     /// Die Frage des Kerns für [`crate::Struktur::pruefe`]: bekannt und gesucht, mit
-    /// Zusatzgrößen, Zusatzblöcken, Nachweisen und dem Startpunkt als Bezug. Eine
+    /// Zusatzblöcken, Nachweisen und dem Startpunkt als Bezug. Eine
     /// optimierte Größe ohne Wert ist bekannt, die [`Fragestellung::belegung`] belegt sie
     /// nicht.
     #[must_use]
@@ -872,13 +864,6 @@ impl GespeicherteFrage {
         self.ist_stellbar().then_some(&self.stellung)
     }
 
-    /// Die Zusatzgrößen der Frage, die sich lesen ließen (auch wenn sie nicht stellbar
-    /// ist); `None` ohne Zusatzgröße.
-    #[must_use]
-    pub fn zusatzgroessen(&self) -> Option<&Zusatzgroessen> {
-        self.stellung.frage.zusatzgroessen()
-    }
-
     /// Der Zusatzblock zu einer Kennung aus [`Frageinhalt::Zusatzblock`].
     #[must_use]
     pub fn zusatzblock(&self, id: ZusatzId) -> Option<&Zusatzblock> {
@@ -915,8 +900,6 @@ pub(crate) enum Fragezeile<'a> {
     Nachweise(Vec<&'a str>),
     Start(&'a str),
     Wahl(Vec<Paar<'a>>),
-    /// Der Rest der Zeile nach `quantity`.
-    Groesse(&'a str),
     /// Der Rest der Zeile nach `block`: `Name: Formel`.
     Block(&'a str),
     /// Der Kopf eines Fallblocks, einer Stufentabelle oder einer Kennlinie; seine Zeilen
@@ -1049,7 +1032,6 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
             }
             Fragezeile::Start(rest)
         }
-        Fragewort::Groesse => Fragezeile::Groesse(rest),
         Fragewort::Block => Fragezeile::Block(rest),
         Fragewort::Faelle | Fragewort::Stufen | Fragewort::Kennlinie => Fragezeile::Tabelle(wort),
         Fragewort::Ziel => {
@@ -1166,9 +1148,7 @@ fn ordne(fehler: ZusatzFehler) -> Result<Fragehindernis, LeseUrsache> {
         ZusatzFehler::Lesen(LeseUrsache::KeineAuswahl { name }) => {
             Ok(Fragehindernis::UnbekannteAuswahl { name })
         }
-        ZusatzFehler::NameImModell { name } | ZusatzFehler::GroesseImModell { name } => {
-            Ok(Fragehindernis::NameImModell { name })
-        }
+        ZusatzFehler::NameImModell { name } => Ok(Fragehindernis::NameImModell { name }),
         ZusatzFehler::Lesen(ursache) => Err(ursache),
         andere => Err(FragenFehler::Zusatz(Box::new(andere)).into()),
     }
@@ -1181,7 +1161,6 @@ struct Bau<'s, 'k, 'a, 'm> {
     frage: String,
     eintraege: Vec<Frageeintrag>,
     hindernisse: Vec<Hinweis>,
-    zusatzgroessen: Zusatzgroessen,
     bloecke: Vec<Zusatzblock>,
 }
 
@@ -1211,13 +1190,9 @@ impl Bau<'_, '_, '_, '_> {
         self.eintraege.push(eintrag);
     }
 
-    /// Die Größe des Modells oder Zusatzgröße der Frage mit diesem Namen; sonst ein
-    /// Hindernis am Namen.
+    /// Die Größe des Modells mit diesem Namen; sonst ein Hindernis am Namen.
     fn groesse(&mut self, name: &str) -> Option<GroesseId> {
-        let gefunden = self
-            .modell
-            .groesse_id(name)
-            .or_else(|| self.zusatzgroessen.id(name));
+        let gefunden = self.modell.groesse_id(name);
         if gefunden.is_none() {
             let hindernis = if self.modell.auswahl_id(name).is_some() {
                 Fragehindernis::AuswahlStattGroesse {
@@ -1233,12 +1208,9 @@ impl Bau<'_, '_, '_, '_> {
         gefunden
     }
 
-    /// Die Größe zur Kennung, aus dem Modell oder den Zusatzgrößen der Frage.
+    /// Die Größe des Modells zur Kennung.
     fn groesse_zu(&self, id: GroesseId) -> Option<Groesse> {
-        self.modell
-            .groesse(id)
-            .or_else(|| self.zusatzgroessen.groesse(id))
-            .cloned()
+        self.modell.groesse(id).cloned()
     }
 
     /// Meldet einen Fehler der Einheit am Wert `stueck` der Größe `name`. Ein Fehler, der
@@ -1298,25 +1270,10 @@ impl Bau<'_, '_, '_, '_> {
         }
     }
 
-    fn zusatzgroesse(&mut self, zeile: &Zeile<'_>) -> Result<(), Abbruch> {
-        let (groesse, teile) = match lies_groesse_teile(zeile.rest) {
-            Ok(gelesen) => gelesen,
-            Err(fehler) => return self.sammler.melde(fehler),
-        };
-        match self.zusatzgroessen.dazu(self.modell, groesse) {
-            Ok(id) => self.eintrag(Frageinhalt::Zusatzgroesse(id), zeile.ganz, teile.name, None),
-            Err(fehler) => match ordne(fehler) {
-                Ok(hindernis) => self.hindert(teile.name, hindernis),
-                Err(ursache) => self.sammler.melde(roh(teile.name, ursache))?,
-            },
-        }
-        Ok(())
-    }
-
     /// Liest einen Zusatzblock aus `text` (eine Zeile `Name: Formel` oder ein Kopf mit
     /// seinen Zeilen); `kopf` ist seine erste Zeile in der Datei, `name` sein Name dort.
     fn zusatzblock(&mut self, text: &str, kopf: &Zeile<'_>, name: &str) -> Result<(), Abbruch> {
-        match Zusatzblock::lies_mit_stueck(self.modell, &self.zusatzgroessen, text) {
+        match Zusatzblock::lies_mit_stueck(self.modell, text) {
             Ok(block) => {
                 if self.bloecke.iter().any(|b| b.name() == block.name()) {
                     let fehler = ZusatzFehler::Doppelt {
@@ -1347,7 +1304,7 @@ impl Bau<'_, '_, '_, '_> {
     }
 }
 
-/// Was die Zeilen einer Frage ohne Zusatzgrößen und Zusatzblöcke ergeben.
+/// Was die Zeilen einer Frage ohne Zusatzblöcke ergeben.
 #[derive(Default)]
 struct Angaben<'a> {
     bekannt: Vec<(GroesseId, f64)>,
@@ -1379,7 +1336,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
         a: &mut Angaben<'a>,
     ) -> Result<(), Abbruch> {
         match gelesen {
-            Fragezeile::Groesse(_) | Fragezeile::Block(_) | Fragezeile::Tabelle(_) => {}
+            Fragezeile::Block(_) | Fragezeile::Tabelle(_) => {}
             Fragezeile::Bekannt(paare) => {
                 for paar in paare {
                     // Ein Verlauf ist keine Zahl: Er folgt aus seinen Blöcken.
@@ -1616,11 +1573,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         );
                         continue;
                     }
-                    let im_modell = self
-                        .modell
-                        .groesse(groesse)
-                        .or_else(|| self.zusatzgroessen.groesse(groesse))
-                        .and_then(Groesse::bereich);
+                    let im_modell = self.modell.groesse(groesse).and_then(Groesse::bereich);
                     let Some((von, bis)) = spanne.or(im_modell.and_then(|b| b.geschlossen()))
                     else {
                         self.hindert(
@@ -2016,16 +1969,9 @@ fn lies_frage(
         frage: name.to_owned(),
         eintraege: Vec::new(),
         hindernisse: Vec::new(),
-        zusatzgroessen: Zusatzgroessen::neu(modell),
         bloecke: Vec::new(),
     };
-    // Erst die Zusatzgrößen, dann die Zusatzblöcke, die sie nennen dürfen, dann der Rest:
-    // Die Reihenfolge der Zeilen ist frei.
-    for (zeile, gelesen, _) in &zeilen {
-        if let Fragezeile::Groesse(_) = gelesen {
-            bau.zusatzgroesse(zeile)?;
-        }
-    }
+    // Erst die Zusatzblöcke, dann der Rest: Die Reihenfolge der Zeilen ist frei.
     for (zeile, gelesen, darunter) in &zeilen {
         let name_im_kopf = zeile
             .rest
@@ -2033,15 +1979,6 @@ fn lies_frage(
             .map_or(zeile.rest, |(n, _)| n)
             .trim();
         match gelesen {
-            // Die Kurzform `quantity A [m^2] = Formel`: ein Zusatzblock gleichen Namens.
-            Fragezeile::Groesse(rest) => {
-                if let Ok((_, teile)) = lies_groesse_teile(rest)
-                    && let Some(formel) = teile.formel
-                {
-                    let text = format!("{0}: {0} = {formel}", teile.name);
-                    bau.zusatzblock(&text, zeile, teile.name)?;
-                }
-            }
             Fragezeile::Block(text) => bau.zusatzblock(text, zeile, name_im_kopf)?,
             Fragezeile::Tabelle(_) => {
                 let mut text = zeile.ganz.to_owned();
@@ -2063,7 +2000,6 @@ fn lies_frage(
         sammler,
         mut eintraege,
         mut hindernisse,
-        zusatzgroessen,
         bloecke,
         ..
     } = bau;
@@ -2083,10 +2019,7 @@ fn lies_frage(
         }
     }
     let gesucht = angaben.gesucht.iter().map(|(g, _)| *g).collect();
-    let mut frage = Frage::neu(bekannt, gesucht);
-    if !zusatzgroessen.is_empty() {
-        frage = frage.mit_zusatzgroessen(zusatzgroessen);
-    }
+    let frage = Frage::neu(bekannt, gesucht);
     let frage = match frage.mit_zusatzbloecken(bloecke) {
         Ok(frage) => frage,
         Err(fehler) => {
@@ -2110,9 +2043,7 @@ fn lies_frage(
     }
     for (kastengroesse, _) in &angaben.bereiche {
         let g = kastengroesse.groesse();
-        let groesse = modell
-            .groesse(g)
-            .or_else(|| frage.zusatzgroessen().and_then(|zusatz| zusatz.groesse(g)));
+        let groesse = modell.groesse(g);
         let wert = wert_im_bereich(groesse, *kastengroesse, belegung.wert(g));
         belegung.setze(g, wert);
     }
@@ -2249,9 +2180,6 @@ pub struct Frageentwurf {
     /// Gewählte Zeilen: Auswahl und Zeile, die Zeile ohne Anführungszeichen
     /// ([`crate::zeilenname`]).
     pub wahlen: Vec<(String, String)>,
-    /// Zusatzgrößen wie eine `quantity`-Zeile ohne das Schlüsselwort, etwa
-    /// `vol [m^3] 1e-6..1 "Bauvolumen"`.
-    pub zusatzgroessen: Vec<String>,
     /// Zusatzblöcke wie in der Adresse: `Name: Formel` für eine Zeile `block`, oder der
     /// ganze Text eines Fallblocks, einer Stufentabelle oder einer Kennlinie mit
     /// Schlüsselwort und den Zeilen darunter.
@@ -2308,17 +2236,11 @@ impl Frageentwurf {
     /// eine Größe, die es nicht gibt), bleibt, wie er ist.
     #[must_use]
     pub fn in_zahlen(&self, modell: &Modell) -> Self {
-        let zusatz: Vec<Groesse> = self
-            .zusatzgroessen
-            .iter()
-            .filter_map(|z| Some(lies_groesse_teile(z.trim()).ok()?.0))
-            .collect();
         let groesse = |name: &str| -> Option<Groesse> {
             let name = name.trim();
             modell
                 .groesse_id(name)
                 .and_then(|id| modell.groesse(id))
-                .or_else(|| zusatz.iter().find(|g| gefaltet(g.name()) == gefaltet(name)))
                 .cloned()
         };
         // In der Einheit der Größe bleibt die Zahl, wie sie dasteht (`2.5e2[N]` wird
@@ -2397,7 +2319,6 @@ impl Frageentwurf {
         texte.extend(self.nachweise.iter().map(String::as_str));
         texte.extend(self.start.as_deref());
         texte.extend(paare(&self.wahlen));
-        texte.extend(self.zusatzgroessen.iter().map(String::as_str));
         texte.extend(self.ziel.iter().map(|(g, _)| g.as_str()));
         for (groesse, bereich) in &self.optimiert {
             texte.push(groesse);
@@ -2478,9 +2399,6 @@ impl Frageentwurf {
                 .map(|(name, zeile)| format!("{} = {}", name.trim(), geschrieben(zeile)))
                 .collect(),
         );
-        for groesse in &self.zusatzgroessen {
-            zeilen.push((Fragewort::Groesse, groesse.trim().to_owned(), Vec::new()));
-        }
         for block in &self.zusatzbloecke {
             match tabellenwort(block) {
                 Some(wort) => {
@@ -2620,7 +2538,6 @@ impl Frageentwurf {
                         .extend(namen.into_iter().map(str::to_owned));
                 }
                 Fragezeile::Start(name) => entwurf.start = Some(name.to_owned()),
-                Fragezeile::Groesse(rest) => entwurf.zusatzgroessen.push(rest.to_owned()),
                 Fragezeile::Block(rest) => entwurf.zusatzbloecke.push(rest.to_owned()),
                 Fragezeile::Tabelle(wort) => {
                     let mut block = format!("{} {rest}", wort.wort());

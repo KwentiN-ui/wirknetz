@@ -23,27 +23,25 @@ der Schreibmarke einfügen lässt.
 ## Größen
 
 ```text
-quantity <Name> [<Einheit>] <Art> <von>..<bis> <integer | from …> = <Formel> "<Beschreibung>"
+quantity <Name> [<Einheit>] <von>..<bis> <integer | from …> = <Formel> "<Beschreibung>"
 ```
 
 Nur Name und Einheit sind Pflicht. Die Einheit steht in eckigen Klammern, dimensionslos ist
 `[1]`. Alles Weitere ist wahlweise und steht in dieser Reihenfolge.
 
 ```text
-quantity F    [N]   demand                    "Last"
-quantity d    [m]   design 0.001..0.1         "Durchmesser"
-quantity z    [1]   design 12..80 integer     "Zähnezahl"
-quantity m    [mm]  design from 1, 1.5, 2, 3  "Modul (Normreihe)"
-quantity mu   [1]   uncertain 0.1..0.2        "Reibwert"
-quantity sig  [Pa]                            "Spannung"
+quantity F    [N]                      "Last"
+quantity d    [m]   0.001..0.1         "Durchmesser"
+quantity z    [1]   12..80 integer     "Zähnezahl"
+quantity m    [mm]  from 1, 1.5, 2, 3  "Modul (Normreihe)"
+quantity mu   [1]   0.1..0.2           "Reibwert"
+quantity sig  [Pa]                     "Spannung"
 ```
 
-| Art | Bedeutung |
-| --- | --- |
-| `demand` | Vorgabe, die der Entwurf erfüllen muss (Last, Bauraum). In Fragen meist bekannt. |
-| `design` | Darf der Entwurf verstellen. Der Bereich begrenzt Schieber und Suche. |
-| `uncertain` | Streut im angegebenen Bereich (Werkstoffkennwert, Reibwert). Die Antwort zeigt das Band. |
-| ohne Art | Folgt aus dem Modell. |
+Das Netz ist ungerichtet: Eine Größe sagt nicht, ob sie vorgegeben, gewählt, gesucht oder
+unsicher ist. Das sagt erst die Frage (`known`, `fixed`, `find`, `optimize`, `range`,
+`uncertain`). Der Bereich einer Größe begrenzt, welche Werte sie annehmen darf (Schieber,
+Suche, Vorzeichen).
 
 `integer` lässt nur ganze Zahlen zu, `from` nur die Werte einer Liste.
 
@@ -74,9 +72,8 @@ Was eine offene Seite bedeutet:
 - **Suche nach dem Besten**: Sie braucht beide Grenzen. Fehlt eine im Modell, nennt die
   Frage einen Suchbereich: `optimize v0 0..30[m/s]`. Die vorhandene Grenze des Modells gilt
   weiter.
-- **`range` und `uncertain`** brauchen eine Spanne mit beiden Enden: Ohne Spanne in der Frage
-  geht `range` nur über einen geschlossenen Bereich; eine unsichere Größe mit offenem
-  Bereich trägt nichts zum Band bei.
+- **`range`** braucht eine Spanne mit beiden Enden: Ohne Spanne in der Frage geht `range` nur
+  über einen geschlossenen Bereich. `uncertain` nennt seine Spanne immer selbst.
 
 Steht in einem Punkt der Wert null (oder ein negativer) einer Größe ohne Bereich, zeigt der
 Editor einen Hinweis und bietet an, `0..` hinter ihrer Einheit zu ergänzen.
@@ -123,7 +120,7 @@ mit passender Einheit oder eine dimensionslose Hilfsgröße: `quantity d_rel [1]
 ### Größe mit Formel
 
 Oft hat eine Größe genau eine Formel, die sie festlegt. Dafür gibt es eine Kurzform: die
-Formel mit `=` hinter Einheit, Art, Bereich und Wertemenge, vor der Beschreibung.
+Formel mit `=` hinter Einheit, Bereich und Wertemenge, vor der Beschreibung.
 
 ```text
 quantity A   [mm^2] = pi*d^2/4  "Querschnitt"
@@ -139,7 +136,7 @@ Die Kurzform ist bewusst einfach: nur eine Gleichung mit der Größe allein link
 Nachweis (`<=`), Fälle, Stufen, eine Kennlinie oder eine Formel, die mehrere Größen
 verbindet, steht ein Block. Einen zweiten Block gleichen Namens gibt es daneben nicht. Der
 Editor wandelt per Klick zwischen beiden Schreibweisen um (Eigenschaften der Größe oder des
-Blocks). Auch eine Zusatzgröße in einer Frage darf eine Formel tragen.
+Blocks).
 
 ## Blöcke
 
@@ -319,11 +316,11 @@ welcher Größe außen gleich ist. Die Größen eines Teils heißen danach `teil
 component Stufe
     port     T_an  [N*m]          "Drehmoment am Ritzel"
     port     T_ab  [N*m]          "Drehmoment am Rad"
-    quantity u     [1]    design  "Übersetzung"
+    quantity u     [1]            "Übersetzung"
     block Moment: T_ab = u*T_an
 end
 
-quantity T_motor  [N*m]  demand  "Motormoment"
+quantity T_motor  [N*m]          "Motormoment"
 quantity T_rad    [N*m]          "Moment am Rad"
 
 part s1: Stufe (T_an = T_motor)
@@ -396,12 +393,14 @@ end
 | Wort | Bedeutung |
 | --- | --- |
 | `known` | Größen mit Wert, die feststehen |
+| `fixed` | bekannte Größen, die in dieser Frage fest bleiben: kein Schieber, nicht im Einfluss: `fixed g, rho` |
+| `uncertain` | bekannte Größe, die in einer Spanne streut (Werkstoffkennwert, Reibwert); die Antwort zeigt das Band: `uncertain E = 200e9..215e9[Pa], mu = 0.1..0.2` |
 | `find` | Größen, die die Antwort liefern soll |
 | `range` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `range Q = 1000..5000[kg/h]` |
 | `checks` | Ungleichungen, deren Auslastung die Antwort zeigt |
 | `start` | Punkt mit Startwerten |
 | `pick` | feste Zeile einer Auswahl oder eines Katalogs |
-| `quantity`, `block`, `cases`, `steps`, `curve` | Zusätze, die nur in dieser Frage gelten |
+| `block`, `cases`, `steps`, `curve` | Zusatzblöcke, die nur in dieser Frage gelten; Größen legt das Modell an |
 | `goal` | für die Suche nach dem Besten: `goal m min` oder `goal P max` |
 | `optimize` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimize b 0.03..0.1[m], h` |
 | `designcase` | weiterer Auslegungsfall mit abweichenden Werten: `designcase schwer: S = 80e3[N]` |
@@ -545,9 +544,7 @@ Beschreibungen, Kommentare und Text in Anführungszeichen unverändert.
 | `daten` | `data` | `{baustein}` | `{component}` |
 | `unschaerfe` | `uncertainty` | `abhaengig` | `depends` |
 | `zeile` | `row` | `waage` | `balance` |
-| `abzudecken` | `demand` | `staerke` | `scaling` |
-| `waehlbar` | `design` | `ist` / `und` / `oder` | `is` / `and` / `or` |
-| `unsicher` | `uncertain` | `ganz` | `integer` |
-| `aus` | `from` | | |
+| `staerke` | `scaling` | `ist` / `und` / `oder` | `is` / `and` / `or` |
+| `ganz` | `integer` | `aus` | `from` |
 
 `block`, `symbol`, `start`, `ellipse` und `text` bleiben, wie sie sind.

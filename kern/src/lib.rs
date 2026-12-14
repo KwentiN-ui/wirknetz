@@ -193,6 +193,4 @@ pub use werkzeug::{
     Zeilenort,
 };
 pub use wertangabe::Wertfehler;
-pub use zusatz::{
-    Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzgroessen, Zusatzinhalt,
-};
+pub use zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
