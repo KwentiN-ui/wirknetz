@@ -1,20 +1,30 @@
 //! Grundbibliothek (drei Flussarten): Jedes Beispielmodell unter `bibliothek/` rechnet wie
-//! die Handrechnung mit Knoten- und Maschenregeln, ohne Fehler und ohne laute Hinweise.
+//! die Handrechnung mit Knoten- und Maschenregeln, ohne Fehler und ohne laute Hinweise;
+//! die Speicher (Masse, Dämpfer, Kondensator, Spule, Wärmekapazität) stationär und über
+//! eine Zeitspanne wie die geschlossene Lösung.
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
     reason = "Tests: Abbruch bei verletzter Annahme"
 )]
 
-use wirknetz_kern::quelltext::Quelltext;
-use wirknetz_kern::{Modell, Ort, Struktur};
+use std::collections::BTreeMap;
 
+use wirknetz_kern::quelltext::Quelltext;
+use wirknetz_kern::{Modell, Ort, STD, Struktur};
+
+const TIME: &str = include_str!("../../bibliothek/time.wn");
 const TRANSLATION: &str = include_str!("../../bibliothek/mechanik/translation.wn");
 const GLEICHSTROM: &str = include_str!("../../bibliothek/elektrik/gleichstrom.wn");
 const WAERMELEITUNG: &str = include_str!("../../bibliothek/thermik/waermeleitung.wn");
 
-fn modell(text: &str) -> Modell {
-    let gelesen = Quelltext::lies(text).modell();
+/// Die Datei `pfad` unter `@std/` mit `text`; die Zeit liegt daneben wie in der App.
+fn modell_in(pfad: &str, text: &str) -> Modell {
+    let dateien = BTreeMap::from([
+        (format!("{STD}time.wn"), TIME.to_owned()),
+        (format!("{STD}{pfad}"), text.to_owned()),
+    ]);
+    let gelesen = Quelltext::lies_in(&format!("{STD}{pfad}"), text, &dateien).modell();
     assert!(gelesen.fehler.is_empty(), "{:#?}", gelesen.fehler);
     let laut: Vec<_> = gelesen
         .hinweise
@@ -31,7 +41,7 @@ fn antwort(m: &Modell, frage: &str, namen: &[&str]) -> Vec<f64> {
     let stellung = gespeichert
         .stellung()
         .unwrap_or_else(|| panic!("{frage}: {:?}", gespeichert.hindernisse()));
-    let struktur = Struktur::neu(m);
+    let struktur = Struktur::neu(stellung.modell(m));
     let geprueft = struktur.pruefe(stellung.frage()).unwrap();
     let loesung = Ort::neu(&geprueft, stellung.belegung())
         .and_then(Ort::loese)
@@ -47,10 +57,28 @@ fn antwort(m: &Modell, frage: &str, namen: &[&str]) -> Vec<f64> {
 }
 
 fn gleich(ist: f64, soll: f64, was: &str) {
+    nahe(ist, soll, 1e-9, was);
+}
+
+/// Gleich bis auf den Anteil `genau` (Verläufe rechnet der Löser auf etwa 1e-9 genau, die
+/// Lage eines Höchstwerts auf seinem Netz weniger genau).
+fn nahe(ist: f64, soll: f64, genau: f64, was: &str) {
     assert!(
-        (ist - soll).abs() <= 1e-9 * soll.abs().max(1.0),
+        (ist - soll).abs() <= genau * soll.abs().max(1.0),
         "{was}: {ist:.12e} statt {soll:.12e}"
     );
+}
+
+fn translation() -> Modell {
+    modell_in("mechanik/translation.wn", TRANSLATION)
+}
+
+fn gleichstrom() -> Modell {
+    modell_in("elektrik/gleichstrom.wn", GLEICHSTROM)
+}
+
+fn waermeleitung() -> Modell {
+    modell_in("thermik/waermeleitung.wn", WAERMELEITUNG)
 }
 
 /// Stab, Feder k1, dahinter k2 ∥ k3, Zug 100 N: Längungen F/c, Kraft teilt sich hälftig.
@@ -58,7 +86,7 @@ fn gleich(ist: f64, soll: f64, was: &str) {
 /// den Weg des Endes.
 #[test]
 fn federnetz() {
-    let m = modell(TRANSLATION);
+    let m = translation();
     let w = antwort(
         &m,
         "Network",
@@ -89,7 +117,7 @@ fn federnetz() {
 /// vor R1.
 #[test]
 fn spannungsteiler() {
-    let m = modell(GLEICHSTROM);
+    let m = gleichstrom();
     let w = antwort(&m, "Divider", &["vm.U", "am.I", "rl.p.i", "rl.P"]);
     let parallel = 1000.0 * 2000.0 / 3000.0;
     let v = 10.0 * parallel / (1000.0 + parallel);
@@ -108,7 +136,7 @@ fn spannungsteiler() {
 /// Thermometer außen an der Wand (in °C), Differenz über die Wand.
 #[test]
 fn wand_mit_konvektion() {
-    let m = modell(WAERMELEITUNG);
+    let m = waermeleitung();
     let (r_i, r_w, r_a) = (1.0 / (8.0 * 10.0), 0.24 / (0.8 * 10.0), 1.0 / (25.0 * 10.0));
     let q = 30.0 / (r_i + r_w + r_a);
     let w = antwort(&m, "Loss", &["flux.Q", "wall.a.T", "surface.T", "drop.dT"]);
@@ -144,9 +172,9 @@ end
 quantity bdV [V] .. = b1.n.v - b3.n.v
 "
     );
-    let m = modell(&text);
+    let m = modell_in("elektrik/gleichstrom.wn", &text);
     let stellung = m.frage("Bridge").unwrap().stellung().unwrap();
-    let struktur = Struktur::neu(&m);
+    let struktur = Struktur::neu(stellung.modell(&m));
     let geprueft = struktur.pruefe(stellung.frage()).unwrap();
     let loesung = Ort::neu(&geprueft, stellung.belegung())
         .and_then(Ort::loese)
@@ -162,6 +190,69 @@ quantity bdV [V] .. = b1.n.v - b3.n.v
         wirknetz_kern::Richtung::KeinEinfluss
     );
     assert_eq!(e.wirkungen().len(), 5, "vier Widerstände und die Quelle");
+}
+
+/// Schwinger m = 2 kg, c = 0,2 N/mm, d = 8 N·s/m, Kraftsprung 100 N aus der Ruhe.
+/// Stationär: F/c = 500 mm, die Wand trägt die Kraft. Über 2 s: ω0 = √(c/m) = 10 1/s,
+/// D = d/(2√(c m)) = 0,2, `s_max` = 500 mm (1 + exp(−πD/√(1−D²))) = 763,31 mm bei
+/// t = π/(ω0 √(1−D²)) = 0,3206 s.
+#[test]
+fn schwinger() {
+    let m = translation();
+    let w = antwort(&m, "Rest", &["m1.a.s", "post.a.F"]);
+    gleich(w[0], 500.0, "Ruhelage");
+    gleich(w[1], 100.0, "Wandkraft");
+    let w = antwort(&m, "Step", &["s_max", "t_max"]);
+    let d = 8.0 / (2.0 * (200.0_f64 * 2.0).sqrt());
+    let wurzel = (1.0 - d * d).sqrt();
+    nahe(
+        w[0],
+        500.0 * (1.0 + (-std::f64::consts::PI * d / wurzel).exp()),
+        1e-8,
+        "s_max",
+    );
+    nahe(w[1], std::f64::consts::PI / (10.0 * wurzel), 1e-6, "t_max");
+}
+
+/// Kondensator 1 mF über 1 kΩ und Spule 2 H hinter 5 Ω an 10 V. Stationär sperrt der
+/// Kondensator (volle 10 V) und die Spule leitet (10 V/5 Ω = 2 A). Über die Zeit:
+/// 10 V (1 − e^(−1)) = 6,3212 V nach τ = R C = 1 s, 2 A (1 − e^(−1)) = 1,2642 A nach
+/// τ = L/R = 0,4 s.
+#[test]
+fn kondensator_und_spule() {
+    let m = gleichstrom();
+    let w = antwort(&m, "Steady", &["c1.u", "l1.a.i", "am.I"]);
+    gleich(w[0], 10.0, "Kondensator stationär");
+    gleich(w[1], 2.0, "Spule stationär");
+    gleich(
+        w[2],
+        10.0 / (1000.0 + 1000.0 * 2000.0 / 3000.0),
+        "Teiler unberührt",
+    );
+    let anteil = 1.0 - (-1.0_f64).exp();
+    let w = antwort(&m, "Charge", &["u_max"]);
+    nahe(w[0], 10.0 * anteil, 1e-8, "RC nach 1 s");
+    let w = antwort(&m, "Coil", &["i_max"]);
+    nahe(w[0], 2.0 * anteil, 1e-8, "RL nach 0,4 s");
+}
+
+/// Zwei Wärmekapazitäten 300 J/K und 200 J/K auf einem Knoten kühlen über 5 W/K an 20 °C
+/// ab, von 80 °C. Stationär: 20 °C, kein Wärmestrom. Über 100 s = τ: 20 °C + 60 K/e =
+/// 42,0728 °C; die zweite übernimmt die Anfangstemperatur der ersten.
+#[test]
+fn zwei_waermekapazitaeten() {
+    let m = waermeleitung();
+    let w = antwort(&m, "Settled", &["c1.a.T", "cool.a.Q"]);
+    gleich(w[0], 293.15, "Temperatur stationär in K");
+    gleich(w[1], 0.0, "kein Wärmestrom");
+    let w = antwort(&m, "Cooling", &["T_low", "c2.T_0"]);
+    nahe(
+        w[0],
+        20.0 + 60.0 * (-1.0_f64).exp(),
+        1e-8,
+        "nach 100 s in °C",
+    );
+    gleich(w[1], 80.0, "Anfang der zweiten");
 }
 
 /// Quentins Vollbrücke (2026-12-14): `V_brücke` ohne Bereich ist frei. Der Verlauf über den
@@ -182,7 +273,8 @@ part ground: Ground (p = voltageSource.p)
 quantity V_brücke [V] = resistor.n.v - resistor3.n.v \"Voltmeter\"
 "
     );
-    let m = modell(&text);
+    let gelesen = modell_in("elektrik/gleichstrom.wn", &text);
+    let m = gelesen.stationaer();
     let bekannt = [
         ("resistor.R", 1000.0),
         ("resistor2.R", 1000.0),
@@ -191,9 +283,9 @@ quantity V_brücke [V] = resistor.n.v - resistor3.n.v \"Voltmeter\"
         ("voltageSource.U", 10.0),
     ];
     let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
-    let struktur = Struktur::neu(&m);
+    let struktur = Struktur::neu(m);
     let frage = struktur
-        .pruefe(&Frage::aus_namen(&m, &namen, &["V_brücke"]).unwrap())
+        .pruefe(&Frage::aus_namen(m, &namen, &["V_brücke"]).unwrap())
         .unwrap();
     let mut belegung = Belegung::neu();
     for (n, w) in bekannt {
@@ -233,7 +325,8 @@ part ground: Ground (p = voltageSource.p)
 quantity V_brücke [V] 0.. = resistor.n.v - resistor3.n.v \"Voltmeter\"
 "
     );
-    let m = modell(&text);
+    let gelesen = modell_in("elektrik/gleichstrom.wn", &text);
+    let m = gelesen.stationaer();
     let bekannt = [
         ("resistor.R", 900.0),
         ("resistor2.R", 1000.0),
@@ -242,9 +335,9 @@ quantity V_brücke [V] 0.. = resistor.n.v - resistor3.n.v \"Voltmeter\"
         ("voltageSource.U", 10.0),
     ];
     let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
-    let struktur = Struktur::neu(&m);
+    let struktur = Struktur::neu(m);
     let frage = struktur
-        .pruefe(&Frage::aus_namen(&m, &namen, &["V_brücke"]).unwrap())
+        .pruefe(&Frage::aus_namen(m, &namen, &["V_brücke"]).unwrap())
         .unwrap();
     let mut belegung = Belegung::neu();
     for (n, w) in bekannt {

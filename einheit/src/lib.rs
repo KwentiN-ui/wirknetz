@@ -241,10 +241,10 @@ impl Dimension {
     }
 
     /// Abgeleiteter Name der Dimension, wenn sie genau einer bekannten Einheit mit Faktor 1
-    /// entspricht (`N`, `Pa`, `N*m`, `W`, `V`, `Ohm`, `C`).
+    /// entspricht (`N`, `Pa`, `N*m`, `W`, `V`, `Ohm`, `C`, `F`, `H`).
     #[must_use]
     pub fn name(&self) -> Option<&'static str> {
-        ["N", "Pa", "N*m", "W", "V", "Ohm", "C"]
+        ["N", "Pa", "N*m", "W", "V", "Ohm", "C", "F", "H"]
             .into_iter()
             .find(|n| lies(n).is_ok_and(|e| e.dimension == *self))
     }
@@ -516,6 +516,8 @@ const NAMEN: &[Bekannt] = &[
     name("V", D_SPANNUNG, 1.0, true),
     name("Ohm", D_WIDERSTAND, 1.0, true),
     name("Ω", D_WIDERSTAND, 1.0, true),
+    name("F", Dimension::basis(-1, -2, 4, 2, 0, 0, 0), 1.0, true),
+    name("H", Dimension::basis(1, 2, -2, -2, 0, 0, 0), 1.0, true),
     name("l", D_VOLUMEN, 1e-3, true),
     name("L", D_VOLUMEN, 1e-3, true),
     name("t", D_MASSE, 1e3, false),
