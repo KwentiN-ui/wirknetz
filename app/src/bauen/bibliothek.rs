@@ -1,0 +1,482 @@
+//! Die Bibliothek links in Bauen (wie der Library Browser in OMEdit): alle Bausteine, die
+//! sich in der offenen Ebene einsetzen lassen, nach Datei gruppiert, mit Symbolvorschau,
+//! Beschreibung (Kommentarzeilen über `component`) und Suche. Ziehen eines Bausteins ins
+//! Ebenenbild setzt ein Teil ein; `dienst` ergänzt dabei die Zeile, die die Datei holt.
+//!
+//! Das Ziehen ist reine Rechnung in Rust über Zeigerereignisse (kein HTML-Drag-and-drop,
+//! damit es auch unter Dioxus Native geht): Der Druck auf einen Eintrag merkt den
+//! Baustein ([`Bibliothekstand::zug`]); die Werkbank meldet jede Bewegung
+//! ([`bewegt`]) und jedes Loslassen ([`ende`]); das Ebenenbild nimmt den Baustein beim
+//! Loslassen über sich ab ([`abgelegt`]).
+
+use std::collections::HashSet;
+
+use dioxus::prelude::*;
+use protokoll::{Bausteinwahl, DateiPfad, Symbolbild};
+
+use crate::ebene::aktion;
+use crate::ebene::zeichnung::symbolformen;
+use crate::fenster::Fensterzustand;
+use crate::zeiger::ZIEH_SCHWELLE;
+
+/// Welcher Reiter links in Bauen offen ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Linksreiter {
+    /// Der Baum der offenen Datei.
+    #[default]
+    Aufbau,
+    /// Die Bausteine zum Einsetzen.
+    Bibliothek,
+}
+
+/// Ein Baustein, der gerade gezogen wird.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bausteinzug {
+    /// Der Baustein.
+    pub wahl: Bausteinwahl,
+    /// Wo der Druck begann (Fensterkoordinaten).
+    ab: (f64, f64),
+    /// Ob der Zeiger schon über die Schwelle ging (erst dann ist es ein Ziehen).
+    pub aktiv: bool,
+}
+
+/// Zustand der Bibliothek je Fenster (überlebt den Sprachwechsel).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bibliothekstand {
+    /// Offener Reiter links.
+    pub reiter: Linksreiter,
+    /// Suchtext.
+    pub suche: String,
+    /// Zugeklappte Dateigruppen.
+    pub zu: HashSet<String>,
+    /// Anschlüsse beim Einsetzen an gleichnamige Größen hängen.
+    pub gleichnamige: bool,
+    /// Der Baustein, der gerade gezogen wird.
+    pub zug: Option<Bausteinzug>,
+}
+
+impl Default for Bibliothekstand {
+    fn default() -> Self {
+        Self {
+            reiter: Linksreiter::default(),
+            suche: String::new(),
+            zu: HashSet::new(),
+            gleichnamige: true,
+            zug: None,
+        }
+    }
+}
+
+/// Eine Gruppe der Bibliothek: eine Datei und ihre Bausteine.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gruppe {
+    /// Die Datei.
+    pub datei: DateiPfad,
+    /// Ob es die Datei der offenen Ebene ist.
+    pub hier: bool,
+    /// Die passenden Bausteine.
+    pub bausteine: Vec<Bausteinwahl>,
+}
+
+/// Ob `w` zum Suchtext `suche` passt: jedes Wort kommt im Namen, der Beschreibung, den
+/// Anschlüssen oder dem Dateinamen vor (ohne Groß und Klein).
+#[must_use]
+pub fn passt(w: &Bausteinwahl, suche: &str) -> bool {
+    let heu = format!(
+        "{} {} {} {}",
+        w.name,
+        w.beschreibung,
+        w.anschluesse.join(" "),
+        w.aus.as_ref().map(ToString::to_string).unwrap_or_default()
+    )
+    .to_lowercase();
+    suche
+        .to_lowercase()
+        .split_whitespace()
+        .all(|wort| heu.contains(wort))
+}
+
+/// Die Bausteine nach Datei gruppiert: zuerst die Datei der Ebene (`hier`), dann die
+/// übrigen nach Pfad; in jeder Gruppe nach Namen. Leere Gruppen fallen weg.
+#[must_use]
+pub fn gruppen(einsetzbar: &[Bausteinwahl], hier: &DateiPfad, suche: &str) -> Vec<Gruppe> {
+    let mut gruppen: Vec<Gruppe> = Vec::new();
+    for w in einsetzbar.iter().filter(|w| passt(w, suche)) {
+        let datei = w.aus.clone().unwrap_or_else(|| hier.clone());
+        let ist_hier = w.aus.is_none();
+        match gruppen.iter_mut().find(|g| g.datei == datei) {
+            Some(g) => g.bausteine.push(w.clone()),
+            None => gruppen.push(Gruppe {
+                datei,
+                hier: ist_hier,
+                bausteine: vec![w.clone()],
+            }),
+        }
+    }
+    gruppen.sort_by(|a, b| (!a.hier, &a.datei).cmp(&(!b.hier, &b.datei)));
+    for g in &mut gruppen {
+        g.bausteine.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+    gruppen
+}
+
+/// Die Werkbank meldet eine Zeigerbewegung (Fensterkoordinaten).
+pub fn bewegt(fenster: Fensterzustand, x: f64, y: f64) {
+    let mut stand = fenster.bibliothek;
+    let mut punkt = fenster.zugpunkt;
+    let Some(z) = stand.peek().zug.clone() else {
+        return;
+    };
+    if !z.aktiv {
+        if (x - z.ab.0).hypot(y - z.ab.1) < ZIEH_SCHWELLE {
+            return;
+        }
+        stand.with_mut(|s| {
+            if let Some(z) = &mut s.zug {
+                z.aktiv = true;
+            }
+        });
+    }
+    punkt.set(Some((x, y)));
+}
+
+/// Die Werkbank meldet das Loslassen (oder dass der Zeiger sie verlässt): Der Zug endet.
+pub fn ende(fenster: Fensterzustand) {
+    let mut stand = fenster.bibliothek;
+    let mut punkt = fenster.zugpunkt;
+    if stand.peek().zug.is_some() {
+        stand.with_mut(|s| s.zug = None);
+    }
+    if punkt.peek().is_some() {
+        punkt.set(None);
+    }
+}
+
+/// Das Ebenenbild meldet ein Loslassen über sich: Läuft ein Zug, setzt es den Baustein ein
+/// und gibt `true`.
+#[must_use]
+pub fn abgelegt(fenster: Fensterzustand) -> bool {
+    let zug = fenster.bibliothek.peek().zug.clone();
+    match zug {
+        Some(z) if z.aktiv => {
+            let gleichnamige = fenster.bibliothek.peek().gleichnamige;
+            ende(fenster);
+            aktion::teil_anlegen(fenster, &z.wahl, gleichnamige);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Ob gerade ein Baustein gezogen wird (über der Schwelle).
+#[must_use]
+pub fn zieht(fenster: &Fensterzustand) -> bool {
+    fenster
+        .bibliothek
+        .read()
+        .zug
+        .as_ref()
+        .is_some_and(|z| z.aktiv)
+}
+
+/// Das Symbol eines Bausteins für die Vorschau: sein eigenes oder ein Rahmen mit Namen.
+fn vorschau(w: &Bausteinwahl) -> Symbolbild {
+    w.symbol
+        .clone()
+        .filter(|s| !s.formen.is_empty())
+        .unwrap_or_else(|| super::teilform::startsymbol(&w.anschluesse))
+}
+
+/// Die kleine Vorschau eines Symbols.
+#[component]
+fn Symbolvorschau(wahl: Bausteinwahl, gross: bool) -> Element {
+    let symbol = vorschau(&wahl);
+    let name = wahl.name.to_string();
+    let (b, h) = if gross { (88, 70) } else { (40, 32) };
+    rsx! {
+        svg { class: "bib-symbol ebene-svg", width: b, height: h, view_box: "-115 -95 230 190",
+            g { class: "symbol",
+                {symbolformen(&symbol, &name, &name, None)}
+                for (_, (x, y)) in symbol.plaetze.iter() {
+                    circle { class: "bib-platz", cx: *x, cy: *y, r: 9 }
+                }
+            }
+        }
+    }
+}
+
+/// Der Reiter links in Bauen: Aufbau oder Bibliothek.
+#[component]
+pub fn Links() -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let mut stand = fenster.bibliothek;
+    let reiter = stand.read().reiter;
+    rsx! {
+        div { class: "reiter",
+            for (r, name) in [(Linksreiter::Aufbau, t!("Aufbau", "Structure")), (Linksreiter::Bibliothek, t!("Bibliothek", "Library"))] {
+                button {
+                    r#type: "button",
+                    class: if r == reiter { "aktiv" },
+                    onclick: move |_| stand.with_mut(|s| s.reiter = r),
+                    "{name}"
+                }
+            }
+        }
+        match reiter {
+            Linksreiter::Aufbau => rsx! { super::baum::Baum {} },
+            Linksreiter::Bibliothek => rsx! { Bibliothek {} },
+        }
+    }
+}
+
+/// Die Bibliothek: Suche, Gruppen je Datei, Einträge zum Ziehen.
+#[component]
+pub fn Bibliothek() -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let mut stand = fenster.bibliothek;
+    let suche = use_signal(|| stand.peek().suche.clone());
+    use_effect(move || {
+        let s = suche();
+        if stand.peek().suche != s {
+            stand.with_mut(|b| b.suche = s);
+        }
+    });
+    let gewaehlt = use_signal(|| None::<String>);
+    let ebene = fenster.ebene.read();
+    let Some(bild) = ebene.gezeigt.as_ref() else {
+        return rsx! {
+            p { class: "leise", {t!("Erscheint, sobald das Bild einer Ebene offen ist.", "Appears once a level picture is open.")} }
+        };
+    };
+    let kopf = &bild.0.kopf;
+    let hier = kopf.datei.clone();
+    let alle = kopf.einsetzbar.clone();
+    drop(ebene);
+    let s = stand.read();
+    let suchtext = s.suche.clone();
+    let zu = s.zu.clone();
+    let gleichnamige = s.gleichnamige;
+    let ziehend = s
+        .zug
+        .as_ref()
+        .filter(|z| z.aktiv)
+        .map(|z| z.wahl.name.to_string());
+    drop(s);
+    let gruppen = gruppen(&alle, &hier, &suchtext);
+    let sucht = !suchtext.trim().is_empty();
+    let details = gewaehlt().and_then(|n| alle.iter().find(|w| w.name.als_str() == n).cloned());
+    rsx! {
+        div { class: "bibliothek",
+            crate::feld::Eingabefeld { wert: suche, class: "bib-suche", platzhalter: t!("Bausteine suchen …", "Search components …") }
+            if alle.is_empty() {
+                p { class: "leise", {t!("Hier lässt sich kein Baustein einsetzen. Bausteine entstehen mit „Zu Baustein“ oder als `component` im Text; Dateien mit Bausteinen im Projektordner erscheinen hier.", "No component can be inserted here. Components come from “To component” or as `component` in the text; files with components in the project folder appear here.")} }
+            } else if gruppen.is_empty() {
+                p { class: "leise", {t!("Kein Baustein passt zur Suche.", "No component matches the search.")} }
+            }
+            div { class: "bib-gruppen",
+                for g in gruppen {
+                    {
+                        let schluessel = g.datei.to_string();
+                        let offen = sucht || !zu.contains(&schluessel);
+                        let titel = if g.hier { t!(format!("{} (diese Datei)", g.datei), format!("{} (this file)", g.datei)) } else { g.datei.to_string() };
+                        let anzahl = g.bausteine.len();
+                        rsx! {
+                            div { key: "{schluessel}", class: "bib-gruppe",
+                                button { r#type: "button", class: "bib-datei",
+                                    title: if g.hier { t!("Bausteine dieser Datei", "Components of this file") } else { t!("Beim Einsetzen kommt die Zeile dazu, die diese Datei holt", "Inserting adds the line that imports this file") },
+                                    onclick: {
+                                        let k = schluessel.clone();
+                                        move |_| stand.with_mut(|s| { if !s.zu.remove(&k) { s.zu.insert(k.clone()); } })
+                                    },
+                                    span { class: "klappe-zeichen", if offen { "▾" } else { "▸" } }
+                                    span { class: "name", "{titel}" }
+                                    span { class: "baum-zusatz", "{anzahl}" }
+                                }
+                                if offen {
+                                    for w in g.bausteine {
+                                        {eintrag(&fenster, &w, gewaehlt, ziehend.as_deref(), gleichnamige)}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(w) = details {
+                div { class: "bib-details",
+                    Symbolvorschau { wahl: w.clone(), gross: true }
+                    div { class: "bib-details-text",
+                        div { class: "mono stark", "{w.name}" }
+                        if !w.beschreibung.is_empty() { p { class: "bib-beschreibung", "{w.beschreibung}" } }
+                        p { class: "leise klein",
+                            {t!("Anschlüsse: ", "Ports: ")}
+                            span { class: "mono", if w.anschluesse.is_empty() { "–" } else { {w.anschluesse.join(", ")} } }
+                        }
+                        button { r#type: "button", class: "haupt",
+                            onclick: {
+                                let w = w.clone();
+                                move |_| aktion::teil_anlegen(fenster, &w, gleichnamige)
+                            },
+                            {t!("Einsetzen", "Insert")}
+                        }
+                    }
+                }
+            }
+            label { class: "kreuz klein",
+                input { r#type: "checkbox", checked: gleichnamige, onchange: move |e| stand.with_mut(|s| s.gleichnamige = e.checked()) }
+                {t!(" Anschlüsse an gleichnamige Größen hängen", " Attach ports to quantities of the same name")}
+            }
+            p { class: "leise klein", {t!("Ins Bild ziehen setzt ein Teil ein; Doppelklick auch.", "Drag into the picture to insert a part; double-click works too.")} }
+        }
+    }
+}
+
+/// Ein Eintrag der Bibliothek.
+fn eintrag(
+    fenster: &Fensterzustand,
+    w: &Bausteinwahl,
+    mut gewaehlt: Signal<Option<String>>,
+    ziehend: Option<&str>,
+    gleichnamige: bool,
+) -> Element {
+    let fenster = *fenster;
+    let mut stand = fenster.bibliothek;
+    let name = w.name.to_string();
+    let erste = w.beschreibung.lines().next().unwrap_or_default().to_owned();
+    let titel = if w.beschreibung.is_empty() {
+        name.clone()
+    } else {
+        format!("{name}\n{}", w.beschreibung)
+    };
+    let mut klasse = String::from("bib-eintrag");
+    if gewaehlt.read().as_deref() == Some(name.as_str()) {
+        klasse.push_str(" gewaehlt");
+    }
+    if ziehend == Some(name.as_str()) {
+        klasse.push_str(" zieht");
+    }
+    let anschluesse = w.anschluesse.len();
+    rsx! {
+        div { key: "{name}", class: klasse, role: "button", tabindex: 0, title: titel,
+            onpointerdown: {
+                let w = w.clone();
+                move |e: PointerEvent| {
+                    if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
+                        return;
+                    }
+                    e.prevent_default();
+                    let p = e.client_coordinates();
+                    stand.with_mut(|s| s.zug = Some(Bausteinzug { wahl: w.clone(), ab: (p.x, p.y), aktiv: false }));
+                }
+            },
+            onclick: {
+                let n = name.clone();
+                move |_| gewaehlt.set(Some(n.clone()))
+            },
+            ondoubleclick: {
+                let w = w.clone();
+                move |_| aktion::teil_anlegen(fenster, &w, gleichnamige)
+            },
+            onkeydown: {
+                let w = w.clone();
+                move |e: KeyboardEvent| {
+                    if e.key() == Key::Enter {
+                        aktion::teil_anlegen(fenster, &w, gleichnamige);
+                    }
+                }
+            },
+            Symbolvorschau { wahl: w.clone(), gross: false }
+            div { class: "bib-text",
+                div { class: "bib-kopf",
+                    span { class: "mono name", "{name}" }
+                    span { class: "baum-zusatz", title: t!("Anschlüsse", "Ports"), "{anschluesse} ⇄" }
+                }
+                if !erste.is_empty() { div { class: "bib-zeile leise", "{erste}" } }
+            }
+        }
+    }
+}
+
+/// Was dem Zeiger beim Ziehen folgt.
+#[component]
+pub fn Geist() -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let Some((x, y)) = (fenster.zugpunkt)() else {
+        return rsx! {};
+    };
+    let Some(w) = fenster.bibliothek.peek().zug.clone().filter(|z| z.aktiv) else {
+        return rsx! {};
+    };
+    rsx! {
+        div { class: "bib-geist", style: "left: {x + 12.0}px; top: {y + 10.0}px;",
+            Symbolvorschau { wahl: w.wahl.clone(), gross: false }
+            span { class: "mono", "{w.wahl.name}" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protokoll::BausteinName;
+
+    fn wahl(name: &str, aus: Option<&str>, beschreibung: &str) -> Bausteinwahl {
+        Bausteinwahl {
+            name: BausteinName::neu(name),
+            anschluesse: vec!["T".into(), "n".into()],
+            aus: aus.map(|a| DateiPfad::neu(a).unwrap()),
+            beschreibung: beschreibung.into(),
+            symbol: None,
+        }
+    }
+
+    #[test]
+    fn gruppen_nach_datei_diese_zuerst() {
+        let hier = DateiPfad::neu("modell.wn").unwrap();
+        let alle = [
+            wahl("Welle", Some("b/lager.wn"), "Welle mit Lagern"),
+            wahl("Zahnrad", None, ""),
+            wahl("Lager", Some("b/lager.wn"), "Wälzlager nach Katalog"),
+            wahl("Stufe", Some("a.wn"), "Stirnradstufe"),
+        ];
+        let g = gruppen(&alle, &hier, "");
+        let namen: Vec<(String, Vec<String>)> = g
+            .iter()
+            .map(|g| {
+                (
+                    g.datei.to_string(),
+                    g.bausteine.iter().map(|w| w.name.to_string()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            namen,
+            vec![
+                ("modell.wn".into(), vec!["Zahnrad".into()]),
+                ("a.wn".into(), vec!["Stufe".into()]),
+                ("b/lager.wn".into(), vec!["Lager".into(), "Welle".into()]),
+            ]
+        );
+        assert!(g[0].hier && !g[1].hier);
+    }
+
+    #[test]
+    fn suche_ueber_name_beschreibung_und_datei() {
+        let hier = DateiPfad::neu("modell.wn").unwrap();
+        let alle = [
+            wahl("Welle", Some("lager.wn"), "Welle mit Lagern"),
+            wahl("Stufe", Some("getriebe.wn"), "Stirnradstufe"),
+        ];
+        let namen = |s: &str| -> Vec<String> {
+            gruppen(&alle, &hier, s)
+                .into_iter()
+                .flat_map(|g| g.bausteine)
+                .map(|w| w.name.to_string())
+                .collect()
+        };
+        assert_eq!(namen("stirnrad"), vec!["Stufe".to_owned()]);
+        assert_eq!(namen("LAGER welle"), vec!["Welle".to_owned()]);
+        assert_eq!(namen("getriebe"), vec!["Stufe".to_owned()]);
+        assert!(namen("kupplung").is_empty());
+    }
+}

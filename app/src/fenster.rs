@@ -72,6 +72,11 @@ pub struct Fensterzustand {
     /// Das offene Werkzeug (Skizze …) mit seinem Stand; gehört zur offenen Datei. Ist eines
     /// offen, zeigt Bauen das Werkzeug statt der Ebene ([`crate::werkzeuge`]).
     pub werkzeug: crate::werkzeuge::Werkzeugzustand,
+    /// Die Bibliothek links in Bauen: Reiter, Suche, ein gezogener Baustein.
+    pub bibliothek: Signal<crate::bauen::bibliothek::Bibliothekstand>,
+    /// Wo der Zeiger beim Ziehen eines Bausteins steht (Fensterkoordinaten); eigenes
+    /// Signal, damit eine Bewegung nur den Geist neu zeichnet.
+    pub zugpunkt: Signal<Option<(f64, f64)>>,
 }
 
 impl Fensterzustand {
@@ -90,6 +95,8 @@ impl Fensterzustand {
             aendern: Signal::new(crate::aendern::Aenderungsstand::default()),
             code: crate::code::Codestand::neu(),
             werkzeug: crate::werkzeuge::Werkzeugzustand::neu(),
+            bibliothek: Signal::new(crate::bauen::bibliothek::Bibliothekstand::default()),
+            zugpunkt: Signal::new(None),
         }
     }
 
