@@ -110,7 +110,7 @@ pub enum Vorschlagsart {
     Funktion,
     /// Die Konstante `pi`.
     Konstante,
-    /// Ein Schlüsselwort innerhalb einer Zeile (`design`, `over`, `balance`).
+    /// Ein Schlüsselwort innerhalb einer Zeile (`over`, `balance`, `from`).
     Wort,
     /// Eine Datei.
     Datei,
@@ -811,14 +811,17 @@ impl Verzeichnis {
             | Fragewort::Kennlinie => {
                 return InFrage::WieImModell;
             }
-            Fragewort::Bekannt | Fragewort::Bereich | Fragewort::Gesucht | Fragewort::Optimiere => {
-                frei.then(|| {
-                    (
-                        Vorschlagsort::Groessen,
-                        self.namen(0, pfad, groessen, &genannt),
-                    )
-                })
-            }
+            Fragewort::Bekannt
+            | Fragewort::Bereich
+            | Fragewort::Streuung
+            | Fragewort::Konstant
+            | Fragewort::Gesucht
+            | Fragewort::Optimiere => frei.then(|| {
+                (
+                    Vorschlagsort::Groessen,
+                    self.namen(0, pfad, groessen, &genannt),
+                )
+            }),
             Fragewort::Auslegungsfall => {
                 // `auslegungsfall Name: Größe = Wert, …`
                 rest.split_once(':')
@@ -1299,7 +1302,7 @@ impl Verzeichnis {
                     }
                     (Some(_), true) if pfad.is_none() => fertig(
                         Vorschlagsort::Merkmale,
-                        ["design", "demand", "uncertain", "integer", "from"]
+                        ["integer", "from"]
                             .iter()
                             .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w))
                             .collect(),

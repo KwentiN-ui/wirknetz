@@ -76,8 +76,7 @@ pub struct Teilform {
     pub punkte: Vec<PunktName>,
     /// Der Punkt, an dem die Werte gelten.
     pub punkt: Option<PunktName>,
-    /// Eingaben: Größen mit Art (`demand`, `design`, `uncertain`) und Größen, die ein Punkt
-    /// vorgibt (beim Teil selbst oder bei einem anderen Teil desselben Bausteins).
+    /// Eingaben: Größen, die ein Punkt vorgibt (beim Teil selbst oder bei einem anderen Teil desselben Bausteins).
     pub eingaben: Vec<Teilfeld>,
     /// Die übrigen Größen des Teils: Ergebnisse.
     pub ergebnisse: Vec<Teilfeld>,

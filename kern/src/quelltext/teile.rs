@@ -486,12 +486,6 @@ impl Quelltext {
                 name: von_a.name().to_owned(),
             })?;
         let mut neue = Groesse::neu(name, von_a.einheit());
-        // Die Art kommt von außen und darf keiner inneren widersprechen.
-        if let Some(art) = von_a.art()
-            && von_b.art().is_none_or(|b| b == art)
-        {
-            neue = neue.mit_art(art);
-        }
         if let Some(beschreibung) = von_a.beschreibung() {
             neue = neue.mit_beschreibung(beschreibung);
         }

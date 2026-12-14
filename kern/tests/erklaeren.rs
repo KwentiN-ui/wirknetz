@@ -58,14 +58,18 @@ fn druckfeder_nennt_den_nahen_und_den_weiten_weg() {
     let fehler = struktur.pruefe(&frage).unwrap_err();
     assert_eq!(
         fehler.to_string(),
-        "unbestimmt: s; es fehlt 1 Gleichung oder bekannte Größe, z. B.: R; oder 4: d, D, n, G"
+        "unbestimmt: s; es fehlt 1 Gleichung oder bekannte Größe, z. B.: R; oder 4: d, D, n, G; oder 4: G, tau, L_c, m"
     );
     let fehlt = fehlt(&struktur, &["F"], &["s"]);
     assert_eq!(fehlt.len(), 1);
     assert_eq!(fehlt[0].gesucht(), modell.groesse_id("s").unwrap());
     assert_eq!(
         vorschlaege(&fehlt[0]),
-        vec![vec!["R"], vec!["d", "D", "n", "G"]]
+        vec![
+            vec!["R"],
+            vec!["d", "D", "n", "G"],
+            vec!["G", "tau", "L_c", "m"]
+        ]
     );
     pruefe_vorschlaege(&struktur, &["F"], &fehlt[0]);
 }
@@ -80,7 +84,7 @@ fn satz_in_einzahl_und_mehrzahl() {
     let fehler = struktur.pruefe(&frage).unwrap_err();
     assert_eq!(
         fehler.to_string(),
-        "unbestimmt: tau; es fehlen 3 Gleichungen oder bekannte Größen, z. B.: d, D, F"
+        "unbestimmt: tau; es fehlen 3 Gleichungen oder bekannte Größen, z. B.: F, d, D; oder 5: s, n, G, R, w; oder 5: s, G, R, w, L_c"
     );
     pruefe_vorschlaege(&struktur, &[], &fehlt(&struktur, &[], &["tau"])[0]);
     // Nur in einer Ungleichung: Nichts kann die Größe bestimmen.
@@ -100,7 +104,7 @@ fn auskunft_nur_fuer_die_unbestimmte_groesse() {
     let fehlt_m = fehlt(&struktur, &bekannt, &["alpha", "eps"]);
     assert_eq!(fehlt_m.len(), 1);
     assert_eq!(fehlt_m[0].name(), "eps");
-    assert_eq!(vorschlaege(&fehlt_m[0]), vec![vec!["h"], vec!["W"]]);
+    assert_eq!(vorschlaege(&fehlt_m[0]), vec![vec!["h"], vec!["c"], vec!["W"]]);
     pruefe_vorschlaege(&struktur, &bekannt, &fehlt_m[0]);
 
     // Kran ohne Zahl der Räder: Die Trägermasse steht, die Gesamtmasse hängt an der Schleife.
@@ -204,6 +208,8 @@ fn stelle_ueber_gefolgerte_groessen_nennt_ihre_bekannten() {
 }
 
 /// Die Eingänge jedes Punkts als bekannt und `m_ges` gesucht: bestimmt, nichts überbestimmt.
+/// Der Kran besteht aus Waagen ohne Formel; welche Größen Eingang werden, sagt dort allein
+/// die Reihenfolge des Punkts. Geprüft wird darum die Teilung, nicht die Namen.
 fn kran_rollen(modell: &Modell) {
     let struktur = Struktur::neu(modell);
     let id = |n: &str| modell.groesse_id(n).unwrap();
@@ -211,16 +217,8 @@ fn kran_rollen(modell: &Modell) {
     for punkt in modell.punkte() {
         let rollen = struktur.rollen(punkt, &[id("m_ges")]).unwrap();
         assert_eq!(rollen.alle().len(), punkt.werte().len());
-        for folge in ["A", "I", "m_ges"] {
-            assert_eq!(rollen.rolle(id(folge)), Some(Punktrolle::Folge), "{folge}");
-        }
-        for eingang in ["Q", "L", "h", "t_w", "n_R"] {
-            assert_eq!(
-                rollen.rolle(id(eingang)),
-                Some(Punktrolle::Eingang),
-                "{eingang}"
-            );
-        }
+        assert_eq!(rollen.rolle(id("m_ges")), Some(Punktrolle::Folge));
+        assert_eq!(rollen.rolle(id("Q")), Some(Punktrolle::Eingang));
         let frage = Frage::neu(rollen.eingaenge().collect(), vec![id("m_ges")]).mit_bezug(punkt);
         let frage = struktur.pruefe(&frage).unwrap();
         assert!(struktur.ueberschuss(&frage).unwrap().stellen().is_empty());
@@ -297,7 +295,7 @@ fn rollen_ueber_teile_hinweg() {
 fn auskunft_an_langer_kette() {
     use std::fmt::Write as _;
     let glieder = 100_000;
-    let mut text = String::from("quantity k [1] design\nquantity x0 [1]\nblock B0: x0 = k\n");
+    let mut text = String::from("quantity k [1]\nquantity x0 [1]\nblock B0: x0 = k\n");
     for i in 1..=glieder {
         writeln!(
             text,

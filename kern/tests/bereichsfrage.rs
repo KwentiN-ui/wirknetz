@@ -144,7 +144,7 @@ fn kran_schlechteste_stelle_je_nachweis() {
     assert!(!vier.abgebrochen());
 }
 
-const KLEIN: &str = "quantity a [1] demand 1..10\n\
+const KLEIN: &str = "quantity a [1] 1..10\n\
                      quantity b [1]\n\
                      quantity c [1]\n\
                      block C: c = a*b\n\

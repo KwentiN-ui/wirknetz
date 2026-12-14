@@ -4,13 +4,13 @@
 
 domain x [m] 0..L "Ort entlang des Balkens"
 
-quantity L       [m]     demand           "Länge"
-quantity q       [N/m]   uncertain 9e3..11e3 "Streckenlast"
-quantity F       [N]     demand 0..1e7    "Einzellast"
-quantity a       [m]     demand           "Ort der Einzellast"
-quantity E       [Pa]    uncertain 200e9..215e9 "Elastizitätsmodul"
-quantity b       [m]     design 0.01..0.2 "Breite"
-quantity h       [m]     design 0.01..0.3 "Höhe"
+quantity L       [m]           "Länge"
+quantity q       [N/m] 9e3..11e3 "Streckenlast"
+quantity F       [N] 0..1e7    "Einzellast"
+quantity a       [m]           "Ort der Einzellast"
+quantity E       [Pa] 200e9..215e9 "Elastizitätsmodul"
+quantity b       [m] 0.01..0.2 "Breite"
+quantity h       [m] 0.01..0.3 "Höhe"
 quantity I       [m^4]                    "Flächenmoment"
 quantity W       [m^3]                    "Widerstandsmoment"
 quantity f       [m]                      "größte Durchbiegung"
@@ -43,17 +43,20 @@ block Nachweis Spannung:     abs(M)/W <= sig_zul
 
 question Durchbiegung "Wie weit biegt sich der Balken?"
     known q = 10[kN/m], F = 20[kN], a = 1.2[m], L = 2[m], E = 210[GPa], b = 50[mm], h = 100[mm], sig_zul = 160[MPa]
+    uncertain q = 9e3..11e3[N/m], E = 200e9..215e9[Pa]
     find  f, w, M
     checks Nachweis Durchbiegung, Nachweis Spannung
 end
 
 question Hoehe "Welche Höhe hält L/500?"
     known q = 10[kN/m], F = 0[N], a = 1[m], L = 2[m], E = 210[GPa], b = 50[mm], f = 4[mm]
+    uncertain q = 9e3..11e3[N/m], E = 200e9..215e9[Pa]
     find  h
 end
 
 question Leichtester "Leichtester Balken, der hält und höchstens L/300 durchbiegt"
     known    q = 10[kN/m], F = 0[N], a = 1[m], L = 2[m], E = 210[GPa], rho = 7850[kg/m^3], sig_zul = 160[MPa], b = 50[mm], h = 100[mm]
+    uncertain q = 9e3..11e3[N/m], E = 200e9..215e9[Pa]
     find     m, f
     checks   Nachweis Durchbiegung, Nachweis Spannung
     goal     m min
@@ -62,6 +65,7 @@ end
 
 question Baureihe "Hält die Baureihe über alle Längen und Lasten?"
     known  F = 0[N], a = 1[m], E = 210[GPa], b = 50[mm], h = 100[mm], sig_zul = 160[MPa]
+    uncertain E = 200e9..215e9[Pa]
     find   f
     checks Nachweis Durchbiegung, Nachweis Spannung
     range  q = 5..15[kN/m], L = 1.5..2.5[m]

@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use dienst::{Ablage, Ordner, Quelle};
 use protokoll::{
-    Art, BausteinName, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, DateiPfad,
-    EbenenAnfrage, Ebenenelement, Ebeneninhalt, Ebenenwahl, Groessenangaben, Laufrolle, Ortwunsch,
+    BausteinName, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, DateiPfad, EbenenAnfrage,
+    Ebenenelement, Ebeneninhalt, Ebenenwahl, Groessenangaben, Laufrolle, Ortwunsch,
 };
 
 #[derive(Clone, Default)]
@@ -72,7 +72,6 @@ fn angaben(name: &str) -> Groessenangaben {
     Groessenangaben {
         name: name.to_owned(),
         einheit: "kW".to_owned(),
-        art: Art::Waehlbar,
         bereich: String::new(),
         beschreibung: "Leistung".to_owned(),
         anschluss: false,
@@ -166,7 +165,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
     assert_eq!(waehle.as_deref(), Some("groesse:F2"));
     let t = text(&ord, "m.wn");
     assert!(
-        t.contains("quantity F2") && t.contains("[kW]") && t.contains("design"),
+        t.contains("quantity F2") && t.contains("[kW]"),
         "{t}"
     );
     let erg = befehl(
@@ -243,7 +242,6 @@ fn im_baustein_aendern_umbenennen_entfernen() {
     let mut a = angaben("C");
     a.einheit = "kN".to_owned();
     a.beschreibung = "Dynamische Tragzahl".to_owned();
-    a.art = Art::Folgt;
     let erg = befehl(
         &ord,
         "lager.wn",
@@ -616,7 +614,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     let (ord, _) = ordner();
     let mut lauf = angaben("t");
     lauf.einheit = "s".to_owned();
-    lauf.art = Art::Folgt;
     lauf.beschreibung = "Zeit".to_owned();
     lauf.lauf = Laufrolle::Laufgroesse {
         von: "0".to_owned(),
@@ -638,7 +635,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     for name in ["x", "v"] {
         let mut feld = angaben(name);
         feld.einheit = if name == "x" { "m" } else { "m/s" }.to_owned();
-        feld.art = Art::Folgt;
         feld.lauf = Laufrolle::Verlauf {
             lauf: "t".to_owned(),
         };
@@ -735,7 +731,6 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
     // v0 vergeben, nimmt der Dienst den nächsten freien Namen und nennt ihn im Block.
     let mut v0 = angaben("v0");
     v0.einheit = "m/s".to_owned();
-    v0.art = Art::Folgt;
     let rand = |ordnung: u8, rechts: &str, neu: Option<protokoll::Groessenangaben>| {
         Befehl::RandbedingungAnlegen {
             feld: "v".to_owned(),
@@ -843,7 +838,6 @@ fn blocktext_und_wertemenge() {
 
     let mut a = angaben("A");
     a.einheit = "mm^2".to_owned();
-    a.art = Art::Folgt;
     a.beschreibung = "Fläche".to_owned();
     a.menge = Some(protokoll::Wertemenge::Liste(vec![1.0, 2.0, 5.0]));
     let erg = befehl(
@@ -878,7 +872,6 @@ fn verlaeufe_aus_dem_bild() {
             angaben: Groessenangaben {
                 name: name.to_owned(),
                 einheit: einheit.to_owned(),
-                art: Art::Folgt,
                 bereich: String::new(),
                 beschreibung: beschreibung.to_owned(),
                 anschluss: false,
@@ -1023,7 +1016,6 @@ fn groesse_mit_formel() {
     // Angaben ändern behält die Formel.
     let mut a = angaben("A");
     a.einheit = "mm^2".to_owned();
-    a.art = Art::Folgt;
     a.beschreibung = "Querschnitt".to_owned();
     befehl(
         &ord,
@@ -1089,7 +1081,6 @@ fn anlegen_vorschlag_mit_einheit() {
     let (ord, _) = ordner();
     let mut lauf = angaben("t");
     lauf.einheit = "s".to_owned();
-    lauf.art = Art::Folgt;
     lauf.beschreibung = "Zeit".to_owned();
     lauf.lauf = Laufrolle::Laufgroesse {
         von: "0".to_owned(),

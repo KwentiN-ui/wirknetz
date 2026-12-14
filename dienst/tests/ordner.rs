@@ -104,6 +104,8 @@ fn frage(modell: &str, bekannt: &[(&str, &str)], gesucht: &[&str], start: Option
         wahlen: vec![],
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 

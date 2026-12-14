@@ -1329,9 +1329,14 @@ impl Verzeichnis {
             Err(_) => return,
         };
         match zeile {
-            Fragezeile::Bekannt(paare) => {
+            Fragezeile::Bekannt(paare) | Fragezeile::Streuung(paare) => {
                 for paar in paare {
                     self.pfad(0, z, paar.name);
+                }
+            }
+            Fragezeile::Konstant(namen) => {
+                for name in namen {
+                    self.pfad(0, z, name);
                 }
             }
             Fragezeile::Wahl(paare) => {

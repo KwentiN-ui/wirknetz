@@ -73,6 +73,8 @@ fn frage(
         wahlen,
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 

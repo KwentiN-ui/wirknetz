@@ -20,7 +20,8 @@ use super::{
     name_mit_zusatz, setz,
 };
 use crate::id::{GroesseId, TypVec};
-use crate::modell::{Art, Groesse, Punkt};
+use crate::ausdruck::Ausdruck;
+use crate::modell::{Inhalt, Punkt};
 use crate::zusatz::Blockkennung;
 
 /// Höchstens so viele Vorschläge je unbestimmter Größe.
@@ -57,9 +58,8 @@ impl Fehlend {
         &self.name
     }
 
-    /// Bis zu drei Vorschläge, der kleinste zuerst; bei gleicher Größe zuerst der mit
-    /// wählbaren, dann abzudeckenden, unsicheren Größen, zuletzt ohne Art, danach der
-    /// nähere. Leer, wenn kein Block die Größe
+    /// Bis zu drei Vorschläge, der kleinste zuerst; bei gleicher Größe zuerst der mit weniger
+    /// Größen, die allein links in einer Formel stehen (die eher folgen), danach der nähere. Leer, wenn kein Block die Größe
     /// bestimmen kann (sie steht etwa nur in Ungleichungen).
     #[must_use]
     pub fn vorschlaege(&self) -> &[Vorschlag] {
@@ -112,8 +112,7 @@ pub struct Vorschlag {
 }
 
 impl Vorschlag {
-    /// Die Größen: zuerst wählbare, dann abzudeckende, unsichere und solche ohne Art, darin
-    /// in der Reihenfolge des Modells. Mindestens eine.
+    /// Die Größen in der Reihenfolge des Modells. Mindestens eine.
     #[must_use]
     pub fn groessen(&self) -> &[GroesseId] {
         &self.groessen
@@ -245,24 +244,26 @@ impl Punktrollen {
     }
 }
 
-/// Rang der Art bei den Vorschlägen: wählbar, abzudecken, unsicher, ohne Art.
-fn rang_vorschlag(groesse: Option<&Groesse>) -> u8 {
-    match groesse.and_then(Groesse::art) {
-        Some(Art::Waehlbar) => 0,
-        Some(Art::Abzudecken) => 1,
-        Some(Art::Unsicher) => 2,
-        None => 3,
-    }
-}
-
-/// Rang der Art bei den Rollen eines Punkts: abzudecken, wählbar, unsicher, ohne Art.
-fn rang_eingang(groesse: Option<&Groesse>) -> u8 {
-    match groesse.and_then(Groesse::art) {
-        Some(Art::Abzudecken) => 0,
-        Some(Art::Waehlbar) => 1,
-        Some(Art::Unsicher) => 2,
-        None => 3,
-    }
+/// Die Größen der Komponente (lokale Indizes), die in einem ihrer Blöcke allein links
+/// einer Gleichung stehen (`m = rho*V`). Das Netz bleibt ungerichtet; so geschrieben nennt
+/// der Autor die Größe aber meist als Ergebnis. Die Erklärungen nehmen solche Größen
+/// darum zuletzt als Eingang oder Vorschlag.
+fn formelziele(modell: &crate::Modell, komponente: &Komponente) -> HashSet<usize> {
+    komponente
+        .bloecke
+        .iter()
+        .filter_map(|kennung| match kennung {
+            Blockkennung::Modell(id) => modell.block(*id),
+            Blockkennung::Zusatz(_) => None,
+        })
+        .filter_map(|block| match block.inhalt() {
+            Inhalt::Gleichung {
+                links: Ausdruck::Groesse(g),
+                ..
+            } => komponente.groesse_index.get(g).copied(),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Größte Zuordnung auf einer Komponente, aus der Größen als bekannt herausgenommen werden.
@@ -346,7 +347,7 @@ impl Paarung {
 
 /// Die Blätter des Baums, der `wurzel` bestimmt: Jede Größe des Baums bekommt einen
 /// eigenen Block, dessen übrige unterbestimmte Größen in den Baum kommen. Ein Blatt ist
-/// eine Größe mit Art, eine Größe in der Tiefe `tiefe` und eine Größe, für die kein Block
+/// eine Größe in der Tiefe `tiefe` und eine Größe, für die kein Block
 /// mehr frei ist. Die Blätter als bekannt bestimmen die Wurzel. `None`, wenn kein Block
 /// die Wurzel bestimmen kann. Liest nur, was der Baum erreicht.
 fn blaetter(
@@ -354,7 +355,6 @@ fn blaetter(
     je_block: &[Vec<usize>],
     wurzel: usize,
     tiefe: Option<usize>,
-    mit_art: &dyn Fn(usize) -> bool,
 ) -> Result<Option<Vec<usize>>, StrukturFehler> {
     let mut im_baum: HashSet<usize> = HashSet::from([wurzel]);
     let mut benutzt: HashSet<usize> = HashSet::new();
@@ -362,7 +362,7 @@ fn blaetter(
     let mut blaetter = Vec::new();
     while let Some((v, t)) = schlange.pop_front() {
         let ist_wurzel = v == wurzel;
-        if !ist_wurzel && (mit_art(v) || tiefe.is_some_and(|grenze| t >= grenze)) {
+        if !ist_wurzel && tiefe.is_some_and(|grenze| t >= grenze) {
             blaetter.push(v);
             continue;
         }
@@ -413,21 +413,12 @@ pub(super) fn fehlende(
 ) -> Result<Vec<Fehlend>, StrukturFehler> {
     let modell = struktur.modell;
     let zusatzgroessen = frage.zusatzgroessen.as_ref();
-    let groesse = |g: GroesseId| {
-        modell
-            .groesse(g)
-            .or_else(|| zusatzgroessen.and_then(|z| z.groesse(g)))
-    };
     let name = |g: GroesseId| name_mit_zusatz(modell, zusatzgroessen, g);
     let komponente = &lage.komponente;
     let lokal = |v: usize| hol(&komponente.groessen, v);
-    let mit_art = |v: usize| {
-        komponente
-            .groessen
-            .get(v)
-            .is_some_and(|&g| groesse(g).and_then(Groesse::art).is_some())
-    };
     let paarung = Paarung::neu(komponente, lage.groesse_zu.clone(), lage.block_zu.clone());
+    let formelziel = formelziele(modell, komponente);
+    let ziel = |v: usize| formelziel.contains(&v);
 
     let mut fehlt = Vec::with_capacity(unbestimmt.len());
     for &gesucht in unbestimmt {
@@ -437,18 +428,12 @@ pub(super) fn fehlende(
             .ok_or(StrukturFehler::Intern)?;
         let mut vorschlaege: Vec<Vec<GroesseId>> = Vec::new();
         for tiefe in [Some(1), Some(2), None] {
-            let Some(mut kandidaten) = blaetter(lage, &paarung.je_block, wurzel, tiefe, &mit_art)?
-            else {
+            let Some(mut kandidaten) = blaetter(lage, &paarung.je_block, wurzel, tiefe)? else {
                 break;
             };
-            // Bevorzugte Arten zuerst herausnehmen; was danach etwas überbestimmen würde,
-            // fällt weg (es folgt aus den übrigen).
-            let mut rang = Vec::with_capacity(kandidaten.len());
-            for &v in &kandidaten {
-                rang.push((v, rang_vorschlag(groesse(lokal(v)?))));
-            }
-            let rang: HashMap<usize, u8> = rang.into_iter().collect();
-            kandidaten.sort_by_key(|v| rang.get(v).copied());
+            // Was nicht allein links in einer Formel steht, zuerst herausnehmen (eher
+            // Eingang); was danach etwas überbestimmen würde, fällt weg (es folgt).
+            kandidaten.sort_by_key(|&v| ziel(v));
             let mut probe = paarung.clone();
             let mut groessen = Vec::with_capacity(kandidaten.len());
             for v in kandidaten {
@@ -456,7 +441,7 @@ pub(super) fn fehlende(
                     groessen.push(lokal(v)?);
                 }
             }
-            groessen.sort_by_key(|&g| (rang_vorschlag(groesse(g)), g));
+            groessen.sort_unstable();
             if groessen.is_empty() || vorschlaege.contains(&groessen) {
                 continue;
             }
@@ -464,11 +449,14 @@ pub(super) fn fehlende(
                 vorschlaege.push(groessen);
             }
         }
-        // Kleinere zuerst; bei gleicher Größe der mit den bevorzugten Arten (der erste
-        // Vorschlag wird zum Knopf "als bekannt aufnehmen"), danach nah vor weit.
+        // Kleinere zuerst (der erste Vorschlag wird zum Knopf "als bekannt aufnehmen"),
+        // bei gleicher Größe der mit weniger Formelzielen, danach nah vor weit.
         vorschlaege.sort_by_cached_key(|v| {
-            let raenge: Vec<u8> = v.iter().map(|&g| rang_vorschlag(groesse(g))).collect();
-            (v.len(), raenge)
+            let ziele = v
+                .iter()
+                .filter(|g| komponente.groesse_index.get(g).is_some_and(|&i| ziel(i)))
+                .count();
+            (v.len(), ziele)
         });
         vorschlaege.truncate(GRENZE_VORSCHLAEGE);
         fehlt.push(Fehlend {
@@ -617,9 +605,9 @@ impl<'m> Struktur<'m> {
     /// [`Punktrolle::Folge`] (durch die Eingänge schon bestimmt).
     ///
     /// Die Eingänge sind eine größte Menge von Größen des Punkts, mit der nichts
-    /// überbestimmt ist. Sind mehrere Teilungen möglich, werden zuerst abzudeckende, dann
-    /// wählbare, unsichere und zuletzt Größen ohne Art Eingang, darin in der Reihenfolge
-    /// des Punkts. Eine Größe aus `find`, die im Punkt steht, ist immer Folge. Die
+    /// überbestimmt ist. Sind mehrere Teilungen möglich, wird eine Größe, die allein links
+    /// in einer Formel steht (`m = rho*V`), zuletzt Eingang; sonst gilt die Reihenfolge des
+    /// Punkts. Eine Größe aus `find`, die im Punkt steht, ist immer Folge. Die
     /// Spalte eines Katalogs ist immer Folge (sie folgt aus der gewählten Zeile).
     ///
     /// Gerechnet wird nur auf Anfrage. Aufwand: die Zusammenhangskomponenten der Größen
@@ -646,19 +634,23 @@ impl<'m> Struktur<'m> {
         let (groesse_zu, block_zu) = komponente.groesste_zuordnung(&mut besucht)?;
         let mut paarung = Paarung::neu(&komponente, groesse_zu, block_zu);
 
-        let mut reihenfolge: Vec<(u8, usize, GroesseId)> = groessen
-            .iter()
-            .enumerate()
-            .filter(|(_, g)| !gesucht.contains(g))
-            .map(|(i, &g)| (rang_eingang(modell.groesse(g)), i, g))
-            .collect();
-        reihenfolge.sort_unstable();
-        let mut eingang: HashSet<GroesseId> = HashSet::new();
-        for (_, _, g) in reihenfolge {
+        // Was allein links in einer Formel steht (`m = rho*V`), ist eher Folge.
+        let formelziel = formelziele(modell, &komponente);
+        let mut reihenfolge: Vec<(bool, usize, usize)> = Vec::with_capacity(groessen.len());
+        for (i, g) in groessen.iter().enumerate() {
+            if gesucht.contains(g) {
+                continue;
+            }
             let v = *komponente
                 .groesse_index
-                .get(&g)
+                .get(g)
                 .ok_or(StrukturFehler::Intern)?;
+            reihenfolge.push((formelziel.contains(&v), i, v));
+        }
+        reihenfolge.sort_unstable();
+        let mut eingang: HashSet<GroesseId> = HashSet::new();
+        for (_, i, v) in reihenfolge {
+            let g = *groessen.get(i).ok_or(StrukturFehler::Intern)?;
             if paarung.entnimm(v)? {
                 eingang.insert(g);
             }

@@ -32,6 +32,8 @@ fn frage(bekannt: &[(&str, &str)], gesucht: &[&str], nachweise: &[&str]) -> Frag
         wahlen: Vec::new(),
         zusatzgroessen: Vec::new(),
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 

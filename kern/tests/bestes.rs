@@ -164,13 +164,10 @@ const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
 /// Getriebe mit Bereichen für `bw` und `a`.
 fn getriebe(a: &str) -> Modell {
     let text = GETRIEBE
+        .replace("quantity bw       [m]", "quantity bw       [m] 0.005..0.2")
         .replace(
-            "quantity bw       [m]    design",
-            "quantity bw       [m]    design 0.005..0.2",
-        )
-        .replace(
-            "quantity a        [m]    design",
-            &format!("quantity a        [m]    design {a}"),
+            "quantity a        [m]",
+            &format!("quantity a        [m] {a}"),
         );
     lies_modell(&text).unwrap()
 }
@@ -538,14 +535,8 @@ fn abnahme_6_leichtester_kran() {
 #[test]
 fn abnahme_7_groesste_dehnung() {
     let text = include_str!("../../modelle/messgeraet_nachweise.wn")
-        .replace(
-            "quantity b      [m]       design",
-            "quantity b      [m]       design 0.01..0.2",
-        )
-        .replace(
-            "quantity h      [m]       design",
-            "quantity h      [m]       design 0.005..0.05",
-        );
+        .replace("quantity b      [m]", "quantity b      [m] 0.01..0.2")
+        .replace("quantity h      [m]", "quantity h      [m] 0.005..0.05");
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
     let bezug = modell.punkt("Bezug").unwrap();
@@ -598,8 +589,8 @@ fn abnahme_7_groesste_dehnung() {
 
 fn tabellen(bw: &str) -> Modell {
     let text = include_str!("../../modelle/getriebestufe_tabellen.wn").replace(
-        "quantity bw       [m]    design",
-        &format!("quantity bw       [m]    design {bw}"),
+        "quantity bw       [m]",
+        &format!("quantity bw       [m] {bw}"),
     );
     lies_modell(&text).unwrap()
 }

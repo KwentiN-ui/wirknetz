@@ -358,10 +358,7 @@ fn korrekturen_aus_der_zeile() {
     let faelle: [(String, &str); 16] = [
         ("quantity a [] \"x\"".into(), "quantity a [1] \"x\""),
         ("quantity a [m] \"x".into(), "quantity a [m] \"x\""),
-        (
-            "quantity a [m] design demand \"x\"".into(),
-            "quantity a [m] design \"x\"",
-        ),
+        ("quantity a [m] demand \"x\"".into(), "quantity a [m] \"x\""),
         (
             "quantity a [m] Kraft am Rad".into(),
             "quantity a [m] \"Kraft am Rad\"",

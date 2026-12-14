@@ -430,8 +430,19 @@ impl Bestand {
                 Rolle::Frei => {}
             }
         }
+        // Streuende Größen mit ihrer Spanne; ohne lesbare Spanne tragen sie nichts bei.
+        let mut streuung = Vec::new();
+        for a in &frage.streuungen {
+            let id = groesse(&a.groesse)?;
+            if let Some(k) = a
+                .spanne()
+                .and_then(|(von, bis)| wirknetz_kern::Kastengroesse::neu(id, von, bis).ok())
+            {
+                streuung.push(k);
+            }
+        }
         let bloecke = zusatzbloecke(modell, &zusatzgroessen, &frage.zusatz)?;
-        let kern_frage = wirknetz_kern::Frage::neu(bekannt, gesucht);
+        let kern_frage = wirknetz_kern::Frage::neu(bekannt, gesucht).mit_streuung(streuung);
         let kern_frage = if zusatzgroessen.is_empty() {
             kern_frage
         } else {

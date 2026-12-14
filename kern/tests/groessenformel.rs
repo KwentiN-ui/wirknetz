@@ -8,14 +8,14 @@ use wirknetz_kern::{
 const KURZ: &str = "\
 quantity d   [mm]                       \"Durchmesser\"
 quantity A   [mm^2] = pi*d^2/4          \"Querschnitt\"
-quantity F   [N]    demand
+quantity F   [N]
 quantity sig [MPa]  = F/A
 ";
 
 const LANG: &str = "\
 quantity d   [mm]   \"Durchmesser\"
 quantity A   [mm^2] \"Querschnitt\"
-quantity F   [N]    demand
+quantity F   [N]
 quantity sig [MPa]
 block A:   A = pi*d^2/4
 block sig: sig = F/A
@@ -92,13 +92,13 @@ fn quelltext(text: &str) -> wirknetz_kern::quelltext::Quelltext {
 
 #[test]
 fn formatieren_setzt_die_formel_in_eine_spalte() {
-    let text = "quantity d [mm] \"Durchmesser\"\nquantity A [mm^2] =pi*d^2/4   \"Querschnitt\"\nquantity Fmax [N] demand 0..10   =  A*2[N/mm^2]\n";
+    let text = "quantity d [mm] \"Durchmesser\"\nquantity A [mm^2] =pi*d^2/4   \"Querschnitt\"\nquantity Fmax [N] 0..10   =  A*2[N/mm^2]\n";
     let f = quelltext(text).formatiert();
     assert_eq!(
         f.text,
         "quantity d     [mm]                                 \"Durchmesser\"\n\
          quantity A     [mm^2]                = pi*d^2/4     \"Querschnitt\"\n\
-         quantity Fmax  [N]     demand 0..10  = A*2[N/mm^2]\n",
+         quantity Fmax  [N] 0..10  = A*2[N/mm^2]\n",
         "{}",
         f.text
     );
@@ -208,7 +208,7 @@ end
 #[test]
 fn formel_setzen_ersetzen_und_wegnehmen() {
     use wirknetz_kern::quelltext::Elementart;
-    let mut q = quelltext("quantity d [mm]\nquantity A [mm^2] demand  \"Fläche\"  # Kommentar\n");
+    let mut q = quelltext("quantity d [mm]\nquantity A [mm^2]  \"Fläche\"  # Kommentar\n");
     let a = q.finde(Elementart::Groesse, "A", None).unwrap();
     assert_eq!(q.groessenformel(a), None);
     q.setze_groessenformel(a, Some("pi*d^2/4")).unwrap();
@@ -230,6 +230,6 @@ fn formel_setzen_ersetzen_und_wegnehmen() {
     q.setze_groessenformel(a, None).unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity d [mm]\nquantity A [mm^2] demand \"Fläche\"  # Kommentar\n"
+        "quantity d [mm]\nquantity A [mm^2] \"Fläche\"  # Kommentar\n"
     );
 }

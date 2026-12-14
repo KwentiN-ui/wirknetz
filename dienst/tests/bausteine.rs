@@ -72,6 +72,8 @@ fn frage(modell: &str, vorne: &str) -> Frage {
         wahlen: vec![],
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 
@@ -79,7 +81,6 @@ fn suche(b: &Bestand, modell: &str, text: &str) -> Vec<String> {
     b.suche_groessen(&SuchAnfrage {
         modell: ModellName::neu(modell),
         text: text.into(),
-        art: None,
         ohne: Vec::new(),
         ohne_bloecke: Vec::new(),
     })

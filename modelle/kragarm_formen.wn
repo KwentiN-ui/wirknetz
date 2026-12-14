@@ -2,13 +2,13 @@
 # um, welche Skizze Fläche und Flächenmoment liefert. Eine Frage mit fester Form braucht
 # nur die Maße dieser Skizze.
 
-quantity F [N]      demand "Last am Ende"
-quantity L [m]      demand "Länge des Kragarms"
+quantity F [N] "Last am Ende"
+quantity L [m] "Länge des Kragarms"
 quantity E [Pa]            "Elastizitätsmodul"
-quantity b [mm]     design "Breite"
-quantity h [mm]     design "Höhe"
-quantity t [mm]     design "Wanddicke"
-quantity d [mm]     design "Durchmesser"
+quantity b [mm] "Breite"
+quantity h [mm] "Höhe"
+quantity t [mm] "Wanddicke"
+quantity d [mm] "Durchmesser"
 quantity A [mm^2]          "Fläche"
 quantity I [mm^4]          "Flächenmoment"
 quantity f [mm]            "Durchbiegung am Ende"

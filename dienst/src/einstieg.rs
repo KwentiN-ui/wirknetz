@@ -312,7 +312,6 @@ impl Bestand {
                 .filter(|g| !spalten.iter().any(|s| s == g.name.als_str()))
                 .collect();
             kandidaten.reverse();
-            kandidaten.sort_by_key(|g| g.art != protokoll::Art::Folgt);
             for g in kandidaten.into_iter().take(VERSUCHE) {
                 if stellbar(&mit(std::slice::from_ref(&g))) {
                     gesucht.push(g);

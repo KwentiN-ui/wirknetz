@@ -3,12 +3,12 @@
 # Annahmen: Rollen reibungsfrei, Seil biegeweich, Rücken als Rechteckbalken b x h
 # in Dreipunktbiegung, Dehnmessstreifen in der Randfaser in Balkenmitte.
 
-quantity S      [N]       demand               "Seilkraft"
-quantity L      [m]       design               "Stützweite der äußeren Rollen"
-quantity c      [m]       design               "Zustellung der mittleren Rolle"
-quantity b      [m]       design               "Breite des Rückens"
-quantity h      [m]       design               "Höhe des Rückens"
-quantity E      [Pa]      uncertain 1e8..1e13  "Elastizitätsmodul des Rückens"
+quantity S      [N]               "Seilkraft"
+quantity L      [m]               "Stützweite der äußeren Rollen"
+quantity c      [m]               "Zustellung der mittleren Rolle"
+quantity b      [m]               "Breite des Rückens"
+quantity h      [m]               "Höhe des Rückens"
+quantity E      [Pa] 1e8..1e13  "Elastizitätsmodul des Rückens"
 quantity rho    [kg/m^3]                       "Dichte des Rückens"
 quantity W      [m^3]                          "Widerstandsmoment"
 quantity I      [m^4]                          "Flächenmoment"
@@ -21,10 +21,10 @@ quantity k      [N/m]                          "Steifigkeit des Rückens"
 quantity g      [1]       1e-4..100            "Ringverstärkung (Hilfsgröße)"
 quantity N      [1]       1e-4..1              "Nichtlinearität der Kennlinie"
 quantity m      [kg]                           "Masse des Rückens"
-quantity last   [kg]      demand               "Hublast"
+quantity last   [kg]               "Hublast"
 quantity gE     [m/s^2]                        "Erdbeschleunigung"
 quantity U      [mV/V]                         "Signal des Dehnmessstreifens"
-quantity kd     [mV/V]    uncertain            "Signal je Dehnung"
+quantity kd     [mV/V]            "Signal je Dehnung"
 
 block Widerstandsmoment:    W = b*h^2/6
 block Flaechenmoment:       I = b*h^3/12

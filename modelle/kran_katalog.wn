@@ -9,23 +9,23 @@
 # (Potenzgesetze um den Punkt). Einheiten SI: kg, m, N, Pa.
 
 # Vorgaben
-quantity Q      [kg]   demand  "Nutzlast"
-quantity L      [m]    demand  "Spannweite"
-quantity HK     [1]    demand  "Hubklassenbeiwert"
-quantity v_h    [m/s]  demand  "Hubgeschwindigkeit"
-quantity H_max  [m]    demand  "Größte Bauhöhe"
-quantity R_zul  [N]    demand  "Zulässige Radlast"
+quantity Q      [kg]  "Nutzlast"
+quantity L      [m]  "Spannweite"
+quantity HK     [1]  "Hubklassenbeiwert"
+quantity v_h    [m/s]  "Hubgeschwindigkeit"
+quantity H_max  [m]  "Größte Bauhöhe"
+quantity R_zul  [N]  "Zulässige Radlast"
 
 # Entwurf
-quantity h      [m]   design            "Trägerhöhe"
-quantity b      [m]   design            "Gurtbreite"
-quantity t_w    [m]   design            "Stegdicke"
-quantity t_f    [m]   design            "Gurtdicke"
-quantity a      [m]   design            "Steifenabstand"
+quantity h      [m]            "Trägerhöhe"
+quantity b      [m]            "Gurtbreite"
+quantity t_w    [m]            "Stegdicke"
+quantity t_f    [m]            "Gurtdicke"
+quantity a      [m]            "Steifenabstand"
 quantity sig_y  [Pa]                      "Streckgrenze (Katalog Werkstoff)"
 quantity preis  [1/kg]                   "Preis je kg, bezogen auf S235 (Katalog Werkstoff)"
-quantity n_R    [1]   design 1..8 integer  "Zahl der Räder je Kopfträger"
-quantity D_R    [m]   design            "Raddurchmesser"
+quantity n_R    [1] 1..8 integer  "Zahl der Räder je Kopfträger"
+quantity D_R    [m]            "Raddurchmesser"
 
 quantity A         [m^2]  "Querschnittsfläche"
 quantity I         [m^4]  "Flächenmoment"

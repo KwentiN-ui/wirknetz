@@ -45,6 +45,8 @@ fn frage(bekannt: &[(&str, &str)], form: Option<&str>) -> Frage {
             .collect(),
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 

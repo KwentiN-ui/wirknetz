@@ -593,12 +593,8 @@ impl Verzeichnis {
         match &fehler.ursache {
             LeseUrsache::EinheitLeer => liste.extend(self.einheit_eins(s.zeile)),
             LeseUrsache::BeschreibungOffen => liste.push(Self::schliessen(s, "\"")),
-            LeseUrsache::ZweiteArt { .. } | LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {
-                if matches!(fehler.ursache, LeseUrsache::ZweiteArt { .. }) {
-                    liste.extend(self.entfernen(s));
-                } else {
-                    liste.push(Korrektur::ZeileEntfernen { zeile: s.zeile });
-                }
+            LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {
+                liste.push(Korrektur::ZeileEntfernen { zeile: s.zeile });
             }
             LeseUrsache::UnerwarteterText { .. } => {
                 liste.extend(self.als_beschreibung(s));
@@ -703,7 +699,7 @@ impl Verzeichnis {
         let ab_name: String = zeile.chars().skip(name.spalte - 1).collect();
         let bis_klammer = ab_name.find(']')?;
         let dahinter = ab_name.get(bis_klammer + 1..)?;
-        // Schon ein Bereich (etwa nach der Art): nichts anzubieten.
+        // Schon ein Bereich: nichts anzubieten.
         let vor_beschreibung = dahinter.split('"').next().unwrap_or_default();
         if vor_beschreibung
             .split_whitespace()
@@ -715,14 +711,6 @@ impl Verzeichnis {
         let unten = match wert.parse::<f64>() {
             Ok(w) if w < 0.0 => wert.to_owned(),
             _ => "0".to_owned(),
-        };
-        // Steht eine Art dahinter, kommt der Bereich nach ihr (Reihenfolge der Zeile).
-        let (naechstes, _) = erstes_wort(dahinter.trim_start());
-        let spalte = if crate::lesen::art_von(naechstes).is_some() {
-            let leer = dahinter.chars().count() - dahinter.trim_start().chars().count();
-            spalte + leer + naechstes.chars().count()
-        } else {
-            spalte
         };
         // Folgt gleich ein Zeichen (etwa `"` der Beschreibung), trennt ein Leerzeichen.
         let folgt = ab_name

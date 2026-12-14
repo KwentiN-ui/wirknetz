@@ -1,13 +1,13 @@
 # Kragarm aus einem Rechteckrohr: Das Profil ist eine Skizze (Konzept konzept_dgl.md, 4.2).
 # Ihre Querschnittswerte gehen als Funktionen in die Formeln der Biegung und der Masse.
 
-quantity F     [N]       demand            "Last am Ende"
-quantity L     [m]       demand            "Länge des Kragarms"
+quantity F     [N]            "Last am Ende"
+quantity L     [m]            "Länge des Kragarms"
 quantity E     [Pa]                        "Elastizitätsmodul"
 quantity rho   [kg/m^3]                    "Dichte"
-quantity b     [mm]      design 20..200    "Breite des Rohrs"
-quantity h     [mm]      design 20..200    "Höhe des Rohrs"
-quantity t     [mm]      design 1..20      "Wanddicke"
+quantity b     [mm] 20..200    "Breite des Rohrs"
+quantity h     [mm] 20..200    "Höhe des Rohrs"
+quantity t     [mm] 1..20      "Wanddicke"
 quantity I     [mm^4]                      "Flächenmoment"
 quantity A     [mm^2]                      "Querschnittsfläche"
 quantity f     [mm]                        "Durchbiegung am Ende"

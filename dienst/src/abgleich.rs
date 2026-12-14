@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use protokoll::{
     AbgleichAnfrage, AbgleichAntwort, Begrenzung, Datenreihe, Eintrag, Festlegung, Frage,
     FrageFehler, FreiesErgebnis, Freiheit, GRENZE_BILD, GroesseName, Halt, Kennung, Kurve,
-    Kurvenpunkt, Liste, ModellName, Rand, ReiheName, Rolle, SpaltenRolle, Stand, StartVorschlag,
-    Vergleich, Verzeichnis, Zelle,
+    Kurvenpunkt, Liste, ModellName, Rand, ReiheName, Rolle, SpaltenRolle, Stand, Vergleich,
+    Verzeichnis, Zelle,
 };
 use wirknetz_kern::{AbgleichFehler, Abgleichsfrage, GroesseId, Modell, gleiche_ab, lies_zahl};
 
@@ -47,28 +47,6 @@ impl Bestand {
                 ),
             }
         })))
-    }
-
-    /// Größen der Art "unsicher" mit einem Startwert, als freie Größen vorgeschlagen.
-    ///
-    /// # Errors
-    /// Unbekanntes oder nicht geladenes Modell.
-    pub fn startvorschlaege(
-        &self,
-        modell: &ModellName,
-    ) -> Result<Liste<StartVorschlag>, FrageFehler> {
-        let m = self.geladen(modell)?.modell();
-        Ok(Liste::aus(
-            m.groessen()
-                .iter()
-                .filter(|(_, g)| g.art() == Some(wirknetz_kern::Art::Unsicher))
-                .filter_map(|(id, g)| {
-                    Some(StartVorschlag {
-                        groesse: groesse_info(m, id)?,
-                        start: g.bereich().map_or(1.0, |b| b.mitte()),
-                    })
-                }),
-        ))
     }
 
     /// Gleicht die freien Größen an eine Datenreihe an. Jede Kennung wird gegen das Modell
@@ -370,6 +348,8 @@ fn als_frage(
         wahlen: Vec::new(),
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     })
 }
 

@@ -14,7 +14,7 @@ use wirknetz_kern::quelltext::{
     Aenderungsfehler, Quelltext, Umbaufehler, Umbauhindernis, Umbaunamen,
 };
 use wirknetz_kern::{
-    Art, Belegung, Bildart, Frage, LeseUrsache, Modell, Ort, Punktrolle, Struktur, Wissensform,
+    Belegung, Bildart, Frage, LeseUrsache, Modell, Ort, Punktrolle, Struktur, Wissensform,
     lies_modell,
 };
 
@@ -65,10 +65,9 @@ fn gestalt(m: &Modell) -> Vec<String> {
     let mut zeilen = Vec::new();
     for (_, g) in m.groessen().iter() {
         zeilen.push(format!(
-            "{} [{}] {:?} {:?} {:?} {:?}",
+            "{} [{}] {:?} {:?} {:?}",
             g.name(),
             g.einheit(),
-            g.art(),
             g.bereich(),
             g.wertemenge(),
             g.beschreibung()
@@ -90,17 +89,6 @@ fn gestalt(m: &Modell) -> Vec<String> {
     }
     zeilen.sort();
     zeilen
-}
-
-/// Die Art jeder Größe unter ihrem Namen im Baustein (ohne Pfad), sortiert.
-fn arten(m: &Modell) -> Vec<(String, Option<Art>)> {
-    let mut arten: Vec<(String, Option<Art>)> = m
-        .groessen()
-        .iter()
-        .map(|(_, g)| (g.name().rsplit('.').next().unwrap().to_owned(), g.art()))
-        .collect();
-    arten.sort_by(|a, b| a.0.cmp(&b.0));
-    arten
 }
 
 /// Die Rolle jedes Werts des Punkts `punkt` unter dem Namen ohne Pfad, sortiert.
@@ -204,9 +192,7 @@ fn ruecken_des_messgeraets_wird_baustein() {
         "{innen}"
     );
     assert!(
-        text.contains(
-            "\nquantity L      [m]       design                  \"Stützweite der äußeren Rollen\"\n"
-        ),
+        text.contains("\nquantity L      [m]                  \"Stützweite der äußeren Rollen\"\n"),
         "{text}"
     );
     assert!(text.contains("    port W      [m^3]                             \"Widerstandsmoment\"\n    quantity I      [m^4]                             \"Flächenmoment\"\n"), "{text}");
@@ -226,7 +212,6 @@ fn ruecken_des_messgeraets_wird_baustein() {
     let nachher = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&nachher, "Bezug", "eps"), eps);
     // Art und Rollen wie vorher: Die Art kommt von der Größe außen.
-    assert_eq!(arten(&nachher), arten(&vorher));
     assert_eq!(rollen(&nachher, "Bezug"), rollen(&vorher, "Bezug"));
     assert!(nachher.groesse_id("ruecken.I").is_some());
     assert!(nachher.groesse_id("I").is_none());
@@ -314,7 +299,7 @@ fn kette_teil_im_teil_und_aufloesen() {
     let text = aufgeloest.quelltext.schreibe();
     assert!(!text.contains("part s2"));
     assert!(
-        text.contains("\nquantity T        [N*m]  demand  \"Drehmoment am Ritzel\"\nquantity z1 "),
+        text.contains("\nquantity T        [N*m]  \"Drehmoment am Ritzel\"\nquantity z1 "),
         "{text}"
     );
     assert!(

@@ -1355,15 +1355,9 @@ impl Quelltext {
                 geaendert.replace_range(von..bis, "");
             }
             (None, Some(neu)) => {
-                // Hinter der Art, sonst hinter der Einheit.
+                // Hinter der Einheit.
                 let nach_einheit = rest.find(']').map_or(rest.len(), |i| i + 1);
-                let danach = rest.get(nach_einheit..).unwrap_or_default();
-                let (wort, _) = erstes_wort(danach);
-                let hinter = if matches!(wort, "design" | "demand" | "uncertain") {
-                    ab(wort) + wort.len()
-                } else {
-                    ab(rest) + nach_einheit
-                };
+                let hinter = ab(rest) + nach_einheit;
                 geaendert.insert_str(hinter, &format!(" {neu}"));
             }
             (None, None) => return Ok(()),
@@ -1557,19 +1551,8 @@ impl Quelltext {
 }
 
 /// Wörter, die in Köpfen und Bedingungen eine Bedeutung haben und kein Name sein dürfen.
-pub(crate) const RESERVIERT: [&str; 12] = [
-    "over",
-    "per",
-    "is",
-    "and",
-    "or",
-    "from",
-    "integer",
-    "design",
-    "demand",
-    "uncertain",
-    "depends",
-    "balance",
+pub(crate) const RESERVIERT: [&str; 9] = [
+    "over", "per", "is", "and", "or", "from", "integer", "depends", "balance",
 ];
 
 /// Namen der Funktionen in Formeln: kein neuer Name, und ein Name vor `(` ist nie ein
@@ -1664,7 +1647,8 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         return match zerlege_zeile(fragewort, rest) {
             Ok(Fragezeile::Bekannt(paare) | Fragezeile::Wahl(paare)) => namen(paare),
             Ok(Fragezeile::Auslegungsfall { werte, .. }) => namen(werte),
-            Ok(Fragezeile::Gesucht(liste)) => {
+            Ok(Fragezeile::Streuung(paare)) => namen(paare),
+            Ok(Fragezeile::Gesucht(liste) | Fragezeile::Konstant(liste)) => {
                 liste.into_iter().map(|n| (n, Bezug::Groessen)).collect()
             }
             Ok(Fragezeile::Optimiere(freie) | Fragezeile::Bereich(freie)) => freie

@@ -19,8 +19,8 @@ use wirknetz_kern::umbenennen::benenne_um;
 use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
 use wirknetz_kern::vorschlag::Vorschlagsort;
 use wirknetz_kern::{
-    Art, Belegung, BildFehler, Bildart, Bildelement, Fehlerart, Frage, Groesse, LeseUrsache,
-    Modell, Ort, Struktur, Wissensform, lies_modell, lies_modell_alles, lies_modell_alles_mit,
+    Belegung, BildFehler, Bildart, Bildelement, Fehlerart, Frage, Groesse, LeseUrsache, Modell,
+    Ort, Struktur, Wissensform, lies_modell, lies_modell_alles, lies_modell_alles_mit,
 };
 
 const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
@@ -464,9 +464,7 @@ fn entwuerfe_freie_namen_und_blockinhalt() {
     assert_eq!(q.freier_name(None, Elementart::Groesse, "block"), None);
     assert_eq!(q.freier_name(None, Elementart::Groesse, "a b"), None);
 
-    let groesse = Groesse::neu("P", "W")
-        .mit_art(Art::Abzudecken)
-        .mit_beschreibung("Leistung am Ritzel");
+    let groesse = Groesse::neu("P", "W").mit_beschreibung("Leistung am Ritzel");
     let platz = q
         .fuege_entwurf_ein(Some("Stufe"), &Entwurf::Groesse(groesse), Some(ort(60, 70)))
         .unwrap();

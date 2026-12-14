@@ -53,6 +53,8 @@ fn frage(modell: &str, groessen: Vec<Eintrag>, nachweise: &[&str]) -> Frage {
         wahlen: vec![],
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 
@@ -366,12 +368,10 @@ fn unbestimmt_und_ueberzaehlig() {
     let FrageFehler::Struktur { fehlt, .. } = &f else {
         panic!("{f:?}")
     };
+    // Eine einzige Größe genügt, etwa die Querkraft P statt der Last S.
     assert!(
         fehlt.iter().any(|x| x.gesucht.als_str() == "eps"
-            && x.vorschlaege
-                .iter()
-                .flatten()
-                .any(|g| g.name.als_str() == "S")),
+            && x.vorschlaege.first().is_some_and(|v| v.len() == 1)),
         "{fehlt:?}"
     );
 

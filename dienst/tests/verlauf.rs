@@ -53,6 +53,8 @@ fn frage_a() -> Frage {
         wahlen: vec![],
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     }
 }
 
@@ -241,6 +243,8 @@ fn frueh_endend_mit_zweitem_lauf() {
         wahlen: vec![],
         zusatzgroessen: vec![],
         bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
     };
     let v = b
         .verlauf(&VerlaufAnfrage {

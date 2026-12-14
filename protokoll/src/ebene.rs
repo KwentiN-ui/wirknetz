@@ -941,7 +941,7 @@ mod tests_beschriftung {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::antwort::{Art, BlockForm, Wertart};
+    use crate::antwort::{BlockForm, Wertart};
     use crate::fall::Blockinhalt;
     use crate::herkunft::Herkunft;
     use crate::kennung::{BlockName, Blockkennung, GroesseName, TeilName};
@@ -989,7 +989,6 @@ mod tests {
             Ebenenelement::Groesse(GroesseInfo {
                 name: GroesseName::neu("Q"),
                 einheit: "N".into(),
-                art: Art::Unsicher,
                 beschreibung: "Nutzlast".into(),
                 bereich: None,
                 wertart: Wertart::Positiv,
@@ -1216,7 +1215,6 @@ mod tests {
             groessen: vec![GroesseInfo {
                 name: GroesseName::neu("Q"),
                 einheit: "kg".into(),
-                art: Art::Unsicher,
                 beschreibung: "Nutzlast".into(),
                 bereich: None,
                 wertart: Wertart::Positiv,

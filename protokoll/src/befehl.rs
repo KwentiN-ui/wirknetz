@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Art, DateiPfad, Ebenenwahl, Meldung, Neugelesen, Ordnerstand};
+use crate::{DateiPfad, Ebenenwahl, Meldung, Neugelesen, Ordnerstand};
 
 /// Ein Element einer Ebene in der Schreibweise der Adresse: `groesse:d1`, `block:Umfangskraft`,
 /// `auswahl:Werkstoff`, `teil:s1`.
@@ -32,8 +32,6 @@ pub struct Groessenangaben {
     pub name: String,
     /// Einheit; leer heißt `1`.
     pub einheit: String,
-    /// Art; [`Art::Folgt`] schreibt keine.
-    pub art: Art,
     /// Bereich als Text (`0.02..0.1`), leer ohne.
     pub bereich: String,
     /// Beschreibung.
@@ -42,7 +40,7 @@ pub struct Groessenangaben {
     #[serde(default)]
     pub anschluss: bool,
     /// Laufgröße mit Grenzen, Verlauf über einer Laufgröße oder (Vorgabe) eine Zahl.
-    /// Eine Laufgröße schreibt keine Art und keinen Bereich.
+    /// Eine Laufgröße schreibt keinen Bereich.
     #[serde(default)]
     pub lauf: crate::Laufrolle,
     /// Neue Wertemenge (stetig, ganzzahlig, aus einer Liste); `None` behält die alte.

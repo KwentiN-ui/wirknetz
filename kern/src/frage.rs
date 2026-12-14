@@ -81,6 +81,12 @@ pub enum Fragewort {
     /// `range`: bekannte Größen, die statt eines Werts eine Spanne durchlaufen
     /// (`range Q = 1000..5000`, ohne Spanne der Bereich der Größe im Modell).
     Bereich,
+    /// `uncertain`: bekannte Größen, die um ihren Wert streuen, mit ihrer Spanne
+    /// (`uncertain E = 200..220[GPa]`); die Antwort zeigt das Unschärfe-Band.
+    Streuung,
+    /// `fixed`: bekannte Größen, die in dieser Frage fest bleiben (ohne Schieber, nicht im
+    /// Einfluss); jede steht zugleich unter `known`.
+    Konstant,
     /// `find`: Größen.
     Gesucht,
     /// `checks`: Ungleichungen des Modells oder dieser Frage.
@@ -109,8 +115,10 @@ pub enum Fragewort {
 
 impl Fragewort {
     /// Alle Wörter in der Reihenfolge, in der Vorschläge und Entwürfe sie schreiben.
-    pub const ALLE: [Self; 14] = [
+    pub const ALLE: [Self; 16] = [
         Self::Bekannt,
+        Self::Konstant,
+        Self::Streuung,
         Self::Bereich,
         Self::Gesucht,
         Self::Nachweise,
@@ -132,6 +140,8 @@ impl Fragewort {
         match self {
             Self::Bekannt => "known",
             Self::Bereich => "range",
+            Self::Streuung => "uncertain",
+            Self::Konstant => "fixed",
             Self::Gesucht => "find",
             Self::Nachweise => "checks",
             Self::Start => "start",
@@ -236,6 +246,12 @@ pub enum FragenFehler {
         /// Der gelesene Text.
         text: String,
     },
+    /// Ein Eintrag nach `uncertain` ist nicht `Größe = von..bis` mit zwei Zahlen, die
+    /// untere höchstens so groß wie die obere.
+    StreuungUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
     /// Ein Eintrag nach `range` ist nicht `Größe` oder `Größe = von..bis` mit zwei
     /// Zahlen, die untere höchstens so groß wie die obere.
     BereichUnlesbar {
@@ -332,6 +348,13 @@ impl fmt::Display for FragenFehler {
                  von höchstens bis",
                 "\"{text}\" is not a range; expected is `quantity` or `quantity = from..to` with \
                  from at most to"
+            ),
+            Self::StreuungUnlesbar { text } => schreibe!(
+                f,
+                "\"{text}\" ist keine Streuung; erwartet ist `Größe = von..bis` mit von \
+                 höchstens bis, z. B. E = 200..220[GPa]",
+                "\"{text}\" is not an uncertainty; expected is `quantity = from..to` with \
+                 from at most to, e.g. E = 200..220[GPa]"
             ),
             Self::Zusatz(fehler) => write!(f, "{fehler}"),
         }
@@ -464,6 +487,19 @@ pub enum Fragehindernis {
         /// Das Wort der Suche nach dem Besten, das in der Frage steht.
         wort: Fragewort,
     },
+    /// Eine Größe unter `fixed` steht nicht unter `known`: Fest ist nur ein Wert.
+    KonstantOhneWert {
+        /// Der Name, wie er unter `fixed` steht.
+        name: String,
+    },
+    /// Eine Größe steht unter `uncertain` und unter `range`, `find` oder `fixed`: Eine
+    /// streuende Größe ist bekannt mit Wert und ändert sich nur im Band.
+    StreuungWiderspruch {
+        /// Der Name, wie er unter `uncertain` steht.
+        name: String,
+        /// Das Wort der anderen Zeile.
+        wort: Fragewort,
+    },
 }
 
 impl fmt::Display for Fragehindernis {
@@ -593,6 +629,20 @@ impl fmt::Display for Fragehindernis {
                 "`range` and `{wort}` do not work in one question yet; the question over a \
                  range and the search for the best are two questions"
             ),
+            Self::KonstantOhneWert { name } => schreibe!(
+                f,
+                "\"{name}\" steht unter `fixed`, aber nicht unter `known`; fest ist nur ein \
+                 Wert, z. B. known {name} = …",
+                "\"{name}\" is under `fixed` but not under `known`; only a value can be \
+                 fixed, e.g. known {name} = …"
+            ),
+            Self::StreuungWiderspruch { name, wort } => schreibe!(
+                f,
+                "\"{name}\" steht unter `uncertain` und unter `{wort}`; eine streuende Größe \
+                 hat einen Wert und streut nur im Band",
+                "\"{name}\" is under `uncertain` and under `{wort}`; an uncertain quantity \
+                 has a value and only varies in the band"
+            ),
         }
     }
 }
@@ -609,6 +659,10 @@ pub enum Frageinhalt {
     },
     /// Eine bekannte Größe, die statt eines Werts eine Spanne durchläuft.
     Bereich(Kastengroesse),
+    /// Eine bekannte Größe, die um ihren Wert in dieser Spanne streut.
+    Streuung(Kastengroesse),
+    /// Eine bekannte Größe, die in dieser Frage fest bleibt.
+    Konstant(GroesseId),
     /// Eine gesuchte Größe.
     Gesucht(GroesseId),
     /// Eine Ungleichung, die als Nachweis ausgewertet wird.
@@ -665,9 +719,18 @@ pub struct Fragestellung {
     variiert: Vec<Variiert>,
     auslegungsfaelle: Vec<Auslegungsfall>,
     bereiche: Vec<Kastengroesse>,
+    konstanten: Vec<GroesseId>,
 }
 
 impl Fragestellung {
+    /// Die bekannten Größen, die in dieser Frage fest bleiben (`fixed`), in der
+    /// Reihenfolge des Texts: Die Oberfläche zeigt ihnen keinen Schieber und lässt sie im
+    /// Einfluss aus. Gerechnet wird mit ihnen wie mit jeder bekannten Größe.
+    #[must_use]
+    pub fn konstanten(&self) -> &[GroesseId] {
+        &self.konstanten
+    }
+
     /// Die bekannten Größen, die statt eines Werts eine Spanne durchlaufen (`range`), in
     /// der Reihenfolge des Texts: der Kasten für [`crate::bereichsfrage`]. Leer für eine
     /// gewöhnliche Frage. In [`Fragestellung::frage`] sind sie bekannt, die
@@ -845,6 +908,9 @@ pub(crate) enum Fragezeile<'a> {
     Bekannt(Vec<Paar<'a>>),
     /// Einträge `Größe = von..bis` oder `Größe`.
     Bereich(Vec<Frei<'a>>),
+    /// Einträge `Größe = von..bis`.
+    Streuung(Vec<Paar<'a>>),
+    Konstant(Vec<&'a str>),
     Gesucht(Vec<&'a str>),
     Nachweise(Vec<&'a str>),
     Start(&'a str),
@@ -968,6 +1034,8 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
             }
             Fragezeile::Wahl(paare)
         }
+        Fragewort::Streuung => Fragezeile::Streuung(paare(rest)?),
+        Fragewort::Konstant => Fragezeile::Konstant(glieder(rest)),
         Fragewort::Gesucht => Fragezeile::Gesucht(glieder(rest)),
         Fragewort::Nachweise => Fragezeile::Nachweise(glieder(rest)),
         Fragewort::Start => {
@@ -1293,6 +1361,8 @@ struct Angaben<'a> {
     variiert: Vec<(Variiert, &'a str)>,
     auslegungsfaelle: Vec<Auslegungsfall>,
     bereiche: Vec<(Kastengroesse, &'a str)>,
+    streuung: Vec<(Kastengroesse, &'a str)>,
+    konstanten: Vec<(GroesseId, &'a str)>,
     /// Das Wort der ersten Zeile `range`.
     erster_bereich: Option<&'a str>,
     /// Das Wort der ersten Zeile `optimize` und der ersten Zeile `designcase`.
@@ -1583,6 +1653,73 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     );
                 }
             }
+            Fragezeile::Streuung(paare) => {
+                for paar in paare {
+                    let unlesbar = || {
+                        roh(
+                            paar.ganz,
+                            FragenFehler::StreuungUnlesbar {
+                                text: paar.ganz.to_owned(),
+                            },
+                        )
+                    };
+                    let Some(groesse) = self.groesse(paar.name) else {
+                        continue;
+                    };
+                    let Some(g) = self.groesse_zu(groesse) else {
+                        continue;
+                    };
+                    let (von, bis) = match wertangabe::lies_spanne(paar.wert, &g) {
+                        Some(Ok(spanne)) => spanne,
+                        Some(Err(fehler)) => {
+                            self.melde_wertfehler(paar.name, paar.wert, fehler, unlesbar())?;
+                            continue;
+                        }
+                        None => {
+                            self.sammler.melde(unlesbar())?;
+                            continue;
+                        }
+                    };
+                    let Ok(kastengroesse) = Kastengroesse::neu(groesse, von, bis) else {
+                        self.sammler.melde(unlesbar())?;
+                        continue;
+                    };
+                    if a.streuung.iter().any(|(k, _)| k.groesse() == groesse) {
+                        self.hindert(
+                            paar.name,
+                            Fragehindernis::Doppelt {
+                                name: paar.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    a.streuung.push((kastengroesse, paar.name));
+                    self.eintrag(
+                        Frageinhalt::Streuung(kastengroesse),
+                        paar.ganz,
+                        paar.name,
+                        Some(paar.wert),
+                    );
+                }
+            }
+            Fragezeile::Konstant(namen) => {
+                for name in namen {
+                    let Some(groesse) = self.groesse(name) else {
+                        continue;
+                    };
+                    if a.konstanten.iter().any(|(g, _)| *g == groesse) {
+                        self.hindert(
+                            name,
+                            Fragehindernis::Doppelt {
+                                name: name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    a.konstanten.push((groesse, name));
+                    self.eintrag(Frageinhalt::Konstant(groesse), name, name, None);
+                }
+            }
             Fragezeile::Optimiere(freie) => {
                 if a.erste_optimiere.is_none() {
                     a.erste_optimiere = Some(zeile.wort);
@@ -1732,6 +1869,37 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     name,
                     Fragehindernis::BekanntUndGesucht {
                         name: (*name).to_owned(),
+                    },
+                );
+            }
+        }
+        for (groesse, name) in &a.konstanten {
+            if a.bekannt.iter().all(|(g, _)| g != groesse) {
+                self.hindert(
+                    name,
+                    Fragehindernis::KonstantOhneWert {
+                        name: (*name).to_owned(),
+                    },
+                );
+            }
+        }
+        for (kastengroesse, name) in &a.streuung {
+            let groesse = kastengroesse.groesse();
+            let wort = if a.bereiche.iter().any(|(k, _)| k.groesse() == groesse) {
+                Some(Fragewort::Bereich)
+            } else if a.gesucht.iter().any(|(g, _)| *g == groesse) {
+                Some(Fragewort::Gesucht)
+            } else if a.konstanten.iter().any(|(g, _)| *g == groesse) {
+                Some(Fragewort::Konstant)
+            } else {
+                None
+            };
+            if let Some(wort) = wort {
+                self.hindert(
+                    name,
+                    Fragehindernis::StreuungWiderspruch {
+                        name: (*name).to_owned(),
+                        wort,
                     },
                 );
             }
@@ -1929,7 +2097,9 @@ fn lies_frage(
             return Ok(None);
         }
     };
-    let mut frage = frage.mit_nachweisen(angaben.nachweise);
+    let mut frage = frage
+        .mit_nachweisen(angaben.nachweise)
+        .mit_streuung(angaben.streuung.iter().map(|(k, _)| *k));
     let start = angaben.start.and_then(|platz| modell.punkte().get(platz));
     let mut belegung = start.map_or_else(Belegung::neu, Belegung::aus_punkt);
     if let Some(punkt) = start {
@@ -1976,6 +2146,7 @@ fn lies_frage(
             variiert: angaben.variiert.iter().map(|(v, _)| *v).collect(),
             auslegungsfaelle: angaben.auslegungsfaelle,
             bereiche: angaben.bereiche.iter().map(|(k, _)| *k).collect(),
+            konstanten: angaben.konstanten.iter().map(|(g, _)| *g).collect(),
         },
     }))
 }
@@ -2064,6 +2235,11 @@ pub struct Frageentwurf {
     /// Bekannte Größen, die eine Spanne durchlaufen (`range`), wahlweise mit der Spanne
     /// als Text (von, bis); ohne Spanne gilt der Bereich der Größe im Modell.
     pub bereiche: Vec<(String, Option<(String, String)>)>,
+    /// Bekannte Größen, die um ihren Wert streuen (`uncertain`), mit der Spanne als Text
+    /// (von, bis).
+    pub streuungen: Vec<(String, (String, String))>,
+    /// Bekannte Größen, die in der Frage fest bleiben (`fixed`).
+    pub konstanten: Vec<String>,
     /// Gesuchte Größen.
     pub gesucht: Vec<String>,
     /// Ungleichungen des Modells oder dieser Frage, die als Nachweise gelten.
@@ -2180,6 +2356,14 @@ impl Frageentwurf {
         Self {
             bekannt: self.bekannt.iter().map(wert).collect(),
             bereiche: self.bereiche.iter().map(spanne).collect(),
+            streuungen: self
+                .streuungen
+                .iter()
+                .filter_map(|(name, s)| {
+                    let (name, neu) = spanne(&(name.clone(), Some(s.clone())));
+                    Some((name, neu?))
+                })
+                .collect(),
             optimiert: self.optimiert.iter().map(spanne).collect(),
             auslegungsfaelle: self
                 .auslegungsfaelle
@@ -2205,6 +2389,10 @@ impl Frageentwurf {
                 texte.push(bis);
             }
         }
+        for (groesse, (von, bis)) in &self.streuungen {
+            texte.extend([groesse.as_str(), von, bis]);
+        }
+        texte.extend(self.konstanten.iter().map(String::as_str));
         texte.extend(self.gesucht.iter().map(String::as_str));
         texte.extend(self.nachweise.iter().map(String::as_str));
         texte.extend(self.start.as_deref());
@@ -2251,6 +2439,23 @@ impl Frageentwurf {
                         format!("{} = {}..{}", groesse.trim(), von.trim(), bis.trim())
                     }
                     None => groesse.trim().to_owned(),
+                })
+                .collect(),
+        );
+        haenge_liste(
+            &mut zeilen,
+            Fragewort::Konstant,
+            "",
+            namen(&self.konstanten),
+        );
+        haenge_liste(
+            &mut zeilen,
+            Fragewort::Streuung,
+            "",
+            self.streuungen
+                .iter()
+                .map(|(groesse, (von, bis))| {
+                    format!("{} = {}..{}", groesse.trim(), von.trim(), bis.trim())
                 })
                 .collect(),
         );
@@ -2394,6 +2599,20 @@ impl Frageentwurf {
                 })),
                 Fragezeile::Gesucht(namen) => {
                     entwurf.gesucht.extend(namen.into_iter().map(str::to_owned));
+                }
+                Fragezeile::Konstant(namen) => {
+                    entwurf
+                        .konstanten
+                        .extend(namen.into_iter().map(str::to_owned));
+                }
+                Fragezeile::Streuung(paare) => {
+                    for p in paare {
+                        let (von, bis) = p.wert.split_once("..")?;
+                        entwurf.streuungen.push((
+                            p.name.to_owned(),
+                            (von.trim().to_owned(), bis.trim().to_owned()),
+                        ));
+                    }
                 }
                 Fragezeile::Nachweise(namen) => {
                     entwurf

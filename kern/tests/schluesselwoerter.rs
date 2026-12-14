@@ -13,7 +13,7 @@ fn schluesselwoerter_in_beiden_schreibweisen() {
             "{wort} fehlt am Zeilenanfang"
         );
     }
-    for wort in ["design", "design", "depends", "over", "demand"] {
+    for wort in ["depends", "over", "integer"] {
         assert!(w.ueberall.contains(&wort), "{wort} fehlt");
     }
 }
