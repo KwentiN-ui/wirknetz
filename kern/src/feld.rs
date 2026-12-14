@@ -433,6 +433,13 @@ pub enum Typfehler {
         /// Ein Verlauf über der zweiten.
         zweiter: String,
     },
+    /// `der(T, x)` nennt eine Laufgröße, über der `T` nicht verläuft.
+    FremdeLaufgroesse {
+        /// Der Verlauf.
+        feld: String,
+        /// Die genannte Laufgröße.
+        nach: String,
+    },
     /// Eine Funktion über Verläufe hat eine Zahl als Argument (`der(L)`, `max(L)`, `L(2)`).
     KeinVerlauf {
         /// Die Funktion, wie sie in Formeln steht (`der`, `max`, `stelle` …).
@@ -474,6 +481,7 @@ impl Typfehler {
     pub fn groesse(&self) -> &str {
         match self {
             Self::ZweiLaeufe { zweiter, .. } => zweiter,
+            Self::FremdeLaufgroesse { nach, .. } => nach,
             Self::KeinVerlauf { groesse, .. }
             | Self::StelleLaeuft { groesse, .. }
             | Self::KennwertImVerlauf { groesse, .. }
@@ -490,6 +498,13 @@ impl fmt::Display for Typfehler {
                 f,
                 "\"{erster}\" und \"{zweiter}\" verlaufen über verschiedene Laufgrößen; ein Block verbindet sie nur über Zahlen wie {erster}(0) oder max({zweiter})",
                 "\"{erster}\" and \"{zweiter}\" run over different domains; a block links them only through numbers such as {erster}(0) or max({zweiter})"
+            ),
+            Self::FremdeLaufgroesse { feld, nach } => schreibe!(
+                f,
+                "der({feld}, {nach}): \"{feld}\" verläuft nicht über {nach}; nenne die \
+                 Laufgröße aus seiner quantity-Zeile oder schreib der({feld})",
+                "der({feld}, {nach}): \"{feld}\" does not run over {nach}; name the domain \
+                 from its quantity line or write der({feld})"
             ),
             Self::KeinVerlauf { funktion, groesse } => schreibe!(
                 f,
@@ -743,10 +758,21 @@ impl<E: Ebene> Pruefung<'_, E> {
             t
         };
         Ok(match k {
-            Feldknoten::Ableitung { feld, .. } => Typbefund {
-                typ: Typ::Verlauf(self.feld("der", *feld)?),
-                bezuege: BTreeSet::new(),
-            },
+            Feldknoten::Ableitung { feld, nach, .. } => {
+                let lauf = self.feld("der", *feld)?;
+                if let Some(x) = *nach
+                    && (self.rolle)(x) != Some(Feldrolle::Laufgroesse(lauf))
+                {
+                    return Err(Typfehler::FremdeLaufgroesse {
+                        feld: (self.name)(*feld),
+                        nach: (self.name)(x),
+                    });
+                }
+                Typbefund {
+                    typ: Typ::Verlauf(lauf),
+                    bezuege: BTreeSet::new(),
+                }
+            }
             Feldknoten::Stelle { verlauf, an } => {
                 let (lauf, mut t) = self.verlauf("stelle", verlauf)?;
                 t.bezuege.extend(self.stelle("stelle", an)?.bezuege);
@@ -981,7 +1007,7 @@ fn ordnungen<E: Ebene>(a: &Ausdruck<E>, ziel: &mut HashMap<GroesseId<E>, u8>) {
             }
         }
         Ausdruck::Feld(k) => match &**k {
-            Feldknoten::Ableitung { feld, ordnung } => setze(*feld, ordnung.get()),
+            Feldknoten::Ableitung { feld, ordnung, .. } => setze(*feld, ordnung.get()),
             Feldknoten::Stelle { .. }
             | Feldknoten::Kennwert { .. }
             | Feldknoten::Integral { .. }

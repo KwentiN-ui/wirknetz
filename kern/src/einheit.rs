@@ -383,7 +383,7 @@ impl<E: Ebene> Pruefer<'_, E> {
 
     fn feld_dim(&self, k: &Feldknoten<E>) -> Result<Dim, Unstimmigkeit> {
         Ok(match k {
-            Feldknoten::Ableitung { feld, ordnung } => {
+            Feldknoten::Ableitung { feld, ordnung, .. } => {
                 let verlauf = Ausdruck::Groesse(*feld);
                 let (_, dim_x) = self.lauf_dim(&verlauf);
                 match (self.dim(&verlauf)?, dim_x) {
@@ -448,25 +448,37 @@ pub(crate) fn in_si<E: Ebene>(
     // eine Ableitung ist eine Differenz).
     let ableitung = match a {
         Ausdruck::Feld(k) => match &**k {
-            Feldknoten::Ableitung { feld, ordnung } => Some((*feld, *ordnung)),
+            Feldknoten::Ableitung {
+                feld,
+                ordnung,
+                nach,
+            } => Some((*feld, *ordnung, *nach)),
             _ => None,
         },
         Ausdruck::Umgerechnet { innen, .. } => match &**innen {
             Ausdruck::Feld(k) => match &**k {
-                Feldknoten::Ableitung { feld, ordnung } => Some((*feld, *ordnung)),
+                Feldknoten::Ableitung {
+                    feld,
+                    ordnung,
+                    nach,
+                } => Some((*feld, *ordnung, *nach)),
                 _ => None,
             },
             _ => None,
         },
         _ => None,
     };
-    if let Some((feld, ordnung)) = ableitung {
+    if let Some((feld, ordnung, nach)) = ableitung {
         let fw = einheit(feld).unwrap_or(Einheit::EINS).faktor();
         let fx = lauf(feld)
             .and_then(einheit)
             .unwrap_or(Einheit::EINS)
             .faktor();
-        let knoten = Ausdruck::Feld(Box::new(Feldknoten::Ableitung { feld, ordnung }));
+        let knoten = Ausdruck::Feld(Box::new(Feldknoten::Ableitung {
+            feld,
+            ordnung,
+            nach,
+        }));
         *a = umgerechnet(knoten, fw / fx.powi(i32::from(ordnung.get())), 0.0);
         return;
     }

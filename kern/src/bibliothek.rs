@@ -661,7 +661,8 @@ fn gliedere(text: &str, ordner: &[&str]) -> (Vec<Eigener>, Vec<Verweis>) {
                     crate::lesen::feld::name_und_lauf(erstes_wort(zeile.rest).0)
                     && let Some(e) = eigene.last_mut()
                 {
-                    e.teile.push(gefaltet(lauf).into_owned());
+                    e.teile
+                        .extend(lauf.split(',').map(|l| gefaltet(l.trim()).into_owned()));
                 }
             }
             "part" if im_baustein => {
@@ -728,7 +729,8 @@ fn laufzeile(wort: &str, rest: &str, nummer: usize, im_baustein: bool, eigene: &
         && let Some((_, lauf)) = crate::lesen::feld::name_und_lauf(erstes_wort(rest).0)
         && let Some(e) = eigene.last_mut()
     {
-        e.teile.push(gefaltet(lauf).into_owned());
+        e.teile
+            .extend(lauf.split(',').map(|l| gefaltet(l.trim()).into_owned()));
     }
 }
 

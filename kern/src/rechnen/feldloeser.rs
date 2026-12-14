@@ -868,7 +868,7 @@ fn punktziel(a: &Ausdruck) -> Option<(GroesseId, u8)> {
     match innen {
         Ausdruck::Groesse(g) => Some((*g, 0)),
         Ausdruck::Feld(k) => match &**k {
-            Feldknoten::Ableitung { feld, ordnung } => Some((*feld, ordnung.get())),
+            Feldknoten::Ableitung { feld, ordnung, .. } => Some((*feld, ordnung.get())),
             _ => None,
         },
         _ => None,

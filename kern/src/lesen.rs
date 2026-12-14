@@ -211,6 +211,12 @@ pub enum LeseUrsache {
     },
     /// Nach `quantity` fehlt der Name.
     NameFehlt,
+    /// `quantity T(X, Time)`: ein Verlauf über mehreren Laufgrößen; die Schreibweise steht
+    /// fest, der Kern rechnet ihn noch nicht.
+    MehrereLaufgroessen {
+        /// Der Verlauf, wie er dasteht (`T(X, Time)`).
+        feld: String,
+    },
     /// Eine Laufgröße (`domain`) braucht einen Bereich `von..bis`.
     LaufOhneBereich {
         /// Name der Laufgröße.
@@ -496,6 +502,7 @@ impl LeseUrsache {
             | Self::StuetzpunktOhneKennlinie { .. }
             | Self::NameFehlt
             | Self::LaufOhneBereich { .. }
+            | Self::MehrereLaufgroessen { .. }
             | Self::EinheitFehlt
             | Self::EinheitLeer
             | Self::BereichUnlesbar { .. }
@@ -592,6 +599,13 @@ impl fmt::Display for LeseUrsache {
             Self::NameFehlt => {
                 schreibe!(f, "Name der Größe fehlt", "name of the quantity is missing")
             }
+            Self::MehrereLaufgroessen { feld } => schreibe!(
+                f,
+                "{feld}: Verläufe über mehreren Laufgrößen gehen noch nicht; heute verläuft eine \
+                 Größe über einer Laufgröße",
+                "{feld}: fields over several domains are not supported yet; today a quantity \
+                 runs over one domain"
+            ),
             Self::LaufOhneBereich { name } => schreibe!(
                 f,
                 "Laufgröße \"{name}\" braucht im Baustein eine Spanne, z. B. domain {name} [m] 0..L; ohne Spanne ist sie eine geteilte Laufgröße wie Time und steht auf oberster Ebene einer Datei",
@@ -821,6 +835,7 @@ impl Error for LeseFehler {
             | LeseUrsache::StuetzpunktOhneKennlinie { .. }
             | LeseUrsache::NameFehlt
             | LeseUrsache::LaufOhneBereich { .. }
+            | LeseUrsache::MehrereLaufgroessen { .. }
             | LeseUrsache::EinheitFehlt
             | LeseUrsache::EinheitLeer
             | LeseUrsache::BereichUnlesbar { .. }
@@ -2758,6 +2773,23 @@ pub(crate) fn ohne_kommentar(zeile: &str) -> &str {
 /// Erstes Wort und Rest (ohne führenden Leerraum).
 pub(crate) fn erstes_wort(text: &str) -> (&str, &str) {
     let text = text.trim_start();
+    // Eine offene Klammer hält das Wort zusammen: `T(X, Time) [K]` beginnt mit `T(X, Time)`.
+    let mut tiefe = 0_usize;
+    for (i, z) in text.char_indices() {
+        match z {
+            '(' => tiefe += 1,
+            ')' => tiefe = tiefe.saturating_sub(1),
+            z if z.is_whitespace() && tiefe == 0 => {
+                let (wort, rest) = text.split_at(i);
+                return (wort, rest.trim_start());
+            }
+            _ => {}
+        }
+    }
+    if tiefe == 0 {
+        // Der leere Rest ist das Ende von `text`, damit er eine Stelle hat.
+        return (text, text.get(text.len()..).unwrap_or_default());
+    }
     match text.split_once(char::is_whitespace) {
         Some((wort, rest)) => (wort, rest.trim_start()),
         // Der leere Rest ist das Ende von `text`, damit er eine Stelle hat.
@@ -2868,6 +2900,14 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
     let ganz = rest;
     let (wort, rest) = erstes_wort(rest);
     let (name, lauf) = match feld::name_und_lauf(wort) {
+        Some((_, lauf)) if lauf.contains(',') => {
+            return Err(roh(
+                wort,
+                LeseUrsache::MehrereLaufgroessen {
+                    feld: wort.to_owned(),
+                },
+            ));
+        }
         Some((name, lauf)) => (name, Some((lauf, wort))),
         None => (wort, None),
     };
