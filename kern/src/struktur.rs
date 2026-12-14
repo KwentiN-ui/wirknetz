@@ -35,9 +35,7 @@ use crate::fall::Faelle;
 use crate::id::{AuswahlId, BlockId, GroesseId, Kennung, TypVec, ZusatzId};
 use crate::kennlinie::Kennlinie;
 use crate::modell::{Block, Groesse, Inhalt, Modell, Punkt, StaerkePort, Wissensform};
-use crate::zusatz::{
-    Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzgroessen, Zusatzinhalt,
-};
+use crate::zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
 
 mod erklaeren;
 mod feld;
@@ -117,29 +115,9 @@ pub struct Struktur<'m> {
     faelle_je_auswahl: HashMap<AuswahlId, Vec<BlockId>>,
 }
 
-/// Name einer Größe des Modells oder einer Zusatzgröße; bei fremder Kennung deren Kurzform.
-fn name_mit_zusatz(
-    modell: &Modell,
-    zusatzgroessen: Option<&Zusatzgroessen>,
-    g: GroesseId,
-) -> String {
-    match zusatzgroessen.and_then(|z| z.name(g)) {
-        Some(name) => name.to_owned(),
-        None => feld::freiheitsname(modell, g).unwrap_or_else(|| modell.name_oder_kennung(g)),
-    }
-}
-
-/// Zusatzgrößen einer Frage passen zum Modell, wenn sie für es angelegt sind.
-fn pruefe_zusatzgroessen<'z>(
-    modell: &Modell,
-    zusatzgroessen: &'z Zusatzgroessen,
-) -> Result<&'z Zusatzgroessen, StrukturFehler> {
-    if zusatzgroessen.passt_zu(modell) || zusatzgroessen.is_empty() {
-        Ok(zusatzgroessen)
-    } else {
-        let groesse = zusatzgroessen.ids().next().ok_or(StrukturFehler::Intern)?;
-        Err(StrukturFehler::FremdeKennung { groesse })
-    }
+/// Name einer Größe des Modells; bei fremder Kennung deren Kurzform.
+fn name_oder_kurz(modell: &Modell, g: GroesseId) -> String {
+    feld::freiheitsname(modell, g).unwrap_or_else(|| modell.name_oder_kennung(g))
 }
 
 impl<'m> Struktur<'m> {
@@ -280,7 +258,7 @@ impl<'m> Struktur<'m> {
                 } else {
                     Vec::new()
                 };
-                let name = |g| name_mit_zusatz(self.modell, frage.zusatzgroessen.as_ref(), g);
+                let name = |g| name_oder_kurz(self.modell, g);
                 Err(StrukturFehler::Unbestimmt {
                     gesucht: gesucht.into_iter().map(name).collect(),
                     frei: frei.into_iter().map(name).collect(),
@@ -348,15 +326,8 @@ impl<'m> Struktur<'m> {
         erklaere: bool,
     ) -> Result<GepruefteFrage<'m>, StrukturFehler> {
         let modell = self.modell;
-        let zusatzgroessen = frage
-            .zusatzgroessen
-            .as_ref()
-            .map(|z| pruefe_zusatzgroessen(modell, z))
-            .transpose()?;
-        let kennt = |g: GroesseId| {
-            modell.kennt(g) || zusatzgroessen.is_some_and(|z| z.groesse(g).is_some())
-        };
-        let name_oder_kennung = |g| name_mit_zusatz(modell, zusatzgroessen, g);
+        let kennt = |g: GroesseId| modell.kennt(g);
+        let name_oder_kennung = |g| name_oder_kurz(modell, g);
         let fremd = frage
             .bekannt
             .iter()
@@ -469,7 +440,6 @@ impl<'m> Struktur<'m> {
             gesucht: frage.gesucht.clone(),
             nachweise: frage.nachweise.clone(),
             zusatz: frage.zusatz.clone(),
-            zusatzgroessen: frage.zusatzgroessen.clone(),
             bezug: frage.bezug.clone(),
             feste_wahlen: frage.feste_wahlen.clone(),
             beschneidende,
@@ -901,7 +871,6 @@ pub struct Frage {
     gesucht: Vec<GroesseId>,
     nachweise: Vec<Blockkennung>,
     zusatz: TypVec<ZusatzId, Zusatzblock>,
-    zusatzgroessen: Option<Zusatzgroessen>,
     bezug: Option<Punkt>,
     /// Feste Wahlen: Fälle, die mit ihnen nicht gelten können, gehören nicht zur Frage.
     feste_wahlen: Vec<(AuswahlId, usize)>,
@@ -921,7 +890,6 @@ impl Frage {
             gesucht: ohne_doppelte(gesucht),
             nachweise: Vec::new(),
             zusatz: TypVec::neu(),
-            zusatzgroessen: None,
             bezug: None,
             feste_wahlen: Vec::new(),
         }
@@ -950,22 +918,7 @@ impl Frage {
         &self.feste_wahlen
     }
 
-    /// Dieselbe Frage mit diesen Zusatzgrößen; ersetzt frühere. Zusatzblöcke, die sie
-    /// nennen, liest [`Zusatzblock::lies_mit`] mit denselben Zusatzgrößen.
-    #[must_use]
-    pub fn mit_zusatzgroessen(mut self, zusatzgroessen: Zusatzgroessen) -> Self {
-        self.zusatzgroessen = Some(zusatzgroessen);
-        self
-    }
-
-    /// Die Zusatzgrößen der Frage, falls gesetzt.
-    #[must_use]
-    pub fn zusatzgroessen(&self) -> Option<&Zusatzgroessen> {
-        self.zusatzgroessen.as_ref()
-    }
-
-    /// Dieselbe Frage, die dazu diese Größen sucht, etwa Zusatzgrößen. Doppelte werden
-    /// entfernt.
+    /// Dieselbe Frage, die dazu diese Größen sucht. Doppelte werden entfernt.
     #[must_use]
     pub fn sucht_auch(mut self, gesucht: &[GroesseId]) -> Self {
         for &g in gesucht {
@@ -1191,7 +1144,6 @@ pub struct GepruefteFrage<'m> {
     gesucht: Vec<GroesseId>,
     nachweise: Vec<Blockkennung>,
     zusatz: TypVec<ZusatzId, Zusatzblock>,
-    zusatzgroessen: Option<Zusatzgroessen>,
     bezug: Option<Punkt>,
     /// Die festen Wahlen der Frage, nach Auswahl aufsteigend.
     feste_wahlen: Vec<(AuswahlId, usize)>,
@@ -1214,23 +1166,19 @@ impl<'m> GepruefteFrage<'m> {
         self.modell
     }
 
-    /// Eine Größe des Modells oder eine Zusatzgröße der Frage.
+    /// Eine Größe des Modells.
     #[must_use]
     pub fn groesse(&self, id: GroesseId) -> Option<&Groesse> {
-        self.modell
-            .groesse(id)
-            .or_else(|| self.zusatzgroessen.as_ref()?.groesse(id))
+        self.modell.groesse(id)
     }
 
-    /// Kennung einer Größe des Modells oder einer Zusatzgröße der Frage nach ihrem Namen.
+    /// Kennung einer Größe des Modells nach ihrem Namen.
     #[must_use]
     pub fn groesse_id(&self, name: &str) -> Option<GroesseId> {
-        self.modell
-            .groesse_id(name)
-            .or_else(|| self.zusatzgroessen.as_ref()?.id(name))
+        self.modell.groesse_id(name)
     }
 
-    /// Name einer Größe des Modells oder einer Zusatzgröße der Frage.
+    /// Name einer Größe des Modells.
     #[must_use]
     pub fn name(&self, id: GroesseId) -> Option<&str> {
         self.groesse(id).map(Groesse::name)
@@ -1242,12 +1190,6 @@ impl<'m> GepruefteFrage<'m> {
             || feld::freiheitsname(self.modell, id).unwrap_or_else(|| format!("{id:?}")),
             ToOwned::to_owned,
         )
-    }
-
-    /// Die Zusatzgrößen der Frage, falls gesetzt.
-    #[must_use]
-    pub fn zusatzgroessen(&self) -> Option<&Zusatzgroessen> {
-        self.zusatzgroessen.as_ref()
     }
 
     /// Bekannte Größen der Frage.
@@ -1491,7 +1433,6 @@ impl<'m> GepruefteFrage<'m> {
             gesucht: gesucht.to_vec(),
             nachweise: nachweise.to_vec(),
             zusatz: self.zusatz.clone(),
-            zusatzgroessen: self.zusatzgroessen.clone(),
             bezug: self.bezug.clone(),
             feste_wahlen: self.feste_wahlen.clone(),
             beschneidende: self.beschneidende.clone(),
@@ -1589,7 +1530,6 @@ impl<'m> GepruefteFrage<'m> {
             gesucht: self.gesucht.clone(),
             nachweise: self.nachweise.clone(),
             zusatz: self.zusatz.clone(),
-            zusatzgroessen: self.zusatzgroessen.clone(),
             bezug: self.bezug.clone(),
             feste_wahlen: Vec::new(),
         }

@@ -1154,7 +1154,7 @@ impl Feldsystem {
         self.freiheiten.len()
     }
 
-    /// Die erste Kennung hinter Größen und freien Werten (für Zusatzgrößen).
+    /// Die erste Kennung hinter Größen und freien Werten.
     #[must_use]
     pub fn naechste_kennung(&self) -> usize {
         self.erste + self.freiheiten.len()

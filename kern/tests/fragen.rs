@@ -486,11 +486,12 @@ end
         Some("Pruefen2")
     );
     // Auch in der Formel eines eigenen Blocks der Frage und unter `faelle` zieht der Name mit.
-    let mit_block = neu["halle.wn"].replace(
-        "    start  Beginn\n",
-        "    start  Beginn\n    quantity k [1]\n    block  Reserve: k = zul/sig\n    \
-         cases  Stufe:\n        if Kraft < 1: k = zul\n        else:          k = 2*zul\n",
-    );
+    let mit_block = "quantity k [1]\n".to_owned()
+        + &neu["halle.wn"].replace(
+            "    start  Beginn\n",
+            "    start  Beginn\n    block  Reserve: k = zul/sig\n    \
+             cases  Stufe:\n        if Kraft < 1: k = zul\n        else:          k = 2*zul\n",
+        );
     let mut stand = neu.clone();
     stand.insert("halle.wn".to_owned(), mit_block);
     let zul = Namensziel::Groesse {
@@ -648,14 +649,10 @@ fn frage_setzen_und_zuruecklesen() {
             ("sig_zul", "250e6"),
             ("b_min", "0.030"),
         ]),
-        gesucht: vec!["m".to_owned(), "vol".to_owned(), "eps".to_owned()],
+        gesucht: vec!["m".to_owned(), "eps".to_owned()],
         nachweise: vec!["Spannungsnachweis".to_owned(), "Schlank".to_owned()],
         start: Some("Bezug".to_owned()),
-        zusatzgroessen: vec!["vol [m^3] 1e-9..1 \"Bauvolumen\"".to_owned()],
-        zusatzbloecke: vec![
-            "Volumen: vol=b*h*L".to_owned(),
-            "Schlank: h<=0.5*b".to_owned(),
-        ],
+        zusatzbloecke: vec!["Schlank: h<=0.5*b".to_owned()],
         ziel: Some(("m".to_owned(), Zielrichtung::Kleinstes)),
         optimiert: vec![("b".to_owned(), Some(("0.03".to_owned(), "0.1".to_owned())))],
         auslegungsfaelle: vec![("schwer".to_owned(), paare(&[("S", "60e3")]))],
@@ -666,11 +663,9 @@ fn frage_setzen_und_zuruecklesen() {
 question Leicht \"Leichtesten Rücken finden\"
     known      S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], h = 0.0133[m]
     known      sig_zul = 250e6[Pa], b_min = 0.030[m]
-    find       m, vol, eps
+    find       m, eps
     checks     Spannungsnachweis, Schlank
     start      Bezug
-    quantity   vol [m^3] 1e-9..1 \"Bauvolumen\"
-    block      Volumen: vol = b*h*L
     block      Schlank: h <= 0.5*b
     goal       m min
     optimize   b 0.03..0.1[m]
@@ -698,10 +693,7 @@ end
 
     // Der Entwurf aus dem Text ist der gesetzte, in der Schreibweise des Formatierers.
     let gelesen = q.frage_entwurf("Leicht").unwrap();
-    entwurf.zusatzbloecke = vec![
-        "Volumen: vol = b*h*L".to_owned(),
-        "Schlank: h <= 0.5*b".to_owned(),
-    ];
+    entwurf.zusatzbloecke = vec!["Schlank: h <= 0.5*b".to_owned()];
     // Die Werte tragen danach die Einheit ihrer Größe.
     entwurf.bekannt = paare(&[
         ("S", "50e3[N]"),
@@ -918,7 +910,6 @@ fn vorschlaege_im_abschnitt() {
             "checks",
             "start",
             "pick",
-            "quantity",
             "block",
             "cases",
             "steps",

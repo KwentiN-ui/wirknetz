@@ -77,7 +77,7 @@ impl Bestand {
             belegung.entferne(id(name)?);
         }
         let mut t = Uebersetzer::neu(geladen, &geprueft);
-        // Das Ziel steht im Verzeichnis, auch eine Zusatzgröße.
+        // Das Ziel steht im Verzeichnis.
         t.g(ziel.groesse).map_err(frage_fehler)?;
         // Werte der optimierten Größen am Arbeitspunkt, wie eingegeben.
         let am_arbeitspunkt: Vec<Option<f64>> =

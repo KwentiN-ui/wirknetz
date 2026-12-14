@@ -43,10 +43,6 @@ pub struct Frage {
     /// Gewählte Zeilen von Auswahlen, jede Auswahl höchstens einmal; überschreiben die
     /// Wahl des Startpunkts.
     pub wahlen: Vec<crate::Wahl>,
-    /// Zusatzgrößen der Frage als Text wie eine `quantity`-Zeile ohne Schlüsselwort, etwa
-    /// `vol [m^3] 1e-6..1 "Bauvolumen"`. Zusatzblöcke dürfen sie nennen, die Frage darf sie
-    /// suchen, etwa als zusammengesetztes Ziel.
-    pub zusatzgroessen: Vec<String>,
     /// Bekannte Größen, die statt eines Werts eine Spanne durchlaufen (Frage über einen
     /// Bereich, Scheibe 6 Teil C). Jede steht zugleich unter [`Frage::groessen`] als bekannt
     /// mit dem Wert, an dem die übrigen Werkzeuge rechnen.
@@ -111,7 +107,6 @@ const NACHWEIS: &str = "nachweis";
 const START: &str = "start";
 const ZUSATZ: &str = "zusatz";
 const WAHL: &str = "wahl";
-const ZUSATZGROESSE: &str = "zusatzgroesse";
 /// Schlüssel einer Größe über einem Bereich (mehrfach), Wert `Q:1000..5000`.
 pub const BEREICH_SCHLUESSEL: &str = "bereich";
 
@@ -126,7 +121,6 @@ impl Frage {
             start: None,
             zusatz: Vec::new(),
             wahlen: Vec::new(),
-            zusatzgroessen: Vec::new(),
             bereiche: Vec::new(),
         }
     }
@@ -174,11 +168,6 @@ impl Frage {
                 .iter()
                 .map(|b| (BEREICH_SCHLUESSEL, b.als_wert())),
         );
-        paare.extend(
-            self.zusatzgroessen
-                .iter()
-                .map(|z| (ZUSATZGROESSE, z.clone())),
-        );
         paare.extend(self.zusatz.iter().map(|z| (ZUSATZ, z.clone())));
         paare.extend(
             self.wahlen
@@ -218,7 +207,6 @@ impl Frage {
                 NACHWEIS => frage.nachweise.push(BlockName::neu(wert)),
                 START => frage.start = Some(PunktName::neu(wert)),
                 ZUSATZ => frage.zusatz.push(wert.to_owned()),
-                ZUSATZGROESSE => frage.zusatzgroessen.push(wert.to_owned()),
                 WAHL => {
                     if let Some((auswahl, zeile)) = wert.split_once(':') {
                         frage.waehle(crate::Wahl {
@@ -387,7 +375,6 @@ mod tests {
                 auswahl: crate::AuswahlName::neu("Werkstoff"),
                 zeile: crate::ZeilenName::neu("S355"),
             }],
-            zusatzgroessen: vec![],
             bereiche: Vec::new(),
         };
         let paare = frage.als_abfrage();

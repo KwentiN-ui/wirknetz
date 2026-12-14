@@ -18,8 +18,6 @@ pub struct Gestalt {
     pub groessen: Vec<GroesseName>,
     /// Die Nachweise der Frage.
     pub nachweise: Vec<BlockName>,
-    /// Zusatzgrößen (Text).
-    pub zusatzgroessen: Vec<String>,
     /// Zusatzblöcke (Text); Nachweise auf Zusatzblöcke beschreibt die Frage selbst.
     pub zusatz: Vec<String>,
 }
@@ -32,7 +30,6 @@ impl Gestalt {
             modell: frage.modell.clone(),
             groessen: frage.groessen.iter().map(|e| e.groesse.clone()).collect(),
             nachweise: frage.nachweise.clone(),
-            zusatzgroessen: frage.zusatzgroessen.clone(),
             zusatz: frage.zusatz.clone(),
         }
     }
@@ -65,13 +62,12 @@ pub type AngabenSchluessel = (OrdnerZeiger, Gestalt, Ordnerstand);
 /// Die Angaben zur Gestalt einer Frage.
 ///
 /// # Errors
-/// Das Modell ist nicht geladen oder eine Zusatzgröße unlesbar.
+/// Das Modell ist nicht geladen.
 pub fn angaben((ordner, g, _): AngabenSchluessel) -> Result<Angaben, FrageFehler> {
     let b = ordner.0.bestand();
     let mut groessen = Vec::new();
     for n in &g.groessen {
-        match b.beschreibe_groessen_der_frage(&g.modell, std::slice::from_ref(n), &g.zusatzgroessen)
-        {
+        match b.beschreibe_groessen(&g.modell, std::slice::from_ref(n)) {
             Ok(i) => groessen.extend(i),
             // Ein unbekannter Name (Tippfehler in einer gespeicherten Frage) fällt nur selbst
             // weg; die Antwort nennt ihn.

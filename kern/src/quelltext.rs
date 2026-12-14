@@ -1680,7 +1680,7 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
                 Some((_, nach)) => vec![(nach, Bezug::Groessen)],
                 None => Vec::new(),
             },
-            Ok(Fragezeile::Start(_) | Fragezeile::Groesse(_)) | Err(_) => Vec::new(),
+            Ok(Fragezeile::Start(_)) | Err(_) => Vec::new(),
         };
     }
     // Zeilen unter einem Kopf.
