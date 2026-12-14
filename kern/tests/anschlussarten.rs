@@ -259,7 +259,7 @@ end
 
 component Steel
     port m: Material
-    catalog Grade: m.E, m.Re
+    variants Grade: m.E, m.Re
         S235: 210, 235
         C45:  210, 490
 end

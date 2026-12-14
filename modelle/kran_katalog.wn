@@ -76,10 +76,10 @@ block Bauhoehe:              balance H | h, D_R
 block Nachweis Bauhoehe:     balance eta_H, H_max | H
 block Kosten:                K = preis*(m_T + m_KT) + 50*n_R
 
-catalog Werkstoff: sig_y, preis
-    S235: 235e6, 1.0
-    S355: 355e6, 1.15
-    S460: 460e6, 1.35
+variants Werkstoff: sig_y [MPa], preis
+    S235: 235, 1.0
+    S355: 355, 1.15
+    S460: 460, 1.35
 
 # Beispielkran aus kran_frueh.wn mit S235 und zwei Rädern je Kopfträger; Radlast,
 # Kopfträger, Gesamtmasse und Kosten dazu nachgerechnet.
@@ -90,11 +90,10 @@ point Beispielkran: Werkstoff = S235, Q = 10000.0[kg], L = 22.0[m], HK = 1.0, v_
 question Kosten "Günstigsten Träger in S355 für beide Auslegungsfälle finden"
     known      Q = 10000[kg], L = 22[m], HK = 1, v_h = 0.13[m/s], H_max = 2[m], R_zul = 80000[N], h = 1[m]
     known      b = 0.5[m], t_w = 0.005757585914120929[m], t_f = 0.0058645107948606685[m], a = 2[m], n_R = 2
-    known      D_R = 0.4[m]
+    known      D_R = 0.4[m], Werkstoff = S355
     find       K, eta_R
     checks     Radlast zulaessig
     start      Beispielkran
-    pick       Werkstoff = S355
     goal       K min
     optimize   h 0.8..1.5[m], b 0.3..0.8[m]
     designcase schwer: Q = 12500[kg]

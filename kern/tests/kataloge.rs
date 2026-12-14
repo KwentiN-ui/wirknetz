@@ -61,7 +61,7 @@ fn geaendert<'a>(alt: &'a str, neu: &'a str) -> (Vec<&'a str>, Vec<&'a str>) {
 
 /// Der Katalog als Text: seine Zeilen vom Kopf an.
 fn katalog<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
-    let kopf = format!("catalog {name}:");
+    let kopf = format!("variants {name}:");
     text.lines()
         .skip_while(|z| !z.starts_with(&kopf))
         .take_while(|z| !z.trim().is_empty())
@@ -73,14 +73,14 @@ fn zelle_setzen_aendert_nur_die_zahl() {
     let mut q = Quelltext::lies(KRAN);
     q.setze_katalogzelle(None, "Werkstoff", "S355", "preis", "1.2e0")
         .unwrap();
-    q.setze_katalogzelle(None, " Werkstoff", " S235 ", "sig_y ", " 240e6 ")
+    q.setze_katalogzelle(None, " Werkstoff", " S235 ", "sig_y ", " 240 ")
         .unwrap();
     let neu = q.schreibe();
     assert_eq!(
         geaendert(KRAN, &neu),
         (
-            vec!["    S235: 235e6, 1.0", "    S355: 355e6, 1.15"],
-            vec!["    S235: 240e6, 1.0", "    S355: 355e6, 1.2e0"]
+            vec!["    S235: 235, 1.0", "    S355: 355, 1.15"],
+            vec!["    S235: 240, 1.0", "    S355: 355, 1.2e0"]
         )
     );
     let m = modell(&q);
@@ -92,14 +92,14 @@ fn zelle_setzen_aendert_nur_die_zahl() {
 
 #[test]
 fn zelle_behaelt_abstaende_und_kommentar() {
-    let text = "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a , b\r\n\tx :  1 ,\t2   # eins\r\n\
+    let text = "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a , b\r\n\tx :  1 ,\t2   # eins\r\n\
                 # dazwischen\r\n\n\ty: 3, 2*pi\r\n";
     let mut q = Quelltext::lies(text);
     q.setze_katalogzelle(None, "K", "x", "b", "2.5").unwrap();
     q.setze_katalogzelle(None, "K", "y", "a", "1/3").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a , b\r\n\tx :  1 ,\t2.5   # eins\r\n\
+        "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a , b\r\n\tx :  1 ,\t2.5   # eins\r\n\
          # dazwischen\r\n\n\ty: 1/3, 2*pi\r\n"
     );
     modell(&q);
@@ -113,7 +113,7 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
             None,
             "Werkstoff",
             "S690",
-            &["690e6", "1.9"],
+            &["690", "1.9"],
             Zeilenort::AmEnde,
             None,
         )
@@ -123,7 +123,7 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
         None,
         "Werkstoff",
         "S275",
-        &["275e6", "1.05"],
+        &["275", "1.05"],
         Zeilenort::Nach("S235"),
         None,
     )
@@ -132,12 +132,12 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
     assert_eq!(
         katalog(&neu, "Werkstoff"),
         [
-            "catalog Werkstoff: sig_y, preis",
-            "    S235: 235e6, 1.0",
-            "    S275: 275e6, 1.05",
-            "    S355: 355e6, 1.15",
-            "    S460: 460e6, 1.35",
-            "    S690: 690e6, 1.9",
+            "variants Werkstoff: sig_y [MPa], preis",
+            "    S235: 235, 1.0",
+            "    S275: 275, 1.05",
+            "    S355: 355, 1.15",
+            "    S460: 460, 1.35",
+            "    S690: 690, 1.9",
         ]
     );
     assert_eq!(geaendert(KRAN, &neu).0, Vec::<&str>::new());
@@ -150,7 +150,7 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
         None,
         "Werkstoff",
         "S420",
-        &["420e6", "1.3"],
+        &["420", "1.3"],
         Zeilenort::Nach("S355"),
         None,
     )
@@ -186,7 +186,7 @@ fn zeile_anlegen_zieht_die_stufentabelle_mit() {
     assert_eq!(
         katalog(&neu, "Qualitaet"),
         [
-            "catalog Qualitaet: K, KHb",
+            "variants Qualitaet: K, KHb",
             "    Q8:  90,  1.5",
             "    Q9:  120, 1.6",
             "    Q10: 174, 1.7",
@@ -271,7 +271,7 @@ fn zeile_entfernen_nimmt_die_wahl_aus_dem_punkt() {
     let neu = q.schreibe();
     let (alt, neue) = geaendert(KRAN, &neu);
     assert_eq!(alt.len(), 2);
-    assert_eq!(alt[0], "    S235: 235e6, 1.0");
+    assert_eq!(alt[0], "    S235: 235, 1.0");
     assert_eq!(neue, [alt[1].replace("Werkstoff = S235, ", "")]);
     assert!(neue[0].starts_with("point Beispielkran: Q = 10000.0[kg], L"));
     let [wahl] = verlust.wahlen.as_slice() else {
@@ -301,10 +301,7 @@ fn zeile_entfernen_nimmt_die_wahl_aus_dem_punkt() {
     let mut q = Quelltext::lies(KRAN);
     let Zeilenverlust { wahlen, .. } = q.entferne_katalogzeile(None, "Werkstoff", "S355").unwrap();
     let neu = q.schreibe();
-    assert_eq!(
-        geaendert(KRAN, &neu),
-        (vec!["    S355: 355e6, 1.15"], vec![])
-    );
+    assert_eq!(geaendert(KRAN, &neu), (vec!["    S355: 355, 1.15"], vec![]));
     let [wahl] = wahlen.as_slice() else {
         panic!("{wahlen:?}");
     };
@@ -354,7 +351,7 @@ fn zeile_entfernen_nimmt_die_spalte_aus_der_stufentabelle() {
 
 #[test]
 fn zeile_in_einer_bedingung_bleibt() {
-    let text = "quantity a [1] 0..\nchoice Lager: fest, los\npoint P: Lager = fest, a = 1\n\
+    let text = "quantity a [1] 0..\nvariants Lager\n    fest\n    los\npoint P: Lager = fest, a = 1\n\
                 cases F:\n  if Lager is fest: a = 1\n  else: a = 2\n";
     let mut q = Quelltext::lies(text);
     modell(&q);
@@ -372,7 +369,7 @@ fn zeile_in_einer_bedingung_bleibt() {
     };
     assert_eq!(stelle.ort, Wahlort::Block("F".to_owned()));
     assert_eq!(stueck(text, stelle.stelle), "fest");
-    assert_eq!(stelle.stelle.zeile, 5);
+    assert_eq!(stelle.stelle.zeile, 7);
     assert_eq!(q, vorher);
     // Die andere Zeile nennt keine Bedingung.
     q.entferne_katalogzeile(None, "Lager", "los").unwrap();
@@ -381,19 +378,19 @@ fn zeile_in_einer_bedingung_bleibt() {
 
 #[test]
 fn zeile_entfernen_nimmt_den_kommentar_darueber_mit() {
-    let text = "quantity a [1] 0..\ncatalog K: a\n  x: 1\n  # die zweite\n  y: 2\n\n  z: 3\n\npoint P: a = 1\n";
+    let text = "quantity a [1] 0..\nvariants K: a\n  x: 1\n  # die zweite\n  y: 2\n\n  z: 3\n\npoint P: a = 1\n";
     let mut q = Quelltext::lies(text);
     q.entferne_katalogzeile(None, "K", "y").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1] 0..\ncatalog K: a\n  x: 1\n\n  z: 3\n\npoint P: a = 1\n"
+        "quantity a [1] 0..\nvariants K: a\n  x: 1\n\n  z: 3\n\npoint P: a = 1\n"
     );
     rund(&q);
     // Die letzte Zeile des Stücks: Die Leerzeile davor steht danach hinter dem Katalog.
     q.entferne_katalogzeile(None, "K", "z").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1] 0..\ncatalog K: a\n  x: 1\n\n\npoint P: a = 1\n"
+        "quantity a [1] 0..\nvariants K: a\n  x: 1\n\n\npoint P: a = 1\n"
     );
     modell(&q);
     assert_eq!(
@@ -414,10 +411,10 @@ fn spalte_anlegen_und_entfernen() {
     assert_eq!(
         katalog(&neu, "Werkstoff"),
         [
-            "catalog Werkstoff: sig_y, preis, D_R",
-            "    S235: 235e6, 1.0, 0.4",
-            "    S355: 355e6, 1.15, 0.5",
-            "    S460: 460e6, 1.35, 0.63",
+            "variants Werkstoff: sig_y [MPa], preis, D_R",
+            "    S235: 235, 1.0, 0.4",
+            "    S355: 355, 1.15, 0.5",
+            "    S460: 460, 1.35, 0.63",
         ]
     );
     let m = modell(&q);
@@ -436,7 +433,7 @@ fn spalte_anlegen_und_entfernen() {
     assert_eq!(
         katalog(&neu, "Werkstoff"),
         [
-            "catalog Werkstoff: preis",
+            "variants Werkstoff: preis",
             "    S235: 1.0",
             "    S355: 1.15",
             "    S460: 1.35",
@@ -444,12 +441,15 @@ fn spalte_anlegen_und_entfernen() {
     );
     let m = modell(&q);
     assert!(m.groesse_id("sig_y").is_some());
-    assert_eq!(
-        q.entferne_katalogspalte(None, "Werkstoff", "preis"),
-        Err(Aenderungsfehler::LetzteSpalte {
-            katalog: "Werkstoff".to_owned()
-        })
+    // Ohne die letzte Spalte bleibt eine Tabelle, die nur Zeilen hat.
+    q.entferne_katalogspalte(None, "Werkstoff", "preis")
+        .unwrap();
+    let neu = q.schreibe();
+    assert!(
+        neu.contains("variants Werkstoff\n    S235\n    S355\n    S460\n"),
+        "{neu}"
     );
+    modell(&q);
 
     let mut q = Quelltext::lies(STUFE);
     q.fuege_katalogspalte_ein(None, "Qualitaet", "x_max", &["1.5", "1.2", "1"])
@@ -457,7 +457,7 @@ fn spalte_anlegen_und_entfernen() {
     assert_eq!(
         katalog(&q.schreibe(), "Qualitaet"),
         [
-            "catalog Qualitaet: K, KHb, x_max",
+            "variants Qualitaet: K, KHb, x_max",
             "    Q8:  90,  1.5, 1.5",
             "    Q10: 174, 1.7, 1.2",
             "    Q12: 400, 2, 1",
@@ -594,7 +594,7 @@ fn ablehnungen_aendern_nichts() {
 
     // Ein Katalog mit einer unvollständigen Zeile wird im Text berichtigt.
     let mut q = Quelltext::lies(
-        "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a, b\n  x: 1\n  y: 1, 2\n",
+        "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a, b\n  x: 1\n  y: 1, 2\n",
     );
     let vorher = q.clone();
     assert_eq!(
@@ -608,7 +608,7 @@ fn ablehnungen_aendern_nichts() {
 
 #[test]
 fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
-    let text = "quantity a [1] 0..\nquantity b [1] 0..\nchoice Lager : fest,  los  # Art\nsteps S: a over b per Lager\n  per: fest, los\n  upto 1: 2, 3\npoint P: a = 1, Lager = los\n";
+    let text = "quantity a [1] 0..\nquantity b [1] 0..\nvariants Lager  # Art\n    fest\n    los\nsteps S: a over b per Lager\n  per: fest, los\n  upto 1: 2, 3\npoint P: a = 1, Lager = los\n";
     let mut q = Quelltext::lies(text);
     modell(&q);
     q.fuege_katalogzeile_ein(None, "Lager", "schwimmend", &[], Zeilenort::AmEnde, None)
@@ -620,11 +620,17 @@ fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
     let zeilen = q.schreibe();
     let zeilen: Vec<&str> = zeilen.lines().collect();
     assert_eq!(
-        zeilen[2],
-        "choice Lager : fest, halb,  los, schwimmend  # Art"
+        zeilen[2..7],
+        [
+            "variants Lager  # Art",
+            "    fest",
+            "    halb",
+            "    los",
+            "    schwimmend"
+        ]
     );
     assert_eq!(
-        zeilen[4..6],
+        zeilen[8..10],
         [
             "  per: fest, halb, los, schwimmend",
             "  upto 1: 2, 2, 3,   3"
@@ -634,9 +640,17 @@ fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
     let verlust = q.entferne_katalogzeile(None, "Lager", "los").unwrap();
     let zeilen = q.schreibe();
     let zeilen: Vec<&str> = zeilen.lines().collect();
-    assert_eq!(zeilen[2], "choice Lager : fest, halb, schwimmend  # Art");
     assert_eq!(
-        zeilen[4..7],
+        zeilen[2..6],
+        [
+            "variants Lager  # Art",
+            "    fest",
+            "    halb",
+            "    schwimmend"
+        ]
+    );
+    assert_eq!(
+        zeilen[7..10],
         [
             "  per: fest, halb, schwimmend",
             "  upto 1: 2, 2, 3",
@@ -650,27 +664,35 @@ fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
     assert_eq!(wahl.ort, Wahlort::Punkt("P".to_owned()));
     assert_eq!(
         (wahl.stelle.zeile, wahl.stelle.spalte, wahl.stelle.laenge),
-        (7, 15, 0)
+        (10, 15, 0)
     );
     modell(&q);
     let kein = Err(Aenderungsfehler::KeinKatalog {
         name: "Lager".to_owned(),
     });
     assert_eq!(q.setze_katalogzelle(None, "Lager", "halb", "a", "1"), kein);
-    assert_eq!(
-        q.fuege_katalogspalte_ein(None, "Lager", "a", &["1", "2"]),
-        kein
-    );
     assert_eq!(q.entferne_katalogspalte(None, "Lager", "a"), kein);
     assert!(matches!(
         q.fuege_katalogzeile_ein(None, "Lager", "neu", &["1"], Zeilenort::AmEnde, None),
         Err(Aenderungsfehler::FalscheWertezahl { .. })
     ));
+    // Eine Spalte macht aus der Tabelle ohne Spalten eine mit Zellen.
+    assert!(matches!(
+        q.fuege_katalogspalte_ein(None, "Lager", "a", &["1", "2"]),
+        Err(Aenderungsfehler::FalscheWertezahl { .. })
+    ));
+    q.fuege_katalogspalte_ein(None, "Lager", "b", &["1", "2", "3"])
+        .unwrap();
+    let neu = q.schreibe();
+    assert!(
+        neu.contains("variants Lager: b  # Art\n    fest: 1\n    halb: 2\n    schwimmend: 3\n"),
+        "{neu}"
+    );
 }
 
 #[test]
 fn katalog_im_baustein_und_einspaltig() {
-    let text = "component Rohr\n    port d [m] 0..\n    quantity DN [1] 0..\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n";
+    let text = "component Rohr\n    port d [m] 0..\n    quantity DN [1] 0..\n    variants Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n";
     let mut q = Quelltext::lies(text);
     modell(&q);
     q.fuege_katalogzeile_ein(
@@ -688,7 +710,7 @@ fn katalog_im_baustein_und_einspaltig() {
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "component Rohr\n    port d [m] 0..\n    quantity DN [1] 0..\n    catalog Reihe: d, DN\n        DN25: 0.0285, 25\n        DN40: 0.0431, 40\n        DN50: 54.5e-3, 50\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n"
+        "component Rohr\n    port d [m] 0..\n    quantity DN [1] 0..\n    variants Reihe: d, DN\n        DN25: 0.0285, 25\n        DN40: 0.0431, 40\n        DN50: 54.5e-3, 50\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n"
     );
     modell(&q);
     // Die Wahl über den Pfad des Teils wird gemeldet.
@@ -730,8 +752,8 @@ fn katalog_und_auswahl_als_entwurf() {
             .take(4)
             .collect::<Vec<_>>(),
         [
-            "    S460: 460e6, 1.35",
-            "catalog Rad: D_R, R_zul",
+            "    S460: 460, 1.35",
+            "variants Rad: D_R, R_zul",
             "    R400:  0.4, 80e3",
             "    R1000: 1,   200e3",
         ]
@@ -747,7 +769,10 @@ fn katalog_und_auswahl_als_entwurf() {
             },
         )
         .unwrap();
-    assert_eq!(q.stueck(platz).unwrap().text(), "choice Lager: fest, los\n");
+    assert_eq!(
+        q.stueck(platz).unwrap().text(),
+        "variants Lager\n    fest\n    los\n"
+    );
     modell(&q);
 
     // Ein Entwurf mit Fehler ändert nichts: unbekannte Spalte, vergebener Name.
@@ -829,9 +854,9 @@ fn zeile_umbenennen_nimmt_punkt_frage_und_faelle_mit() {
     let erwartet: Vec<String> = alt.iter().map(|z| z.replace("S355", "S355J2")).collect();
     assert_eq!(neu, erwartet);
     // Katalogzeile, Punkt, Wahl der Frage und Bedingung des Fallblocks.
-    assert!(neu[0].starts_with("    S355J2: 355e6"));
+    assert!(neu[0].starts_with("    S355J2: 355"));
     assert!(neu[1].starts_with("point Beispielkran: Werkstoff = S355J2,"));
-    assert!(neu[2].contains("pick       Werkstoff = S355J2"));
+    assert!(neu[2].contains("Werkstoff = S355J2"));
     assert!(neu[3].contains("if Werkstoff is S355J2:"));
     let q = Quelltext::lies(&datei.text);
     let mut gelesen = q.modell();
@@ -868,7 +893,7 @@ fn zeile_umbenennen_nimmt_die_stufentabelle_mit() {
 fn zeile_umbenennen_ueber_dateien() {
     // Der Katalog steht im Baustein einer Bibliothek; ein Punkt einer anderen Datei wählt
     // seine Zeile über den Pfad des Teils.
-    let bibliothek = "component Rohr\n    port d [m] 0..\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\n";
+    let bibliothek = "component Rohr\n    port d [m] 0..\n    variants Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\n";
     let anlage = "import \"rohre.wn\": *\npart r1: Rohr\npart r2: Rohr\npoint P: r1.Reihe = DN25, r2.Reihe = DN50\n";
     let dateien: BTreeMap<String, String> = [
         ("rohre.wn".to_owned(), bibliothek.to_owned()),
@@ -918,7 +943,7 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();
     }
-    writeln!(text, "catalog Sorte: k1, k2").unwrap();
+    writeln!(text, "variants Sorte: k1, k2").unwrap();
     for i in 1..=200 {
         writeln!(text, "    s{i}: {i}, {}", i * 2).unwrap();
     }
@@ -980,7 +1005,7 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
 /// Werte stehen da, wie sie in der Vorlage getippt sind.
 #[test]
 fn kopie_einer_zeile_behaelt_die_schreibweise() {
-    let text = "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a, b\n    x: 2960031000, 1/3\n    \
+    let text = "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a, b\n    x: 2960031000, 1/3\n    \
                 y: 1, 2\n";
     let mut q = Quelltext::lies(text);
     q.fuege_katalogzeile_ein(None, "K", "z", &[], Zeilenort::Nach("x"), None)
@@ -989,7 +1014,7 @@ fn kopie_einer_zeile_behaelt_die_schreibweise() {
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1] 0..\nquantity b [1] 0..\ncatalog K: a, b\n    x: 2960031000, 1/3\n    \
+        "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a, b\n    x: 2960031000, 1/3\n    \
          z: 2960031000, 1/3\n    y: 1, 2\n    w: 2960031000, 1/3\n"
     );
     modell(&q);
@@ -1001,7 +1026,7 @@ fn kopie_einer_zeile_behaelt_die_schreibweise() {
 fn katalogwert_ausserhalb_des_bereichs_ist_ein_hinweis() {
     use wirknetz_kern::bild::Hinweisursache;
     let text = "quantity R_p [MPa] 700..800 \"Streckgrenze\"\n\
-                catalog Klasse: R_p\n    K8: 640\n    K10: 750\n";
+                variants Klasse: R_p\n    K8: 640\n    K10: 750\n";
     let gelesen = wirknetz_kern::lies_modell_alles(text);
     assert!(gelesen.fehler.is_empty() && gelesen.modell.is_some());
     let treffer: Vec<_> = gelesen

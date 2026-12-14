@@ -34,15 +34,17 @@ quantity P    [mm]      "Steigung"
 quantity W    [mm^3]    "Widerstandsmoment"
 quantity fz   [1]       "Zuschlag"
 block Lebensdauer: L10 = (C/P_r)^3
-catalog Lager: C, d_i
+variants Lager: C, d_i
     "6204": 13500, 20
     "6205": 14800, 25
     L6206:  20300, 30
-choice Klasse: "8.8", "10.9"
-catalog Gewinde: d_g, P
+variants Klasse
+    "8.8"
+    "10.9"
+variants Gewinde: d_g, P
     "M10x1,5": 10, 1.5
     M12:       12, 1.75
-catalog Profil: W
+variants Profil: W
     "IPE 200": 194000
     "IPE 220": 252000
 cases Streckgrenze:
@@ -57,7 +59,7 @@ point Entwurf: P_r = 2000[N], Lager = "6204", Klasse = "8.8", Gewinde = "M10x1,5
 question Leben
     known P_r = 2000[N]
     find  L10
-    pick  Lager = "6205"
+    known Lager = "6205"
 end
 "#;
 
@@ -217,7 +219,7 @@ fn lesefehler_sind_klar() {
         LeseUrsache::Zeilenname(Zeilennamenfehler::Leer)
     );
     assert_eq!(
-        fall("choice Klasse: \"8.8\"", "choice Klasse: \" \""),
+        fall("    \"8.8\"\n", "    \" \"\n"),
         LeseUrsache::Zeilenname(Zeilennamenfehler::Leer)
     );
     // Ohne Anführungszeichen gilt die alte Regel; die Meldung nennt die Schreibweise.
@@ -230,7 +232,7 @@ fn lesefehler_sind_klar() {
     );
     assert!(ohne.to_string().contains("\"6204\""), "{ohne}");
     assert!(matches!(
-        fall("choice Klasse: \"8.8\"", "choice Klasse: 8.8"),
+        fall("    \"8.8\"\n", "    8.8\n"),
         LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { .. })
     ));
     // Eine unbekannte Zeile heißt in der Meldung ohne Anführungszeichen.
@@ -283,7 +285,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
     let text = q.schreibe();
     assert!(text.contains("    M16:       16, 2\n"), "{text}");
     assert!(
-        text.contains("choice Klasse: \"8.8\", \"10.9\", \"12.9\"\n"),
+        text.contains("variants Klasse\n    \"8.8\"\n    \"10.9\"\n    \"12.9\"\n"),
         "{text}"
     );
     // Vergeben ist der Name auch mit der anderen Schreibweise; ungültig nennt die Regel.
@@ -376,7 +378,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
     let text = q.schreibe();
     assert!(text.contains("\"A 8x7x32\": 1\n"), "{text}");
     assert!(
-        text.contains("choice Toleranz: \"H7/h6\", frei\n"),
+        text.contains("variants Toleranz\n    \"H7/h6\"\n    frei\n"),
         "{text}"
     );
     assert!(
@@ -450,7 +452,7 @@ fn zeile_umbenennen_wechselt_die_schreibweise() {
         "per:       \"6204\",",
         "if Lager is \"6204\":",
         "P_r = 2000[N], Lager = \"6204\",",
-        "pick  Lager = \"6204\"",
+        "known Lager = \"6204\"",
     ] {
         assert!(neu.contains(stelle), "{stelle}\n{neu}");
     }
@@ -482,7 +484,7 @@ fn zeile_umbenennen_wechselt_die_schreibweise() {
 
 #[test]
 fn zeile_im_baustein_umbenennen_geht_ueber_dateien() {
-    let bibliothek = "component Rohr\n    port d [m]\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\n";
+    let bibliothek = "component Rohr\n    port d [m]\n    variants Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\n";
     let anlage = "import \"rohre.wn\": *\npart r1: Rohr\npart r2: Rohr\npoint P: r1.Reihe = DN25, r2.Reihe = DN50\n";
     let dateien: BTreeMap<String, String> = [
         ("rohre.wn".to_owned(), bibliothek.to_owned()),
@@ -577,10 +579,12 @@ quantity L10 [1] "Lebensdauer"
 quantity Re [1] "Streckgrenze"
 quantity fz [1] "Zuschlag"
 block Lebensdauer: L10 = (C/P_r)^3
-catalog Lager: C
+variants Lager: C
     {name}: 13500 # erste Zeile
     L2: 14800
-choice Art: {name}, glatt
+variants Art
+    {name}
+    glatt
 cases Streckgrenze:
     if Lager is {name} and Art is {name}: Re = 640 # Fall
     else: Re = 900
@@ -593,7 +597,7 @@ point Entwurf: P_r = 2000[N], Lager = {name}, Art = {name} # Punkt
 question Leben
     known P_r = 2000[N]
     find L10
-    pick Lager = {name}, Art = {name}
+    known Lager = {name}, Art = {name}
 end
 "#
     );
@@ -745,7 +749,7 @@ fn text_in_anfuehrungszeichen_teilt_nichts() {
 fn kaputte_katalogzeilen_nehmen_den_katalog_nicht_mit() {
     let text = r#"quantity C [N] "Tragzahl"
 quantity d [mm] "Bohrung"
-catalog Lager: C, d
+variants Lager: C, d
     6204: 13500, 20
     "": 1, 2
     "offen: 1, 2
@@ -827,7 +831,7 @@ point Nach: Lager = "6204"
     assert_eq!(wahl(&m, "Nach", "Lager").as_deref(), Some("6204"));
 
     // Bleibt keine Zeile, fehlt der Katalog; der Punkt darauf ist eine Folge und schweigt.
-    let leer = "quantity C [N] \"Tragzahl\"\ncatalog Lager: C\n    6204: 13500\npoint P: Lager = \"6204\", C = 1\n";
+    let leer = "quantity C [N] \"Tragzahl\"\nvariants Lager: C\n    6204: 13500\npoint P: Lager = \"6204\", C = 1\n";
     let gelesen = lies_modell_alles(leer);
     let eigen: Vec<usize> = gelesen
         .fehler
@@ -844,8 +848,8 @@ point Nach: Lager = "6204"
 #[test]
 fn katalog_ohne_lesbare_zeile_bleibt_als_name_bekannt() {
     for (kopf, kaputt) in [
-        ("catalog Lager: C\n    6204: 13500\n    6205: 14800\n", 2),
-        ("choice Lager: 6204, 6205\n", 1),
+        ("variants Lager: C\n    6204: 13500\n    6205: 14800\n", 2),
+        ("variants Lager\n    6204\n    6205\n", 2),
     ] {
         let text = format!(
             r#"quantity C [N] "Tragzahl"
@@ -865,7 +869,7 @@ point F: Lager = 6205, P = 3[N]
 question Mit
     known P = 1[N]
     find fz
-    pick Lager = "6204"
+    known Lager = "6204"
 end
 "#
         );
@@ -900,12 +904,12 @@ fn korrektur_setzt_anfuehrungszeichen_an_allen_nennungen() {
                 quantity P_r [N] \"Last\"\n\
                 quantity fz [1] \"Zuschlag\"\n\
                 quantity Re [MPa] \"Streckgrenze\"\n\
-                catalog Lager: C\n    6204: 12700\n    L5: 14000\n\
+                variants Lager: C\n    6204: 12700\n    L5: 14000\n\
                 steps Zuschlag: fz over P_r per Lager\n    per: 6204, L5\n    \
                 upto 1000: 1, 1.1\n    else: 2, 2.1\n\
                 cases Streckgrenze:\n    if Lager is 6204: Re = 640\n    else: Re = 900\n\
                 point P: Lager = 6204, P_r = 5[N]\n\
-                question Q\n    known P_r = 2000[N]\n    pick Lager = 6204\n    find fz\nend\n";
+                question Q\n    known P_r = 2000[N]\n    known Lager = 6204\n    find fz\nend\n";
     let gelesen = lies_modell_alles(text);
     let quelle = BTreeMap::<String, String>::new();
     let v = Verzeichnis::neu("m.wn", text, &quelle);

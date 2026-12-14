@@ -20,7 +20,7 @@ const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
 const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
 
 /// Fall über eine Auswahl: Kasten oder offen.
-const BAUART: &str = "quantity h [1] 0..\nquantity A [1] 0..\nchoice Bauart: Kasten, Offen\n\
+const BAUART: &str = "quantity h [1] 0..\nquantity A [1] 0..\nvariants Bauart\n    Kasten\n    Offen\n\
     cases Stegform:\n  if Bauart is Kasten: A = 2*h\n  else: A = h\n";
 
 fn bestand() -> Bestand {

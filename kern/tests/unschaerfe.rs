@@ -343,7 +343,7 @@ fn unsichere_katalogspalte_ist_eine_vorgabe() {
              block Spannung: sig = F / A\n\
              block Laenge: laenge = 3*d\n\
              block Fest: sig <= R_p\n\
-             catalog Klasse: R_p, d\n    \
+             variants Klasse: R_p, d\n    \
              \"8.8\": 640, 8\n    \
              \"10.9\": 900, 10\n";
     let rechne = |name: &str, von: f64, bis: f64| {

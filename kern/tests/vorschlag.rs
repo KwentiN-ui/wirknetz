@@ -88,8 +88,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
         [
             "quantity",
             "domain",
-            "choice",
-            "catalog",
+            "variants",
             "block",
             "cases",
             "steps",
@@ -114,8 +113,8 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
     assert_eq!(
         texte(&v),
         [
-            "quantity", "domain", "port", "choice", "catalog", "block", "cases", "steps", "curve",
-            "part", "point", "symbol", "sketch", "end"
+            "quantity", "domain", "port", "variants", "block", "cases", "steps", "curve", "part",
+            "point", "symbol", "sketch", "end"
         ]
     );
 }
@@ -263,7 +262,7 @@ fn listen_von_groessen_einheiten_und_merkmale() {
         von_art(&v, Vorschlagsart::Wort),
         ["depends", "balance", "scaling"]
     );
-    let v = am_ende(KRAN, "catalog Profil: ");
+    let v = am_ende(KRAN, "variants Profil: ");
     assert_eq!(v.ort, Vorschlagsort::Groessen);
 
     // Einheiten: die häufigste zuerst, bei Gleichstand die frühere.

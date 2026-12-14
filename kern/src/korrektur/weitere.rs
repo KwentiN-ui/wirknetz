@@ -12,12 +12,12 @@ use crate::verzeichnis::Verzeichnis;
 
 /// Alte deutsche Schlüsselwörter am Anfang einer Zeile und ihr englisches Gegenstück
 /// (wie `werkzeuge/auf_englisch.py`).
-const ALTE_WOERTER: [(&str, &str); 37] = [
+const ALTE_WOERTER: [(&str, &str); 38] = [
     ("groesse", "quantity"),
     ("größe", "quantity"),
     ("anschluss", "port"),
-    ("auswahl", "choice"),
-    ("katalog", "catalog"),
+    ("katalog", "variants"),
+    ("catalog", "variants"),
     ("faelle", "cases"),
     ("fälle", "cases"),
     ("stufen", "steps"),
@@ -40,7 +40,8 @@ const ALTE_WOERTER: [(&str, &str); 37] = [
     ("gesucht", "find"),
     ("bereich", "range"),
     ("nachweise", "checks"),
-    ("wahl", "pick"),
+    ("wahl", "known"),
+    ("pick", "known"),
     ("ziel", "goal"),
     ("optimiere", "optimize"),
     ("auslegungsfall", "designcase"),
@@ -532,6 +533,42 @@ impl Verzeichnis {
 
     /// Das englische Schlüsselwort für ein altes deutsches an der Stelle, wenn es unter
     /// `erlaubt` ist (was an der Stelle eine Zeile beginnen darf).
+    /// Eine alte Auswahl `choice Name: a, b` (auch `auswahl`) als Variantentabelle ohne
+    /// Spalten: `variants Name` und darunter je Zeile ihr Name, eingerückt. Ersetzt wird die
+    /// Zeile ab dem Wort bis vor einen Kommentar.
+    pub(super) fn alte_auswahl(&self, s: Stelle, wort: &str) -> Option<Korrektur> {
+        if !matches!(wort.to_lowercase().as_str(), "choice" | "auswahl") {
+            return None;
+        }
+        let (stueck, davor) = self.stueck(s)?;
+        if stueck != wort {
+            return None;
+        }
+        let zeile = self.zeile(s.zeile)?;
+        let code = ohne_kommentar(zeile).trim_end();
+        let rest = code.get(davor.len() + wort.len()..)?;
+        let (name, zeilen) = rest.split_once(':')?;
+        let einzug: String = davor.chars().take_while(|z| z.is_whitespace()).collect();
+        let mut text = format!("{} {}", crate::lesen::VARIANTEN, name.trim());
+        for eintrag in crate::zeilenname::teile(zeilen, ',') {
+            let eintrag = eintrag.trim();
+            if !eintrag.is_empty() {
+                text.push('\n');
+                text.push_str(&einzug);
+                text.push_str(crate::formatieren::EINRUECKUNG);
+                text.push_str(eintrag);
+            }
+        }
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::Zeilenanfang,
+            stelle: Stelle {
+                laenge: code.get(davor.len()..)?.chars().count(),
+                ..s
+            },
+            text,
+        })
+    }
+
     pub(super) fn englisch(&self, s: Stelle, wort: &str, erlaubt: &[&str]) -> Option<Korrektur> {
         let neu = englisches_wort(wort).filter(|neu| erlaubt.contains(neu))?;
         let (stueck, _) = self.stueck(s)?;

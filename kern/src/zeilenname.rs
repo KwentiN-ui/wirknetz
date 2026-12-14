@@ -13,7 +13,7 @@
 //! Meldungen und die Namen, die Befehle entgegennehmen, sind immer ohne Anführungszeichen.
 //!
 //! Die einzige Stelle dieser Regel. Sie gilt überall, wo der Text eine Zeile nennt: in der
-//! Zeile unter `catalog`, in der Liste nach `choice`, als Wahl in `point` und in `pick`
+//! Zeile unter `variants`, als Wahl in `point` und unter `known`
 //! einer Frage, nach `is` in der Bedingung eines Falls und in der Zeile `per:` einer
 //! Stufentabelle. Alle anderen Namen (Größen, Blöcke, Teile, Bausteine, Punkte, Fragen,
 //! Kataloge) stehen nie in Anführungszeichen.

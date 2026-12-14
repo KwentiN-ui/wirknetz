@@ -1,7 +1,7 @@
 //! Der Text einer `.wn`-Datei als Folge von Stücken, verlustfrei lesbar und schreibbar.
 //!
 //! Ein [`Quelltext`] teilt die Datei in Stücke: Elemente mit ihrem Text (eine Zeile oder,
-//! bei `cases`, `steps`, `curve` und `catalog`, der Kopf mit seinen Zeilen), ganze
+//! bei `cases`, `steps`, `curve` und `variants`, der Kopf mit seinen Zeilen), ganze
 //! Kommentarzeilen und Leerzeilen. [`Quelltext::schreibe`] gibt den gelesenen Text
 //! zeichengenau zurück, mit Umlauten,
 //! Tabulatoren und `\r\n`. Der Quelltext hält kein Modell; das Modell entsteht aus ihm
@@ -97,9 +97,9 @@ pub use verweise::Mitgenommen;
 pub enum Elementart {
     /// `quantity`.
     Groesse,
-    /// `choice`.
+    /// `variants` ohne Spalten.
     Auswahl,
-    /// `catalog` mit seinen Zeilen.
+    /// `variants` mit Spalten und seinen Zeilen.
     Katalog,
     /// `block`, `cases`, `steps`, `curve`.
     Block,
@@ -575,8 +575,8 @@ impl fmt::Display for Aenderungsfehler {
             }
             Self::UngleicheArt { innen, aussen } => schreibe!(
                 f,
-                "\"{innen}\" und \"{aussen}\": eine Größe und eine Auswahl lassen sich nicht gleichsetzen",
-                "\"{innen}\" and \"{aussen}\": a quantity and a choice cannot be equated"
+                "\"{innen}\" und \"{aussen}\": eine Größe und eine Variantentabelle lassen sich nicht gleichsetzen",
+                "\"{innen}\" and \"{aussen}\": a quantity and a variant table cannot be equated"
             ),
             Self::AnschlussartUngleich {
                 innen,
@@ -616,8 +616,8 @@ impl fmt::Display for Aenderungsfehler {
             }
             Self::NurGroessen { name } => schreibe!(
                 f,
-                "\"{name}\" ist eine Auswahl; sie wird mit einer Auswahl der Ebene verbunden",
-                "\"{name}\" is a choice; it is connected to a choice of the level"
+                "\"{name}\" ist eine Variantentabelle; sie wird mit einer Variantentabelle der Ebene verbunden",
+                "\"{name}\" is a variant table; it is connected to a variant table of the level"
             ),
             Self::KeinAnschluss { name } => {
                 schreibe!(
@@ -650,8 +650,8 @@ impl fmt::Display for Aenderungsfehler {
                 ist_auswahl: true,
             } => schreibe!(
                 f,
-                "\"{name}\" ist eine Auswahl; ein Punkt wählt eine ihrer Zeilen",
-                "\"{name}\" is a choice; a point picks one of its rows"
+                "\"{name}\" ist eine Variantentabelle; ein Punkt wählt eine ihrer Zeilen",
+                "\"{name}\" is a variant table; a point picks one of its rows"
             ),
             Self::FalscherPunkteintrag {
                 name,
@@ -720,15 +720,15 @@ impl fmt::Display for Aenderungsfehler {
             Self::KatalogUnlesbar { name } => {
                 schreibe!(
                     f,
-                    "der Katalog \"{name}\" ist nicht lesbar",
-                    "the catalog \"{name}\" is not readable"
+                    "die Variantentabelle \"{name}\" ist nicht lesbar",
+                    "the variant table \"{name}\" is not readable"
                 )
             }
             Self::KeinKatalog { name } => {
                 schreibe!(
                     f,
-                    "\"{name}\" ist eine Auswahl ohne Spalten, kein Katalog",
-                    "\"{name}\" is a choice without columns, not a catalog"
+                    "\"{name}\" ist eine Variantentabelle ohne Spalten",
+                    "\"{name}\" is a variant table without columns"
                 )
             }
             Self::KeineSpalte { katalog, groesse } => {
@@ -831,12 +831,22 @@ fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
         .collect()
 }
 
-/// Art einer nicht leeren Zeile als Kopf eines Elements.
+/// Art einer nicht leeren Zeile als Kopf eines Elements, nach ihrem ersten Wort und dem
+/// Rest der Zeile: `variants Name` ohne Spalten ist eine Auswahl, mit Spalten
+/// (`variants Name: a, b`) ein Katalog.
+pub(crate) fn kopfart_der_zeile(wort: &str, rest: &str) -> Elementart {
+    match kopfart(wort) {
+        Elementart::Katalog if crate::lesen::tabellenkopf(rest).1.is_none() => Elementart::Auswahl,
+        art => art,
+    }
+}
+
+/// Art einer nicht leeren Zeile als Kopf eines Elements nach ihrem ersten Wort; eine
+/// Variantentabelle gilt hier als Katalog ([`kopfart_der_zeile`] unterscheidet).
 pub(crate) fn kopfart(wort: &str) -> Elementart {
     match wort {
         "quantity" | "port" | "domain" | crate::anschlussart::FLOW => Elementart::Groesse,
-        "choice" => Elementart::Auswahl,
-        "catalog" => Elementart::Katalog,
+        crate::lesen::VARIANTEN => Elementart::Katalog,
         "block" | "cases" | "steps" | "curve" => Elementart::Block,
         "part" => Elementart::Teil,
         "point" => Elementart::Punkt,
@@ -877,6 +887,7 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
         }
         Elementart::Nutze => crate::bibliothek::zerlege_import(rest)
             .map_or(rest.get(..0).unwrap_or_default(), |z| z.pfad),
+        Elementart::Auswahl | Elementart::Katalog => crate::lesen::tabellenkopf(rest).0,
         _ => rest
             .split_once(':')
             .map_or(rest.get(..0).unwrap_or_default(), |(n, _)| n.trim()),
@@ -886,7 +897,7 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
 /// Ob eine Zeile mit diesem ersten Wort zum Element mit diesem Kopf gehört.
 fn gehoert_zu(kopf: &str, wort: &str) -> bool {
     match kopf {
-        "catalog" => ist_katalogzeile(wort),
+        crate::lesen::VARIANTEN => ist_katalogzeile(wort),
         "cases" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
         "steps" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
         "curve" => ist_stuetzpunkt(wort),
@@ -962,7 +973,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         let art = if Fallzeile::von(wort).is_some() || ist_stuetzpunkt(wort) {
             Elementart::Unbekannt
         } else {
-            kopfart(wort)
+            kopfart_der_zeile(wort, rest)
         };
         let name = kopfname(art, rest);
         let schluessel = Schluessel {
@@ -1669,7 +1680,6 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         return match zerlege_zeile(fragewort, rest) {
             Ok(
                 Fragezeile::Bekannt(paare)
-                | Fragezeile::Wahl(paare)
                 | Fragezeile::Streuung(paare)
                 | Fragezeile::Spanne(paare),
             ) => namen(paare),
@@ -1718,7 +1728,7 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
             liste
         }
         "block" | "cases" | "steps" | "curve" => vor_und_nach(Elementart::Block),
-        "catalog" => vor_und_nach(Elementart::Katalog),
+        crate::lesen::VARIANTEN => vor_und_nach(Elementart::Katalog),
         "data" => vor_und_nach(Elementart::Daten),
         "point" => match rest.split_once(':') {
             Some((_, nach)) => nach

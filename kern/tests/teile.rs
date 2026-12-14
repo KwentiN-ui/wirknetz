@@ -332,7 +332,7 @@ fn ablehnungen_lassen_den_text_unveraendert() {
     assert_eq!(q, vorher);
 
     // Größe gegen Auswahl; eine unlesbare Zeile.
-    let text = "component B\n    quantity x [1]\n    choice w: a, b\nend\nquantity y [1]\nchoice v: a, b\npart t: B\npart u: B\npart kaputt: B (x\n";
+    let text = "component B\n    quantity x [1]\n    variants w\n    a\n    b\nend\nquantity y [1]\nvariants v\n    a\n    b\npart t: B\npart u: B\npart kaputt: B (x\n";
     let mut q = Quelltext::lies(text);
     assert_eq!(
         q.verbinde(None, "t", "x", "v"),

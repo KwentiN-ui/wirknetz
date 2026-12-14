@@ -263,7 +263,9 @@ quantity x [1]   # Eingang
       # dazwischen
    upto  1200 : 1 , 1
    else:0.5,-0.25
-choice Q:Q8 ,Q10
+variants Q
+    Q8
+    Q10
 end
 part t:B(x=a ,Q = W)
 part u : B
@@ -288,7 +290,9 @@ component B  # der Baustein
         # dazwischen
         upto 1200: 1,    1
         else:      0.5,  -0.25
-    choice Q: Q8, Q10
+    variants Q
+        Q8
+        Q10
 end
 part t: B (x = a, Q = W)
 part u: B

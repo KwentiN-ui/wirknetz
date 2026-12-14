@@ -15,7 +15,6 @@
 //! [`Quelltext::ersetze`] mit dem Text des Nutzers.
 
 use crate::bild::Bildart;
-use std::borrow::Cow;
 
 use crate::modell::{Groesse, Wissensform, groesse_text, lauf_text};
 use crate::quelltext::Elementart;
@@ -257,15 +256,18 @@ impl Entwurf {
                     .map(|(zeile, werte)| format!("\n  {}: {}", geschrieben(zeile), liste(werte)))
                     .collect();
                 format!(
-                    "catalog {}: {}{}",
+                    "variants {}: {}{}",
                     name.trim(),
                     liste(spalten),
                     zeilen.concat()
                 )
             }
             Self::Auswahl { name, zeilen } => {
-                let zeilen: Vec<Cow<'_, str>> = zeilen.iter().map(|z| geschrieben(z)).collect();
-                format!("choice {}: {}", name.trim(), zeilen.join(", "))
+                let zeilen: Vec<String> = zeilen
+                    .iter()
+                    .map(|z| format!("\n  {}", geschrieben(z)))
+                    .collect();
+                format!("variants {}{}", name.trim(), zeilen.concat())
             }
         }
     }

@@ -737,7 +737,7 @@ impl<E: Ebene> Inhalt<E> {
         }
     }
 
-    /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe oder `pick`
+    /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe oder eine Wahl
     /// eine Auswahl nicht kennt.
     pub(crate) fn umbenannt<F: Ebene>(
         &self,
@@ -943,6 +943,8 @@ pub struct Zeilenwahl<E: Ebene = Modellebene> {
 pub struct Katalog<E: Ebene = Modellebene> {
     auswahl: AuswahlId<E>,
     spalten: Vec<(GroesseId<E>, BlockId<E>)>,
+    /// Je Spalte die Einheit im Kopf (`Re [MPa]`), wie sie dasteht; `None` ohne.
+    einheiten: Vec<Option<Arc<str>>>,
 }
 
 impl<E: Ebene> Katalog<E> {
@@ -956,6 +958,14 @@ impl<E: Ebene> Katalog<E> {
     #[must_use]
     pub fn spalten(&self) -> &[(GroesseId<E>, BlockId<E>)] {
         &self.spalten
+    }
+
+    /// Die Einheit im Kopf der Spalte an Stelle `spalte` (`Re [MPa]`), wie sie dasteht;
+    /// `None` ohne Einheit im Kopf: Dann stehen die blanken Zahlen in der Einheit der
+    /// Größe. Die Werte der Spalte im Modell stehen immer in der Einheit der Größe.
+    #[must_use]
+    pub fn spalteneinheit(&self, spalte: usize) -> Option<&str> {
+        self.einheiten.get(spalte).and_then(Option::as_deref)
     }
 }
 
@@ -1483,8 +1493,8 @@ impl ModellFehler {
             ),
             ModellFehler::DoppelteAuswahl { name } => schreibe!(
                 f,
-                "Auswahl \"{name}\" ist doppelt angelegt oder heißt wie eine Größe",
-                "choice \"{name}\" is defined twice or is named like a quantity"
+                "Variantentabelle \"{name}\" ist doppelt angelegt oder heißt wie eine Größe",
+                "variant table \"{name}\" is defined twice or is named like a quantity"
             ),
             ModellFehler::AuswahlOhneZeile { name } => {
                 schreibe!(f, "\"{name}\" hat keine Zeile", "\"{name}\" has no row")
@@ -1505,14 +1515,14 @@ impl ModellFehler {
             ModellFehler::KatalogOhneSpalte { name } => {
                 schreibe!(
                     f,
-                    "Katalog \"{name}\" hat keine Spalte",
-                    "catalog \"{name}\" has no column"
+                    "Variantentabelle \"{name}\" hat keine Spalte",
+                    "variant table \"{name}\" has no column"
                 )
             }
             ModellFehler::DoppelteKatalogspalte { katalog, groesse } => schreibe!(
                 f,
-                "Katalog \"{katalog}\" nennt Größe \"{groesse}\" mehrfach als Spalte",
-                "catalog \"{katalog}\" names quantity \"{groesse}\" more than once as a column"
+                "Variantentabelle \"{katalog}\" nennt Größe \"{groesse}\" mehrfach als Spalte",
+                "variant table \"{katalog}\" names quantity \"{groesse}\" more than once as a column"
             ),
             ModellFehler::KatalogzeileUnvollstaendig {
                 katalog,
@@ -1521,8 +1531,8 @@ impl ModellFehler {
                 gefunden,
             } => schreibe!(
                 f,
-                "Katalog \"{katalog}\", Zeile \"{zeile}\": {gefunden} Werte, der Katalog hat {erwartet} Spalten",
-                "catalog \"{katalog}\", row \"{zeile}\": {gefunden} values, the catalog has {erwartet} columns"
+                "Variantentabelle \"{katalog}\", Zeile \"{zeile}\": {gefunden} Zellen, die Tabelle hat {erwartet} Spalten",
+                "variant table \"{katalog}\", row \"{zeile}\": {gefunden} cells, the table has {erwartet} columns"
             ),
             ModellFehler::FremdeAuswahl { auswahl } => {
                 schreibe!(
@@ -1533,8 +1543,8 @@ impl ModellFehler {
             }
             ModellFehler::FalscheWahl { punkt, auswahl } => schreibe!(
                 f,
-                "Punkt \"{punkt}\": Wahl für \"{auswahl}\" ist keine Zeile der Auswahl oder doppelt",
-                "point \"{punkt}\": pick for \"{auswahl}\" is not a row of the choice or is duplicated"
+                "Punkt \"{punkt}\": Wahl für \"{auswahl}\" ist keine Zeile der Tabelle oder doppelt",
+                "point \"{punkt}\": row for \"{auswahl}\" is not a row of the table or is duplicated"
             ),
             ModellFehler::EinheitUnlesbar { groesse, fehler } => {
                 schreibe!(
@@ -2333,7 +2343,11 @@ impl ModellBauer {
                 .filter_map(|(g, b)| Some((*neu.get(g.nummer())?, *bloecke.get(b.nummer())?)))
                 .collect();
             if let Some(&auswahl) = wahl.get(katalog.auswahl.nummer()) {
-                self.modell.kataloge.push(Katalog { auswahl, spalten });
+                self.modell.kataloge.push(Katalog {
+                    auswahl,
+                    spalten,
+                    einheiten: katalog.einheiten.clone(),
+                });
             }
         }
         // Anschlüsse mit Art und Knoten der Vorlage.
@@ -2636,7 +2650,7 @@ impl ModellBauer {
 
     /// Legt einen Katalog an: die Auswahl `name` mit den Zeilennamen und je Spalte einen
     /// Block `name (spalte)` ([`Inhalt::Katalogspalte`]). `zeilen` gibt je Zeile ihren
-    /// Namen und einen Wert je Spalte.
+    /// Namen und einen Wert je Spalte in der Einheit der Spaltengröße.
     ///
     /// # Errors
     /// Wie [`ModellBauer::auswahl`], dazu keine Spalte, fremde oder doppelte Spalte,
@@ -2645,6 +2659,22 @@ impl ModellBauer {
         &mut self,
         name: &str,
         spalten: &[GroesseId],
+        zeilen: &[(String, Vec<f64>)],
+    ) -> Result<AuswahlId, ModellFehler> {
+        self.katalog_mit_einheiten(name, spalten, Vec::new(), zeilen)
+    }
+
+    /// Wie [`ModellBauer::katalog`], dazu je Spalte die Einheit im Kopf, wie sie dasteht
+    /// (nur zum Schreiben; die Werte stehen schon in der Einheit der Größe). Fehlt der
+    /// Eintrag einer Spalte, hat sie keine.
+    ///
+    /// # Errors
+    /// Wie [`ModellBauer::katalog`].
+    pub fn katalog_mit_einheiten(
+        &mut self,
+        name: &str,
+        spalten: &[GroesseId],
+        einheiten: Vec<Option<Arc<str>>>,
         zeilen: &[(String, Vec<f64>)],
     ) -> Result<AuswahlId, ModellFehler> {
         let katalog = pruefe_groessenname(name)?.into_owned();
@@ -2698,9 +2728,12 @@ impl ModellBauer {
             )?;
             eintraege.push((groesse, block));
         }
+        let mut einheiten = einheiten;
+        einheiten.resize(eintraege.len(), None);
         self.modell.kataloge.push(Katalog {
             auswahl,
             spalten: eintraege,
+            einheiten,
         });
         Ok(auswahl)
     }
@@ -3455,7 +3488,7 @@ impl<E: Ebene> Modell<E> {
     /// und ihre Werte, in der Reihenfolge von [`Katalog::spalten`] und
     /// [`Auswahl::zeilen`]. Von einer Zelle im Gitter der Kataloge führt das in den Text.
     /// `None` für eine Auswahl ohne Spalten und für einen Katalog, der nicht aus der Zeile
-    /// `catalog` dieser Ebene gelesen wurde (etwa der eines Teils). Die Zellen ändert
+    /// `variants` dieser Ebene gelesen wurde (etwa der eines Teils). Die Zellen ändert
     /// [`crate::quelltext::Quelltext::setze_katalogzelle`].
     #[must_use]
     pub fn katalogstellen(

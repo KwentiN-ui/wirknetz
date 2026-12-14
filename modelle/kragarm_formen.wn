@@ -13,7 +13,10 @@ quantity A [mm^2] 0..      "Fläche"
 quantity I [mm^4] 0..      "Flächenmoment"
 quantity f [mm] 0..        "Durchbiegung am Ende"
 
-choice Form: Rechteck, Rohr, Kreis
+variants Form
+    Rechteck
+    Rohr
+    Kreis
 
 sketch Rechteck [mm] "Vollrechteck"
     point A 0, 0
@@ -82,12 +85,12 @@ block Biegung: f = F*L^3/(3*E*I)
 
 question Rohr "Durchbiegung mit dem Rechteckrohr"
     known F = 1[kN], L = 1.5[m], E = 210[GPa], b = 80[mm], h = 50[mm], t = 4[mm]
+    known Form = Rohr
     find  f, A, I
-    pick  Form = Rohr
 end
 
 question Kreis "Durchbiegung mit dem Vollkreis"
     known F = 1[kN], L = 1.5[m], E = 210[GPa], d = 40[mm]
+    known Form = Kreis
     find  f, A, I
-    pick  Form = Kreis
 end

@@ -249,7 +249,10 @@ quantity w(x) [m] -10..10 \"Durchbiegung\"
 quantity phi(x) [1] -1..1 \"Neigung\"
 quantity M(x) [N*m] -1e9..1e9 \"Moment\"
 quantity V(x) [N] -1e9..1e9 \"Querkraft\"
-choice Lagerung: Krag, Einfeld, EinGelenk
+variants Lagerung
+    Krag
+    Einfeld
+    EinGelenk
 block Biegelinie: der(w) = phi
 block Krümmung: der(phi) = -M/(E*I)
 block Moment: der(M) = V
@@ -271,7 +274,7 @@ block Größte: f = max(abs(w))
 /// Durchbiegung der gespeicherten Frage mit fester Lagerung.
 fn durchbiegung_bei(lagerung: &str, a: f64) -> Result<f64, wirknetz_kern::RechenFehler> {
     let text = format!(
-        "{LAGERUNG}question Q\n    known L = 2[m], F = 1000[N], a = {a}[m], E = 210e9[Pa], I = 4e-6[m^4]\n    find f\n    pick Lagerung = {lagerung}\nend\n"
+        "{LAGERUNG}question Q\n    known L = 2[m], F = 1000[N], a = {a}[m], E = 210e9[Pa], I = 4e-6[m^4]\n    find f\n    known Lagerung = {lagerung}\nend\n"
     );
     let m = modell(&text);
     let st = m.frage("Q").unwrap().stellung().unwrap();

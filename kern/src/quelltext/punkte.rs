@@ -170,28 +170,16 @@ impl Punktzeile {
     }
 }
 
-/// Die gefalteten Namen (ohne Anführungszeichen) der Zeilen einer Auswahl (`choice A: x, y`) oder eines Katalogs
-/// (die Zeilen `x: 1, 2` unter seinem Kopf), aus dem Text ihres Stücks.
+/// Die gefalteten Namen (ohne Anführungszeichen) der Zeilen einer Variantentabelle
+/// (die Zeilen `x` oder `x: 1, 2` unter ihrem Kopf), aus dem Text ihres Stücks.
 fn zeilen_von(fund: &Fund) -> HashSet<String> {
-    let mut zeilen = fund
-        .text
+    fund.text
         .lines()
         .map(|z| ohne_kommentar(z).trim())
-        .filter(|z| !z.is_empty());
-    let kopf = zeilen.next().unwrap_or_default();
-    if fund.art == Elementart::Auswahl {
-        let nach = erstes_wort(kopf)
-            .1
-            .split_once(':')
-            .map_or("", |(_, nach)| nach);
-        return teile(nach, ',')
-            .map(|z| gefaltet(ohne_anfuehrungszeichen(z)).into_owned())
-            .filter(|z| !z.is_empty())
-            .collect();
-    }
-    zeilen
-        .filter_map(|z| teile_einmal(z, ':'))
-        .map(|(name, _)| gefaltet(ohne_anfuehrungszeichen(name)).into_owned())
+        .filter(|z| !z.is_empty())
+        .skip(1)
+        .map(|z| gefaltet(ohne_anfuehrungszeichen(crate::lesen::tabellenzeile(z).0)).into_owned())
+        .filter(|z| !z.is_empty())
         .collect()
 }
 

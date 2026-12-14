@@ -318,8 +318,8 @@ const INHALT: &str = "quantity a [1] 0..\n\
                       quantity q [1]\n\
                       quantity K [1]\n\
                       quantity KHb [1]\n\
-                      choice Werkstoff: S235, S355\n\
-                      catalog Qualitaet: K, KHb\n  \
+                      variants Werkstoff\n    S235\n    S355\n\
+                      variants Qualitaet: K, KHb\n  \
                         Q8:  90,  1.5\n  \
                         Q10: 174, 1.7\n\
                       block Ahnung: depends a, b\n\

@@ -127,7 +127,7 @@ Enden: `range Q = 1000..5000[kg/h]`. Nur Werte dimensionsloser Größen (`[1]`, 
 Einheit, ist das ein Lesefehler; der Editor bietet an, die Einheit der Größe zu ergänzen,
 für eine Zeile oder die ganze Datei auf einmal.
 
-Werte in Tabellen (Katalog, Stufen, Fälle, Kennlinie, Messdaten) und der Bereich in der
+Werte in Tabellen (Variantentabelle, Stufen, Fälle, Kennlinie, Messdaten) und der Bereich in der
 Zeile `quantity` stehen ohne Einheit in der Einheit der Größe, die dort im Kopf oder in
 derselben Zeile steht. Gerechnet wird intern in SI. Ein Teil darf eine Größe in `[mm]` an
 eine in `[m]` binden; nur die Dimension muss gleich sein. In der Oberfläche darf man eine
@@ -260,7 +260,7 @@ und in einer anderen Kennzahl (`max(w - w(0[m]))`); ein laufendes Integral
 Bedingung (`max(V) = max(V)`, bzw. ein Verlauf `I` mit `der(I) = q` und `I(0[m]) = 0`), die
 im Bild nicht erscheinen. Ein Fallblock aus Rand- oder Übergangsbedingungen, dessen Fall
 nur von Auswahlen abhängt (`if Lagerung is Krag: M(L) = 0`), gilt, sobald die Frage die
-Auswahl fest wählt (`pick` oder Punkt); so wählt eine Auswahl die Lagerung eines Balkens.
+Tabelle fest wählt (`known Lagerung = Krag` oder Punkt); so wählt eine Variantentabelle die Lagerung eines Balkens.
 Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über
 einen Verlauf und Ableitungen über der Ordnung der Gleichungen. `argmax`, `argmin` und
 `first` dürfen auch Bedingung sein (`t_95 = first(omega >= 0.95*omega_0)` mit bekanntem
@@ -363,34 +363,47 @@ cases Anschlag:             # je Bedingung eine eigene Gleichung
   else:     y = 10
 ```
 
-## Auswahlen und Kataloge
+## Variantentabellen
 
-Eine **Auswahl** ist eine Größe ohne Zahl: Ihr Wert ist einer ihrer Zeilennamen. Ein
-**Katalog** ist eine Auswahl, deren Zeilen je Spalte einen Wert tragen, etwa Normteile oder
-Werkstoffe.
+Eine **Variantentabelle** (`variants`) hat benannte Zeilen und wahlweise Spalten. Ihr Wert ist
+einer ihrer Zeilennamen. Jede Spalte ist eine Größe; die gewählte Zeile setzt sie auf den Wert
+ihrer Zelle. So steht ein Parametersatz (Werkstoff, Normteil) in einer Zeile.
 
 ```text
-choice Schmierung: Fett, Oel
+# Parametersatz: Die Einheit im Kopf gilt für jede blanke Zahl der Spalte.
+variants Werkstoff: E [GPa], Re [MPa], rho [kg/m^3], preis
+    S235:    210, 235, 7850, 1.0
+    S355:    210, 355, 7850, 1.15
+    AlMgSi1:  70, 240, 2700, 3.4
 
-catalog Werkstoff: sig_y, preis
-  S235: 235e6, 1.0
-  S355: 355e6, 1.15
+# Nur Namen, ohne Spalten.
+variants Schmierung
+    Fett
+    Oel
 
-catalog Gewinde: d, A_s
-  "M10":    10, 58
-  "M10x1,5": 10, 61.2
+variants Gewinde: d, A_s [mm^2]
+    "M10":     10[mm], 58
+    "M10x1,5": 10[mm], 61.2
 ```
 
-Ein Zeilenname, der kein Bezeichner ist (`6204`, `M10x1,5`, `IPE 200`), steht in
-Anführungszeichen. Eine Frage kann eine Zeile fest wählen oder alle Zeilen durchrechnen.
+- Ohne Einheit im Kopf steht eine blanke Zahl in der Einheit der Größe. Eine Zelle darf ihre
+  Einheit selbst tragen (`10[mm]`); sie muss die Dimension der Größe haben.
+- Jede Zeile hat eine Zelle je Spalte. Zeilennamen sind eindeutig, mindestens eine Zeile.
+- Eine Größe ist Spalte höchstens einer Tabelle.
+- Ein Zeilenname, der kein Bezeichner ist (`6204`, `M10x1,5`, `IPE 200`), steht in
+  Anführungszeichen.
 
-Ein Fallblock kann nach der Zeile einer Auswahl unterscheiden (`if Form is Rohr: …`). Wählt
-die Frage die Zeile fest (`pick` oder Punkt), gehören Fälle anderer Zeilen nicht zur Frage,
-ebenso alles, was nur sie brauchen. So schaltet eine Auswahl etwa zwischen Skizzen um, und
+Eine Frage wählt eine Zeile mit `known Werkstoff = S355`, ein Punkt mit `Werkstoff = S355`.
+
+Ein Fallblock kann nach der Zeile einer Tabelle unterscheiden (`if Form is Rohr: …`). Wählt
+die Frage die Zeile fest (`known` oder Punkt), gehören Fälle anderer Zeilen nicht zur Frage,
+ebenso alles, was nur sie brauchen. So schaltet eine Tabelle etwa zwischen Skizzen um, und
 die Frage braucht nur die Maße der gewählten:
 
 ```text
-choice Form: Rohr, Kreis
+variants Form
+    Rohr
+    Kreis
 
 cases Flächenmoment:
     if Form is Rohr: I = inertia_y(Rohr)
@@ -401,6 +414,10 @@ Ohne feste Wahl kann jeder Fall gelten, und die Frage braucht alles, was die Fä
 Der Vergleich mit anderen Zeilen prüft die Frage je Zeile neu und sagt, was einer Zeile
 fehlt. Ein Beispiel ist [`modelle/kragarm_formen.wn`](../modelle/kragarm_formen.wn).
 
+Bis Dezember 2026 hießen Tabellen ohne Spalten `choice Name: a, b` und mit Spalten
+`catalog`, die Wahl in der Frage `pick`. Diese Wörter werden nicht mehr gelesen; der Editor
+bietet die Umstellung als Korrektur an.
+
 ## Punkte
 
 Ein Punkt ist ein benannter Arbeitspunkt: Startwerte für das Rechnen und Bezug für Fragen.
@@ -409,8 +426,8 @@ Ein Punkt ist ein benannter Arbeitspunkt: Startwerte für das Rechnen und Bezug 
 point Beispiel: F = 1000[N], d = 10[mm], Werkstoff = S235
 ```
 
-Ein `point` in einem Baustein ist ein **Beispielpunkt**: Er nennt nur Größen, Auswahlen und
-Kataloge des Bausteins (auch Pfade in seine Teile, `w.d = 20[mm]`) und ist kein Punkt des
+Ein `point` in einem Baustein ist ein **Beispielpunkt**: Er nennt nur Größen und
+Variantentabellen des Bausteins (auch Pfade in seine Teile, `w.d = 20[mm]`) und ist kein Punkt des
 Modells. Setzt die App ein Teil des Bausteins ein, übernimmt sie seine Werte mit dem Namen des
 Teils davor (`f1.c = 12[N/mm]`) in den aktuellen Punkt; Werte, die der Punkt schon hat, bleiben.
 Verläufe und Laufgrößen stehen nie in einem Punkt, nur ihre Grenzen und Startwerte als
@@ -541,7 +558,7 @@ part f3: Spring (a = f1.b, b = f2.b)    # f3 parallel zu f2
   (etwa ein Werkstoff): eine Linie im Bild, alle Glieder gleichgesetzt.
 - `port a: Flange` legt im Baustein die Glieder `a.s` und `a.F` an. Von außen heißen sie
   `f1.a.s`; sie zählen als Teil des Anschlusses und dürfen in Blöcken und Übergaben stehen.
-  Ein Katalog darf sie als Spalten haben (`catalog Grade: m.E, m.Re`).
+  Eine Variantentabelle darf sie als Spalten haben (`variants Grade: m.E, m.Re`).
 - `(a = f1.b)` verbindet zwei Anschlüsse gleicher Art, sonst ist es ein Fehler, der beide Arten
   nennt. Einzelne Glieder binden geht weiter (`a.s = x`). Ein Anschluss des umgebenden
   Bausteins darf innen gebunden werden (`part inner: Spring (a = a)`).
@@ -599,24 +616,22 @@ Fragewort. Alle Wörter dürfen mehrfach stehen, die Reihenfolge ist frei.
 
 ```text
 question Auslegung "Balken für gegebene Seilkraft auslegen"
-    known  S = 50e3[N], L = 0.2[m], c = 0.01[m]
+    known  S = 50e3[N], L = 0.2[m], c = 0.01[m], Werkstoff = S235
     find   b, h
     checks Spannungsnachweis, Mindestbreite
     start  Bezug
-    pick   Werkstoff = S235
 end
 ```
 
 | Wort | Bedeutung |
 | --- | --- |
-| `known` | Größen mit Wert, die feststehen |
+| `known` | Größen mit Wert, die feststehen, und gewählte Zeilen von Variantentabellen (`Werkstoff = S235`) |
 | `fixed` | bekannte Größen, die in dieser Frage fest bleiben: kein Schieber, nicht im Einfluss: `fixed g, rho` |
 | `uncertain` | bekannte Größe, die in einer Spanne streut (Werkstoffkennwert, Reibwert); die Antwort zeigt das Band: `uncertain E = 200e9..215e9[Pa], mu = 0.1..0.2` |
 | `find` | Größen, die die Antwort liefern soll |
 | `range` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `range Q = 1000..5000[kg/h]` |
 | `checks` | Ungleichungen, deren Auslastung die Antwort zeigt |
 | `start` | Punkt mit Startwerten |
-| `pick` | feste Zeile einer Auswahl oder eines Katalogs |
 | `block`, `cases`, `steps`, `curve` | Zusatzblöcke, die nur in dieser Frage gelten; Größen legt das Modell an |
 | `goal` | für die Suche nach dem Besten: `goal m min` oder `goal P max` |
 | `optimize` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimize b 0.03..0.1[m], h` |
@@ -745,10 +760,10 @@ Beschreibungen, Kommentare und Text in Anführungszeichen unverändert.
 | --- | --- | --- | --- |
 | `groesse` | `quantity` | `frage` | `question` |
 | `anschluss` | `port` | `bekannt` | `known` |
-| `auswahl` | `choice` | `gesucht` | `find` |
-| `katalog` | `catalog` | `bereich` | `range` |
+| `auswahl` | `variants` | `gesucht` | `find` |
+| `katalog` | `variants` | `bereich` | `range` |
 | `faelle` | `cases` | `nachweise` | `checks` |
-| `wenn` / `sonst` | `if` / `else` | `wahl` | `pick` |
+| `wenn` / `sonst` | `if` / `else` | `wahl` | `known` |
 | `stufen` | `steps` | `ziel` | `goal` |
 | `bis` / `je` | `upto` / `per` | `kleinstes` / `groesstes` | `min` / `max` |
 | `kennlinie` | `curve` | `optimiere` | `optimize` |

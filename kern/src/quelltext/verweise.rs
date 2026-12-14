@@ -185,7 +185,7 @@ enum Fragename<'a> {
     Groesse(&'a str),
     /// Ein Block unter `checks`.
     Nachweis(&'a str),
-    /// Eine Wahl unter `pick`: Auswahl und Zeile.
+    /// Eine Wahl unter `known`: Auswahl und Zeile.
     Wahl(&'a str, &'a str),
 }
 

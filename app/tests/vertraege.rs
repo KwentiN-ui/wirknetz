@@ -483,7 +483,7 @@ quantity L_min [1] 0.. \"Geforderte Lebensdauer\"
 block Lebensdauer: L = (C/F)^3
 block Nachweis Lebensdauer: L >= L_min
 
-catalog Lager: C
+variants Lager: C
     \"L1\": 1000
     \"L2\": 2000
     \"L3\": 3000
@@ -494,7 +494,7 @@ question Lebensdauer \"Welches Lager hält?\"
     known F = 1000[N], L_min = 20
     find  L
     checks Nachweis Lebensdauer
-    pick  Lager = \"L1\"
+    known  Lager = \"L1\"
 end
 ";
 

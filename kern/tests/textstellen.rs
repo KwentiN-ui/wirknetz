@@ -131,7 +131,12 @@ fn jede_leseursache_trifft_ihr_stueck() {
         "y",
         L::Formel { .. }
     );
-    fall!(k("catalog W: a, b\n  x: 1, 2q\n"), 4, "q", L::Formel { .. });
+    fall!(
+        k("variants W: a, b\n  x: 1, 2q\n"),
+        4,
+        "q",
+        L::Formel { .. }
+    );
     fall!(k("row D: 1, 2\n"), 3, "D", L::UnbekannteDatenreihe { .. });
     fall!(
         k("data D: a, b\nrow D: 1, x\n"),
@@ -202,14 +207,14 @@ fn jede_leseursache_trifft_ihr_stueck() {
         L::ListeUnlesbar { .. }
     );
     fall!(
-        k("catalog W: a\n  S235 1\n"),
+        k("variants W: a\n  S235 1\n"),
         4,
         "S235 1",
         L::KatalogzeileUnlesbar { .. }
     );
     fall!(
-        k("choice W: x, y\npoint P: W = z\n"),
-        4,
+        k("variants W\n    x\n    y\npoint P: W = z\n"),
+        6,
         "z",
         L::UnbekannteAuswahlzeile { .. }
     );
@@ -219,22 +224,22 @@ fn jede_leseursache_trifft_ihr_stueck() {
         "Q",
         L::KeineAuswahl { .. }
     );
-    let je = "choice W: x, y\nsteps S: a over b per W\n";
+    let je = "variants W\n    x\n    y\nsteps S: a over b per W\n";
     fall!(
         k(&format!("{je}  per: x, x\n  upto 1: 1, 2\n")),
-        5,
+        7,
         "x",
         L::SpaltenUngleichAuswahl { .. }
     );
     fall!(
         k(&format!("{je}  upto 1: 1, 2\n")),
-        5,
+        7,
         "upto 1: 1, 2",
         L::JeZeileFehlt { .. }
     );
     fall!(
         k(&format!("{je}  per: x, y\n  upto 1: 1\n")),
-        6,
+        8,
         "1",
         L::StufenzeileUnvollstaendig { .. }
     );
@@ -267,7 +272,7 @@ fn fehler_in_formeln_nennen_die_stelle_in_der_formel() {
         "q",
         L::Formel { .. }
     );
-    fall!(k("catalog W: a\n  x: 1*q\n"), 4, "q", L::Formel { .. });
+    fall!(k("variants W: a\n  x: 1*q\n"), 4, "q", L::Formel { .. });
     // Umlaute und zusammengesetzte Zeichen: Spalten in Zeichen.
     let text = "quantity Größe [m] 0..\nblock Bä: Größe = 2*q\n";
     let f = trifft(text, 2, "q");
@@ -414,46 +419,51 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         L::Modell(M::ListeAusserhalbBereich { .. })
     );
     fall!(
-        "choice W: x\nchoice W: y\n",
-        2,
+        "variants W\n    x\nvariants W\n    y\n",
+        3,
         "W",
         L::Modell(M::DoppelteAuswahl { .. })
     );
-    fall!("choice W:\n", 1, "", L::Modell(M::AuswahlOhneZeile { .. }));
     fall!(
-        "choice W: x, y, x\n",
+        "variants W\n",
         1,
+        "W",
+        L::Modell(M::AuswahlOhneZeile { .. })
+    );
+    fall!(
+        "variants W\n    x\n    y\n    x\n",
+        4,
         "x",
         L::Modell(M::DoppelteZeile { .. })
     );
     // Seit M25: ohne Anführungszeichen ein Bezeichner, mit ihnen jeder Text ohne
     // kombinierende Zeichen.
     fall!(
-        "choice W: x, 1y\n",
-        1,
+        "variants W\n    x\n    1y\n",
+        3,
         "1y",
         L::Zeilenname(wirknetz_kern::zeilenname::Zeilennamenfehler::OhneAnfuehrungszeichen { .. })
     );
     fall!(
-        "choice W: x, \"a\u{301}\"\n",
-        1,
+        "variants W\n    x\n    \"a\u{301}\"\n",
+        3,
         "\"a\u{301}\"",
         L::Modell(M::UngueltigeZeile { .. })
     );
     fall!(
-        k("catalog W: a, a\n  x: 1, 2\n"),
+        k("variants W: a, a\n  x: 1, 2\n"),
         3,
         "a",
         L::Modell(M::DoppelteKatalogspalte { .. })
     );
     fall!(
-        k("catalog W: a, b\n  x: 1\n"),
+        k("variants W: a, b\n  x: 1\n"),
         4,
         "x",
         L::Modell(M::KatalogzeileUnvollstaendig { .. })
     );
     fall!(
-        k("catalog W: a\n  x: 1\n  x: 2\n"),
+        k("variants W: a\n  x: 1\n  x: 2\n"),
         5,
         "x",
         L::Modell(M::DoppelteZeile { .. })
@@ -462,7 +472,7 @@ fn jeder_modellfehler_trifft_sein_stueck() {
     // entstehen nur über den ModellBauer mit fremden Kennungen, nie aus einem Text.
 }
 
-const STUFE: &str = "component S\nquantity x [m] 1..2\nchoice W: p, q\nend\n";
+const STUFE: &str = "component S\nquantity x [m] 1..2\nvariants W\n    p\n    q\nend\n";
 
 #[test]
 fn jeder_bausteinfehler_trifft_sein_stueck() {
@@ -477,7 +487,7 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
     fall!(spaeter, 1, "S", L::Baustein(B::BausteinSpaeter { .. }));
     fall!(
         s("component S\nend\n"),
-        5,
+        7,
         "S",
         L::Baustein(B::BausteinDoppelt { .. })
     );
@@ -502,55 +512,55 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
     );
     fall!(
         s("quantity y [m] 0..\npart t: S (q = y)\n"),
-        6,
+        8,
         "q",
         L::Baustein(B::GleichsetzenInnenUnbekannt { .. })
     );
     fall!(
         s("part t: S (x = q)\n"),
-        5,
+        7,
         "q",
         L::Baustein(B::GleichsetzenAussenUnbekannt { .. })
     );
     fall!(
         s("quantity y [s] 0..\npart t: S (x = y)\n"),
-        6,
+        8,
         "x = y",
         L::Baustein(B::EinheitUngleich { .. })
     );
     fall!(
         s("quantity y [m] 3..4\npart t: S (x = y)\n"),
-        6,
+        8,
         "x = y",
         L::Baustein(B::BereichLeer { .. })
     );
     fall!(
         s("quantity y [m] 0..\nquantity z [m] 0..\npart t: S (x = y, x = z)\n"),
-        7,
+        9,
         "x",
         L::Baustein(B::InnenDoppelt { .. })
     );
     fall!(
         s("quantity t [m] 0..\npart t: S\n"),
-        6,
+        8,
         "t",
         L::Baustein(B::TeilWieGroesse { .. })
     );
     fall!(
         s("part t: S\npart t: S\n"),
-        6,
+        8,
         "t",
         L::Baustein(B::TeilDoppelt { .. })
     );
     fall!(
         s("part t: S (x)\n"),
-        5,
+        7,
         "x",
         L::Baustein(B::TeilUnlesbar { .. })
     );
     fall!(
-        s("choice V: p, r\npart t: S (W = V)\n"),
-        6,
+        s("variants V\n    p\n    r\npart t: S (W = V)\n"),
+        10,
         "W = V",
         L::Baustein(B::AuswahlUngleich { .. })
     );

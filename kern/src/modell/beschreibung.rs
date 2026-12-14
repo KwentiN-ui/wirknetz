@@ -448,6 +448,7 @@ impl Modell {
                         .into_iter()
                         .map(|(g, b)| (g.auf(), b.auf()))
                         .collect(),
+                    einheiten: k.einheiten,
                 })
                 .collect(),
             fundorte: self.fundorte,
