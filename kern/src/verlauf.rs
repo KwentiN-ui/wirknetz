@@ -46,7 +46,7 @@ use crate::antwort::{AbstandErsterOrdnung, Antwort, Einfluss};
 use crate::fall::Fallwahl;
 use crate::id::{AuswahlId, GroesseId};
 use crate::modell::{Groesse, Rand, TOLERANZ_MENGE, Wertart};
-use crate::rechnen::{Belegung, Loesung, Mass, Ort, RechenFehler};
+use crate::rechnen::{Belegung, Loesung, Mass, Ort, RechenFehler, Vorlage};
 use crate::struktur::{GepruefteFrage, Seiten};
 use crate::zusatz::Blockkennung;
 
@@ -859,6 +859,8 @@ struct Stand {
     /// Stelle im Rechenmaß der Achse.
     t: f64,
     belegung: Belegung,
+    /// Gelöste Gitter der Verläufe als warmer Start des Nachbarn (nur mit Verläufen).
+    vorlage: Option<Vorlage>,
     /// Je Ziel der Frage `u(z)` (`ln z` oder `z / Bereichsbreite`) und seine Ableitung nach
     /// `t`, für die Prüfung des nächsten Schritts.
     ziele: Vec<(f64, f64)>,
@@ -901,11 +903,17 @@ impl Rechner<'_, '_> {
     /// Löst einen Punkt vom Start des Nachbarn aus. Er gilt nur als gelöst, wenn jeder
     /// Teil von diesem Start aus konvergiert, ohne weiteren Anlauf; sonst läge die Lösung
     /// womöglich auf einem anderen Ast.
-    fn loese(&self, faktor: f64, start: &Belegung) -> Result<Stand, Fehlschlag> {
-        let mut belegung = start.clone();
+    fn loese(&self, faktor: f64, start: &Stand) -> Result<Stand, Fehlschlag> {
+        let mut belegung = start.belegung.clone();
         let x = self.achse.x(faktor);
         belegung.setze(self.ueber, x);
-        let loesung = Ort::neu(self.frage, &belegung)?.loese()?;
+        let mut ort = Ort::neu(self.frage, &belegung)?;
+        // Verläufe starten warm aus dem Gitter des Nachbarn: kalt bräuchte der Feldlöser
+        // oft einen Anlauf, und der Punkt gälte als womöglich auf einem anderen Ast.
+        if let Some(vorlage) = &start.vorlage {
+            ort = ort.mit_vorlage(vorlage);
+        }
+        let loesung = ort.loese()?;
         if loesung.anlaeufe() > 0 {
             return Err(Fehlschlag::Anlauf(loesung.belegung()));
         }
@@ -931,6 +939,7 @@ impl Rechner<'_, '_> {
             t: self.achse.t(faktor),
             punkt: self.punkt(faktor, x, loesung)?,
             belegung: loesung.belegung(),
+            vorlage: (!self.frage.laeufe().is_empty()).then(|| loesung.vorlage()),
             ziele,
         })
     }
@@ -964,7 +973,7 @@ impl Rechner<'_, '_> {
             } else {
                 self.achse.stelle(aktuell.t + schritt)
             };
-            match self.loese(faktor, &aktuell.belegung) {
+            match self.loese(faktor, &aktuell) {
                 Ok(neu) if neu.punkt.faelle != aktuell.punkt.faelle => match im_wechsel {
                     ImWechsel::Scheitern => {
                         letzter = Fehlschlag::Ast(neu.belegung);
@@ -1037,7 +1046,7 @@ impl Rechner<'_, '_> {
                 Err(_) => b = mitte,
             }
         }
-        let danach = match self.loese(self.achse.stelle(b), &davor.belegung) {
+        let danach = match self.loese(self.achse.stelle(b), &davor) {
             Ok(danach) => danach,
             Err(grund) => return Err(Box::new((davor, grund))),
         };
@@ -1085,7 +1094,7 @@ impl Rechner<'_, '_> {
     ) -> Result<Verlaufspunkt, RechenFehler> {
         let frage = self.frage;
         let werte = frage
-            .gesucht()
+            .gesucht_einzeln()
             .iter()
             .map(|&g| {
                 Ok(Punktwert {
@@ -1539,7 +1548,7 @@ fn tragweiten(
     let loesung_ort = &ort.ziele;
     let ziele = frage.ziele();
     frage
-        .gesucht()
+        .gesucht_einzeln()
         .iter()
         .enumerate()
         .map(|(i, &g)| {
@@ -1940,7 +1949,7 @@ pub fn wahlverlauf_mit(
     let stand = |l: &Loesung<'_, '_>| -> Result<Wahlstand, RechenFehler> {
         Ok(Wahlstand {
             werte: frage
-                .gesucht()
+                .gesucht_einzeln()
                 .iter()
                 .map(|&g| Some((g, l.wert(g)?)))
                 .collect::<Option<_>>()

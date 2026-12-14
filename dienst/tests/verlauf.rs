@@ -277,3 +277,54 @@ fn frueh_endend_mit_zweitem_lauf() {
     );
     assert!(v.punkte.len() > 150, "nur {} Punkte", v.punkte.len());
 }
+
+/// Verlauf über einer Größe in einem Modell mit gesuchtem Verlauf `w(x)`: `w` hat keine
+/// einzelne Zahl je Punkt und bleibt weg (statt „innerer Fehler“); die Punkte laufen warm
+/// vom Gitter des Nachbarn weiter, statt nach dem Ort abzubrechen.
+#[test]
+fn verlauf_ueber_groesse_mit_gesuchtem_feld() {
+    const BALKEN: &str = include_str!("../../pruefung/modelle/balken_unsicher.wn");
+    let bestand = Bestand::aus_quellen([(ModellName::neu("balken"), Quelle::Text(BALKEN.into()))]);
+    let bekannt = [
+        ("q", "10[kN/m]"),
+        ("F", "20[kN]"),
+        ("a", "1.2[m]"),
+        ("L", "2[m]"),
+        ("E", "210[GPa]"),
+        ("b", "50[mm]"),
+        ("h", "100[mm]"),
+    ];
+    let mut groessen: Vec<Eintrag> = bekannt
+        .iter()
+        .map(|(n, w)| Eintrag {
+            groesse: GroesseName::neu(*n),
+            rolle: Rolle::Bekannt((*w).to_owned()),
+        })
+        .collect();
+    for g in ["f", "w"] {
+        groessen.push(Eintrag {
+            groesse: GroesseName::neu(g),
+            rolle: Rolle::Gesucht,
+        });
+    }
+    let frage = Frage {
+        modell: ModellName::neu("balken"),
+        groessen,
+        nachweise: Vec::new(),
+        start: None,
+        zusatz: vec![],
+        wahlen: vec![],
+        zusatzgroessen: vec![],
+        bereiche: Vec::new(),
+    };
+    let v = bestand
+        .verlauf(&VerlaufAnfrage {
+            frage,
+            ueber: GroesseName::neu("b"),
+            spanne: None,
+        })
+        .unwrap();
+    assert_eq!(v.gesucht, vec![GroesseName::neu("f")]);
+    assert!(v.punkte.iter().all(|p| p.werte.len() == 1));
+    assert!(v.punkte.len() > 150, "nur {} Punkte", v.punkte.len());
+}

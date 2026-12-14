@@ -1262,6 +1262,18 @@ impl<'m> GepruefteFrage<'m> {
         &self.gesucht
     }
 
+    /// Gesuchte Größen mit einem einzelnen Wert: ohne gesuchte Verläufe (`w(x)`), deren
+    /// Werte nur als Kurven in den Laufbildern stehen. Für alles, was je gesuchte Größe
+    /// eine Zahl braucht (Verlauf über einer Größe, Wahlverlauf).
+    #[must_use]
+    pub fn gesucht_einzeln(&self) -> Vec<GroesseId> {
+        self.gesucht
+            .iter()
+            .copied()
+            .filter(|&g| self.modell.feldrolle(g).is_none())
+            .collect()
+    }
+
     /// Ungleichungen der Frage, die als Nachweise ausgewertet werden. Jede ist garantiert
     /// eine Ungleichung des Modells oder eine Zusatz-Ungleichung dieser Frage.
     #[must_use]
