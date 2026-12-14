@@ -129,16 +129,22 @@ impl Schwelle {
     }
 }
 
+/// Verlauf, Ordnung und genannte Laufgröße aus `der(...)`.
+type Ableitungsangabe<E> = (GroesseId<E>, Ordnung, Option<GroesseId<E>>);
+
 /// Ein Formelteil über Verläufe (siehe Moduldoku).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Feldknoten<E: Ebene = Modellebene> {
-    /// `der(w)`, `der(w, n)`: `n`-te Ableitung des Verlaufs `feld` nach seiner Laufgröße an
-    /// der laufenden Stelle. Ein Verlauf.
+    /// `der(w)`, `der(w, n)`, `der(w, x)`, `der(w, x, n)`: `n`-te Ableitung des Verlaufs
+    /// `feld` nach seiner Laufgröße an der laufenden Stelle. Ein Verlauf.
     Ableitung {
         /// Der abgeleitete Verlauf.
         feld: GroesseId<E>,
         /// Ordnung der Ableitung.
         ordnung: Ordnung,
+        /// Die Laufgröße, wenn sie dasteht (`der(T, Time)`); sie muss die des Verlaufs sein.
+        /// Vorrat für Verläufe über mehreren Laufgrößen (`der(T, X, 2)`).
+        nach: Option<GroesseId<E>>,
     },
     /// `w(a)`, `der(w)(a)`: der Verlauf `verlauf` an der Stelle `an`. Eine Zahl.
     Stelle {
@@ -257,9 +263,17 @@ impl<E: Ebene> Feldknoten<E> {
         neu: &impl Fn(GroesseId<E>) -> Option<GroesseId<F>>,
     ) -> Option<Feldknoten<F>> {
         Some(match self {
-            Self::Ableitung { feld, ordnung } => Feldknoten::Ableitung {
+            Self::Ableitung {
+                feld,
+                ordnung,
+                nach,
+            } => Feldknoten::Ableitung {
                 feld: neu(*feld)?,
                 ordnung: *ordnung,
+                nach: match nach {
+                    Some(x) => Some(neu(*x)?),
+                    None => None,
+                },
             },
             Self::Stelle { verlauf, an } => Feldknoten::Stelle {
                 verlauf: verlauf.umbenannt(neu)?,
@@ -312,21 +326,36 @@ pub(super) fn schreibe<'a, E: Ebene>(
     teil: &dyn Fn(&mut fmt::Formatter<'_>, &'a Ausdruck<E>) -> fmt::Result,
     name: &dyn Fn(&mut fmt::Formatter<'_>, GroesseId<E>) -> fmt::Result,
 ) -> fmt::Result {
-    let ableitung = |f: &mut fmt::Formatter<'_>, feld: GroesseId<E>, ordnung: Ordnung| {
+    let ableitung = |f: &mut fmt::Formatter<'_>,
+                     feld: GroesseId<E>,
+                     ordnung: Ordnung,
+                     nach: Option<GroesseId<E>>| {
         write!(f, "der(")?;
         name(f, feld)?;
+        if let Some(x) = nach {
+            write!(f, ", ")?;
+            name(f, x)?;
+        }
         if ordnung.get() > 1 {
             write!(f, ", {}", ordnung.get())?;
         }
         write!(f, ")")
     };
     match knoten {
-        Feldknoten::Ableitung { feld, ordnung } => ableitung(f, *feld, *ordnung),
+        Feldknoten::Ableitung {
+            feld,
+            ordnung,
+            nach,
+        } => ableitung(f, *feld, *ordnung, *nach),
         Feldknoten::Stelle { verlauf, an } => {
             match ohne_umrechnung(verlauf) {
                 Ausdruck::Groesse(g) => name(f, *g)?,
                 Ausdruck::Feld(k) => match &**k {
-                    Feldknoten::Ableitung { feld, ordnung } => ableitung(f, *feld, *ordnung)?,
+                    Feldknoten::Ableitung {
+                        feld,
+                        ordnung,
+                        nach,
+                    } => ableitung(f, *feld, *ordnung, *nach)?,
                     andere => {
                         write!(f, "(")?;
                         schreibe(f, andere, teil, name)?;
@@ -412,8 +441,12 @@ where
         let knoten = match name {
             "der" => {
                 self.pos += 1;
-                let (feld, ordnung) = self.ableitungsangabe()?;
-                let knoten = Feldknoten::Ableitung { feld, ordnung };
+                let (feld, ordnung, nach) = self.ableitungsangabe()?;
+                let knoten = Feldknoten::Ableitung {
+                    feld,
+                    ordnung,
+                    nach,
+                };
                 // `der(w)(a)`: die Ableitung an einer Stelle.
                 return self
                     .vielleicht_stelle(Ausdruck::Feld(Box::new(knoten)), 1)
@@ -533,26 +566,39 @@ where
         )
     }
 
-    /// `w` oder `w, n` in `der(...)`, mit schließender Klammer.
-    fn ableitungsangabe(&mut self) -> Result<(GroesseId<E>, Ordnung), FormelFehler> {
+    /// `w`, `w, n`, `w, x` oder `w, x, n` in `der(...)`, mit schließender Klammer.
+    fn ableitungsangabe(&mut self) -> Result<Ableitungsangabe<E>, FormelFehler> {
         let feld = self.feldname()?;
-        let ordnung = if self.nimm(b',') {
+        let mut nach = None;
+        let mut ordnung = Ordnung::EINS;
+        if self.nimm(b',') {
             self.leerraum();
-            let start = self.pos;
-            self.solange(|z| z.is_ascii_digit());
-            let text = self.stueck(start);
-            text.parse::<u8>()
-                .ok()
-                .and_then(Ordnung::neu)
-                .ok_or_else(|| FormelFehler::OrdnungUngueltig {
-                    stelle: start,
-                    text: text.to_owned(),
-                })?
-        } else {
-            Ordnung::EINS
-        };
+            if self.zeichen().is_some_and(super::ist_namensanfang) {
+                nach = Some(self.feldname()?);
+                if self.nimm(b',') {
+                    ordnung = self.ordnungszahl()?;
+                }
+            } else {
+                ordnung = self.ordnungszahl()?;
+            }
+        }
         self.klammer_zu()?;
-        Ok((feld, ordnung))
+        Ok((feld, ordnung, nach))
+    }
+
+    /// Die Ordnung einer Ableitung, eine ganze Zahl ab 1.
+    fn ordnungszahl(&mut self) -> Result<Ordnung, FormelFehler> {
+        self.leerraum();
+        let start = self.pos;
+        self.solange(|z| z.is_ascii_digit());
+        let text = self.stueck(start);
+        text.parse::<u8>()
+            .ok()
+            .and_then(Ordnung::neu)
+            .ok_or_else(|| FormelFehler::OrdnungUngueltig {
+                stelle: start,
+                text: text.to_owned(),
+            })
     }
 
     /// Ein einzelner Name, der eine Größe nennt (in `der` und `jump`).

@@ -271,7 +271,11 @@ impl ModellBauer {
         let id = self.innengroesse(Groesse::neu(name.clone(), einheit))?;
         self.feld(id, lauf)?;
         let ordnung = Ordnung::neu(1).ok_or(ModellFehler::ZuVieleEintraege)?;
-        let ableitung = Ausdruck::Feld(Box::new(Feldknoten::Ableitung { feld: id, ordnung }));
+        let ableitung = Ausdruck::Feld(Box::new(Feldknoten::Ableitung {
+            feld: id,
+            ordnung,
+            nach: None,
+        }));
         self.innerer_block(
             format!("der({name})"),
             Inhalt::Gleichung {

@@ -645,7 +645,7 @@ fn stufen(modell: &Modell, lauf: LaufId) -> Vec<(GroesseId, u8)> {
             let Ausdruck::Feld(k) = roh(seite) else {
                 continue;
             };
-            let Feldknoten::Ableitung { feld, ordnung } = &**k else {
+            let Feldknoten::Ableitung { feld, ordnung, .. } = &**k else {
                 continue;
             };
             for g in andere.groessen() {
@@ -703,7 +703,7 @@ fn stellenwert(a: &Ausdruck) -> Option<(GroesseId, u8, &Ausdruck)> {
     match roh(verlauf) {
         Ausdruck::Groesse(g) => Some((*g, 0, an)),
         Ausdruck::Feld(innen) => match &**innen {
-            Feldknoten::Ableitung { feld, ordnung } => Some((*feld, ordnung.get(), an)),
+            Feldknoten::Ableitung { feld, ordnung, .. } => Some((*feld, ordnung.get(), an)),
             _ => None,
         },
         _ => None,

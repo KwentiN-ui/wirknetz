@@ -216,6 +216,7 @@ In Formeln stehen:
 | Schreibweise           | Bedeutung                                                    | Art     |
 |------------------------|--------------------------------------------------------------|---------|
 | `der(w)`, `der(w, 2)`  | erste, zweite Ableitung nach der Laufgröße (Einheit `m/m`, `m/m^2`) | Verlauf |
+| `der(w, x)`, `der(w, x, 2)` | dasselbe, die Laufgröße genannt (muss die von `w` sein)  | Verlauf |
 | `x`                    | die Laufgröße selbst, etwa in `q0*x/L`                        | Verlauf |
 | `w(L)`, `der(w)(0)`    | Wert an einer Stelle                                          | Zahl    |
 | `max(w)`, `min(w)`     | größter, kleinster Wert (mit einem Argument)                  | Zahl    |
@@ -225,6 +226,10 @@ In Formeln stehen:
 | `integral(q, 0, x)`    | laufendes Integral                                            | Verlauf |
 | `first(w > 2[mm])`     | erste Stelle, an der die Bedingung gilt                       | Zahl    |
 | `jump(V, a)`           | Sprung des Verlaufs `V` an der Stelle `a`                     | Zahl    |
+
+Ein Verlauf läuft heute über **eine** Laufgröße. Die Schreibweise für mehrere steht schon fest:
+`quantity T(X, Time) [K]` mit `der(T, X, 2)` und `der(T, Time)`; der Kern liest sie und meldet
+„noch nicht“.
 
 Was ein Block ist, folgt aus seiner Formel:
 
