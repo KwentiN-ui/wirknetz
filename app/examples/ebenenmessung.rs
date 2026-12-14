@@ -6,6 +6,9 @@
 //! letzten Stand zeigt. Geschwenkt wird mit der mittleren Taste; `rahmen` prüft vorab die
 //! Rechteckauswahl mit der linken (über den Rand hinaus gezogen). Jede Messung geht als Zeile `MESSUNG …` auf die
 //! Standardausgabe, danach `FERTIG`.
+//!
+//! Auf dem eigenen Rechner (ohne Xvfb), um Varianten der Webview zu vergleichen:
+//! `cargo run -r -p app --example ebenenmessung -- modelle/leistungsanpassung.wn`
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -27,12 +30,35 @@ fn main() {
         eprintln!("Aufruf: ebenenmessung <datei.wn>");
         std::process::exit(2);
     };
+    // Dieselbe Webview wie die App (Wayland nativ, NVIDIA ohne DMA-BUF), damit die Messung
+    // auf dem eigenen Rechner zeigt, was die App erlebt.
+    if let Some(code) = app::neu_ohne_dmabuf() {
+        std::process::exit(code);
+    }
+    let umgebung = [
+        "XDG_SESSION_TYPE",
+        "WAYLAND_DISPLAY",
+        "WEBKIT_DISABLE_DMABUF_RENDERER",
+        "WEBKIT_DISABLE_COMPOSITING_MODE",
+        "WIRKNETZ_X11",
+        "GDK_BACKEND",
+    ]
+    .iter()
+    .map(|v| format!("{v}={}", std::env::var(v).unwrap_or_default()))
+    .collect::<Vec<_>>()
+    .join(" ");
+    melde(&format!("UMGEBUNG {umgebung}"));
     let start = Startziel::aus_argument(datei, true);
     let fenster = WindowBuilder::new()
         .with_title("wirknetz Ebenenmessung")
         .with_inner_size(LogicalSize::new(1400.0, 900.0));
     dioxus::LaunchBuilder::desktop()
-        .with_cfg(Config::new().with_window(fenster).with_menu(None))
+        .with_cfg(
+            Config::new()
+                .with_window(fenster)
+                .with_menu(None)
+                .with_disable_dma_buf_on_wayland(!app::wayland_nativ()),
+        )
         .with_context(Start(Some(start)))
         .launch(Probe);
 }

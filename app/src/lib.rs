@@ -53,13 +53,53 @@ const SYMBOL: &[u8] = include_bytes!("../symbole/256x256.png");
 /// sonst unter Wayland `XWayland` und `WebKit` ohne DMA-BUF erzwingen (ein Umweg für alte
 /// Treiber, der jedes Bild über den Prozessor kopiert und Zoomen und Schwenken ruckeln
 /// lässt). Ohne Wayland-Sitzung wählt GTK ohnehin X11.
-fn wayland_nativ() -> bool {
+#[must_use]
+pub fn wayland_nativ() -> bool {
     std::env::var_os("WIRKNETZ_X11").is_none_or(|w| w != "1")
+}
+
+/// Ob `WebKit` unter Wayland auf DMA-BUF verzichten muss: mit dem NVIDIA-Treiber scheitert
+/// es dort an GBM-Puffern („Failed to create GBM buffer“) und das Fenster bleibt leer.
+/// `WIRKNETZ_DMABUF=1` erzwingt DMA-BUF trotzdem (zum Ausprobieren neuer Treiber).
+fn ohne_dmabuf() -> bool {
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some()
+        || std::env::var_os("XDG_SESSION_TYPE").is_some_and(|t| t == "wayland");
+    let nvidia = std::path::Path::new("/sys/module/nvidia_drm").exists()
+        || std::path::Path::new("/proc/driver/nvidia/version").exists();
+    cfg!(target_os = "linux")
+        && wayland_nativ()
+        && wayland
+        && nvidia
+        && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && std::env::var_os("WIRKNETZ_DMABUF").is_none_or(|w| w != "1")
+}
+
+/// Startet das Programm noch einmal mit `WEBKIT_DISABLE_DMABUF_RENDERER=1`, wenn
+/// [`ohne_dmabuf`] es verlangt (die Umgebung des eigenen Prozesses lässt sich ohne `unsafe`
+/// nicht ändern), und gibt dann dessen Endcode zurück. `None`: hier weitermachen.
+#[must_use]
+pub fn neu_ohne_dmabuf() -> Option<i32> {
+    if !ohne_dmabuf() {
+        return None;
+    }
+    eprintln!(
+        "wirknetz: NVIDIA unter Wayland, starte mit WEBKIT_DISABLE_DMABUF_RENDERER=1 (WIRKNETZ_DMABUF=1 schaltet das ab)"
+    );
+    let programm = std::env::current_exe().ok()?;
+    let status = std::process::Command::new(programm)
+        .args(std::env::args_os().skip(1))
+        .env("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+        .status()
+        .ok()?;
+    Some(status.code().unwrap_or(1))
 }
 
 /// Startet die App: Einstellungen lesen, erstes Fenster öffnen. Kehrt erst zurück, wenn
 /// das letzte Fenster zu ist.
 pub fn starte() {
+    if let Some(code) = neu_ohne_dmabuf() {
+        std::process::exit(code);
+    }
     let einstellungen = einstellungen::lies();
     sprache::setze(einstellungen.sprache);
     // `wirknetz <Ordner>` oder `wirknetz <Datei.wn>` (Doppelklick); sonst der zuletzt
