@@ -166,6 +166,14 @@ fn zerlege(text: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Was eine Variantentabelle ist, in einem Satz für Neulinge.
+fn erklaerung() -> &'static str {
+    t!(
+        "Eine Zeile ist eine Variante. Eine Zelle ist eine Zahl, eine Formel oder die Zeile einer anderen Tabelle. Die Reihenfolge der Zeilen zählt: Ziehen am Namen ordnet um.",
+        "A row is a variant. A cell is a number, a formula or a row of another table. The order of rows matters: drag a row by its name to reorder."
+    )
+}
+
 /// Der Reiter Varianten.
 #[component]
 pub fn Variantenansicht() -> Element {
@@ -237,11 +245,10 @@ pub fn Variantenansicht() -> Element {
                 }
             },
             div { class: "varianten-kopf",
-                p { class: "leise",
-                    {t!(
-                        "Eine Zeile ist eine Variante. Eine Zelle ist eine Zahl, eine Formel oder die Zeile einer anderen Tabelle. Die Reihenfolge der Zeilen zählt: Ziehen am Namen ordnet um.",
-                        "A row is a variant. A cell is a number, a formula or a row of another table. The order of rows matters: drag a row by its name to reorder."
-                    )}
+                if liste.0.tabellen.is_empty() {
+                    p { class: "leise", {erklaerung()} }
+                } else {
+                    span { class: "varianten-hilfe", title: "{erklaerung()}", "?" }
                 }
                 if liste.0.bearbeitbar {
                     NeueTabelle { ziel: ziel.clone() }
@@ -849,6 +856,12 @@ fn Zelle(
         };
     }
     let zahl = ist_zahl(&text);
+    // Zahlen folgen der Sprache (deutsch 2,1); beim Tippen gilt beides.
+    let text = if zahl {
+        crate::sprache::dezimal(&text)
+    } else {
+        text
+    };
     let mut klasse = String::from("variante-zelle");
     klasse.push_str(if zahl { " zahl" } else { " formel" });
     if ist_markiert {

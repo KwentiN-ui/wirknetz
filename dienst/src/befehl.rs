@@ -2979,7 +2979,8 @@ fn katalog_aendern(
 fn zelle_getippt(w: &str) -> String {
     let w = w.trim();
     let punkt = w.replace(',', ".");
-    if punkt.parse::<f64>().is_ok() {
+    let zahl = punkt.split('[').next().unwrap_or_default().trim();
+    if zahl.parse::<f64>().is_ok() {
         punkt
     } else {
         w.to_owned()
