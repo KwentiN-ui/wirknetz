@@ -160,11 +160,71 @@ pub fn springe(fenster: Fensterzustand, zeile: usize) {
     ansicht.set(Mittelansicht::Code);
 }
 
+/// Wechselt die Mitte von Bauen zu `nach`. Zum Code: Die Schreibmarke steht an der Zeile
+/// des zuerst gewählten Elements der Ebene. Vom Code zurück zur Ebene: Das Element an der
+/// Schreibmarke wird gewählt (nur, wenn der Text gespeichert ist; sonst passen die Zeilen
+/// des Bilds nicht).
+pub fn wechsle(fenster: Fensterzustand, nach: Mittelansicht) {
+    let Codestand {
+        mut ansicht,
+        mut marke,
+        sitzung,
+        ..
+    } = fenster.code;
+    let vorher = *ansicht.peek();
+    if vorher == nach {
+        return;
+    }
+    if nach == Mittelansicht::Code {
+        // Nur Bewegungen der Schreibmarke ab jetzt zählen beim Zurückwechseln.
+        marke.set(None);
+        if let Some(z) = zeile_der_auswahl(&fenster) {
+            springe(fenster, z);
+            return;
+        }
+    }
+    if vorher == Mittelansicht::Code && nach == Mittelansicht::Ebene {
+        let gespeichert = sitzung
+            .peek()
+            .as_ref()
+            .is_some_and(|s| s.zustand.gut() && !s.ungespeichert());
+        if let Some(z) = *marke.peek()
+            && gespeichert
+        {
+            let mut ebene = fenster.ebene;
+            ebene.with_mut(|e| e.aus_code = Some(z));
+        }
+    }
+    ansicht.set(nach);
+}
+
+/// Die Zeile des zuerst gewählten Elements, das im gezeigten Bild der offenen Ebene liegt.
+fn zeile_der_auswahl(fenster: &Fensterzustand) -> Option<usize> {
+    let stand = fenster.ebene.peek();
+    let bild = stand.gezeigt.as_ref().filter(|b| b.0.ort == stand.ort)?;
+    let offen = fenster.projekt.peek().offen()?.datei.clone()?;
+    if bild.0.offen != offen || !bild.0.im_offenen_text() {
+        return None;
+    }
+    // Ungespeicherter Text im Editor: Die Zeilen des Bilds passen nicht mehr sicher.
+    let veraendert = fenster
+        .code
+        .sitzung
+        .peek()
+        .as_ref()
+        .is_some_and(|s| s.datei == offen && s.ungespeichert());
+    if veraendert {
+        return None;
+    }
+    let auswahl = fenster.auswahl.peek();
+    auswahl.elemente().iter().find_map(|g| bild.0.zeile_von(g))
+}
+
 /// Die Mitte von Bauen: Reiter Ebene / Code / Punkte und darunter die gewählte Ansicht.
 #[component]
 pub fn BauenMitte() -> Element {
     let fenster = use_context::<Fensterzustand>();
-    let mut ansicht = fenster.code.ansicht;
+    let ansicht = fenster.code.ansicht;
     let jetzt = ansicht();
     // Ein Punkt am Reiter Code, solange dort Text nicht gespeichert ist.
     let ungespeichert = fenster
@@ -182,7 +242,7 @@ pub fn BauenMitte() -> Element {
                         role: "tab",
                         class: if a == jetzt { "aktiv" } else { "" },
                         "aria-selected": a == jetzt,
-                        onclick: move |_| ansicht.set(a),
+                        onclick: move |_| wechsle(fenster, a),
                         {a.name()}
                         if a == Mittelansicht::Code && ungespeichert {
                             span {
