@@ -536,7 +536,7 @@ fn bestes_von(n: usize, mut f: impl FnMut()) -> std::time::Duration {
 }
 
 /// A6: Setzen an `getriebe_kette.wn` unter 20 ms (Release), Prüfen nicht langsamer als
-/// Setzen (10 % Spielraum für Messrauschen), die Kette mit 100 000 Blöcken als Zahl.
+/// Setzen: streng an der Kette mit 100 000 Blöcken, grob an `getriebe_kette.wn`.
 #[test]
 fn zeit_setzen_und_pruefen() {
     let wurzel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../modelle");
@@ -595,10 +595,17 @@ fn zeit_setzen_und_pruefen() {
     );
     if !cfg!(debug_assertions) {
         assert!(setzen < std::time::Duration::from_millis(20), "{setzen:?}");
-        // Prüfen ist sonst rund 20 % schneller; 10 % Spielraum fangen das Rauschen,
-        // ein echter Rückschritt (Prüfen baut mehr als Setzen) fällt weiter auf.
+        // Prüfen ist sonst rund 15 % schneller. Streng (10 % Spielraum) an der Kette: Bei
+        // einer halben Sekunde je Messung verschiebt Rauschen das Verhältnis nicht. An
+        // getriebe_kette (unter 1 ms) kippte ein Lastschub der CI den Vergleich (302 µs
+        // gegen 268 µs); dort nur grob, mit absoluter Untergrenze für den Spielraum.
         assert!(
-            pruefen <= setzen + setzen / 10,
+            pruefen_kette <= setzen_kette + setzen_kette / 10,
+            "Kette: Prüfen {pruefen_kette:?} langsamer als Setzen {setzen_kette:?}"
+        );
+        let spiel = (setzen / 10).max(std::time::Duration::from_micros(250));
+        assert!(
+            pruefen <= setzen + spiel,
             "Prüfen {pruefen:?} langsamer als Setzen {setzen:?}"
         );
     }
