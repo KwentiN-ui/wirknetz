@@ -31,13 +31,11 @@ pub fn ins_modell(text: &str) -> Option<Befehl> {
             name,
             links: links.trim().to_owned(),
             rechts: rechts.trim().to_owned(),
-            ort: None,
         });
     }
     (!formel.is_empty()).then(|| Befehl::FormelblockAnlegen {
         name,
         formel: formel.to_owned(),
-        ort: None,
     })
 }
 
@@ -200,7 +198,6 @@ mod tests {
             Some(Befehl::FormelblockAnlegen {
                 name: "Verh".to_owned(),
                 formel: "h = 0.175*b".to_owned(),
-                ort: None,
             })
         );
         assert_eq!(
@@ -209,7 +206,6 @@ mod tests {
                 name: "Grenze".to_owned(),
                 links: "2*b".to_owned(),
                 rechts: "h".to_owned(),
-                ort: None,
             })
         );
         assert_eq!(ins_modell("cases F:\n  a: y = 1 if x <= 2"), None);

@@ -606,7 +606,6 @@ fn anlegen_vorschlag(
             lauf: protokoll::Laufrolle::Keine,
             menge: None,
         },
-        ort: None,
     }];
     match befehl {
         Befehl::Mehrere(v) => befehle.extend(v.iter().cloned()),

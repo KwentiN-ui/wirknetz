@@ -12,7 +12,7 @@ use crate::verzeichnis::Verzeichnis;
 
 /// Alte deutsche Schlüsselwörter am Anfang einer Zeile und ihr englisches Gegenstück
 /// (wie `werkzeuge/auf_englisch.py`).
-const ALTE_WOERTER: [(&str, &str); 38] = [
+const ALTE_WOERTER: [(&str, &str); 37] = [
     ("groesse", "quantity"),
     ("größe", "quantity"),
     ("anschluss", "port"),
@@ -31,7 +31,6 @@ const ALTE_WOERTER: [(&str, &str); 38] = [
     ("nutze", "use"),
     ("baustein", "component"),
     ("frage", "question"),
-    ("bild", "layout"),
     ("ende", "end"),
     ("wenn", "if"),
     ("sonst", "else"),
@@ -439,7 +438,7 @@ impl Verzeichnis {
         })
     }
 
-    /// Die Zeile `end` für einen Abschnitt (`layout`, `symbol`, `question`, Werkzeug),
+    /// Die Zeile `end` für einen Abschnitt (`symbol`, `question`, Werkzeug),
     /// dessen Kopf in Zeile `kopf` steht: hinter die letzte eingerückte Zeile nach dem
     /// Kopf; sind die Zeilen nicht eingerückt, vor die nächste Zeile mit `component` oder
     /// `question` oder ans Ende der Datei. Eingerückt wie der Kopf.

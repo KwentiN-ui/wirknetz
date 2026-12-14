@@ -13,10 +13,7 @@
 //! - Höchstens eine Leerzeile hintereinander, keine am Anfang und am Ende; kein Leerraum
 //!   am Zeilenende; die Datei endet mit genau einem Zeilenende.
 //!
-//! - Der Abschnitt `layout` steht am Ende seiner Ebene (im Baustein vor `end`, sonst am
-//!   Ende der Datei nach einer Leerzeile), seine Einträge mit der Art in einer Spalte und
-//!   dem Ort in einer zweiten.
-//! - Der Abschnitt `symbol` steht am Ende seines Bausteins vor dem Abschnitt `layout`, die
+//! - Der Abschnitt `symbol` steht am Ende seines Bausteins vor `end`, die
 //!   Wörter der Formen in einer Spalte, die Plätze der Anschlüsse in einer eigenen; der
 //!   Inhalt eines Texts bleibt zeichengenau.
 //!
@@ -26,13 +23,12 @@
 //!   Abschnitt bleibt, wo er steht, und seine Zeilen in ihrer Reihenfolge.
 //!
 //! Erhalten bleiben die Reihenfolge der Stücke (bis auf einen versetzten Abschnitt
-//! `layout` oder `symbol`), jeder Kommentar, die Art der Zeilenenden,
+//! `symbol`), jeder Kommentar, die Art der Zeilenenden,
 //! die Schreibweise von Namen, Zahlen und
 //! Formeln bis auf den Leerraum. Ein Stück mit eigenem Lesefehler bleibt zeichengenau
 //! stehen. Das gelesene Modell ist vor und nach dem Formatieren dasselbe.
 
 use crate::ausdruck::ist_kombinierend;
-use crate::bild::BILD;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort, zielrichtung};
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
 use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
@@ -182,7 +178,7 @@ impl Quelltext {
             }
             i += gruppe;
         }
-        let versetzt = self.versetze_bilder(&kaputt, &mut neu, zeilenende);
+        let versetzt = self.versetze_symbole(&kaputt, &mut neu);
         // Leerzeilen: keine am Anfang, höchstens eine hintereinander, keine am Ende.
         let mut davor_leer = true;
         for (i, ((form, _), text)) in formen.iter().zip(&mut neu).enumerate() {
@@ -209,12 +205,10 @@ impl Quelltext {
         neu
     }
 
-    /// Setzt die Abschnitte `symbol` und `layout` ans Ende ihrer Ebene, wenn dahinter noch
-    /// etwas anderes steht: im Baustein vor das `end`, erst `symbol`, dann `layout`; auf
-    /// der obersten Ebene `layout` mit einer Leerzeile hinter das letzte Stück der Datei. Ein
-    /// Abschnitt mit Lesefehler bleibt, wo er ist. Gibt die Plätze der versetzten
-    /// Abschnitte (ihr eigener Text ist dann leer).
-    fn versetze_bilder(&self, kaputt: &[bool], neu: &mut [String], zeilenende: &str) -> Vec<usize> {
+    /// Setzt den Abschnitt `symbol` eines Bausteins vor dessen `end`, wenn dahinter noch
+    /// etwas anderes steht. Ein Abschnitt mit Lesefehler bleibt, wo er ist. Gibt die Plätze
+    /// der versetzten Abschnitte (ihr eigener Text ist dann leer).
+    fn versetze_symbole(&self, kaputt: &[bool], neu: &mut [String]) -> Vec<usize> {
         let stuecke = self.stuecke();
         let art = |i: usize| match stuecke.get(i).map(crate::quelltext::Stueck::art) {
             Some(Stueckart::Element(k)) => Some(k.art),
@@ -228,74 +222,40 @@ impl Quelltext {
         };
         let heil = |i: usize| !kaputt.get(i).copied().unwrap_or(true);
         let mut versetzt = Vec::new();
-        // Erst `bild`, dann `symbol`: Was später vor das `ende` kommt, steht davor.
-        for abschnitt in [Elementart::Bild, Elementart::Symbol] {
-            for (p, stueck) in stuecke.iter().enumerate() {
-                let Stueckart::Element(schluessel) = stueck.art() else {
-                    continue;
-                };
-                if schluessel.art != abschnitt || !heil(p) {
-                    continue;
-                }
-                let im_baustein = schluessel.baustein.is_some();
-                // Ende der Ebene: das `ende` des Bausteins oder das Ende der Datei.
-                let ende = if im_baustein {
-                    (p + 1..stuecke.len())
-                        .find(|i| matches!(art(*i), Some(Elementart::Ende | Elementart::Baustein)))
-                        .unwrap_or(stuecke.len())
-                } else {
-                    stuecke.len()
-                };
-                let schliesst = im_baustein && art(ende) == Some(Elementart::Ende);
-                // Was hinter dem Abschnitt noch steht (ohne Leerzeilen und ohne, was schon
-                // versetzt ist).
-                let dahinter: Vec<usize> = (p + 1..ende)
-                    .filter(|i| !leer(*i) && !versetzt.contains(i))
-                    .collect();
-                // Hinter `symbol` darf der Abschnitt `bild` stehen, wenn er der letzte ist.
-                let bild_am_ende = abschnitt == Elementart::Symbol
-                    && schliesst
-                    && dahinter
-                        .last()
-                        .is_some_and(|i| art(*i) == Some(Elementart::Bild) && heil(*i));
-                let Some(&letztes) = dahinter.last() else {
-                    continue;
-                };
-                // Über einen Abschnitt mit Lesefehler (etwa einen zweiten derselben Art)
-                // wandert nichts: Die Abschnitte tauschten sonst ihren Platz.
-                if dahinter.iter().any(|i| {
-                    matches!(art(*i), Some(Elementart::Bild | Elementart::Symbol)) && !heil(*i)
-                }) {
-                    continue;
-                }
-                if bild_am_ende && dahinter.len() == 1 {
-                    continue;
-                }
-                if abschnitt == Elementart::Symbol && !schliesst {
-                    continue;
-                }
-                let Some(text) = neu.get_mut(p).map(std::mem::take) else {
-                    continue;
-                };
-                if bild_am_ende {
-                    if let Some(ziel) = neu.get_mut(letztes) {
-                        ziel.insert_str(0, &text);
-                    }
-                } else if schliesst {
-                    if let Some(ziel) = neu.get_mut(ende) {
-                        ziel.insert_str(0, &text);
-                    }
-                } else if let Some(ziel) = neu.get_mut(letztes) {
-                    if !ziel.ends_with('\n') {
-                        ziel.push_str(zeilenende);
-                    }
-                    if !im_baustein {
-                        ziel.push_str(zeilenende);
-                    }
-                    ziel.push_str(&text);
-                }
-                versetzt.push(p);
+        for (p, stueck) in stuecke.iter().enumerate() {
+            let Stueckart::Element(schluessel) = stueck.art() else {
+                continue;
+            };
+            if schluessel.art != Elementart::Symbol || schluessel.baustein.is_none() || !heil(p) {
+                continue;
             }
+            // Ende der Ebene: das `end` des Bausteins.
+            let Some(ende) = (p + 1..stuecke.len())
+                .find(|i| matches!(art(*i), Some(Elementart::Ende | Elementart::Baustein)))
+                .filter(|i| art(*i) == Some(Elementart::Ende))
+            else {
+                continue;
+            };
+            // Was hinter dem Abschnitt noch steht (ohne Leerzeilen).
+            let dahinter: Vec<usize> = (p + 1..ende).filter(|i| !leer(*i)).collect();
+            if dahinter.is_empty() {
+                continue;
+            }
+            // Über einen Abschnitt mit Lesefehler (etwa einen zweiten) wandert nichts: Die
+            // Abschnitte tauschten sonst ihren Platz.
+            if dahinter
+                .iter()
+                .any(|i| art(*i) == Some(Elementart::Symbol) && !heil(*i))
+            {
+                continue;
+            }
+            let Some(text) = neu.get_mut(p).map(std::mem::take) else {
+                continue;
+            };
+            if let Some(ziel) = neu.get_mut(ende) {
+                ziel.insert_str(0, &text);
+            }
+            versetzt.push(p);
         }
         versetzt
     }
@@ -636,40 +596,6 @@ fn eintraege(text: &str) -> Vec<String> {
     zeilenname::teile(text, ',').map(zeilenname_form).collect()
 }
 
-/// Die Form eines Abschnitts `layout`: Kopfzeile, Einträge mit Art und Name in einer Spalte
-/// und dem Ort in einer zweiten, `end`.
-fn forme_bild<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'a str>) -> Form {
-    let mut fertig = vec![Zeile::ganz(0, woerter(kopf), kommentar)];
-    let mut davor_leer = false;
-    for zeile in zeilen {
-        let (inhalt, kommentar) = teile(zeile);
-        if inhalt.is_empty() {
-            if kommentar.is_empty() && davor_leer {
-                continue;
-            }
-            davor_leer = kommentar.is_empty();
-            fertig.push(Zeile::kommentar(1, kommentar));
-            continue;
-        }
-        davor_leer = false;
-        let (wort, rest) = erstes_wort(inhalt);
-        if wort == "end" {
-            fertig.push(Zeile::ganz(0, woerter(inhalt), kommentar));
-            continue;
-        }
-        let Some((name, ort)) = rest.split_once(':') else {
-            return Form::Wie;
-        };
-        fertig.push(Zeile {
-            tiefe: 1,
-            kopf: format!("{wort} {}:", woerter(name)),
-            zellen: vec![eintraege(ort).join(", ")],
-            kommentar: kommentar.to_owned(),
-        });
-    }
-    Form::Zeilen(fertig)
-}
-
 /// Die Form eines Abschnitts `symbol`: Kopfzeile, die Formen mit ihrem Wort in einer
 /// Spalte und den Zahlen dahinter, die Plätze der Anschlüsse mit Name und Doppelpunkt in
 /// einer eigenen Spalte, `end`. Der Inhalt eines Texts bleibt zeichengenau.
@@ -947,7 +873,6 @@ fn forme(text: &str) -> Form {
             .and_then(|(kopf, nach)| Some(mit(kopf, teil(nach)?)))
             .unwrap_or(Form::Wie),
         "component" | "end" | "use" => mit(wort.to_owned(), woerter(rest)),
-        BILD => forme_bild(inhalt, kommentar, zeilen),
         SYMBOL => forme_symbol(inhalt, kommentar, zeilen),
         FRAGE => forme_frage(wort, rest, kommentar, zeilen),
         w if crate::werkzeug::Werkzeugart::von(w).is_some() => {

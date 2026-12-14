@@ -215,13 +215,13 @@ fn laufgroesse_und_verlauf_als_entwurf() {
         },
     };
     assert_eq!(lauf.text(), "domain t [s] 0..T \"Zeit\"");
-    q.fuege_entwurf_ein(None, &lauf, None).unwrap();
+    q.fuege_entwurf_ein(None, &lauf).unwrap();
     for name in ["x", "v"] {
         let feld = Entwurf::Lauf {
             groesse: Groesse::neu(name, "m"),
             angabe: Laufangabe::Feld { lauf: "t".into() },
         };
-        q.fuege_entwurf_ein(None, &feld, None).unwrap();
+        q.fuege_entwurf_ein(None, &feld).unwrap();
     }
     assert!(
         q.schreibe().contains("quantity x(t)  [m]"),

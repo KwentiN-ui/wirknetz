@@ -125,15 +125,6 @@ macro_rules! ebenenkennung {
                 write!(f, concat!("{}", $kuerzel, "{}"), E::VORSILBE, self.0)
             }
         }
-
-        impl<E: Ebene> $name<E> {
-            /// Dieselbe Nummer auf einer anderen Ebene; nur im Crate, beim Ablegen einer
-            /// Vorlage als Beschreibung.
-            #[must_use]
-            pub(crate) fn auf<F: Ebene>(self) -> $name<F> {
-                $name(self.0, PhantomData)
-            }
-        }
     };
 }
 
@@ -174,11 +165,26 @@ ebenenkennung!(
     WerkzeugId,
     "W"
 );
+/// `auf` für Kennungen, die beim Ablegen einer Vorlage als Beschreibung die Ebene wechseln.
+macro_rules! ebenenwechsel {
+    ($($name:ident),*) => {$(
+        impl<E: Ebene> $name<E> {
+            /// Dieselbe Nummer auf einer anderen Ebene; nur im Crate, beim Ablegen einer
+            /// Vorlage als Beschreibung.
+            #[must_use]
+            pub(crate) fn auf<F: Ebene>(self) -> $name<F> {
+                $name(self.0, PhantomData)
+            }
+        }
+    )*};
+}
+
 ebenenkennung!(
     /// Kennung einer Laufgröße (`domain x [m] 0..L`) in einem [`crate::Modell`].
     LaufId,
     "L"
 );
+ebenenwechsel!(GroesseId, BlockId, AuswahlId, TeilId, LaufId);
 kennung!(
     /// Kennung eines Bausteins in einem [`crate::Modell`], in der Reihenfolge, in der der
     /// Leser die Bausteine liest (siehe [`crate::Modell::bausteine`]).

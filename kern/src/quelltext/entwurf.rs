@@ -7,11 +7,9 @@ use super::{
     gliedere, rohzeilen,
 };
 use crate::ausdruck::gefaltet;
-use crate::bild::Bildort;
 use crate::entwurf::{Blockinhalt, Entwurf};
 use crate::lesen::{erstes_wort, ist_schluesselwort, ohne_kommentar};
 use crate::modell::{Wissensform, pruefe_groessenname};
-use crate::quelltext::Lagewunsch;
 use crate::textstelle::{Textort, Textspanne};
 
 impl Quelltext {
@@ -20,28 +18,20 @@ impl Quelltext {
     /// Größen hinter die letzte Größe der Ebene, Blöcke hinter den letzten Block, Teile
     /// hinter das letzte Teil, Punkte hinter den letzten Punkt (Punkte gibt es nur auf der
     /// obersten Ebene); gibt es noch keins dieser Art, ans Ende der Ebene vor den
-    /// Abschnitt `layout`. Das Element steht in den Spalten seiner Nachbarn, wie der
-    /// Formatierer es schreibt. Mit `ort` kommt seine Zeile im Abschnitt `layout` dazu
-    /// ([`Quelltext::setze_lage`]).
+    /// Abschnitt `symbol`. Das Element steht in den Spalten seiner Nachbarn, wie der
+    /// Formatierer es schreibt.
     ///
     /// # Errors
     /// [`Aenderungsfehler::Lesen`], wenn der Entwurf kein gültiges Element ergibt (Name
     /// vergeben oder ungültig, unbekannte Größe, unbekannter Baustein, …);
     /// [`Aenderungsfehler::InAndererDatei`] und [`Aenderungsfehler::UnbekannterBaustein`]
-    /// für die Ebene; [`Aenderungsfehler::OhneLage`] für einen Punkt mit `ort`. Der
-    /// Quelltext ist dann unverändert.
+    /// für die Ebene. Der Quelltext ist dann unverändert.
     pub fn fuege_entwurf_ein(
         &mut self,
         ebene: Option<&str>,
         entwurf: &Entwurf,
-        ort: Option<Bildort>,
     ) -> Result<Platz, Aenderungsfehler> {
-        if ort.is_some() && entwurf.art().is_none() {
-            return Err(Aenderungsfehler::OhneLage {
-                name: entwurf.name().trim().to_owned(),
-            });
-        }
-        self.fuege_entwurf_ein_aus(ebene, entwurf, ort, true)
+        self.fuege_entwurf_ein_aus(ebene, entwurf, true)
     }
 
     /// Ein Punkt, dessen Werte die Einheit ihrer Größe tragen, wo sie eine brauchen
@@ -81,7 +71,6 @@ impl Quelltext {
         &mut self,
         ebene: Option<&str>,
         entwurf: &Entwurf,
-        ort: Option<Bildort>,
         pruefen: bool,
     ) -> Result<Platz, Aenderungsfehler> {
         let gefunden = self.ebene(ebene)?;
@@ -173,16 +162,6 @@ impl Quelltext {
         {
             stueck.text = formatiert.text;
         }
-        if let (Some(ort), Some(art)) = (ort, entwurf.art()) {
-            neu.setze_lage(
-                ebene,
-                &[Lagewunsch {
-                    art,
-                    name: entwurf.name(),
-                    ort,
-                }],
-            )?;
-        }
         *self = neu;
         Ok(platz)
     }
@@ -238,7 +217,6 @@ impl Quelltext {
             Elementart::Unschaerfe
             | Elementart::Messung
             | Elementart::Ende
-            | Elementart::Bild
             | Elementart::Symbol
             | Elementart::Nutze
             | Elementart::Unbekannt => return None,

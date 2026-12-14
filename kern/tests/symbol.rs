@@ -365,16 +365,6 @@ fn abschnitt_ausserhalb_doppelt_und_ohne_ende() {
         gelesen.fehler[0].ursache,
         LeseUrsache::Symbol(SymbolFehler::AlsName)
     );
-    // Symbol und Bild nebeneinander im Baustein, in beiden Reihenfolgen.
-    let bild = "    layout\n        quantity T: 0, 0\n    end\n";
-    for abschnitt in [format!("{SYMBOL}{bild}"), format!("{bild}{SYMBOL}")] {
-        let modell = heil(&mit_symbol(KETTE, &abschnitt));
-        let stufe = modell
-            .baustein(modell.baustein_id("Stufe").unwrap())
-            .unwrap();
-        assert_eq!(stufe.symbol().formen().len(), 6);
-        assert_eq!(stufe.beschreibung().lage().eintraege().len(), 1);
-    }
 }
 
 #[test]
@@ -623,12 +613,12 @@ fn umbenennen_entfernen_und_anschluss_fuehren_das_symbol_mit() {
 #[test]
 fn formatieren_gliederung_und_vorschlaege() {
     // Unformatiert: der Abschnitt vor den Größen, ohne Spalten, mit Kommentar.
-    let wirr = "component B\n  symbol\n   text 0,0 , 10   \"a  {a}\"  # Titel\n   # Rahmen\n   rect -100,-60,100,60   filled\n   port a :0,0\n   port lang: 10 ,10\n  end\n    port a [1]\n    port lang [1]\n    layout\n        quantity a: 0, 0\n    end\nend\n";
+    let wirr = "component B\n  symbol\n   text 0,0 , 10   \"a  {a}\"  # Titel\n   # Rahmen\n   rect -100,-60,100,60   filled\n   port a :0,0\n   port lang: 10 ,10\n  end\n    port a [1]\n    port lang [1]\nend\n";
     let q = Quelltext::lies(wirr);
     let einmal = q.formatiert().text;
     assert_eq!(
         einmal,
-        "component B\n    port a     [1]\n    port lang  [1]\n    symbol\n        text 0, 0, 10 \"a  {a}\"  # Titel\n        # Rahmen\n        rect -100, -60, 100, 60 filled\n        port a:    0, 0\n        port lang: 10, 10\n    end\n    layout\n        quantity a: 0, 0\n    end\nend\n"
+        "component B\n    port a     [1]\n    port lang  [1]\n    symbol\n        text 0, 0, 10 \"a  {a}\"  # Titel\n        # Rahmen\n        rect -100, -60, 100, 60 filled\n        port a:    0, 0\n        port lang: 10, 10\n    end\nend\n"
     );
     assert_eq!(Quelltext::lies(&einmal).formatiert().text, einmal);
     heil(&einmal);
@@ -688,7 +678,7 @@ fn formatieren_gliederung_und_vorschlaege() {
     let (_, liste) = woerter(zeile - 1, 5);
     assert!(liste.contains(&"symbol".to_owned()));
     let (_, liste) = woerter(text.lines().count(), 1);
-    assert!(!liste.contains(&"symbol".to_owned()) && liste.contains(&"layout".to_owned()));
+    assert!(!liste.contains(&"symbol".to_owned()) && liste.contains(&"part".to_owned()));
 }
 
 #[test]
@@ -808,21 +798,9 @@ fn zeit_lesen_und_form_ersetzen() {
 #[test]
 fn zwei_abschnitte_bleiben_wo_sie_sind() {
     // Der zweite Abschnitt ist ein Lesefehler; der Formatierer verschiebt keinen Inhalt.
-    for (wort, erste, zweite) in [
-        ("symbol", "rect -100, -60, 100, 60", "ellipse 0,0,5,5"),
-        ("layout", "quantity a: 0, 0", "quantity a: 5,5"),
-    ] {
-        let text = format!(
-            "component B\n    port a  [1]\n    {wort}\n        {erste}\n    end\n    {wort}\n        {zweite}\n    end\nend\n"
-        );
-        let q = Quelltext::lies(&text);
-        assert_eq!(q.formatiert().text, text, "{wort}");
-    }
-    // Symbol vor einem zweiten, fehlerhaften Abschnitt `bild`: Auch hier wandert nichts.
-    let text = "component B\n    port a  [1]\n    layout\n        quantity a: 0, 0\n    end\n    symbol\n        line 0, 0, 1, 1\n    end\n    layout\n        quantity a: 1, 1\n    end\nend\n";
-    let formatiert = Quelltext::lies(text).formatiert().text;
-    assert!(formatiert.find("line").unwrap() < formatiert.find("a: 1, 1").unwrap());
-    assert!(formatiert.find("a: 0, 0").unwrap() < formatiert.find("line").unwrap());
+    let text = "component B\n    port a  [1]\n    symbol\n        rect -100, -60, 100, 60\n    end\n    symbol\n        ellipse 0,0,5,5\n    end\nend\n";
+    let q = Quelltext::lies(text);
+    assert_eq!(q.formatiert().text, text);
 
     // Die Befehle treffen den ersten Abschnitt, den auch der Leser nimmt.
     let text = "component B\n    port a  [1]\n    symbol\n        rect -100, -60, 100, 60\n    end\n    symbol\n        ellipse 0, 0, 5, 5\n    end\nend\n";
