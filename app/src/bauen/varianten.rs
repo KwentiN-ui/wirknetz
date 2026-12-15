@@ -901,8 +901,21 @@ fn Zelle(
     let (tabelle, zeilenname, spaltenname) =
         (t.name.clone(), geschrieben(&z.name), art.name.clone());
     if let Spaltenart::Tabelle(zeilen) | Spaltenart::Skizze(zeilen) = &art.art {
+        // Bei einem Skizzenplatz: der Umriss der gewählten Skizze als Vorschau.
+        let vorschau = matches!(art.art, Spaltenart::Skizze(_))
+            .then(|| {
+                let gewaehlt = c.text.trim().trim_matches('"');
+                liste.0.skizzenbilder.iter().find(|w| w.name == gewaehlt)
+            })
+            .flatten()
+            .map(|w| umriss_pfad(&w.umriss));
         return rsx! {
             td { class: if fehler { "variante-zelle wahl fehler" } else { "variante-zelle wahl" }, title: "{titel}",
+                if let Some(d) = vorschau {
+                    svg { class: "skizzenvorschau", view_box: "-1.1 -1.1 2.2 2.2", width: "26", height: "26",
+                        path { d, fill: "none", stroke: "currentColor", stroke_width: "0.08", stroke_linejoin: "round" }
+                    }
+                }
                 select { disabled: !bearbeitbar,
                     onchange: move |e: FormEvent| {
                         let neu = e.value();
@@ -1021,6 +1034,24 @@ fn spaltenname(feld: &str) -> String {
         .next()
         .unwrap_or_default()
         .to_owned()
+}
+
+/// Die Linienzüge eines Umrisses (Feld −1..1) als Pfad für ein kleines SVG.
+fn umriss_pfad(umriss: &[Vec<[f64; 2]>]) -> String {
+    use std::fmt::Write as _;
+    let mut d = String::new();
+    for zug in umriss {
+        for (n, p) in zug.iter().enumerate() {
+            let _ = write!(
+                d,
+                "{}{:.3},{:.3} ",
+                if n == 0 { "M" } else { "L" },
+                p[0],
+                p[1]
+            );
+        }
+    }
+    d
 }
 
 /// Ein neuer Skizzenplatz aus der Eingabe: `⬠ Profil "Skizze des Trägers"` (auch mit
@@ -1356,6 +1387,12 @@ mod tests {
         assert_eq!(spaltenname("▦ Form"), "Form");
         assert_eq!(spaltenname("F · Last am Ende [N]"), "F");
         assert_eq!(spaltenname(" rho "), "rho");
+    }
+
+    #[test]
+    fn umriss_wird_zum_pfad() {
+        let d = super::umriss_pfad(&[vec![[0.0, 0.0], [1.0, 0.5]], vec![[-1.0, -1.0]]]);
+        assert_eq!(d, "M0.000,0.000 L1.000,0.500 M-1.000,-1.000 ");
     }
 
     #[test]

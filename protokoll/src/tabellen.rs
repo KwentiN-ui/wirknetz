@@ -115,7 +115,7 @@ pub struct Variantentabelle {
 }
 
 /// Die Variantentabellen einer Ebene.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Variantenliste {
     /// Die Tabellen in der Reihenfolge des Texts.
     pub tabellen: Vec<Variantentabelle>,
@@ -126,6 +126,10 @@ pub struct Variantenliste {
     /// Die Skizzen der Ebene (für einen neuen Skizzenplatz und die Zellen).
     #[serde(default)]
     pub skizzen: Vec<String>,
+    /// Die Umrisse dieser Skizzen (wie im Bild der Ebene) für Vorschaubilder; leer in einem
+    /// Baustein.
+    #[serde(default)]
+    pub skizzenbilder: Vec<crate::WerkzeugInfo>,
     /// Die Datei, in der die Ebene steht (für den Sprung in den Code).
     pub datei: DateiPfad,
 }

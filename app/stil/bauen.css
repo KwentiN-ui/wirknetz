@@ -204,6 +204,7 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .variante-zelle.formel { color: var(--akzent-dunkel); }
 .variante-zelle.wahl { background: var(--warn-grund); }
 .variante-zelle.wahl select { font: inherit; background: transparent; border: 0; color: var(--text); }
+.variante-zelle.wahl .skizzenvorschau { vertical-align: middle; margin-right: 4px; color: var(--text); }
 .variante-zelle.markiert { box-shadow: inset 0 0 0 2px var(--akzent); }
 .variante-zelle.fehler { background: var(--fehler-grund); }
 .variante-zelle .zelle-fehler { color: var(--fehler); }
