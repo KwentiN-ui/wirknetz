@@ -440,7 +440,8 @@ variants Ausführung: Form, Werkstoff, t [mm]
   `Ausführung = leicht`). Eine Tabelle, die Spalte einer anderen ist, selbst zu wählen, ist
   ein Fehler, der auf die äußere zeigt.
 - Eine Tabelle ist Spalte höchstens einer anderen, und Tabellen dürfen nicht im Kreis
-  Spalten voneinander sein. Ketten über mehrere Stufen sind erlaubt.
+  Spalten voneinander sein. Ketten über mehrere Stufen sind erlaubt. Ebenso ist eine Größe
+  Spalte höchstens einer Tabelle.
 - Der Vergleich mit anderen Zeilen wechselt die äußere Tabelle; die inneren wechseln mit.
 - Die Tabelle in der Spalte steht in derselben Datei oder demselben Baustein.
 

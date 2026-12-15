@@ -1346,6 +1346,13 @@ pub enum ModellFehler {
         /// Name der Auswahl.
         auswahl: String,
     },
+    /// Eine Größe soll Spalte einer Tabelle werden, ist aber schon Spalte einer anderen.
+    GroesseSchonSpalte {
+        /// Die Größe.
+        groesse: String,
+        /// Die Tabelle, deren Spalte sie schon ist.
+        tabelle: String,
+    },
     /// Eine Tabelle soll Spalte einer zweiten Tabelle werden, ist aber schon Spalte einer
     /// anderen.
     TabelleSchonSpalte {
@@ -1536,6 +1543,7 @@ impl fmt::Display for ModellFehler {
             | Self::FremdeAuswahl { .. }
             | Self::FalscheWahl { .. }
             | Self::TabelleSchonSpalte { .. }
+            | Self::GroesseSchonSpalte { .. }
             | Self::TabellenKreis { .. }
             | Self::BestimmteTabelle { .. }
             | Self::EinheitUnlesbar { .. }
@@ -1638,6 +1646,11 @@ impl ModellFehler {
                 f,
                 "die Variantentabelle \"{tabelle}\" ist schon Spalte von \"{aussen}\"; eine Tabelle ist Spalte höchstens einer anderen",
                 "the variant table \"{tabelle}\" is already a column of \"{aussen}\"; a table is a column of at most one other"
+            ),
+            ModellFehler::GroesseSchonSpalte { groesse, tabelle } => schreibe!(
+                f,
+                "die Größe \"{groesse}\" ist schon Spalte von \"{tabelle}\"; eine Größe ist Spalte höchstens einer Tabelle",
+                "the quantity \"{groesse}\" is already a column of \"{tabelle}\"; a quantity is a column of at most one table"
             ),
             ModellFehler::TabellenKreis { tabelle } => schreibe!(
                 f,
@@ -2837,6 +2850,18 @@ impl ModellBauer {
                 return Err(ModellFehler::DoppelteKatalogspalte {
                     katalog: katalog.to_owned(),
                     groesse: eintrag.name.clone(),
+                });
+            }
+            // Eine Größe ist Spalte höchstens einer Tabelle.
+            if let Some(andere) = self
+                .modell
+                .kataloge
+                .iter()
+                .find(|k| k.spalten.iter().any(|(s, _)| *s == g))
+            {
+                return Err(ModellFehler::GroesseSchonSpalte {
+                    groesse: eintrag.name.clone(),
+                    tabelle: self.modell.auswahlname_oder_kennung(andere.auswahl),
                 });
             }
         }

@@ -2398,6 +2398,8 @@ fn lies_katalog<'a>(
     let katalog = gefaltet(name);
     let mut eintraege_: Vec<(String, Vec<Zellwert<'a>>)> = Vec::with_capacity(reihen.len());
     let mut gute = Vec::with_capacity(reihen.len());
+    // Die Namen der guten Zeilen: Eine doppelte findet sich ohne Suche durch alle.
+    let mut namen: HashSet<String> = HashSet::with_capacity(reihen.len());
     for reihe in reihen {
         // Der Name, den die Zeile wohl tragen sollte: Wer ihn wählt, meldet eine Folge.
         let gemeint = gefaltet(zeilenname::ohne_anfuehrungszeichen(
@@ -2406,7 +2408,7 @@ fn lies_katalog<'a>(
         .into_owned();
         let gelesen = lies_katalogzeile(reihe, &katalog, &spalten, bauer).and_then(|(z, werte)| {
             let gefalteter = gefaltet(z.name);
-            if eintraege_.iter().any(|(n, _)| *n == gefalteter) {
+            if namen.contains(gefalteter.as_ref()) {
                 return Err(roh(
                     z.stueck,
                     ModellFehler::DoppelteZeile {
@@ -2419,6 +2421,7 @@ fn lies_katalog<'a>(
         });
         match gelesen {
             Ok(eintrag) => {
+                namen.insert(eintrag.0.clone());
                 eintraege_.push(eintrag);
                 gute.push(*reihe);
             }
@@ -2433,6 +2436,9 @@ fn lies_katalog<'a>(
         match fehler {
             ModellFehler::DoppelteKatalogspalte { groesse, .. } => {
                 eintrag_in(text, groesse, 1).unwrap_or(name)
+            }
+            ModellFehler::GroesseSchonSpalte { groesse, .. } => {
+                eintrag_in(text, groesse, 0).unwrap_or(name)
             }
             _ => name,
         }

@@ -354,7 +354,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
     for entwurf in [
         Entwurf::Katalog {
             name: "Passfeder".to_owned(),
-            spalten: vec!["W".to_owned()],
+            spalten: vec!["fz".to_owned()],
             zeilen: vec![
                 ("A 8x7x32".to_owned(), vec!["1".to_owned()]),
                 ("B8".to_owned(), vec!["2".to_owned()]),
