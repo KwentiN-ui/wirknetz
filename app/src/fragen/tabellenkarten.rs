@@ -181,6 +181,8 @@ pub struct Tabellentext {
     zeilen: HashMap<String, Vec<String>>,
     /// Je Zeilenname die Größen, die nur diese Zeile verlangt (ohne was alle brauchen).
     braucht: HashMap<String, Vec<String>>,
+    /// Die Umrisse der Skizzen der Ebene (für die Skizzenplätze der Tabelle).
+    skizzenbilder: Arc<Vec<protokoll::WerkzeugInfo>>,
 }
 
 /// Eine Spalte, wie die Karte sie braucht.
@@ -194,6 +196,8 @@ struct Kartenspalte {
     einheit: String,
     /// Ob die Spalte eine Größe ist (sonst eine Tabelle).
     groesse: bool,
+    /// Ob die Spalte ein Skizzenplatz ist (die Zelle ist der Name einer Skizze).
+    skizze: bool,
     /// Beschreibung der Größe (steht vor dem Zeichen); leer ohne.
     beschreibung: String,
 }
@@ -227,6 +231,7 @@ pub(super) fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>
                         kurz: false,
                     })
                     .map(|l| {
+                        let bilder = Arc::new(l.skizzenbilder);
                         Arc::new(
                             l.tabellen
                                 .into_iter()
@@ -237,6 +242,7 @@ pub(super) fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>
                                         .map(|z| (z.name.clone(), z.braucht.clone()))
                                         .collect();
                                     let text = Tabellentext {
+                                        skizzenbilder: Arc::clone(&bilder),
                                         braucht,
                                         bestimmt_von: t.bestimmt_von,
                                         spalten: t
@@ -247,6 +253,10 @@ pub(super) fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>
                                                 groesse: matches!(
                                                     s.art,
                                                     protokoll::Spaltenart::Groesse
+                                                ),
+                                                skizze: matches!(
+                                                    s.art,
+                                                    protokoll::Spaltenart::Skizze(_)
                                                 ),
                                                 einheit: s.einheit,
                                                 beschreibung: s.beschreibung,
@@ -823,6 +833,26 @@ fn Zeilenwahl(
         })
         .unwrap_or_default();
     let eingaben_je_formel = nur_fuer.clone();
+    // Skizzenplätze: der Umriss der Skizze, die die gewählte Zeile wählt.
+    let skizzenvorschau: Vec<(String, String)> = gewaehlt
+        .as_ref()
+        .and_then(|z| text.zeilen.get(z.als_str().trim_matches('"')))
+        .map(|z| {
+            text.spalten
+                .iter()
+                .zip(z)
+                .filter(|(s, _)| s.skizze)
+                .filter_map(|(s, c)| {
+                    let name = c.trim().trim_matches('"');
+                    let w = text.skizzenbilder.iter().find(|w| w.name == name)?;
+                    Some((
+                        format!("{}: {name}", s.name),
+                        crate::bauen::varianten::umriss_pfad(&w.umriss),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let beschreibungen: Vec<(String, String)> = text
         .spalten
         .iter()
@@ -897,6 +927,14 @@ fn Zeilenwahl(
                 Zellenfelder { katalog: name_zelle.clone(), zeile: gewaehlt.as_ref().map(ToString::to_string).unwrap_or_default(), roh }
                 button { r#type: "button", class: "klein", onclick: move |_| bearbeite.set(None), {t!("fertig", "done")} }
             } else {
+                for (platz, d) in skizzenvorschau {
+                    div { key: "{platz}", class: "tabellenkarte-skizze", title: "{platz}",
+                        svg { class: "skizzenvorschau gross", view_box: "-1.1 -1.1 2.2 2.2", width: "72", height: "72",
+                            path { d, fill: "none", stroke: "currentColor", stroke_width: "0.06", stroke_linejoin: "round" }
+                        }
+                        span { class: "mono klein", "{platz}" }
+                    }
+                }
                 Wertetabelle { werte, gesucht_faehig: groessen, gesucht, beschreibungen, formel: formel.clone() }
                 for (g, wert) in formel {
                     if wert.is_some() && !eingaben_je_formel.is_empty() {

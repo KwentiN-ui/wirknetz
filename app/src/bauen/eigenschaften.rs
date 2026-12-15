@@ -643,6 +643,13 @@ fn Platzzeile(karte: Karte, teil: String, a: protokoll::Teilanschluss) -> Elemen
             td { "{a.beschreibung}" }
             td {
                 match &a.aussen {
+                    // Die Spalte einer Tabelle im Teil: man wählt dessen Zeile, nicht den Wert.
+                    None if a.spalte_von.is_some() => rsx! {
+                        span { class: "rest",
+                            title: t!("Der Wert folgt der gewählten Zeile der Tabelle; man bindet die Tabelle, nicht die Spalte.", "The value follows the picked row of the table; you bind the table, not the column."),
+                            {t!(format!("Spalte von ▦ {}", a.spalte_von.clone().unwrap_or_default()), format!("column of ▦ {}", a.spalte_von.clone().unwrap_or_default()))}
+                        }
+                    },
                     None => rsx! { span { class: "rest", {t!("offen", "open")} } },
                     Some(g) => rsx! {
                         "= " span { class: "name", "{g}" } " "
