@@ -780,6 +780,7 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 /* Variantentabellen in der Frage (V2 Teil B) */
 .tabellenkarten { display: flex; flex-direction: column; gap: 0.45rem; }
 .tabellenkarte { border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0.35rem 0.45rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.tabellenkarte.hervor { outline: 2px solid var(--akzent); outline-offset: 1px; transition: outline-color 0.3s; }
 .tabellenkarte.bestimmt { background: var(--flaeche); padding: 0.2rem 0.4rem; gap: 0.15rem; font-size: 11px; }
 .tabellenkarte.bestimmt .tabellenkarte-name { font-weight: 500; font-size: 11px; }
 .tabellenkarte.bestimmt .tabellenkarte-werte { font-size: 11px; }

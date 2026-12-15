@@ -327,6 +327,25 @@ fn use_zellenwerte(
     )
 }
 
+/// Die Kennung der Karte einer Tabelle im Dokument.
+fn karte_id(tabelle: &str) -> String {
+    let sauber: String = tabelle
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("wn-frage-tabelle-{sauber}")
+}
+
+/// Rollt zur Karte der Tabelle, hebt sie kurz hervor und setzt den Fokus in ihr
+/// Zeilenfeld (für „Zeile von … wählen“ aus „Was fehlt“).
+pub fn zeige_karte(tabelle: &str) {
+    let id = karte_id(tabelle);
+    let skript = format!(
+        "const k = document.getElementById('{id}'); if (k) {{ k.scrollIntoView({{block: 'center'}}); k.classList.add('hervor'); setTimeout(() => k.classList.remove('hervor'), 1600); const s = k.querySelector('select'); if (s) s.focus(); }}"
+    );
+    let _ = document::eval(&skript);
+}
+
 /// Die Karten aller Variantentabellen der Frage.
 #[component]
 pub fn Tabellenkarten(
@@ -436,7 +455,7 @@ fn Tabellenkarte(
             .map(|z| zellen(&text, z.trim_matches('"'), &gerechnet))
             .unwrap_or_default();
         return rsx! {
-            div { class: "tabellenkarte bestimmt",
+            div { class: "tabellenkarte bestimmt", id: karte_id(a.name.als_str()),
                 div { class: "tabellenkarte-kopf",
                     span { class: "tabellenkarte-name", "▦ {a.name}" }
                     if let Some(z) = &zeile {
@@ -467,7 +486,7 @@ fn Tabellenkarte(
     }
     let achsen = stand.frage.achsen.len();
     rsx! {
-        div { class: "tabellenkarte",
+        div { class: "tabellenkarte", id: karte_id(a.name.als_str()),
             div { class: "tabellenkarte-kopf",
                 span { class: "tabellenkarte-name", title: t!("Variantentabelle", "Variant table"), "▦ {a.name}" }
                 span { class: "tabellenkarte-zeilen leise", {zeilenzahl(a.zeilen.gesamt())} }
