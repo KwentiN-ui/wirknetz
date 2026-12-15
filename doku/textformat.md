@@ -478,6 +478,15 @@ variants Form: sketch Profil "Skizze des Trägers", k "Beiwert"
   `inertia_x(Profil, P)`); die Meldung nennt die Skizze.
 - Skizze und Platz lassen sich umbenennen; Zellen und Formeln folgen.
 
+**Streuende Zellen.** Eine Zahl in einer Zahlenspalte darf streuen: `210±5` (Abweichung in
+der Einheit der Zelle, sonst des Kopfs), `210±2%` oder, wie getippt, `210+-5`. Die Abweichung
+gilt nach oben und unten und ist nicht negativ. Wählt die Frage diese Zeile, streut die Größe
+wie unter `uncertain` (Band, Anteil, Nachweise „sicher“ oder „nur am Wert“); unter `range`
+gilt das je Zeile, und die Liste nennt je Nachweis, ob er über dem Band hält. Eine Größe
+unter `uncertain` in der Frage geht vor. `fixed Werkstoff` (der Name der Tabelle) schaltet die
+Streuung der Tabelle ab: Die Frage rechnet mit den Nennwerten. `±` hinter einer Formel und
+eine streuende Zelle in einer Spalte mit Formeln sind Fehler mit Korrektur.
+
 **Spaltengrößen gehören der Tabelle.** Nur die Zeile wird von außen gewählt; die Werte der
 Spalten folgen aus ihr und sind nicht einzeln setzbar:
 

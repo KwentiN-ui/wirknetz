@@ -537,6 +537,14 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Die Skizze „{neu}“ nehmen"),
             format!("Use the sketch “{neu}”")
         ),
+        Ersetzungsart::StreuungWeglassen => t!(
+            format!("Ohne Streuung: „{neu}“"),
+            format!("Without spread: “{neu}”")
+        ),
+        Ersetzungsart::StreuungOhneVorzeichen => t!(
+            format!("Ohne Vorzeichen: „{neu}“"),
+            format!("Without a sign: “{neu}”")
+        ),
         Ersetzungsart::TabelleBinden => t!(
             format!("Die Tabelle binden: „{neu}“"),
             format!("Bind the table: “{neu}”")

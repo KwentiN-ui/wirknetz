@@ -304,7 +304,7 @@ fn ist_zelle(wert: &str) -> bool {
     if wert.is_empty() || wert.contains([',', '#', '\n', '\r']) {
         return false;
     }
-    if ist_wert(wert) {
+    if ist_wert(wert) || ist_streuende_zahl(wert) {
         return true;
     }
     // Eine Formel: Jeder Name gilt als Größe; Funktionen der Werkzeuge (`area(Rohr)`)
@@ -318,6 +318,17 @@ fn ist_zelle(wert: &str) -> bool {
             crate::ausdruck::FormelFehler::UnbekannteFunktion { .. }
         ),
     }
+}
+
+/// Eine streuende Zahl `210±5`, `210±2%` oder `210+-5`: ein Wert, dann eine Abweichung als
+/// Zahl (mit `%` oder in einer Einheit); ob die Abweichung zulässig ist, sagt das Lesen.
+fn ist_streuende_zahl(wert: &str) -> bool {
+    let Some((links, rechts)) = wert.split_once('±').or_else(|| wert.split_once("+-")) else {
+        return false;
+    };
+    let (rechts, links) = (rechts.trim(), links.trim());
+    let zahl = rechts.strip_suffix('%').map_or(rechts, str::trim);
+    ist_wert(links) && ist_wert(zahl.trim_start_matches('-'))
 }
 
 /// Zahl der Zeichen von `text` zwischen zwei Bytes.

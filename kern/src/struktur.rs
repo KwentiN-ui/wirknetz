@@ -491,6 +491,7 @@ impl<'m> Struktur<'m> {
             bezug: frage.bezug.clone(),
             feste_wahlen,
             streuung: frage.streuung.clone(),
+            feste_tabellen: frage.feste_tabellen.clone(),
             beschneidende,
             ungenutzt,
             ziele,
@@ -985,6 +986,8 @@ pub struct Frage {
     /// Bekannte Größen, die um ihren Wert streuen (`uncertain` in der Frage), mit der
     /// Spanne, in der der wahre Wert liegen kann.
     streuung: Vec<Kastengroesse>,
+    /// Tabellen, deren Zellstreuung die Frage abschaltet (`fixed Werkstoff`).
+    feste_tabellen: Vec<AuswahlId>,
 }
 
 impl Frage {
@@ -1004,6 +1007,7 @@ impl Frage {
             bezug: None,
             feste_wahlen: Vec::new(),
             streuung: Vec::new(),
+            feste_tabellen: Vec::new(),
         }
     }
 
@@ -1056,6 +1060,18 @@ impl Frage {
     #[must_use]
     pub fn streuung(&self) -> &[Kastengroesse] {
         &self.streuung
+    }
+
+    /// Dieselbe Frage, in der die Zellen dieser Tabellen nicht streuen (`fixed Tabelle`):
+    /// Sie rechnet mit den Nennwerten der gewählten Zeile.
+    #[must_use]
+    pub fn mit_festen_tabellen(mut self, tabellen: impl IntoIterator<Item = AuswahlId>) -> Self {
+        let mut gesehen = HashSet::new();
+        self.feste_tabellen = tabellen
+            .into_iter()
+            .filter(|t| gesehen.insert(*t))
+            .collect();
+        self
     }
 
     /// Dieselbe Frage mit festen Wahlen; ersetzt frühere. Ein Fall, dessen Bedingung eine
@@ -1321,6 +1337,7 @@ pub struct GepruefteFrage<'m> {
     /// Was die Frage an Verläufen braucht: Teilnetze mit ihren Stufen.
     bedarf: crate::feld::Feldbedarf,
     streuung: Vec<Kastengroesse>,
+    feste_tabellen: Vec<AuswahlId>,
 }
 
 impl<'m> GepruefteFrage<'m> {
@@ -1372,6 +1389,12 @@ impl<'m> GepruefteFrage<'m> {
     #[must_use]
     pub fn streuung(&self) -> &[Kastengroesse] {
         &self.streuung
+    }
+
+    /// Die Tabellen, deren Zellen nicht streuen ([`Frage::mit_festen_tabellen`]).
+    #[must_use]
+    pub fn feste_tabellen(&self) -> &[AuswahlId] {
+        &self.feste_tabellen
     }
 
     /// Gesuchte Größen mit einem einzelnen Wert: ohne gesuchte Verläufe (`w(x)`), deren
@@ -1634,6 +1657,7 @@ impl<'m> GepruefteFrage<'m> {
             bezug: self.bezug.clone(),
             feste_wahlen: self.feste_wahlen.clone(),
             streuung: self.streuung.clone(),
+            feste_tabellen: self.feste_tabellen.clone(),
             beschneidende: self.beschneidende.clone(),
             ungenutzt: self.ungenutzt.clone(),
             ziele,
@@ -1752,6 +1776,7 @@ impl<'m> GepruefteFrage<'m> {
             bezug: self.bezug.clone(),
             feste_wahlen: Vec::new(),
             streuung: self.streuung.clone(),
+            feste_tabellen: self.feste_tabellen.clone(),
         }
         .mit_festen_wahlen(feste_wahlen);
         match struktur {

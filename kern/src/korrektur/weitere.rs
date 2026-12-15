@@ -406,6 +406,29 @@ impl Verzeichnis {
             .collect()
     }
 
+    /// Die Zelle an der Stelle ohne ihre Streuung: nur der Teil vor `±` oder `+-`.
+    pub(super) fn streuung_weglassen(&self, s: Stelle) -> Option<Korrektur> {
+        let (stueck, _) = self.stueck(s)?;
+        let i = stueck.find('±').or_else(|| stueck.find("+-"))?;
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::StreuungWeglassen,
+            stelle: s,
+            text: stueck[..i].trim().to_owned(),
+        })
+    }
+
+    /// Die Zelle an der Stelle mit einer Abweichung ohne Vorzeichen.
+    pub(super) fn streuung_ohne_vorzeichen(&self, s: Stelle) -> Option<Korrektur> {
+        let (stueck, _) = self.stueck(s)?;
+        let (links, ab) = stueck.split_once('±').or_else(|| stueck.split_once("+-"))?;
+        let positiv = ab.trim().trim_start_matches('-').trim();
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::StreuungOhneVorzeichen,
+            stelle: s,
+            text: format!("{}±{positiv}", links.trim()),
+        })
+    }
+
     /// Das Glied an der Stelle durch `neu` ersetzen.
     pub(super) fn glied_ersetzen(&self, s: Stelle, neu: String) -> Option<Korrektur> {
         let ((von, bis), _) = self.glied_an(s)?;

@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 use std::fmt::Write;
 
-use super::{Groesse, Inhalt, Katalog, Kette, Modell, Skizzenplatz, Wertemenge};
+use super::{Groesse, Inhalt, Katalog, Kette, Modell, Skizzenplatz, Streuart, Wertemenge};
 use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
 use crate::id::{AuswahlId, Ebene, GroesseId, GruppenId, Kennung};
@@ -546,7 +546,18 @@ impl<E: Ebene> Modell<E> {
         });
         let in_kopfeinheit = |w: f64| zahl(umrechnung.map_or(w, |u| u.wert(w)));
         match &self.bloecke.get(*block)?.inhalt {
-            Inhalt::Katalogspalte { werte, .. } => werte.get(nummer).map(|w| in_kopfeinheit(*w)),
+            Inhalt::Katalogspalte { werte, .. } => {
+                let wert = in_kopfeinheit(*werte.get(nummer)?);
+                Some(match katalog.streuung(spalte, nummer) {
+                    None => wert,
+                    // Eine Abweichung ist ein Unterschied: sie rechnet ohne Verschiebung um.
+                    Some(Streuart::Absolut(d)) => {
+                        let d = umrechnung.map_or(d, |u| u.wert(d) - u.wert(0.0));
+                        format!("{wert}±{}", zahl(d))
+                    }
+                    Some(Streuart::Prozent(p)) => format!("{wert}±{}%", zahl(p)),
+                })
+            }
             // Eine Spalte mit Formeln: der Fall dieser Zeile.
             Inhalt::Faelle(faelle) => {
                 let fall = faelle.faelle().iter().find(|f| {

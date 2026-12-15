@@ -501,6 +501,11 @@ pub struct Nachweisstand {
     /// Verletzung ohne Einheit, positiv heißt verletzt: `ln` der Auslastung oder
     /// `(links - rechts) / max(|links|, |rechts|)`. `None`, wenn nicht bewertbar.
     pub verletzung: Option<f64>,
+    /// Ob der Nachweis auch über dem Band der unsicheren Größen der Kombination hält
+    /// (`uncertain` oder streuende Zellen der gewählten Zeilen, `210±5`): `Some(true)` hält
+    /// im ganzen Band, `Some(false)` hält nur am Nennwert oder gar nicht. `None` ohne
+    /// unsichere Größen oder wenn das Band nicht zu rechnen war.
+    pub sicher: Option<bool>,
 }
 
 impl Nachweisstand {
@@ -1196,6 +1201,29 @@ impl<'m> Variantensuche<'m> {
     }
 }
 
+/// Trägt je Nachweis ein, ob er über dem Band der unsicheren Größen der Kombination hält.
+/// Ohne unsichere Größen rechnet das nichts.
+fn sicherheit_im_band(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    nachweise: &mut [Nachweisstand],
+) {
+    if crate::unschaerfe::Unsichere::der_frage(frage, belegung, None)
+        .kasten
+        .is_empty()
+    {
+        return;
+    }
+    let Ok(antwort) = crate::unschaerfe::unschaerfe(frage, belegung) else {
+        return;
+    };
+    for n in nachweise {
+        n.sicher = antwort
+            .zustand(n.block)
+            .map(|z| z == crate::unschaerfe::Bandzustand::HaeltImBand);
+    }
+}
+
 /// Der Stand aus den Lösungen, eine je Auslegungsfall (die erste ist der Arbeitspunkt):
 /// Werte, Fälle und Ziel im ersten, je Nachweis der Fall mit der größten Verletzung.
 fn stand_aus(
@@ -1222,6 +1250,7 @@ fn stand_aus(
                 wert,
                 auslegungsfall: fall,
                 verletzung,
+                sicher: None,
             };
             match nachweise.get_mut(k) {
                 None => nachweise.push(neu),
@@ -1238,6 +1267,7 @@ fn stand_aus(
             }
         }
     }
+    sicherheit_im_band(frage, &erste.belegung(), &mut nachweise);
     let ziel = match ziel {
         Some(z) => Some(
             werte

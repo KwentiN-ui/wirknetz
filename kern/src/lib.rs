@@ -156,9 +156,9 @@ pub use modell::zeit::{Anfangswert, Spannenfehler, Zeitspanne};
 pub use modell::{
     Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt, Beispielwert,
     Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Kette, Modell, ModellBauer,
-    ModellFehler, Nutzer, Punkt, Rand, Skizzenplatz, Spalteninhalt, StaerkePort, TOLERANZ_MENGE,
-    TeilKnoten, Uebergabe, Uebergaben, Uebergeben, Wertart, Wertemenge, Wissensform, Zeilenwahl,
-    Zelle, Zellenart, katalogspalte_name,
+    ModellFehler, Nutzer, Punkt, Rand, Skizzenplatz, Spalteninhalt, StaerkePort, Streuart,
+    TOLERANZ_MENGE, TeilKnoten, Uebergabe, Uebergaben, Uebergeben, Wertart, Wertemenge,
+    Wissensform, Zeilenwahl, Zelle, Zellenart, katalogspalte_name,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,

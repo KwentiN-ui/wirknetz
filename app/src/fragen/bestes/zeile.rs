@@ -44,6 +44,7 @@ pub fn als_varianten(a: &BestesAntwort) -> Variantenantwort {
                 auslegungsfall: fall(&n.auslegungsfall),
                 verletzung: None,
                 haelt: haelt(n.wert),
+                sicher: None,
             })
             .collect(),
         ziel: Some(v.ziel_nachher),

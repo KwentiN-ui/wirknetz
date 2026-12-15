@@ -452,6 +452,7 @@ impl Modell {
                         .map(|(g, b)| (g.auf(), b.auf()))
                         .collect(),
                     einheiten: k.einheiten,
+                    streuungen: k.streuungen,
                 })
                 .collect(),
             ketten: self
