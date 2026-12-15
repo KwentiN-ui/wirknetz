@@ -132,7 +132,8 @@ impl dienst::Ablage for OhneAblage {
 
 /// Im Bild der Ebene ist jede Tabelle ein Knoten: Die äußere hat eine Linie zu jeder
 /// Tabelle in ihren Spalten, eine Tabelle mit Formeln eine zu jeder Größe ihrer Zellen;
-/// der Fallblock einer Formelspalte steht nicht für sich.
+/// der Fallblock einer Formelspalte steht nicht für sich; Spaltengrößen haben keinen
+/// eigenen Knoten, Linien zu ihnen enden an der Tabelle.
 #[test]
 fn tabellen_im_bild_der_ebene() {
     use protokoll::{
@@ -192,9 +193,16 @@ fn tabellen_im_bild_der_ebene() {
             "tabelle:Werkstoff",
             Verbindungsart::Wahl,
         ),
-        ("tabelle:Form", "t", Verbindungsart::Port),
-        ("tabelle:Form", "A", Verbindungsart::Spalte),
+        ("tabelle:Form", "tabelle:Ausführung", Verbindungsart::Port),
+        ("block:Last", "tabelle:Form", Verbindungsart::Port),
     ] {
         assert!(linien.contains(&(a, b, &art)), "{a} – {b}: {linien:?}");
+    }
+    // Die Spaltengrößen sind Ausgänge ihrer Tabelle, keine eigenen Knoten.
+    for spalte in ["A", "Re", "t"] {
+        assert!(
+            !namen.iter().any(|n| n == spalte),
+            "Knoten für Spaltengröße {spalte}: {namen:?}"
+        );
     }
 }
