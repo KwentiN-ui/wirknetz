@@ -45,7 +45,12 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen vier Ansichten derselben D
   Formats zum Einfügen. Gespeichert wird nach einer Tipp-Pause, sobald der Text keinen
   eigenen Fehler mehr hat.
 - **Punkte**: eine Tabelle mit den Größen als Zeilen und den Punkten des Modells als
-  Spalten. Zellen, Zeilen und Spalten lassen sich direkt ändern.
+  Spalten. Zellen, Zeilen und Spalten lassen sich direkt ändern. Die Größen einer
+  Variantentabelle (ihre Spalten) stehen hier nicht als Zeilen: Ein Punkt wählt nur die Zeile
+  der Tabelle, und der Pfeil ▸ an der Tabelle klappt die Werte dieser Zeile je Punkt auf
+  (nur lesen; ein Klick darauf öffnet die Tabelle in den Varianten). Eingaben, die nur manche
+  Zeilen brauchen (etwa `d` für den Kreis), sind in Punkten grau, deren Zeile sie nicht
+  braucht.
 - **Varianten**: die Variantentabellen der Ebene (Werkstoffe, Formen, Normteile). Eine Zeile
   ist eine Variante, eine Zelle eine Zahl, eine Formel (`area(Rohr)`) oder die Zeile einer
   anderen Tabelle. **+ Variantentabelle** legt eine an, **+ Spalte** nimmt eine Größe oder eine

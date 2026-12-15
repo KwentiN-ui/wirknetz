@@ -351,6 +351,7 @@ mod tests {
                 .collect(),
             folgt: Vec::new(),
             verbunden: Vec::new(),
+            nicht_gebraucht: Vec::new(),
         }
     }
 

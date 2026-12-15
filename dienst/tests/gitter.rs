@@ -520,3 +520,28 @@ fn leere_zelle_zeigt_was_aus_dem_punkt_folgt() {
     assert!((w - 50.0).abs() < 1e-9, "{w}");
     assert_eq!(sig.folgt.get(1).copied().flatten(), None);
 }
+
+/// R2: Die Größe einer Spalte steht nicht im Gitter (die Tabelle gehört ihr), und Größen,
+/// die nur manche Zeilen brauchen, sind in Punkten grau, deren Zeile sie nicht braucht.
+#[test]
+fn spaltengroessen_sind_keine_zeilen_und_eingaben_je_zeile_grau() {
+    let modell = "quantity d [mm] 0.. \"Durchmesser\"\nquantity b [mm] 0.. \"Breite\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity m [kg] 0.. \"Masse\"\n\nvariants Werkstoff: rho [kg/m^3] 0.. \"Dichte\"\n    Stahl: 7850\n    Alu: 2700\n\nvariants Form: k [1] 0.. \"Beiwert\", F [mm^2] 0.. \"Fläche\"\n    Kreis: 1, pi*d^2/4\n    Quadrat: 2, b^2\n\nblock Masse: m = rho*F*1[m]\n\npoint P1: Werkstoff = Stahl, Form = Kreis, d = 10[mm]\npoint P2: Werkstoff = Alu, Form = Quadrat, b = 8[mm]\n";
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(modell.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let g = gitter(&ord);
+    let namen: Vec<&str> = g.zeilen.iter().map(|z| z.art.name()).collect();
+    assert!(!namen.contains(&"rho") && !namen.contains(&"k") && !namen.contains(&"F"));
+    assert!(namen.contains(&"d") && namen.contains(&"Werkstoff") && namen.contains(&"Form"));
+    let grau = |n: &str| {
+        g.zeilen
+            .iter()
+            .find(|z| z.art.name() == n)
+            .unwrap()
+            .nicht_gebraucht
+            .clone()
+    };
+    assert_eq!(grau("d"), vec![false, true]);
+    assert_eq!(grau("b"), vec![true, false]);
+}
