@@ -201,6 +201,21 @@ fn tabellen<E: Ebene>(
 }
 
 impl Bestand {
+    /// Die gerechneten Werte von Größen, die Formelspalten einer Variantentabelle sind, für
+    /// die Zeilen, die `frage` wählt: dieselbe Frage ohne Spanne mit `groessen` als einzigen
+    /// Gesuchten. Nur die mit Zahl; jeder Wert in der Einheit seiner Größe. Für die Karten
+    /// der Tabellen in der Frage (Formelzelle mit ihrem Wert).
+    ///
+    /// # Errors
+    /// Unbekanntes Modell oder die Frage scheitert.
+    pub fn zellenwerte(
+        &self,
+        frage: &protokoll::Frage,
+        groessen: &[protokoll::GroesseName],
+    ) -> Result<Vec<(protokoll::GroesseName, f64)>, protokoll::FrageFehler> {
+        self.stationaer_loesen(frage, groessen)
+    }
+
     /// Die Variantentabellen einer Ebene, wie sie im Text stehen.
     ///
     /// # Errors

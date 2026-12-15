@@ -23,7 +23,7 @@ gesucht, bekannt oder Nachweis auf.
 ![Bauen im Bild](bilder/02_bauen_ebene.png)
 
 Links steht der **Aufbau** der Datei: oberste Ebene, Teile, Bausteine, Werkzeuge (etwa
-Skizzen) und gespeicherte Fragen. In der Mitte stehen drei Ansichten derselben Datei:
+Skizzen) und gespeicherte Fragen. In der Mitte stehen vier Ansichten derselben Datei:
 
 - **Ebene**: das Bild des Modells. Größen sind runde Kästen, Blöcke eckige, Nachweise
   farbig, Teile zeigen das Symbol ihres Bausteins. Gebaut wird mit Gesten:
@@ -45,8 +45,19 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen drei Ansichten derselben D
   Formats zum Einfügen. Gespeichert wird nach einer Tipp-Pause, sobald der Text keinen
   eigenen Fehler mehr hat.
 - **Punkte**: eine Tabelle mit den Größen als Zeilen und den Punkten des Modells als
-  Spalten. Darunter stehen die Kataloge mit ihren Zeilen. Zellen, Zeilen und Spalten lassen
-  sich direkt ändern.
+  Spalten. Zellen, Zeilen und Spalten lassen sich direkt ändern.
+- **Varianten**: die Variantentabellen der Ebene (Werkstoffe, Formen, Normteile). Eine Zeile
+  ist eine Variante, eine Zelle eine Zahl, eine Formel (`area(Rohr)`) oder die Zeile einer
+  anderen Tabelle. **+ Variantentabelle** legt eine an, **+ Spalte** nimmt eine Größe oder eine
+  andere Tabelle als Spalte dazu (die Zellen einer Tabellenspalte sind Auswahllisten),
+  **aus Zwischenablage …** fügt einen Block aus Excel ein, mit Zeilennamen in der ersten
+  Spalte. Ein Doppelklick auf die Einheit im Spaltenkopf rechnet die Spalte um; Zeilen
+  ordnet man durch Ziehen am Namen. Die Spalte „braucht“ nennt je Zeile die Größen, die nur
+  diese Variante verlangt. Im Bild der Ebene steht jede Tabelle als ein Knoten mit der Zeile
+  des Arbeitspunkts; ein Doppelklick darauf öffnet den Reiter.
+  Mehrere gewählte Größen werden über **Zu Parametersatz machen** (Kontextmenü oder
+  Eigenschaften) zu einer neuen Tabelle: Ihre Werte im Punkt bilden die erste Zeile, und der
+  Punkt wählt sie.
 
 Der Reiter **Bibliothek** links zeigt alle Bausteine zum Einsetzen (ins Bild ziehen oder
 Doppelklick): zuerst die mitgelieferte **Standardbibliothek** (`@std`), dann jede eigene
@@ -130,11 +141,13 @@ Eine bekannte Größe kann statt eines Werts einen **Bereich** bekommen (Rolle �
 Bereich“). wirknetz sucht dann die schlechteste Stelle jedes Nachweises im ganzen Bereich.
 „dorthin“ setzt den Arbeitspunkt an diese Stelle.
 
-### Kataloge und ganze Zahlen
+### Variantentabellen und ganze Zahlen
 
-Hat eine Frage einen Katalog (Werkstoff, Normteil), rechnet wirknetz jede Zeile durch und
-zeigt das Ergebnis je Zeile samt der ersten Zeile, die alle Nachweise erfüllt, oder man
-wählt eine Zeile fest. Größen, die nur ganze Werte oder
+Links unter **Varianten** hat jede Tabelle eine Karte. Mit der Rolle **bekannt** wählt man
+eine Zeile und sieht ihre Werte (Formelzellen mit ihrem gerechneten Wert); eine Tabelle, die
+als Spalte einer anderen steht, ist durch deren Zeile bestimmt und nur zu lesen. Lässt man
+wirknetz die Zeilen durchrechnen, zeigt die Antwort das Ergebnis je Zeile samt der ersten
+Zeile, die alle Nachweise erfüllt. Größen, die nur ganze Werte oder
 Werte einer Reihe annehmen, rechnet die Antwort stetig und nennt die Nachbarn.
 
 ### Frühe Auslegung

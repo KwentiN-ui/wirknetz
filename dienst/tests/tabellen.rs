@@ -235,3 +235,33 @@ fn braucht_nennt_je_zeile_die_groessen_der_formelzellen() {
         "{t:?}"
     );
 }
+
+#[test]
+fn tabelle_als_spalte_nimmt_den_punkten_ihre_eigene_wahl() {
+    let speicher = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(MODELL.to_owned()))],
+        Box::new(speicher.clone()),
+    );
+    let r = aendere(
+        &ord,
+        Katalogaenderung::SpalteAnlegen {
+            katalog: "Werkstoff".to_owned(),
+            groesse: "Schmierung".to_owned(),
+            werte: vec!["Fett".to_owned(); 2],
+        },
+    );
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    let neu = speicher.0.lock().unwrap().get(&p("m.wn")).cloned().unwrap();
+    let l = tabellen(&ord);
+    let w = l.tabellen.iter().find(|t| t.name == "Werkstoff").unwrap();
+    assert!(
+        matches!(&w.spalten[2].art, Spaltenart::Tabelle(z) if z == &["Fett", "Oel"]),
+        "{neu}"
+    );
+    let s = l.tabellen.iter().find(|t| t.name == "Schmierung").unwrap();
+    assert_eq!(s.bestimmt_von.as_deref(), Some("Werkstoff"), "{neu}");
+    let punkt = neu.lines().find(|z| z.starts_with("point")).unwrap();
+    assert!(!punkt.contains("Schmierung"), "{punkt}");
+    assert!(punkt.contains("Werkstoff = S355"), "{punkt}");
+}
