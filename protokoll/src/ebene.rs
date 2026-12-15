@@ -174,6 +174,10 @@ pub struct WerkzeugInfo {
     /// Umriss als Vorschau: Linienzüge im Feld −1..1 (y nach unten, Seitenverhältnis
     /// erhalten), ohne Hilfslinien.
     pub umriss: Vec<Vec<[f64; 2]>>,
+    /// Im Bild einer Frage: Die Skizze steht an einem Skizzenplatz, aber keine gewählte Zeile
+    /// wählt sie (abgeblendet zeichnen).
+    #[serde(default)]
+    pub abgeblendet: bool,
 }
 
 /// Ein Element der Ebene.

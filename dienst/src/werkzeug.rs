@@ -101,6 +101,7 @@ pub(crate) fn knoteninfo(modell: &Modell, eintrag: &Werkzeugeintrag) -> protokol
             .as_ref()
             .map(|b| b.jetzt().to_owned()),
         umriss,
+        abgeblendet: false,
     }
 }
 

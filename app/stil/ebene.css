@@ -79,6 +79,8 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg .symbol .symbol-text { fill: var(--strich); stroke: none; }
 .ebene-svg text.symbol-name { font-size: 11px; fill: var(--strich); }
 .ebene-svg .werkzeug-knoten rect { fill: var(--grund-2); stroke: var(--leise); }
+.ebene-svg .knoten.werkzeug.frage-nicht { opacity: 0.4; }
+.ebene-svg .knoten.werkzeug.frage-nicht .werkzeug-knoten rect { stroke-dasharray: 4 3; }
 .ebene-svg .werkzeug-umriss { fill: none; stroke: var(--strich); stroke-width: 1.4; }
 
 .ebene-svg .knoten .anfasser { fill: var(--grund); stroke: var(--akzent); stroke-width: 1.5; }

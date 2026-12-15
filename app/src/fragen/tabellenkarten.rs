@@ -833,7 +833,14 @@ fn Zeilenwahl(
         })
         .unwrap_or_default();
     let eingaben_je_formel = nur_fuer.clone();
-    // Skizzenplätze: der Umriss der Skizze, die die gewählte Zeile wählt.
+    // Skizzenplätze: der Umriss der Skizze, die die gewählte Zeile wählt (Beschreibung und
+    // Name des Platzes stehen dort, nicht noch einmal in den Werten).
+    let skizzenplaetze: Vec<String> = text
+        .spalten
+        .iter()
+        .filter(|s| s.skizze)
+        .map(|s| s.name.clone())
+        .collect();
     let skizzenvorschau: Vec<(String, String)> = gewaehlt
         .as_ref()
         .and_then(|z| text.zeilen.get(z.als_str().trim_matches('"')))
@@ -845,8 +852,13 @@ fn Zeilenwahl(
                 .filter_map(|(s, c)| {
                     let name = c.trim().trim_matches('"');
                     let w = text.skizzenbilder.iter().find(|w| w.name == name)?;
+                    let titel = if s.beschreibung.is_empty() {
+                        s.name.clone()
+                    } else {
+                        s.beschreibung.clone()
+                    };
                     Some((
-                        format!("{}: {name}", s.name),
+                        format!("{titel}: {name}"),
                         crate::bauen::varianten::umriss_pfad(&w.umriss),
                     ))
                 })
@@ -935,7 +947,7 @@ fn Zeilenwahl(
                         span { class: "mono klein", "{platz}" }
                     }
                 }
-                Wertetabelle { werte, gesucht_faehig: groessen, gesucht, beschreibungen, formel: formel.clone() }
+                Wertetabelle { werte: werte.into_iter().filter(|(n, _, _)| !skizzenplaetze.contains(n)).collect(), gesucht_faehig: groessen, gesucht, beschreibungen, formel: formel.clone() }
                 for (g, wert) in formel {
                     if wert.is_some() && !eingaben_je_formel.is_empty() {
                         span { key: "{g}", class: "leise klein",

@@ -532,3 +532,57 @@ fn platz_einer_spalte_nennt_die_tabelle_im_teil() {
         .unwrap();
     assert_eq!(platz.spalte_von.as_deref(), Some("Reihe"));
 }
+
+/// Im Bild einer Frage mit fester Form sind die nicht gewählten Skizzen abgeblendet; ihre
+/// Fälle stehen nicht unter „Fälle“ der Antwort (sie gehören dem Skizzenplatz).
+#[test]
+fn nicht_gewaehlte_skizzen_sind_im_bild_der_frage_abgeblendet() {
+    use protokoll::{EbenenAnfrage, Ebenenelement, Ebeneninhalt, Wahl};
+    let text = include_str!("../../modelle/kragarm_formen.wn");
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let frage = protokoll::Frage {
+        wahlen: vec![Wahl {
+            auswahl: protokoll::AuswahlName::neu("Form"),
+            zeile: protokoll::ZeilenName::neu("Rohr"),
+        }],
+        ..protokoll::Frage::leer(protokoll::ModellName::neu("m"))
+    };
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: Some(frage),
+            um: None,
+            punkt: None,
+            eingeklappt: Vec::new(),
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(l) = bild.inhalt else {
+        panic!("keine Lage");
+    };
+    let abgeblendet: Vec<(String, bool)> = l
+        .knoten
+        .iter()
+        .filter_map(|k| match &k.element {
+            Ebenenelement::Werkzeug(w) => Some((w.name.clone(), w.abgeblendet)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        abgeblendet.contains(&("Rohr".to_owned(), false)),
+        "{abgeblendet:?}"
+    );
+    assert!(
+        abgeblendet.contains(&("Rechteck".to_owned(), true)),
+        "{abgeblendet:?}"
+    );
+    assert!(
+        abgeblendet.contains(&("Kreis".to_owned(), true)),
+        "{abgeblendet:?}"
+    );
+}

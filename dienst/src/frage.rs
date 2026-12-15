@@ -1036,6 +1036,15 @@ impl<'g> Uebersetzer<'g> {
         let Blockkennung::Modell(id) = block else {
             return false;
         };
+        // Die Fälle, in die ein Skizzenplatz aufgelöst ist, gehören der Tabelle.
+        if self
+            .modell()
+            .skizzenplaetze()
+            .iter()
+            .any(|p| p.bloecke().contains(&id))
+        {
+            return true;
+        }
         let Some(b) = self.modell().block(id) else {
             return false;
         };

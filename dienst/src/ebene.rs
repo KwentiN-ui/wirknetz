@@ -520,7 +520,7 @@ fn auswahl_hoehe(spalten: Option<usize>) -> f64 {
 }
 
 /// Trägt in die Auswahlen der Lage die Zeilen ein, die eine Frage wählt.
-fn zeilen_der_frage(wahlen: &[protokoll::Wahl], inhalt: &mut Ebeneninhalt) {
+fn zeilen_der_frage(modell: &Modell, wahlen: &[protokoll::Wahl], inhalt: &mut Ebeneninhalt) {
     let Ebeneninhalt::Lage(lage) = inhalt else {
         return;
     };
@@ -529,6 +529,37 @@ fn zeilen_der_frage(wahlen: &[protokoll::Wahl], inhalt: &mut Ebeneninhalt) {
             && let Some(w) = wahlen.iter().find(|w| w.auswahl == info.name)
         {
             info.am_punkt = Some(w.zeile.clone());
+        }
+    }
+    // Skizzen an einem Skizzenplatz, die keine gewählte Zeile wählt, werden abgeblendet.
+    let mut gewaehlt: Vec<&str> = Vec::new();
+    let mut platzskizzen: Vec<&str> = Vec::new();
+    for p in modell.skizzenplaetze() {
+        platzskizzen.extend(p.skizzen().iter().map(String::as_str));
+        let Some(auswahl) = modell.auswahl(p.auswahl()) else {
+            continue;
+        };
+        let Some(w) = wahlen
+            .iter()
+            .find(|w| w.auswahl.als_str() == auswahl.name())
+        else {
+            // Ohne gewählte Zeile bleibt jede Skizze des Platzes im Spiel.
+            gewaehlt.extend(p.skizzen().iter().map(String::as_str));
+            continue;
+        };
+        let zeile = (0..auswahl.zeilen().len()).find(|&i| {
+            auswahl
+                .zeilenname(i)
+                .is_some_and(|n| n == w.zeile.als_str())
+        });
+        if let Some(s) = zeile.and_then(|i| p.skizzen().get(i)) {
+            gewaehlt.push(s.as_str());
+        }
+    }
+    for k in &mut lage.knoten {
+        if let Ebenenelement::Werkzeug(w) = &mut k.element {
+            w.abgeblendet =
+                platzskizzen.contains(&w.name.as_str()) && !gewaehlt.contains(&w.name.as_str());
         }
     }
 }
@@ -1973,7 +2004,7 @@ impl Bestand {
                 match &anfrage.frage {
                     None => zeilen_am_punkt(modell, anfrage.punkt.as_ref(), &mut inhalt),
                     // Im Bild einer Frage: die Zeilen, die die Frage wählt.
-                    Some(f) => zeilen_der_frage(&f.wahlen, &mut inhalt),
+                    Some(f) => zeilen_der_frage(modell, &f.wahlen, &mut inhalt),
                 }
                 let am_punkt = match (&anfrage.frage, &anfrage.punkt) {
                     (None, Some(p)) => self.kurzstatus(
