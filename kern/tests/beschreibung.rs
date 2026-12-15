@@ -316,28 +316,31 @@ const INHALT: &str = "quantity a [1] 0..\n\
                       quantity s [m]\n\
                       quantity fF [1]\n\
                       quantity q [1]\n\
-                      quantity K [1]\n\
-                      quantity KHb [1]\n\
-                      variants Werkstoff\n    S235\n    S355\n\
-                      variants Qualitaet: K, KHb\n  \
-                        Q8:  90,  1.5\n  \
-                        Q10: 174, 1.7\n\
+                      \n\
+                      \n\
+                      variants Werkstoff\n\
+                      \x20   S235\n\
+                      \x20   S355\n\
+                      variants Qualitaet: K [1], KHb [1]\n\
+                      \x20 Q8:  90,  1.5\n\
+                      \x20 Q10: 174, 1.7\n\
                       block Ahnung: depends a, b\n\
                       block Waage: balance a | b, c\n\
                       block Stark: scaling a * b^-0.5\n\
                       block Gl: a = b*c\n\
                       block Un: a <= 2*c\n\
-                      cases S:\n  \
-                        if a < 1: b = 0\n  \
-                        if Werkstoff is S355: b = 1\n  \
-                        else: b = 10\n\
-                      steps Lastfaktor: fF over q per Qualitaet\n  \
-                        per:      Q8,   Q10\n  \
-                        upto 100: 2.95, 3.22\n  \
-                        else:   1.59, 1.67\n\
-                      curve Feder: F over s\n  \
-                        0:    0\n  \
-                        0.01: 120\n";
+                      cases S:\n\
+                      \x20 if a < 1: b = 0\n\
+                      \x20 if Werkstoff is S355: b = 1\n\
+                      \x20 else: b = 10\n\
+                      steps Lastfaktor: fF over q per Qualitaet\n\
+                      \x20 per:      Q8,   Q10\n\
+                      \x20 upto 100: 2.95, 3.22\n\
+                      \x20 else:   1.59, 1.67\n\
+                      curve Feder: F over s\n\
+                      \x20 0:    0\n\
+                      \x20 0.01: 120\n\
+";
 
 #[test]
 fn abnahme_5_alle_formen_wie_im_modell() {

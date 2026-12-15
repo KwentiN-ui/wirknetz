@@ -173,8 +173,12 @@ fn einfluss_durch_die_formelzelle() {
 /// Eine Zahl in einer Spalte mit Formeln gilt in der Einheit des Kopfs.
 #[test]
 fn zahl_neben_formeln_gilt_in_der_kopfeinheit() {
-    let text = "quantity b [mm] 0..\nquantity A [mm^2] 0..\n\
-                variants Form: A [cm^2]\n    Quadrat: b^2\n    Fest: 5\n";
+    let text = "quantity b [mm] 0..\n\
+                \n\
+                variants Form: A [cm^2] 0..\n\
+                \x20   Quadrat: b^2\n\
+                \x20   Fest: 5\n\
+";
     let b = Bestand::aus_quellen([(ModellName::neu("t"), Quelle::Text(text.into()))]);
     let frage = |zeile: &str, bekannt: Vec<Eintrag>| Frage {
         modell: ModellName::neu("t"),
@@ -199,11 +203,11 @@ fn zahl_neben_formeln_gilt_in_der_kopfeinheit() {
         achsen: Vec::new(),
     };
     let a = b.frage(&frage("Fest", vec![])).unwrap();
-    assert!(relativ(wert(&a, "A"), 500.0) < 1e-12, "{}", wert(&a, "A"));
+    assert!(relativ(wert(&a, "A"), 5.0) < 1e-12, "{}", wert(&a, "A"));
     let bekannt = vec![Eintrag {
         groesse: GroesseName::neu("b"),
         rolle: Rolle::Bekannt("30".into()),
     }];
     let a = b.frage(&frage("Quadrat", bekannt)).unwrap();
-    assert!(relativ(wert(&a, "A"), 900.0) < 1e-12, "{}", wert(&a, "A"));
+    assert!(relativ(wert(&a, "A"), 9.0) < 1e-12, "{}", wert(&a, "A"));
 }

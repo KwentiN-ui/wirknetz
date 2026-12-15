@@ -372,20 +372,19 @@ fn datei_eines_nutze() {
 
 #[test]
 fn auswahl_wert_und_katalog_eines_bausteins() {
-    let bibliothek = "\
-component Traeger
-    quantity sig_y [Pa] 0.. \"Streckgrenze\"
-    quantity k [1] 0.. \"Zuschlag\"
-    variants Guete
-        fein
-        grob
-    variants Werkstoff: sig_y
-        S235: 235e6
-        S355: 355e6
-    cases Zuschlag:
-        if Guete is fein: k = 1
-        else: k = 2
-end
+    let bibliothek = "component Traeger\n\
+\n\
+\x20   quantity k [1] 0.. \"Zuschlag\"\n\
+\x20   variants Guete\n\
+\x20       fein\n\
+\x20       grob\n\
+\x20   variants Werkstoff: sig_y [Pa] 0.. \"Streckgrenze\"\n\
+\x20       S235: 235e6\n\
+\x20       S355: 355e6\n\
+\x20   cases Zuschlag:\n\
+\x20       if Guete is fein: k = 1\n\
+\x20       else: k = 2\n\
+end\n\
 ";
     let nutzer = "\
 import \"traeger.wn\": *

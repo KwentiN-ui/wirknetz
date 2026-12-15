@@ -127,7 +127,7 @@ fn unfertige_formel_am_dateiende_und_im_baustein() {
     assert_eq!(v.ersetzt.laenge, 0);
     let groessen = von_art(&v, Vorschlagsart::Groesse);
     assert_eq!(groessen.first(), Some(&"Q"));
-    assert_eq!(groessen.last(), Some(&"K"));
+    assert_eq!(groessen.last(), Some(&"preis"));
     assert_eq!(groessen.len(), 38);
     let m = v.liste.iter().find(|v| v.text == "M").unwrap();
     assert_eq!(m.beschreibung.as_deref(), Some("Biegemoment"));

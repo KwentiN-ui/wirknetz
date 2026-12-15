@@ -496,7 +496,7 @@ fn ablehnungen_nennen_alle_hindernisse() {
             .all(|h| matches!(h, Umbauhindernis::VerweisInTeil { stelle } if stelle.zeile == 82))
     );
     // Ein Katalog über die Grenze.
-    let text = "quantity p [1]\nquantity x [1]\nvariants Sorte: p\n    a: 1\n    b: 2\nblock R: x = 2*p\npoint P: Sorte = a\n";
+    let text = "\nquantity x [1]\nvariants Sorte: p [1]\n    a: 1\n    b: 2\nblock R: x = 2*p\npoint P: Sorte = a\n";
     let q = Quelltext::lies(text);
     assert!(q.modell().fehler.is_empty(), "{:?}", q.modell().fehler);
     let liste =

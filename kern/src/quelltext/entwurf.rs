@@ -34,6 +34,46 @@ impl Quelltext {
         self.fuege_entwurf_ein_aus(ebene, entwurf, true)
     }
 
+    /// Die Einträge für den Kopf einer neuen Tabelle, wenn einige Spalten Größen der Ebene
+    /// ohne Einheit nennen: statt des Namens die Zeile `quantity` der Größe (ohne das Wort)
+    /// und die Namen dieser Größen. `None`, wenn keine Spalte so eine Größe ist.
+    fn kopf_aus_groessen(
+        &self,
+        ebene: Option<&str>,
+        spalten: &[String],
+    ) -> Option<(Vec<String>, Vec<String>)> {
+        let mut alte = Vec::new();
+        let neu: Vec<String> = spalten
+            .iter()
+            .map(|eintrag| {
+                let eintrag = eintrag.trim();
+                let (name, einheit) = crate::lesen::tabellenspalte(eintrag);
+                if einheit.is_some() {
+                    return eintrag.to_owned();
+                }
+                let rest = self
+                    .finde(Elementart::Groesse, name, ebene)
+                    .and_then(|p| self.stuecke.get(p.0))
+                    .and_then(|s| s.text.lines().next())
+                    .map(|z| crate::lesen::ohne_kommentar(z).trim())
+                    .and_then(|z| z.strip_prefix("quantity"))
+                    .map(str::trim)
+                    .filter(|r| {
+                        crate::lesen::formel_der_groessenzeile(r).is_none()
+                            && crate::lesen::tabellenspalte(r).1.is_some()
+                    });
+                match rest {
+                    Some(rest) => {
+                        alte.push(name.to_owned());
+                        crate::formatieren::kopfeintrag(rest)
+                    }
+                    None => eintrag.to_owned(),
+                }
+            })
+            .collect();
+        (!alte.is_empty()).then_some((neu, alte))
+    }
+
     /// Ein Punkt, dessen Werte die Einheit ihrer Größe tragen, wo sie eine brauchen
     /// ([`crate::wertangabe`]); `None` für andere Entwürfe. Eine Größe, die es nicht gibt,
     /// meldet erst das Lesen.
@@ -77,6 +117,33 @@ impl Quelltext {
         entwurf: &Entwurf,
         pruefen: bool,
     ) -> Result<Platz, Aenderungsfehler> {
+        // Eine Tabelle erklärt ihre Spalten selbst: Nennt der Entwurf Größen der Ebene ohne
+        // Einheit, wandert deren Zeile `quantity` in den Kopf.
+        if let Entwurf::Katalog {
+            name,
+            spalten,
+            zeilen,
+        } = entwurf
+            && let Some((neu, alte)) = self.kopf_aus_groessen(ebene, spalten)
+        {
+            let mut arbeit = self.clone();
+            for g in &alte {
+                if let Some(platz) = arbeit.finde(Elementart::Groesse, g, ebene) {
+                    arbeit.entferne(platz)?;
+                }
+            }
+            let platz = arbeit.fuege_entwurf_ein_aus(
+                ebene,
+                &Entwurf::Katalog {
+                    name: name.clone(),
+                    spalten: neu,
+                    zeilen: zeilen.clone(),
+                },
+                pruefen,
+            )?;
+            *self = arbeit;
+            return Ok(platz);
+        }
         let gefunden = self.ebene(ebene)?;
         let baustein = gefunden.as_ref().map(|(n, _)| n.clone());
         let art = entwurf.elementart();

@@ -517,11 +517,61 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Als fertige Zeichen schreiben: „{neu}“"),
             format!("Use precomposed characters: “{neu}”")
         ),
+        Ersetzungsart::SpalteInKopf => t!(
+            "Größe im Kopf der Tabelle erklären, `quantity`-Zeile entfernen",
+            "Declare the quantity in the table head, remove the `quantity` line"
+        )
+        .to_owned(),
         Ersetzungsart::GrenzenTauschen => t!(
             format!("Grenzen tauschen: „{neu}“"),
             format!("Swap the limits: “{neu}”")
         ),
     }
+}
+
+/// Die Änderungen einer [`Korrektur::Aendere`] auf `text`, alle oder keine.
+fn aendere_an(
+    text: &str,
+    art: Ersetzungsart,
+    aenderungen: &[wirknetz_kern::metadaten::Aenderung],
+) -> Option<(String, String)> {
+    use wirknetz_kern::metadaten::Aenderung;
+    // Alle oder keine, von hinten nach vorn: so bleiben die vorderen Stellen gültig.
+    let mut bereiche: Vec<(usize, usize, &str)> = Vec::new();
+    for a in aenderungen {
+        match a {
+            Aenderung::Ersetze { stelle, text: neu } => {
+                let (von, bis) = bytes(text, *stelle)?;
+                bereiche.push((von, bis, neu));
+            }
+            Aenderung::ZeileEntfernen { zeile } => {
+                let von = text
+                    .split_inclusive('\n')
+                    .take(zeile.checked_sub(1)?)
+                    .map(str::len)
+                    .sum::<usize>();
+                let laenge = text.split_inclusive('\n').nth(zeile - 1)?.len();
+                bereiche.push((von, von + laenge, ""));
+            }
+        }
+    }
+    bereiche.sort_unstable_by_key(|(von, ..)| *von);
+    let mut ergebnis = text.to_owned();
+    for (von, bis, neu) in bereiche.into_iter().rev() {
+        ergebnis.replace_range(von..bis, neu);
+    }
+    let n = aenderungen
+        .iter()
+        .filter(|a| matches!(a, Aenderung::ZeileEntfernen { .. }))
+        .count();
+    let titel = match art {
+        _ if n > 1 => t!(
+            format!("Alle {n} Größen im Kopf ihrer Tabelle erklären (ganze Datei)"),
+            format!("Declare all {n} quantities in their table heads (whole file)")
+        ),
+        _ => ersetzungstitel(art, "", ""),
+    };
+    Some((titel, ergebnis))
 }
 
 /// Titel und Text nach der Korrektur; `None`, wenn sie sich nicht anwenden lässt.
@@ -613,6 +663,7 @@ fn anwenden(
                 ergebnis,
             ))
         }
+        Korrektur::Aendere { art, aenderungen } => aendere_an(text, *art, aenderungen),
         Korrektur::Anlegen { ort, text: zeile } => {
             let mut q = Quelltext::lies_mit(text, quelle);
             let einfuegeort = q.einfuegeort(ort)?;

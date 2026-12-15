@@ -257,7 +257,7 @@ fn einstieg_schlaegt_fragen_vor() {
     );
 }
 
-const KATALOG: &str = "quantity F [N] 0.. \"Kraft\"\nquantity A [mm^2] 0.. \"Fläche\"\nquantity d [mm] 0.. \"Durchmesser\"\nquantity sig [MPa] 0.. \"Spannung\"\n\nblock Spannung: sig = F/A\n\nvariants Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nvariants Farbe\n    rot\n    blau\n\npoint Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
+const KATALOG: &str = "quantity F [N] 0.. \"Kraft\"\n\n\nquantity sig [MPa] 0.. \"Spannung\"\n\nblock Spannung: sig = F/A\n\nvariants Gewinde: d [mm] 0.. \"Durchmesser\", A [mm^2] 0.. \"Fläche\"\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nvariants Farbe\n    rot\n    blau\n\npoint Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
 
 fn katalogbefehl(ord: &Ordner, a: protokoll::Katalogaenderung, vorschau: bool) -> Befehlsergebnis {
     ord.befehl(&BefehlAnfrage {

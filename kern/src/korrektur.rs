@@ -79,6 +79,9 @@ pub enum Ersetzungsart {
     /// Die Einheit der Größe an Werten ohne Einheit ([`crate::wertangabe`]): `20e3` wird
     /// `20e3[N]`, für alle solchen Werte einer Zeile auf einmal; `[]` wird `[1]`.
     Einheit,
+    /// Eine `quantity`-Zeile, die eine Spalte einer Variantentabelle erklärt, geht in den
+    /// Kopf der Tabelle ([`Verzeichnis::spalte_in_den_kopf`]).
+    SpalteInKopf,
     /// Den Bereich ab null hinter der Einheit einer Größe entfernen, damit sie null und
     /// negative Werte annehmen darf: Ohne Bereich ist eine Größe frei.
     BereichEntfernen,
@@ -170,6 +173,14 @@ pub enum Korrektur {
         /// Die Zeile, ab 1.
         zeile: usize,
     },
+    /// Mehrere Änderungen auf einmal, alle oder keine: Stellen ersetzen und ganze Zeilen
+    /// entfernen. Die Stellen und Zeilen beziehen sich auf die gelesene Datei, wie sie ist.
+    Aendere {
+        /// Was die Änderungen beheben.
+        art: Ersetzungsart,
+        /// Die Änderungen.
+        aenderungen: Vec<crate::metadaten::Aenderung>,
+    },
 }
 
 impl Quelltext {
@@ -180,6 +191,7 @@ impl Quelltext {
         match ort {
             Anlegeort::NachGroesse { name, baustein } => self
                 .finde(Elementart::Groesse, name, baustein.as_deref())
+                .or_else(|| self.tabelle_der_groesse(name, baustein.as_deref()))
                 .map(Einfuegeort::Nach),
             Anlegeort::EndeVon(baustein) => Some(Einfuegeort::EndeVon(baustein)),
             Anlegeort::Dateiende => Some(Einfuegeort::Dateiende),
@@ -573,6 +585,14 @@ impl Verzeichnis {
         if !gueltig {
             return None;
         }
+        // Im Kopf einer Tabelle erklärt der Eintrag mit Einheit die Größe; eine `quantity`-Zeile
+        // dazu wäre ein Fehler.
+        if self
+            .zeile(stelle.zeile)
+            .is_some_and(|z| z.starts_with("variants "))
+        {
+            return None;
+        }
         // Der Name ist an der Stelle auch nichts anderes (Auswahl, Teil).
         let hier = self.vorschlaege(
             Textort {
@@ -626,6 +646,10 @@ impl Verzeichnis {
         match &fehler.ursache {
             LeseUrsache::Beschreibung(f) => liste.extend(self.sprachkennungen(s, f)),
             LeseUrsache::EinheitLeer => liste.extend(self.einheit_eins(s.zeile)),
+            LeseUrsache::GroesseImKopf { name } => {
+                liste.extend(self.spalte_in_den_kopf(Some(name)));
+                liste.extend(self.spalte_in_den_kopf(None));
+            }
             LeseUrsache::LaufOhneBereich { .. } => liste.extend(self.spanne_ergaenzen(s.zeile)),
             LeseUrsache::BeschreibungOffen => liste.push(Self::schliessen(s, "\"")),
             LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {
@@ -680,6 +704,96 @@ impl Verzeichnis {
             liste.extend(self.schreibweise(s.zeile));
         }
         liste
+    }
+
+    /// Die Zeilen `quantity` der Datei, deren Größe der Kopf einer Variantentabelle als
+    /// Spalte nennt, gehen in den Kopf: Der Eintrag dort wird zur Zeile ohne das Wort
+    /// `quantity` (Einheit, Bereich, Beschreibung), die Zeile entfällt. Mit `Some(name)`
+    /// nur für diese Größe, mit `None` für alle der Datei auf einmal (nur, wenn es mehr als
+    /// eine gibt). Eine Größe, deren Einheit im Kopf eine andere ist, bleibt: Dort stehen
+    /// die Zellen in der Einheit des Kopfs.
+    fn spalte_in_den_kopf(&self, nur: Option<&str>) -> Option<Korrektur> {
+        use crate::metadaten::Aenderung;
+        // Die Einträge aller Köpfe: Name (gefaltet), Stelle, Einheit und ob sie nur Name sind.
+        let mut koepfe: Vec<(String, Stelle, Option<String>)> = Vec::new();
+        let anzahl = self.anzahl_zeilen();
+        let mut kopf_offen = false;
+        for nr in 1..=anzahl {
+            let zeile = self.zeile(nr).unwrap_or_default();
+            let inhalt = ohne_kommentar(zeile);
+            if inhalt.trim().is_empty() {
+                continue;
+            }
+            let text = if kopf_offen {
+                Some(inhalt)
+            } else {
+                let (wort, rest) = erstes_wort(inhalt.trim_start());
+                if wort == crate::lesen::VARIANTEN {
+                    crate::lesen::tabellenkopf(rest).1
+                } else {
+                    None
+                }
+            };
+            let Some(text) = text else {
+                kopf_offen = false;
+                continue;
+            };
+            for eintrag in crate::lesen::kopfeintraege(text) {
+                let (name, einheit) = crate::lesen::tabellenspalte(eintrag);
+                if name.contains('.') {
+                    continue;
+                }
+                let vorn = eintrag
+                    .as_ptr()
+                    .addr()
+                    .saturating_sub(zeile.as_ptr().addr());
+                koepfe.push((
+                    gefaltet(name).into_owned(),
+                    Stelle {
+                        datei: Datei::HAUPT,
+                        zeile: nr,
+                        spalte: zeile.get(..vorn).map_or(0, |v| v.chars().count()) + 1,
+                        laenge: eintrag.chars().count(),
+                    },
+                    einheit.map(ToOwned::to_owned),
+                ));
+            }
+            kopf_offen = inhalt.trim_end().ends_with(',');
+        }
+        let mut aenderungen = Vec::new();
+        let mut gezaehlt = 0;
+        for nr in 1..=anzahl {
+            let zeile = self.zeile(nr)?;
+            let (wort, rest) = erstes_wort(ohne_kommentar(zeile).trim());
+            if wort != "quantity" {
+                continue;
+            }
+            let (name, einheit) = crate::lesen::tabellenspalte(rest);
+            let gefaltet_name = gefaltet(name).into_owned();
+            let Some((_, stelle, kopfeinheit)) = koepfe.iter().find(|(n, ..)| *n == gefaltet_name)
+            else {
+                continue;
+            };
+            if kopfeinheit.is_some() && kopfeinheit.as_deref() != einheit {
+                continue;
+            }
+            gezaehlt += 1;
+            if nur.is_some_and(|n| gefaltet(n) != gefaltet_name) {
+                continue;
+            }
+            aenderungen.push(Aenderung::Ersetze {
+                stelle: *stelle,
+                text: crate::formatieren::kopfeintrag(rest),
+            });
+            aenderungen.push(Aenderung::ZeileEntfernen { zeile: nr });
+        }
+        if aenderungen.is_empty() || (nur.is_none() && gezaehlt < 2) {
+            return None;
+        }
+        Some(Korrektur::Aendere {
+            art: Ersetzungsart::SpalteInKopf,
+            aenderungen,
+        })
     }
 
     /// Die Korrekturvorschläge zu einem Hinweis der gelesenen Datei: Nennt eine Frage

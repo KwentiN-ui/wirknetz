@@ -913,7 +913,7 @@ fn auswahl_im_blockeditor() {
         Ebenenwahl::Oberste,
         Befehl::Auswahltext {
             auswahl: "Werkstoff".to_owned(),
-            text: "variants Stahl: F\n    S235: 235\n    S355: 355".to_owned(),
+            text: "variants Stahl: Re [MPa] 0..\n    S235: 235\n    S355: 355".to_owned(),
         },
     );
     let Befehlsergebnis::Gespeichert { waehle, .. } = &erg else {
@@ -921,7 +921,10 @@ fn auswahl_im_blockeditor() {
     };
     assert_eq!(waehle.as_deref(), Some("auswahl:Stahl"));
     let t = text(&ord, "m.wn");
-    assert!(t.contains("variants Stahl: F\n    S235: 235\n"), "{t}");
+    assert!(
+        t.contains("variants Stahl: Re [MPa] 0..\n    S235: 235\n"),
+        "{t}"
+    );
     assert!(!t.contains("variants Werkstoff"), "{t}");
 
     let erg = befehl(
@@ -938,7 +941,13 @@ fn auswahl_im_blockeditor() {
         matches!(erg, Befehlsergebnis::Gespeichert { .. }),
         "{erg:?}"
     );
-    assert!(text(&ord, "m.wn").contains("variants Stahl: F, A"));
+    // Die Zeile der Größe wandert in den Kopf der Tabelle.
+    let t = text(&ord, "m.wn");
+    assert!(
+        t.contains("variants Stahl: Re [MPa] 0.., A [mm^2] 0.. \"Fläche\"\n"),
+        "{t}"
+    );
+    assert!(!t.contains("quantity A "), "{t}");
 }
 
 /// Kurzform `quantity A [m^2] = Formel`: im Bild ein Größenknoten mit Formel und Linien zu

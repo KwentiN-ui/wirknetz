@@ -300,6 +300,17 @@ impl Quelltext {
             let Some(k) = stueck.schluessel() else {
                 continue;
             };
+            if k.baustein.is_none() && k.art == Elementart::Katalog {
+                // Eine Größe im Kopf einer Tabelle gilt wie ihre `quantity`-Zeile.
+                for (name, text) in super::katalog::kopfgroessen(&stueck.text) {
+                    if namen.contains(&name) {
+                        funde.entry(name).or_insert(Fund {
+                            art: Elementart::Groesse,
+                            text,
+                        });
+                    }
+                }
+            }
             if k.baustein.is_none() && BENANNT.contains(&k.art) && namen.contains(&k.name) {
                 funde.entry(k.name.clone()).or_insert_with(|| Fund {
                     art: k.art,

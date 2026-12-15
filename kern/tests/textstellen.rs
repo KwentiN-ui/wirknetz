@@ -49,6 +49,12 @@ fn k(rest: &str) -> String {
     format!("{K}{rest}")
 }
 
+/// Wie [`k`] ohne die Größen: Eine Tabelle erklärt ihre Spalten im Kopf, die Zeilen bleiben
+/// dieselben (zwei Leerzeilen statt der Größen).
+fn kk(rest: &str) -> String {
+    format!("\n\n{rest}")
+}
+
 #[test]
 fn jede_leseursache_trifft_ihr_stueck() {
     fall!("foo bar\n", 1, "foo", L::UnbekannteZeile { .. });
@@ -132,7 +138,7 @@ fn jede_leseursache_trifft_ihr_stueck() {
         L::Formel { .. }
     );
     fall!(
-        k("variants W: a, b\n  x: 1, 2q\n"),
+        kk("variants W: a [m] 0.., b [m] 0..\n  x: 1, 2q\n"),
         4,
         "q",
         L::Formel { .. }
@@ -207,7 +213,7 @@ fn jede_leseursache_trifft_ihr_stueck() {
         L::ListeUnlesbar { .. }
     );
     fall!(
-        k("variants W: a\n  S235 1\n"),
+        kk("variants W: a [m] 0..\n  S235 1\n"),
         4,
         "S235 1",
         L::KatalogzeileUnlesbar { .. }
@@ -272,7 +278,12 @@ fn fehler_in_formeln_nennen_die_stelle_in_der_formel() {
         "q",
         L::Formel { .. }
     );
-    fall!(k("variants W: a\n  x: 1*q\n"), 4, "q", L::Formel { .. });
+    fall!(
+        kk("variants W: a [m] 0..\n  x: 1*q\n"),
+        4,
+        "q",
+        L::Formel { .. }
+    );
     // Umlaute und zusammengesetzte Zeichen: Spalten in Zeichen.
     let text = "quantity Größe [m] 0..\nblock Bä: Größe = 2*q\n";
     let f = trifft(text, 2, "q");
@@ -451,19 +462,19 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         L::Modell(M::UngueltigeZeile { .. })
     );
     fall!(
-        k("variants W: a, a\n  x: 1, 2\n"),
+        kk("variants W: a [m] 0.., a [m] 0..\n  x: 1, 2\n"),
         3,
         "a",
         L::Modell(M::DoppelteKatalogspalte { .. })
     );
     fall!(
-        k("variants W: a, b\n  x: 1\n"),
+        kk("variants W: a [m] 0.., b [m] 0..\n  x: 1\n"),
         4,
         "x",
         L::Modell(M::KatalogzeileUnvollstaendig { .. })
     );
     fall!(
-        k("variants W: a\n  x: 1\n  x: 2\n"),
+        kk("variants W: a [m] 0..\n  x: 1\n  x: 2\n"),
         5,
         "x",
         L::Modell(M::DoppelteZeile { .. })

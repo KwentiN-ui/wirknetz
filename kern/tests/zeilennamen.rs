@@ -24,27 +24,24 @@ use wirknetz_kern::{
 /// Das Testmodell des Test-Threads (Lagerkatalog), mit den Zeilennamen der Praxis und
 /// jeder Stelle, an der der Text eine Zeile nennt.
 const LAGER: &str = r#"# Rillenkugellager und Schraube: Zeilen heißen wie im Katalog des Herstellers.
-quantity P_r  [N]       "Äquivalente Lagerlast"
-quantity C    [N]       "Dynamische Tragzahl"
-quantity d_i  [mm]      "Bohrungsdurchmesser"
+quantity P_r  [N]  "Äquivalente Lagerlast"
+
 quantity L10  [1]       "Lebensdauer in Millionen Umdrehungen"
 quantity Re   [N/mm^2]  "Streckgrenze"
-quantity d_g  [mm]      "Gewindedurchmesser"
-quantity P    [mm]      "Steigung"
-quantity W    [mm^3]    "Widerstandsmoment"
-quantity fz   [1]       "Zuschlag"
+
+quantity fz  [1]  "Zuschlag"
 block Lebensdauer: L10 = (C/P_r)^3
-variants Lager: C, d_i
+variants Lager: C [N] "Dynamische Tragzahl", d_i [mm] "Bohrungsdurchmesser"
     "6204": 13500, 20
     "6205": 14800, 25
     L6206:  20300, 30
 variants Klasse
     "8.8"
     "10.9"
-variants Gewinde: d_g, P
+variants Gewinde: d_g [mm] "Gewindedurchmesser", P [mm] "Steigung"
     "M10x1,5": 10, 1.5
     M12:       12, 1.75
-variants Profil: W
+variants Profil: W [mm^3] "Widerstandsmoment"
     "IPE 200": 194000
     "IPE 220": 252000
 cases Streckgrenze:
@@ -574,12 +571,12 @@ fn auskunft_vorschlag_und_korrektur() {
 fn ueberall(name: &str) -> String {
     let roh = format!(
         r#"quantity P_r [N] "Last"
-quantity C [N] "Tragzahl"
+
 quantity L10 [1] "Lebensdauer"
 quantity Re [1] "Streckgrenze"
 quantity fz [1] "Zuschlag"
 block Lebensdauer: L10 = (C/P_r)^3
-variants Lager: C
+variants Lager: C [N] "Tragzahl"
     {name}: 13500 # erste Zeile
     L2: 14800
 variants Art
@@ -747,9 +744,9 @@ fn text_in_anfuehrungszeichen_teilt_nichts() {
 /// Katalog bleibt mit den guten Zeilen, und wer ihn nutzt, bekommt keinen Folgefehler.
 #[test]
 fn kaputte_katalogzeilen_nehmen_den_katalog_nicht_mit() {
-    let text = r#"quantity C [N] "Tragzahl"
-quantity d [mm] "Bohrung"
-variants Lager: C, d
+    let text = r#"
+
+variants Lager: C [N] "Tragzahl", d [mm] "Bohrung"
     6204: 13500, 20
     "": 1, 2
     "offen: 1, 2
@@ -831,7 +828,8 @@ point Nach: Lager = "6204"
     assert_eq!(wahl(&m, "Nach", "Lager").as_deref(), Some("6204"));
 
     // Bleibt keine Zeile, fehlt der Katalog; der Punkt darauf ist eine Folge und schweigt.
-    let leer = "quantity C [N] \"Tragzahl\"\nvariants Lager: C\n    6204: 13500\npoint P: Lager = \"6204\", C = 1\n";
+    let leer =
+        "\nvariants Lager: C [N] \"Tragzahl\"\n    6204: 13500\npoint P: Lager = \"6204\", C = 1\n";
     let gelesen = lies_modell_alles(leer);
     let eigen: Vec<usize> = gelesen
         .fehler
@@ -848,12 +846,14 @@ point Nach: Lager = "6204"
 #[test]
 fn katalog_ohne_lesbare_zeile_bleibt_als_name_bekannt() {
     for (kopf, kaputt) in [
-        ("variants Lager: C\n    6204: 13500\n    6205: 14800\n", 2),
+        (
+            "variants Lager: C [N]\n    6204: 13500\n    6205: 14800\n",
+            2,
+        ),
         ("variants Lager\n    6204\n    6205\n", 2),
     ] {
         let text = format!(
-            r#"quantity C [N] "Tragzahl"
-quantity P [N] "Last"
+            r#"quantity P [N] "Last"
 quantity Re [1] "Streckgrenze"
 quantity fz [1] "Zuschlag"
 {kopf}cases S:
@@ -900,16 +900,27 @@ end
 /// erste Korrektur sie an allen Stellen zugleich; danach bleibt kein Lesefehler.
 #[test]
 fn korrektur_setzt_anfuehrungszeichen_an_allen_nennungen() {
-    let text = "quantity C [N] \"Tragzahl\"\n\
+    let text = "\n\
                 quantity P_r [N] \"Last\"\n\
                 quantity fz [1] \"Zuschlag\"\n\
                 quantity Re [MPa] \"Streckgrenze\"\n\
-                variants Lager: C\n    6204: 12700\n    L5: 14000\n\
-                steps Zuschlag: fz over P_r per Lager\n    per: 6204, L5\n    \
-                upto 1000: 1, 1.1\n    else: 2, 2.1\n\
-                cases Streckgrenze:\n    if Lager is 6204: Re = 640\n    else: Re = 900\n\
+                variants Lager: C [N] \"Tragzahl\"\n\
+                \x20   6204: 12700\n\
+                \x20   L5: 14000\n\
+                steps Zuschlag: fz over P_r per Lager\n\
+                \x20   per: 6204, L5\n\
+                \x20   upto 1000: 1, 1.1\n\
+                \x20   else: 2, 2.1\n\
+                cases Streckgrenze:\n\
+                \x20   if Lager is 6204: Re = 640\n\
+                \x20   else: Re = 900\n\
                 point P: Lager = 6204, P_r = 5[N]\n\
-                question Q\n    known P_r = 2000[N]\n    known Lager = 6204\n    find fz\nend\n";
+                question Q\n\
+                \x20   known P_r = 2000[N]\n\
+                \x20   known Lager = 6204\n\
+                \x20   find fz\n\
+                end\n\
+";
     let gelesen = lies_modell_alles(text);
     let quelle = BTreeMap::<String, String>::new();
     let v = Verzeichnis::neu("m.wn", text, &quelle);

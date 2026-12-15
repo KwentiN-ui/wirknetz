@@ -220,19 +220,18 @@ fn baustein_aus_genutzter_datei() {
     assert_eq!(modell.stelle(element).unwrap().name, fest);
 }
 
-const WAHL: &str = "\
-variants Werkstoff
-    S235
-    S355
-quantity sig [Pa] 0.. \"Spannung\"
-quantity x [1] 0.1..10
-variants Profil: sig
-    IPE100: 1e6
-    IPE200: 2e6
-cases Grenze:
-    if x < 1 and Werkstoff is S355: sig = 2*sqrt(x) + pi
-    else: sig = 1
-point P: Werkstoff = S235, Profil = IPE200, x = 2
+const WAHL: &str = "variants Werkstoff\n\
+\x20   S235\n\
+\x20   S355\n\
+\n\
+quantity x [1] 0.1..10\n\
+variants Profil: sig [Pa] 0.. \"Spannung\"\n\
+\x20   IPE100: 1e6\n\
+\x20   IPE200: 2e6\n\
+cases Grenze:\n\
+\x20   if x < 1 and Werkstoff is S355: sig = 2*sqrt(x) + pi\n\
+\x20   else: sig = 1\n\
+point P: Werkstoff = S235, Profil = IPE200, x = 2\n\
 ";
 
 #[test]
@@ -280,7 +279,7 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
             .festlegung
             .unwrap()
             .zeile,
-        4
+        6
     );
     let schluessel = |zeile, wort: &str| match v.auskunft(ort(WAHL, zeile, wort, 0, 1)) {
         Auskunft::Schluesselwort { wort, .. } => wort,
@@ -299,7 +298,7 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
     ));
     // Zahl, Beschreibung, Leerraum: nichts.
     assert_eq!(v.auskunft(ort(WAHL, 11, "1", 0, 0)), Auskunft::Nichts);
-    assert_eq!(v.auskunft(ort(WAHL, 4, "Spannung", 0, 2)), Auskunft::Nichts);
+    assert_eq!(v.auskunft(ort(WAHL, 6, "Spannung", 0, 2)), Auskunft::Nichts);
     assert_eq!(
         v.auskunft(Textort {
             zeile: 99,
@@ -447,11 +446,11 @@ fn gliederung_von_kran_und_kette() {
     assert_eq!(
         zeilen[zeilen.len() - 5..],
         [
-            "84-85 Kommentar ",
-            "86-86 Punkt Beispielkran",
-            "87-87 Leerzeilen ",
-            "88-89 Kommentar ",
-            "90-100 Frage Kosten",
+            "82-83 Kommentar ",
+            "84-84 Punkt Beispielkran",
+            "85-85 Leerzeilen ",
+            "86-87 Kommentar ",
+            "88-98 Frage Kosten",
         ]
     );
     // Der Name steht an seiner Stelle.
@@ -460,7 +459,7 @@ fn gliederung_von_kran_und_kette() {
         .find(|e| e.art == Eintragsart::Element(Elementart::Katalog))
         .unwrap();
     let stelle = katalog.name.as_ref().unwrap().stelle;
-    assert_eq!((stelle.zeile, stelle.spalte, stelle.laenge), (79, 10, 9));
+    assert_eq!((stelle.zeile, stelle.spalte, stelle.laenge), (77, 10, 9));
 
     let g = Quelltext::lies(KETTE).gliederung();
     deckt(&g, 1, KETTE.lines().count());

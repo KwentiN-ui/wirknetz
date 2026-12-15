@@ -87,18 +87,17 @@ fn formen_mal_werkstoffe() {
     assert_eq!(a.achsen[1].eingaben.len(), 3);
 }
 
-const LAGER: &str = "\
-quantity C [kN] 0..     \"Tragzahl\"
-quantity C_erf [kN] 0.. \"Erforderliche Tragzahl\"
-quantity P [kN] 0..     \"Lagerlast\"
-quantity L10 [1] 0..    \"Lebensdauer\"
-block Erforderlich: C_erf = P*L10^(1/3)
-block Haelt:        C >= C_erf
-variants Lager: C [kN]
-    \"6204\": 13.5
-    \"6205\": 14.8
-    \"6206\": 20.3
-    \"6207\": 27
+const LAGER: &str = "\n\
+quantity C_erf [kN] 0.. \"Erforderliche Tragzahl\"\n\
+quantity P [kN] 0..     \"Lagerlast\"\n\
+quantity L10 [1] 0..    \"Lebensdauer\"\n\
+block Erforderlich: C_erf = P*L10^(1/3)\n\
+block Haelt:        C >= C_erf\n\
+variants Lager: C [kN] 0..     \"Tragzahl\"\n\
+\x20   \"6204\": 13.5\n\
+\x20   \"6205\": 14.8\n\
+\x20   \"6206\": 20.3\n\
+\x20   \"6207\": 27\n\
 ";
 
 /// Suche ohne Ziel über eine Tabelle: Die beste ist die erste Zeile, die hält, die Liste

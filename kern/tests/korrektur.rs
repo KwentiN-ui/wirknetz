@@ -67,6 +67,34 @@ fn angewendet(text: &str, korrektur: &Korrektur, dateien: &Dateien) -> String {
             .filter(|(nr, _)| nr + 1 != *zeile)
             .map(|(_, z)| z)
             .collect(),
+        Korrektur::Aendere { aenderungen, .. } => {
+            use wirknetz_kern::metadaten::Aenderung;
+            // Erst die Ersetzungen (Stellen der gelesenen Datei), dann die Zeilen, von hinten.
+            let mut text = text.to_owned();
+            let mut ersetze: Vec<_> = aenderungen
+                .iter()
+                .filter_map(|a| match a {
+                    Aenderung::Ersetze { stelle, text } => Some((*stelle, text.clone())),
+                    Aenderung::ZeileEntfernen { .. } => None,
+                })
+                .collect();
+            ersetze.sort_by_key(|(s, _)| (s.zeile, s.spalte));
+            for (stelle, neu) in ersetze.into_iter().rev() {
+                text = ersetzt(&text, stelle, &neu);
+            }
+            let weg: Vec<usize> = aenderungen
+                .iter()
+                .filter_map(|a| match a {
+                    Aenderung::ZeileEntfernen { zeile } => Some(*zeile),
+                    Aenderung::Ersetze { .. } => None,
+                })
+                .collect();
+            text.split_inclusive('\n')
+                .enumerate()
+                .filter(|(nr, _)| !weg.contains(&(nr + 1)))
+                .map(|(_, z)| z)
+                .collect()
+        }
     }
 }
 
@@ -98,6 +126,7 @@ fn ersetzungen(liste: &[(Korrektur, String)]) -> Vec<(Ersetzungsart, &str)> {
             Korrektur::Ersetze { art, text, .. } => Some((*art, text.as_str())),
             Korrektur::ErsetzeAlle { .. }
             | Korrektur::Anlegen { .. }
+            | Korrektur::Aendere { .. }
             | Korrektur::ZeileEntfernen { .. } => None,
         })
         .collect()
@@ -108,6 +137,7 @@ fn anlegen(liste: &[(Korrektur, String)]) -> Option<(&Anlegeort, &str)> {
         Korrektur::Anlegen { ort, text } => Some((ort, text.as_str())),
         Korrektur::Ersetze { .. }
         | Korrektur::ErsetzeAlle { .. }
+        | Korrektur::Aendere { .. }
         | Korrektur::ZeileEntfernen { .. } => None,
     })
 }
@@ -158,7 +188,7 @@ fn unbekannter_name_in_der_formel() {
     assert_eq!(
         ort,
         &Anlegeort::NachGroesse {
-            name: "K".to_owned(),
+            name: "preis".to_owned(),
             baustein: None
         }
     );
@@ -210,7 +240,12 @@ fn unbekannter_name_im_pfad_und_in_listen() {
             Some(&(AEHNLICH, "eta_f")),
             "{zeile}"
         );
-        assert!(anlegen(&liste).is_some(), "{zeile}");
+        // Im Kopf einer Tabelle erklärt sich die Größe selbst (mit Einheit): kein Anlegen.
+        assert_eq!(
+            anlegen(&liste).is_some(),
+            !zeile.starts_with("variants"),
+            "{zeile}"
+        );
     }
     // Die Zeile eines Katalogs im Punkt und hinter `ist`.
     for zeile in [
@@ -424,7 +459,7 @@ fn alte_tabellenwoerter_werden_zu_variants() {
     );
     assert!(fehler(neu, &leer).is_empty(), "{:?}", fehler(neu, &leer));
 
-    let text = "quantity a [1]\ncatalog W: a\n    x: 1\n    y: 2\npoint P: W = x\n";
+    let text = "\ncatalog W: a [1]\n    x: 1\n    y: 2\npoint P: W = x\n";
     let liste = korrekturen(text, &leer);
     assert_eq!(
         ersetzungen(&liste),
@@ -433,8 +468,18 @@ fn alte_tabellenwoerter_werden_zu_variants() {
     let (_, neu) = liste.first().unwrap();
     assert!(fehler(neu, &leer).is_empty(), "{:?}", fehler(neu, &leer));
 
-    let text = "quantity a [1]\nquantity b [1]\nvariants W: a\n    x: 1\n    y: 2\nblock B: b = 2*a\n\
-                \nquestion F\n    pick W = y\n    find b\nend\n";
+    let text = "\n\
+                quantity b [1]\n\
+                variants W: a [1]\n\
+                \x20   x: 1\n\
+                \x20   y: 2\n\
+                block B: b = 2*a\n\
+                \n\
+                question F\n\
+                \x20   pick W = y\n\
+                \x20   find b\n\
+                end\n\
+";
     let liste = korrekturen(text, &leer);
     assert_eq!(
         ersetzungen(&liste),
@@ -443,4 +488,40 @@ fn alte_tabellenwoerter_werden_zu_variants() {
     let (_, neu) = liste.first().unwrap();
     assert!(neu.contains("    known W = y\n"), "{neu}");
     assert!(fehler(neu, &leer).is_empty(), "{:?}", fehler(neu, &leer));
+}
+
+/// Teil 1 (R1): Eine `quantity`-Zeile für eine Größe, die der Kopf einer Tabelle erklärt, ist
+/// ein Lesefehler (zweisprachig, mit Stelle); ein Klick schiebt Beschreibung und Bereich in
+/// den Kopf, bei mehreren Größen auch für die ganze Datei.
+#[test]
+fn quantity_zeile_einer_kopfgroesse_wird_in_den_kopf_geschoben() {
+    use wirknetz_kern::LeseUrsache;
+    let leer = Dateien::new();
+    let text = "quantity E [GPa] 0.. \"Elastizität\"\nquantity Re [MPa] \"Streckgrenze\"\n\
+                variants W: E [GPa], Re [MPa]\n    S235: 210, 235\n";
+    let alle = fehler(text, &leer);
+    assert_eq!(alle.len(), 2, "{alle:?}");
+    let erster = &alle[0];
+    assert!(
+        matches!(&erster.ursache, LeseUrsache::GroesseImKopf { name } if name == "E"),
+        "{erster:?}"
+    );
+    assert_eq!((erster.stelle.zeile, erster.stelle.spalte), (1, 10));
+    let satz = erster.ursache.to_string();
+    assert!(satz.contains("quantity"), "{satz}");
+    // Der Klick auf den ersten Fehler: eine Größe; dazu die Korrektur für die ganze Datei.
+    let liste = korrekturen(text, &leer);
+    assert!(liste.len() >= 2, "{liste:?}");
+    let (_, einzeln) = &liste[0];
+    assert!(
+        einzeln.contains("variants W: E [GPa] 0.. \"Elastizität\", Re [MPa]\n"),
+        "{einzeln}"
+    );
+    assert!(!einzeln.contains("quantity E"), "{einzeln}");
+    let (_, ganz) = liste.last().unwrap();
+    assert!(
+        ganz.contains("variants W: E [GPa] 0.. \"Elastizität\", Re [MPa] \"Streckgrenze\"\n"),
+        "{ganz}"
+    );
+    assert!(fehler(ganz, &leer).is_empty(), "{:?}", fehler(ganz, &leer));
 }
