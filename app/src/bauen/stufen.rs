@@ -219,8 +219,8 @@ impl Vorlage {
             Self::Stufen => t!("Stufen", "Steps"),
             Self::Kennlinie => t!("Kennlinie", "Curve"),
             Self::Faelle => t!("Fälle", "Cases"),
-            Self::Auswahl => t!("Auswahl", "Choice"),
-            Self::Katalog => t!("Katalog", "Catalog"),
+            Self::Auswahl => t!("Varianten ohne Werte", "Variants without values"),
+            Self::Katalog => t!("Varianten mit Spalten", "Variants with columns"),
         }
     }
 

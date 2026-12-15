@@ -22,7 +22,7 @@ pub fn form_wort(f: BlockForm) -> &'static str {
         BlockForm::Ungleichung => t!("Ungleichung (Nachweis)", "Inequality (check)"),
         BlockForm::Fallblock => t!("Fallblock", "Case block"),
         BlockForm::Kennlinie => t!("Kennlinie", "Curve"),
-        BlockForm::Katalog => t!("Katalogspalte", "Catalog column"),
+        BlockForm::Katalog => t!("Spalte einer Variantentabelle", "Column of a variant table"),
     }
 }
 

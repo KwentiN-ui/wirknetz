@@ -11,7 +11,7 @@ pub fn formname(form: BlockForm) -> &'static str {
         BlockForm::Ungleichung => t!("Nachweis", "Check"),
         BlockForm::Fallblock => t!("Fallblock", "Case block"),
         BlockForm::Kennlinie => t!("Kennlinie", "Curve"),
-        BlockForm::Katalog => t!("Katalog", "Catalog"),
+        BlockForm::Katalog => t!("Variantenspalte", "Variant column"),
         BlockForm::Staerke => t!("Stärke", "Scaling"),
         BlockForm::Waage => t!("Waage", "Balance"),
         BlockForm::Abhaengigkeit => t!("Abhängigkeit", "Dependency"),
@@ -89,7 +89,7 @@ pub(crate) fn kaertchen(element: &Ebenenelement) -> Element {
                 strong { "{a.name}" }
                 " "
                 span { class: "rest",
-                    if a.katalog.is_some() { {t!("Katalog", "Catalog")} } else { {t!("Auswahl", "Choice")} }
+                    {t!("Variantentabelle", "Variant table")}
                 }
             }
         },

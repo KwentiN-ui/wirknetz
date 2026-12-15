@@ -143,12 +143,12 @@ pub fn bedeutung(k: &Kante) -> String {
             format!("Block {a} uses {innen} from part {b}.")
         ),
         (Kantenart::Wahl, _) => t!(
-            format!("Der Fallblock {a} fragt die Auswahl {b} ab."),
-            format!("Case block {a} asks the choice {b}.")
+            format!("{a} fragt die Variantentabelle {b} ab."),
+            format!("{a} asks the variant table {b}.")
         ),
         (Kantenart::Spalte, _) => t!(
-            format!("{b} ist eine Spalte des Katalogs {a}."),
-            format!("{b} is a column of catalog {a}.")
+            format!("{b} ist eine Spalte der Variantentabelle {a}."),
+            format!("{b} is a column of variant table {a}.")
         ),
         (Kantenart::Port, Gewaehlt::Werkzeug(_)) => t!(
             format!("Ein Maß von {a} nennt {b}."),

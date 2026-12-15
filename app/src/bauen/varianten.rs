@@ -360,6 +360,19 @@ fn einfuegen(fenster: &Fensterzustand, liste: &Variantenliste, m: &Markiert, tex
     );
 }
 
+/// „braucht“ kurz: Größen in einem Teil oder einer Skizze (`Rechteck.area`) zählen als
+/// das Teil selbst, jedes einmal.
+fn braucht_kurz(namen: &[String]) -> String {
+    let mut kurz: Vec<&str> = Vec::new();
+    for n in namen {
+        let k = n.split_once('.').map_or(n.as_str(), |(t, _)| t);
+        if !kurz.contains(&k) {
+            kurz.push(k);
+        }
+    }
+    kurz.join(", ")
+}
+
 /// Ein Zeilenname, wie der Text ihn braucht (mit Anführungszeichen, wenn nötig).
 fn geschrieben(name: &str) -> String {
     let einfach = name
@@ -470,7 +483,7 @@ fn Tabellenkarte(
     let satz = match (n, t.spalten.len()) {
         (n, 0) => t!(
             format!("{n} Zeilen, ohne Spalten (eine Wahl ohne Werte)"),
-            format!("{n} rows, no columns (a choice without values)")
+            format!("{n} rows, no columns (a pick without values)")
         ),
         (1, _) => t!("1 Zeile".to_owned(), "1 row".to_owned()),
         (n, _) => t!(format!("{n} Zeilen"), format!("{n} rows")),
@@ -666,7 +679,7 @@ fn Spaltenkopf(
             }
             if bearbeitbar {
                 button { r#type: "button", class: "leise entfernen",
-                    title: if anzahl == 1 { t!(format!("Spalte {} entfernen; die Tabelle bleibt als Wahl ohne Werte", s.name), format!("Remove column {}; the table stays as a choice without values", s.name)) } else { t!(format!("Spalte {} entfernen (die Größe bleibt)", s.name), format!("Remove column {} (the quantity stays)", s.name)) },
+                    title: if anzahl == 1 { t!(format!("Spalte {} entfernen; die Tabelle bleibt als Wahl ohne Werte", s.name), format!("Remove column {}; the table stays as a pick without values", s.name)) } else { t!(format!("Spalte {} entfernen (die Größe bleibt)", s.name), format!("Remove column {} (the quantity stays)", s.name)) },
                     onclick: {
                         let (tabelle, g, ziel) = (tabelle.clone(), s.name.clone(), ziel.clone());
                         move |_| aendern::pruefe(fenster, ziel.clone(), Befehl::Katalog(Katalogaenderung::SpalteEntfernen { katalog: tabelle.clone(), groesse: g.clone() }), t!("Spalte entfernt (Strg+Z holt sie zurück)", "Column removed (Ctrl+Z brings it back)"))
@@ -793,7 +806,7 @@ fn Tabellenzeile(
                 }
             }
             if mit_braucht {
-                td { class: "leise variante-braucht", {z.braucht.join(", ")} }
+                td { class: "leise variante-braucht", title: "{z.braucht.join(\", \")}", {braucht_kurz(&z.braucht)} }
             }
             td { class: "katalog-knoepfe",
                 if bearbeitbar {
@@ -1186,7 +1199,16 @@ pub fn Variantenbaum() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{geschrieben, ist_zahl, zerlege};
+    use super::{braucht_kurz, geschrieben, ist_zahl, zerlege};
+
+    #[test]
+    fn braucht_fasst_teile_zusammen() {
+        let n = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            braucht_kurz(&n(&["Rohr.area", "Rohr.inertia_x", "L"])),
+            "Rohr, L"
+        );
+    }
 
     #[test]
     fn zerlegt_excel_text() {

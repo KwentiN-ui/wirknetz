@@ -460,22 +460,18 @@ fn GroesseImKatalog(karte: Karte, name: String) -> Element {
     if let Some(k) = kataloge.iter().find(|k| k.spalten.contains(&name)) {
         return rsx! {
             p { class: "rest", {t!(
-                format!("Kommt aus dem Katalog {}: Ihr Wert ist der der gewählten Zeile. Die Zeilen bearbeitet man beim Katalog.", k.name),
-                format!("Comes from the catalog {}: its value is that of the chosen row. Rows are edited at the catalog.", k.name)
+                format!("Kommt aus der Variantentabelle {}: Ihr Wert ist der der gewählten Zeile. Die Zeilen bearbeitet man im Reiter Varianten.", k.name),
+                format!("Comes from the variant table {}: its value is that of the chosen row. Rows are edited in the Variants tab.", k.name)
             )} }
         };
     }
     let optionen: Vec<(String, String)> = kataloge
         .iter()
         .map(|k| {
-            let titel = if k.katalog {
-                t!(format!("Katalog {}", k.name), format!("catalog {}", k.name))
-            } else {
-                t!(
-                    format!("Auswahl {} (wird Katalog)", k.name),
-                    format!("choice {} (becomes a catalog)", k.name)
-                )
-            };
+            let titel = t!(
+                format!("Variantentabelle {}", k.name),
+                format!("variant table {}", k.name)
+            );
             (k.name.clone(), titel)
         })
         .collect();
@@ -492,8 +488,8 @@ fn GroesseImKatalog(karte: Karte, name: String) -> Element {
                     spalten: vec![name.clone()],
                 }),
                 t!(
-                    "Katalog angelegt: die Zeilen beim Katalog eintragen (Strg+Z holt es zurück)",
-                    "Catalog created: enter the rows at the catalog (Ctrl+Z brings it back)"
+                    "Variantentabelle angelegt: die Zeilen im Reiter Varianten eintragen (Strg+Z holt es zurück)",
+                    "Variant table created: enter the rows in the Variants tab (Ctrl+Z brings it back)"
                 ),
             );
             return;
@@ -521,14 +517,14 @@ fn GroesseImKatalog(karte: Karte, name: String) -> Element {
     };
     rsx! {
         label { class: "eigenschaft-feld",
-            title: t!("Die Größe als Spalte eines Katalogs: Ihr Wert kommt dann aus der gewählten Zeile, z. B. die Streckgrenze aus dem Werkstoff.", "The quantity as a column of a catalog: its value then comes from the chosen row, e.g. the yield strength from the material."),
-            span { {t!("Katalog", "Catalog")} }
+            title: t!("Die Größe als Spalte einer Variantentabelle: Ihr Wert kommt dann aus der gewählten Zeile, z. B. die Streckgrenze aus dem Werkstoff.", "The quantity as a column of a variant table: its value then comes from the chosen row, e.g. the yield strength from the material."),
+            span { {t!("Varianten", "Variants")} }
             select { onchange: move |e| aufnehmen(e.value()),
-                option { value: "", selected: true, {t!("Wert aus einem Katalog …", "Value from a catalog …")} }
+                option { value: "", selected: true, {t!("Wert aus einer Variantentabelle …", "Value from a variant table …")} }
                 for (wert, titel) in optionen {
                     option { value: "{wert}", "{titel}" }
                 }
-                option { value: "+neu", {t!("neuer Katalog", "new catalog")} }
+                option { value: "+neu", {t!("neue Variantentabelle", "new variant table")} }
             }
         }
     }

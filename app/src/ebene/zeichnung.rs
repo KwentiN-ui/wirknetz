@@ -750,16 +750,19 @@ fn auswahl(a: &AuswahlInfo, k: Kasten) -> Element {
     let m = mitte(&k);
     let name = a.name.to_string();
     let Some(tabelle) = &a.katalog else {
+        // Ohne Spalten: dieselbe Form, Name und die Zeile am Punkt.
+        let wahl = a.am_punkt.as_ref().map_or_else(
+            || {
+                let n = a.zeilen.gesamt();
+                t!(format!("{n} Zeilen"), format!("{n} rows"))
+            },
+            ToString::to_string,
+        );
         return rsx! {
-            g { class: "auswahl",
-                polygon { points: format!(
-                    "{:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
-                    m.x - 65.0, m.y - 14.0, m.x + 55.0, m.y - 14.0, m.x + 65.0, m.y,
-                    m.x + 55.0, m.y + 14.0, m.x - 65.0, m.y + 14.0
-                ) }
-                text { x: m.x - 4.0, y: m.y + 4.0, text_anchor: "middle",
-                    {kurz_auf(&format!("{name}: {}", a.am_punkt.as_ref().map_or_else(|| t!("keine Wahl", "no pick").to_owned(), ToString::to_string)), BESCHRIFTUNG)}
-                }
+            g { class: "auswahl katalog",
+                rect { x: k.x, y: k.y, width: k.breite, height: k.hoehe, rx: 3 }
+                text { class: "titel", x: m.x, y: k.y + 15.0, text_anchor: "middle", {kurz_auf(&format!("▦ {name}"), BESCHRIFTUNG)} }
+                text { class: if a.am_punkt.is_some() { "wahl" } else { "rest" }, x: m.x, y: k.y + 31.0, text_anchor: "middle", {kurz_auf(&wahl, BESCHRIFTUNG)} }
             }
         };
     };
