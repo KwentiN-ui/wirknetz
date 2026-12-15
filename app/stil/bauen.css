@@ -93,9 +93,9 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-tabelle thead th { background: var(--flaeche); position: sticky; top: 0; font-weight: 600; }
 .punkte-ecke { min-width: 14rem; }
 .punkte-punkt { min-width: 9rem; }
-.punkte-punktname { font-family: var(--mono); margin-right: 0.3rem; }
-.punkte-punktknoepfe { display: inline-flex; gap: 0.1rem; }
-.punkte-punktknoepfe button, .katalog-knoepfe button, .punkte-katalog button.entfernen { min-height: 22px; font-size: 11px; padding: 0 0.3rem; }
+.punkte-punktname { display: block; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; max-width: 14rem; }
+.punkte-punktknoepfe { display: flex; gap: 0.1rem; margin-top: 0.1rem; }
+.punkte-punktknoepfe button, .katalog-knoepfe button, .punkte-katalog button.entfernen { min-height: 22px; font-size: 11px; padding: 0 0.3rem; min-width: 22px; }
 .punkte-tabelle button.entfernen { color: var(--fehler); }
 .punkte-gruppe th { background: var(--flaeche-2); color: var(--leise); font-weight: 600; font-size: 12px; }
 .punkte-groesse { cursor: pointer; font-weight: normal; }
@@ -106,12 +106,12 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-beschreibung { color: var(--text); }
 .punkte-zeichen { font-family: var(--mono); font-size: 12px; color: var(--leise); }
 .punkte-einheit { color: var(--leise); font-size: 12px; }
-.punkte-wert { width: 9rem; min-height: 24px; font-family: var(--mono); font-size: 12px; text-align: right; }
+.punkte-wert { width: 100%; min-width: 9rem; box-sizing: border-box; min-height: 24px; font-family: var(--mono); font-size: 12px; text-align: right; }
 .punkte-wert.ausserhalb { border-color: var(--warnung); background: var(--warn-grund); }
 .punkte-wert.folge { color: var(--leise); font-style: italic; }
 .punkte-wert.widerspricht { border-color: var(--fehler); }
 .punkte-wert.bestimmt::placeholder { color: var(--blass); }
-.punkte-wahl { min-height: 24px; font-size: 12px; }
+.punkte-wahl { width: 100%; min-width: 9rem; box-sizing: border-box; min-height: 24px; font-size: 12px; }
 .punkte-modellwert { margin-left: 0.3rem; font-size: 11px; color: var(--fehler); }
 .punkte-umbenennen { width: 8rem; font-family: var(--mono); }
 .punkte-katalog { display: flex; flex-direction: column; gap: 0.3rem; }
