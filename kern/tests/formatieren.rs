@@ -349,3 +349,314 @@ fn zeit_des_formatierens() {
         assert!(formatieren < lesen, "{formatieren:?} gegen {lesen:?}");
     }
 }
+
+// --- M1 Teil 2: Platz und Metadaten ----------------------------------------------------
+
+mod metadaten {
+    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
+    use std::path::Path;
+
+    use wirknetz_kern::STD;
+    use wirknetz_kern::lesen::lies_modell_alles_in;
+    use wirknetz_kern::metadaten::{Atom, Block, Metadaten, Wert};
+    use wirknetz_kern::quelltext::Quelltext;
+
+    fn formatiert(text: &str) -> String {
+        Quelltext::lies(text).formatiert().text
+    }
+
+    const GROESSEN: &str = "quantity F [N] \"L\"\nquantity s [N] \"S\"\n\n";
+
+    /// Formatiert Blockzeilen hinter zwei Größen, gibt nur die Blockzeilen zurück.
+    fn bloecke(zeilen: &str) -> String {
+        let neu = formatiert(&format!("{GROESSEN}{zeilen}"));
+        neu.strip_prefix(&formatiert(GROESSEN).trim_end().to_owned())
+            .unwrap()
+            .trim_start_matches('\n')
+            .to_owned()
+    }
+
+    fn spalte_von(zeile: &str, zeichen: char) -> usize {
+        zeile.chars().position(|c| c == zeichen).unwrap()
+    }
+
+    /// Regel 1: Der Anhang steht in einer gemeinsamen Spalte, zwei Leerzeichen hinter der
+    /// längsten Zeile der Gruppe; das `@` steht untereinander, ein `{` ohne `@` an derselben
+    /// Stelle.
+    #[test]
+    fn regel_1_gemeinsame_spalte() {
+        let neu = formatiert(
+            "quantity F [N] \"Last\" @ 40,480\nquantity Aaaa [m^2] \"Fläche\" @ 200,400\nquantity s [Pa] \"Spannung\" {rotate: 90}\nquantity t [Pa] \"Spannung\"\n",
+        );
+        let zeilen: Vec<&str> = neu.lines().collect();
+        assert_eq!(spalte_von(zeilen[0], '@'), spalte_von(zeilen[1], '@'));
+        assert_eq!(spalte_von(zeilen[0], '@'), spalte_von(zeilen[2], '{'));
+        // Zwei Leerzeichen hinter der längsten Zeile der Gruppe.
+        let ohne_anhang = zeilen
+            .iter()
+            .map(|z| {
+                z.split(" @")
+                    .next()
+                    .unwrap()
+                    .split(" {")
+                    .next()
+                    .unwrap()
+                    .trim_end()
+                    .chars()
+                    .count()
+            })
+            .max()
+            .unwrap();
+        assert_eq!(spalte_von(zeilen[0], '@'), ohne_anhang + 2);
+        assert_eq!(zeilen[3].trim_end(), zeilen[3]);
+    }
+
+    /// Regel 2: Eine Zeile, die mit dem Anhang über 100 Zeichen käme, bleibt aus der Spalte.
+    #[test]
+    fn regel_2_ausnahme_ueber_100_zeichen() {
+        let lang = format!("quantity Lang [N] \"{}\" @ 10, 20", "x".repeat(80));
+        let neu = formatiert(&format!("quantity F [N] \"Last\" @ 40, 480\n{lang}\n"));
+        let zeilen: Vec<&str> = neu.lines().collect();
+        // Die kurze Zeile steht nicht in der Spalte der langen.
+        assert!(zeilen[0].find('@').unwrap() < 40, "{neu}");
+        // Die lange hat ihren Anhang zwei Leerzeichen hinter dem Zeilenende.
+        assert!(zeilen[1].ends_with("\"  @ 10, 20"), "{neu}");
+    }
+
+    /// Regel 3: Inline bis 40 Zeichen, sonst abgesetzt; `@` bleibt in der Zeile.
+    #[test]
+    fn regel_3_inline_oder_abgesetzt() {
+        let kurz = bloecke("block B: s = F  @ 10, 20 {rotate: 90; mirror: yes}\n");
+        assert_eq!(kurz, "block B: s = F  @ 10, 20 {rotate: 90; mirror: yes}\n");
+        let lang = bloecke(
+            "block B: s = F @ 10,20 {rotate: 90; label: \"eine recht lange Beschriftung\"; mirror: yes}\n",
+        );
+        assert_eq!(
+            lang,
+            "block B: s = F  @ 10, 20 {\n    rotate: 90\n    mirror: yes\n    label: \"eine recht lange Beschriftung\"\n}\n"
+        );
+    }
+
+    /// Regel 4: kein Leerraum an den Klammern, eines nach `@`, `:`, `;` und Komma; feste
+    /// Reihenfolge `rotate`, `mirror`, `pin`, dann der Rest.
+    #[test]
+    fn regel_4_leerraum_und_reihenfolge() {
+        let neu =
+            bloecke("block B: s = F @10,20 { zukunft:3 ;pin:-100,0; mirror:yes;rotate:90 }\n");
+        assert_eq!(
+            neu,
+            "block B: s = F  @ 10, 20 {\n    rotate: 90\n    mirror: yes\n    pin: -100, 0\n    zukunft: 3\n}\n"
+        );
+    }
+
+    /// Regel 5: Ein leerer Block und Vorgabewerte verschwinden; ein Kommentar bleibt.
+    #[test]
+    fn regel_5_leerer_block_und_vorgaben() {
+        assert_eq!(bloecke("block B: s = F {}\n"), "block B: s = F\n");
+        assert_eq!(
+            bloecke("block B: s = F {rotate: 0; mirror: no}  # Notiz\n"),
+            "block B: s = F  # Notiz\n"
+        );
+        assert_eq!(
+            bloecke("block B: s = F @ 10, 20 {rotate: 0}\n"),
+            "block B: s = F  @ 10, 20\n"
+        );
+    }
+
+    /// Regel 6: Der Block eines Behälters steht am Ende vor `end`, mit einer Leerzeile davor;
+    /// der der Datei am Ende der Datei.
+    #[test]
+    fn regel_6_block_des_behaelters() {
+        let neu = formatiert(
+            "{ a: 1 }\ncomponent R\n    quantity v [V] \"U\"\n    {symbol: [rect(-50, -15, 50, 15)]}\n    block X: v = v\nend\n",
+        );
+        assert_eq!(
+            neu,
+            "component R\n    quantity v  [V]  \"U\"\n    block X: v = v\n\n    {symbol: [rect(-50, -15, 50, 15)]}\nend\n\n{a: 1}\n"
+        );
+    }
+
+    #[test]
+    fn kommentare_im_abgesetzten_block_bleiben() {
+        let text = "block B: s = F  @ 10, 20 {\n    # davor\n    rotate: 90  # dahinter\n    mirror: yes\n}\n";
+        assert_eq!(bloecke(text), text);
+    }
+
+    #[test]
+    fn kaputter_anhang_bleibt_zeichengenau() {
+        let text = "block B: s = F  @ 10, 20 {rotate: 90; rotate: 180}\nblock C: s = F  @ x {\n";
+        assert_eq!(formatiert(text), text);
+    }
+
+    // --- Vertrag: formatieren ändert weder das Modell noch die Metadaten -----------------
+
+    fn sammle(ordner: &Path, aus: &mut BTreeMap<String, String>, std: bool, wurzel: &Path) {
+        for e in std::fs::read_dir(ordner).unwrap() {
+            let pfad = e.unwrap().path();
+            if pfad.is_dir() {
+                sammle(&pfad, aus, std, wurzel);
+            } else if pfad.extension().is_some_and(|x| x == "wn") {
+                let rel = pfad
+                    .strip_prefix(wurzel)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .replace('\\', "/");
+                aus.insert(
+                    if std { format!("{STD}{rel}") } else { rel },
+                    std::fs::read_to_string(&pfad).unwrap(),
+                );
+            }
+        }
+    }
+
+    fn mit_plaetzen(text: &str) -> String {
+        let mut zufall = 7_u64;
+        let mut naechste = move || {
+            zufall = zufall
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            i64::try_from((zufall >> 33) % 100).unwrap() * 10 - 200
+        };
+        let mut tiefe = 0_u32;
+        let mut aus = String::new();
+        for zeile in text.lines() {
+            let wort = zeile.split_whitespace().next().unwrap_or_default();
+            if matches!(wort, "symbol" | "question") {
+                tiefe += 1;
+            } else if wort == "end" {
+                tiefe = tiefe.saturating_sub(1);
+            }
+            let knoten = matches!(wort, "quantity" | "block" | "part" | "domain") && tiefe == 0;
+            let schnitt = zeile
+                .char_indices()
+                .scan(false, |in_text, (i, z)| {
+                    if z == '"' {
+                        *in_text = !*in_text;
+                    }
+                    Some((i, z, *in_text))
+                })
+                .find(|(_, z, in_text)| *z == '#' && !in_text)
+                .map_or(zeile.len(), |(i, _, _)| i);
+            if knoten {
+                let (x, y) = (naechste(), naechste());
+                let (kopf, rest) = zeile.split_at(schnitt);
+                let anhang = if x % 20 == 0 { " {rotate: 90}" } else { "" };
+                writeln!(aus, "{} @ {x}, {y}{anhang} {rest}", kopf.trim_end()).unwrap();
+            } else {
+                writeln!(aus, "{zeile}").unwrap();
+            }
+        }
+        aus
+    }
+
+    fn block_norm(b: &Block) -> String {
+        b.paare
+            .iter()
+            .map(|p| format!("{}={}", p.schluessel, wert_norm(&p.wert)))
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+
+    fn wert_norm(w: &Wert) -> String {
+        match w {
+            Wert::Einfach(a) => a
+                .iter()
+                .map(|a| match a {
+                    Atom::Zahl(z) => z.to_string(),
+                    Atom::Wort(w) => w.clone(),
+                    Atom::Text(t) => format!("\"{t}\""),
+                })
+                .collect::<Vec<_>>()
+                .join(","),
+            Wert::Block(b) => format!("{{{}}}", block_norm(b)),
+            Wert::Liste(l) => l
+                .iter()
+                .map(|o| {
+                    format!(
+                        "{}({:?}){:?}",
+                        o.name,
+                        o.argumente,
+                        o.block.as_ref().map(block_norm)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(","),
+        }
+    }
+
+    /// Metadaten ohne Zeilen und Spannen.
+    fn norm(m: &Metadaten) -> Vec<String> {
+        let mut aus: Vec<String> = m
+            .knoten
+            .iter()
+            .map(|k| {
+                format!(
+                    "{} {} {:?} {}",
+                    k.wort,
+                    k.name,
+                    k.anhang.platz,
+                    block_norm(&k.anhang.block)
+                )
+            })
+            .collect();
+        aus.extend(
+            m.behaelter
+                .iter()
+                .map(|b| format!("behaelter {:?} {}", b.behaelter, block_norm(&b.block))),
+        );
+        aus
+    }
+
+    #[test]
+    fn formatieren_aendert_weder_modell_noch_metadaten() {
+        let wurzel = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut bibliothek = BTreeMap::new();
+        sammle(
+            &wurzel.join("bibliothek"),
+            &mut bibliothek,
+            true,
+            &wurzel.join("bibliothek"),
+        );
+        let mut modelle = BTreeMap::new();
+        sammle(
+            &wurzel.join("modelle"),
+            &mut modelle,
+            false,
+            &wurzel.join("modelle"),
+        );
+        let mut alle: Vec<(String, String)> = bibliothek.clone().into_iter().collect();
+        alle.extend(modelle);
+        for (pfad, text) in &alle {
+            let mit = mit_plaetzen(text);
+            let q = Quelltext::lies_in(pfad, &mit, &bibliothek);
+            let neu = q.formatiert().text;
+            let zweimal = Quelltext::lies_in(pfad, &neu, &bibliothek)
+                .formatiert()
+                .text;
+            assert_eq!(neu, zweimal, "{pfad}: zweimal formatieren ist einmal");
+            let vorher = lies_modell_alles_in(&mit, pfad, &bibliothek);
+            let nachher = lies_modell_alles_in(&neu, pfad, &bibliothek);
+            assert_eq!(vorher.fehler.len(), nachher.fehler.len(), "{pfad}");
+            assert_eq!(norm(&vorher.metadaten), norm(&nachher.metadaten), "{pfad}");
+            assert!(
+                !vorher.metadaten.knoten.is_empty() || !mit.contains('@'),
+                "{pfad}"
+            );
+            let (Some(a), Some(b)) = (vorher.modell, nachher.modell) else {
+                continue;
+            };
+            assert_eq!(
+                a.groessen().iter().count(),
+                b.groessen().iter().count(),
+                "{pfad}"
+            );
+            assert_eq!(
+                a.bloecke().iter().count(),
+                b.bloecke().iter().count(),
+                "{pfad}"
+            );
+        }
+    }
+}
