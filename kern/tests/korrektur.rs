@@ -179,10 +179,17 @@ fn unbekannter_name_in_der_formel() {
 
 #[test]
 fn unbekannter_name_im_pfad_und_in_listen() {
-    // Das Glied hinter dem Teil: die Anschlüsse seines Bausteins.
+    // Das Glied hinter dem Teil: die Größen seines Bausteins, ähnlichste zuerst.
     let text = format!("{KETTE}\nblock X: n2 = s1.sigHzu\n");
     let liste = korrekturen(&text, &Dateien::new());
-    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "sigHzul")]);
+    assert_eq!(
+        ersetzungen(&liste),
+        [
+            (AEHNLICH, "sigHzul"),
+            (AEHNLICH, "sigH1"),
+            (AEHNLICH, "sigH2")
+        ]
+    );
     assert!(anlegen(&liste).is_none(), "ein Pfad wird nicht angelegt");
     let Korrektur::Ersetze { stelle, .. } = &liste.first().unwrap().0 else {
         panic!()

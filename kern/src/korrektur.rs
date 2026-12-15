@@ -834,27 +834,6 @@ impl Verzeichnis {
         })
     }
 
-    /// `port` statt `quantity` am Anfang der Zeile `nummer`, in der die Größe angelegt ist;
-    /// `None` in einer genutzten Datei oder wenn die Zeile nicht mit `quantity` beginnt.
-    fn zum_anschluss(&self, (datei, nummer): (Datei, usize)) -> Option<Korrektur> {
-        if datei != Datei::HAUPT {
-            return None;
-        }
-        let zeile = self.zeile(nummer)?;
-        let einzug = zeile.chars().take_while(|c| c.is_whitespace()).count();
-        let (wort, _) = erstes_wort(zeile.trim_start());
-        (wort == "quantity").then(|| Korrektur::Ersetze {
-            art: Ersetzungsart::Zeilenanfang,
-            stelle: Stelle {
-                datei: Datei::HAUPT,
-                zeile: nummer,
-                spalte: einzug + 1,
-                laenge: wort.chars().count(),
-            },
-            text: "port".to_owned(),
-        })
-    }
-
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe
     /// [`crate::korrektur`]: erst die Ersetzungen, die ähnlichste zuerst, dann das
     /// Anlegen. Leer, wenn der Kern nichts vorschlagen kann oder der Fehler in einer
@@ -877,13 +856,6 @@ impl Verzeichnis {
                 stelle: fehler.stelle,
                 text: "quantity".to_owned(),
             });
-        }
-        if let LeseUrsache::KeinAnschluss {
-            angelegt: Some(angelegt),
-            ..
-        } = &fehler.ursache
-        {
-            liste.extend(self.zum_anschluss(*angelegt));
         }
         if let LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { name }) =
             &fehler.ursache

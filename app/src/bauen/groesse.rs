@@ -378,7 +378,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
             }
             if karte.im_baustein() {
                 label { class: "eigenschaft-feld kreuz",
-                    title: t!("Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils. Von außen (Übergaben, Formeln) sind nur Anschlüsse erreichbar; Punkte und Fragen dürfen jede Größe nennen.", "A port is a quantity the component shows to the outside: a place at the edge of every part. From outside (passings, formulas) only ports are reachable; points and questions may name any quantity."),
+                    title: t!("Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils. Von außen ist jede Größe erreichbar; ein Anschluss ist nur hervorgehoben und steht zuerst in der Vervollständigung.", "A port is a quantity the component shows to the outside: a place at the edge of every part. From outside every quantity is reachable; a port is only emphasised and listed first in completion."),
                     span { {t!("Anschluss", "Port")} }
                     input { r#type: "checkbox", checked: anschluss, onchange: anschluss_um }
                     span { class: "rest", {t!("am Rand jedes Teils zeigen", "show at the edge of every part")} }

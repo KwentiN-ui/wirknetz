@@ -270,20 +270,6 @@ pub enum LeseUrsache {
         /// Der Name.
         name: String,
     },
-    /// Eine Übergabe oder ein Pfad in einem Block oder Nachweis greift von außen auf eine
-    /// Größe eines Teils zu, die kein Anschluss (`port`) seines Bausteins ist. Die Stelle
-    /// ist das Element, das zugreift; das Element bleibt im Modell. Punkte und Fragen
-    /// dürfen jede Größe nennen.
-    KeinAnschluss {
-        /// Der Baustein.
-        baustein: Box<str>,
-        /// Das Teil, in das zugegriffen wird (Pfad, etwa `s1.lager`).
-        teil: Box<str>,
-        /// Die Größe im Baustein, die kein Anschluss ist.
-        groesse: Box<str>,
-        /// Die Datei und die Zeile, in der die Größe im Baustein angelegt ist.
-        angelegt: Option<(Datei, usize)>,
-    },
     /// Ein Punkt nennt eine Größe, die nicht angelegt ist.
     UnbekannteGroesseImPunkt {
         /// Der Name.
@@ -519,7 +505,6 @@ impl LeseUrsache {
             | Self::UnbekannterInhalt { .. }
             | Self::WaageOhneTrenner
             | Self::StaerkeUnlesbar { .. }
-            | Self::KeinAnschluss { .. }
             | Self::UnbekannteGroesseImPunkt { .. }
             | Self::PunktwertUnlesbar { .. }
             | Self::Wert { .. }
@@ -685,16 +670,6 @@ impl fmt::Display for LeseUrsache {
                 "quantity \"{name}\" is not defined; {}",
                 crate::ausdruck::anlegen_hinweis(name)
             ),
-            Self::KeinAnschluss {
-                baustein,
-                teil,
-                groesse,
-                ..
-            } => schreibe!(
-                f,
-                "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\"; von außen geht es nur über Anschlüsse (`port` statt `quantity`)",
-                "\"{teil}.{groesse}\" is not a port of the component \"{baustein}\"; from outside only ports are reachable (`port` instead of `quantity`)"
-            ),
             Self::UnbekannteGroesseImPunkt { name } => {
                 schreibe!(
                     f,
@@ -852,7 +827,6 @@ impl Error for LeseFehler {
             | LeseUrsache::UnbekannterInhalt { .. }
             | LeseUrsache::WaageOhneTrenner
             | LeseUrsache::StaerkeUnlesbar { .. }
-            | LeseUrsache::KeinAnschluss { .. }
             | LeseUrsache::UnbekannteGroesse { .. }
             | LeseUrsache::UnbekannteGroesseImPunkt { .. }
             | LeseUrsache::PunktwertUnlesbar { .. }
@@ -1478,10 +1452,6 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     modell.setze_anschlussarten(vorlagen.arten());
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
     modell.setze_bausteine(vorlagen.in_bausteine());
-    // Zugriffe an Anschlüssen vorbei: Fehler, aber das Modell bleibt, wie es ist.
-    for (stelle, ursache) in modell.zugriffe_ohne_anschluss() {
-        sammler.melde_an(stelle, ursache, Fehlerart::Eigen)?;
-    }
     let ganz = ganz && sammler.anzahl() == vorher;
     if ganz {
         for hinweis in modell.hinweise_an_punktwerten() {
