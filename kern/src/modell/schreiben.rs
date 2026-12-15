@@ -160,32 +160,7 @@ impl<E: Ebene> Modell<E> {
                 self.schreibe_block(&block.name, &block.inhalt)
             }
             Element::Auswahl(id) => self.schreibe_auswahl(id),
-            Element::Punkt(i) => {
-                let punkt = self.punkte.get(i)?;
-                let mut eintraege: Vec<String> = punkt
-                    .werte
-                    .iter()
-                    .map(|(g, w)| {
-                        let wert = zahl(*w);
-                        let wert = match self.groessen.get(*g) {
-                            Some(groesse) => {
-                                crate::wertangabe::mit_einheit(&wert, groesse.einheit())
-                            }
-                            None => wert,
-                        };
-                        format!("{} = {wert}", self.groessenname(*g))
-                    })
-                    .collect();
-                for (a, zeile) in &punkt.wahlen {
-                    let auswahl = self.auswahlen.get(*a)?;
-                    eintraege.push(format!(
-                        "{} = {}",
-                        auswahl.name,
-                        geschrieben(auswahl.zeilen.get(*zeile)?)
-                    ));
-                }
-                Some(format!("point {}: {}", punkt.name, eintraege.join(", ")))
-            }
+            Element::Punkt(i) => self.schreibe_punkt(i),
             Element::Datenreihe(id) => {
                 let reihe = self.datenreihen.get(id)?;
                 let mut text = format!("data {}: {}", reihe.name, self.namen(&reihe.spalten));
@@ -234,6 +209,32 @@ impl<E: Ebene> Modell<E> {
             Element::Gruppe(id) => self.schreibe_gruppe(id),
             Element::Baustein(_) => None,
         }
+    }
+
+    /// Der Punkt `i` als Zeile `point Name: Größe = Wert, …`.
+    fn schreibe_punkt(&self, i: usize) -> Option<String> {
+        let punkt = self.punkte.get(i)?;
+        let mut eintraege: Vec<String> = punkt
+            .werte
+            .iter()
+            .map(|(g, w)| {
+                let wert = zahl(*w);
+                let wert = match self.groessen.get(*g) {
+                    Some(groesse) => crate::wertangabe::mit_einheit(&wert, groesse.einheit()),
+                    None => wert,
+                };
+                format!("{} = {wert}", self.groessenname(*g))
+            })
+            .collect();
+        for (a, zeile) in &punkt.wahlen {
+            let auswahl = self.auswahlen.get(*a)?;
+            eintraege.push(format!(
+                "{} = {}",
+                auswahl.name,
+                geschrieben(auswahl.zeilen.get(*zeile)?)
+            ));
+        }
+        Some(format!("point {}: {}", punkt.name, eintraege.join(", ")))
     }
 
     /// Ein Block mit mehreren Zeilen: der Kopf und je Zeile ihr Name und ihr Inhalt.
