@@ -863,7 +863,7 @@ fn forme(text: &str) -> Form {
         }
         "block" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             if nach.is_empty() {
-                ganz(kopf)
+                forme_gruppe(kopf, kommentar, zeilen)
             } else {
                 Form::Block(einzeln(kopf, vec![formel(nach)]))
             }
@@ -921,6 +921,51 @@ fn forme(text: &str) -> Form {
             .unwrap_or(Form::Wie),
         _ => Form::Wie,
     }
+}
+
+/// Name und Inhalt einer Zeile eines Blocks mit mehreren Zeilen, wenn sie einen Namen trägt.
+fn benannt(inhalt: &str) -> Option<(&str, &str)> {
+    zeilenname::teile_einmal(inhalt, ':')
+}
+
+/// Ein Block mit mehreren Zeilen: der Kopf, darunter die Zeilen eine Stufe tiefer, ihre
+/// Inhalte in einer gemeinsamen Spalte hinter den Zeilennamen. Trägt keine Zeile einen
+/// Namen, beginnt der Inhalt an der Einrückung.
+fn forme_gruppe<'a>(kopf: String, kommentar: &str, zeilen: impl Iterator<Item = &'a str>) -> Form {
+    let zeilen: Vec<(&str, &str)> = zeilen.map(teile).collect();
+    let mit_namen = zeilen
+        .iter()
+        .any(|(inhalt, _)| !inhalt.is_empty() && benannt(inhalt).is_some());
+    let mut fertig = vec![Zeile::ganz(0, kopf, kommentar)];
+    let mut davor_leer = false;
+    for (inhalt, kommentar) in zeilen {
+        if inhalt.is_empty() {
+            if kommentar.is_empty() && davor_leer {
+                continue;
+            }
+            davor_leer = kommentar.is_empty();
+            fertig.push(Zeile::kommentar(1, kommentar));
+            continue;
+        }
+        davor_leer = false;
+        let zeile = match benannt(inhalt) {
+            Some((name, text)) => Zeile {
+                tiefe: 1,
+                kopf: format!("{}:", zeilenname_form(name.trim())),
+                zellen: vec![formel(text.trim())],
+                kommentar: kommentar.to_owned(),
+            },
+            None if mit_namen => Zeile {
+                tiefe: 1,
+                kopf: String::new(),
+                zellen: vec![formel(inhalt)],
+                kommentar: kommentar.to_owned(),
+            },
+            None => Zeile::ganz(1, formel(inhalt), kommentar),
+        };
+        fertig.push(zeile);
+    }
+    Form::Zeilen(fertig)
 }
 
 /// Ein Werkzeugabschnitt ([`crate::werkzeug`]): Kopf mit Name, Einheit und Beschreibung (diese

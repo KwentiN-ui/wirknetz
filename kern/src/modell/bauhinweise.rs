@@ -27,8 +27,9 @@
 
 use super::{Baustein, Inhalt, Modell, TypVec, Wissensform};
 use crate::bild::{Hinweis, Hinweisursache};
-use crate::id::{BausteinId, Bausteinebene, Ebene, Kennung, Modellebene, TeilId};
+use crate::id::{BausteinId, Bausteinebene, Ebene, GruppenId, Kennung, Modellebene, TeilId};
 use crate::textstelle::{Datei, Element};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Die Zahl der Gleichungen nach Wissensform. Ein Nachweis ist keine Gleichung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -188,6 +189,58 @@ impl<E: Ebene> Modell<E> {
         bilanz
     }
 
+    /// Die Hinweise an den Gruppen dieser Ebene: überbestimmt (mehr Gleichungen als
+    /// Größen in ihnen) und zerfallen (mehr als ein Zusammenhang unter den Zeilen).
+    fn hinweise_an_gruppen(&self, hinweise: &mut Vec<Hinweis>) {
+        for (nummer, gruppe) in self.gruppen.iter().enumerate() {
+            let Some(fundort) = GruppenId::<E>::aus_nummer(nummer)
+                .and_then(|id| self.fundorte.von(Element::Gruppe(id)))
+            else {
+                continue;
+            };
+            let mut gleichungen = 0_usize;
+            let mut groessen = BTreeSet::new();
+            // Je Zeile ihre Größen, für den Zusammenhang.
+            let mut je_zeile: Vec<Vec<usize>> = Vec::new();
+            for block in gruppe.bloecke().filter_map(|b| self.block(b)) {
+                let ports: Vec<usize> = block
+                    .inhalt
+                    .alle_ports()
+                    .iter()
+                    .map(|g| g.nummer())
+                    .collect();
+                if matches!(
+                    block.inhalt,
+                    Inhalt::Gleichung { .. } | Inhalt::Faelle(_) | Inhalt::Kennlinie(_)
+                ) {
+                    gleichungen += 1;
+                    groessen.extend(ports.iter().copied());
+                }
+                je_zeile.push(ports);
+            }
+            if gleichungen > groessen.len() {
+                hinweise.push(Hinweis {
+                    stelle: fundort.name,
+                    ursache: Hinweisursache::GruppeUeberbestimmt {
+                        gruppe: gruppe.name().to_owned(),
+                        gleichungen,
+                        groessen: groessen.len(),
+                    },
+                });
+            }
+            let teile = zusammenhangskomponenten(&je_zeile);
+            if teile > 1 {
+                hinweise.push(Hinweis {
+                    stelle: fundort.name,
+                    ursache: Hinweisursache::GruppeZerfaellt {
+                        gruppe: gruppe.name().to_owned(),
+                        teile,
+                    },
+                });
+            }
+        }
+    }
+
     /// Die Hinweise an den Größen, die diese Ebene selbst anlegt: ohne Verwendung, in nur
     /// einem Block oder ohne Beschreibung. `component` ist der Name des Bausteins, dessen Beschreibung das
     /// Netz ist.
@@ -297,6 +350,38 @@ impl<E: Ebene> Modell<E> {
     }
 }
 
+/// Die Wurzel von `i` in einer Union-Find-Liste.
+fn finde(wurzel: &[usize], mut i: usize) -> usize {
+    while let Some(&p) = wurzel.get(i) {
+        if p == i {
+            break;
+        }
+        i = p;
+    }
+    i
+}
+
+/// Zahl der Zusammenhangskomponenten von Zeilen, die über gemeinsame Größen verbunden sind.
+fn zusammenhangskomponenten(zeilen: &[Vec<usize>]) -> usize {
+    let mut wurzel: Vec<usize> = (0..zeilen.len()).collect();
+    let mut besitzer: BTreeMap<usize, usize> = BTreeMap::new();
+    for (i, ports) in zeilen.iter().enumerate() {
+        for &g in ports {
+            if let Some(&andere) = besitzer.get(&g) {
+                let (a, b) = (finde(&wurzel, i), finde(&wurzel, andere));
+                if let Some(platz) = wurzel.get_mut(a) {
+                    *platz = b;
+                }
+            } else {
+                besitzer.insert(g, i);
+            }
+        }
+    }
+    (0..zeilen.len())
+        .filter(|&i| finde(&wurzel, i) == i)
+        .count()
+}
+
 impl Modell {
     /// Je offenen Anschluss mit Fluss eines Teils der obersten Ebene ein Hinweis am Namen des
     /// Teils ([`Hinweisursache::AnschlussOffen`]). Nicht offen ist ein Fluss, den ein Block
@@ -395,6 +480,7 @@ impl Modell {
     pub(crate) fn hinweise_beim_bauen(&self) -> Vec<Hinweis> {
         let mut hinweise = Vec::new();
         self.hinweise_an_groessen(None, &mut hinweise);
+        self.hinweise_an_gruppen(&mut hinweise);
         // Eine Datei, die nur Bausteine trägt, ist eine Bibliothek.
         let bibliothek = self.groessen.is_empty()
             && self.bloecke.is_empty()
@@ -409,6 +495,7 @@ impl Modell {
             baustein
                 .beschreibung()
                 .hinweise_an_groessen(Some(baustein.name()), &mut hinweise);
+            baustein.beschreibung().hinweise_an_gruppen(&mut hinweise);
             if !bibliothek
                 && baustein.verwendungen().is_empty()
                 && baustein.eingesetzt_in().is_empty()

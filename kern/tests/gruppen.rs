@@ -474,3 +474,65 @@ fn anhang_gehoert_der_kopfzeile_und_nicht_den_zeilen() {
         Some(LeseUrsache::AnhangOhneKnoten { .. })
     ));
 }
+
+#[test]
+fn frage_mit_mehrzeiligem_zusatzblock_kommt_als_entwurf_zeichengleich_zurueck() {
+    let abschnitt = "question Q\n    known  F = 1[kN]\n    find   sig\n    checks Spannung\n    block  Extra:\n        A = pi*d^2/4\n        Spannung: sig = F/A\nend\n";
+    let entwurf = Frageentwurf::aus_text(abschnitt).unwrap();
+    assert_eq!(
+        entwurf.zusatzbloecke,
+        ["Extra:\nA = pi*d^2/4\nSpannung: sig = F/A"]
+    );
+    assert_eq!(entwurf.text("\n"), abschnitt);
+}
+
+fn gruppenhinweise(blocke: &str) -> Vec<wirknetz_kern::Hinweisursache> {
+    lies_modell_alles(&format!("{GROESSEN}{blocke}"))
+        .hinweise
+        .into_iter()
+        .map(|h| h.ursache)
+        .filter(|u| {
+            matches!(
+                u,
+                wirknetz_kern::Hinweisursache::GruppeUeberbestimmt { .. }
+                    | wirknetz_kern::Hinweisursache::GruppeZerfaellt { .. }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn ueberbestimmte_gruppe_gibt_den_hinweis_und_eine_heile_keinen() {
+    // Drei Gleichungen, drei Größen (A, d, sig): kein Hinweis; die Ungleichung zählt nicht.
+    let heil = "block G:\n    A = pi*d^2/4\n    sig = F/A\n    sig <= sig_zul\n";
+    assert!(gruppenhinweise(heil).is_empty());
+    // Zwei Gleichungen in nur einer Größe.
+    let zu_viel = "block G:\n    A = 2\n    A = 3\n";
+    let h = gruppenhinweise(zu_viel);
+    assert!(
+        matches!(
+            h.as_slice(),
+            [wirknetz_kern::Hinweisursache::GruppeUeberbestimmt {
+                gleichungen: 2,
+                groessen: 1,
+                ..
+            }]
+        ),
+        "{h:?}"
+    );
+}
+
+#[test]
+fn zerfallende_gruppe_gibt_den_hinweis_und_eine_verbundene_keinen() {
+    let verbunden = "block G:\n    A = pi*d^2/4\n    sig = F/A\n";
+    assert!(gruppenhinweise(verbunden).is_empty());
+    let getrennt = "block G:\n    A = pi*d^2/4\n    sig_zul = 200\n";
+    let h = gruppenhinweise(getrennt);
+    assert!(
+        matches!(
+            h.as_slice(),
+            [wirknetz_kern::Hinweisursache::GruppeZerfaellt { teile: 2, .. }]
+        ),
+        "{h:?}"
+    );
+}

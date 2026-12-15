@@ -3180,13 +3180,14 @@ impl Frageentwurf {
             zeilen.push((Fragewort::Start, start.trim().to_owned(), Vec::new()));
         }
         for block in &self.zusatzbloecke {
-            match tabellenwort(block) {
-                Some(wort) => {
-                    let mut teile = block.lines().map(str::trim).filter(|z| !z.is_empty());
-                    let kopf = teile.next().map(|k| erstes_wort(k).1).unwrap_or_default();
-                    zeilen.push((wort, kopf.to_owned(), teile.map(str::to_owned).collect()));
-                }
-                None => zeilen.push((Fragewort::Block, block.trim().to_owned(), Vec::new())),
+            if let Some(wort) = tabellenwort(block) {
+                let mut teile = block.lines().map(str::trim).filter(|z| !z.is_empty());
+                let kopf = teile.next().map(|k| erstes_wort(k).1).unwrap_or_default();
+                zeilen.push((wort, kopf.to_owned(), teile.map(str::to_owned).collect()));
+            } else {
+                let mut teile = block.lines().map(str::trim).filter(|z| !z.is_empty());
+                let kopf = teile.next().unwrap_or_default().to_owned();
+                zeilen.push((Fragewort::Block, kopf, teile.map(str::to_owned).collect()));
             }
         }
         if let Some((groesse, richtung)) = &self.ziel {
@@ -3256,10 +3257,11 @@ impl Frageentwurf {
     pub fn aus_text(text: &str) -> Option<Self> {
         let mut zeilen = text
             .lines()
-            .map(|z| crate::lesen::ohne_kommentar(z).trim())
-            .filter(|z| !z.is_empty())
+            .map(crate::lesen::ohne_kommentar)
+            .map(|z| (z.len() - z.trim_start().len(), z.trim()))
+            .filter(|(_, z)| !z.is_empty())
             .peekable();
-        let (wort, rest) = erstes_wort(zeilen.next()?);
+        let (wort, rest) = erstes_wort(zeilen.next()?.1);
         if wort != FRAGE {
             return None;
         }
@@ -3275,7 +3277,7 @@ impl Frageentwurf {
                 .map(|p| (p.name.to_owned(), p.wert.to_owned()))
                 .collect()
         };
-        while let Some(zeile) = zeilen.next() {
+        while let Some((einzug, zeile)) = zeilen.next() {
             let (wort, rest) = erstes_wort(zeile);
             if wort == "end" {
                 break;
@@ -3328,10 +3330,22 @@ impl Frageentwurf {
                         .extend(namen.into_iter().map(str::to_owned));
                 }
                 Fragezeile::Start(name) => entwurf.start = Some(name.to_owned()),
-                Fragezeile::Block(rest) => entwurf.zusatzbloecke.push(rest.to_owned()),
+                Fragezeile::Block(rest) => {
+                    // Ein Gruppenkopf (`block Name:`) nimmt die tiefer eingerückten Zeilen mit.
+                    let mut block = rest.to_owned();
+                    if rest.trim_end().ends_with(':') {
+                        while let Some((_, darunter)) = zeilen.next_if(|(e, _)| *e > einzug) {
+                            block.push('\n');
+                            block.push_str(darunter);
+                        }
+                    }
+                    entwurf.zusatzbloecke.push(block);
+                }
                 Fragezeile::Tabelle(wort) => {
                     let mut block = format!("{} {rest}", wort.wort());
-                    while let Some(darunter) = zeilen.next_if(|z| wort.nimmt(erstes_wort(z).0)) {
+                    while let Some((_, darunter)) =
+                        zeilen.next_if(|(_, z)| wort.nimmt(erstes_wort(z).0))
+                    {
                         block.push('\n');
                         block.push_str(darunter);
                     }

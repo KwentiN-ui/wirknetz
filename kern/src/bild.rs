@@ -222,6 +222,25 @@ pub enum Hinweisursache {
         /// Der Baustein, in dem sie steht; `None` auf der obersten Ebene.
         baustein: Option<String>,
     },
+    /// Eine Gruppe (`block Name:` mit mehreren Zeilen) hat mehr Gleichungen (ohne
+    /// Ungleichungen und frühe Formen) als verschiedene Größen in ihnen. Die Stelle ist der
+    /// Name der Gruppe.
+    GruppeUeberbestimmt {
+        /// Name der Gruppe.
+        gruppe: String,
+        /// Zahl der Gleichungen.
+        gleichungen: usize,
+        /// Zahl der verschiedenen Größen in ihnen.
+        groessen: usize,
+    },
+    /// Die Zeilen einer Gruppe hängen über gemeinsame Größen nicht zusammen: Es sind mehrere
+    /// getrennte Systeme. Die Stelle ist der Name der Gruppe.
+    GruppeZerfaellt {
+        /// Name der Gruppe.
+        gruppe: String,
+        /// Zahl der Zusammenhangskomponenten, mindestens zwei.
+        teile: usize,
+    },
     /// Ein Baustein der gelesenen Datei, den weder ein Teil des Modells noch ein anderer
     /// Baustein einsetzt. Eine Datei, die nur Bausteine trägt, bekommt den Hinweis nicht;
     /// ob eine andere Datei den Baustein nutzt, sieht das Lesen nicht. Die Stelle ist der
@@ -434,6 +453,20 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "\"{groesse}\" steht nur im Block \"{block}\" und hat keine Gegenwirkung (Eingang oder Ergebnis)",
                 "\"{groesse}\" is only in the block \"{block}\" and has no counter-effect (input or result)"
+            ),
+            Self::GruppeUeberbestimmt {
+                gruppe,
+                gleichungen,
+                groessen,
+            } => schreibe!(
+                f,
+                "die Gruppe \"{gruppe}\" hat {gleichungen} Gleichungen, aber nur {groessen} verschiedene Größen darin: Sie ist überbestimmt",
+                "the group \"{gruppe}\" has {gleichungen} equations but only {groessen} distinct quantities in them: it is overdetermined"
+            ),
+            Self::GruppeZerfaellt { gruppe, teile } => schreibe!(
+                f,
+                "die Zeilen der Gruppe \"{gruppe}\" hängen über keine gemeinsame Größe zusammen, es sind {teile} getrennte Systeme",
+                "the lines of the group \"{gruppe}\" share no quantity, they are {teile} separate systems"
             ),
             Self::BausteinOhneVerwendung { baustein } => {
                 schreibe!(
