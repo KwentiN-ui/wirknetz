@@ -228,7 +228,7 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                 if mit_anteil {
                     th { class: "anteil",
                         title: t!("Wie breit der Streubereich wäre, wenn nur diese Größe in ihrer Spanne streut, im Verhältnis zum ganzen: hier lohnt es, die Unsicherheit zu verkleinern.", "How wide the scatter range would be if only this quantity scattered within its span, relative to the whole: here it pays to reduce the uncertainty."),
-                        {t!("Streuanteil der Eingänge am Ergebnis: ", "Share of each input in the spread of: ")}
+                        div { {t!("Streuanteil am Ergebnis", "Share in the spread of")} }
                         select {
                             onchange: {
                                 let ziele = ziele.clone();
@@ -309,6 +309,33 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                                 } else {
                                     span { class: "leise", "–" }
                                 }
+                            }
+                        }
+                    }
+                }
+                // Streuende Spaltengrößen (`rho` über Werkstoff) sind keine Eingänge der Matrix,
+                // tragen aber zum Band bei: eigene Zeile „Tabelle: Beschreibung Zeichen“.
+                for (x, a) in anteil.iter().filter(|(g, _)| !m.zeilen.iter().any(|(z, _)| z == g)) {
+                    tr { key: "streu-{x}",
+                        td { class: "eingang",
+                            title: t!("Streut in der gewählten Zeile der Tabelle", "Scatters in the picked row of the table"),
+                            {
+                                let (b, zeichen) = lesen::benannt(x, v.groesse(x));
+                                let tabelle = v.groesse(x).and_then(|g| g.spalte.as_ref()).map(|s| s.tabelle.clone());
+                                rsx! {
+                                    if let Some(t) = tabelle { span { "{t}: " } }
+                                    if !b.is_empty() { span { "{b} " } }
+                                    span { class: "zeichen", "{zeichen}" }
+                                }
+                            }
+                        }
+                        for i in 0..m.spalten.len() {
+                            td { key: "{i}", class: "zelle", span { class: "leise", "–" } }
+                        }
+                        td { class: "zelle anteil",
+                            div {
+                                span { class: "zahl", "{format::kurz(a * 100.0)} %" }
+                                span { class: "zellbahn", span { class: "balken anteil", style: "width: {a * 100.0:.0}%" } }
                             }
                         }
                     }

@@ -1172,17 +1172,27 @@ fn zahl_mit_einheit(zelle: &str, einheit: &str) -> Option<String> {
         None => (zahl, None),
     };
     protokoll::dezimalpunkt(zahl).parse::<f64>().ok()?;
-    let mut zahl = dezimal(zahl);
+    let zahl = dezimal(zahl);
+    let mut streut = None;
     if let Some(d) = streuung {
         let (d, prozent) = d.strip_suffix('%').map_or((d, false), |d| (d.trim(), true));
         protokoll::dezimalpunkt(d).parse::<f64>().ok()?;
-        zahl = format!("{zahl} ± {}{}", dezimal(d), if prozent { " %" } else { "" });
+        streut = Some(format!(
+            "± {}{}",
+            dezimal(d),
+            if prozent { " %" } else { "" }
+        ));
     }
-    Some(if eigene.is_empty() || eigene == "1" {
+    let mut text = if eigene.is_empty() || eigene == "1" {
         zahl
     } else {
         format!("{zahl} {}", format::einheit_schoen(eigene))
-    })
+    };
+    // Die Einheit steht am Wert, die Abweichung dahinter.
+    if let Some(d) = streut {
+        text = format!("{text} {d}");
+    }
+    Some(text)
 }
 
 /// Die Werte einer Zeile als kleine Tabelle.
@@ -1350,6 +1360,20 @@ mod tests {
         );
         assert_eq!(skizzenpfad(&b, "Form", "Kreis"), None);
         assert_eq!(skizzenpfad(&b, "Nix", "Rohr"), None);
+    }
+
+    #[test]
+    fn streuzelle_steht_mit_einheit_am_wert() {
+        assert_eq!(
+            zahl_mit_einheit("7850±3%", "kg/m^3")
+                .as_deref()
+                .map(|t| t.contains("± 3 %")),
+            Some(true)
+        );
+        let t = zahl_mit_einheit("210±5", "").unwrap();
+        assert_eq!(t, "210 ± 5");
+        let t = zahl_mit_einheit("7850±3%", "kg/m^3").unwrap();
+        assert!(t.starts_with("7850") && t.ends_with("± 3 %"), "{t}");
     }
 
     #[test]
