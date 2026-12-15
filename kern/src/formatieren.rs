@@ -1045,6 +1045,12 @@ pub(crate) fn kopfeintrag(eintrag: &str) -> String {
     };
     let (mitte, beschreibung) = nach_einheit
         .split_at(crate::mehrsprachig::anfang(nach_einheit).unwrap_or(nach_einheit.len()));
+    // Ein Verlauf behält seine Laufgröße (`q(x)`).
+    let wort = eintrag
+        .trim()
+        .split(|c: char| c.is_whitespace() || c == '[')
+        .next();
+    let name = wort.filter(|w| w.starts_with(name)).unwrap_or(name);
     let mut text = format!("{name} [{einheit}]");
     let mitte = woerter(mitte);
     if !mitte.is_empty() {

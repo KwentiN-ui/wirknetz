@@ -524,6 +524,12 @@ Spalten folgen aus ihr und sind nicht einzeln setzbar:
 - Im Bild der Ebene gibt es keinen Knoten je Spaltengröße: Die Tabelle ist ein Knoten, Linien
   zu ihren Spaltengrößen enden an ihr (nur die Tabelle hat eine Stelle `@ x, y`).
 - `find` und `goal` auf einer Spaltengröße sowie ihre Prüfungen bleiben erlaubt.
+- **Ein Verlauf als Spalte:** Der Kopf erklärt ihn wie die `quantity`-Zeile
+  (`variants Last: q(x) [N/m] "Streckenlast"`); eine eigene `quantity q(x)`-Zeile daneben ist
+  `GroesseImKopf`. Eine Zelle ist ein Wert (konstanter Verlauf) oder eine Formel über der
+  Laufgröße (`10e3[N/m]*x/1[m]`). `±`, `-`, `a..b` und `from (…)` sind dort ein Lesefehler
+  (`ZelleBeiVerlauf`). Randbedingungen stehen außerhalb der Tabelle. `range`, Einfluss und
+  Rechengang rechnen je gewählter Zeile wie bei Formelspalten.
 - Ein Teil bindet eine Spaltengröße seines Bausteins nicht einzeln (`part s1: Stab (E = Ea)`
   ist ein Lesefehler); zu binden ist die Tabelle (`Werkstoff = Werkstoff`). Gibt es außen
   eine gleichnamige Tabelle, bietet die Korrektur genau das an.

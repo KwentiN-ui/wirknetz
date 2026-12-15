@@ -1688,6 +1688,20 @@ impl<'m> GepruefteFrage<'m> {
             .flat_map(|b| self.auswahlen_von(b))
             .map(|a| self.modell.wurzel(a))
             .collect();
+        // Fallblöcke der Verläufe (etwa Spalten einer Tabelle, deren Größe ein Verlauf ist).
+        let system = self.modell.feldsystem();
+        for (netz, stufen) in self.bedarf.netze() {
+            let Some(ausschnitt) = system.ausschnitt(netz, stufen) else {
+                continue;
+            };
+            for &b in ausschnitt.feldbloecke() {
+                auswahlen.extend(
+                    self.auswahlen_von(Blockkennung::Modell(b))
+                        .into_iter()
+                        .map(|a| self.modell.wurzel(a)),
+                );
+            }
+        }
         auswahlen.sort_unstable();
         auswahlen.dedup();
         auswahlen
