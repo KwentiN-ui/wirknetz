@@ -292,6 +292,29 @@ impl DiskreteAchse {
         })
     }
 
+    /// Die Achse über die Werte der Reihe `from (…)` einer Zelle: eine stetige Größe, die in
+    /// der gewählten Zeile nur diese Werte annehmen darf.
+    ///
+    /// # Errors
+    /// [`AchsenFehler`] für eine unbekannte Größe oder eine leere Reihe.
+    pub fn reihe(
+        modell: &Modell,
+        groesse: GroesseId,
+        werte: Vec<f64>,
+    ) -> Result<Self, AchsenFehler> {
+        modell.groesse(groesse).ok_or(AchsenFehler::Unbekannt)?;
+        let name = modell.name_oder_kennung(groesse);
+        if werte.is_empty() {
+            return Err(AchsenFehler::Leer { name });
+        }
+        Ok(Self {
+            art: Achsenart::Groesse(groesse),
+            name,
+            zeilen: Vec::new(),
+            werte,
+        })
+    }
+
     /// Tabelle oder Größe.
     #[must_use]
     pub fn art(&self) -> Achsenart {

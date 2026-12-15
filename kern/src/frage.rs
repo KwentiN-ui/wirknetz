@@ -1875,6 +1875,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
         frei: &Frei<'a>,
         wort: Fragewort,
         unlesbar: Roh<'a>,
+        wahlen: &[(AuswahlId, usize)],
     ) -> Result<Achsenlesung, Abbruch> {
         let hindert_achse = |bau: &mut Self, fehler: AchsenFehler| {
             bau.hindert(frei.name, Fragehindernis::Achse { fehler });
@@ -1949,7 +1950,33 @@ impl<'a> Bau<'_, '_, '_, '_> {
             return Ok(Achsenlesung::Erledigt);
         }
         if groesse.wertemenge().ist_stetig() {
-            return Ok(Achsenlesung::Stetig);
+            // Eine Reihe `from (…)` in der Zelle der gewählten Zeile macht die Größe dort
+            // zu einer Achse über die Werte der Reihe.
+            let reihe = self
+                .modell
+                .spalte_von(id)
+                .and_then(|(tabelle, _)| wahlen.iter().find(|(t, _)| *t == tabelle))
+                .and_then(|&(_, zeile)| self.modell.zelle_frei(id, zeile))
+                .map(|f| f.reihe.clone())
+                .filter(|r| !r.is_empty());
+            let Some(mut werte) = reihe else {
+                return Ok(Achsenlesung::Stetig);
+            };
+            if let Some(text) = frei.bereich {
+                match wertangabe::lies_spanne(text, &groesse) {
+                    Some(Ok((von, bis))) if von <= bis => {
+                        werte.retain(|w| (von..=bis).contains(w));
+                    }
+                    _ => {
+                        self.sammler.melde(unlesbar)?;
+                        return Ok(Achsenlesung::Erledigt);
+                    }
+                }
+            }
+            return match DiskreteAchse::reihe(self.modell, id, werte) {
+                Ok(achse) => Ok(Achsenlesung::Achse(achse)),
+                Err(fehler) => hindert_achse(self, fehler),
+            };
         }
         let spanne = match frei.bereich {
             None => None,
@@ -2204,7 +2231,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     }
-                    match self.achse(&frei, Fragewort::Bereich, unlesbar())? {
+                    match self.achse(&frei, Fragewort::Bereich, unlesbar(), &a.wahlen)? {
                         Achsenlesung::Stetig => {}
                         Achsenlesung::Erledigt => continue,
                         Achsenlesung::Achse(achse) => {
@@ -2427,7 +2454,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     }
-                    match self.achse(&frei, Fragewort::Optimiere, unlesbar())? {
+                    match self.achse(&frei, Fragewort::Optimiere, unlesbar(), &a.wahlen)? {
                         Achsenlesung::Stetig => {}
                         Achsenlesung::Erledigt => continue,
                         Achsenlesung::Achse(achse) => {
