@@ -3600,7 +3600,7 @@ impl Modell {
 
     /// Die Größen der Ebene, von denen diese Größen abhängen: eine Größe der Ebene selbst,
     /// eine Größe eines Werkzeugs über die Gleichungen des Werkzeugs.
-    fn eingaben_von(&self, start: Vec<GroesseId>) -> BTreeSet<GroesseId> {
+    pub(crate) fn eingaben_von(&self, start: Vec<GroesseId>) -> BTreeSet<GroesseId> {
         let mut eingaben = BTreeSet::new();
         let mut gesehen: BTreeSet<GroesseId> = BTreeSet::new();
         let mut offen = start;

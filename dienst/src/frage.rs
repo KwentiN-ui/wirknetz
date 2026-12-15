@@ -1437,6 +1437,11 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler, modell: Option<&Modell>) -> Fr
                         nur_mit_spanne: m
                             .groesse_id(x.name())
                             .is_some_and(|id| m.nur_mit_spanne().contains(&id)),
+                        zeile_waehlen: x
+                            .zeile_waehlen()
+                            .iter()
+                            .map(|(_, n)| protokoll::AuswahlName::neu(n.as_str()))
+                            .collect(),
                     })
                     .collect()
             });

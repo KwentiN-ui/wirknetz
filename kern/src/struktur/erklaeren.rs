@@ -12,7 +12,7 @@
 //! Größen einzeln als bekannt herausgenommen werden. Das gelingt genau dann, wenn danach
 //! noch jeder zugeordnete Block eine eigene Größe findet, also nichts überbestimmt wird.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
 
 use super::{
@@ -20,7 +20,7 @@ use super::{
     name_oder_kurz, setz,
 };
 use crate::ausdruck::Ausdruck;
-use crate::id::{GroesseId, TypVec};
+use crate::id::{AuswahlId, GroesseId, TypVec};
 use crate::modell::{Inhalt, Punkt};
 use crate::zusatz::Blockkennung;
 
@@ -33,6 +33,7 @@ pub struct Fehlend {
     gesucht: GroesseId,
     name: String,
     vorschlaege: Vec<Vorschlag>,
+    zeile_waehlen: Vec<(AuswahlId, String)>,
 }
 
 impl Fehlend {
@@ -42,7 +43,16 @@ impl Fehlend {
             gesucht,
             name,
             vorschlaege: Vec::new(),
+            zeile_waehlen: Vec::new(),
         }
+    }
+
+    /// Variantentabellen, deren Zeile zu wählen ist, mit ihrem Namen: Die Größe hängt an
+    /// einer Spalte, und die Frage wählt keine Zeile. Dann ist das die Abhilfe statt einer
+    /// bekannten Größe; ihre Vorschläge fehlen dafür.
+    #[must_use]
+    pub fn zeile_waehlen(&self) -> &[(AuswahlId, String)] {
+        &self.zeile_waehlen
     }
 
     /// Die unbestimmte Größe: eine gesuchte, ein unbekannter Port eines Nachweises oder
@@ -70,6 +80,19 @@ impl Fehlend {
 impl fmt::Display for Fehlend {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         schreibe!(f, "unbestimmt: {}; ", "underdetermined: {}; ", self.name)?;
+        if !self.zeile_waehlen.is_empty() {
+            let namen: Vec<&str> = self.zeile_waehlen.iter().map(|(_, n)| n.as_str()).collect();
+            schreibe!(
+                f,
+                "eine Zeile von {} wählen",
+                "choose a row of {}",
+                namen.join(", ")
+            )?;
+            if self.vorschlaege.is_empty() {
+                return Ok(());
+            }
+            schreibe!(f, "; oder ", "; or ")?;
+        }
         let mut vorschlaege = self.vorschlaege.iter();
         let Some(erster) = vorschlaege.next() else {
             return schreibe!(
@@ -448,6 +471,36 @@ pub(super) fn fehlende(
                 vorschlaege.push(groessen);
             }
         }
+        // Spalten von Tabellen und Größen von Werkzeugen sind keine Angaben: durch die Zelle
+        // der gewählten Zeile und das Werkzeug zu Größen der Ebene aufgelöst; ohne
+        // gewählte Zeile ist die Abhilfe, eine zu wählen.
+        let mut zeile_waehlen: Vec<AuswahlId> = Vec::new();
+        let mut aufgeloest: Vec<Vec<GroesseId>> = Vec::new();
+        for vorschlag in vorschlaege {
+            match aufloesen(modell, frage, &vorschlag) {
+                Aufgeloest::Gleich => {
+                    if !aufgeloest.contains(&vorschlag) {
+                        aufgeloest.push(vorschlag);
+                    }
+                }
+                Aufgeloest::Groessen(neu) => {
+                    if !neu.is_empty()
+                        && !aufgeloest.contains(&neu)
+                        && geprueft(struktur, frage, gesucht, &neu)
+                    {
+                        aufgeloest.push(neu);
+                    }
+                }
+                Aufgeloest::Waehlen(tabellen) => {
+                    for t in tabellen {
+                        if !zeile_waehlen.contains(&t) {
+                            zeile_waehlen.push(t);
+                        }
+                    }
+                }
+            }
+        }
+        let mut vorschlaege = aufgeloest;
         // Kleinere zuerst (der erste Vorschlag wird zum Knopf "als bekannt aufnehmen"),
         // bei gleicher Größe der mit weniger Formelzielen, danach nah vor weit.
         vorschlaege.sort_by_cached_key(|v| {
@@ -468,9 +521,74 @@ pub(super) fn fehlende(
                     groessen,
                 })
                 .collect(),
+            zeile_waehlen: zeile_waehlen
+                .into_iter()
+                .map(|t| (t, modell.auswahlname_oder_kennung(t)))
+                .collect(),
         });
     }
     Ok(fehlt)
+}
+
+/// Ein Vorschlag nach dem Auflösen von Tabellenspalten und Werkzeuggrößen.
+enum Aufgeloest {
+    /// Nichts aufzulösen.
+    Gleich,
+    /// Die Größen der Ebene, die an die Stelle treten.
+    Groessen(Vec<GroesseId>),
+    /// Der Vorschlag nennt Spalten von Tabellen ohne gewählte Zeile: erst eine wählen.
+    Waehlen(Vec<AuswahlId>),
+}
+
+/// Löst einen Vorschlag auf: Eine Spaltengröße einer Tabelle wird zu den Eingaben der
+/// Zelle der gewählten Zeile ([`crate::Modell::zeilengroessen`], durch Werkzeuge hindurch),
+/// eine Größe eines Werkzeugs zu den Größen der Ebene, von denen sie abhängt.
+fn aufloesen(modell: &crate::Modell, frage: &Frage, vorschlag: &[GroesseId]) -> Aufgeloest {
+    let feste = modell.mit_abgeleiteten(&frage.feste_wahlen);
+    let mut geaendert = false;
+    let mut groessen = BTreeSet::new();
+    let mut waehlen = Vec::new();
+    for &g in vorschlag {
+        if let Some(katalog) = modell
+            .kataloge()
+            .iter()
+            .find(|k| k.spalten().iter().any(|(s, _)| *s == g))
+        {
+            geaendert = true;
+            let tabelle = katalog.auswahl();
+            if let Some(&(_, zeile)) = feste.iter().find(|(a, _)| *a == tabelle) {
+                let start = modell
+                    .zeilengroessen(tabelle)
+                    .into_iter()
+                    .nth(zeile)
+                    .unwrap_or_default();
+                groessen.extend(modell.eingaben_von(start));
+            } else {
+                let wurzel = modell.wurzel(tabelle);
+                if !waehlen.contains(&wurzel) {
+                    waehlen.push(wurzel);
+                }
+            }
+        } else if modell.werkzeug_von_groesse(g).is_some() {
+            geaendert = true;
+            groessen.extend(modell.eingaben_von(vec![g]));
+        } else {
+            groessen.insert(g);
+        }
+    }
+    if !waehlen.is_empty() {
+        Aufgeloest::Waehlen(waehlen)
+    } else if geaendert {
+        // Was die Frage schon kennt, braucht sie nicht noch einmal.
+        Aufgeloest::Groessen(
+            groessen
+                .into_iter()
+                .filter(|g| !frage.bekannt.contains(g))
+                .collect(),
+        )
+    } else {
+        Aufgeloest::Gleich
+    }
 }
 
 /// Prüft einen Vorschlag mit der Strukturanalyse selbst: Mit `vorschlag` zusätzlich bekannt
