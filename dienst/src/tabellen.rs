@@ -236,6 +236,10 @@ impl Bestand {
     ///
     /// # Errors
     /// Unbekannte Datei, unlesbarer Text oder unbekannter Baustein.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Lesen, Ergänzen je Ebene, Antwort in einem Zug"
+    )]
     pub fn variantentabellen(
         &self,
         anfrage: &Variantenanfrage,
@@ -336,11 +340,20 @@ impl Bestand {
             }
         }
         let skizzen = texte.first().map(|t| t.skizzen.clone()).unwrap_or_default();
+        let skizzenbilder = match (baustein, modell) {
+            (None, Some(m)) => m
+                .werkzeuge()
+                .iter()
+                .map(|e| crate::werkzeug::knoteninfo(m, e))
+                .collect(),
+            _ => Vec::new(),
+        };
         Ok(Variantenliste {
             tabellen,
             bearbeitbar,
             groessen,
             skizzen,
+            skizzenbilder,
             datei: ort,
         })
     }
