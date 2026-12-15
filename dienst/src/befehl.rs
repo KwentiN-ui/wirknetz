@@ -3302,6 +3302,45 @@ fn katalog_aendern(
 }
 
 /// Eine Zelle wie getippt: Dezimalkomma in einer Zahl wird zum Punkt, sonst bleibt alles.
+/// Ein Wertesatz: Name des ersten Punkts, der ihn nennt, und die Werte.
+type Wertesatz = (String, Vec<String>);
+
+/// Die verschiedenen Wertesätze der Größen über die Punkte (Name des ersten Punkts, Werte) und
+/// je Punkt mit vollständigem Satz die Zeile, die er wählt.
+fn wertesaetze(
+    q: &Quelltext,
+    punkte: &[String],
+    groessen: &[String],
+) -> (Vec<Wertesatz>, Vec<(String, String)>) {
+    let mut saetze: Vec<Wertesatz> = Vec::new();
+    let mut waehlt: Vec<(String, String)> = Vec::new();
+    for p in punkte {
+        let Some((_, paare)) = q.punktpaare(Some(p)) else {
+            continue;
+        };
+        let werte: Option<Vec<String>> = groessen
+            .iter()
+            .map(|g| {
+                paare
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(g))
+                    .map(|(_, w)| w.trim().to_owned())
+            })
+            .collect();
+        let Some(werte) = werte else {
+            continue;
+        };
+        let zeile = if let Some((z, _)) = saetze.iter().find(|(_, w)| *w == werte) {
+            z.clone()
+        } else {
+            saetze.push((p.clone(), werte));
+            p.clone()
+        };
+        waehlt.push((p.clone(), zeile));
+    }
+    (saetze, waehlt)
+}
+
 /// Legt aus `groessen` eine Variantentabelle an, mit einer Zeile je verschiedenem Wertesatz
 /// über alle Punkte der obersten Ebene (sonst eine Zeile aus Einsen); jeder Punkt, der alle
 /// Größen nennt, wählt seine Zeile statt die Werte zu nennen. Gibt den Namen der Tabelle.
@@ -3344,33 +3383,7 @@ fn parametersatz(
         let gezeigt = punkte.remove(i);
         punkte.insert(0, gezeigt);
     }
-    let mut saetze: Vec<(String, Vec<String>)> = Vec::new();
-    let mut waehlt: Vec<(String, String)> = Vec::new();
-    for p in &punkte {
-        let Some((_, paare)) = q.punktpaare(Some(p)) else {
-            continue;
-        };
-        let werte: Option<Vec<String>> = groessen
-            .iter()
-            .map(|g| {
-                paare
-                    .iter()
-                    .find(|(n, _)| n.eq_ignore_ascii_case(g))
-                    .map(|(_, w)| w.trim().to_owned())
-            })
-            .collect();
-        let Some(werte) = werte else {
-            continue;
-        };
-        let zeile = match saetze.iter().find(|(_, w)| *w == werte) {
-            Some((z, _)) => z.clone(),
-            None => {
-                saetze.push((p.clone(), werte));
-                p.clone()
-            }
-        };
-        waehlt.push((p.clone(), zeile));
-    }
+    let (mut saetze, waehlt) = wertesaetze(q, &punkte, groessen);
     if saetze.is_empty() {
         saetze.push(("Z1".to_owned(), vec!["1".to_owned(); groessen.len()]));
     }

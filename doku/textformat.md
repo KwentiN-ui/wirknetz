@@ -465,6 +465,9 @@ Spalten folgen aus ihr und sind nicht einzeln setzbar:
   passt, und die Korrektur setzt `known Werkstoff = S235`. Eine Spalte mit Formelzellen darf
   `known` sein; die gewählte Zeile wird dann rückwärts gelöst.
 - `find` und `goal` auf einer Spaltengröße sowie ihre Prüfungen bleiben erlaubt.
+- Ein Teil bindet eine Spaltengröße seines Bausteins nicht einzeln (`part s1: Stab (E = Ea)`
+  ist ein Lesefehler); zu binden ist die Tabelle (`Werkstoff = Werkstoff`). Gibt es außen
+  eine gleichnamige Tabelle, bietet die Korrektur genau das an.
 - Die Auskunft zu einer Größe (`GroesseInfo.spalte`) nennt ihre Tabelle und ob die Spalte
   Formeln enthält.
 

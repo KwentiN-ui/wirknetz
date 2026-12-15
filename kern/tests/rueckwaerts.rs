@@ -1,6 +1,6 @@
 //! R1 Teil 2b: Eine Größe, die eine Formelspalte ist, darf in der Frage bekannt sein; die
 //! gewählte Zeile wird dann rückwärts gelöst (gesucht: das Maß, dessen Fläche sie ist).
-#![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
+#![expect(clippy::many_single_char_names, reason = "Namen wie im Modell")]
 
 use wirknetz_kern::{Ort, Struktur, lies_modell};
 

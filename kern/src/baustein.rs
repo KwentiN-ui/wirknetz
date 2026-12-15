@@ -115,6 +115,17 @@ pub enum BausteinFehler {
         /// Größe außen.
         aussen: String,
     },
+    /// Gleichsetzen nennt innen eine Größe, die im Baustein Spalte einer Variantentabelle ist:
+    /// Sie folgt der Zeile der Tabelle und ist nicht einzeln zu binden; zu binden ist die
+    /// Tabelle.
+    SpaltengroesseGebunden {
+        /// Das Teil.
+        teil: Box<str>,
+        /// Die Größe im Baustein.
+        name: String,
+        /// Die Tabelle des Bausteins, zu der sie gehört.
+        tabelle: String,
+    },
     /// Dieselbe Größe im Baustein ist zweimal gleichgesetzt.
     InnenDoppelt {
         /// Das Teil.
@@ -285,6 +296,15 @@ impl fmt::Display for BausteinFehler {
                 f,
                 "Teil \"{teil}\": Größe \"{name}\" zum Gleichsetzen ist nicht angelegt",
                 "part \"{teil}\": quantity \"{name}\" to equate is not defined"
+            ),
+            Self::SpaltengroesseGebunden {
+                teil,
+                name,
+                tabelle,
+            } => schreibe!(
+                f,
+                "Teil \"{teil}\": \"{name}\" ist eine Spalte der Variantentabelle \"{tabelle}\" im Baustein und folgt deren Zeile; binde die Tabelle (\"{tabelle} = …\")",
+                "part \"{teil}\": \"{name}\" is a column of the variant table \"{tabelle}\" in the component and follows its row; bind the table (\"{tabelle} = …\")"
             ),
             Self::EinheitUngleich {
                 teil,
@@ -1300,6 +1320,19 @@ pub(crate) fn lies_teil<'a>(
                 },
             )
         })?;
+        if let Some((tabelle, _)) = netz.spalte_von(innen_id) {
+            return Err(roh(
+                paar,
+                BausteinFehler::SpaltengroesseGebunden {
+                    teil: name.to_string().into(),
+                    name: innen.to_owned(),
+                    tabelle: netz
+                        .auswahl(tabelle)
+                        .map(|a| a.name().to_owned())
+                        .unwrap_or_default(),
+                },
+            ));
+        }
         let aussen_id = bauer.groesse_id(aussen).ok_or_else(|| {
             roh(
                 aussen,
