@@ -1160,14 +1160,24 @@ fn zellen(
 }
 
 /// Eine Zahl, blank (in `einheit`) oder mit eigener Einheit (`1.5[m]`), lesbar: `1,5 m`;
-/// `None` für alles andere (Formeln, Zeilennamen).
+/// `None` für alles andere (Formeln, Zeilennamen). Mit `±` steht die Abweichung dabei.
 fn zahl_mit_einheit(zelle: &str, einheit: &str) -> Option<String> {
     let (zahl, eigene) = match zelle.split_once('[') {
         Some((z, rest)) => (z.trim(), rest.strip_suffix(']')?.trim()),
         None => (zelle, einheit),
     };
+    // Streuende Zellen (`7850±3%`, `210±5`): der Nennwert mit seiner Abweichung.
+    let (zahl, streuung) = match zahl.split_once('±').or_else(|| zahl.split_once("+-")) {
+        Some((z, d)) => (z.trim(), Some(d.trim())),
+        None => (zahl, None),
+    };
     protokoll::dezimalpunkt(zahl).parse::<f64>().ok()?;
-    let zahl = dezimal(zahl);
+    let mut zahl = dezimal(zahl);
+    if let Some(d) = streuung {
+        let (d, prozent) = d.strip_suffix('%').map_or((d, false), |d| (d.trim(), true));
+        protokoll::dezimalpunkt(d).parse::<f64>().ok()?;
+        zahl = format!("{zahl} ± {}{}", dezimal(d), if prozent { " %" } else { "" });
+    }
     Some(if eigene.is_empty() || eigene == "1" {
         zahl
     } else {
@@ -1207,40 +1217,39 @@ fn Wertetabelle(
                     }
                     if formel.iter().any(|(n, _)| n == s) {
                         td {
-                            label { class: "kreuz",
+                            button { r#type: "button",
+                                class: if formel.iter().any(|(n, b)| n == s && b.is_some()) { "rollenknopf zeilenrolle bekannt an" } else { "rollenknopf zeilenrolle bekannt" },
                                 title: t!("bekannt: der Wert der Formelspalte ist bekannt, die Frage rechnet rückwärts auf das, was die Formel braucht", "known: the value of the formula column is known, the question solves backwards for what the formula needs"),
-                                input { r#type: "checkbox", checked: formel.iter().any(|(n, b)| n == s && b.is_some()),
-                                    onchange: {
-                                        let g = protokoll::GroesseName::neu(s);
-                                        move |e: FormEvent| {
-                                            let g = g.clone();
-                                            let an = e.checked();
-                                            lage.aendere(move |st| formel_bekannt_schalten(st, &g, an));
-                                        }
-                                    },
-                                }
-                                span { class: "gesucht-zeichen", "B" }
+                                onclick: {
+                                    let g = protokoll::GroesseName::neu(s);
+                                    let an = !formel.iter().any(|(n, b)| n == s && b.is_some());
+                                    move |_| {
+                                        let g = g.clone();
+                                        lage.aendere(move |st| formel_bekannt_schalten(st, &g, an));
+                                    }
+                                },
+                                {t!("B", "K")}
                             }
                         }
                     }
                     if gesucht_faehig.contains(s) {
                         td {
-                            label { class: "kreuz",
+                            button { r#type: "button",
+                                class: if gesucht.contains(s) { "rollenknopf zeilenrolle gesucht an" } else { "rollenknopf zeilenrolle gesucht" },
                                 title: t!("gesucht: die Antwort nennt diese Größe der Zeile (auch als Verlauf und Nachweis wählbar)", "sought: the answer lists this quantity of the row (also selectable as course and check)"),
-                                input { r#type: "checkbox", checked: gesucht.contains(s),
-                                    onchange: {
-                                        let g = protokoll::GroesseName::neu(s);
-                                        move |e: FormEvent| {
-                                            let g = g.clone();
-                                            if e.checked() {
-                                                lage.aendere(move |st| st.nimm_auf(g, protokoll::Rolle::Gesucht));
-                                            } else {
-                                                lage.aendere(move |st| st.entferne(&g));
-                                            }
+                                onclick: {
+                                    let g = protokoll::GroesseName::neu(s);
+                                    let an = !gesucht.contains(s);
+                                    move |_| {
+                                        let g = g.clone();
+                                        if an {
+                                            lage.aendere(move |st| st.nimm_auf(g, protokoll::Rolle::Gesucht));
+                                        } else {
+                                            lage.aendere(move |st| st.entferne(&g));
                                         }
-                                    },
-                                }
-                                span { class: "gesucht-zeichen", "?" }
+                                    }
+                                },
+                                "?"
                             }
                         }
                     }

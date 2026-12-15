@@ -952,3 +952,31 @@ mod tests {
         );
     }
 }
+
+/// Die Abweichung einer streuenden Zelle (`7850±3%`, `210+-5`) lesbar: `± 3 %`, `± 5`;
+/// `None`, wenn die Zelle nicht streut.
+#[must_use]
+pub fn streuung_suffix(zelle: &str) -> Option<String> {
+    let (_, d) = zelle.split_once('±').or_else(|| zelle.split_once("+-"))?;
+    let d = d.split('[').next()?.trim();
+    let (d, prozent) = d.strip_suffix('%').map_or((d, false), |d| (d.trim(), true));
+    d.replace(',', ".").parse::<f64>().ok()?;
+    Some(format!(
+        "± {}{}",
+        d.replace('.', ","),
+        if prozent { " %" } else { "" }
+    ))
+}
+
+#[cfg(test)]
+mod streuung_tests {
+    use super::streuung_suffix;
+
+    #[test]
+    fn streuung_wird_lesbar() {
+        assert_eq!(streuung_suffix("7850±3%").as_deref(), Some("± 3 %"));
+        assert_eq!(streuung_suffix("210 +- 2.5").as_deref(), Some("± 2,5"));
+        assert_eq!(streuung_suffix("210"), None);
+        assert_eq!(streuung_suffix("a..b"), None);
+    }
+}
