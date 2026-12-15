@@ -160,6 +160,7 @@ fn teilanschluesse<E: Ebene>(
         aussen: uebergabe(g.name()),
         symbolort: symbol.platz(id).map(feldpunkt),
         art: None,
+        spalte_von: crate::text::spaltenauskunft(innen, id).map(|a| a.tabelle),
     };
     // Anschlüsse mit Art: ein Platz je Anschluss statt je Glied.
     let buendel = teilbuendel(netz, t, teil);
@@ -192,6 +193,7 @@ fn teilanschluesse<E: Ebene>(
                             .map(|gl| gl.name().to_owned())
                             .collect(),
                     }),
+                    spalte_von: None,
                 });
             }
             None => liste.push(platz(id, g, true)),

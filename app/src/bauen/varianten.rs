@@ -1037,7 +1037,7 @@ fn spaltenname(feld: &str) -> String {
 }
 
 /// Die Linienzüge eines Umrisses (Feld −1..1) als Pfad für ein kleines SVG.
-fn umriss_pfad(umriss: &[Vec<[f64; 2]>]) -> String {
+pub(crate) fn umriss_pfad(umriss: &[Vec<[f64; 2]>]) -> String {
     use std::fmt::Write as _;
     let mut d = String::new();
     for zug in umriss {

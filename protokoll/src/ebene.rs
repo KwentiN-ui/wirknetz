@@ -326,6 +326,10 @@ pub struct Teilanschluss {
     /// alle Glieder (`a.s`, `a.F`), `aussen` nennt den Anschluss, an dem er hängt.
     #[serde(default)]
     pub art: Option<Anschlussartbild>,
+    /// Ist die Größe Spalte einer Variantentabelle des Bausteins: deren Name. Dann bindet man
+    /// nicht sie, sondern die Tabelle (`s1.Werkstoff`).
+    #[serde(default)]
+    pub spalte_von: Option<String>,
 }
 
 /// Die Art eines Anschlusses mit Art am Platz eines Teils.
@@ -1190,6 +1194,7 @@ mod tests {
                     aussen: Some(GroesseName::neu("n2")),
                     symbolort: Some((-100, 0)),
                     art: None,
+                    spalte_von: None,
                 }],
                 symbol: Some(Symbolbild {
                     formen: vec![

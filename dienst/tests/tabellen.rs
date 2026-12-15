@@ -496,3 +496,39 @@ fn skizzenplatz_hat_beschreibung_und_liste_nennt_skizzen() {
     assert_eq!(profil.beschreibung, "Skizze des Trägers");
     assert_eq!(liste.skizzen, ["Rechteck", "Rohr", "Kreis"]);
 }
+
+/// Ein Platz am Rand eines Teils, der Spalte einer Tabelle des Bausteins ist, nennt sie
+/// (man bindet die Tabelle, nicht die Spalte).
+#[test]
+fn platz_einer_spalte_nennt_die_tabelle_im_teil() {
+    use protokoll::{EbenenAnfrage, Ebenenelement, Ebeneninhalt};
+    let text = "component Rohr\n    port d [m] 0..\n    variants Reihe: d, DN [1] 0..\n        DN25: 0.0285, 25\n        DN50: 0.0545, 50\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n";
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+            eingeklappt: Vec::new(),
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(l) = bild.inhalt else {
+        panic!("keine Lage");
+    };
+    let platz = l
+        .knoten
+        .iter()
+        .find_map(|k| match &k.element {
+            Ebenenelement::Teil { anschluesse, .. } => anschluesse.iter().find(|a| a.name == "d"),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(platz.spalte_von.as_deref(), Some("Reihe"));
+}
