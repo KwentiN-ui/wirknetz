@@ -296,30 +296,15 @@ fn einheit_im_kopf_rechnet_den_bereich_mit() {
 /// Die Auskunft zu einer Größe sagt, ob sie Spalte einer Variantentabelle ist und welcher
 /// (die App zeigt sie dann nicht als eigenen Punktwert).
 #[test]
-fn groesse_im_bild_nennt_ihre_tabelle() {
-    use protokoll::{EbenenAnfrage, Ebenenelement, Ebeneninhalt, Ebenenwahl};
+fn groesse_nennt_ihre_tabelle() {
     let b = dienst::Bestand::aus_dateien([(p("m.wn"), Quelle::Text(MODELL.to_owned()))]);
-    let bild = b
-        .ebene(&EbenenAnfrage {
-            datei: p("m.wn"),
-            ebene: Ebenenwahl::Oberste,
-            fenster: None,
-            frage: None,
-            um: None,
-            punkt: None,
-            eingeklappt: Vec::new(),
-        })
+    let infos = b
+        .beschreibe_groessen(
+            &protokoll::ModellName::neu("m"),
+            &[protokoll::GroesseName::neu("E")],
+        )
         .unwrap();
-    let Ebeneninhalt::Lage(l) = bild.inhalt else {
-        panic!("keine Lage");
-    };
-    let spalte = |n: &str| {
-        l.knoten.iter().find_map(|k| match &k.element {
-            Ebenenelement::Groesse(g) if g.name.als_str() == n => Some(g.spalte.clone()),
-            _ => None,
-        })
-    };
-    let e = spalte("E").unwrap().unwrap();
+    let e = infos[0].spalte.clone().unwrap();
     assert_eq!((e.tabelle.as_str(), e.formel), ("Werkstoff", false));
 }
 
