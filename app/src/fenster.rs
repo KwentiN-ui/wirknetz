@@ -198,6 +198,16 @@ pub fn Fenster() -> Element {
     } else {
         "app"
     };
+    // Die Höhe der unteren Leiste merkt sich jede Vorwahl für sich.
+    let mut vorher = use_signal(|| *zustand.vorwahl.peek());
+    use_effect(move || {
+        let jetzt = (zustand.vorwahl)();
+        if *vorher.peek() != jetzt {
+            vorher.set(jetzt);
+            let mut felder = zustand.felder;
+            felder.with_mut(Felder::tausche_unten);
+        }
+    });
     // Fenstertitel: Datei und Projekt.
     use_effect(move || {
         let titel = match &*zustand.projekt.read() {

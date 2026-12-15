@@ -55,6 +55,8 @@ pub struct Felder {
     rechts_px: u16,
     /// Höhe unten in Pixeln (offen).
     unten_px: u16,
+    /// Die gemerkte Höhe unten der anderen Vorwahl; [`Felder::tausche_unten`] vertauscht sie.
+    unten_px_andere: u16,
     /// Vor „Bild groß“: welche Felder zu waren (links, rechts, unten).
     vor_gross: Option<(bool, bool, bool)>,
 }
@@ -68,12 +70,19 @@ impl Default for Felder {
             links_px: 260,
             rechts_px: 340,
             unten_px: 200,
+            unten_px_andere: 200,
             vor_gross: None,
         }
     }
 }
 
 impl Felder {
+    /// Beim Wechsel der Vorwahl: Die Höhe unten gehört je Vorwahl getrennt (Verläufe in
+    /// Fragen, Meldungen in Bauen), damit man nach dem Wechsel nicht neu skalieren muss.
+    pub const fn tausche_unten(&mut self) {
+        std::mem::swap(&mut self.unten_px, &mut self.unten_px_andere);
+    }
+
     /// Bild groß: alle Seitenfelder zu; noch einmal stellt den Stand davor wieder her (wenn
     /// seither keins aufgeklappt wurde).
     #[must_use]
@@ -327,6 +336,11 @@ mod tests {
         let z = g.bild_gross();
         assert!(!z.zu(Feld::Links) && z.zu(Feld::Rechts) && !z.zu(Feld::Unten));
         assert_eq!(f.groesse(Feld::Unten), KLEINSTE_PX);
+        let mut h = Felder::default().mit_groesse(Feld::Unten, 400.0);
+        h.tausche_unten();
+        assert_eq!(h.groesse(Feld::Unten), 200);
+        h.tausche_unten();
+        assert_eq!(h.groesse(Feld::Unten), 400);
         let links = Zug {
             feld: Feld::Links,
             start: 100.0,
