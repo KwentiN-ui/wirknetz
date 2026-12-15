@@ -82,6 +82,28 @@ impl Quelltext {
         Ok((platz, text, art))
     }
 
+    /// Legt eine Kopie des Werkzeugs `werkzeug` an, direkt hinter dem Original, unter dem
+    /// ersten freien Namen nach `werkzeug` (`Profil2`) und gibt diesen Namen zurück.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::UnbekannterName`], wenn es das Werkzeug nicht gibt; sonst was das
+    /// Einfügen ablehnt. Der Quelltext ist dann unverändert.
+    pub fn kopiere_werkzeug(&mut self, werkzeug: &str) -> Result<String, Aenderungsfehler> {
+        let (platz, text, _) = self.werkzeugtext(werkzeug)?;
+        let alt = werkzeug.trim();
+        let name = self
+            .freier_name(None, Elementart::Werkzeug, alt)
+            .unwrap_or_else(|| format!("{alt}2"));
+        let (wort, rest) = erstes_wort(text.trim_start());
+        let (_, nach_name) = erstes_wort(rest);
+        let mut kopie = format!("{wort} {name} {}", nach_name.trim_start());
+        if !kopie.ends_with('\n') {
+            kopie.push('\n');
+        }
+        self.fuege_ein(super::Einfuegeort::Nach(platz), &kopie)?;
+        Ok(name)
+    }
+
     fn setze_werkzeugtext(&mut self, platz: Platz, text: String) {
         if let Some(stueck) = self.stuecke.get_mut(platz.0) {
             stueck.text = text;
