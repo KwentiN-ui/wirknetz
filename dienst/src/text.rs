@@ -320,6 +320,7 @@ fn zeile<E: Ebene>(
         form,
         formel: formel.to_owned(),
         groessen,
+        zeile: 0,
     }
 }
 
@@ -337,14 +338,18 @@ pub(crate) fn gruppe_angaben<E: Ebene>(
     for z in gruppe.zeilen() {
         let einzel = block_angaben(modell, z.block, herkunft.clone())?;
         let block = modell.block(z.block)?;
-        zeilen.push(zeile(
+        let mut r = zeile(
             modell,
             block,
             BlockName::neu(block.name()),
             z.name.clone(),
             einzel.form,
             &einzel.formel,
-        ));
+        );
+        r.zeile = modell
+            .stelle(wirknetz_kern::textstelle::Element::Block(z.block))
+            .map_or(0, |f| f.zeilen.erste);
+        zeilen.push(r);
         erste_info.get_or_insert(einzel);
     }
     let erste = erste_info?;

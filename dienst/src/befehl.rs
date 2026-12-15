@@ -214,6 +214,16 @@ fn einzug(q: &Quelltext, platz: Platz) -> String {
     })
 }
 
+/// Der Platz des Blocks `block` (einer Gruppe oder eines einzeiligen Blocks) auf der Ebene.
+fn gruppenplatz(q: &Quelltext, block: &str, ebene: Option<&str>) -> Result<Platz, Abgewiesen> {
+    q.finde(Elementart::Block, block, ebene).ok_or_else(|| {
+        abgelehnt(t!(
+            format!("Kein Block „{block}“ auf dieser Ebene"),
+            format!("No block “{block}” on this level")
+        ))
+    })
+}
+
 /// Der Text nach dem Doppelpunkt der Kopfzeile eines Blocks, ohne Kommentar.
 fn blockrest(q: &Quelltext, platz: Platz) -> Option<String> {
     let erste = q.stueck(platz)?.text().lines().next()?;
@@ -1045,6 +1055,47 @@ fn eins(
             q.ersetze(p, &neu).map_err(|f| aus_kern(&f))?;
             let name = blockname_im_kopf(&text).unwrap_or(block);
             Ok(einzeln(q, Some(format!("block:{name}"))))
+        }
+        Befehl::ZeileEinfuegen {
+            block,
+            an,
+            name,
+            inhalt,
+        } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            // Ein einzeiliger Block wird dabei zum Block mit mehreren Zeilen.
+            let (p, an) = if let Ok(zeilen) = q.gruppenzeilen(p) {
+                (p, (*an).min(zeilen.len()))
+            } else {
+                q.block_mehrzeilig(p).map_err(|f| aus_kern(&f))?;
+                (gruppenplatz(&q, block, ebene)?, 1)
+            };
+            q.fuege_gruppenzeile_ein(p, an, name.as_deref(), inhalt)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
+        Befehl::ZeileAendern {
+            block,
+            nummer,
+            name,
+            inhalt,
+        } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            q.setze_gruppenzeile(p, *nummer, name.as_deref(), inhalt)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
+        Befehl::ZeileEntfernen { block, nummer } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            q.entferne_gruppenzeile(p, *nummer)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
+        Befehl::ZeileVerschieben { block, von, nach } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            q.verschiebe_gruppenzeile(p, *von, *nach)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
         }
         Befehl::Auswahltext { auswahl, text } => {
             let p = platz(&q, Elementart::Auswahl, auswahl, ebene).ok_or_else(|| {

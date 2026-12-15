@@ -8,6 +8,7 @@ pub mod block;
 pub mod eigenschaften;
 pub mod formelfeld;
 pub mod groesse;
+pub mod gruppe;
 pub mod katalog;
 pub mod meldungen;
 pub mod potenz;
