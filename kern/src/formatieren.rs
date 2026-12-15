@@ -1044,23 +1044,46 @@ fn forme(text: &str) -> Form {
         w if crate::werkzeug::Werkzeugart::von(w).is_some() => {
             forme_werkzeug(wort, rest, kommentar, zeilen)
         }
-        crate::lesen::VARIANTEN => {
-            let (name, spalten) = crate::lesen::tabellenkopf(rest);
-            if name.is_empty() {
-                return Form::Wie;
-            }
-            let kopf = match spalten {
-                Some(_) => format!("{wort} {}:", woerter(name)),
-                None => format!("{wort} {}", woerter(name)),
-            };
-            forme_tabelle(art, kopf, spalten.unwrap_or_default(), kommentar, zeilen)
-                .unwrap_or(Form::Wie)
-        }
+        crate::lesen::VARIANTEN => forme_variantenkopf(art, wort, rest, kommentar, zeilen),
         "cases" | "steps" | "curve" => benannt()
             .and_then(|(kopf, nach)| forme_tabelle(art, kopf, nach, kommentar, zeilen))
             .unwrap_or(Form::Wie),
         _ => Form::Wie,
     }
+}
+
+/// Eine Variantentabelle: der Kopf (er darf nach einem Komma umbrechen) und ihre Zeilen.
+fn forme_variantenkopf<'a>(
+    art: &str,
+    wort: &str,
+    rest: &str,
+    kommentar: &str,
+    zeilen: impl Iterator<Item = &'a str>,
+) -> Form {
+    let (name, spalten) = crate::lesen::tabellenkopf(rest);
+    if name.is_empty() {
+        return Form::Wie;
+    }
+    let kopf = match spalten {
+        Some(_) => format!("{wort} {}:", woerter(name)),
+        None => format!("{wort} {}", woerter(name)),
+    };
+    // Der Kopf darf nach einem Komma umbrechen: die Zeilen dazu gehören zu ihm.
+    let mut spalten = spalten.unwrap_or_default().to_owned();
+    let mut zeilen = zeilen;
+    while spalten.trim_end().ends_with(',') {
+        let Some(weiter) = zeilen.next() else {
+            break;
+        };
+        let (inhalt, mehr) = teile(weiter);
+        if inhalt.is_empty() || !mehr.is_empty() {
+            // Ein Kommentar mitten im Kopf bleibt, wo er steht.
+            return Form::Wie;
+        }
+        spalten.push(' ');
+        spalten.push_str(inhalt);
+    }
+    forme_tabelle(art, kopf, &spalten, kommentar, zeilen).unwrap_or(Form::Wie)
 }
 
 /// Name und Inhalt einer Zeile eines Blocks mit mehreren Zeilen, wenn sie einen Namen trägt.
@@ -1138,6 +1161,64 @@ fn forme_werkzeug<'a>(
     Form::Zeilen(fertig)
 }
 
+/// Wie breit die Zeilen eines Tabellenkopfs höchstens sind, bevor er nach einem Komma
+/// umbricht.
+const KOPFBREITE: usize = 100;
+
+/// Ein Eintrag im Kopf einer Tabelle (`E [GPa] 0.. "Elastizität"`): Name, Einheit und Mitte
+/// mit einfachem Leerraum, die Beschreibung zeichengenau.
+pub(crate) fn kopfeintrag(eintrag: &str) -> String {
+    let (name, einheit) = crate::lesen::tabellenspalte(eintrag);
+    let Some(einheit) = einheit else {
+        return woerter(eintrag);
+    };
+    let Some((_, nach_einheit)) = eintrag.split_once(']') else {
+        return woerter(eintrag);
+    };
+    let (mitte, beschreibung) = nach_einheit
+        .split_at(crate::mehrsprachig::anfang(nach_einheit).unwrap_or(nach_einheit.len()));
+    let mut text = format!("{name} [{einheit}]");
+    let mitte = woerter(mitte);
+    if !mitte.is_empty() {
+        text.push(' ');
+        text.push_str(&mitte);
+    }
+    let beschreibung = beschreibung.trim();
+    if !beschreibung.is_empty() {
+        text.push(' ');
+        text.push_str(beschreibung);
+    }
+    text
+}
+
+/// Der Kopf `kopf` (`variants Name:`) mit seinen Einträgen als Zeilen: eine, wenn sie
+/// höchstens [`KOPFBREITE`] Zeichen hat, sonst so viele Einträge je Zeile, wie hineinpassen,
+/// jede außer der letzten mit dem Komma am Ende.
+fn bruch_kopf(kopf: &str, eintraege: &[String]) -> Vec<String> {
+    let einzug = 2 * EINRUECKUNG.len();
+    let mut zeilen = vec![kopf.to_owned()];
+    let mut breite = zeichen(kopf);
+    for (nummer, eintrag) in eintraege.iter().enumerate() {
+        let komma = if nummer + 1 == eintraege.len() {
+            ""
+        } else {
+            ","
+        };
+        let noetig = 1 + zeichen(eintrag) + komma.len();
+        // Der erste Eintrag bleibt in der ersten Zeile, wie lang er auch ist.
+        if nummer > 0 && breite + noetig > KOPFBREITE {
+            zeilen.push(format!("{eintrag}{komma}"));
+            breite = einzug + zeichen(eintrag) + komma.len();
+        } else if let Some(letzte) = zeilen.last_mut() {
+            letzte.push(' ');
+            letzte.push_str(eintrag);
+            letzte.push_str(komma);
+            breite += noetig;
+        }
+    }
+    zeilen
+}
+
 /// Katalog, Fallblock, Stufentabelle und Kennlinie: der Kopf und die Zeilen darunter in
 /// Spalten. `None`, wenn eine Zeile keinen Doppelpunkt hat.
 fn forme_tabelle<'a>(
@@ -1147,26 +1228,31 @@ fn forme_tabelle<'a>(
     kommentar: &str,
     zeilen: impl Iterator<Item = &'a str>,
 ) -> Option<Form> {
-    let nach = match art {
-        crate::lesen::VARIANTEN => eintraege(nach)
-            .into_iter()
-            .map(|e| match crate::lesen::tabellenspalte(&e) {
-                (name, Some(einheit)) => format!("{name} [{einheit}]"),
-                (name, None) => name.to_owned(),
-            })
-            .collect::<Vec<_>>()
-            .join(", "),
-        _ => woerter(nach),
+    let (nach, umbruch) = match art {
+        crate::lesen::VARIANTEN => {
+            let eintraege: Vec<String> = crate::lesen::kopfeintraege(nach)
+                .into_iter()
+                .map(kopfeintrag)
+                .collect();
+            let mut zeilen = bruch_kopf(&kopf, &eintraege);
+            let erste = zeilen.remove(0);
+            (erste, zeilen)
+        }
+        _ => (woerter(nach), Vec::new()),
     };
     let mut fertig = vec![Zeile::ganz(
         0,
         if nach.is_empty() {
             kopf
+        } else if art == crate::lesen::VARIANTEN {
+            nach
         } else {
             format!("{kopf} {nach}")
         },
         kommentar,
     )];
+    // Die Zeilen eines umbrochenen Kopfs stehen eine Ebene tiefer als die Zeilen der Tabelle.
+    fertig.extend(umbruch.into_iter().map(|t| Zeile::ganz(2, t, "")));
     let mut davor_leer = false;
     for zeile in zeilen {
         let (inhalt, kommentar) = teile(zeile);

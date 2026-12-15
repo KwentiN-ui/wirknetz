@@ -29,6 +29,8 @@ pub enum Treffer {
     Anfasser(usize),
     /// Eine Linie (Nummer ihrer Verbindung in der Lage), nur beim Bearbeiten.
     Kante(usize),
+    /// Die Nadel an der Ecke eines gewählten, festen Knotens: ein Klick gibt ihn frei.
+    Nadel(usize),
 }
 
 impl Treffer {
@@ -37,9 +39,33 @@ impl Treffer {
     pub const fn knoten(&self) -> Option<usize> {
         match self {
             Self::Grund | Self::Kante(_) => None,
-            Self::Knoten(n) | Self::Anfasser(n) | Self::Platz { teil: n, .. } => Some(*n),
+            Self::Knoten(n) | Self::Anfasser(n) | Self::Nadel(n) | Self::Platz { teil: n, .. } => {
+                Some(*n)
+            }
         }
     }
+}
+
+/// Wo die Nadel eines festen Knotens sitzt: an der rechten oberen Ecke seines Kastens.
+#[must_use]
+pub fn nadelplatz(k: &protokoll::Kasten) -> Lagepunkt {
+    punkt(k.x + k.breite, k.y)
+}
+
+/// Die Nadel unter `p` (Lage), wenn eine: nur gewählte Knoten mit festem Platz tragen eine.
+#[must_use]
+pub fn nadel_bei(
+    lage: &Ebenenlage,
+    gewaehlt: &std::collections::BTreeSet<usize>,
+    p: Lagepunkt,
+    massstab: f64,
+) -> Option<usize> {
+    let weite = GREIFWEITE / massstab.max(0.01);
+    gewaehlt.iter().copied().find(|n| {
+        lage.knoten
+            .get(*n)
+            .is_some_and(|k| k.platz_fest && abstand(nadelplatz(&k.kasten), p) <= weite)
+    })
 }
 
 /// Wo der Anfasser eines Knotens sitzt (nur Größen und Blöcke haben einen).
@@ -204,5 +230,19 @@ mod tests {
         let alle = im_rahmen(&l, punkt(-1e5, -1e5), punkt(1e5, 1e5), |_| true);
         assert_eq!(alle, vec![0, 1, 2]);
         assert!(im_rahmen(&l, weit, weit, |_| true).is_empty());
+    }
+
+    #[test]
+    fn nadel_nur_an_gewaehlten_festen_knoten() {
+        let mut l = lage();
+        let ecke = nadelplatz(&l.knoten[0].kasten);
+        let wahl = std::collections::BTreeSet::from([0]);
+        assert_eq!(nadel_bei(&l, &wahl, ecke, 1.0), None);
+        l.knoten[0].platz_fest = true;
+        assert_eq!(nadel_bei(&l, &wahl, ecke, 1.0), Some(0));
+        assert_eq!(
+            nadel_bei(&l, &std::collections::BTreeSet::new(), ecke, 1.0),
+            None
+        );
     }
 }

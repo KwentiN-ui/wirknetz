@@ -6,11 +6,11 @@ quantity B              [m] 0..                                      "Breite"
 quantity H              [m] 0..                                      "Höhe"
 quantity L              [m] 0..                                      "Länge"
 quantity I              [mm^4] 0..                                   "Flächenträgheitsmoment Querschnitt"
-quantity E              [GPa] 0..                                    "E-Modul Werkstoff"
+
 quantity t_s            [mm] 0..                                     "Wandstärke"
 quantity Profil_Breite  [mm] 0..                                     "Profilbreite"
 quantity A              [m^2] 0.. = Querschnitt.area                 "Querschnittsfläche"
-quantity rho            [kg/m^3] 0..                                 "Materialdichte"
+
 quantity V_i            [m^3] 0..                                    "Innenvolumen"
 quantity Profil_Höhe    [mm] 0..                                     "Profilhöhe"
 block geschätzte_Steifigkeit:   c = 2*E*I/L^3
@@ -42,7 +42,7 @@ sketch Querschnitt [mm]
     distance F A = Profil_Höhe
 end
 point Optimum_Stahl_Winkel: t_s = 1.0000000000002276[mm], L = 3[m], H = 2[m], Profil_Breite = 500.249594404011[mm], Profil_Höhe = 999.9999999999714[mm], B = 2[m]
-variants Werkstoff: E, rho
+variants Werkstoff: E [GPa] 0.. "E-Modul Werkstoff", rho [kg/m^3] 0.. "Materialdichte"
     Stahl: 210, 7850
     Aluminium:   70, 2700
 

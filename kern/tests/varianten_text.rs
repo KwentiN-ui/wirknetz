@@ -3,7 +3,7 @@
 
 use wirknetz_kern::quelltext::{Quelltext, Zeilenort};
 
-const TEXT: &str = "quantity E [Pa]\nquantity Re [Pa]\n\nvariants Werkstoff: E [GPa], Re [MPa]\n    S235:    210, 235  # Baustahl\n    S355:    210, 355\n    \"6204\":  70, 2*120\n";
+const TEXT: &str = "\n\n\nvariants Werkstoff: E [GPa] 0.., Re [MPa] 0..\n    S235:    210, 235  # Baustahl\n    S355:    210, 355\n    \"6204\":  70, 2*120\n";
 
 #[test]
 fn liest_kopf_zeilen_und_zellen_wie_sie_dastehen() {
@@ -29,11 +29,13 @@ fn setzt_und_nimmt_die_einheit_im_kopf() {
         .expect("setzen");
     assert!(
         q.schreibe()
-            .contains("variants Werkstoff: E [GPa], Re [Pa]\n")
+            .contains("variants Werkstoff: E [GPa] 0.., Re [Pa] 0..\n")
     );
-    q.setze_spalteneinheit(None, "Werkstoff", "E", None)
-        .expect("wegnehmen");
-    assert!(q.schreibe().contains("variants Werkstoff: E, Re [Pa]\n"));
+    // Der Kopf erklärt die Größe; ohne Einheit wäre der Eintrag keine mehr.
+    assert!(
+        q.setze_spalteneinheit(None, "Werkstoff", "E", None)
+            .is_err()
+    );
 }
 
 #[test]

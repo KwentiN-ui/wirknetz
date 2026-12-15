@@ -133,7 +133,7 @@ fn katalog_wahl_und_verzeichnis() {
     );
     assert_eq!(tabelle.zeilen.gesamt(), 3);
     let s355 = w.katalogzeile(&ZeilenName::neu("S355")).unwrap();
-    assert_eq!(s355.werte, [355e6, 1.15]);
+    assert_eq!(s355.werte, [355.0, 1.15]);
     // Größe mit Wertemenge und Auswahl als Quellen der Nachbarwahl.
     assert!(
         a.nachbarquellen

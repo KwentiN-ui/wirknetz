@@ -495,7 +495,7 @@ fn ablehnungen_nennen_alle_hindernisse() {
     assert!(text.contains("n2 = gruppe.s1.n/gruppe.s1.u"), "{text}");
     assert!(ergebnis.quelltext.modell().fehler.is_empty());
     // Ein Katalog über die Grenze.
-    let text = "quantity p [1]\nquantity x [1]\nvariants Sorte: p\n    a: 1\n    b: 2\nblock R: x = 2*p\npoint P: Sorte = a\n";
+    let text = "\nquantity x [1]\nvariants Sorte: p [1]\n    a: 1\n    b: 2\nblock R: x = 2*p\npoint P: Sorte = a\n";
     let q = Quelltext::lies(text);
     assert!(q.modell().fehler.is_empty(), "{:?}", q.modell().fehler);
     let liste =

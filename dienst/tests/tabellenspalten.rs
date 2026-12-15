@@ -12,21 +12,20 @@ use protokoll::{
     Wahl, WirkungAnfrage, Wirkungsquelle, ZeilenName,
 };
 
-const MODELL: &str = "\
-quantity Re [MPa] 0..
-quantity A [mm^2] 0..
-quantity t [mm] 0..
-quantity F [N] 0..
-variants Werkstoff: Re
-    S235: 235
-    S355: 355
-variants Form: A
-    Rohr:   10[mm]*t
-    Platte: 20[mm]*t
-variants Ausführung: Form, Werkstoff, t [mm]
-    leicht: Rohr,   S355, 2
-    schwer: Platte, S235, 10
-block Last: F = Re*A
+const MODELL: &str = "\n\
+\n\
+\n\
+quantity F [N] 0..\n\
+variants Werkstoff: Re [MPa] 0..\n\
+\x20   S235: 235\n\
+\x20   S355: 355\n\
+variants Form: A [mm^2] 0..\n\
+\x20   Rohr:   10[mm]*t\n\
+\x20   Platte: 20[mm]*t\n\
+variants Ausführung: Form, Werkstoff, t [mm] 0..\n\
+\x20   leicht: Rohr,   S355, 2\n\
+\x20   schwer: Platte, S235, 10\n\
+block Last: F = Re*A\n\
 ";
 
 fn bestand() -> Bestand {

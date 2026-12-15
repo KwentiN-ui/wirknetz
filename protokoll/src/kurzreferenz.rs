@@ -415,10 +415,10 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Variantentabelle", "Variant table"),
                 satz: zwei!(
-                    "Je Zeile ein Satz Werte; die Einheit im Kopf gilt für die Spalte. Die Frage wählt eine Zeile mit known Werkstoff = S355.",
-                    "One set of values per row; the unit in the head applies to the column. The question picks a row with known Material = S355."
+                    "Je Zeile ein Satz Werte. Der Kopf erklärt jede Spalte als Größe (Einheit, Bereich, Beschreibung); eine eigene quantity-Zeile entfällt. Die Frage wählt eine Zeile mit known Werkstoff = S355.",
+                    "One set of values per row. The head declares each column as a quantity (unit, range, description); no own quantity line. The question picks a row with known Material = S355."
                 ),
-                text: "variants Werkstoff: Re [MPa], preis\n  S235: 235, 1.0\n  S355: 355, 1.15",
+                text: "variants Werkstoff: Re [MPa] 0.. \"Streckgrenze\", preis [1] 0..\n  S235: 235, 1.0\n  S355: 355, 1.15",
             },
             Eintrag {
                 titel: zwei!(
@@ -429,7 +429,7 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Eine Zelle darf eine Formel sein; die gewählte Zeile setzt Spalte = Zelle.",
                     "A cell may be a formula; the chosen row sets column = cell."
                 ),
-                text: "variants Form: A, I\n  Rohr: area(Rohr), inertia_x(Rohr)\n  Kreis: area(Kreis), inertia_x(Kreis)",
+                text: "variants Form: A [mm^2] 0.., I [mm^4] 0..\n  Rohr: area(Rohr), inertia_x(Rohr)\n  Kreis: area(Kreis), inertia_x(Kreis)",
             },
             Eintrag {
                 titel: zwei!("Tabelle als Spalte", "Table as a column"),

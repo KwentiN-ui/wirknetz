@@ -31,7 +31,7 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const MODELL: &str = "quantity E [Pa] 0.. \"E-Modul\"\nquantity Re [Pa] 0.. \"Streckgrenze\"\n\nvariants Werkstoff: E [GPa], Re [MPa]\n    S235: 210, 235\n    S355: 210, 355\n\nvariants Schmierung\n    Fett\n    Oel\n\npoint P1: Werkstoff = S355, Schmierung = Oel\n";
+const MODELL: &str = "\n\n\nvariants Werkstoff: E [GPa] 0.. \"E-Modul\", Re [MPa] 0.. \"Streckgrenze\"\n    S235: 210, 235\n    S355: 210, 355\n\nvariants Schmierung\n    Fett\n    Oel\n\npoint P1: Werkstoff = S355, Schmierung = Oel\n";
 
 fn ordner() -> Ordner {
     Ordner::neu(
@@ -70,7 +70,7 @@ fn liest_tabellen_mit_einheiten_stellen_und_zeile_des_punkts() {
     let w = &l.tabellen[0];
     assert_eq!(w.name, "Werkstoff");
     assert_eq!(w.spalten[1].kopfeinheit.as_deref(), Some("MPa"));
-    assert_eq!(w.spalten[1].einheit, "Pa");
+    assert_eq!(w.spalten[1].einheit, "MPa");
     assert_eq!(w.spalten[1].beschreibung, "Streckgrenze");
     assert_eq!(w.spalten[1].art, Spaltenart::Groesse);
     assert_eq!(w.zeilen[1].zellen[1].text, "355");
@@ -102,8 +102,8 @@ fn einheit_im_kopf_rechnet_blanke_zahlen_um() {
     let w = &tabellen(&ord).tabellen[0];
     assert_eq!(w.spalten[1].kopfeinheit.as_deref(), Some("GPa"));
     assert_eq!(w.zeilen[0].zellen[1].text, "0.235");
-    // Ohne Einheit im Kopf gilt die der Größe (Pa).
-    aendere(
+    // Der Kopf erklärt die Größe: Ohne Einheit bliebe keine, der Befehl wird abgelehnt.
+    let r = aendere(
         &ord,
         Katalogaenderung::Spalteneinheit {
             katalog: "Werkstoff".to_owned(),
@@ -111,9 +111,9 @@ fn einheit_im_kopf_rechnet_blanke_zahlen_um() {
             einheit: String::new(),
         },
     );
+    assert!(matches!(r, Befehlsergebnis::Abgelehnt { .. }), "{r:?}");
     let w = &tabellen(&ord).tabellen[0];
-    assert_eq!(w.spalten[1].kopfeinheit, None);
-    assert_eq!(w.zeilen[1].zellen[1].text, "355000000");
+    assert_eq!(w.spalten[1].kopfeinheit.as_deref(), Some("GPa"));
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn parametersatz_nimmt_die_werte_des_punkts_und_der_punkt_waehlt_die_zeile() {
 
 #[test]
 fn braucht_nennt_je_zeile_die_groessen_der_formelzellen() {
-    let text = "quantity a [m] 0.. \"a\"\nquantity b [m] 0.. \"b\"\nquantity c [m] 0.. \"c\"\n\nvariants T: c\n    X: 2*a\n    Y: b + 1[m]\n    Z: 3[m]\n\npoint P1: a = 1[m], b = 2[m], T = X\n";
+    let text = "quantity a [m] 0.. \"a\"\nquantity b [m] 0.. \"b\"\n\n\nvariants T: c [m] 0.. \"c\"\n    X: 2*a\n    Y: b + 1[m]\n    Z: 3[m]\n\npoint P1: a = 1[m], b = 2[m], T = X\n";
     let ord = Ordner::neu(
         [(p("m.wn"), Quelle::Text(text.to_owned()))],
         Box::new(Speicher::default()),

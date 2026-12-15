@@ -105,20 +105,19 @@ fn abnahme_1_formen_mal_werkstoffe() {
 /// Eine Tabelle mit Teilmenge und eine ganze Größe mit Spanne: Produkt der Teilmengen.
 #[test]
 fn teilmenge_und_ganze_groesse() {
-    let text = "\
-quantity n [1] 1..10 integer \"Zahl\"
-quantity k [1] 0.. \"Faktor\"
-quantity y [1] 0.. \"Ergebnis\"
-variants W: k
-    A: 1
-    B: 2
-    C: 3
-block Y: y = n*k
-question Q
-    range W = C, A
-    range n = 2..4
-    find  y
-end
+    let text = "quantity n [1] 1..10 integer \"Zahl\"\n\
+\n\
+quantity y [1] 0.. \"Ergebnis\"\n\
+variants W: k [1] 0.. \"Faktor\"\n\
+\x20   A: 1\n\
+\x20   B: 2\n\
+\x20   C: 3\n\
+block Y: y = n*k\n\
+question Q\n\
+\x20   range W = C, A\n\
+\x20   range n = 2..4\n\
+\x20   find  y\n\
+end\n\
 ";
     let m = lies_modell(text).unwrap();
     let s = stellung(&m, "Q");
@@ -138,39 +137,38 @@ end
 /// über der Grenze.
 #[test]
 fn abnahme_5_fehler() {
-    let text = "\
-quantity n [1] 1..15000 integer \"Zahl\"
-quantity k [1] 0.. \"Faktor\"
-quantity y [1] 0.. \"Ergebnis\"
-quantity x [1] 0..10 \"Stetig\"
-variants W: k
-    A: 1
-    B: 2
-block Y: y = n*k + x
-question Zweimal
-    known W = A, x = 1
-    range W
-    find  y
-end
-question Leer
-    known x = 1, W = A
-    range n = 2.2..2.8
-    find  y
-end
-question Zeile
-    known x = 1
-    range W = A, D
-    find  y
-end
-question Gemischt
-    range W, x
-    find  y
-end
-question Gross
-    known x = 1
-    range W, n
-    find  y
-end
+    let text = "quantity n [1] 1..15000 integer \"Zahl\"\n\
+\n\
+quantity y [1] 0.. \"Ergebnis\"\n\
+quantity x [1] 0..10 \"Stetig\"\n\
+variants W: k [1] 0.. \"Faktor\"\n\
+\x20   A: 1\n\
+\x20   B: 2\n\
+block Y: y = n*k + x\n\
+question Zweimal\n\
+\x20   known W = A, x = 1\n\
+\x20   range W\n\
+\x20   find  y\n\
+end\n\
+question Leer\n\
+\x20   known x = 1, W = A\n\
+\x20   range n = 2.2..2.8\n\
+\x20   find  y\n\
+end\n\
+question Zeile\n\
+\x20   known x = 1\n\
+\x20   range W = A, D\n\
+\x20   find  y\n\
+end\n\
+question Gemischt\n\
+\x20   range W, x\n\
+\x20   find  y\n\
+end\n\
+question Gross\n\
+\x20   known x = 1\n\
+\x20   range W, n\n\
+\x20   find  y\n\
+end\n\
 ";
     let m = lies_modell_alles(text).modell.unwrap();
     assert!(
@@ -380,23 +378,24 @@ fn abnahme_2_kran_werkstoff_mal_raeder() {
 /// Ein Lagerkatalog mit steigender Tragzahl; gesucht ist die erste Zeile, die hält.
 fn lager(p: &str) -> String {
     format!(
-        "quantity C [kN] 0..     \"Tragzahl\"\n\
+        "\n\
          quantity C_erf [kN] 0.. \"Erforderliche Tragzahl\"\n\
          quantity P [kN] 0..     \"Lagerlast\"\n\
          quantity L10 [1] 0..    \"Lebensdauer in Millionen Umdrehungen\"\n\
          block Erforderlich: C_erf = P*L10^(1/3)\n\
          block Haelt:        C >= C_erf\n\
-         variants Lager: C [kN]\n    \
-         \"6204\": 13.5\n    \
-         \"6205\": 14.8\n    \
-         \"6206\": 20.3\n    \
-         \"6207\": 27\n\
-         question Wahl\n    \
-         known    P = {p}[kN], L10 = 500\n    \
-         find     C_erf\n    \
-         checks   Haelt\n    \
-         optimize Lager\n\
-         end\n"
+         variants Lager: C [kN] 0..     \"Tragzahl\"\n\
+         \x20   \"6204\": 13.5\n\
+         \x20   \"6205\": 14.8\n\
+         \x20   \"6206\": 20.3\n\
+         \x20   \"6207\": 27\n\
+         question Wahl\n\
+         \x20   known    P = {p}[kN], L10 = 500\n\
+         \x20   find     C_erf\n\
+         \x20   checks   Haelt\n\
+         \x20   optimize Lager\n\
+         end\n\
+"
     )
 }
 
@@ -430,39 +429,38 @@ fn abnahme_3_erste_passende_zeile() {
 /// `optimize`: das Produkt beider Achsen, die beste Kombination die günstigste haltende.
 #[test]
 fn abnahme_4_tabelle_im_baustein() {
-    let text = "\
-quantity F_ges [N] 0.. \"Gesamtlast\"
-quantity F_l [N] 0..   \"Last links\"
-quantity F_r [N] 0..   \"Last rechts\"
-quantity k_l [1] 0..   \"Kosten links\"
-quantity k_r [1] 0..   \"Kosten rechts\"
-quantity K_ges [1] 0.. \"Gesamtkosten\"
-
-component Stab
-    port F [N] 0..         \"Last\"
-    port k [1] 0..         \"Kosten\"
-    quantity F_zul [N] 0.. \"Tragfähigkeit\"
-    block Haelt: F <= F_zul
-    variants Profil: F_zul [kN], k
-        klein:  10, 1
-        mittel: 20, 2
-        gross:  40, 5
-end
-
-part links: Stab (F = F_l, k = k_l)
-part rechts: Stab (F = F_r, k = k_r)
-
-block Aufteilung links:  F_l = 0.3*F_ges
-block Aufteilung rechts: F_r = 0.7*F_ges
-block Kosten:            K_ges = k_l + k_r
-
-question Paar
-    known    F_ges = 30[kN]
-    find     K_ges
-    checks   links.Haelt, rechts.Haelt
-    goal     K_ges min
-    optimize links.Profil, rechts.Profil
-end
+    let text = "quantity F_ges [N] 0.. \"Gesamtlast\"\n\
+quantity F_l [N] 0..   \"Last links\"\n\
+quantity F_r [N] 0..   \"Last rechts\"\n\
+quantity k_l [1] 0..   \"Kosten links\"\n\
+quantity k_r [1] 0..   \"Kosten rechts\"\n\
+quantity K_ges [1] 0.. \"Gesamtkosten\"\n\
+\n\
+component Stab\n\
+\x20   port F [N] 0..         \"Last\"\n\
+\x20   port k [1] 0..         \"Kosten\"\n\
+\n\
+\x20   block Haelt: F <= F_zul\n\
+\x20   variants Profil: F_zul [kN] 0.. \"Tragfähigkeit\", k\n\
+\x20       klein:  10, 1\n\
+\x20       mittel: 20, 2\n\
+\x20       gross:  40, 5\n\
+end\n\
+\n\
+part links: Stab (F = F_l, k = k_l)\n\
+part rechts: Stab (F = F_r, k = k_r)\n\
+\n\
+block Aufteilung links:  F_l = 0.3*F_ges\n\
+block Aufteilung rechts: F_r = 0.7*F_ges\n\
+block Kosten:            K_ges = k_l + k_r\n\
+\n\
+question Paar\n\
+\x20   known    F_ges = 30[kN]\n\
+\x20   find     K_ges\n\
+\x20   checks   links.Haelt, rechts.Haelt\n\
+\x20   goal     K_ges min\n\
+\x20   optimize links.Profil, rechts.Profil\n\
+end\n\
 ";
     let m = lies_modell(text).unwrap();
     let liste = liste(&m, "Paar");
@@ -484,12 +482,13 @@ end
 #[test]
 #[ignore = "Zeitmessung"]
 fn zeit_2000_kombinationen_am_kran() {
-    let mut rad = String::from("variants Rad: D_R [m]\n");
+    let mut rad = String::from("variants Rad: D_R [m] 0..\n");
     for k in 0..83 {
         writeln!(rad, "    r{k}: {}", 0.3 + 0.005 * f64::from(k)).unwrap();
     }
     let text = kran_mit("optimize   Werkstoff, n_R = 1..8, Rad", true)
         .replace(", D_R = 0.4[m]\n", "\n")
+        .replace("quantity D_R ", "# D_R ")
         .replace("# Beispielkran aus", &format!("{rad}\n# Beispielkran aus"));
     let m = lies_modell(&text).unwrap();
     let beginn = std::time::Instant::now();
@@ -509,12 +508,13 @@ fn zeit_2000_kombinationen_am_kran() {
 /// eigener Fehler mit Produkt und Achsen.
 #[test]
 fn suche_ueber_der_grenze() {
-    let mut rad = String::from("variants Rad: D_R [m]\n");
+    let mut rad = String::from("variants Rad: D_R [m] 0..\n");
     for k in 0..84 {
         writeln!(rad, "    r{k}: {}", 0.3 + 0.005 * f64::from(k)).unwrap();
     }
     let text = kran_mit("optimize   Werkstoff, n_R = 1..8, Rad", true)
         .replace(", D_R = 0.4[m]\n", "\n")
+        .replace("quantity D_R ", "# D_R ")
         .replace("# Beispielkran aus", &format!("{rad}\n# Beispielkran aus"));
     let m = lies_modell(&text).unwrap();
     let s = stellung(&m, "Probe");
@@ -589,21 +589,20 @@ fn neue_achse_nach_teilmenge() {
 /// legt die inneren fest; die innere als Achse ist ein Fehler, der die äußere nennt.
 #[test]
 fn nur_freie_tabellen() {
-    let modell = "\
-quantity Re [MPa] 0..
-quantity A [mm^2] 0..
-quantity t [mm] 0..
-quantity F [N] 0..
-variants Werkstoff: Re
-    S235: 235
-    S355: 355
-variants Form: A
-    Rohr:  10[mm]*t
-    Platte: 20[mm]*t
-variants Ausführung: Form, Werkstoff, t [mm]
-    leicht: Rohr,   S355, 2
-    schwer: Platte, S235, 10
-block Last: F = Re*A
+    let modell = "\n\
+\n\
+\n\
+quantity F [N] 0..\n\
+variants Werkstoff: Re [MPa] 0..\n\
+\x20   S235: 235\n\
+\x20   S355: 355\n\
+variants Form: A [mm^2] 0..\n\
+\x20   Rohr:  10[mm]*t\n\
+\x20   Platte: 20[mm]*t\n\
+variants Ausführung: Form, Werkstoff, t [mm] 0..\n\
+\x20   leicht: Rohr,   S355, 2\n\
+\x20   schwer: Platte, S235, 10\n\
+block Last: F = Re*A\n\
 ";
     let m = lies_modell(&format!(
         "{modell}question Alle\n    range Ausführung\n    find F\nend\n"

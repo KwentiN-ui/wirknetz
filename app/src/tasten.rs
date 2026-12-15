@@ -32,6 +32,12 @@ pub enum Kuerzel {
     NeuerBlock,
     /// Gewähltes zu einem Baustein machen (Strg+G), nur in Bauen.
     ZuBaustein,
+    /// Gewählte Knoten um 90° drehen (Strg+R), nur in Bauen.
+    Drehen,
+    /// Plätze an die Automatik zurückgeben (A), nur in Bauen.
+    Ausrichten,
+    /// Gewählte Knoten um Rasterschritte schieben (Pfeiltasten): nach rechts, nach unten.
+    Schieben(i8, i8),
     /// Eine Taste des offenen Werkzeugs (Skizze …): dessen eigene Tabelle
     /// (`werkzeuge::taste_fuer`) geht in Bauen vor den Tasten des Ebenenbilds.
     Werkzeug(crate::werkzeuge::Taste),
@@ -69,6 +75,12 @@ pub fn kuerzel(
         (Some("z"), _, true) => Kuerzel::Rueckgaengig,
         (Some("y"), _, true) if !umschalt => Kuerzel::Wiederholen,
         (Some("g"), _, true) if bauen && !umschalt => Kuerzel::ZuBaustein,
+        (Some("r"), _, true) if bauen && !umschalt => Kuerzel::Drehen,
+        (Some("a"), _, false) if bauen && !umschalt => Kuerzel::Ausrichten,
+        (_, Key::ArrowLeft, false) if bauen => Kuerzel::Schieben(-1, 0),
+        (_, Key::ArrowRight, false) if bauen => Kuerzel::Schieben(1, 0),
+        (_, Key::ArrowUp, false) if bauen => Kuerzel::Schieben(0, -1),
+        (_, Key::ArrowDown, false) if bauen => Kuerzel::Schieben(0, 1),
         (Some("n"), _, false) if bauen && !umschalt => Kuerzel::NeueGroesse,
         (Some("t"), _, false) if bauen && !umschalt => Kuerzel::NeuesTeil,
         (Some("b"), _, false) if bauen && !umschalt => Kuerzel::NeuerBlock,
@@ -157,6 +169,19 @@ mod tests {
             kuerzel(&z("g"), true, false, false, b, None),
             Some(Kuerzel::ZuBaustein)
         );
+        assert_eq!(
+            kuerzel(&z("r"), true, false, false, b, None),
+            Some(Kuerzel::Drehen)
+        );
+        assert_eq!(
+            kuerzel(&z("a"), false, false, false, b, None),
+            Some(Kuerzel::Ausrichten)
+        );
+        assert_eq!(
+            kuerzel(&Key::ArrowLeft, false, false, false, b, None),
+            Some(Kuerzel::Schieben(-1, 0))
+        );
+        assert_eq!(kuerzel(&z("a"), false, false, false, f, None), None);
         assert_eq!(
             kuerzel(&Key::Delete, false, false, false, b, None),
             Some(Kuerzel::Loeschen)

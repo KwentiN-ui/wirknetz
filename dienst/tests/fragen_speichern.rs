@@ -295,23 +295,7 @@ fn frage_ueber_bereich_kommt_als_dieselbe_adresse_zurueck() {
     );
 }
 
-const MIT_TABELLE: &str = "quantity F [N] 1..1000 \"Kraft\"
-quantity A [mm^2] 1..100 \"Fläche\"
-quantity n [1] 1..4 integer \"Zahl der Stäbe\"
-quantity sig [MPa] 0.. \"Spannung\"
-quantity sig_zul [MPa] 0.. \"zulässig\"
-quantity preis [1/mm^2] 0.. \"Preis\"
-quantity K [1] 0.. \"Kosten\"
-
-block Spannung: sig = F/(n*A)
-block Halt: sig <= sig_zul
-block Kosten: K = preis*n*A
-
-variants Werkstoff: sig_zul [MPa], preis [1/mm^2]
-    S235: 235, 1.0
-    S355: 355, 1.15
-    S460: 460, 1.35
-";
+const MIT_TABELLE: &str = "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] 1..100 \"Fläche\"\nquantity n [1] 1..4 integer \"Zahl der Stäbe\"\nquantity sig [MPa] 0.. \"Spannung\"\n\n\nquantity K [1] 0.. \"Kosten\"\n\nblock Spannung: sig = F/(n*A)\nblock Halt: sig <= sig_zul\nblock Kosten: K = preis*n*A\n\nvariants Werkstoff: sig_zul [MPa] 0.. \"zulässig\", preis [1/mm^2] 0.. \"Preis\"\n    S235: 235, 1.0\n    S355: 355, 1.15\n    S460: 460, 1.35\n";
 
 /// V4: Achsen unter `range` und `optimize` kommen als eigene Paare der Adresse
 /// (`suchtabelle`, `achsenzeile`, `suchgroesse`) zurück, nicht als stetiger Bereich;

@@ -336,16 +336,17 @@ fn messgeraet_band_der_anzeige() {
 fn unsichere_katalogspalte_ist_eine_vorgabe() {
     let text = "quantity F [N] 0..\n\
              quantity A [mm^2] 0..\n\
-             quantity R_p [MPa] 0..\n\
-             quantity d [mm] 0..\n\
+             \n\
+             \n\
              quantity sig [MPa] 0..\n\
              quantity laenge [mm] 0..\n\
              block Spannung: sig = F / A\n\
              block Laenge: laenge = 3*d\n\
              block Fest: sig <= R_p\n\
-             variants Klasse: R_p, d\n    \
-             \"8.8\": 640, 8\n    \
-             \"10.9\": 900, 10\n";
+             variants Klasse: R_p [MPa] 0.., d [mm] 0..\n\
+             \x20   \"8.8\": 640, 8\n\
+             \x20   \"10.9\": 900, 10\n\
+";
     let rechne = |name: &str, von: f64, bis: f64| {
         let modell = lies_modell(text).unwrap();
         let struktur = Struktur::neu(&modell);

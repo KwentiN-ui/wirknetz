@@ -94,9 +94,10 @@ fn kran_werte_und_wahl_aendern_nur_ihre_paare() {
                 },
                 Punktaenderung::OhneWert { groesse: "n_R" },
                 Punktaenderung::OhneWert { groesse: "eta_H" },
+                Punktaenderung::OhneWert { groesse: "K" },
                 Punktaenderung::Wert {
-                    groesse: "sig_y",
-                    wert: "355e6",
+                    groesse: "K",
+                    wert: "7",
                 },
             ],
         )
@@ -113,14 +114,15 @@ fn kran_werte_und_wahl_aendern_nur_ihre_paare() {
             "Werkstoff = S355, Q = 12.5e3[kg],",
         )
         .replace(", eta_H = 0.735", "")
-        .replace(", n_R = 2.0", ", sig_y = 355e6[Pa]");
+        .replace(", K = 3565.3201046339864", "")
+        .replace(", n_R = 2.0", ", K = 7");
     assert_eq!(unterschiede(&KRAN, &text), [(alt, soll.as_str())]);
 
     let m = modell(&q);
     let punkt = m.punkt("Beispielkran").unwrap();
     let id = |name: &str| m.groesse_id(name).unwrap();
     assert_eq!(punkt.wert(id("Q")), Some(12.5e3));
-    assert_eq!(punkt.wert(id("sig_y")), Some(355e6));
+    assert_eq!(punkt.wert(id("K")), Some(7.0));
     assert_eq!(punkt.wert(id("n_R")), None);
     assert_eq!(punkt.wahl(m.auswahl_id("Werkstoff").unwrap()), Some(1));
     // Das Modell führt von jedem Paar in den Text, in der Reihenfolge der Zeile.
@@ -128,7 +130,7 @@ fn kran_werte_und_wahl_aendern_nur_ihre_paare() {
     assert_eq!(im_text.len(), punkt.werte().len() + punkt.wahlen().len());
     assert_eq!(im_text[0], ("Werkstoff".to_owned(), "S355".to_owned()));
     assert_eq!(im_text[1], ("Q".to_owned(), "12.5e3[kg]".to_owned()));
-    assert_eq!(im_text.last().unwrap().0, "sig_y");
+    assert_eq!(im_text.last().unwrap().0, "K");
 }
 
 #[test]

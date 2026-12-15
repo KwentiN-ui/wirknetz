@@ -22,8 +22,6 @@ quantity b      [m] 0..                 "Gurtbreite"
 quantity t_w    [m] 0..                 "Stegdicke"
 quantity t_f    [m] 0..                 "Gurtdicke"
 quantity a      [m] 0..                 "Steifenabstand"
-quantity sig_y  [Pa] 0..                  "Streckgrenze (Katalog Werkstoff)"
-quantity preis  [1/kg] 0..               "Preis je kg, bezogen auf S235 (Katalog Werkstoff)"
 quantity n_R    [1]          1..8 integer  "Zahl der Räder je Kopfträger"
 quantity D_R    [m] 0..                 "Raddurchmesser"
 
@@ -76,7 +74,7 @@ block Bauhoehe:              balance H | h, D_R
 block Nachweis Bauhoehe:     balance eta_H, H_max | H
 block Kosten:                K = preis*(m_T + m_KT) + 50*n_R
 
-variants Werkstoff: sig_y [MPa], preis
+variants Werkstoff: sig_y [MPa] 0.. "Streckgrenze", preis [1/kg] 0.. "Preis je kg (S235 = 1)"
     S235: 235, 1.0
     S355: 355, 1.15
     S460: 460, 1.35

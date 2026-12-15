@@ -244,6 +244,12 @@ pub enum LeseUrsache {
         /// Der Wert, wie er dasteht.
         wert: String,
     },
+    /// Eine `quantity`-Zeile erklärt eine Größe, die der Kopf einer Variantentabelle als
+    /// Spalte nennt: Die Tabelle erklärt ihre Spalten selbst.
+    GroesseImKopf {
+        /// Name der Größe.
+        name: String,
+    },
     /// Nach `=` in einer `quantity`-Zeile steht keine Formel.
     FormelFehlt,
     /// Am Ende der Zeile steht noch Text, der nicht passt.
@@ -527,6 +533,7 @@ impl LeseUrsache {
             | Self::BereichUnlesbar { .. }
             | Self::BeschreibungOffen
             | Self::WertInGroesse { .. }
+            | Self::GroesseImKopf { .. }
             | Self::FormelFehlt
             | Self::UnerwarteterText { .. }
             | Self::DoppelpunktFehlt
@@ -678,6 +685,13 @@ impl fmt::Display for LeseUrsache {
                 "a value ({wert}) does not belong in the `quantity` line like this: fixed with \
                  `= {wert}` (with unit, e.g. `quantity s [Pa] = 320e6[Pa]`), as working point in \
                  a `point` line or in the question under `known`"
+            ),
+            Self::GroesseImKopf { name } => schreibe!(
+                f,
+                "die Größe \"{name}\" steht im Kopf einer Variantentabelle; dort wird sie \
+                 erklärt (Einheit, Beschreibung, Bereich), eine eigene `quantity`-Zeile entfällt",
+                "the quantity \"{name}\" is a column of a variant table; the table head \
+                 declares it (unit, description, range), a `quantity` line of its own is not allowed"
             ),
             Self::FormelFehlt => schreibe!(
                 f,
@@ -873,6 +887,7 @@ impl Error for LeseFehler {
             | LeseUrsache::BereichUnlesbar { .. }
             | LeseUrsache::BeschreibungOffen
             | LeseUrsache::WertInGroesse { .. }
+            | LeseUrsache::GroesseImKopf { .. }
             | LeseUrsache::FormelFehlt
             | LeseUrsache::UnerwarteterText { .. }
             | LeseUrsache::DoppelpunktFehlt
@@ -974,6 +989,23 @@ pub(crate) fn zerlege(text: &str, datei: Datei) -> Vec<Zeile<'_>> {
     let mut zeilen: Vec<Zeile<'_>> = Vec::with_capacity(flach.len());
     let mut es = flach.into_iter().peekable();
     while let Some(mut kopf) = es.next() {
+        if kopf.wort == VARIANTEN {
+            // Der Kopf einer Tabelle darf nach einem Komma umbrechen: Die Zeilen, die er sich
+            // nimmt, gehen in eine ein, deren Rest ein zusammenhängendes Stück des Texts ist
+            // (mit den Zeilenenden und Kommentaren dazwischen; [`kopfeintraege`] überliest sie).
+            let versatz =
+                |stueck: &str| stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+            let mut bis = versatz(kopf.ganz) + kopf.ganz.len();
+            while text.get(..bis).is_some_and(|t| t.ends_with(','))
+                && let Some(weiter) = es.next()
+            {
+                bis = versatz(weiter.ganz) + weiter.ganz.len();
+                let von = versatz(kopf.ganz);
+                kopf.ganz = text.get(von..bis).unwrap_or(kopf.ganz);
+                let rest_von = versatz(kopf.rest).min(bis);
+                kopf.rest = text.get(rest_von..bis).unwrap_or(kopf.rest);
+            }
+        }
         if kopf.wort == "block"
             && name_und_rest(kopf.rest).is_ok_and(|(n, r)| !n.is_empty() && r.is_empty())
         {
@@ -1033,6 +1065,53 @@ fn zerlege_flach(text: &str, datei: Datei, erste: usize) -> Vec<Zeile<'_>> {
             }
         })
         .collect()
+}
+
+/// Die Einträge im Kopf einer Tabelle (`E [GPa] "Elastizitätsmodul", Re [MPa]`): getrennt
+/// an Kommas außerhalb von Anführungszeichen, runden und eckigen Klammern. Ein Kopf, der
+/// nach einem Komma umbricht, hat Zeilenenden und Kommentare zwischen den Einträgen; sie
+/// gehören zu keinem. Leere Einträge fehlen.
+pub(crate) fn kopfeintraege<'t>(text: &'t str) -> Vec<&'t str> {
+    let mut aus = Vec::new();
+    let mut tiefe = 0_usize;
+    let mut in_text = false;
+    let mut anfang = 0;
+    let mut kommentar_bis = 0;
+    let schliesse = |von: usize, bis: usize, aus: &mut Vec<&'t str>| {
+        let mut eintrag = text.get(von..bis).unwrap_or_default();
+        // Kommentarzeilen am Anfang eines Eintrags (hinter dem Komma der Zeile davor).
+        while let Some(nach) = eintrag.trim_start().strip_prefix('#') {
+            eintrag = nach.split_once('\n').map_or("", |(_, r)| r);
+        }
+        let eintrag = eintrag.trim();
+        if !eintrag.is_empty() {
+            aus.push(eintrag);
+        }
+    };
+    for (i, z) in text.char_indices() {
+        if i < kommentar_bis {
+            continue;
+        }
+        match z {
+            '"' => in_text = !in_text,
+            '#' if !in_text => {
+                // Ein Kommentar hinter einem Komma: bis zum Zeilenende, ohne ihn zu zählen.
+                kommentar_bis = text
+                    .get(i..)
+                    .and_then(|r| r.find('\n'))
+                    .map_or(text.len(), |n| i + n);
+            }
+            '(' | '[' if !in_text => tiefe += 1,
+            ')' | ']' if !in_text => tiefe = tiefe.saturating_sub(1),
+            ',' if !in_text && tiefe == 0 => {
+                schliesse(anfang, i, &mut aus);
+                anfang = i + 1;
+            }
+            _ => {}
+        }
+    }
+    schliesse(anfang, text.len(), &mut aus);
+    aus
 }
 
 /// Ein Fehler mit dem Stück des Texts, das er trifft, noch ohne Zeile und Spalte. Bei
@@ -1664,6 +1743,83 @@ fn lies_groessenformel<'a>(
     Ok(id)
 }
 
+/// Die Größen, die der Kopf einer Tabelle der Zeilen nennt, gefaltet; `wahr`, wenn der
+/// Kopf sie ganz erklärt (mit `[Einheit]`). Tabellen als Spalten und Anschlussglieder
+/// (`m.E`) erklärt der Kopf nicht und fehlen hier.
+fn kopfspalten(zeilen: &[Zeile<'_>]) -> HashMap<String, bool> {
+    let tabellen: HashSet<String> = zeilen
+        .iter()
+        .filter(|z| z.wort == VARIANTEN)
+        .map(|z| gefaltet(tabellenkopf(z.rest).0).into_owned())
+        .collect();
+    let mut aus = HashMap::new();
+    for zeile in zeilen.iter().filter(|z| z.wort == VARIANTEN) {
+        for eintrag in kopfeintraege(tabellenkopf(zeile.rest).1.unwrap_or_default()) {
+            let (name, einheit) = tabellenspalte(eintrag);
+            let name = gefaltet(name);
+            if name.contains('.') || tabellen.contains(name.as_ref()) {
+                continue;
+            }
+            aus.insert(name.into_owned(), einheit.is_some());
+        }
+    }
+    aus
+}
+
+/// Legt die Größen an, die der Kopf einer Tabelle erklärt: jede Spalte mit `[Einheit]` ist
+/// eine Größe wie die einer `quantity`-Zeile, mit Beschreibung und Bereich.
+fn lege_kopfgroessen_an<'a>(
+    zeile: &Zeile<'a>,
+    bauer: &mut ModellBauer,
+    sammler: &mut Sammler<'_, '_>,
+    offen: &mut Vec<feld::Offen<'a>>,
+) -> Result<(), Abbruch> {
+    let Some(kopf) = tabellenkopf(zeile.rest).1 else {
+        return Ok(());
+    };
+    // Eine Größe, die der Kopf zweimal nennt, ist ein Fehler der Tabelle, nicht der Größe.
+    let mut gesehen = HashSet::new();
+    for eintrag in kopfeintraege(kopf) {
+        let (spaltenname, einheit) = tabellenspalte(eintrag);
+        if einheit.is_none() || !gesehen.insert(gefaltet(spaltenname).into_owned()) {
+            continue;
+        }
+        let ergebnis = lies_groesse_teile(eintrag).and_then(|(groesse, teile)| {
+            if let Some(formel) = teile.formel {
+                return Err(roh(
+                    formel,
+                    LeseUrsache::UnerwarteterText {
+                        text: formel.to_owned(),
+                    },
+                ));
+            }
+            bauer
+                .groesse(groesse)
+                .map_err(|f| roh(teile.stueck_fuer(&f), f))
+                .map(|id| (id, teile.name, teile.lauf))
+        });
+        match ergebnis {
+            Ok((id, name, lauf)) => {
+                let mut fundort = sammler.fundort(name, zeile.nummer, zeile.nummer);
+                // Der Name steht womöglich in einer Zeile des umbrochenen Kopfs.
+                fundort.zeilen.letzte = fundort.zeilen.letzte.max(fundort.name.zeile);
+                bauer.fundort(Element::Groesse(id), fundort);
+                if let Some((lauf, stueck)) = lauf {
+                    offen.push(feld::Offen::feld(id, lauf, stueck, *zeile));
+                }
+            }
+            Err(fehler) => {
+                let (name, _) = tabellenspalte(eintrag);
+                sammler
+                    .namen
+                    .insert((Namensart::Groesse, gefaltet(name).into_owned()));
+                sammler.melde(fehler)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Erster Durchgang: Größen und Auswahlen, damit Blöcke sie unabhängig von der Reihenfolge
 /// finden. Die Zeilen eines Katalogs folgen direkt auf ihn; gibt je Katalog Kopf und Zeilen
 /// zurück.
@@ -1678,6 +1834,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
 ) -> Result<Vec<RohKatalog<'z, 'a>>, Abbruch> {
     let mut kataloge = Vec::new();
     let mut naechste = 0;
+    let spalten = kopfspalten(zeilen);
     while let Some(zeile) = zeilen.get(naechste) {
         naechste += 1;
         match zeile.wort {
@@ -1708,6 +1865,27 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 }
                 // Ein Verlauf als Anschluss geht nur über eine geteilte Laufgröße; das prüft
                 // `feld::setze_offene`, wenn die Laufgröße feststeht.
+                // Eine Größe, die der Kopf einer Tabelle erklärt, erklärt keine eigene Zeile.
+                let spaltenname = (!anschluss)
+                    .then(|| erstes_wort(zeile.rest).0)
+                    .filter(|wort| spalten.contains_key(gefaltet(wort).as_ref()));
+                if let Some(wort) = spaltenname {
+                    let nur_kopf = spalten
+                        .get(gefaltet(wort).as_ref())
+                        .copied()
+                        .unwrap_or(false);
+                    sammler.melde(roh(
+                        wort,
+                        LeseUrsache::GroesseImKopf {
+                            name: wort.to_owned(),
+                        },
+                    ))?;
+                    // Mit der Einheit im Kopf gilt der Kopf; ohne sie die Zeile (der Leser
+                    // liest weiter, damit nicht auch noch die Größe fehlt).
+                    if nur_kopf {
+                        continue;
+                    }
+                }
                 let ergebnis = lies_groesse_teile(zeile.rest).and_then(|(groesse, teile)| {
                     bauer
                         .groesse(groesse.mit_anschluss(anschluss && im_baustein))
@@ -1741,6 +1919,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 {
                     naechste += 1;
                 }
+                lege_kopfgroessen_an(zeile, bauer, sammler, offen)?;
                 kataloge.push((*zeile, zeilen.get(anfang..naechste).unwrap_or_default()));
             }
             "block" | "part" | "point" | "data" | "uncertainty" | "row" | "cases" | "steps"
@@ -2105,9 +2284,11 @@ fn wort_in<'a>(text: &'a str, name: &str, vorkommen: usize) -> Option<&'a str> {
 /// ohne Anführungszeichen geschrieben.
 fn eintrag_in<'a>(text: &'a str, name: &str, vorkommen: usize) -> Option<&'a str> {
     let name = gefaltet(name.trim());
-    eintraege(text)
-        .filter(|e| zeilenname::ist_name(e, &name))
+    kopfeintraege(text)
+        .into_iter()
+        .filter(|e| zeilenname::ist_name(tabellenspalte(e).0, &name))
         .nth(vorkommen)
+        .map(|e| tabellenspalte(e).0)
 }
 
 /// Der Kopf einer Tabelle `variants Name: spalte, …` ohne das Wort: der Name und der Text
@@ -2120,15 +2301,20 @@ pub(crate) fn tabellenkopf(rest: &str) -> (&str, Option<&str>) {
 }
 
 /// Eine Spalte im Kopf einer Tabelle: der Name der Größe und, wenn dahinter eine steht,
-/// die Einheit in eckigen Klammern (`Re [MPa]`), beide ohne Leerraum am Rand.
+/// die Einheit in eckigen Klammern (`Re [MPa]`), beide ohne Leerraum am Rand. Was dahinter
+/// steht (Bereich, Beschreibung), gehört zur Größe ([`lies_groesse_teile`]).
 pub(crate) fn tabellenspalte(eintrag: &str) -> (&str, Option<&str>) {
     let eintrag = eintrag.trim();
-    if let Some(ohne) = eintrag.strip_suffix(']')
-        && let Some((name, einheit)) = ohne.split_once('[')
+    let ende = eintrag
+        .find(|c: char| c.is_whitespace() || c == '[')
+        .unwrap_or(eintrag.len());
+    let (name, rest) = eintrag.split_at(ende);
+    if let Some(innen) = rest.trim_start().strip_prefix('[')
+        && let Some((einheit, _)) = innen.split_once(']')
     {
-        return (name.trim(), Some(einheit.trim()));
+        return (name, Some(einheit.trim()));
     }
-    (eintrag, None)
+    (name, None)
 }
 
 /// Eine Zeile einer Tabelle: ihr Name (vor dem ersten Doppelpunkt außerhalb von
@@ -2471,7 +2657,7 @@ fn lies_katalog<'a>(
     // Je Spalte des Kopfs: eine Größe oder (`None`) eine andere Tabelle.
     let mut spalten: Vec<Option<Kopfspalte<'a>>> = Vec::new();
     let mut tabellenspalten = Vec::new();
-    for (stelle, eintrag) in eintraege(text).enumerate() {
+    for (stelle, eintrag) in kopfeintraege(text).into_iter().enumerate() {
         let (groesse, einheit) = tabellenspalte(eintrag);
         if einheit.is_none()
             && bauer.groesse_id(groesse).is_none()
@@ -2653,7 +2839,8 @@ fn katalogstellen(kopf: &str, reihen: &[Zeile<'_>], sammler: &Sammler<'_, '_>) -
         spalten: tabellenkopf(kopf)
             .1
             .map(|spalten| {
-                eintraege(spalten)
+                kopfeintraege(spalten)
+                    .into_iter()
                     .map(|e| stelle(tabellenspalte(e).0))
                     .collect()
             })

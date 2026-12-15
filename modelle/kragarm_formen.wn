@@ -10,13 +10,10 @@ quantity b [mm] 0..        "Breite"
 quantity h [mm] 0..        "Höhe"
 quantity t [mm] 0..        "Wanddicke"
 quantity d [mm] 0..        "Durchmesser"
-quantity A [mm^2] 0..      "Fläche"
-quantity I [mm^4] 0..      "Flächenmoment"
 quantity f [mm] 0..        "Durchbiegung am Ende"
-quantity rho [kg/m^3] 0..  "Dichte"
 quantity m [kg] 0..        "Masse"
 
-variants Werkstoff: rho [kg/m^3]
+variants Werkstoff: rho [kg/m^3] 0.. "Dichte"
     Stahl:     7850
     Aluminium: 2700
     Titan:     4500
@@ -75,7 +72,7 @@ sketch Kreis [mm] "Vollkreis"
 end
 
 # Je Form eine Zeile: Fläche und Flächenmoment kommen aus ihrer Skizze.
-variants Form: A, I
+variants Form: A [mm^2] 0.. "Fläche", I [mm^4] 0.. "Flächenmoment"
     Rechteck: area(Rechteck), inertia_x(Rechteck)
     Rohr:     area(Rohr),     inertia_x(Rohr)
     Kreis:    area(Kreis),    inertia_x(Kreis)

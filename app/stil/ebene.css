@@ -143,6 +143,8 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .bauleiste button.zeichen { width: 28px; padding: 0; font-size: 15px; }
 .bauleiste .trenner { width: 1px; height: 18px; background: var(--linie); margin: 0 0.2rem; }
 .ebene-svg .gummi { stroke: var(--akzent); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.ebene-svg .nadel circle { fill: var(--akzent); stroke: var(--grund); stroke-width: 1.5; cursor: pointer; }
+.ebene-svg .nadel path { stroke: var(--grund); stroke-width: 1.5; fill: none; pointer-events: none; }
 .ebene-svg .geist { fill: var(--akzent-hauch); stroke: var(--akzent); stroke-width: 1.5; pointer-events: none; }
 .ebene-svg .rahmen { fill: var(--akzent-hauch); stroke: var(--akzent); stroke-dasharray: 4 3; }
 .ebene-svg .knoten.bearbeitbar { cursor: move; }

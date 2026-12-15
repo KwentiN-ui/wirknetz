@@ -1058,6 +1058,21 @@ fn Lagebild(
         "bild ebene-svg"
     };
 
+    // Nadeln der gewählten, festen Knoten (nur beim Bearbeiten).
+    let nadeln: Vec<(f64, f64)> = if bearbeiten {
+        let gew = b.gewaehlte(&auswahl.read());
+        gew.iter()
+            .filter_map(|n| b.lage.knoten.get(*n))
+            .filter(|k| k.platz_fest)
+            .map(|k| {
+                let p = treffer::nadelplatz(&k.kasten);
+                (p.x, p.y)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     // Gummilinie oder Rahmen während des Ziehens.
     let vorschau = match &geste {
         Some(Geste::Linie { von, bis }) => {
@@ -1112,6 +1127,16 @@ fn Lagebild(
             let stand = ebene.peek();
             let (ba, ia) = (stand.bloecke_aus, stand.innen_aus);
             let lp = k.zur_lage(p);
+            if griffe
+                && let Some(n) = treffer::nadel_bei(
+                    &lage.0.lage,
+                    &lage.0.gewaehlte(&auswahl.peek()),
+                    lp,
+                    k.zoom(),
+                )
+            {
+                return Treffer::Nadel(n);
+            }
             let t = treffer::treffer(&lage.0.lage, lp, k.zoom(), griffe, |i| {
                 lage.0.sichtbar(i, ba, ia)
             });
@@ -1170,15 +1195,14 @@ fn Lagebild(
                     },
                     bis: lp,
                 }),
+                Treffer::Nadel(_) => None,
                 // Ein Knoten lässt sich ziehen (die gewählten gemeinsam); ohne Ziehen
                 // bleibt es ein Klick. Links ziehen spannt sonst einen Rahmen auf.
-                Treffer::Knoten(n) if bearbeiten && aktion::PLATZ_BEFEHLE_DA => {
-                    Some(Geste::Verschieben {
-                        knoten: bearbeiten::ziehknoten(&lage.0.gewaehlte(&auswahl.peek()), *n),
-                        start: lp,
-                        bis: lp,
-                    })
-                }
+                Treffer::Knoten(n) if bearbeiten => Some(Geste::Verschieben {
+                    knoten: bearbeiten::ziehknoten(&lage.0.gewaehlte(&auswahl.peek()), *n),
+                    start: lp,
+                    bis: lp,
+                }),
                 _ => Some(Geste::Rahmen { start: lp, bis: lp }),
             };
             if ueber.peek().is_some() {
@@ -1249,7 +1273,13 @@ fn Lagebild(
         let treffer_bei = treffer_bei.clone();
         move |e: PointerEvent| {
             // Ein Baustein aus der Bibliothek, über dem Bild losgelassen.
-            if crate::bauen::bibliothek::abgelegt(fenster) {
+            let platz = {
+                let lp = kamera.peek().zur_lage(schirmpunkt(e.data().as_ref()));
+                #[expect(clippy::cast_possible_truncation, reason = "Bildkoordinaten")]
+                let ganz = |v: f64| ((v / bearbeiten::RASTER).round() * bearbeiten::RASTER) as i32;
+                Some((ganz(lp.x), ganz(lp.y)))
+            };
+            if crate::bauen::bibliothek::abgelegt(fenster, platz) {
                 druck.set(None);
                 return;
             }
@@ -1368,6 +1398,10 @@ fn Lagebild(
                         auswahl.set(neu);
                     }
                 }
+                return;
+            }
+            if let Treffer::Nadel(n) = d.treffer {
+                aktion::knoten_freigeben(fenster, &lage.0, n);
                 return;
             }
             let m = e.modifiers();
@@ -1520,6 +1554,13 @@ fn Lagebild(
                         }
                         for (nr, zustand, wert, zeilen) in knoten {
                             Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert, zeilen, wahl }
+                        }
+                        for (x , y) in nadeln {
+                            g { class: "nadel", transform: "translate({x} {y})",
+                                title { {t!("Platz ist festgehalten: Klick gibt ihn frei", "Place is pinned: click releases it")} }
+                                circle { r: 6 }
+                                path { d: "M-2.5 -2.5 L2.5 2.5 M-2.5 2.5 L2.5 -2.5" }
+                            }
                         }
                         {vorschau}
                     }

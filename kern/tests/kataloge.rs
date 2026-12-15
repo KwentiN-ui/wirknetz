@@ -92,15 +92,27 @@ fn zelle_setzen_aendert_nur_die_zahl() {
 
 #[test]
 fn zelle_behaelt_abstaende_und_kommentar() {
-    let text = "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a , b\r\n\tx :  1 ,\t2   # eins\r\n\
-                # dazwischen\r\n\n\ty: 3, 2*pi\r\n";
+    let text = "\n\
+                \n\
+                variants K: a [1] 0.., b [1] 0..\r\n\
+                \tx :  1 ,\t2   # eins\r\n\
+                # dazwischen\r\n\
+                \n\
+                \ty: 3, 2*pi\r\n\
+";
     let mut q = Quelltext::lies(text);
     q.setze_katalogzelle(None, "K", "x", "b", "2.5").unwrap();
     q.setze_katalogzelle(None, "K", "y", "a", "1/3").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a , b\r\n\tx :  1 ,\t2.5   # eins\r\n\
-         # dazwischen\r\n\n\ty: 1/3, 2*pi\r\n"
+        "\n\
+         \n\
+         variants K: a [1] 0.., b [1] 0..\r\n\
+         \tx :  1 ,\t2.5   # eins\r\n\
+         # dazwischen\r\n\
+         \n\
+         \ty: 1/3, 2*pi\r\n\
+"
     );
     modell(&q);
 }
@@ -132,7 +144,7 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
     assert_eq!(
         katalog(&neu, "Werkstoff"),
         [
-            "variants Werkstoff: sig_y [MPa], preis",
+            "variants Werkstoff: sig_y [MPa] 0.. \"Streckgrenze\", preis [1/kg] 0.. \"Preis je kg (S235 = 1)\"",
             "    S235: 235, 1.0",
             "    S275: 275, 1.05",
             "    S355: 355, 1.15",
@@ -186,7 +198,7 @@ fn zeile_anlegen_zieht_die_stufentabelle_mit() {
     assert_eq!(
         katalog(&neu, "Qualitaet"),
         [
-            "variants Qualitaet: K, KHb",
+            "variants Qualitaet: K [s/m] 0.. \"Faktor K (Dynamikfaktor)\", KHb [1] 0.. \"Breitenfaktor Flanke\"",
             "    Q8:  90,  1.5",
             "    Q9:  120, 1.6",
             "    Q10: 174, 1.7",
@@ -378,19 +390,20 @@ fn zeile_in_einer_bedingung_bleibt() {
 
 #[test]
 fn zeile_entfernen_nimmt_den_kommentar_darueber_mit() {
-    let text = "quantity a [1] 0..\nvariants K: a\n  x: 1\n  # die zweite\n  y: 2\n\n  z: 3\n\npoint P: a = 1\n";
+    let text =
+        "\nvariants K: a [1] 0..\n  x: 1\n  # die zweite\n  y: 2\n\n  z: 3\n\npoint P: a = 1\n";
     let mut q = Quelltext::lies(text);
     q.entferne_katalogzeile(None, "K", "y").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1] 0..\nvariants K: a\n  x: 1\n\n  z: 3\n\npoint P: a = 1\n"
+        "\nvariants K: a [1] 0..\n  x: 1\n\n  z: 3\n\npoint P: a = 1\n"
     );
     rund(&q);
     // Die letzte Zeile des Stücks: Die Leerzeile davor steht danach hinter dem Katalog.
     q.entferne_katalogzeile(None, "K", "z").unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1] 0..\nvariants K: a\n  x: 1\n\n\npoint P: a = 1\n"
+        "\nvariants K: a [1] 0..\n  x: 1\n\n\npoint P: a = 1\n"
     );
     modell(&q);
     assert_eq!(
@@ -411,7 +424,7 @@ fn spalte_anlegen_und_entfernen() {
     assert_eq!(
         katalog(&neu, "Werkstoff"),
         [
-            "variants Werkstoff: sig_y [MPa], preis, D_R",
+            "variants Werkstoff: sig_y [MPa] 0.. \"Streckgrenze\", preis [1/kg] 0.. \"Preis je kg (S235 = 1)\", D_R [m] 0.. \"Raddurchmesser\"",
             "    S235: 235, 1.0, 0.4",
             "    S355: 355, 1.15, 0.5",
             "    S460: 460, 1.35, 0.63",
@@ -433,7 +446,7 @@ fn spalte_anlegen_und_entfernen() {
     assert_eq!(
         katalog(&neu, "Werkstoff"),
         [
-            "variants Werkstoff: preis",
+            "variants Werkstoff: preis [1/kg] 0.. \"Preis je kg (S235 = 1)\"",
             "    S235: 1.0",
             "    S355: 1.15",
             "    S460: 1.35",
@@ -457,7 +470,7 @@ fn spalte_anlegen_und_entfernen() {
     assert_eq!(
         katalog(&q.schreibe(), "Qualitaet"),
         [
-            "variants Qualitaet: K, KHb, x_max",
+            "variants Qualitaet: K [s/m] 0.. \"Faktor K (Dynamikfaktor)\", KHb [1] 0.. \"Breitenfaktor Flanke\", x_max [1] 0.. \"Größte zulässige Profilverschiebung\"",
             "    Q8:  90,  1.5, 1.5",
             "    Q10: 174, 1.7, 1.2",
             "    Q12: 400, 2, 1",
@@ -594,9 +607,7 @@ fn ablehnungen_aendern_nichts() {
     assert_eq!(q, vorher);
 
     // Ein Katalog mit einer unvollständigen Zeile wird im Text berichtigt.
-    let mut q = Quelltext::lies(
-        "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a, b\n  x: 1\n  y: 1, 2\n",
-    );
+    let mut q = Quelltext::lies("\n\nvariants K: a [1] 0.., b [1] 0..\n  x: 1\n  y: 1, 2\n");
     let vorher = q.clone();
     assert_eq!(
         q.setze_katalogzelle(None, "K", "y", "a", "3"),
@@ -686,7 +697,9 @@ fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
         .unwrap();
     let neu = q.schreibe();
     assert!(
-        neu.contains("variants Lager: b  # Art\n    fest: 1\n    halb: 2\n    schwimmend: 3\n"),
+        neu.contains(
+            "variants Lager: b [1] 0..  # Art\n    fest: 1\n    halb: 2\n    schwimmend: 3\n"
+        ),
         "{neu}"
     );
 }
@@ -711,7 +724,7 @@ fn katalog_im_baustein_und_einspaltig() {
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "component Rohr\n    port d [m] 0..\n    quantity DN [1] 0..\n    variants Reihe: d, DN\n        DN25: 0.0285, 25\n        DN40: 0.0431, 40\n        DN50: 54.5e-3, 50\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n"
+        "component Rohr\n    port d [m] 0..\n    variants Reihe: d, DN [1] 0..\n        DN25: 0.0285, 25\n        DN40: 0.0431, 40\n        DN50: 54.5e-3, 50\nend\npart r1: Rohr\npoint P: r1.Reihe = DN25\n"
     );
     modell(&q);
     // Die Wahl über den Pfad des Teils wird gemeldet.
@@ -755,12 +768,19 @@ fn katalog_und_auswahl_als_entwurf() {
         [
             "    S460: 460, 1.35",
             "",
-            "variants Rad: D_R, R_zul",
+            "variants Rad: D_R [m] 0.. \"Raddurchmesser\", R_zul [N] 0.. \"Zulässige Radlast\"",
             "    R400:  0.4, 80e3",
             "    R1000: 1,   200e3",
         ]
     );
-    assert_eq!(geaendert(KRAN, &neu).0, Vec::<&str>::new());
+    // Der Kopf erklärt die beiden Größen; ihre Zeilen `quantity` sind weg.
+    assert_eq!(
+        geaendert(KRAN, &neu).0,
+        [
+            "quantity R_zul  [N] 0..        \"Zulässige Radlast\"",
+            "quantity D_R    [m] 0..                 \"Raddurchmesser\"",
+        ]
+    );
     modell(&q);
     let platz = q
         .fuege_entwurf_ein(
@@ -931,9 +951,7 @@ fn zeile_umbenennen_ueber_dateien() {
 fn befehle_an_der_grossen_kette_lesen_kein_modell() {
     // 33 334 Ringe = 100 002 Blöcke, dazu ein Katalog mit 200 Zeilen und ein Punkt.
     let ringe = 33_334;
-    let mut text = String::from(
-        "quantity x0 [1] 0..\nquantity k1 [1] 0..\nquantity k2 [1] 0..\nquantity k3 [1] 0..\n",
-    );
+    let mut text = String::from("quantity x0 [1] 0..\nquantity k3 [1] 0..\n");
     for i in 1..=ringe {
         let p = i - 1;
         writeln!(
@@ -945,7 +963,7 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();
     }
-    writeln!(text, "variants Sorte: k1, k2").unwrap();
+    writeln!(text, "variants Sorte: k1 [1] 0.., k2 [1] 0..").unwrap();
     for i in 1..=200 {
         writeln!(text, "    s{i}: {i}, {}", i * 2).unwrap();
     }
@@ -1007,8 +1025,12 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
 /// Werte stehen da, wie sie in der Vorlage getippt sind.
 #[test]
 fn kopie_einer_zeile_behaelt_die_schreibweise() {
-    let text = "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a, b\n    x: 2960031000, 1/3\n    \
-                y: 1, 2\n";
+    let text = "\n\
+                \n\
+                variants K: a [1] 0.., b [1] 0..\n\
+                \x20   x: 2960031000, 1/3\n\
+                \x20   y: 1, 2\n\
+";
     let mut q = Quelltext::lies(text);
     q.fuege_katalogzeile_ein(None, "K", "z", &[], Zeilenort::Nach("x"), None)
         .unwrap();
@@ -1016,8 +1038,14 @@ fn kopie_einer_zeile_behaelt_die_schreibweise() {
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "quantity a [1] 0..\nquantity b [1] 0..\nvariants K: a, b\n    x: 2960031000, 1/3\n    \
-         z: 2960031000, 1/3\n    y: 1, 2\n    w: 2960031000, 1/3\n"
+        "\n\
+         \n\
+         variants K: a [1] 0.., b [1] 0..\n\
+         \x20   x: 2960031000, 1/3\n\
+         \x20   z: 2960031000, 1/3\n\
+         \x20   y: 1, 2\n\
+         \x20   w: 2960031000, 1/3\n\
+"
     );
     modell(&q);
 }
@@ -1027,8 +1055,11 @@ fn kopie_einer_zeile_behaelt_die_schreibweise() {
 #[test]
 fn katalogwert_ausserhalb_des_bereichs_ist_ein_hinweis() {
     use wirknetz_kern::bild::Hinweisursache;
-    let text = "quantity R_p [MPa] 700..800 \"Streckgrenze\"\n\
-                variants Klasse: R_p\n    K8: 640\n    K10: 750\n";
+    let text = "\n\
+                variants Klasse: R_p [MPa] 700..800 \"Streckgrenze\"\n\
+                \x20   K8: 640\n\
+                \x20   K10: 750\n\
+";
     let gelesen = wirknetz_kern::lies_modell_alles(text);
     assert!(gelesen.fehler.is_empty() && gelesen.modell.is_some());
     let treffer: Vec<_> = gelesen

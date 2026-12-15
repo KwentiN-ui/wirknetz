@@ -20,8 +20,6 @@ quantity a        [m] 0..                                                       
 quantity bw       [m] 0..                                                                                           "Gemeinsame Zahnbreite"
 quantity alpha    [1] 0..                                                                                             "Eingriffswinkel"
 quantity KA       [1] 0..                                                                                             "Anwendungsfaktor"
-quantity KHb      [1] 0..                                                                                             "Breitenfaktor Flanke (Katalog Qualitaet)"
-quantity K        [s/m] 0..                                                                                             "Faktor K des Dynamikfaktors (Katalog Qualitaet)"
 quantity ZE       [1000*MPa^0.5] 0..                                                                                             "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
 quantity sigHzul  [MPa] 0..                                                                                           "Zulässige Flankenpressung"
 quantity x_max    [1] 0..                                                                                             "Größte zulässige Profilverschiebung"
@@ -73,7 +71,7 @@ block Beiwert Dynamikfaktor: fK = fF*K
 block Dynamikfaktor:         KV = 1 + fK*z1*v*sqrt(u^2/(1 + u^2))*1e-5
 
 # Verzahnungsqualität: Faktor K (K_V) und Breitenfaktor (KHBeta) des alten Rechengangs.
-variants Qualitaet: K, KHb
+variants Qualitaet: K [s/m] 0.. "Faktor K (Dynamikfaktor)", KHb [1] 0.. "Breitenfaktor Flanke"
     Q8:  90,  1.5
     Q10: 174, 1.7
     Q12: 400, 2

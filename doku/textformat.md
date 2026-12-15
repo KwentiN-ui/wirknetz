@@ -415,9 +415,15 @@ Eine **Variantentabelle** (`variants`) hat benannte Zeilen und wahlweise Spalten
 einer ihrer Zeilennamen. Jede Spalte ist eine Größe; die gewählte Zeile setzt sie auf den Wert
 ihrer Zelle. So steht ein Parametersatz (Werkstoff, Normteil) in einer Zeile.
 
+**Der Kopf erklärt die Spalten.** Jeder Eintrag im Kopf ist die Zeile `quantity` dieser Größe
+ohne das Wort: Name, Einheit in `[ ]`, wahlweise Bereich und Beschreibung. Eine eigene
+`quantity`-Zeile für eine Spaltengröße gibt es nicht (ein Lesefehler mit Klick, der sie in den
+Kopf schiebt). Der Kopf darf nach einem Komma umbrechen.
+
 ```text
-# Parametersatz: Die Einheit im Kopf gilt für jede blanke Zahl der Spalte.
-variants Werkstoff: E [GPa], Re [MPa], rho [kg/m^3], preis
+# Parametersatz: Die Einheit im Kopf ist die der Größe und gilt für jede blanke Zahl.
+variants Werkstoff: E [GPa] 0.. "E-Modul", Re [MPa] 0.. "Streckgrenze",
+                    rho [kg/m^3] 0.., preis [1] 0..
     S235:    210, 235, 7850, 1.0
     S355:    210, 355, 7850, 1.15
     AlMgSi1:  70, 240, 2700, 3.4
@@ -427,13 +433,20 @@ variants Schmierung
     Fett
     Oel
 
-variants Gewinde: d, A_s [mm^2]
-    "M10":     10[mm], 58
-    "M10x1,5": 10[mm], 61.2
+variants Gewinde: d [mm], A_s [mm^2]
+    "M10":     10, 58
+    "M10x1,5": 10, 61.2
 ```
 
-- Ohne Einheit im Kopf steht eine blanke Zahl in der Einheit der Größe. Eine Zelle darf ihre
-  Einheit selbst tragen (`10[mm]`); sie muss die Dimension der Größe haben.
+- Die Einheit im Kopf ist die Einheit der Größe; eine blanke Zahl der Spalte steht in ihr.
+  Eine Zelle darf ihre Einheit selbst tragen (`0.21[GPa]`); sie muss die Dimension der Größe
+  haben.
+- Eine Zelle darf ein Ausdruck ohne Namen sein (`2*105`, `pi/4`, `210e3/1.1`): er wird
+  gerechnet, im Text bleibt er stehen. Ein Ausdruck, der keine Zahl ergibt (`1/0`), ist ein
+  Lesefehler an der Zelle.
+- Ein Eintrag ohne `[Einheit]` im Kopf nennt eine Tabelle (siehe unten) oder ein
+  Bausteinglied (`m.E`, erklärt der Baustein); eine Größe steht nur dann ohne Einheit im Kopf,
+  wenn sie keine `quantity`-Zeile hat und also unbekannt ist: das meldet das Lesen.
 - Jede Zeile hat eine Zelle je Spalte. Zeilennamen sind eindeutig, mindestens eine Zeile.
 - Eine Größe ist Spalte höchstens einer Tabelle.
 - Ein Zeilenname, der kein Bezeichner ist (`6204`, `M10x1,5`, `IPE 200`), steht in
@@ -448,14 +461,14 @@ alles, was nur sie braucht. So schaltet eine Tabelle etwa zwischen Skizzen um, u
 braucht nur die Maße der gewählten:
 
 ```text
-variants Form: A, I
+variants Form: A [mm^2] 0.., I [mm^4] 0..
     Rechteck: area(Rechteck), inertia_x(Rechteck)
     Rohr:     area(Rohr),     inertia_x(Rohr)
     Kreis:    area(Kreis),    inertia_x(Kreis)
 ```
 
 - Eine Spalte darf Zahlen und Formeln mischen. Eine blanke Zahl gilt auch dann in der
-  Einheit des Kopfs; eine Formel trägt ihre Einheiten selbst und wird wie jede Gleichung
+  Einheit der Größe; eine Formel trägt ihre Einheiten selbst und wird wie jede Gleichung
   auf Einheiten geprüft.
 - Einfluss, Rechengang und der Vergleich mit anderen Zeilen gehen durch die Zelle der
   gewählten Zeile.
@@ -469,7 +482,7 @@ Tabelle, und die Zeile der äußeren Tabelle legt die Zeilen der inneren fest. S
 einzelnen Tabellen eine stimmige Ausführung, die mehrere Eigenschaften auf einmal setzt:
 
 ```text
-variants Ausführung: Form, Werkstoff, t [mm]
+variants Ausführung: Form, Werkstoff, t [mm] 0..
     leicht: Rohr,   S355, 2
     schwer: Platte, S235, 10
 ```

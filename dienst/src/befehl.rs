@@ -1149,6 +1149,26 @@ fn eins(
                 .unwrap_or(auswahl);
             Ok(einzeln(q, Some(format!("auswahl:{name}"))))
         }
+        Befehl::GroesseAendern { name, angaben }
+            if q.finde(Elementart::Groesse, name, ebene).is_none()
+                && q.tabelle_der_groesse(name, ebene).is_some() =>
+        {
+            // Die Größe steht im Kopf einer Tabelle: dort ändert sich ihr Eintrag.
+            let alt_menge = match &angaben.menge {
+                Some(m) => Some(kern_wertemenge(m)),
+                None => alte_wertemenge(&q, ebene, name),
+            };
+            let mut g = groesse(name, angaben, im_baustein).map_err(abgelehnt)?;
+            if let Some(m) = alt_menge {
+                g = g.mit_wertemenge(m);
+            }
+            let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
+            let text = entwurf.text();
+            let eintrag = text.strip_prefix("quantity ").unwrap_or(&text);
+            q.ersetze_kopfgroesse(ebene, name, eintrag)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("groesse:{name}"))))
+        }
         Befehl::GroesseAendern { name, angaben } => {
             let p = q.finde(Elementart::Groesse, name, ebene).ok_or_else(|| {
                 abgelehnt(t!(
@@ -3210,13 +3230,9 @@ fn zelle_getippt(w: &str) -> String {
 /// Die Einheit der Größe `name` der Ebene aus ihrer Zeile `quantity Name [Einheit] …`;
 /// leer ohne.
 fn einheit_der_groesse(q: &Quelltext, ebene: Option<&str>, name: &str) -> String {
-    let Some(p) = q.finde(Elementart::Groesse, name, ebene) else {
+    let Some(text) = q.groessentext(name, ebene) else {
         return String::new();
     };
-    let text = q
-        .stueck(p)
-        .map(wirknetz_kern::quelltext::Stueck::text)
-        .unwrap_or_default();
     let kopf = text
         .lines()
         .find(|z| !z.trim().is_empty() && !z.trim_start().starts_with('#'))

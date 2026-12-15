@@ -7,9 +7,7 @@ use protokoll::{Befehl, GroesseInfo, Groessenangaben, Katalogaenderung, Laufroll
 
 use super::eigenschaften::{Feld, Karte, Namensfeld, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
-use super::stufen::{
-    Mengenwahl, Rollenwahl, braucht_formel, katalog_aus_auswahl, verlauf_vorschlag,
-};
+use super::stufen::{Mengenwahl, Rollenwahl, braucht_formel, verlauf_vorschlag};
 use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 
@@ -501,18 +499,12 @@ fn GroesseImKatalog(karte: Karte, name: String) -> Element {
             "Spalte angelegt, alle Werte stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)",
             "Column created, all values are 1 and need entering (Ctrl+Z takes it back)"
         );
-        let befehl = if k.katalog {
-            Befehl::Katalog(Katalogaenderung::SpalteAnlegen {
-                katalog: k.name.clone(),
-                groesse: name.clone(),
-                werte: vec!["1".to_owned(); k.zeilen.len()],
-            })
-        } else {
-            Befehl::Auswahltext {
-                auswahl: k.name.clone(),
-                text: katalog_aus_auswahl(&k.name, &k.zeilen, &name),
-            }
-        };
+        // Auch eine Tabelle ohne Spalten nimmt die Größe als erste Spalte.
+        let befehl = Befehl::Katalog(Katalogaenderung::SpalteAnlegen {
+            katalog: k.name.clone(),
+            groesse: name.clone(),
+            werte: vec!["1".to_owned(); k.zeilen.len()],
+        });
         fuehre(fenster, &karte, befehl, text);
     };
     rsx! {

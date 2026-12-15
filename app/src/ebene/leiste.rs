@@ -29,6 +29,12 @@ pub fn Bauleiste() -> Element {
         _ => None,
     };
     drop(wahl);
+    let fest_da = fenster
+        .ebene
+        .read()
+        .gezeigt
+        .as_ref()
+        .is_some_and(|b| aktion::fest_vorhanden(&b.0));
     let (im_baustein, werkstatt_offen) = {
         let e = fenster.ebene.read();
         (
@@ -89,6 +95,12 @@ pub fn Bauleiste() -> Element {
                 {t!("Entfernen", "Remove")}
             }
             span { class: "trenner" }
+            button { r#type: "button", disabled: !fest_da,
+                title: t!("Automatisch ausrichten (A): gibt Plätze und Drehungen an die Automatik zurück, die der Auswahl, ohne Auswahl die der ganzen Ebene", "Align automatically (A): gives places and rotations back to the layout, those of the selection, without selection those of the whole level"),
+                onclick: move |_| { let _ = aktion::ausrichten(fenster); },
+                {t!("Automatisch ausrichten", "Align automatically")}
+            }
+            span { class: "trenner" }
             button { r#type: "button", class: "zeichen", title: t!("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)"),
                 disabled: !zurueck, onclick: move |_| aendern::rueckgaengig(fenster), "↶"
             }
@@ -135,14 +147,23 @@ pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
         m.y.min(hoehe - 140.0).max(0.0),
     );
     let stil = format!("left: {x:.0}px; top: {y:.0}px;");
-    let da = aktion::PLATZ_BEFEHLE_DA;
-    let noch_nicht = t!("Kommt mit dem nächsten Teil.", "Comes with the next part.");
+    let (feste, lose, vorhanden) = {
+        let e = fenster.ebene.read();
+        e.gezeigt.as_ref().map_or((false, false, false), |b| {
+            let (f, l) = aktion::fest_und_lose(&b.0, &fenster.auswahl.read());
+            (f, l, aktion::fest_vorhanden(&b.0))
+        })
+    };
     let inhalt = if m.was.is_none() {
         rsx! {
-            button { r#type: "button", disabled: !da, title: noch_nicht,
+            button { r#type: "button",
+                title: t!("Schreibt die Plätze, die die Automatik gewählt hat, als @ in den Text", "Writes the places the layout chose into the text as @"),
+                onclick: move |_| { zu(); let _ = aktion::alle_festhalten(fenster); },
                 span { {t!("Alle festhalten", "Pin all")} }
             }
-            button { r#type: "button", disabled: !da, title: noch_nicht,
+            button { r#type: "button", disabled: !vorhanden,
+                title: t!("Gibt alle Plätze und Drehungen an die Automatik zurück", "Gives all places and rotations back to the layout"),
+                onclick: move |_| { zu(); let _ = aktion::ausrichten(fenster); },
                 span { {t!("Automatisch ausrichten", "Align automatically")} }
                 kbd { "A" }
             }
@@ -195,17 +216,21 @@ pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
                     }
                 }
             }
-            button { r#type: "button", disabled: !da, title: noch_nicht,
+            button { r#type: "button", disabled: !lose,
+                onclick: move |_| { zu(); let _ = aktion::festhalten(fenster); },
                 span { {t!("Platz festhalten", "Pin place")} }
             }
-            button { r#type: "button", disabled: !da, title: noch_nicht,
+            button { r#type: "button", disabled: !feste,
+                onclick: move |_| { zu(); let _ = aktion::freigeben(fenster); },
                 span { {t!("Platz freigeben", "Release place")} }
             }
-            button { r#type: "button", disabled: !da, title: noch_nicht,
+            button { r#type: "button",
+                onclick: move |_| { zu(); let _ = aktion::drehen(fenster); },
                 span { {t!("Drehen", "Rotate")} }
                 kbd { {t!("Strg+R", "Ctrl+R")} }
             }
-            button { r#type: "button", disabled: !da, title: noch_nicht,
+            button { r#type: "button",
+                onclick: move |_| { zu(); let _ = aktion::spiegeln(fenster); },
                 span { {t!("Spiegeln", "Mirror")} }
             }
             button { r#type: "button",
@@ -357,7 +382,7 @@ fn NeuesTeil() -> Element {
                         button { r#type: "button",
                             onclick: {
                                 let w = w.clone();
-                                move |_| aktion::teil_anlegen(fenster, &w, gleichnamige())
+                                move |_| aktion::teil_anlegen(fenster, &w, gleichnamige(), None)
                             },
                             span { class: "mono", "{w.name}" }
                             if let Some(d) = &w.aus { span { class: "leise", " {d}" } }

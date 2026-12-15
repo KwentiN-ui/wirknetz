@@ -175,13 +175,13 @@ pub fn ende(fenster: Fensterzustand) {
 /// Das Ebenenbild meldet ein Loslassen über sich: Läuft ein Zug, setzt es den Baustein ein
 /// und gibt `true`.
 #[must_use]
-pub fn abgelegt(fenster: Fensterzustand) -> bool {
+pub fn abgelegt(fenster: Fensterzustand, platz: Option<(i32, i32)>) -> bool {
     let zug = fenster.bibliothek.peek().zug.clone();
     match zug {
         Some(z) if z.aktiv => {
             let gleichnamige = fenster.bibliothek.peek().gleichnamige;
             ende(fenster);
-            aktion::teil_anlegen(fenster, &z.wahl, gleichnamige);
+            aktion::teil_anlegen(fenster, &z.wahl, gleichnamige, platz);
             true
         }
         _ => false,
@@ -362,7 +362,7 @@ pub fn Bibliothek() -> Element {
                                 button { r#type: "button", class: "haupt",
                                     onclick: {
                                         let w = w.clone();
-                                        move |_| aktion::teil_anlegen(fenster, &w, gleichnamige)
+                                        move |_| aktion::teil_anlegen(fenster, &w, gleichnamige, None)
                                     },
                                     {t!("Als Anschluss einsetzen", "Insert as connector")}
                                 }
@@ -375,7 +375,7 @@ pub fn Bibliothek() -> Element {
                             button { r#type: "button", class: "haupt",
                                 onclick: {
                                     let w = w.clone();
-                                    move |_| aktion::teil_anlegen(fenster, &w, gleichnamige)
+                                    move |_| aktion::teil_anlegen(fenster, &w, gleichnamige, None)
                                 },
                                 {t!("Einsetzen", "Insert")}
                             }
@@ -781,13 +781,13 @@ fn eintrag(
             },
             ondoubleclick: {
                 let w = w.clone();
-                move |_| aktion::teil_anlegen(fenster, &w, gleichnamige)
+                move |_| aktion::teil_anlegen(fenster, &w, gleichnamige, None)
             },
             onkeydown: {
                 let w = w.clone();
                 move |e: KeyboardEvent| {
                     if e.key() == Key::Enter {
-                        aktion::teil_anlegen(fenster, &w, gleichnamige);
+                        aktion::teil_anlegen(fenster, &w, gleichnamige, None);
                     }
                 }
             },

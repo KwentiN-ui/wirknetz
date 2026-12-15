@@ -13,13 +13,12 @@ use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::textstelle::Element;
 use wirknetz_kern::{Inhalt, LeseUrsache, Modell, lies_modell};
 
-const TABELLE: &str = "\
-quantity Re [Pa] \"Streckgrenze\"
-quantity p [1] \"Preis\"
-variants Werkstoff: Re [MPa], p
-    S235: 235,         1.0
-    S355: 0.355[GPa],  1.15
-point P: Werkstoff = S355
+const TABELLE: &str = "\n\
+\n\
+variants Werkstoff: Re [MPa] \"Streckgrenze\", p [1] \"Preis\"\n\
+\x20   S235: 235,         1.0\n\
+\x20   S355: 0.355[GPa],  1.15\n\
+point P: Werkstoff = S355\n\
 ";
 
 /// Die Werte der Spalte `groesse` (in der Einheit der Größe).
@@ -46,8 +45,8 @@ fn nah(a: f64, b: f64) {
 fn einheit_im_kopf_und_in_der_zelle() {
     let m = lies_modell(TABELLE).unwrap();
     let re = spalte(&m, "Re");
-    nah(re[0], 235e6);
-    nah(re[1], 355e6);
+    nah(re[0], 235.0);
+    nah(re[1], 355.0);
     let p = spalte(&m, "p");
     nah(p[1], 1.15);
     let w = m.auswahl_id("Werkstoff").unwrap();
@@ -56,11 +55,11 @@ fn einheit_im_kopf_und_in_der_zelle() {
     let text = m.schreibe(Element::Auswahl(w)).unwrap();
     assert_eq!(
         text,
-        "variants Werkstoff: Re [MPa], p\n  S235: 235, 1\n  S355: 355, 1.15"
+        "variants Werkstoff: Re [MPa] \"Streckgrenze\", p [1] \"Preis\"\n  S235: 235, 1\n  S355: 355, 1.15"
     );
     // Und liest es wieder so.
     let neu = TABELLE.replace(
-        "variants Werkstoff: Re [MPa], p\n    S235: 235,         1.0\n    S355: 0.355[GPa],  1.15",
+        "variants Werkstoff: Re [MPa] \"Streckgrenze\", p [1] \"Preis\"\n    S235: 235,         1.0\n    S355: 0.355[GPa],  1.15",
         &text,
     );
     let wieder = lies_modell(&neu).unwrap();
@@ -84,10 +83,10 @@ fn tabelle_ohne_spalten_schreibt_ihre_zeilen() {
 
 #[test]
 fn formatierer_richtet_zellen_mit_einheit_aus() {
-    let text = "quantity Re [Pa]\nquantity p [1]\nvariants   W:Re[MPa] ,p\n  S235 :235,1\n  S355:355 , 1.15\n";
+    let text = "variants   W: Re [MPa] ,p [1]\n  S235 :235,1\n  S355:355 , 1.15\n";
     let formatiert = Quelltext::lies(text).formatiert().text;
     assert!(
-        formatiert.contains("variants W: Re [MPa], p\n    S235: 235, 1\n    S355: 355, 1.15\n"),
+        formatiert.contains("variants W: Re [MPa], p [1]\n    S235: 235, 1\n    S355: 355, 1.15\n"),
         "{formatiert}"
     );
     lies_modell(&formatiert).unwrap();
@@ -102,10 +101,6 @@ fn falsche_einheit_einer_zelle_ist_ein_lesefehler() {
         "{fehler:?}"
     );
     assert_eq!(fehler.stelle.zeile, 5);
-    // Eine Einheit im Kopf, die nicht zur Größe passt, ebenso.
-    let text = TABELLE.replace("Re [MPa]", "Re [m]");
-    let fehler = lies_modell(&text).unwrap_err();
-    assert_eq!(fehler.stelle.zeile, 3, "{fehler:?}");
 }
 
 #[test]
@@ -125,16 +120,15 @@ fn known_waehlt_die_zeile_in_der_frage() {
     );
 }
 
-const FORMELN: &str = "\
-quantity b [mm] 0..
-quantity h [mm] 0..
-quantity A [mm^2] 0..
-quantity k [1]
-variants Form: A [cm^2], k
-    Rechteck: b*h,  1
-    Quadrat:  b^2,  2
-    Fest:     5,    3
-point P: Form = Rechteck, b = 10[mm], h = 20[mm]
+const FORMELN: &str = "quantity b [mm] 0..\n\
+quantity h [mm] 0..\n\
+\n\
+\n\
+variants Form: A [cm^2] 0.., k [1]\n\
+\x20   Rechteck: b*h,  1\n\
+\x20   Quadrat:  b^2,  2\n\
+\x20   Fest:     5,    3\n\
+point P: Form = Rechteck, b = 10[mm], h = 20[mm]\n\
 ";
 
 /// Eine Spalte mit Formeln wird ein Fallblock der Tabelle, eine Spalte nur aus Zahlen
@@ -172,7 +166,7 @@ fn formeln_in_zellen() {
     let w = m.auswahl_id("Form").unwrap();
     assert_eq!(
         m.schreibe(Element::Auswahl(w)).unwrap(),
-        "variants Form: A [cm^2], k\n  Rechteck: b*h, 1\n  Quadrat: b^2, 2\n  Fest: 5, 3"
+        "variants Form: A [cm^2] 0.., k [1]\n  Rechteck: b*h, 1\n  Quadrat: b^2, 2\n  Fest: 5, 3"
     );
     let q = Quelltext::lies(FORMELN);
     assert_eq!(q.schreibe(), FORMELN);
@@ -213,22 +207,21 @@ fn known_mit_unbekanntem_namen() {
     assert!(hinweise.contains("UnbekannterName"), "{hinweise}");
 }
 
-const KETTE: &str = "\
-quantity Re [MPa] 0..
-quantity A [mm^2] 0..
-quantity t [mm] 0..
-quantity F [N] 0..
-variants Werkstoff: Re
-    S235: 235
-    S355: 355
-variants Form: A
-    Rohr:  10[mm]*t
-    Platte: 20[mm]*t
-variants Ausführung: Form, Werkstoff, t [mm]
-    leicht: Rohr,   S355, 2
-    schwer: Platte, S235, 10
-block Last: F = Re*A
-point P: Ausführung = leicht
+const KETTE: &str = "\n\
+\n\
+\n\
+quantity F [N] 0..\n\
+variants Werkstoff: Re [MPa] 0..\n\
+\x20   S235: 235\n\
+\x20   S355: 355\n\
+variants Form: A [mm^2] 0..\n\
+\x20   Rohr:  10[mm]*t\n\
+\x20   Platte: 20[mm]*t\n\
+variants Ausführung: Form, Werkstoff, t [mm] 0..\n\
+\x20   leicht: Rohr,   S355, 2\n\
+\x20   schwer: Platte, S235, 10\n\
+block Last: F = Re*A\n\
+point P: Ausführung = leicht\n\
 ";
 
 /// Eine Tabelle als Spalte: Die Zeile der äußeren Tabelle legt die Zeilen der inneren
@@ -262,7 +255,7 @@ fn tabelle_als_spalte() {
     // Schreiben gibt die Tabelle mit ihren Tabellenspalten an ihrer Stelle.
     assert_eq!(
         m.schreibe(Element::Auswahl(aus)).unwrap(),
-        "variants Ausführung: Form, Werkstoff, t [mm]\n  leicht: Rohr, S355, 2\n  schwer: Platte, S235, 10"
+        "variants Ausführung: Form, Werkstoff, t [mm] 0..\n  leicht: Rohr, S355, 2\n  schwer: Platte, S235, 10"
     );
 }
 
@@ -304,8 +297,8 @@ fn fehler_in_tabellenspalten() {
     );
     // Ein Kreis.
     let text = KETTE.replace(
-        "variants Werkstoff: Re\n    S235: 235\n    S355: 355",
-        "variants Werkstoff: Re, Ausführung\n    S235: 235, leicht\n    S355: 355, schwer",
+        "variants Werkstoff: Re [MPa] 0..\n    S235: 235\n    S355: 355",
+        "variants Werkstoff: Re [MPa] 0.., Ausführung\n    S235: 235, leicht\n    S355: 355, schwer",
     );
     let fehler = lies_modell(&text).unwrap_err();
     assert!(
@@ -400,7 +393,7 @@ fn rechengang_nennt_die_wahl_der_formelzelle() {
         .loese()
         .unwrap();
     let a = m.groesse_id("A").unwrap();
-    nah(l.wert(a).unwrap(), 200.0);
+    nah(l.wert(a).unwrap(), 2.0);
     let gang = Rechengang::aus(&l);
     assert!(
         matches!(gang.schritt(a), Some(Schritt::Formel { .. })),
@@ -594,4 +587,56 @@ fn neue_tabelle_mit_leerzeile_davor() {
     let text = q.schreibe();
     assert!(text.contains("1.15\n\nvariants Toleranz\n"), "{text}");
     lies_modell(&text).unwrap();
+}
+
+/// Der Kopf bricht nach einem Komma um; Lesen, Schreiben und Lesen geben dasselbe, auch bei
+/// einem kaputten Kopf (Formatieren ändert dort nichts am Sinn).
+#[test]
+fn kopf_ueber_mehrere_zeilen() {
+    let text = "variants Werkstoff: E [GPa] 0.. \"Elastizität\",\n\
+                \x20   Re [MPa] 0.. \"Streckgrenze\",\n\
+                \x20   p [1]\n\
+                \x20   S235: 210, 235, 1\n\
+                \x20   S355: 210, 355, 1.15\n";
+    let m = lies_modell(text).unwrap();
+    assert_eq!(spalte(&m, "Re"), [235.0, 355.0]);
+    assert_eq!(
+        m.groesse(m.groesse_id("E").unwrap())
+            .unwrap()
+            .beschreibung(),
+        Some("Elastizität")
+    );
+    let q = Quelltext::lies(text);
+    assert_eq!(q.schreibe(), text);
+    let formatiert = q.formatiert().text;
+    assert_eq!(Quelltext::lies(&formatiert).formatiert().text, formatiert);
+    assert_eq!(
+        spalte(&lies_modell(&formatiert).unwrap(), "Re"),
+        [235.0, 355.0]
+    );
+    // Das Schreiben des Modells gibt den Kopf in einer Zeile.
+    let w = m.auswahl_id("Werkstoff").unwrap();
+    let geschrieben = m.schreibe(Element::Auswahl(w)).unwrap();
+    assert!(geschrieben.starts_with("variants Werkstoff: E [GPa] 0.. \"Elastizität\", Re [MPa] 0.. \"Streckgrenze\", p [1]\n"), "{geschrieben}");
+    // Ein Kopf mit Fehler (Einheit fehlt) meldet seine Zeile und bleibt beim Formatieren.
+    let kaputt = text.replace(
+        "Re [MPa] 0.. \"Streckgrenze\"",
+        "Re [MPa 0.. \"Streckgrenze\"",
+    );
+    assert!(lies_modell(&kaputt).is_err());
+    assert_eq!(Quelltext::lies(&kaputt).schreibe(), kaputt);
+}
+
+/// Eine Zelle darf ein Ausdruck ohne Namen sein: gerechnet, der Text bleibt.
+#[test]
+fn zellen_mit_konstanten_ausdruecken() {
+    let text = "variants W: E [GPa] 0.., f [1]\n    a: 2*105, pi/4\n    b: 210e3/1.1[MPa], 1\n";
+    let m = lies_modell(text).unwrap();
+    nah(spalte(&m, "E")[0], 210.0);
+    nah(spalte(&m, "f")[0], std::f64::consts::FRAC_PI_4);
+    nah(spalte(&m, "E")[1], 190.909_090_909_090_9);
+    let q = Quelltext::lies(text);
+    assert_eq!(q.schreibe(), text);
+    let fehler = lies_modell(&text.replace("2*105", "1/0")).unwrap_err();
+    assert_eq!(fehler.stelle.zeile, 2, "{fehler:?}");
 }
