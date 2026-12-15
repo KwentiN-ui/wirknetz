@@ -3,16 +3,17 @@
 //! Frage. Eine Tabelle, die als Spalte einer anderen steht, ist durch deren Zeile bestimmt
 //! und nur zu lesen.
 //!
-//! Erweiterbar: Weitere Rollen (Bereich, optimieren über eine Zeilenteilmenge, V4) kommen
-//! als weitere Zweige von [`Tabellenrolle`] dazu; die Karte zeigt je Rolle ihren Teil.
+//! Die Rollen „Bereich“ und „optimieren“ (V4) machen die Tabelle zu einer Achse der Frage
+//! (`range`/`optimize`) über alle Zeilen oder eine Teilmenge; die Antwort ist dann die
+//! Variantentabelle in der Mitte.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
 use protokoll::{
-    AuswahlInfo, AuswahlName, Ebenenwahl, Ordnerstand, PunktInfo, Variantenanfrage, Wahl,
-    ZeilenName,
+    Achsenangabe, AuswahlInfo, AuswahlName, Ebenenwahl, Frage, Frageachse, Ordnerstand, PunktInfo,
+    Variantenanfrage, Wahl, ZeilenName,
 };
 
 use super::Fragelage;
@@ -30,11 +31,15 @@ pub enum Tabellenrolle {
     Offen,
     /// Eine Zeile ist gewählt; ihre Werte gelten.
     Bekannt,
+    /// Jede Zeile (oder eine Teilmenge) wird gerechnet (`range`).
+    Bereich,
+    /// Die beste Zeile wird gesucht (`optimize`), ohne Ziel die erste passende.
+    Optimieren,
 }
 
 impl Tabellenrolle {
     /// Die Rollen, die die Karte anbietet, in dieser Reihenfolge.
-    pub const ALLE: [Self; 2] = [Self::Bekannt, Self::Offen];
+    pub const ALLE: [Self; 4] = [Self::Bekannt, Self::Bereich, Self::Optimieren, Self::Offen];
 
     /// Name auf dem Knopf.
     #[must_use]
@@ -42,6 +47,8 @@ impl Tabellenrolle {
         match self {
             Self::Offen => t!("offen", "open"),
             Self::Bekannt => t!("bekannt", "known"),
+            Self::Bereich => t!("Bereich", "range"),
+            Self::Optimieren => t!("optimieren", "optimize"),
         }
     }
 
@@ -57,17 +64,106 @@ impl Tabellenrolle {
                 "Eine Zeile ist gewählt: Ihre Werte gelten in der Frage.",
                 "A row is picked: its values hold in the question."
             ),
+            Self::Bereich => t!(
+                "Jede Zeile (oder die gewählten) wird gerechnet; die Antwort ist eine Tabelle mit einer Zeile je Variante.",
+                "Each row (or the chosen ones) is computed; the answer is a table with one row per variant."
+            ),
+            Self::Optimieren => t!(
+                "Die beste Zeile wird gesucht (mit dem Ziel aus „Bestes“), ohne Ziel die erste passende. Alle Achsen der Frage suchen dann.",
+                "The best row is searched (with the goal from “Best”), without a goal the first fitting one. All axes of the question then search."
+            ),
         }
     }
 
     /// Die Rolle einer Tabelle in der Frage; `vom_punkt`: der Startpunkt wählt sie.
     #[must_use]
     pub fn von(stand: &Fragestand, tabelle: &AuswahlName, vom_punkt: bool) -> Self {
+        // Eine Achse zuerst: Die Variantentabelle schreibt die Zeile ihres Arbeitspunkts
+        // als Wahl in die Frage.
+        if let Some(a) = stand.frage.achse(tabelle.als_str()) {
+            return if a.suche {
+                Self::Optimieren
+            } else {
+                Self::Bereich
+            };
+        }
         if vom_punkt || stand.frage.wahlen.iter().any(|w| &w.auswahl == tabelle) {
             Self::Bekannt
         } else {
             Self::Offen
         }
+    }
+}
+
+/// Macht `tabelle` zur Achse der Frage (`suche`: `optimize`, sonst `range`) über `zeilen`
+/// (leer: alle; `None`: die bisherige Teilmenge). Ihre Wahl weicht. Die anderen Achsen
+/// folgen der Art, denn der Kern mischt `range` und `optimize` nicht.
+pub fn mit_achse(
+    f: &mut Frage,
+    tabelle: &AuswahlName,
+    suche: bool,
+    zeilen: Option<Vec<ZeilenName>>,
+) {
+    f.wahlen.retain(|w| &w.auswahl != tabelle);
+    for a in &mut f.achsen {
+        a.suche = suche;
+    }
+    let neu = |zeilen: Vec<ZeilenName>| Frageachse {
+        angabe: Achsenangabe::Tabelle {
+            tabelle: tabelle.clone(),
+            zeilen,
+        },
+        suche,
+    };
+    match f.achsen.iter_mut().find(|a| a.name() == tabelle.als_str()) {
+        Some(a) => {
+            if let Some(z) = zeilen {
+                *a = neu(z);
+            }
+        }
+        None => f.achsen.push(neu(zeilen.unwrap_or_default())),
+    }
+}
+
+/// Nimmt die Achse `tabelle` aus der Frage.
+pub fn ohne_achse(f: &mut Frage, tabelle: &AuswahlName) {
+    f.achsen.retain(|a| a.name() != tabelle.als_str());
+}
+
+/// Die Zeilenteilmenge der Achse `tabelle` (leer: alle).
+fn teilmenge(f: &Frage, tabelle: &AuswahlName) -> Vec<ZeilenName> {
+    match f.achse(tabelle.als_str()).map(|a| &a.angabe) {
+        Some(Achsenangabe::Tabelle { zeilen, .. }) => zeilen.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// Schaltet eine Zeile in der Teilmenge um. `alle`: die Zeilen der Tabelle in ihrer
+/// Reihenfolge. Die Teilmenge bleibt in Tabellenreihenfolge; sind alle gewählt, ist sie leer.
+/// `None`, wenn keine Zeile mehr übrig wäre.
+fn umgeschaltet(
+    jetzt: &[ZeilenName],
+    alle: &[ZeilenName],
+    zeile: &ZeilenName,
+) -> Option<Vec<ZeilenName>> {
+    let drin = |z: &ZeilenName| {
+        if jetzt.is_empty() {
+            true
+        } else {
+            jetzt.contains(z)
+        }
+    };
+    let neu: Vec<ZeilenName> = alle
+        .iter()
+        .filter(|z| if *z == zeile { !drin(z) } else { drin(z) })
+        .cloned()
+        .collect();
+    if neu.is_empty() {
+        None
+    } else if neu.len() == alle.len() {
+        Some(Vec::new())
+    } else {
+        Some(neu)
     }
 }
 
@@ -358,16 +454,28 @@ fn Tabellenkarte(
                             onclick: {
                                 let name = name.clone();
                                 let erste = erste.clone();
+                                let gewaehlt_jetzt = gewaehlt.clone();
                                 move |_| {
                                     if r == rolle {
                                         return;
                                     }
                                     let name = name.clone();
                                     match r {
-                                        Tabellenrolle::Offen => lage.aendere(move |s| s.ohne_wahl(&name)),
+                                        Tabellenrolle::Offen => lage.aendere(move |s| {
+                                            ohne_achse(&mut s.frage, &name);
+                                            s.ohne_wahl(&name);
+                                        }),
                                         Tabellenrolle::Bekannt => {
-                                            let Some(z) = erste.clone() else { return };
-                                            lage.aendere(move |s| s.waehle(Wahl { auswahl: name, zeile: z }));
+                                            // Die Zeile des Arbeitspunkts bleibt, sonst die erste.
+                                            let Some(z) = gewaehlt_jetzt.clone().or_else(|| erste.clone()) else { return };
+                                            lage.aendere(move |s| {
+                                                ohne_achse(&mut s.frage, &name);
+                                                s.waehle(Wahl { auswahl: name, zeile: z });
+                                            });
+                                        }
+                                        Tabellenrolle::Bereich | Tabellenrolle::Optimieren => {
+                                            let suche = r == Tabellenrolle::Optimieren;
+                                            lage.aendere(move |s| mit_achse(&mut s.frage, &name, suche, None));
                                         }
                                     }
                                 }
@@ -384,7 +492,119 @@ fn Tabellenkarte(
                         p { class: "leise klein", {t!(format!("aus Punkt {p}"), format!("from point {p}"))} }
                     }
                 },
+                Tabellenrolle::Bereich | Tabellenrolle::Optimieren => rsx! {
+                    Zeilenteilmenge { a: a.clone(), zeilen: teilmenge(&stand.frage, &a.name), suche: rolle == Tabellenrolle::Optimieren }
+                },
                 Tabellenrolle::Offen => rsx! {},
+            }
+        }
+    }
+}
+
+/// Rollen „Bereich“ und „optimieren“: welche Zeilen die Achse durchläuft (Suche, alle,
+/// keine, je Zeile ein Haken).
+#[component]
+fn Zeilenteilmenge(a: AuswahlInfo, zeilen: Vec<ZeilenName>, suche: bool) -> Element {
+    let lage = Fragelage::hole();
+    let mut filter = use_signal(String::new);
+    // „keine“: alle Haken weg, bis einer gesetzt ist (eine leere Achse rechnet der Kern nicht).
+    let mut leer = use_signal(|| false);
+    let alle: Vec<ZeilenName> = a.zeilen.eintraege().to_vec();
+    let rest = a.zeilen.weggelassen();
+    let gesamt = a.zeilen.gesamt();
+    let f = filter().to_lowercase();
+    let gezeigt: Vec<&ZeilenName> = alle
+        .iter()
+        .filter(|z| f.is_empty() || z.als_str().to_lowercase().contains(&f))
+        .collect();
+    let ist_leer = leer();
+    let drin = |z: &ZeilenName| !ist_leer && (zeilen.is_empty() || zeilen.contains(z));
+    let zahl = if ist_leer {
+        0
+    } else if zeilen.is_empty() {
+        gesamt
+    } else {
+        zeilen.len()
+    };
+    let name = a.name.clone();
+    let setze = move |neu: Vec<ZeilenName>| {
+        let name = name.clone();
+        leer.set(false);
+        lage.aendere(move |s| mit_achse(&mut s.frage, &name, suche, Some(neu)));
+    };
+    rsx! {
+        div { class: "tabellenkarte-teil zeilenteilmenge",
+            div { class: "zeilenteilmenge-kopf",
+                span { class: "leise klein",
+                    if zahl == gesamt {
+                        {t!(format!("alle {gesamt} Zeilen"), format!("all {gesamt} rows"))}
+                    } else {
+                        {t!(format!("{zahl} von {gesamt} Zeilen"), format!("{zahl} of {gesamt} rows"))}
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "klein",
+                    onclick: {
+                        let mut setze = setze.clone();
+                        move |_| setze(Vec::new())
+                    },
+                    {t!("alle", "all")}
+                }
+                button {
+                    r#type: "button",
+                    class: "klein",
+                    onclick: move |_| leer.set(true),
+                    {t!("keine", "none")}
+                }
+            }
+            if alle.len() > 8 {
+                input {
+                    r#type: "search",
+                    placeholder: t!("Zeilen suchen …", "Search rows …"),
+                    value: "{filter}",
+                    oninput: move |e| filter.set(e.value()),
+                }
+            }
+            div { class: "zeilenteilmenge-liste",
+                for z in gezeigt.into_iter().cloned() {
+                    label { key: "{z}",
+                        input {
+                            r#type: "checkbox",
+                            checked: drin(&z),
+                            onchange: {
+                                let mut setze = setze.clone();
+                                let alle = alle.clone();
+                                let jetzt = if ist_leer { Vec::new() } else { zeilen.clone() };
+                                let z = z.clone();
+                                move |_| {
+                                    let neu = if ist_leer {
+                                        Some(vec![z.clone()])
+                                    } else {
+                                        umgeschaltet(&jetzt, &alle, &z)
+                                    };
+                                    if let Some(neu) = neu {
+                                        setze(neu);
+                                    }
+                                }
+                            },
+                        }
+                        span { class: "mono", "{z}" }
+                    }
+                }
+            }
+            if rest > 0 {
+                span { class: "leise klein", {t!(format!("{rest} weitere Zeilen nicht im Feld; „alle“ nimmt sie mit"), format!("{rest} more rows not in the field; “all” includes them"))} }
+            }
+            if ist_leer {
+                p { class: "meldung hinweis", {t!("Mindestens eine Zeile anhaken; bis dahin rechnet die Frage mit der bisherigen Auswahl.", "Tick at least one row; until then the question uses the previous selection.")} }
+            }
+            p { class: "leise klein",
+                if suche {
+                    {t!("Die Antwort sucht in der Mitte die beste Zeile.", "The answer in the middle searches the best row.")}
+                } else {
+                    {t!("Die Antwort in der Mitte rechnet jede dieser Zeilen.", "The answer in the middle computes each of these rows.")}
+                }
             }
         }
     }
@@ -552,5 +772,53 @@ fn zellwert(w: f64) -> String {
         dezimal(&knapp(w))
     } else {
         t!("aus Formel", "from formula").to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn n(z: &str) -> ZeilenName {
+        ZeilenName::neu(z)
+    }
+
+    #[test]
+    fn teilmenge_umschalten() {
+        let alle = [n("A"), n("B"), n("C")];
+        // Alle gewählt (leer): B weg.
+        assert_eq!(
+            umgeschaltet(&[], &alle, &n("B")),
+            Some(vec![n("A"), n("C")])
+        );
+        // B wieder dazu: alle, also leer.
+        assert_eq!(
+            umgeschaltet(&[n("A"), n("C")], &alle, &n("B")),
+            Some(Vec::new())
+        );
+        // Die letzte bleibt.
+        assert_eq!(umgeschaltet(&[n("A")], &alle, &n("A")), None);
+    }
+
+    #[test]
+    fn achse_ersetzt_wahl_und_gleicht_art_an() {
+        let mut f = Frage::leer(protokoll::ModellName::neu("m"));
+        let form = AuswahlName::neu("Form");
+        let stoff = AuswahlName::neu("Werkstoff");
+        f.waehle(Wahl {
+            auswahl: form.clone(),
+            zeile: n("Rohr"),
+        });
+        mit_achse(&mut f, &stoff, false, None);
+        mit_achse(&mut f, &form, true, Some(vec![n("Rohr"), n("Kreis")]));
+        assert!(f.wahlen.is_empty());
+        assert_eq!(f.achsen.len(), 2);
+        assert!(f.achsen.iter().all(|a| a.suche), "Art angeglichen");
+        assert_eq!(teilmenge(&f, &form), [n("Rohr"), n("Kreis")]);
+        // Rolle wechseln behält die Teilmenge.
+        mit_achse(&mut f, &form, false, None);
+        assert_eq!(teilmenge(&f, &form), [n("Rohr"), n("Kreis")]);
+        ohne_achse(&mut f, &form);
+        assert_eq!(f.achsen.len(), 1);
     }
 }
