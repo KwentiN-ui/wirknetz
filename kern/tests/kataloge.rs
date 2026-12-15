@@ -490,7 +490,8 @@ fn ablehnungen_aendern_nichts() {
             groesse: "Q".to_owned()
         })
     );
-    for wert in ["", "teuer", "1, 2", "1 # eins", "1/0", "2*h"] {
+    // Formeln (`2*h`) und Zeilennamen (`teuer`) sind Zellen; was keine sein kann, nicht.
+    for wert in ["", "1, 2", "1 # eins", "1/0", "2*", "\"a\"b\""] {
         assert_eq!(
             q.setze_katalogzelle(None, "Werkstoff", "S235", "preis", wert),
             Err(Aenderungsfehler::KeineZahl {
@@ -546,7 +547,7 @@ fn ablehnungen_aendern_nichts() {
             None,
             "Werkstoff",
             "S690",
-            &["1", "x"],
+            &["1", "x*"],
             Zeilenort::AmEnde,
             None
         ),

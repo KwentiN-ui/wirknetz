@@ -290,6 +290,18 @@ fn fehler_in_tabellenspalten() {
         format!("{fehler:?}").contains("TabelleSchonSpalte"),
         "{fehler:?}"
     );
+    // Eine Größe als Spalte zweier Tabellen.
+    let text = format!("{KETTE}variants Zweite: Re\n    a: 300\n");
+    let fehler = lies_modell(&text).unwrap_err();
+    assert_eq!(
+        (fehler.stelle.zeile, fehler.stelle.spalte),
+        (16, 18),
+        "{fehler:?}"
+    );
+    assert!(
+        format!("{fehler:?}").contains("GroesseSchonSpalte"),
+        "{fehler:?}"
+    );
     // Ein Kreis.
     let text = KETTE.replace(
         "variants Werkstoff: Re\n    S235: 235\n    S355: 355",
@@ -398,4 +410,105 @@ fn rechengang_nennt_die_wahl_der_formelzelle() {
     let text = gang.text(&f);
     assert!(text.contains("für die Wahl Rechteck (Form)"), "{text}");
     assert!(!text.contains("im Fall"), "{text}");
+}
+
+/// Umbenennen einer Größe, einer Zeile oder einer Tabelle zieht Zellen, Kopf und Punkte mit.
+#[test]
+fn umbenennen_zieht_zellen_mit() {
+    use std::collections::BTreeMap;
+    use wirknetz_kern::umbenennen::benenne_um;
+    use wirknetz_kern::verzeichnis::{Sichtbereich, Ziel};
+    let dateien = BTreeMap::from([("m.wn".to_owned(), KETTE.to_owned())]);
+    let bereich = Sichtbereich {
+        datei: "m.wn".to_owned(),
+        baustein: None,
+    };
+    let nach = |ziel: Ziel, neu: &str| {
+        let u = benenne_um(&dateien, &ziel, neu).unwrap_or_else(|f| panic!("{f:?}"));
+        let text = u.dateien[0].text.clone();
+        lies_modell(&text).unwrap_or_else(|f| panic!("{f:?}\n{text}"));
+        text
+    };
+    let text = nach(
+        Ziel::Groesse {
+            bereich: bereich.clone(),
+            name: "t".to_owned(),
+        },
+        "dicke",
+    );
+    assert!(text.contains("Rohr:  10[mm]*dicke"), "{text}");
+    assert!(text.contains("Werkstoff, dicke [mm]"), "{text}");
+    let text = nach(
+        Ziel::Wert {
+            bereich: bereich.clone(),
+            auswahl: "Form".to_owned(),
+            name: "Rohr".to_owned(),
+        },
+        "Hohlprofil",
+    );
+    assert!(text.contains("leicht: Hohlprofil,"), "{text}");
+    assert!(text.contains("    Hohlprofil:  10[mm]*t"), "{text}");
+    let text = nach(
+        Ziel::Auswahl {
+            bereich: bereich.clone(),
+            name: "Form".to_owned(),
+        },
+        "Profil",
+    );
+    assert!(
+        text.contains("variants Ausführung: Profil, Werkstoff"),
+        "{text}"
+    );
+    let text = nach(
+        Ziel::Wert {
+            bereich,
+            auswahl: "Ausführung".to_owned(),
+            name: "leicht".to_owned(),
+        },
+        "fein",
+    );
+    assert!(text.contains("point P: Ausführung = fein"), "{text}");
+}
+
+/// Zelle setzen nimmt eine Formel oder einen Zeilennamen; eine Spalte darf eine Tabelle
+/// sein.
+#[test]
+fn bearbeiten_mit_formeln_und_zeilennamen() {
+    use wirknetz_kern::quelltext::Aenderungsfehler;
+    let mut q = Quelltext::lies(KETTE);
+    q.setze_katalogzelle(None, "Form", "Platte", "A", "25[mm]*t")
+        .unwrap();
+    q.setze_katalogzelle(None, "Ausführung", "schwer", "Form", "Rohr")
+        .unwrap();
+    let text = q.schreibe();
+    assert!(text.contains("Platte: 25[mm]*t"), "{text}");
+    assert!(text.contains("schwer: Rohr, S235"), "{text}");
+    let m = lies_modell(&text).unwrap();
+    let aus = m.auswahl_id("Ausführung").unwrap();
+    let form = m.auswahl_id("Form").unwrap();
+    assert_eq!(m.mit_abgeleiteten(&[(aus, 1)])[1], (form, 0));
+    // Was keine Zelle sein kann, bleibt draußen.
+    for wert in ["", "1, 2", "1 # eins", "1/0", "2*"] {
+        assert!(
+            matches!(
+                q.setze_katalogzelle(None, "Form", "Rohr", "A", wert),
+                Err(Aenderungsfehler::KeineZahl { .. })
+            ),
+            "{wert}"
+        );
+    }
+    // Eine Tabelle als neue Spalte, mit Zeilennamen als Zellen.
+    let mut q = Quelltext::lies(
+        "variants Form\n    Rohr\n    Platte\nvariants Ausführung\n    leicht\n    schwer\n",
+    );
+    q.fuege_katalogspalte_ein(None, "Ausführung", "Form", &["Rohr", "Platte"])
+        .unwrap();
+    let text = q.schreibe();
+    let m = lies_modell(&text).unwrap_or_else(|f| panic!("{f:?}\n{text}"));
+    assert_eq!(m.ketten().len(), 1, "{text}");
+    // Eine Tabelle ist nicht ihre eigene Spalte.
+    assert!(
+        q.fuege_katalogspalte_ein(None, "Form", "Form", &["Rohr", "Platte"])
+            .is_err()
+    );
 }

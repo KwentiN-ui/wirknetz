@@ -264,6 +264,33 @@ fn ist_wert(wert: &str) -> bool {
         && (zahl.parse::<f64>().is_ok_and(f64::is_finite) || lies_zahl(zahl).is_ok())
 }
 
+/// Ob ein Text eine Zelle einer Variantentabelle sein kann: eine Zahl wie bei
+/// [`ist_wert`], eine Formel über Namen (`b*h`, `area(Rohr)`) oder ein Zeilenname einer
+/// Tabelle in der Spalte (`Rohr`, `"6204"`). Ob die Namen passen, sagt das Lesen des
+/// Modells; hier zählt nur, dass die Zelle für sich steht.
+fn ist_zelle(wert: &str) -> bool {
+    if let Some(innen) = wert.strip_prefix('"').and_then(|w| w.strip_suffix('"')) {
+        return !innen.contains(['"', '\n', '\r']) && ist_zeilenname(innen);
+    }
+    if wert.is_empty() || wert.contains([',', '#', '\n', '\r']) {
+        return false;
+    }
+    if ist_wert(wert) {
+        return true;
+    }
+    // Eine Formel: Jeder Name gilt als Größe; Funktionen der Werkzeuge (`area(Rohr)`)
+    // kennt erst das Modell.
+    let jeder_name = |_: &str| crate::id::Kennung::aus_nummer(0);
+    // Ohne Namen ist es eine Zahl und muss als solche gelten (`1/0` nicht).
+    match crate::ausdruck::lies::<crate::id::Modellebene, _>(wert, &jeder_name) {
+        Ok(formel) => !formel.groessen().is_empty(),
+        Err(fehler) => matches!(
+            fehler,
+            crate::ausdruck::FormelFehler::UnbekannteFunktion { .. }
+        ),
+    }
+}
+
 /// Zahl der Zeichen von `text` zwischen zwei Bytes.
 fn zeichen(text: &str, von: usize, bis: usize) -> usize {
     text.get(von..bis).map_or(0, |t| t.chars().count())
@@ -409,7 +436,7 @@ impl Gefunden {
                 gefunden: werte.len(),
             });
         }
-        match werte.iter().find(|w| !ist_wert(w.trim())) {
+        match werte.iter().find(|w| !ist_zelle(w.trim())) {
             Some(wert) => Err(Aenderungsfehler::KeineZahl {
                 groesse: self.tabelle.name.clone(),
                 wert: wert.trim().to_owned(),
@@ -508,7 +535,7 @@ impl Quelltext {
             .get(k)
             .ok_or_else(|| gefunden.unlesbar())?;
         let wert = wert.trim();
-        if !ist_wert(wert) {
+        if !ist_zelle(wert) {
             return Err(Aenderungsfehler::KeineZahl {
                 groesse: spalte.trim().to_owned(),
                 wert: wert.to_owned(),
@@ -1006,10 +1033,13 @@ impl Quelltext {
         let gefunden = self.katalog(ebene, katalog)?;
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
         let groesse = groesse.trim();
-        if self
-            .finde(Elementart::Groesse, groesse, gefunden.ebene.as_deref())
-            .is_none()
-        {
+        // Eine Spalte ist eine Größe oder eine andere Tabelle der Ebene.
+        let ebene_ = gefunden.ebene.as_deref();
+        let ist_tabelle = gefaltet(groesse) != gefaltet(&tabelle.name)
+            && [Elementart::Auswahl, Elementart::Katalog]
+                .into_iter()
+                .any(|art| self.finde(art, groesse, ebene_).is_some());
+        if self.finde(Elementart::Groesse, groesse, ebene_).is_none() && !ist_tabelle {
             return Err(Aenderungsfehler::UnbekannterName {
                 name: groesse.to_owned(),
             });
