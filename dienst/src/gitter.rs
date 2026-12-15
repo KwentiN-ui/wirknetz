@@ -194,6 +194,30 @@ impl Bestand {
             .map(|(i, g)| (g.as_str(), i))
             .collect();
         liste.sort_by_key(|z| rang.get(z.gruppe.as_str()).copied().unwrap_or(0));
+        // Eine Spaltengröße mit freien Zellen steht direkt unter der Zeile ihrer Tabelle.
+        let spalten: Vec<(usize, String)> = liste
+            .iter()
+            .enumerate()
+            .filter_map(|(i, z)| match &z.art {
+                Gitterart::Groesse(g) => g.spalte.as_ref().map(|s| (i, s.tabelle.clone())),
+                Gitterart::Auswahl(_) => None,
+            })
+            .collect();
+        let mut nach_tabelle: Vec<(String, Gitterzeile)> = Vec::new();
+        for (i, tabelle) in spalten.iter().rev() {
+            nach_tabelle.push((tabelle.clone(), liste.remove(*i)));
+        }
+        nach_tabelle.reverse();
+        for (tabelle, zeile) in nach_tabelle {
+            let ziel = liste
+                .iter()
+                .rposition(|z| {
+                    matches!(&z.art, Gitterart::Groesse(g) if g.spalte.as_ref().is_some_and(|s| s.tabelle == tabelle))
+                        || matches!(&z.art, Gitterart::Auswahl(a) if a.name.als_str() == tabelle)
+                })
+                .map_or(liste.len(), |p| p + 1);
+            liste.insert(ziel, zeile);
+        }
         self.folgende(&anfrage.datei.modell(), m, geladen.struktur(), &mut liste);
         verbinde(m, &mut liste);
         nicht_gebraucht(m, &mut liste);

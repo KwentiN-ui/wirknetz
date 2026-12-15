@@ -561,5 +561,9 @@ fn freie_spaltenzelle_steht_im_gitter_und_ist_grau_wo_die_zeile_setzt() {
     let g = gitter(&ord);
     let rho = g.zeilen.iter().find(|z| z.art.name() == "rho").unwrap();
     assert_eq!(rho.gesetzt_von, vec!["Werkstoff = Stahl", ""]);
+    // Die Spaltengröße steht direkt unter der Zeile ihrer Tabelle.
+    let namen: Vec<&str> = g.zeilen.iter().map(|z| z.art.name()).collect();
+    let w = namen.iter().position(|n| *n == "Werkstoff").unwrap();
+    assert_eq!(namen.get(w + 1), Some(&"rho"), "{namen:?}");
     assert_eq!(zelle(&g, "rho", 1).map(|c| c.0).as_deref(), Some("600"));
 }
