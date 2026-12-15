@@ -421,7 +421,7 @@ fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
             }
         },
         Ebenenelement::Block(b) if b.ist_gruppe() => rsx! {
-            super::block::GruppeLesen { blk: b.clone() }
+            super::gruppe::GruppeBearbeiten { karte: karte.clone(), blk: b.clone() }
         },
         Ebenenelement::Block(b) => rsx! {
             super::block::BlockBearbeiten { karte: karte.clone(), blk: b.clone(), zeilen: k.zeilen }
