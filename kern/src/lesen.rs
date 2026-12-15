@@ -92,7 +92,7 @@ pub(crate) mod feld;
 /// Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser Liste: Die Meldung
 /// [`LeseUrsache::UnbekannteZeile`] und [`crate::vorschlag`] nehmen sie von hier. Zeilen
 /// unter `cases` und `steps` beginnen dazu mit `if`, `per`, `upto` oder `else`.
-pub const ZEILENANFAENGE: [&str; 20] = [
+pub const ZEILENANFAENGE: [&str; 19] = [
     "quantity",
     "domain",
     "port",
@@ -111,7 +111,6 @@ pub const ZEILENANFAENGE: [&str; 20] = [
     "component",
     "connector",
     "question",
-    "symbol",
     "end",
 ];
 
@@ -126,7 +125,7 @@ pub(crate) const FALLWOERTER: [&str; 4] = ["if", "per", "upto", "else"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schluesselwoerter {
     /// Wörter, die nur als erstes Wort einer Zeile Schlüsselwort sind (Zeilenanfänge,
-    /// Zeilen in `question`, `symbol` und unter `cases`/`steps`); sonst dürfen sie Namen
+    /// Zeilen in `question` und unter `cases`/`steps`); sonst dürfen sie Namen
     /// sein.
     pub zeilenanfang: Vec<&'static str>,
     /// Wörter, die überall Schlüsselwort sind und kein Name sein dürfen.
@@ -138,8 +137,7 @@ fn zeilenanfangswoerter() -> impl Iterator<Item = &'static str> {
     ZEILENANFAENGE
         .into_iter()
         .chain(crate::frage::Fragewort::ALLE.map(crate::frage::Fragewort::wort))
-        .chain(crate::symbol::FORMEN)
-        .chain([crate::symbol::GEFUELLT, crate::symbol::ANSCHLUSS])
+        .chain([crate::symbol::ANSCHLUSS])
         .chain(crate::werkzeug::woerter())
         .chain(crate::werkzeug::zeilenwoerter())
         .chain(FALLWOERTER)
@@ -188,7 +186,7 @@ use crate::modell::{
     Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Wertemenge,
     Zeilenwahl, Zelle,
 };
-use crate::symbol::{SymbolFehler, lies_symbol};
+use crate::symbol::{Fundstelle, SymbolFehler, lies_symbol};
 use crate::textstelle::{
     Datei, Element, Fundort, Karten, Katalogstellen, Katalogzeilenstellen, Punkteintrag, Punktpaar,
     Spanne, Stelle, umfasst,
@@ -1493,20 +1491,26 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
     let ladung = bibliothek::lade_in(text, pfad, quelle, fehlend);
     let karten = Karten::neu(ladung.dateien.iter().map(|d| d.text.as_ref()));
     let mut sammler = Sammler::neu(&karten, modus);
-    let modell = lies_mit(&ladung, &mut sammler).ok();
-    let metadaten = match ladung.dateien.get(Datei::HAUPT.nummer()) {
-        Some(datei) => {
-            let (metadaten, fehler, hinweise) =
-                crate::metadaten::lies_metadaten(&datei.text, &karten);
-            for f in fehler {
-                // Nach dem Abbruch ist nichts mehr zu melden.
-                let _ = sammler.melde_an(f.stelle, f.ursache, f.art);
-            }
-            sammler.hinweise.extend(hinweise);
-            metadaten
+    // Platz und Metadaten jeder Datei: die Symbole der Bausteine stehen in ihren Dateien.
+    let gelesene: Vec<_> = ladung
+        .dateien
+        .iter()
+        .map(|d| crate::metadaten::lies_metadaten(&d.text, &karten))
+        .collect();
+    let metadaten: Vec<&crate::metadaten::Metadaten> = gelesene.iter().map(|g| &g.0).collect();
+    let modell = lies_mit(&ladung, &metadaten, &mut sammler).ok();
+    let mut haupt = crate::metadaten::Metadaten::default();
+    for (nummer, (metadaten, fehler, hinweise)) in gelesene.into_iter().enumerate() {
+        for f in fehler {
+            // Nach dem Abbruch ist nichts mehr zu melden.
+            let _ = sammler.melde_an(f.stelle, f.ursache, f.art);
         }
-        None => crate::metadaten::Metadaten::default(),
-    };
+        sammler.hinweise.extend(hinweise);
+        if nummer == Datei::HAUPT.nummer() {
+            haupt = metadaten;
+        }
+    }
+    let metadaten = haupt;
     let modell = modell.filter(|_| match modus {
         Modus::Erster => sammler.fehler.is_empty(),
         Modus::Alle => !sammler.verdorben,
@@ -1602,7 +1606,12 @@ fn gliedere_alle<'a>(
     Ok((bausteine, wurzel, fragen, werkzeuge))
 }
 
-fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell, Abbruch> {
+#[expect(clippy::too_many_lines, reason = "ein Schritt je Lesestufe")]
+fn lies_mit(
+    ladung: &Ladung<'_>,
+    metadaten: &[&crate::metadaten::Metadaten],
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<Modell, Abbruch> {
     for fehler in &ladung.fehler {
         let stueck = ladung
             .dateien
@@ -1658,7 +1667,17 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         // Das Symbol ändert nichts am Baustein: Seine Fehler lassen ihn bestehen.
         let fehlerhaft = roh.kaputt || sammler.anzahl() > vorher;
         let netz = bauer.fertig();
-        let symbol = lies_symbol(&roh.symbol, &netz, !fehlerhaft, sammler)?;
+        let leer = crate::metadaten::Metadaten::default();
+        let wo = Fundstelle {
+            text: ladung
+                .dateien
+                .get(roh.datei.nummer())
+                .map_or("", |d| d.text.as_ref()),
+            metadaten: metadaten.get(roh.datei.nummer()).copied().unwrap_or(&leer),
+            zeile: roh.zeile,
+            ende: roh.ende,
+        };
+        let symbol = lies_symbol(&wo, &netz, !fehlerhaft, sammler)?;
         let beispiele = baustein::beispielpunkte(&roh.zeilen);
         if fehlerhaft || !vorlagen.ablegen(&roh.name, netz, fundort, symbol, beispiele) {
             sammler.baustein_fehlt(&roh.name);
@@ -2229,7 +2248,6 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "component"
             | "connector"
             | "flow"
-            | "symbol"
             | "question"
             | "end"
             | "import"

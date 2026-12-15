@@ -121,7 +121,7 @@ pub use bestes::{
 pub use bibliothek::{
     NutzeFehler, Quelle, STD, bibliothek_von, import_pfad, import_ziel, ist_bibliotheksname,
 };
-pub use bild::{Abschnitt, Bildart, Bildelement, Hinweis, Hinweisursache};
+pub use bild::{Bildart, Bildelement, Hinweis, Hinweisursache};
 pub use einheit::{Bruch, Dimension, Einheit, EinheitFehler, Umrechnung};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,

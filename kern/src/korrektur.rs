@@ -641,7 +641,6 @@ impl Verzeichnis {
         use crate::ModellFehler;
         use crate::frage::Fragewort;
         use crate::lesen::ZEILENANFAENGE;
-        use crate::symbol::{FORMEN, SymbolFehler};
         use crate::werkzeug::{Rahmenfehler, WerkzeugFehler};
         let s = fehler.stelle;
         let mut liste = Vec::new();
@@ -692,11 +691,7 @@ impl Verzeichnis {
                 let erlaubt = Fragewort::ALLE.map(Fragewort::wort);
                 liste.extend(self.englisch(s, wort, &erlaubt));
             }
-            LeseUrsache::Symbol(SymbolFehler::UnbekannteForm { wort }) => {
-                liste.extend(self.englisch(s, wort, &FORMEN));
-            }
-            LeseUrsache::Symbol(SymbolFehler::EndeFehlt)
-            | LeseUrsache::Frage(FragenFehler::EndeFehlt)
+            LeseUrsache::Frage(FragenFehler::EndeFehlt)
             | LeseUrsache::Werkzeug(WerkzeugFehler::Rahmen(Rahmenfehler::EndeFehlt { .. })) => {
                 liste.extend(self.abschnittsende(s.zeile));
             }
@@ -801,9 +796,7 @@ impl Verzeichnis {
     /// Die Korrekturvorschläge zu einem Hinweis der gelesenen Datei: Nennt eine Frage
     /// einen Namen, den es nicht gibt (Größe, Nachweis, Punkt, Auswahl, Zeile einer
     /// Auswahl), höchstens [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle
-    /// gültig ist, die ähnlichsten zuerst. Ein zweiter Platz in `symbol` (der erste gilt)
-    /// und ein `port` im Symbol, das kein Anschluss ist: die Zeile entfernen. Zu jedem
-    /// anderen Hinweis nichts.
+    /// gültig ist, die ähnlichsten zuerst. Zu jedem anderen Hinweis nichts.
     #[must_use]
     pub fn korrekturen_zu_hinweis(&self, hinweis: &Hinweis, quelle: &dyn Quelle) -> Vec<Korrektur> {
         if hinweis.stelle.datei != Datei::HAUPT {
@@ -811,13 +804,6 @@ impl Verzeichnis {
         }
         let hindernis = match &hinweis.ursache {
             Hinweisursache::Frage { hindernis, .. } => hindernis,
-            // Der erste Platz gilt: Der zweite kann weg, ohne dass sich etwas ändert.
-            // Ähnliche Namen wären oft Größen, die auch keine Anschlüsse sind.
-            Hinweisursache::SymbolDoppelt { .. } | Hinweisursache::SymbolOhneAnschluss { .. } => {
-                return vec![Korrektur::ZeileEntfernen {
-                    zeile: hinweis.stelle.zeile,
-                }];
-            }
             Hinweisursache::PunktwertNichtPositiv {
                 name: Some(name), ..
             } => return self.bereich_entfernen(*name).into_iter().collect(),

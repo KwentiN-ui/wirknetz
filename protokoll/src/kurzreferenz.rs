@@ -471,10 +471,10 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Symbol", "Symbol"),
                 satz: zwei!(
-                    "Bild eines Bausteins im Blockbild: Formen, Texte mit {Größe}, Anschlüsse.",
-                    "Picture of a component in the block view: shapes, texts with {quantity}, ports."
+                    "Bild eines Bausteins im Blockbild: Liste von Formen, Texte mit {Größe}; Anschlusslagen als `pin: x, y` an der Port-Zeile.",
+                    "Picture of a component in the block view: a list of shapes, texts with {quantity}; port positions as `pin: x, y` on the port line."
                 ),
-                text: "    symbol\n        rect -100, -60, 100, 60\n        text 0, -80, 14 \"{name}\"\n        port T: -100, 0\n    end",
+                text: "    port T: Pin  {pin: -100, 0}\n    {\n        symbol: [\n            rect(-100, -60, 100, 60)\n            text(0, -80, 14, \"{name}\")\n        ]\n    }",
             },
         ],
     ),

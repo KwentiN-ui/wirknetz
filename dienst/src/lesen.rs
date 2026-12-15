@@ -378,7 +378,6 @@ fn art(text: &str) -> Dateiart {
             | Elementart::Daten
             | Elementart::Unschaerfe
             | Elementart::Messung
-            | Elementart::Symbol
             | Elementart::Frage
             | Elementart::Werkzeug
             | Elementart::Metadaten

@@ -15,24 +15,25 @@ end
 # de: Masse: legt das Potential des Knotens auf null.
 # en: Ground: sets the potential of the node to zero.
 component Ground
-    port p: Pin de "Anschluss" en "connector"
+    port p: Pin de "Anschluss" en "connector"  {pin: 0, -100}
     block Zero: p.v = 0
 
-    symbol
-        line 0, -100, 0, -20
-        line -40, -20, 40, -20
-        line -25, 0, 25, 0
-        line -10, 20, 10, 20
-        text 0, 45, 16 "{name}"
-        port p: 0, -100
-    end
+    {
+        symbol: [
+            line(0, -100, 0, -20)
+            line(-40, -20, 40, -20)
+            line(-25, 0, 25, 0)
+            line(-10, 20, 10, 20)
+            text(0, 45, 16, "{name}")
+        ]
+    }
 end
 
 # de: Ohmscher Widerstand: Spannung p.v − n.v = R i, Verlustleistung P.
 # en: Ohmic resistor: voltage p.v − n.v = R i, power loss P.
 component Resistor
-    port p: Pin de "positiver Anschluss" en "positive pin"
-    port n: Pin de "negativer Anschluss" en "negative pin"
+    port p: Pin de "positiver Anschluss" en "positive pin"  {pin: -100, 0}
+    port n: Pin de "negativer Anschluss" en "negative pin"  {pin: 100, 0}
     quantity R [Ohm] 0.. de "Widerstand" en "resistance"
     quantity P(Time) [W] de "Verlustleistung" en "power loss"
     block Current: p.i + n.i = 0
@@ -41,37 +42,37 @@ component Resistor
 
     point Example: R = 1000[Ohm]
 
-    symbol
-        rect -50, -15, 50, 15
-        line -100, 0, -50, 0
-        line 50, 0, 100, 0
-        text 0, -35, 16 "{name}"
-        text 0, 38, 14 "R = {R}"
-        port p: -100, 0
-        port n: 100, 0
-    end
+    {
+        symbol: [
+            rect(-50, -15, 50, 15)
+            line(-100, 0, -50, 0)
+            line(50, 0, 100, 0)
+            text(0, -35, 16, "{name}")
+            text(0, 38, 14, "R = {R}")
+        ]
+    }
 end
 
 # de: Ideale Spannungsquelle: p liegt um U über n, gleich welcher Strom fließt.
 # en: Ideal voltage source: p lies U above n, whatever current flows.
 component VoltageSource
-    port p: Pin de "Pluspol" en "positive pin"
-    port n: Pin de "Minuspol" en "negative pin"
+    port p: Pin de "Pluspol" en "positive pin"  {pin: -100, 0}
+    port n: Pin de "Minuspol" en "negative pin"  {pin: 100, 0}
     quantity U [V] de "Quellspannung" en "source voltage"
     block Current: p.i + n.i = 0
     block Voltage: p.v - n.v = U
 
     point Example: U = 10[V]
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        line 35, 0, 100, 0
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "U = {U}"
-        port p: -100, 0
-        port n: 100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            line(35, 0, 100, 0)
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "U = {U}")
+        ]
+    }
 end
 
 # de: Ideale Stromquelle: treibt den Strom I von n durch die Quelle nach p hinaus,
@@ -79,25 +80,25 @@ end
 # en: Ideal current source: drives the current I from n through the source out of p,
 # en: whatever voltage that takes.
 component CurrentSource
-    port p: Pin de "Ausgang des Stroms" en "current outlet"
-    port n: Pin de "Eingang des Stroms" en "current inlet"
+    port p: Pin de "Ausgang des Stroms" en "current outlet"  {pin: -100, 0}
+    port n: Pin de "Eingang des Stroms" en "current inlet"  {pin: 100, 0}
     quantity I [A] de "Quellstrom" en "source current"
     block Current: p.i + n.i = 0
     block Source:  p.i = -I
 
     point Example: I = 0.01[A]
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        line 35, 0, 100, 0
-        line 20, 0, -20, 0
-        polygon -20, -8, -32, 0, -20, 8 filled
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "I = {I}"
-        port p: -100, 0
-        port n: 100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            line(35, 0, 100, 0)
+            line(20, 0, -20, 0)
+            polygon(-20, -8, -32, 0, -20, 8, filled)
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "I = {I}")
+        ]
+    }
 end
 
 # de: Kondensator: Strom C u' mit der Spannung u = a.v − b.v als eigenem Zustand und dem
@@ -105,8 +106,8 @@ end
 # en: Capacitor: current C u' with the voltage u = a.v − b.v as its own state and the initial
 # en: value u_0 at the start of the span. Without a span it blocks (no current).
 component Capacitor
-    port a: Pin de "positiver Anschluss" en "positive pin"
-    port b: Pin de "negativer Anschluss" en "negative pin"
+    port a: Pin de "positiver Anschluss" en "positive pin"  {pin: -100, 0}
+    port b: Pin de "negativer Anschluss" en "negative pin"  {pin: 100, 0}
     quantity C [F] 0.. de "Kapazität" en "capacitance"
     quantity u(Time) [V] de "Spannung a.v − b.v" en "voltage a.v − b.v"
     quantity u_0 [V] de "Anfangsspannung" en "initial voltage"
@@ -117,16 +118,16 @@ component Capacitor
 
     point Example: C = 1[mF], u_0 = 0[V]
 
-    symbol
-        line -100, 0, -10, 0
-        line -10, -35, -10, 35
-        line 10, -35, 10, 35
-        line 10, 0, 100, 0
-        text 0, -50, 16 "{name}"
-        text 0, 55, 14 "C = {C}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            line(-100, 0, -10, 0)
+            line(-10, -35, -10, 35)
+            line(10, -35, 10, 35)
+            line(10, 0, 100, 0)
+            text(0, -50, 16, "{name}")
+            text(0, 55, 14, "C = {C}")
+        ]
+    }
 end
 
 # de: Spule: Spannung a.v − b.v = L i' mit dem Strom i = a.i und dem Anfangsstrom i_0 zu
@@ -134,8 +135,8 @@ end
 # en: Inductor: voltage a.v − b.v = L i' with the current i = a.i and the initial current i_0
 # en: at the start of the span. Without a span it conducts without a voltage drop.
 component Inductor
-    port a: Pin de "positiver Anschluss" en "positive pin"
-    port b: Pin de "negativer Anschluss" en "negative pin"
+    port a: Pin de "positiver Anschluss" en "positive pin"  {pin: -100, 0}
+    port b: Pin de "negativer Anschluss" en "negative pin"  {pin: 100, 0}
     quantity L   [H] 0.. de "Induktivität" en "inductance"
     quantity i_0 [A]    de "Anfangsstrom" en "initial current"
     block Current: a.i + b.i = 0
@@ -144,15 +145,15 @@ component Inductor
 
     point Example: L = 1[H], i_0 = 0[A]
 
-    symbol
-        polygon -60, 0, -50, -20, -40, 0, -30, -20, -20, 0, -10, -20, 0, 0, 10, -20, 20, 0, 30, -20, 40, 0, 50, -20, 60, 0
-        line -100, 0, -60, 0
-        line 60, 0, 100, 0
-        text 0, -40, 16 "{name}"
-        text 0, 35, 14 "L = {L}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            polygon(-60, 0, -50, -20, -40, 0, -30, -20, -20, 0, -10, -20, 0, 0, 10, -20, 20, 0, 30, -20, 40, 0, 50, -20, 60, 0)
+            line(-100, 0, -60, 0)
+            line(60, 0, 100, 0)
+            text(0, -40, 16, "{name}")
+            text(0, 35, 14, "L = {L}")
+        ]
+    }
 end
 
 # de: Spannungsmesser: misst die Spannung U = p.v − n.v zwischen zwei Knoten. Ideal: es
@@ -160,23 +161,23 @@ end
 # en: Voltmeter: measures the voltage U = p.v − n.v between two nodes. Ideal: no current
 # en: flows through the meter, so it does not change the circuit.
 component VoltageSensor
-    port p: Pin de "positiver Anschluss" en "positive pin"
-    port n: Pin de "negativer Anschluss" en "negative pin"
+    port p: Pin de "positiver Anschluss" en "positive pin"  {pin: -100, 0}
+    port n: Pin de "negativer Anschluss" en "negative pin"  {pin: 100, 0}
     quantity U(Time) [V] de "gemessene Spannung p.v − n.v" en "measured voltage p.v − n.v"
     block NoCurrentP: p.i = 0
     block NoCurrentN: n.i = 0
     block Measure:    U = p.v - n.v
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        line 35, 0, 100, 0
-        text 0, 6, 22 "V"
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "U = {U}"
-        port p: -100, 0
-        port n: 100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            line(35, 0, 100, 0)
+            text(0, 6, 22, "V")
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "U = {U}")
+        ]
+    }
 end
 
 # de: Strommesser: liegt in Reihe im Zweig und misst den Strom I, der bei p hinein- und bei n
@@ -184,23 +185,23 @@ end
 # en: Ammeter: sits in series in the branch and measures the current I flowing in at p and out
 # en: at n. Ideal: no voltage drop, p.v = n.v.
 component CurrentSensor
-    port p: Pin de "Eingang des Stroms" en "current inlet"
-    port n: Pin de "Ausgang des Stroms" en "current outlet"
+    port p: Pin de "Eingang des Stroms" en "current inlet"  {pin: -100, 0}
+    port n: Pin de "Ausgang des Stroms" en "current outlet"  {pin: 100, 0}
     quantity I(Time) [A] de "gemessener Strom von p nach n" en "measured current from p to n"
     block Current: p.i + n.i = 0
     block NoDrop:  p.v = n.v
     block Measure: I = p.i
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        line 35, 0, 100, 0
-        text 0, 6, 22 "A"
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "I = {I}"
-        port p: -100, 0
-        port n: 100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            line(35, 0, 100, 0)
+            text(0, 6, 22, "A")
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "I = {I}")
+        ]
+    }
 end
 
 # Beispiel: belasteter Spannungsteiler. 10 V über R1 = 1 kΩ an den Mittelpunkt, darunter

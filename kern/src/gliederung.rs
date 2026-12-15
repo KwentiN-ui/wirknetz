@@ -116,9 +116,9 @@ impl Quelltext {
                             }
                             einfach(Eintragsart::Unlesbar)
                         }
-                        // Der Abschnitt `symbol` trägt keinen Namen.
-                        (Elementart::Symbol, _) => {
-                            einfach(Eintragsart::Element(Elementart::Symbol))
+                        // Der Block `{ … }` eines Bausteins trägt keinen Namen.
+                        (Elementart::Metadaten, _) => {
+                            einfach(Eintragsart::Element(Elementart::Metadaten))
                         }
                         (Elementart::Unbekannt, _) | (_, None) => einfach(Eintragsart::Unlesbar),
                         (art, name) => Eintrag {

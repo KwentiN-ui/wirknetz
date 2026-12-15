@@ -662,25 +662,29 @@ part f3: Spring (a = f1.b, b = f2.b)    # f3 parallel zu f2
 
 ### Symbol eines Bausteins
 
-Wie ein Teil im Bild aussieht, beschreibt ein Abschnitt `symbol … end` im Baustein. Die
+Wie ein Teil im Bild aussieht, steht als Metadatum im Baustein: die Formen als Liste
+`symbol: [ … ]` in einem Block `{ … }` vor `end`, die Lage eines Anschlusses als `pin: x, y`
+an seiner `port`-Zeile. Einen Abschnitt `symbol … end` gibt es nicht mehr. Die
 Koordinaten sind ganze Zahlen von −100 bis 100, `y` zeigt nach unten. `{name}` setzt den
 Namen des Teils ein, `{component}` den des Bausteins, `{x}` den Wert der Größe `x`.
 
 ```text
 component Rohr
-    port Q   [m^3/s]  "Durchfluss"
-    port dp  [Pa]     "Druckabfall"
-    symbol
-        rect -60, -10, 60, 10
-        text 0, -30, 14 "{name}"
-        port Q:  -60, 0
-        port dp: 60, 0
-    end
+    port Q   [m^3/s]  "Durchfluss"  {pin: -60, 0}
+    port dp  [Pa]     "Druckabfall"  {pin: 60, 0}
+    {
+        symbol: [
+            rect(-60, -10, 60, 10)
+            text(0, -30, 14, "{name}")
+        ]
+    }
 end
 ```
 
-Formen sind `rect`, `ellipse`, `line`, `polygon` und `text`; `rect`, `ellipse` und
-`polygon` wahlweise `filled`.
+Formen sind `rect(x0, y0, x1, y1)`, `ellipse(x, y, rx, ry)`, `line(x, y, …)`, `polygon(x, y, …)`
+und `text(x, y, höhe, "Text")`; `rect`, `ellipse` und `polygon` wahlweise mit `filled` als
+letztem Argument. Eine Liste mit mehr als einer Form steht abgesetzt, je Form eine Zeile.
+Ein `pin` an einer anderen Zeile als einer `port`-Zeile eines Bausteins gibt einen Hinweis.
 
 ## Platz und Metadaten
 

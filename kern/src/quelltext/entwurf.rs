@@ -302,7 +302,6 @@ impl Quelltext {
             Elementart::Unschaerfe
             | Elementart::Messung
             | Elementart::Ende
-            | Elementart::Symbol
             | Elementart::Nutze
             | Elementart::Metadaten
             | Elementart::Unbekannt => return None,
