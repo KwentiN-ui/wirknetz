@@ -632,7 +632,8 @@ fn Gitterreihe(
                     bestimmt: if z.zellen.get(i).is_some_and(Option::is_none) { z.folgt.get(i).copied().flatten() } else { None },
                     folge_sonst: zeile_folgt,
                     zeile: name.clone(),
-                    nicht_gebraucht: z.nicht_gebraucht.get(i).cloned().unwrap_or_default(),
+                    nicht_gebraucht: z.nicht_gebraucht.get(i).cloned().filter(|b| !b.is_empty()).or_else(|| z.gesetzt_von.get(i).cloned()).unwrap_or_default(),
+                    gesetzt: z.nicht_gebraucht.get(i).is_none_or(String::is_empty) && z.gesetzt_von.get(i).is_some_and(|b| !b.is_empty()),
                     oben: oben.clone(),
                     unten: unten.clone(),
                     felder: felder.clone(),
@@ -743,6 +744,7 @@ fn Zelle(
     folge_sonst: bool,
     zeile: String,
     nicht_gebraucht: String,
+    gesetzt: bool,
     oben: Option<String>,
     unten: Option<String>,
     felder: Felder,
@@ -969,6 +971,7 @@ fn Zelle(
     rsx! {
         td { class: "{klasse_td}",
             title: match eingang {
+                _ if gesetzt && zelle.is_none() => t!(format!("{nicht_gebraucht} setzt {zeile}; hier nur lesen"), format!("{nicht_gebraucht} sets {zeile}; read only here")),
                 _ if !nicht_gebraucht.is_empty() && zelle.is_none() => t!(format!("{nicht_gebraucht} braucht {zeile} nicht"), format!("{nicht_gebraucht} does not need {zeile}")),
                 Some(hilfe::Eingang::Fehlt) => t!("Geht in die gewählte Größe ein; hier fehlt noch ein Wert", "Feeds the selected quantity; a value is still missing here").to_owned(),
                 Some(hilfe::Eingang::Gegeben) => t!("Geht in die gewählte Größe ein; Wert ist da", "Feeds the selected quantity; value is set").to_owned(),

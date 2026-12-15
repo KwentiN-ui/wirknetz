@@ -183,18 +183,22 @@ pub fn Groessen(
     // Größen einer Variantentabelle (Spalten) stehen in der Karte ihrer Tabelle, Größen, die
     // die gewählte Zeile nicht braucht, sind ausgeblendet.
     let bestimmt = super::tabellenkarten::use_bestimmt();
-    let verborgen = match (&*bestimmt.read(), angaben.as_ref()) {
+    let (verborgen, frei) = match (&*bestimmt.read(), angaben.as_ref()) {
         (crate::arbeit::Abfrage::Da(Some(Ok(durch))), Some(a)) => {
             let start = super::tabellenkarten::start_wahlen(&stand, a.punkte.eintraege());
-            super::tabellenkarten::nicht_noetig(durch, &stand, &start)
+            (
+                super::tabellenkarten::nicht_noetig(durch, &stand, &start),
+                super::tabellenkarten::freie_spalten(durch, &stand, &start),
+            )
         }
-        _ => HashSet::new(),
+        _ => (HashSet::new(), HashSet::new()),
     };
     let info = |g: &GroesseName| angaben.as_ref().and_then(|a| a.groesse(g)).cloned();
     // Was die Liste zeigt: Sicht und Filter, in Gruppen je Teil.
     let gezeigt = |e: &protokoll::Eintrag| {
         if verborgen.contains(e.groesse.als_str())
-            || info(&e.groesse).is_some_and(|i| i.spalte.is_some())
+            // Eine Spalte, die die gewählte Zeile frei lässt, ist eine gewöhnliche Größe.
+            || (info(&e.groesse).is_some_and(|i| i.spalte.is_some()) && !frei.contains(e.groesse.als_str()))
         {
             return false;
         }

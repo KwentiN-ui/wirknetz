@@ -90,6 +90,11 @@ pub struct Gitterzeile {
     /// das Rechteck wählt). Das Gitter zeigt die Zelle grau. Leer, wenn kein Punkt so wählt.
     #[serde(default)]
     pub nicht_gebraucht: Vec<String>,
+    /// Je Punkt: leer, oder `Tabelle = Zeile`, wenn die vom Punkt gewählte Zeile dieser
+    /// Tabelle die Größe setzt, obwohl andere Zeilen sie frei lassen (Spalte mit freien
+    /// Zellen): Das Gitter zeigt die Zelle grau und nur lesend.
+    #[serde(default)]
+    pub gesetzt_von: Vec<String>,
 }
 
 /// Das Gitter der Punkte einer Datei.

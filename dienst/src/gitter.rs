@@ -149,7 +149,7 @@ impl Bestand {
             // R2: Die Größe einer Spalte gehört ihrer Tabelle; ein Punkt wählt die Zeile. Nur
             // wenn ein Punkt sie dennoch nennt (der Kern meldet es), bleibt die Zeile, damit
             // man den Wert sieht und streichen kann.
-            if zellen.is_none() && info.spalte.is_some() {
+            if zellen.is_none() && info.spalte.is_some() && !m.spalte_hat_freie_zellen(id) {
                 continue;
             }
             liste.push(Gitterzeile {
@@ -159,6 +159,7 @@ impl Bestand {
                 folgt: Vec::new(),
                 verbunden: Vec::new(),
                 nicht_gebraucht: Vec::new(),
+                gesetzt_von: Vec::new(),
             });
         }
         for (id, _) in m.auswahlen().iter() {
@@ -176,6 +177,7 @@ impl Bestand {
                 folgt: Vec::new(),
                 verbunden: Vec::new(),
                 nicht_gebraucht: Vec::new(),
+                gesetzt_von: Vec::new(),
             });
         }
         // Gruppen in der Reihenfolge ihres ersten Auftretens, die oberste Ebene zuerst; in
@@ -195,6 +197,7 @@ impl Bestand {
         self.folgende(&anfrage.datei.modell(), m, geladen.struktur(), &mut liste);
         verbinde(m, &mut liste);
         nicht_gebraucht(m, &mut liste);
+        gesetzt_von(m, &mut liste);
         let gezeigt = liste.len();
         let kataloge = m
             .auswahlen()
@@ -341,6 +344,45 @@ fn nicht_gebraucht(m: &wirknetz_kern::Modell, liste: &mut [Gitterzeile]) {
             .collect();
         if grau.iter().any(|b| !b.is_empty()) {
             z.nicht_gebraucht = grau;
+        }
+    }
+}
+
+/// Markiert bei Spalten mit freien Zellen die Punkte, deren gewählte Zeile die Größe setzt
+/// (`Gitterzeile::gesetzt_von`): Dort gehört der Wert der Tabelle, nicht dem Punkt.
+fn gesetzt_von(m: &wirknetz_kern::Modell, liste: &mut [Gitterzeile]) {
+    for z in liste.iter_mut() {
+        let Gitterart::Groesse(g) = &z.art else {
+            continue;
+        };
+        let Some(id) = m.groesse_id(g.name.als_str()) else {
+            continue;
+        };
+        let Some((tabelle, _)) = m.spalte_von(id) else {
+            continue;
+        };
+        if !m.spalte_hat_freie_zellen(id) {
+            continue;
+        }
+        let Some(a) = m.auswahl(tabelle) else {
+            continue;
+        };
+        let gesetzt: Vec<String> = m
+            .punkte()
+            .iter()
+            .map(|p| {
+                let Some(row) = p.wahlen().iter().find(|(x, _)| *x == tabelle).map(|w| w.1) else {
+                    return String::new();
+                };
+                if m.zelle_frei(id, row).is_some() {
+                    return String::new();
+                }
+                let rname = a.zeilen().get(row).cloned().unwrap_or_default();
+                format!("{} = {rname}", a.name())
+            })
+            .collect();
+        if gesetzt.iter().any(|b| !b.is_empty()) {
+            z.gesetzt_von = gesetzt;
         }
     }
 }

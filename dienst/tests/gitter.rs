@@ -548,3 +548,18 @@ fn spaltengroessen_sind_keine_zeilen_und_eingaben_je_zeile_grau() {
     assert_eq!(grau("d"), vec!["", "Form = Quadrat"]);
     assert_eq!(grau("b"), vec!["Form = Kreis", ""]);
 }
+
+/// Eine Spalte mit freier Zelle (`400..900`) steht im Gitter: Dort, wo die gewählte Zeile
+/// sie setzt, ist die Zelle der Tabelle (`gesetzt_von`), wo sie frei lässt, ein Eingabefeld.
+#[test]
+fn freie_spaltenzelle_steht_im_gitter_und_ist_grau_wo_die_zeile_setzt() {
+    let modell = "quantity m [kg] 0.. \"Masse\"\nquantity V [m^3] 0.. \"Volumen\"\n\nvariants Werkstoff: rho [kg/m^3] 0.. \"Dichte\"\n    Stahl: 7850\n    Holz: 400..900\n\nblock Masse: m = rho*V\n\npoint P1: Werkstoff = Stahl, V = 1[m^3]\npoint P2: Werkstoff = Holz, V = 1[m^3], rho = 600[kg/m^3]\n";
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(modell.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let g = gitter(&ord);
+    let rho = g.zeilen.iter().find(|z| z.art.name() == "rho").unwrap();
+    assert_eq!(rho.gesetzt_von, vec!["Werkstoff = Stahl", ""]);
+    assert_eq!(zelle(&g, "rho", 1).map(|c| c.0).as_deref(), Some("600"));
+}
