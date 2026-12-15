@@ -780,7 +780,7 @@ fn gruppe(b: &BlockInfo, k: Kasten, z: &Zeilenzustand, wert: Option<&Knotenwert>
                                 class: format!("zeilenwert{}", a.map_or("", |a| a.klasse())),
                                 x: k.x + k.breite - 8.0,
                                 y: y + 12.0,
-                                text_anchor: "end",
+                                style: "text-anchor: end",
                                 "{t}"
                             }
                         }

@@ -320,3 +320,4 @@ button.bib-hinzufuegen:hover { color: inherit; background: var(--flaeche); }
 .ebene-svg .zeilenwert.ampel-gut { fill: var(--bekannt); }
 .ebene-svg .zeilenwert.ampel-knapp { fill: var(--knapp); }
 .ebene-svg .zeilenwert.ampel-verletzt { fill: var(--verletzt); font-weight: 700; }
+.ebene-svg .knoten.gruppe text.zeilenwert { text-anchor: end; }
