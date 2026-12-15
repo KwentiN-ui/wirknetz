@@ -454,3 +454,23 @@ fn frage_schreiben_buendelt_die_gruppe_und_liest_sich_gleich() {
         .to_vec();
     assert_eq!(a, b);
 }
+
+#[test]
+fn anhang_gehoert_der_kopfzeile_und_nicht_den_zeilen() {
+    let kopf = format!("{GROESSEN}block G:   @ 420, 300\n    A = pi*d^2/4\n    sig = F/A\n");
+    let gelesen = lies_modell_alles(&kopf);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let m = gelesen.modell.unwrap();
+    let g = m.gruppe_id("G").unwrap();
+    let zeile = wirknetz_kern::textstelle::Element::Gruppe(g);
+    let kopfzeile = m.stelle(zeile).unwrap().zeilen.erste;
+    let anhang = gelesen.metadaten.an_zeile(kopfzeile).unwrap();
+    assert_eq!(anhang.anhang.platz.map(|p| (p.x, p.y)), Some((420, 300)));
+    // An einer Zeile des Blocks ist ein Anhang ein Fehler, den der Editor entfernen kann.
+    let zeile = format!("{GROESSEN}block G:\n    A = pi*d^2/4   @ 10, 10\n    sig = F/A\n");
+    let f = lies_modell_alles(&zeile).fehler;
+    assert!(matches!(
+        f.first().map(|f| &f.ursache),
+        Some(LeseUrsache::AnhangOhneKnoten { .. })
+    ));
+}

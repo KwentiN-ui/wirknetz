@@ -1009,7 +1009,11 @@ fn zerlege_flach(text: &str, datei: Datei, erste: usize) -> Vec<Zeile<'_>> {
         .filter(|teil| !teil.kopf.is_empty())
         .map(|teil| {
             let (wort, rest) = erstes_wort(teil.kopf);
-            let anfang = teil.kopf.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+            let anfang = teil
+                .kopf
+                .as_ptr()
+                .addr()
+                .saturating_sub(text.as_ptr().addr());
             let zeilenanfang = text
                 .get(..anfang)
                 .and_then(|davor| davor.rfind('\n'))
