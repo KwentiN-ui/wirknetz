@@ -3038,7 +3038,7 @@ fn lies_frage(
 /// Der Suchbereich einer optimierten Größe in der gewählten Zeile ihrer Tabelle: Lässt die
 /// Zelle der Zeile die Größe frei mit Grenzen (`12..40`), sucht die Frage nur dort, eingeengt
 /// um einen Suchbereich der Frage. Ohne gewählte freie Zeile bleibt `variiert`, wie es ist.
-fn in_zeilengrenzen(
+pub(crate) fn in_zeilengrenzen(
     modell: &Modell,
     wahlen: &[(AuswahlId, usize)],
     variiert: Variiert,

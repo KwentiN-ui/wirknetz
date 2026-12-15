@@ -266,9 +266,10 @@ fn integer_ohne_bereich_im_kopf_nimmt_die_grenzen_der_zeilen() {
     );
 }
 
+/// Die Angabe zu einer Spalte ohne Formelzelle gilt für die Zeilen, die sie frei lassen; Zeilen,
+/// die die Größe setzen, bleiben in der Liste und rechnen mit ihrem Wert.
 #[test]
-fn range_ueber_die_tabelle_nennt_zeilen_die_setzen_ueberbestimmt() {
-    use wirknetz_kern::Variantengrund;
+fn range_ueber_die_tabelle_setzende_zeilen_rechnen_mit_ihrem_wert() {
     let text = format!(
         "{TEXT}question R \"alle\"\n    known z = 20\n    range Radsatz\n    find y\nend\n"
     );
@@ -278,15 +279,45 @@ fn range_ueber_die_tabelle_nennt_zeilen_die_setzen_ueberbestimmt() {
     let s = f.stellung().unwrap();
     let geprueft = Struktur::neu(&m).pruefe(s.frage()).unwrap();
     let liste = s.varianten(&geprueft).unwrap().unwrap().loese();
-    let gruende: Vec<_> = liste
+    let y = m.groesse_id("y").unwrap();
+    let werte: Vec<Option<f64>> = liste
         .varianten()
         .iter()
-        .map(|v| v.ergebnis().is_ok())
+        .map(|v| v.ergebnis().ok().and_then(|st| st.wert(y)))
         .collect();
-    // klein (frei, 12..40): y = 20*200; gross (setzt z = 17): überbestimmt; mittel (..30): y = 20*300.
-    assert_eq!(gruende, [true, false, true]);
-    assert!(matches!(
-        liste.varianten()[1].ergebnis(),
-        Err(Variantengrund::Ueberbestimmt { .. })
-    ));
+    // klein (frei, 12..40): z = 20, y = 20*200; gross setzt z = 17: y = 17*400;
+    // mittel (frei, ..30): z = 20, y = 20*300.
+    let erwartet = [4000.0, 6800.0, 6000.0];
+    for (w, e) in werte.iter().zip(erwartet) {
+        assert!(w.is_some_and(|w| (w - e).abs() < 1e-6), "{werte:?}");
+    }
+}
+
+/// `optimize z` über die Tabelle: freie Zeilen suchen in ihren Grenzen, die setzende Zeile
+/// rechnet mit 17.
+#[test]
+fn optimize_ueber_die_tabelle_sucht_nur_in_den_freien_zeilen() {
+    // Eine Suche braucht eine positive untere Grenze: `mittel` bekommt `5..30`.
+    let text = format!(
+        "{}question O \"alle\"\n    goal y max\n    optimize Radsatz\n    optimize z\n    find y\nend\n",
+        TEXT.replace(": ..30", ": 5..30")
+    );
+    let m = lies_modell(&text).unwrap();
+    let f = m.fragen().iter().find(|f| f.name() == "O").unwrap();
+    assert!(f.ist_stellbar(), "{:?}", f.hindernisse());
+    let s = f.stellung().unwrap();
+    let geprueft = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+    let liste = s.varianten(&geprueft).unwrap().unwrap().loese();
+    let y = m.groesse_id("y").unwrap();
+    let werte: Vec<Option<f64>> = liste
+        .varianten()
+        .iter()
+        .map(|v| v.ergebnis().ok().and_then(|st| st.wert(y)))
+        .collect();
+    // Die Liste ist nach dem Ziel geordnet: mittel (z bis 30, y = 9000), klein (z bis 40,
+    // y = 8000), gross (setzt z = 17: 17*400).
+    let erwartet = [9000.0, 8000.0, 6800.0];
+    for (w, e) in werte.iter().zip(erwartet) {
+        assert!(w.is_some_and(|w| (w - e).abs() < 1.0), "{werte:?}");
+    }
 }

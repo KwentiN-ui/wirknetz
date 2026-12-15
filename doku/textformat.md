@@ -516,7 +516,11 @@ Spalten folgen aus ihr und sind nicht einzeln setzbar:
 - Ist die Größe einer Formelspalte bekannt und die Zelle der gewählten Zeile eine Zahl (oder
   ein Ausdruck ohne Größen), ist die Frage überbestimmt: Mit fester Zeile meldet die Prüfung
   einen überzähligen Block, unter `range`/`optimize` über die Tabelle steht die Zeile mit
-  dem Grund „überbestimmt“ in der Liste.
+  dem Grund „überbestimmt“ in der Liste. Hat die Spalte keine Formelzelle (nur Zahlen,
+  Streuung, freie Zellen), gilt die Angabe (`known z`, `optimize z`) nur für die Zeilen, die
+  die Größe frei lassen; Zeilen, die sie mit einer Zahl setzen, bleiben in der Liste und
+  rechnen mit ihrem Wert. So lässt sich ein Katalog mit teils freien, teils gesetzten Zellen
+  als Ganzes vergleichen.
 - Im Bild der Ebene gibt es keinen Knoten je Spaltengröße: Die Tabelle ist ein Knoten, Linien
   zu ihren Spaltengrößen enden an ihr (nur die Tabelle hat eine Stelle `@ x, y`).
 - `find` und `goal` auf einer Spaltengröße sowie ihre Prüfungen bleiben erlaubt.
