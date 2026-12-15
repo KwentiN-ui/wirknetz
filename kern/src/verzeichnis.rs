@@ -19,16 +19,16 @@ use crate::ausdruck::{KONSTANTEN, gefaltet, ist_funktionsname, ist_kombinierend}
 use crate::bibliothek::{
     Fehlend, IMPORT, Namen, Quelle, lade_in, loese_auf, ordner_von, zerlege_import,
 };
-use crate::bild::Bildart;
 use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
     Blockart, Fallzeile, erstes_wort, ist_katalogzeile, ist_stuetzpunkt, lies_groesse,
     ohne_kommentar,
 };
+use crate::metadaten::{Anhangsart, Anhangsgang};
 use crate::modell::{Groesse, Modell};
 use crate::quelltext::{Elementart, FUNKTIONEN, Quelltext, RESERVIERT, kopfart, kopfname_stueck};
-use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
+use crate::symbol::platzhalter_der_zeile;
 use crate::textstelle::{Datei, Element, Stelle, Textort};
 use crate::werkzeug::Werkzeugart;
 use crate::zeilenname::{ohne_anfuehrungszeichen, teile, teile_einmal, woerter};
@@ -400,8 +400,8 @@ pub struct Verzeichnis {
     /// Vorkommen darin (ein Eintrag mehr als Einträge, als Ende des letzten).
     nach_eintrag: Vec<usize>,
     ab: Vec<usize>,
-    /// Die Abschnitte `symbol` der gelesenen Datei: Sichtbereich des Bausteins, Zeile von
-    /// `symbol`, Zeile von `end` (fehlt es, die letzte Zeile des Abschnitts).
+    /// Die Blöcke der Bausteine in der gelesenen Datei: Sichtbereich des Bausteins, erste
+    /// und letzte Zeile des Blocks.
     pub(crate) symbole: Vec<(usize, usize, usize)>,
     /// Die Abschnitte `question` der gelesenen Datei: Zeile von `question` und Zeile von `end`
     /// (fehlt es, die letzte Zeile des Abschnitts).
@@ -425,7 +425,12 @@ pub(crate) struct Zeile<'a> {
 
 impl<'a> Zeile<'a> {
     pub(crate) fn neu(nummer: usize, roh: &'a str) -> Self {
-        let inhalt = ohne_kommentar(roh).trim();
+        Self::mit_inhalt(nummer, roh, ohne_kommentar(roh).trim())
+    }
+
+    /// Eine Zeile, deren Inhalt (ein Stück von `roh`) schon ohne Kommentar und ohne den
+    /// Anhang `@ x, y {…}` bestimmt ist.
+    pub(crate) fn mit_inhalt(nummer: usize, roh: &'a str, inhalt: &'a str) -> Self {
         let (wort, rest) = erstes_wort(inhalt);
         Self {
             nummer,
@@ -464,7 +469,9 @@ pub(crate) enum Reihenart {
     Faelle,
     Stufen,
     Kennlinie,
-    /// Im Abschnitt `symbol`, bis zu seinem `end` (eingeschlossen).
+    /// Die erste Zeile des Blocks `{ … }` eines Bausteins.
+    Block,
+    /// Eine weitere Zeile dieses Blocks, bis zur schließenden Klammer.
     Symbol,
     /// Im Abschnitt `question`, bis zu seinem `end` (eingeschlossen).
     Frage,
@@ -479,7 +486,6 @@ impl Reihenart {
             "cases" => Some(Self::Faelle),
             "steps" => Some(Self::Stufen),
             "curve" => Some(Self::Kennlinie),
-            SYMBOL => Some(Self::Symbol),
             FRAGE => Some(Self::Frage),
             w => Werkzeugart::von(w).map(Self::Werkzeug),
         }
@@ -492,9 +498,8 @@ impl Reihenart {
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
-            Self::Symbol | Self::Werkzeug(_) => {
-                !matches!(wort, "component" | crate::anschlussart::CONNECTOR)
-            }
+            Self::Block | Self::Symbol => false,
+            Self::Werkzeug(_) => !matches!(wort, "component" | crate::anschlussart::CONNECTOR),
             Self::Frage => !matches!(wort, "component" | crate::anschlussart::CONNECTOR | FRAGE),
         }
     }
@@ -503,19 +508,26 @@ impl Reihenart {
 /// Die Zeilen eines Texts mit Inhalt; je Zeile, ob sie unter einem Kopf steht.
 pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihenart>)> {
     let mut kopf: Option<Reihenart> = None;
+    let mut anhang = Anhangsgang::default();
     text.lines().enumerate().filter_map(move |(i, roh)| {
-        let zeile = Zeile::neu(i + 1, roh);
+        let (art, inhalt) = anhang.zeile(roh);
+        match art {
+            Anhangsart::Block => {
+                return Some((Zeile::neu(i + 1, roh), Some(Reihenart::Block)));
+            }
+            Anhangsart::Folge => {
+                return Some((Zeile::neu(i + 1, roh), Some(Reihenart::Symbol)));
+            }
+            Anhangsart::Kopf => {}
+        }
+        let zeile = Zeile::mit_inhalt(i + 1, roh, inhalt);
         if zeile.inhalt.is_empty() {
             return None;
         }
         if let Some(art) = kopf
             && art.nimmt(zeile.wort)
         {
-            if matches!(
-                art,
-                Reihenart::Symbol | Reihenart::Frage | Reihenart::Werkzeug(_)
-            ) && zeile.wort == "end"
-            {
+            if matches!(art, Reihenart::Frage | Reihenart::Werkzeug(_)) && zeile.wort == "end" {
                 kopf = None;
             }
             return Some((zeile, Some(art)));
@@ -1001,11 +1013,14 @@ impl Verzeichnis {
                     }
                     continue;
                 }
+                Some(Reihenart::Block) => {
+                    if haupt && let Some(bereich) = aktuell {
+                        self.symbole.push((bereich, z.nummer, z.nummer));
+                    }
+                    continue;
+                }
                 Some(Reihenart::Symbol) => {
-                    if haupt
-                        && z.wort == "end"
-                        && let Some(symbol) = self.symbole.last_mut()
-                    {
+                    if haupt && let Some(symbol) = self.symbole.last_mut() {
                         symbol.2 = z.nummer;
                     }
                     continue;
@@ -1029,19 +1044,6 @@ impl Verzeichnis {
                         let e = self.lege_an(0, name, z.stelle(datei, name), Info::Frage);
                         self.fragen.insert(g, e);
                     }
-                }
-                continue;
-            }
-            // Ein Abschnitt `symbol` ohne `end` reicht bis vor die nächste Zeile außerhalb.
-            if haupt
-                && let Some(symbol) = self.symbole.last_mut()
-                && symbol.2 == usize::MAX
-            {
-                symbol.2 = z.nummer.saturating_sub(1);
-            }
-            if wort == SYMBOL {
-                if haupt && let Some(bereich) = aktuell {
-                    self.symbole.push((bereich, z.nummer, usize::MAX));
                 }
                 continue;
             }
@@ -1517,19 +1519,11 @@ impl Verzeichnis {
                     continue;
                 }
                 Some(Reihenart::Kennlinie) => continue,
-                Some(Reihenart::Symbol) => {
-                    // Der Anschluss eines Platzes und die Größen in den Platzhaltern.
+                Some(Reihenart::Block | Reihenart::Symbol) => {
+                    // Die Größen in den Platzhaltern der Texte im Block.
                     let Some(bereich) = aktuell else { continue };
-                    if z.wort == ANSCHLUSS {
-                        if let Some((name, _)) = z.benannt()
-                            && let Some(e) = self.bildeintrag(bereich, Bildart::Groesse, name)
-                        {
-                            self.vermerke(e, z.stelle(0, name));
-                        }
-                    } else {
-                        for name in platzhalter_der_zeile(z.inhalt) {
-                            self.pfad(bereich, &z, name);
-                        }
+                    for name in platzhalter_der_zeile(z.inhalt) {
+                        self.pfad(bereich, &z, name);
                     }
                     continue;
                 }
@@ -1782,27 +1776,6 @@ impl Verzeichnis {
                 _ => {}
             }
         }
-    }
-
-    /// Der Eintrag des Elements dieser Art und dieses Namens im Sichtbereich (etwa der
-    /// Anschluss eines Platzes im Abschnitt `symbol`).
-    pub(crate) fn bildeintrag(&self, bereich: usize, art: Bildart, name: &str) -> Option<usize> {
-        let b = self.bereiche.get(bereich)?;
-        let name = gefaltet(name);
-        let e = match art {
-            Bildart::Block => *b.bloecke.get(name.as_ref())?,
-            _ => *b.namen.get(name.as_ref())?,
-        };
-        let passt = match (&self.eintraege.get(e)?.info, art) {
-            (Info::Groesse, Bildart::Groesse)
-            | (Info::Teil { .. }, Bildart::Teil)
-            | (Info::Block { .. }, Bildart::Block) => true,
-            (Info::Werkzeug(a), Bildart::Werkzeug(b)) => *a == b,
-            (Info::Auswahl { katalog, .. }, Bildart::Auswahl) => !katalog,
-            (Info::Auswahl { katalog, .. }, Bildart::Katalog) => *katalog,
-            _ => false,
-        };
-        passt.then_some(e)
     }
 
     /// Die Nummern der Vorkommen eines Eintrags, in der Reihenfolge des Texts.

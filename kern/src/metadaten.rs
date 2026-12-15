@@ -158,6 +158,8 @@ pub struct Objekt {
     pub argumente: Vec<Atom>,
     /// Der Block dahinter.
     pub block: Option<Block>,
+    /// Wo das Objekt im Text steht, vom Namen bis zur letzten Klammer.
+    pub spanne: Spanne,
 }
 
 /// Ein Paar `Schlüssel: Wert`.
@@ -307,7 +309,7 @@ fn versatz(text: &str, stueck: &str) -> usize {
 }
 
 /// Erstes `@` oder `{` außerhalb von `"…"`.
-fn anhangsanfang(inhalt: &str) -> Option<usize> {
+pub(crate) fn anhangsanfang(inhalt: &str) -> Option<usize> {
     let mut in_text = false;
     for (i, z) in inhalt.char_indices() {
         match z {
@@ -320,7 +322,7 @@ fn anhangsanfang(inhalt: &str) -> Option<usize> {
 }
 
 /// Tiefe der Klammern `{` und `[` hinter einer Zeile, gegeben die Tiefe davor.
-fn tiefe_nach(zeile: &str, mut tiefe: usize) -> usize {
+pub(crate) fn tiefe_nach(zeile: &str, mut tiefe: usize) -> usize {
     let mut in_text = false;
     for z in zeile.chars() {
         match z {
@@ -331,6 +333,80 @@ fn tiefe_nach(zeile: &str, mut tiefe: usize) -> usize {
         }
     }
     tiefe
+}
+
+/// Wie eine Zeile zum Anhang `@ x, y {…}` steht, Zeile für Zeile gelesen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Anhangsart {
+    /// Eine Zeile mit Kopf (auch leer, ein Kommentar oder eine Leerzeile); `inhalt` ist
+    /// der Kopf ohne Kommentar und Anhang.
+    Kopf,
+    /// Eine Zeile, die mit einem Anhang beginnt, ohne Kopf: der Block eines Behälters.
+    Block,
+    /// Eine Folgezeile eines abgesetzten Anhangs oder Blocks.
+    Folge,
+}
+
+/// Liest Zeilen eines Texts nacheinander und merkt, ob ein abgesetzter Anhang offen ist.
+#[derive(Debug, Default)]
+pub(crate) struct Anhangsgang {
+    tiefe: usize,
+}
+
+impl Anhangsgang {
+    /// Die Art der nächsten Zeile und ihr Inhalt: ohne Kommentar, ohne Anhang, ohne
+    /// Leerraum am Rand (leer bei `Block` und bei `Folge`).
+    pub(crate) fn zeile<'a>(&mut self, roh: &'a str) -> (Anhangsart, &'a str) {
+        let roh = roh.trim_end_matches(['\n', '\r']);
+        let inhalt = ohne_kommentar(roh);
+        if self.tiefe > 0 {
+            if roh.trim().is_empty() {
+                self.tiefe = 0;
+            } else {
+                self.tiefe = tiefe_nach(inhalt, self.tiefe);
+                return (Anhangsart::Folge, "");
+            }
+        }
+        match anhangsanfang(inhalt) {
+            None => (Anhangsart::Kopf, inhalt.trim()),
+            Some(start) => {
+                self.tiefe = tiefe_nach(inhalt.get(start..).unwrap_or_default(), 0);
+                let kopf = inhalt.get(..start).unwrap_or_default().trim();
+                if kopf.is_empty() {
+                    (Anhangsart::Block, "")
+                } else {
+                    (Anhangsart::Kopf, kopf)
+                }
+            }
+        }
+    }
+}
+
+/// Der Anhang der ersten Zeile eines Stücks Text, mit seinen Stellen im Stück.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Anhangsort {
+    /// Byte, an dem der Kopf endet.
+    pub(crate) kopf_ende: usize,
+    /// Byte, an dem der Anhang beginnt.
+    pub(crate) von: usize,
+    /// Byte hinter dem Anhang.
+    pub(crate) bis: usize,
+    /// Der gelesene Anhang.
+    pub(crate) anhang: Anhang,
+}
+
+/// Der Anhang der ersten Zeile mit Inhalt in `text`; `None` ohne Anhang.
+pub(crate) fn erster_anhang(text: &str) -> Option<Anhangsort> {
+    let teil = teile(text).into_iter().next()?;
+    let anhang_text = teil.anhang?;
+    let bis = teil.anhang_von + anhang_text.len();
+    let (anhang, _) = lies_anhang(text, teil.anhang_von, bis);
+    Some(Anhangsort {
+        kopf_ende: teil.kopf_ende,
+        von: teil.anhang_von,
+        bis,
+        anhang,
+    })
 }
 
 /// Teilt einen Text in Kopfzeilen und Blöcke von Behältern, ohne Kommentare und Leerzeilen,
@@ -560,6 +636,7 @@ impl Leser<'_> {
     }
 
     fn objekt(&mut self, befunde: &mut Vec<Befund>) -> Lesen<Objekt> {
+        let von = self.pos;
         let name = self.wort().ok_or(())?;
         self.leerraum();
         if self.peek() != Some('(') {
@@ -590,6 +667,7 @@ impl Leser<'_> {
             name,
             argumente,
             block,
+            spanne: Spanne { von, bis: self.pos },
         })
     }
 
@@ -700,6 +778,8 @@ fn pruefe_schluessel(block: &Block, befunde: &mut Vec<Befund>) {
                     befunde.push(kaputt("yes, no"));
                 }
             }
+            // Der Wert wird dort geprüft, wo er gelesen wird ([`crate::symbol`]).
+            "pin" | "symbol" => {}
             _ => befunde.push(Befund::Unbekannt {
                 schluessel: paar.schluessel.clone(),
                 paar: paar.spanne,
@@ -863,6 +943,10 @@ pub enum MetadatenHinweis {
     AnhangUnlesbar,
     /// Ein Behälter hat schon einen Block; weitere zählen nicht.
     ZweiterBlock,
+    /// `pin` steht an einer Zeile, die kein `port` in einem Baustein ist.
+    PinOhnePort,
+    /// `symbol` steht nicht im Block eines Bausteins.
+    SymbolOhneBaustein,
 }
 
 impl fmt::Display for MetadatenHinweis {
@@ -908,12 +992,22 @@ impl fmt::Display for MetadatenHinweis {
                 "Ein Behälter trägt höchstens einen eigenen Block; dieser zählt nicht",
                 "a container carries at most one block of its own; this one does not count"
             ),
+            Self::PinOhnePort => schreibe!(
+                f,
+                "`pin` gehört an die Zeile eines `port` in einem Baustein; hier ändert es nichts",
+                "`pin` belongs on the line of a `port` in a component; here it changes nothing"
+            ),
+            Self::SymbolOhneBaustein => schreibe!(
+                f,
+                "`symbol` gehört in den Block eines Bausteins; hier ändert es nichts",
+                "`symbol` belongs in the block of a component; here it changes nothing"
+            ),
         }
     }
 }
 
 /// Die Stelle eines Stücks der Datei; über mehrere Zeilen nur die erste.
-fn stelle_von(text: &str, karten: &Karten<'_>, von: usize, bis: usize) -> Stelle {
+pub(crate) fn stelle_von(text: &str, karten: &Karten<'_>, von: usize, bis: usize) -> Stelle {
     let stueck = text.get(von..bis).unwrap_or_default();
     let erste = stueck.split('\n').next().unwrap_or_default();
     karten.stelle(erste)
@@ -1080,12 +1174,38 @@ fn ist_knoten(wort: &str) -> bool {
 
 /// Zeilen, die bis `end` reichen.
 fn eroeffnet_abschnitt(wort: &str) -> bool {
-    matches!(wort, "component" | "connector" | "symbol" | "question")
+    matches!(wort, "component" | "connector" | "question")
         || crate::werkzeug::woerter().any(|w| w == wort)
+}
+
+/// Hinweise für `pin` und `symbol` an der falschen Stelle, mit Korrektur „entfernen“.
+fn fehlplatziert(
+    text: &str,
+    karten: &Karten<'_>,
+    block: &Block,
+    pin_erlaubt: bool,
+    symbol_erlaubt: bool,
+    hinweise: &mut Vec<Hinweis>,
+) {
+    for paar in &block.paare {
+        let meldung = match paar.schluessel.as_str() {
+            "pin" if !pin_erlaubt => MetadatenHinweis::PinOhnePort,
+            "symbol" if !symbol_erlaubt => MetadatenHinweis::SymbolOhneBaustein,
+            _ => continue,
+        };
+        hinweise.push(Hinweis {
+            stelle: stelle_von(text, karten, paar.spanne.von, paar.spanne.bis),
+            ursache: Hinweisursache::Metadaten {
+                meldung,
+                aenderung: entferne_paar(text, karten, paar.spanne),
+            },
+        });
+    }
 }
 
 /// Liest Platz und Metadaten der gelesenen Datei: Fehler an Zeilen ohne Knoten, Hinweise
 /// zu allem anderen.
+#[expect(clippy::too_many_lines, reason = "ein Schritt je Art von Metadaten")]
 pub(crate) fn lies_metadaten(
     text: &str,
     karten: &Karten<'_>,
@@ -1130,6 +1250,15 @@ pub(crate) fn lies_metadaten(
             for b in befunde {
                 hinweise.push(hinweis_aus(text, karten, b, bis, teil.kopf_ende));
             }
+            let im_baustein = stapel.last().is_some_and(|(w, _)| w == "component");
+            fehlplatziert(
+                text,
+                karten,
+                &anhang.block,
+                false,
+                im_baustein,
+                &mut hinweise,
+            );
             if metadaten.behaelter.iter().any(|b| b.behaelter == eigner) {
                 hinweise.push(Hinweis {
                     stelle: stelle_von(text, karten, teil.anhang_von, bis),
@@ -1168,6 +1297,15 @@ pub(crate) fn lies_metadaten(
         for b in befunde {
             hinweise.push(hinweis_aus(text, karten, b, bis, teil.kopf_ende));
         }
+        let pin_erlaubt = wort == "port" && stapel.last().is_some_and(|(w, _)| w == "component");
+        fehlplatziert(
+            text,
+            karten,
+            &anhang.block,
+            pin_erlaubt,
+            false,
+            &mut hinweise,
+        );
         metadaten.knoten.push(KnotenAnhang {
             zeile: teil.nummer,
             wort: wort.to_owned(),

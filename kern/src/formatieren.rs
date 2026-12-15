@@ -13,17 +13,17 @@
 //! - Höchstens eine Leerzeile hintereinander, keine am Anfang und am Ende; kein Leerraum
 //!   am Zeilenende; die Datei endet mit genau einem Zeilenende.
 //!
-//! - Der Abschnitt `symbol` steht am Ende seines Bausteins vor `end`, die
-//!   Wörter der Formen in einer Spalte, die Plätze der Anschlüsse in einer eigenen; der
-//!   Inhalt eines Texts bleibt zeichengenau.
+//! - Der Block `{ … }` eines Bausteins steht am Ende des Bausteins vor `end`, eingerückt nach
+//!   der Tiefe seiner Klammern, mit einem Leerzeichen hinter `,`, `;` und `:` und keinem
+//!   innen an den Klammern; der Inhalt eines Texts bleibt zeichengenau. Der Anhang
+//!   `@ x, y {…}` einer Kopfzeile steht zwei Leerzeichen hinter ihrem Inhalt.
 //!
 //! - Im Abschnitt `question` stehen die Wörter der Zeilen in einer Spalte, dahinter der Rest
 //!   mit dem Leerraum der Regeln; die Zeilen unter `cases`, `steps` und `curve`
 //!   stehen wie im Modell in Spalten, eine Ebene tiefer. Der
 //!   Abschnitt bleibt, wo er steht, und seine Zeilen in ihrer Reihenfolge.
 //!
-//! Erhalten bleiben die Reihenfolge der Stücke (bis auf einen versetzten Abschnitt
-//! `symbol`), jeder Kommentar, die Art der Zeilenenden,
+//! Erhalten bleiben die Reihenfolge der Stücke (bis auf einen versetzten Block), jeder Kommentar, die Art der Zeilenenden,
 //! die Schreibweise von Namen, Zahlen und
 //! Formeln bis auf den Leerraum. Ein Stück mit eigenem Lesefehler bleibt zeichengenau
 //! stehen. Das gelesene Modell ist vor und nach dem Formatieren dasselbe.
@@ -32,7 +32,6 @@ use crate::ausdruck::ist_kombinierend;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort, zielrichtung};
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
 use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
-use crate::symbol::{ANSCHLUSS, SYMBOL};
 use crate::textstelle::{Datei, Textort, Textspanne};
 use crate::zeilenname;
 
@@ -241,12 +240,8 @@ impl Quelltext {
             if dahinter.is_empty() {
                 continue;
             }
-            // Über einen Abschnitt mit Lesefehler (etwa einen zweiten) wandert nichts: Die
-            // Abschnitte tauschten sonst ihren Platz.
-            if dahinter
-                .iter()
-                .any(|i| art(*i) == Some(Elementart::Symbol) && !heil(*i))
-            {
+            // Über einen zweiten Block wandert nichts: Die Blöcke tauschten sonst ihren Platz.
+            if dahinter.iter().any(|i| art(*i) == Some(Elementart::Symbol)) {
                 continue;
             }
             let Some(text) = neu.get_mut(p).map(std::mem::take) else {
@@ -596,71 +591,77 @@ fn eintraege(text: &str) -> Vec<String> {
     zeilenname::teile(text, ',').map(zeilenname_form).collect()
 }
 
-/// Die Form eines Abschnitts `symbol`: Kopfzeile, die Formen mit ihrem Wort in einer
-/// Spalte und den Zahlen dahinter, die Plätze der Anschlüsse mit Name und Doppelpunkt in
-/// einer eigenen Spalte, `end`. Der Inhalt eines Texts bleibt zeichengenau.
-fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'a str>) -> Form {
-    // Je Zeile: Kopf, Rest, Kommentar, ob sie ein Platz ist; `None` für Kommentarzeilen.
-    let mut fertig = vec![Zeile::ganz(0, woerter(kopf), kommentar)];
-    let mut inhalte: Vec<(usize, String, String, bool)> = Vec::new();
-    let mut davor_leer = false;
-    for zeile in zeilen {
+/// Der Leerraum der Regeln in einer Zeile mit Metadaten oder einem Eintrag
+/// `name(Argumente)`: keiner vor `,`, `;` und `:` und innen an runden Klammern, einer
+/// dahinter. Texte in `"…"` bleiben zeichengenau.
+fn metadatenraum(zeile: &str) -> String {
+    let mut aus = String::with_capacity(zeile.len());
+    let mut in_text = false;
+    let mut chars = zeile.chars().peekable();
+    while let Some(z) = chars.next() {
+        if z == '"' {
+            in_text = !in_text;
+            aus.push(z);
+            continue;
+        }
+        if in_text {
+            aus.push(z);
+            continue;
+        }
+        match z {
+            ' ' | '\t' => {
+                while chars.peek().is_some_and(|n| *n == ' ' || *n == '\t') {
+                    chars.next();
+                }
+                let naechst = chars.peek().copied();
+                let nach_klammer = aus.ends_with(['(', '[', '{']) || aus.is_empty();
+                if !matches!(naechst, None | Some(',' | ';' | ':' | ')' | ']' | '}'))
+                    && !nach_klammer
+                    && !aus.ends_with([' '])
+                {
+                    aus.push(' ');
+                }
+            }
+            ',' | ';' | ':' => {
+                aus.push(z);
+                while chars.peek().is_some_and(|n| *n == ' ' || *n == '\t') {
+                    chars.next();
+                }
+                if chars.peek().is_some_and(|n| !matches!(n, ')' | ']' | '}')) {
+                    aus.push(' ');
+                }
+            }
+            _ => aus.push(z),
+        }
+    }
+    aus.trim_end().to_owned()
+}
+
+/// Die Form des Blocks `{ … }` eines Bausteins: die Zeilen eingerückt nach der Tiefe der
+/// Klammern, der Leerraum der Regeln ([`metadatenraum`]), Kommentare bleiben.
+fn forme_block(text: &str) -> Form {
+    let mut fertig = Vec::new();
+    let mut tiefe = 0_usize;
+    for zeile in text.split_inclusive('\n') {
         let (inhalt, kommentar) = teile(zeile);
         if inhalt.is_empty() {
-            if kommentar.is_empty() && davor_leer {
-                continue;
+            if !kommentar.is_empty() {
+                fertig.push(Zeile::kommentar(tiefe, kommentar));
             }
-            davor_leer = kommentar.is_empty();
-            fertig.push(Zeile::kommentar(1, kommentar));
             continue;
         }
-        davor_leer = false;
-        let (wort, rest) = erstes_wort(inhalt);
-        if wort == "end" {
-            fertig.push(Zeile::ganz(0, woerter(inhalt), kommentar));
-            continue;
-        }
-        let (kopf, rest, platz) = if wort == ANSCHLUSS {
-            let Some((name, ort)) = rest.split_once(':') else {
-                return Form::Wie;
-            };
-            (
-                format!("{wort} {}:", woerter(name)),
-                eintraege(ort).join(", "),
-                true,
-            )
-        } else {
-            // Zahlen vor dem Inhalt eines Texts; der Inhalt selbst bleibt.
-            let (zahlen, text) = match rest.find('"') {
-                Some(stelle) => rest.split_at(stelle),
-                None => (rest, ""),
-            };
-            let zahlen = eintraege(zahlen).join(", ");
-            let rest = match (zahlen.is_empty(), text.is_empty()) {
-                (_, true) => zahlen,
-                (true, false) => text.to_owned(),
-                (false, false) => format!("{zahlen} {text}"),
-            };
-            (wort.to_owned(), rest, false)
-        };
-        inhalte.push((fertig.len(), kopf, rest, platz));
-        fertig.push(Zeile::ganz(1, String::new(), kommentar));
+        let davor = tiefe;
+        tiefe = crate::metadaten::tiefe_nach(inhalt, tiefe);
+        // Eine Zeile, die mit schließenden Klammern beginnt, steht eine Stufe höher.
+        let schliessend = inhalt
+            .chars()
+            .take_while(|z| matches!(z, '}' | ']'))
+            .count();
+        let eigene = davor.saturating_sub(schliessend);
+        fertig.push(Zeile::ganz(eigene, metadatenraum(inhalt), kommentar));
     }
-    for platz in [false, true] {
-        let breite = inhalte
-            .iter()
-            .filter(|(_, _, _, p)| *p == platz)
-            .map(|(_, kopf, _, _)| zeichen(kopf))
-            .max()
-            .unwrap_or(0);
-        for (nummer, kopf, rest, _) in inhalte.iter().filter(|(_, _, _, p)| *p == platz) {
-            let mut text = String::with_capacity(breite + rest.len() + 1);
-            spalte(&mut text, kopf, breite, 1);
-            text.push_str(rest);
-            if let Some(zeile) = fertig.get_mut(*nummer) {
-                text.trim_end().clone_into(&mut zeile.kopf);
-            }
-        }
+    if tiefe != 0 {
+        return Form::Wie;
     }
     Form::Zeilen(fertig)
 }
@@ -828,8 +829,81 @@ fn forme_frage<'a>(
     Form::Zeilen(fertig)
 }
 
+/// Hängt den Anhang `@ x, y {…}` der Kopfzeile an die erste Zeile der Form, zwei
+/// Leerzeichen hinter den Inhalt.
+fn mit_anhang(form: Form, anhang: &str) -> Form {
+    let neu = metadatenraum(anhang);
+    let haenge = |text: &mut String| {
+        if !text.is_empty() {
+            text.push_str("  ");
+        }
+        text.push_str(&neu);
+    };
+    match form {
+        Form::Groesse(mut spalten, kommentar) => {
+            haenge(&mut spalten[5]);
+            Form::Groesse(spalten, kommentar)
+        }
+        Form::Block(mut zeile) => {
+            match zeile.zellen.last_mut() {
+                Some(letzte) => haenge(letzte),
+                None => haenge(&mut zeile.kopf),
+            }
+            Form::Block(zeile)
+        }
+        Form::Messung(mut zeile) => {
+            match zeile.zellen.last_mut() {
+                Some(letzte) => haenge(letzte),
+                None => haenge(&mut zeile.kopf),
+            }
+            Form::Messung(zeile)
+        }
+        Form::Zeilen(mut zeilen) => {
+            if let Some(zeile) = zeilen.first_mut() {
+                match zeile.zellen.last_mut() {
+                    Some(zelle) => haenge(zelle),
+                    None => haenge(&mut zeile.kopf),
+                }
+            }
+            Form::Zeilen(zeilen)
+        }
+        Form::Leer | Form::Wie => form,
+    }
+}
+
 /// Bestimmt die Form eines Elements aus seinem Text.
 fn forme(text: &str) -> Form {
+    let Some(erste) = text.split_inclusive('\n').next() else {
+        return Form::Wie;
+    };
+    let (voll, _) = teile(erste);
+    if voll.starts_with('{') {
+        return forme_block(text);
+    }
+    // Der Anhang einer Kopfzeile; einer über mehrere Zeilen bleibt, wie er ist.
+    let Some(anfang) = crate::metadaten::anhangsanfang(voll) else {
+        return forme_ohne_anhang(text);
+    };
+    let schwanz = voll.get(anfang..).unwrap_or_default();
+    if crate::metadaten::tiefe_nach(schwanz, 0) != 0 || text.split_inclusive('\n').nth(1).is_some()
+    {
+        return Form::Wie;
+    }
+    // Die Zeile ohne ihren Anhang formen und ihn wieder anhängen.
+    let kopf = voll.get(..anfang).unwrap_or_default().trim_end();
+    let kommentar = erste
+        .get(ohne_kommentar(erste.trim_end_matches(['\n', '\r'])).len()..)
+        .unwrap_or_default()
+        .trim_end();
+    let ohne = format!(
+        "{kopf}{kommentar_sep}{kommentar}\n",
+        kommentar_sep = if kommentar.is_empty() { "" } else { "  " }
+    );
+    mit_anhang(forme_ohne_anhang(&ohne), schwanz)
+}
+
+/// Bestimmt die Form eines Elements aus seinem Text, ohne Anhang an der Kopfzeile.
+fn forme_ohne_anhang(text: &str) -> Form {
     let mut zeilen = text.split_inclusive('\n');
     let Some(erste) = zeilen.next() else {
         return Form::Wie;
@@ -899,7 +973,6 @@ fn forme(text: &str) -> Form {
             }
             _ => Form::Wie,
         },
-        SYMBOL => forme_symbol(inhalt, kommentar, zeilen),
         FRAGE => forme_frage(wort, rest, kommentar, zeilen),
         w if crate::werkzeug::Werkzeugart::von(w).is_some() => {
             forme_werkzeug(wort, rest, kommentar, zeilen)

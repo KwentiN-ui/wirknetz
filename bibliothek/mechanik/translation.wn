@@ -15,21 +15,22 @@ end
 # de: Fester Punkt an der Lage s0. Nimmt jede Kraft auf (Lagerkraft = a.F).
 # en: Fixed point at position s0. Takes up any force (support force = a.F).
 component Fixed
-    port a: Flange de "Anschluss" en "connector"
+    port a: Flange de "Anschluss" en "connector"  {pin: 100, 0}
     quantity s0 [mm] de "Lage" en "position"
     block Position: a.s = s0
 
     point Example: s0 = 0[mm]
 
-    symbol
-        line -40, -40, -40, 40
-        line -40, -30, -60, -10
-        line -40, 0, -60, 20
-        line -40, 30, -60, 50
-        line -40, 0, 100, 0
-        text 20, -50, 16 "{name}"
-        port a: 100, 0
-    end
+    {
+        symbol: [
+            line(-40, -40, -40, 40)
+            line(-40, -30, -60, -10)
+            line(-40, 0, -60, 20)
+            line(-40, 30, -60, 50)
+            line(-40, 0, 100, 0)
+            text(20, -50, 16, "{name}")
+        ]
+    }
 end
 
 # de: Lineare Feder: Die Kraft wächst mit der Längung b.s − a.s. Masselos.
@@ -37,42 +38,43 @@ end
 # en: Linear spring: the force grows with the elongation b.s − a.s. Massless.
 # en: Source: Gross/Hauger/Schröder/Wall, Engineering Mechanics 1.
 component Spring
-    port a: Flange de "linkes Ende" en "left end"
-    port b: Flange de "rechtes Ende" en "right end"
+    port a: Flange de "linkes Ende" en "left end"  {pin: -100, 0}
+    port b: Flange de "rechtes Ende" en "right end"  {pin: 100, 0}
     quantity c [N/mm] 0.. de "Federrate" en "spring rate"
     block Balance: a.F + b.F = 0
     block Hooke:   b.F = c*(b.s - a.s)
 
     point Example: c = 1[N/mm]
 
-    symbol
-        polygon -60, 0, -45, -15, -30, 15, -15, -15, 0, 15, 15, -15, 30, 15, 45, -15, 60, 0
-        line -100, 0, -60, 0
-        line 60, 0, 100, 0
-        text 0, -35, 16 "{name}"
-        text 0, 35, 14 "c = {c}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            polygon(-60, 0, -45, -15, -30, 15, -15, -15, 0, 15, 15, -15, 30, 15, 45, -15, 60, 0)
+            line(-100, 0, -60, 0)
+            line(60, 0, 100, 0)
+            text(0, -35, 16, "{name}")
+            text(0, 35, 14, "c = {c}")
+        ]
+    }
 end
 
 # de: Äußere Kraft F am Anschluss, positiv in Richtung +s.
 # en: External force F at the connector, positive in the +s direction.
 component Force
-    port a: Flange de "Angriffspunkt" en "point of application"
+    port a: Flange de "Angriffspunkt" en "point of application"  {pin: -100, 0}
     quantity F [N] de "Kraft, positiv in Richtung +s" en "force, positive in the +s direction"
     block Load: a.F = -F
 
     point Example: F = 100[N]
 
-    symbol
-        line -100, 0, -60, 0
-        line -60, 0, 40, 0
-        polygon 40, -12, 70, 0, 40, 12 filled
-        text 0, -30, 16 "{name}"
-        text 0, 30, 14 "F = {F}"
-        port a: -100, 0
-    end
+    {
+        symbol: [
+            line(-100, 0, -60, 0)
+            line(-60, 0, 40, 0)
+            polygon(40, -12, 70, 0, 40, 12, filled)
+            text(0, -30, 16, "{name}")
+            text(0, 30, 14, "F = {F}")
+        ]
+    }
 end
 
 # de: Elastischer Zug-Druck-Stab: Federrate c = E A / L, Normalspannung sig = F/A.
@@ -80,8 +82,8 @@ end
 # en: Elastic tension-compression rod: spring rate c = E A / L, normal stress sig = F/A.
 # en: Linear elastic, without buckling (check buckling separately). Source: Roloff/Matek chapter 3.
 component Rod
-    port a: Flange de "linkes Ende" en "left end"
-    port b: Flange de "rechtes Ende" en "right end"
+    port a: Flange de "linkes Ende" en "left end"  {pin: -100, 0}
+    port b: Flange de "rechtes Ende" en "right end"  {pin: 100, 0}
     quantity E   [GPa] 0.. de "Elastizitätsmodul" en "Young's modulus"
     quantity A   [mm^2] 0.. de "Querschnittsfläche" en "cross-section area"
     quantity L   [mm] 0.. de "Länge" en "length"
@@ -92,15 +94,15 @@ component Rod
 
     point Example: E = 210[GPa], A = 100[mm^2], L = 1000[mm]
 
-    symbol
-        rect -70, -8, 70, 8 filled
-        line -100, 0, -70, 0
-        line 70, 0, 100, 0
-        text 0, -30, 16 "{name}"
-        text 0, 30, 14 "sig = {sig}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            rect(-70, -8, 70, 8, filled)
+            line(-100, 0, -70, 0)
+            line(70, 0, 100, 0)
+            text(0, -30, 16, "{name}")
+            text(0, 30, 14, "sig = {sig}")
+        ]
+    }
 end
 
 # de: Masse: Newton m s'' = F mit der Kraft, die am Anschluss in sie hineinwirkt. Ein
@@ -112,7 +114,7 @@ end
 # en: it rests and takes up no force. Source: Gross/Hauger/Schröder/Wall, Engineering
 # en: Mechanics 3.
 component Mass
-    port a: Flange de "Anschluss" en "connector"
+    port a: Flange de "Anschluss" en "connector"  {pin: -100, 0}
     quantity m   [kg] 0.. de "Masse" en "mass"
     quantity s_0 [mm]    de "Anfangsweg" en "initial position"
     quantity v_0 [m/s]   de "Anfangsgeschwindigkeit" en "initial velocity"
@@ -122,13 +124,14 @@ component Mass
 
     point Example: m = 1[kg], s_0 = 0[mm], v_0 = 0[m/s]
 
-    symbol
-        rect -40, -40, 40, 40 filled
-        line -100, 0, -40, 0
-        text 0, -55, 16 "{name}"
-        text 0, 60, 14 "m = {m}"
-        port a: -100, 0
-    end
+    {
+        symbol: [
+            rect(-40, -40, 40, 40, filled)
+            line(-100, 0, -40, 0)
+            text(0, -55, 16, "{name}")
+            text(0, 60, 14, "m = {m}")
+        ]
+    }
 end
 
 # de: Viskoser Dämpfer: Die Kraft wächst mit der Geschwindigkeit der Längung,
@@ -136,44 +139,45 @@ end
 # en: Viscous damper: the force grows with the rate of elongation, F = d (b.s' − a.s').
 # en: Massless; without a span it transmits no force.
 component Damper
-    port a: Flange de "linkes Ende" en "left end"
-    port b: Flange de "rechtes Ende" en "right end"
+    port a: Flange de "linkes Ende" en "left end"  {pin: -100, 0}
+    port b: Flange de "rechtes Ende" en "right end"  {pin: 100, 0}
     quantity d [N*s/m] 0.. de "Dämpfungskonstante" en "damping coefficient"
     block Balance: a.F + b.F = 0
     block Damping: b.F = d*(der(b.s) - der(a.s))
 
     point Example: d = 10[N*s/m]
 
-    symbol
-        line -100, 0, -20, 0
-        line -20, -20, -20, 20
-        line -40, -25, 30, -25
-        line -40, 25, 30, 25
-        line 30, -25, 30, 25
-        line 30, 0, 100, 0
-        text 0, -45, 16 "{name}"
-        text 0, 48, 14 "d = {d}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            line(-100, 0, -20, 0)
+            line(-20, -20, -20, 20)
+            line(-40, -25, 30, -25)
+            line(-40, 25, 30, 25)
+            line(30, -25, 30, 25)
+            line(30, 0, 100, 0)
+            text(0, -45, 16, "{name}")
+            text(0, 48, 14, "d = {d}")
+        ]
+    }
 end
 
 # de: Wegmesser: misst den Weg s des Knotens. Ideal: nimmt keine Kraft auf.
 # en: Position sensor: measures the position s of the node. Ideal: takes up no force.
 component PositionSensor
-    port a: Flange de "Messpunkt" en "measuring point"
+    port a: Flange de "Messpunkt" en "measuring point"  {pin: -100, 0}
     quantity s(Time) [mm] de "gemessener Weg" en "measured position"
     block NoForce: a.F = 0
     block Measure: s = a.s
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        text 0, 6, 22 "s"
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "s = {s}"
-        port a: -100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            text(0, 6, 22, "s")
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "s = {s}")
+        ]
+    }
 end
 
 # de: Abstandsmesser: misst den Abstand d = b.s − a.s zwischen zwei Knoten, etwa die Längung
@@ -181,23 +185,23 @@ end
 # en: Relative position sensor: measures the distance d = b.s − a.s between two nodes, such as
 # en: the elongation of a part. Ideal: takes up no force.
 component RelativePositionSensor
-    port a: Flange de "erster Messpunkt" en "first measuring point"
-    port b: Flange de "zweiter Messpunkt" en "second measuring point"
+    port a: Flange de "erster Messpunkt" en "first measuring point"  {pin: -100, 0}
+    port b: Flange de "zweiter Messpunkt" en "second measuring point"  {pin: 100, 0}
     quantity d(Time) [mm] de "gemessener Abstand b.s − a.s" en "measured distance b.s − a.s"
     block NoForceA: a.F = 0
     block NoForceB: b.F = 0
     block Measure:  d = b.s - a.s
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        line 35, 0, 100, 0
-        text 0, 6, 22 "Δs"
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "d = {d}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            line(35, 0, 100, 0)
+            text(0, 6, 22, "Δs")
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "d = {d}")
+        ]
+    }
 end
 
 # de: Kraftmesser: liegt in Reihe im Kraftfluss und misst die durchgeleitete Kraft F, Zug
@@ -205,23 +209,23 @@ end
 # en: Force sensor: sits in series in the load path and measures the transmitted force F,
 # en: tension positive (as for the rod). Ideal: rigid, a.s = b.s.
 component ForceSensor
-    port a: Flange de "linkes Ende" en "left end"
-    port b: Flange de "rechtes Ende" en "right end"
+    port a: Flange de "linkes Ende" en "left end"  {pin: -100, 0}
+    port b: Flange de "rechtes Ende" en "right end"  {pin: 100, 0}
     quantity F(Time) [N] de "gemessene Kraft, Zug positiv" en "measured force, tension positive"
     block Balance: a.F + b.F = 0
     block Rigid:   a.s = b.s
     block Measure: F = b.F
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        line 35, 0, 100, 0
-        text 0, 6, 22 "F"
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "F = {F}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            line(35, 0, 100, 0)
+            text(0, 6, 22, "F")
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "F = {F}")
+        ]
+    }
 end
 
 # Beispiel: Federnetz mit Parallelzweig. Ein Stahlstab hängt am festen Punkt, daran die Feder

@@ -1,6 +1,7 @@
-//! M22 Teil 3: der Abschnitt `symbol` eines Bausteins. Der Kern liest die Formen und die
-//! Plätze der Anschlüsse, reicht sie durch und ändert sie am Quelltext; an der Rechnung
-//! ändert das Symbol nichts.
+//! M2: das Symbol eines Bausteins in den Metadaten (Auflistung `symbol` im Block des
+//! Bausteins, `pin` an den `port`-Zeilen). Der Kern liest die Formen und die Plätze der
+//! Anschlüsse, reicht sie durch und ändert sie am Quelltext; an der Rechnung ändert das
+//! Symbol nichts.
 #![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
 
 use std::collections::BTreeMap;
@@ -9,6 +10,7 @@ use std::time::Instant;
 
 use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::gliederung::Eintragsart;
+use wirknetz_kern::metadaten::MetadatenHinweis;
 use wirknetz_kern::quelltext::{
     Aenderungsfehler, Elementart, Quelltext, Reihung, Umbaunamen, Umbenennung,
 };
@@ -26,18 +28,21 @@ const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
 const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 const MIT_NUTZE: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn");
 
-/// Das Symbol aus dem Auftrag, mit Größen der Stufe.
-const SYMBOL: &str = "    symbol
-        rect    -100, -60, 100, 60
-        ellipse -30, 0, 40, 40
-        line    -100, 0, -70, 0
-        polygon 60, -20, 90, 0, 60, 20 filled
-        text    0, -80, 14 \"{name}\"
-        text    0, 80, 10 \"u = {u}\"
-        port T: -100, 0
-        port n: 100, 0
-    end
+/// Das Symbol aus dem Auftrag, mit Größen der Stufe: der Block des Bausteins.
+const SYMBOL: &str = "    {
+        symbol: [
+            rect(-100, -60, 100, 60)
+            ellipse(-30, 0, 40, 40)
+            line(-100, 0, -70, 0)
+            polygon(60, -20, 90, 0, 60, 20, filled)
+            text(0, -80, 14, \"{name}\")
+            text(0, 80, 10, \"u = {u}\")
+        ]
+    }
 ";
+
+/// Die Plätze der beiden Anschlüsse, die das Symbol nennt.
+const PLAETZE: [(&str, &str); 2] = [("T", "-100, 0"), ("n", "100, 0")];
 
 fn p(x: i32, y: i32) -> Feldpunkt {
     Feldpunkt::neu(x, y).unwrap()
@@ -84,9 +89,8 @@ fn formen() -> Vec<Form> {
 /// Was die Kette von außen an der Stufe benutzt, dazu das Drehmoment: die Anschlüsse.
 const ANSCHLUESSE: [&str; 8] = ["T", "n", "alpha", "KA", "ZE", "sigHzul", "x_max", "u"];
 
-/// Ein Text mit dem Baustein `Stufe`, in dem [`ANSCHLUESSE`] Anschlüsse sind und vor
-/// `ende` der Abschnitt `abschnitt` steht.
-fn mit_symbol(vorlage: &str, abschnitt: &str) -> String {
+/// Ein Text mit dem Baustein `Stufe`, in dem [`ANSCHLUESSE`] Anschlüsse sind, ohne Symbol.
+fn ohne_symbol(vorlage: &str) -> String {
     let mut text = vorlage.to_owned();
     for name in ANSCHLUESSE {
         let alt = format!("    quantity {name} ");
@@ -94,8 +98,48 @@ fn mit_symbol(vorlage: &str, abschnitt: &str) -> String {
         assert!(text.contains(&alt) || text.contains(&neu), "{name}");
         text = text.replace(&alt, &neu);
     }
+    text
+}
+
+/// Wie [`ohne_symbol`], mit den Plätzen von `T` und `n` und `block` vor `end`, durch eine
+/// Leerzeile abgesetzt. Ohne Block gibt es auch keine Plätze.
+fn mit_symbol(vorlage: &str, block: &str) -> String {
+    let text = ohne_symbol(vorlage);
+    if block.is_empty() {
+        return text;
+    }
+    mit_plaetzen(&text, &PLAETZE, block)
+}
+
+/// Setzt `pin` an die Zeilen der Anschlüsse und `block` vor das `end` des Bausteins.
+fn mit_plaetzen(text: &str, plaetze: &[(&str, &str)], block: &str) -> String {
+    let mut text = text.to_owned();
+    for (name, ort) in plaetze {
+        let kopf = format!("    port {name} ");
+        let zeile = text
+            .lines()
+            .find(|z| z.starts_with(&kopf))
+            .unwrap()
+            .to_owned();
+        text = text.replace(&zeile, &format!("{zeile}  {{pin: {ort}}}"));
+    }
     let ende = text.find("\nend\n").unwrap() + 1;
-    format!("{}{abschnitt}{}", &text[..ende], &text[ende..])
+    let abstand = if text[..ende].ends_with("\n\n") {
+        ""
+    } else {
+        "\n"
+    };
+    format!("{}{abstand}{block}{}", &text[..ende], &text[ende..])
+}
+
+/// Ein Block mit den Einträgen `zeilen` in der Auflistung.
+fn block(zeilen: &[&str]) -> String {
+    let mut aus = String::from("    {\n        symbol: [\n");
+    for z in zeilen {
+        writeln!(aus, "            {z}").unwrap();
+    }
+    aus.push_str("        ]\n    }\n");
+    aus
 }
 
 fn heil(text: &str) -> Modell {
@@ -143,12 +187,14 @@ fn symbol_der_stufe_wird_gelesen_geteilt_und_aendert_nichts() {
     let symbol = stufe.symbol();
     let gelesene: Vec<Form> = symbol.formen().iter().map(|f| f.form.clone()).collect();
     assert_eq!(gelesene, formen());
-    // Die Stelle jeder Form ist ihre Zeile.
-    let zeile_symbol = text.lines().position(|z| z.trim() == "symbol").unwrap() + 1;
+    // Die Stelle jeder Form ist ihr Eintrag.
+    let zeile_symbol = text.lines().position(|z| z.trim() == "symbol: [").unwrap() + 1;
     assert_eq!(symbol.formen()[0].stelle.zeile, zeile_symbol + 1);
-    assert_eq!(symbol.formen()[0].stelle.spalte, 9);
-    assert_eq!(symbol.abschnitt().unwrap().zeilen.erste, zeile_symbol);
-    assert_eq!(symbol.abschnitt().unwrap().zeilen.letzte, zeile_symbol + 9);
+    assert_eq!(symbol.formen()[0].stelle.spalte, 13);
+    assert_eq!(
+        symbol.formen()[0].stelle.laenge,
+        "rect(-100, -60, 100, 60)".len()
+    );
     // Die Plätze tragen die Kennung des Anschlusses in der Beschreibung.
     let netz = stufe.beschreibung();
     let plaetze: Vec<_> = symbol
@@ -197,21 +243,20 @@ fn symbol_der_stufe_wird_gelesen_geteilt_und_aendert_nichts() {
         .unwrap();
     assert_eq!(stufe.symbol().formen().len(), 6);
     assert_eq!(stufe.symbol().plaetze().len(), 2);
-    assert_eq!(stufe.symbol().abschnitt().unwrap().datei, stufe.datei());
+    assert_eq!(stufe.symbol().formen()[0].stelle.datei.nummer(), 1);
 }
 
 #[test]
 fn lesefehler_und_hinweise_lassen_den_baustein_lesbar() {
-    // Drei unlesbare Zeilen: je ein Lesefehler mit Stelle; der Baustein bleibt.
-    let abschnitt = "    symbol
-        rect -100, -60, 100, 60
-        bogen 0, 0, 10
-        ellipse 120, 0, 40, 40
-        text 0, 0, 10 ohne
-    end
-";
-    let text = mit_symbol(KETTE, abschnitt);
-    let zeile = text.lines().position(|z| z.trim() == "symbol").unwrap() + 1;
+    // Drei unlesbare Einträge: je ein Lesefehler mit Stelle; der Baustein bleibt.
+    let eintraege = [
+        "rect(-100, -60, 100, 60)",
+        "bogen(0, 0, 10)",
+        "ellipse(120, 0, 40, 40)",
+        "text(0, 0, 10, ohne)",
+    ];
+    let text = mit_symbol(KETTE, &block(&eintraege));
+    let zeile = text.lines().position(|z| z.trim() == "symbol: [").unwrap() + 1;
     let gelesen = lies_modell_alles(&text);
     let fehler: Vec<_> = gelesen
         .fehler
@@ -230,19 +275,24 @@ fn lesefehler_und_hinweise_lassen_den_baustein_lesbar() {
         [
             (
                 2,
-                9,
-                5,
+                13,
+                eintraege[1].len(),
                 &LeseUrsache::Symbol(SymbolFehler::UnbekannteForm {
                     wort: "bogen".into()
                 })
             ),
             (
                 3,
-                17,
-                3,
+                13,
+                eintraege[2].len(),
                 &LeseUrsache::Symbol(SymbolFehler::AusserhalbFeld { zahl: 120 })
             ),
-            (4, 14, 13, &LeseUrsache::Symbol(SymbolFehler::TextFehlt)),
+            (
+                4,
+                13,
+                eintraege[3].len(),
+                &LeseUrsache::Symbol(SymbolFehler::TextFehlt)
+            ),
         ]
     );
     let modell = gelesen.modell.unwrap();
@@ -256,64 +306,95 @@ fn lesefehler_und_hinweise_lassen_den_baustein_lesbar() {
         antwort(&gelesen_ohne()).to_bits()
     );
 
-    // Weitere Fehler der Zeile, jeder für sich.
-    for (zeile, ursache) in [
-        ("rect 1, 2, 3", "vier Zahlen"),
-        ("line 0, 0", "mindestens zwei Punkte"),
-        ("line 0, 0, 1, 1 filled", "keine Fläche"),
-        ("polygon 0, 0, 1, 1", "mindestens drei Punkte"),
-        ("ellipse 0, 0, 0, 5", "kein Maß"),
-        ("rect 0, 0, 1.5, 2", "keine ganze Zahl"),
-        ("text 0, 0, 10 \"a {b\"", "geschweifte Klammer"),
-        ("port T: 1", "kein Platz"),
-        ("port T 1, 2", "Doppelpunkt"),
+    // Weitere Fehler eines Eintrags, jeder für sich.
+    for (eintrag, ursache) in [
+        ("rect(1, 2, 3)", "vier Zahlen"),
+        ("line(0, 0)", "mindestens zwei Punkte"),
+        ("line(0, 0, 1, 1, filled)", "keine Fläche"),
+        ("polygon(0, 0, 1, 1)", "mindestens drei Punkte"),
+        ("ellipse(0, 0, 0, 5)", "kein Maß"),
+        ("rect(0, 0, 1.5, 2)", "keine ganze Zahl"),
+        ("text(0, 0, 10, \"a {b\")", "geschweifte Klammer"),
     ] {
-        let text = mit_symbol(KETTE, &format!("    symbol\n        {zeile}\n    end\n"));
+        let text = mit_symbol(KETTE, &block(&[eintrag]));
         let gelesen = lies_modell_alles(&text);
-        assert_eq!(gelesen.fehler.len(), 1, "{zeile}: {:?}", gelesen.fehler);
+        assert_eq!(gelesen.fehler.len(), 1, "{eintrag}: {:?}", gelesen.fehler);
         let meldung = gelesen.fehler[0].to_string();
-        assert!(meldung.contains(ursache), "{zeile}: {meldung}");
+        assert!(meldung.contains(ursache), "{eintrag}: {meldung}");
         assert!(gelesen.modell.is_some());
     }
+    // Ein `pin`, der kein Platz ist, und eine Auflistung, die keine ist.
+    for (pin, ursache) in [
+        ("1", "kein Platz"),
+        ("1, 2, 3", "kein Platz"),
+        ("0, 200", "außerhalb"),
+    ] {
+        let text = mit_plaetzen(
+            &ohne_symbol(KETTE),
+            &[("T", pin)],
+            &block(&["rect(0, 0, 1, 1)"]),
+        );
+        let gelesen = lies_modell_alles(&text);
+        assert_eq!(gelesen.fehler.len(), 1, "{pin}: {:?}", gelesen.fehler);
+        let meldung = gelesen.fehler[0].to_string();
+        assert!(meldung.contains(ursache), "{pin}: {meldung}");
+        assert!(gelesen.modell.is_some());
+    }
+    let text = mit_symbol(KETTE, "    {\n        symbol: 5\n    }\n");
+    let gelesen = lies_modell_alles(&text);
+    assert_eq!(
+        gelesen.fehler[0].ursache,
+        LeseUrsache::Symbol(SymbolFehler::AuflistungErwartet)
+    );
+    assert!(gelesen.modell.is_some());
 }
 
 #[test]
 fn hinweise_statt_fehlern() {
-    // Ein Platz für eine Größe, die kein Anschluss ist, ein zweiter Platz für denselben
-    // Anschluss, ein Platzhalter ohne Größe.
-    let ohne = mit_symbol(KETTE, "");
+    // Ein Platzhalter ohne Größe; `pin` an einer Größe, die kein Anschluss ist; `symbol`
+    // im Block der Datei statt im Block eines Bausteins.
+    let ohne = ohne_symbol(KETTE);
     let zeile = ohne.lines().position(|z| z.trim() == "end").unwrap() + 1;
-    let abschnitt = "    symbol
-        text 0, 0, 10 \"{gibtsnicht} {{fest}}\"
-        port z1: 0, 50
-        port T: -100, 0
-        port T: -100, 10
-    end
-";
-    let mut gelesen = lies_modell_alles(&mit_symbol(KETTE, abschnitt));
+    let mut text = mit_plaetzen(
+        &ohne,
+        &[("T", "-100, 0")],
+        &block(&["text(0, 0, 10, \"{gibtsnicht} {{fest}}\")"]),
+    );
+    let z1 = text
+        .lines()
+        .find(|z| z.starts_with("    quantity z1 "))
+        .unwrap()
+        .to_owned();
+    text = text.replace(&z1, &format!("{z1}  {{pin: 0, 50}}"));
+    text.push_str("\n{\n    symbol: [rect(0, 0, 1, 1)]\n}\n");
+    let mut gelesen = lies_modell_alles(&text);
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
-    let zeilen: Vec<_> = gelesen
-        .hinweise
-        .iter()
-        .map(|h| h.stelle.zeile - zeile)
-        .collect();
-    assert_eq!(zeilen, [1, 2, 4]);
+    let zeilen: Vec<_> = gelesen.hinweise.iter().map(|h| h.stelle.zeile).collect();
+    let z1_zeile = text
+        .lines()
+        .position(|z| z.starts_with("    quantity z1 "))
+        .unwrap()
+        + 1;
+    let ende = text.lines().count();
+    assert_eq!(zeilen, [z1_zeile, zeile + 3, ende - 1].map(|z| z));
+    assert!(matches!(
+        &gelesen.hinweise[0].ursache,
+        Hinweisursache::Metadaten { meldung, aenderung: Some(_) }
+            if *meldung == MetadatenHinweis::PinOhnePort
+    ));
     assert_eq!(
-        gelesen.hinweise[0].ursache,
+        gelesen.hinweise[1].ursache,
         Hinweisursache::SymbolOhneGroesse {
             name: "gibtsnicht".into()
         }
     );
-    assert_eq!(
-        gelesen.hinweise[1].ursache,
-        Hinweisursache::SymbolOhneAnschluss { name: "z1".into() }
-    );
-    let Hinweisursache::SymbolDoppelt { name, erster } = &gelesen.hinweise[2].ursache else {
-        panic!("{:?}", gelesen.hinweise[2])
-    };
-    assert_eq!((name.as_str(), erster.zeile), ("T", zeile + 3));
-    // Der erste Platz gilt; `{{fest}}` ist fester Text.
+    assert!(matches!(
+        &gelesen.hinweise[2].ursache,
+        Hinweisursache::Metadaten { meldung, aenderung: Some(_) }
+            if *meldung == MetadatenHinweis::SymbolOhneBaustein
+    ));
+    // `{{fest}}` ist fester Text.
     let modell = gelesen.modell.unwrap();
     let stufe = modell
         .baustein(modell.baustein_id("Stufe").unwrap())
@@ -332,46 +413,42 @@ fn gelesen_ohne() -> Modell {
 }
 
 #[test]
-fn abschnitt_ausserhalb_doppelt_und_ohne_ende() {
-    // Außerhalb eines Bausteins: ein Fehler am Kopf, die Zeilen des Abschnitts stören
-    // nicht.
-    let aussen = format!("{KETTE}\nsymbol\n    rect 0, 0, 10, 10\nend\n");
+fn block_ausserhalb_doppelt_und_alter_abschnitt() {
+    // Der Block der Datei mit `symbol`: ein Hinweis, kein Fehler; das Modell bleibt.
+    let aussen = format!("{KETTE}\n{{\n    symbol: [rect(0, 0, 10, 10)]\n}}\n");
     let gelesen = lies_modell_alles(&aussen);
-    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
-    assert_eq!(
-        gelesen.fehler[0].ursache,
-        LeseUrsache::Symbol(SymbolFehler::AusserhalbBaustein)
-    );
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(gelesen.modell.is_some());
-    // Ein zweiter Abschnitt: Der erste gilt.
-    let doppelt = mit_symbol(
-        KETTE,
-        &format!("{SYMBOL}    symbol\n        line 0, 0, 1, 1\n    end\n"),
-    );
-    let gelesen = lies_modell_alles(&doppelt);
-    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
-    assert_eq!(
-        gelesen.fehler[0].ursache,
-        LeseUrsache::Symbol(SymbolFehler::ZweiterAbschnitt)
-    );
+    // Ein zweiter Block im Baustein: Der erste gilt, der zweite ist ein Hinweis.
+    let doppelt = mit_symbol(KETTE, &format!("{SYMBOL}{}", block(&["line(0, 0, 1, 1)"])));
+    let mut gelesen = lies_modell_alles(&doppelt);
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    assert!(matches!(
+        &gelesen.hinweise[0].ursache,
+        Hinweisursache::Metadaten { meldung, .. } if *meldung == MetadatenHinweis::ZweiterBlock
+    ));
     let modell = gelesen.modell.unwrap();
     let stufe = modell
         .baustein(modell.baustein_id("Stufe").unwrap())
         .unwrap();
     assert_eq!(stufe.symbol().formen().len(), 6);
-    // `symbol :` ist ein Name, kein Abschnitt.
-    let name = mit_symbol(KETTE, "    symbol : 1\n");
-    let gelesen = lies_modell_alles(&name);
-    assert_eq!(
-        gelesen.fehler[0].ursache,
-        LeseUrsache::Symbol(SymbolFehler::AlsName)
+    // Der alte Abschnitt `symbol … end` ist ein gewöhnlicher Lesefehler.
+    let alt = mit_symbol(
+        KETTE,
+        "    symbol\n        rect -100, -60, 100, 60\n    end\n",
     );
+    let gelesen = lies_modell_alles(&alt);
+    assert!(!gelesen.fehler.is_empty());
+    assert!(matches!(
+        gelesen.fehler[0].ursache,
+        LeseUrsache::UnbekannteZeile { .. }
+    ));
 }
 
 #[test]
 fn symbol_setzen_und_einzelne_formen_aendern() {
-    // Symbol setzen legt den Abschnitt vor `ende` an, in Spalten; wieder gelesen ist es
-    // dasselbe.
+    // Symbol setzen legt den Block vor `end` an; wieder gelesen ist es dasselbe.
     let ohne = mit_symbol(KETTE, "");
     let mut q = Quelltext::lies(&ohne);
     let plaetze = [("T", p(-100, 0)), ("n", p(100, 0))];
@@ -379,7 +456,7 @@ fn symbol_setzen_und_einzelne_formen_aendern() {
     assert_eq!(q.schreibe(), mit_symbol(KETTE, SYMBOL));
     // So schreibt ihn auch der Formatierer.
     assert!(q.formatiert().text.contains(SYMBOL));
-    // Leere Listen entfernen den Abschnitt wieder.
+    // Leere Listen entfernen Auflistung und Plätze wieder, zeichengenau.
     q.setze_symbol("Stufe", &[], &[]).unwrap();
     assert_eq!(q.schreibe(), ohne);
     // Ein Platz für etwas, das kein Anschluss ist; ein Baustein, den es nicht gibt.
@@ -411,17 +488,12 @@ fn symbol_setzen_und_einzelne_formen_aendern() {
         .collect();
     assert_eq!(gelesene, formen());
     assert_eq!(stufe.symbol().plaetze().len(), 2);
-    assert_eq!(
-        q.formatiert().text,
-        Quelltext::lies(&mit_symbol(KETTE, SYMBOL))
-            .formatiert()
-            .text
-    );
+    assert_eq!(q.schreibe(), mit_symbol(KETTE, SYMBOL));
 
-    // Ersetzen ändert genau eine Zeile; eine Datei mit `\r\n` bleibt sonst zeichengenau,
-    // ein Kommentar am Ende der Zeile bleibt.
+    // Ersetzen ändert genau einen Eintrag; eine Datei mit `\r\n` bleibt sonst
+    // zeichengenau, ein Kommentar am Ende des Eintrags bleibt.
     let dos = mit_symbol(KETTE, SYMBOL)
-        .replace("ellipse -30, 0, 40, 40", "ellipse -30, 0, 40, 40  # Rad")
+        .replace("ellipse(-30, 0, 40, 40)", "ellipse(-30, 0, 40, 40)  # Rad")
         .replace('\n', "\r\n");
     let mut q = Quelltext::lies(&dos);
     let neu = Form::Ellipse {
@@ -434,8 +506,8 @@ fn symbol_setzen_und_einzelne_formen_aendern() {
     assert_eq!(
         q.schreibe(),
         dos.replace(
-            "ellipse -30, 0, 40, 40  # Rad",
-            "ellipse -20, 5, 50, 30 filled  # Rad"
+            "ellipse(-30, 0, 40, 40)  # Rad",
+            "ellipse(-20, 5, 50, 30, filled)  # Rad"
         )
     );
     assert_eq!(
@@ -464,11 +536,11 @@ fn reihenfolge_verschieben_entfernen_und_plaetze() {
     q.verschiebe_formen("Stufe", &[2, 3, 2], 5, -10).unwrap();
     let text = q.schreibe();
     assert!(
-        text.contains("        line    -95, -10, -65, -10\n"),
+        text.contains("            line(-95, -10, -65, -10)\n"),
         "{text}"
     );
-    assert!(text.contains("        polygon 65, -30, 95, -10, 65, 10 filled\n"));
-    assert!(text.contains("        ellipse -30, 0, 40, 40\n"));
+    assert!(text.contains("            polygon(65, -30, 95, -10, 65, 10, filled)\n"));
+    assert!(text.contains("            ellipse(-30, 0, 40, 40)\n"));
     // Verließe eine Form das Feld, ist keine verschoben.
     assert_eq!(
         q.verschiebe_formen("Stufe", &[1, 0], 1, 0),
@@ -476,21 +548,21 @@ fn reihenfolge_verschieben_entfernen_und_plaetze() {
     );
     assert_eq!(q.schreibe(), text);
     q.entferne_form("Stufe", 2).unwrap();
-    assert!(!q.schreibe().contains("line"));
+    assert!(!q.schreibe().contains("line("));
     q.setze_platz("Stufe", "n", Some(p(100, 20))).unwrap();
     q.setze_platz("Stufe", "T", None).unwrap();
     q.setze_platz("Stufe", "T", None).unwrap();
     let text = q.schreibe();
     assert!(
-        text.contains("        port n: 100, 20\n    end\n"),
+        text.contains("\"Drehzahl des Ritzels\"  {pin: 100, 20}\n"),
         "{text}"
     );
-    assert!(!text.contains("port T:"));
+    assert!(!text.contains("pin: -100"));
     assert_eq!(
         q.setze_platz("Stufe", "z1", Some(p(0, 0))),
         Err(Aenderungsfehler::KeinAnschluss { name: "z1".into() })
     );
-    // Die letzte Zeile entfernen nimmt den Abschnitt mit.
+    // Die letzte Form entfernen nimmt die Auflistung und den Block mit.
     for _ in 0..5 {
         q.entferne_form("Stufe", 0).unwrap();
     }
@@ -508,22 +580,26 @@ fn reihenfolge_verschieben_entfernen_und_plaetze() {
 
 #[test]
 fn umbenennen_entfernen_und_anschluss_fuehren_das_symbol_mit() {
-    let abschnitt = SYMBOL.replace("\"u = {u}\"", "\"T = {T}, u = {u}\"");
-    let text = mit_symbol(KETTE, &abschnitt);
-    // Umbenennen in der Datei: der Platz und der Platzhalter gehen mit.
+    let block = SYMBOL.replace("\"u = {u}\"", "\"T = {T}, u = {u}\"");
+    let text = mit_symbol(KETTE, &block);
+    // Umbenennen in der Datei: der Platz geht mit der Zeile, der Platzhalter wird nachgezogen.
     let mut q = Quelltext::lies(&text);
     q.benenne_um(Umbenennung::Groesse(Some("Stufe")), "T", "M1")
         .unwrap();
     let neu = q.schreibe();
     assert!(
-        neu.contains("        text    0, 80, 10 \"T = {M1}, u = {u}\"\n"),
+        neu.contains("            text(0, 80, 10, \"T = {M1}, u = {u}\")\n"),
         "{neu}"
     );
-    assert!(neu.contains("        port M1: -100, 0\n"), "{neu}");
+    assert!(neu.contains("    port M1 "), "{neu}");
+    assert!(
+        neu.contains("\"Drehmoment am Ritzel\"  {pin: -100, 0}"),
+        "{neu}"
+    );
     heil(&neu);
 
     // Über Dateien, von der Nutzerseite aus.
-    let dateien = dateien(mit_symbol(STUFE, &abschnitt));
+    let dateien = dateien(mit_symbol(STUFE, &block));
     let haupt = dateien.get("modell.wn").unwrap();
     let (nummer, zeile) = haupt
         .lines()
@@ -544,9 +620,10 @@ fn umbenennen_entfernen_und_anschluss_fuehren_das_symbol_mit() {
         .find(|d| d.pfad == "bibliothek/stufe.wn")
         .unwrap()
         .text;
-    assert!(stufe.contains("        port n1: 100, 0\n"), "{stufe}");
+    assert!(stufe.contains("    port n1 "), "{stufe}");
+    assert!(stufe.contains("{pin: 100, 0}"), "{stufe}");
 
-    // Auskunft: Der Name in der Zeile `anschluss` und im Platzhalter ist die Größe.
+    // Auskunft: Der Name im Platzhalter ist die Größe.
     let v = Verzeichnis::neu("modell.wn", &text, &BTreeMap::new());
     let (nummer, zeile) = text
         .lines()
@@ -561,23 +638,17 @@ fn umbenennen_entfernen_und_anschluss_fuehren_das_symbol_mit() {
         panic!()
     };
     assert_eq!(name.name, "T");
-    // Festlegung, Platz und die Verwendungen im Baustein.
-    assert!(name.verwendungen.iter().any(|s| s.zeile == nummer + 2));
-    let ort = Textort {
-        zeile: nummer + 3,
-        spalte: 14,
-    };
-    let Auskunft::Name(name) = v.auskunft(ort) else {
-        panic!("{:?}", v.auskunft(ort))
-    };
-    assert_eq!(name.name, "n");
+    // Die Verwendungen im Baustein: der Platzhalter in seiner Zeile.
+    assert!(name.verwendungen.iter().any(|s| s.zeile == nummer + 1));
 
-    // Entfernen der Größe nimmt ihren Platz mit; der Platzhalter bleibt und wird Hinweis.
+    // Eine Größe, die kein Anschluss mehr ist, verliert ihren Platz mit der Zeile; der
+    // Platzhalter bleibt und wird Hinweis.
     let mut q = Quelltext::lies(&text);
     let platz = q.finde(Elementart::Groesse, "n", Some("Stufe")).unwrap();
     q.setze_anschluss(platz, false).unwrap();
     let neu = q.schreibe();
-    assert!(!neu.contains("port n:") && neu.contains("port T: -100, 0"));
+    assert!(!neu.contains("port n ") && neu.contains("{pin: -100, 0}"));
+    assert!(!neu.contains("{pin: 100, 0}"));
     assert!(neu.contains("    quantity n "));
     let mut q = Quelltext::lies(&text);
     let platz = q.finde(Elementart::Groesse, "u", Some("Stufe")).unwrap();
@@ -599,35 +670,35 @@ fn umbenennen_entfernen_und_anschluss_fuehren_das_symbol_mit() {
         gelesen.hinweise[0].ursache,
         Hinweisursache::SymbolOhneGroesse { name: "a".into() }
     );
-    // Ein Anschluss geht mit seinem Platz.
+    // Ein Anschluss geht mit seinem Platz: Der steht in derselben Zeile.
     let mut q = Quelltext::lies(
-        "component B\n    port a [1]\n    port b [1]\n    symbol\n        port a: 0, 0\n        port b: 1, 1\n    end\nend\n",
+        "component B\n    port a [1]  {pin: 0, 0}\n    port b [1]  {pin: 1, 1}\nend\n",
     );
     let platz = q.finde(Elementart::Groesse, "a", Some("B")).unwrap();
     q.entferne(platz).unwrap();
     assert_eq!(
         q.schreibe(),
-        "component B\n    port b [1]\n    symbol\n        port b: 1, 1\n    end\nend\n"
+        "component B\n    port b [1]  {pin: 1, 1}\nend\n"
     );
 }
 
 #[test]
 fn formatieren_gliederung_und_vorschlaege() {
-    // Unformatiert: der Abschnitt vor den Größen, ohne Spalten, mit Kommentar.
-    let wirr = "component B\n  symbol\n   text 0,0 , 10   \"a  {a}\"  # Titel\n   # Rahmen\n   rect -100,-60,100,60   filled\n   port a :0,0\n   port lang: 10 ,10\n  end\n    port a [1]\n    port lang [1]\nend\n";
+    // Unformatiert: der Block vor den Größen, ohne Spalten, mit Kommentar.
+    let wirr = "component B\n  {\n   symbol:[\n   text(0,0 , 10,   \"a  {a}\")  # Titel\n   # Rahmen\n   rect(-100,-60,100,60 , filled)\n  ]\n  }\n    port a [1] {pin:0,0}\n    port lang [1]   { pin : 10 ,10 }\nend\n";
     let q = Quelltext::lies(wirr);
     let einmal = q.formatiert().text;
     assert_eq!(
         einmal,
-        "component B\n    port a     [1]\n    port lang  [1]\n    symbol\n        text 0, 0, 10 \"a  {a}\"  # Titel\n        # Rahmen\n        rect -100, -60, 100, 60 filled\n        port a:    0, 0\n        port lang: 10, 10\n    end\nend\n"
+        "component B\n    port a     [1]  {pin: 0, 0}\n    port lang  [1]  {pin: 10, 10}\n    {\n        symbol: [\n            text(0, 0, 10, \"a  {a}\")  # Titel\n            # Rahmen\n            rect(-100, -60, 100, 60, filled)\n        ]\n    }\nend\n"
     );
     assert_eq!(Quelltext::lies(&einmal).formatiert().text, einmal);
     heil(&einmal);
 
-    // Gliederung: der Abschnitt als eigener Eintrag ohne Namen im Baustein.
+    // Gliederung: der Block als eigener Eintrag ohne Namen im Baustein.
     let text = mit_symbol(KETTE, SYMBOL);
     let q = Quelltext::lies(&text);
-    let zeile = text.lines().position(|z| z.trim() == "symbol").unwrap() + 1;
+    let zeile = text.lines().position(|z| z == "    {").unwrap() + 1;
     let gliederung = q.gliederung();
     let stufe = gliederung
         .iter()
@@ -644,11 +715,11 @@ fn formatieren_gliederung_und_vorschlaege() {
         (zeile, zeile + 9)
     );
 
-    // Vervollständigen: am Zeilenanfang die Formen, hinter `anschluss` die Anschlüsse ohne
-    // Platz, hinter `{` die Größen des Bausteins.
-    let abschnitt = "    symbol\n        \n        port \n        port T: 0, 0\n        text 0, 0, 10 \"{\n    end\n";
+    // Vervollständigen: am Anfang einer Zeile in der Auflistung die Formen, hinter `{` in
+    // einem Text die Größen des Bausteins.
+    let abschnitt = "    {\n        symbol: [\n            r\n            text(0, 0, 10, \"{\n        ]\n    }\n";
     let text = mit_symbol(KETTE, abschnitt);
-    let zeile = text.lines().position(|z| z.trim() == "symbol").unwrap() + 1;
+    let zeile = text.lines().position(|z| z.trim() == "symbol: [").unwrap() + 1;
     let keine = BTreeMap::new();
     let v = Verzeichnis::neu("modell.wn", &text, &keine);
     let woerter = |zeile: usize, spalte: usize| {
@@ -662,22 +733,16 @@ fn formatieren_gliederung_und_vorschlaege() {
                 .collect::<Vec<_>>(),
         )
     };
-    let (ort, liste) = woerter(zeile + 1, 9);
+    let (ort, liste) = woerter(zeile + 1, 14);
     assert_eq!(ort, Vorschlagsort::Zeilenanfang);
-    assert_eq!(
-        liste,
-        ["rect", "ellipse", "line", "polygon", "text", "port", "end"]
-    );
-    let (ort, liste) = woerter(zeile + 2, 19);
-    assert_eq!(ort, Vorschlagsort::Symbolanschluesse);
-    assert_eq!(liste, ["n", "alpha", "KA", "ZE", "sigHzul", "x_max", "u"]);
-    let (ort, liste) = woerter(zeile + 4, 25);
+    assert_eq!(liste, ["rect", "ellipse", "line", "polygon", "text"]);
+    let (ort, liste) = woerter(zeile + 2, 31);
     assert_eq!(ort, Vorschlagsort::Platzhalter);
     assert_eq!(&liste[..4], ["name", "component", "T", "n"]);
     assert!(liste.contains(&"u".to_owned()));
-    // Im Baustein schlägt der Zeilenanfang `symbol` vor, außerhalb nicht.
-    let (_, liste) = woerter(zeile - 1, 5);
-    assert!(liste.contains(&"symbol".to_owned()));
+    // Im Baustein und außerhalb schlägt der Zeilenanfang kein `symbol` mehr vor.
+    let (_, liste) = woerter(zeile - 2, 5);
+    assert!(!liste.contains(&"symbol".to_owned()));
     let (_, liste) = woerter(text.lines().count(), 1);
     assert!(!liste.contains(&"symbol".to_owned()) && liste.contains(&"part".to_owned()));
 }
@@ -688,7 +753,7 @@ fn aufloesen_laesst_das_symbol_des_bausteins_weg() {
     let aufgeloest = Quelltext::lies(&text).loese_auf(None, "s2").unwrap();
     let neu = aufgeloest.quelltext.schreibe();
     // Der Baustein behält sein Symbol, auf der Ebene steht keines.
-    assert_eq!(neu.matches("symbol").count(), 1);
+    assert_eq!(neu.matches("symbol:").count(), 1);
     let gelesen = lies_modell_alles(&neu);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
 
@@ -718,17 +783,16 @@ fn aufloesen_laesst_das_symbol_des_bausteins_weg() {
     let neu = zusammen.quelltext.schreibe();
     assert!(neu.contains("    part ritzel: Ritzel ("), "{neu}");
     let teil = neu.find("    part ritzel:").unwrap();
-    assert!(teil < neu.find("    symbol\n").unwrap());
+    assert!(teil < neu.find("    {\n        symbol: [").unwrap());
 }
 
 fn grosses_symbol(formen: usize) -> String {
-    let mut abschnitt = String::from("    symbol\n");
+    let mut eintraege = Vec::new();
     for i in 0..formen {
         let x = i32::try_from(i % 180).unwrap() - 90;
-        writeln!(abschnitt, "        rect {x}, -50, {}, 50", x + 10).unwrap();
+        eintraege.push(format!("rect({x}, -50, {}, 50)", x + 10));
     }
-    abschnitt.push_str("    end\n");
-    abschnitt
+    block(&eintraege.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 fn kette_als_text(ringe: usize) -> String {
@@ -751,7 +815,7 @@ fn kette_als_text(ringe: usize) -> String {
 fn zeit_lesen_und_form_ersetzen() {
     let ohne = kette_als_text(33_334);
     let baustein = format!(
-        "component B\n    port a [1]\n{}end\n\n",
+        "component B\n    port a [1]  {{pin: 0, 0}}\n\n{}end\n\n",
         grosses_symbol(200)
     );
     let mit = format!("{baustein}{ohne}");
@@ -782,7 +846,10 @@ fn zeit_lesen_und_form_ersetzen() {
     let t = Instant::now();
     q.ersetze_form("B", 150, &neu).unwrap();
     let ersetzen = t.elapsed();
-    assert!(q.schreibe().contains("        rect -1, -1, 1, 1 filled\n"));
+    assert!(
+        q.schreibe()
+            .contains("            rect(-1, -1, 1, 1, filled)\n")
+    );
     let t = Instant::now();
     q.setze_symbol("B", &[neu], &[("a", p(0, 0))]).unwrap();
     let setzen = t.elapsed();
@@ -797,14 +864,13 @@ fn zeit_lesen_und_form_ersetzen() {
 }
 
 #[test]
-fn zwei_abschnitte_bleiben_wo_sie_sind() {
-    // Der zweite Abschnitt ist ein Lesefehler; der Formatierer verschiebt keinen Inhalt.
-    let text = "component B\n    port a  [1]\n    symbol\n        rect -100, -60, 100, 60\n    end\n    symbol\n        ellipse 0,0,5,5\n    end\nend\n";
+fn zwei_bloecke_bleiben_wo_sie_sind() {
+    // Der zweite Block ist ein Hinweis; der Formatierer verschiebt keinen Inhalt.
+    let text = "component B\n    port a  [1]\n\n    {\n        symbol: [rect(-100, -60, 100, 60)]\n    }\n\n    {\n        symbol: [ellipse(0, 0, 5, 5)]\n    }\nend\n";
     let q = Quelltext::lies(text);
     assert_eq!(q.formatiert().text, text);
 
-    // Die Befehle treffen den ersten Abschnitt, den auch der Leser nimmt.
-    let text = "component B\n    port a  [1]\n    symbol\n        rect -100, -60, 100, 60\n    end\n    symbol\n        ellipse 0, 0, 5, 5\n    end\nend\n";
+    // Die Befehle treffen den ersten Block, den auch der Leser nimmt.
     let mut q = Quelltext::lies(text);
     assert_eq!(
         q.symbol_von("B"),
@@ -816,16 +882,19 @@ fn zwei_abschnitte_bleiben_wo_sie_sind() {
     assert_eq!(q.fuege_form_an("B", &linie), Ok(1));
     assert_eq!(
         q.schreibe(),
-        text.replace("60\n    end", "60\n        line 0, 0, 1, 1\n    end")
+        text.replace(
+            "    {\n        symbol: [rect(-100, -60, 100, 60)]\n    }\n",
+            "    {\n        symbol: [\n            rect(-100, -60, 100, 60)\n            line(0, 0, 1, 1)\n        ]\n    }\n"
+        )
     );
     q.setze_symbol("B", &[linie], &[]).unwrap();
     assert_eq!(
         q.schreibe(),
-        "component B\n    port a  [1]\n    symbol\n        line 0, 0, 1, 1\n    end\n    symbol\n        ellipse 0, 0, 5, 5\n    end\nend\n"
+        "component B\n    port a  [1]\n\n    {\n        symbol: [line(0, 0, 1, 1)]\n    }\n\n    {\n        symbol: [ellipse(0, 0, 5, 5)]\n    }\nend\n"
     );
 
     // `filled` wird gelesen, und der Formatierer lässt es stehen.
-    let text = "component B\n    symbol\n        rect 0, 0, 1, 1 filled\n    end\nend\n";
+    let text = "component B\n    {\n        symbol: [rect(0, 0, 1, 1, filled)]\n    }\nend\n";
     heil(text);
     assert_eq!(Quelltext::lies(text).formatiert().text, text);
 }

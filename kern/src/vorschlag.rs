@@ -20,12 +20,11 @@ use crate::baustein::VERBOTEN_IM_BAUSTEIN;
 use crate::bibliothek::{
     IMPORT, Quelle, bausteine_in, loese_auf, ordner_von, relativ, zerlege_import,
 };
-use crate::bild::Bildart;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort};
 use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, ohne_kommentar};
 use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
 use crate::signatur::{Argumentart, Signaturhilfe};
-use crate::symbol::{ANSCHLUSS, FORMEN};
+use crate::symbol::FORMEN;
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
 use crate::werkzeug::Werkzeugart;
@@ -73,10 +72,7 @@ pub enum Vorschlagsort {
     Merkmale,
     /// Hinter `uncertainty` und `row`: die Datenreihen.
     Datenreihen,
-    /// Im Abschnitt `symbol` hinter `port`: die Anschlüsse des Bausteins, die dort
-    /// noch keinen Platz haben.
-    Symbolanschluesse,
-    /// Im Abschnitt `symbol` in einem Text hinter `{`: `name`, `component` und die Größen
+    /// Im Block eines Bausteins in einem Text von `symbol` hinter `{`: `name`, `component` und die Größen
     /// des Bausteins.
     Platzhalter,
     /// Im Abschnitt `question` hinter `checks`: die Nachweise des Modells und der Frage,
@@ -684,6 +680,7 @@ impl Verzeichnis {
             Some(
                 Reihenart::Katalog
                 | Reihenart::Kennlinie
+                | Reihenart::Block
                 | Reihenart::Symbol
                 | Reihenart::Frage
                 | Reihenart::Werkzeug(_),
@@ -694,7 +691,7 @@ impl Verzeichnis {
             .iter()
             .chain(ZEILENANFAENGE.iter().filter(|w| {
                 if bereich == 0 {
-                    !matches!(**w, "end" | "port" | "symbol" | crate::anschlussart::FLOW)
+                    !matches!(**w, "end" | "port" | crate::anschlussart::FLOW)
                 } else {
                     !VERBOTEN_IM_BAUSTEIN.contains(w)
                         && **w != FRAGE
@@ -714,46 +711,6 @@ impl Verzeichnis {
         woerter
             .into_iter()
             .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
-            .collect()
-    }
-
-    /// Die Anschlüsse des Bausteins im Sichtbereich, die im Abschnitt `symbol` (Zeilen
-    /// `abschnitt`) noch keinen Platz haben, in der Reihenfolge des Texts. Die Zeile `hier`
-    /// zählt nicht mit: In ihr wird gerade geschrieben.
-    fn anschluesse_ohne_platz(
-        &self,
-        bereich: usize,
-        abschnitt: (usize, usize),
-        hier: usize,
-    ) -> Vec<Vorschlag> {
-        let Some(b) = self.bereiche.get(bereich) else {
-            return Vec::new();
-        };
-        let letzte = abschnitt.1.min(self.anzahl_zeilen());
-        let vorhanden: Vec<usize> = (abschnitt.0 + 1..=letzte)
-            .filter(|nummer| *nummer != hier)
-            .filter_map(|nummer| {
-                let z = Zeile::neu(nummer, self.zeile(nummer)?);
-                if z.wort != ANSCHLUSS {
-                    return None;
-                }
-                let (name, _) = z.rest.split_once(':')?;
-                self.bildeintrag(bereich, Bildart::Groesse, name.trim())
-            })
-            .collect();
-        let herkunft = Some(b.sicht.clone());
-        b.folge
-            .iter()
-            .filter(|e| !vorhanden.contains(e))
-            .filter_map(|e| self.eintraege.get(*e))
-            .filter(|e| {
-                matches!(e.info, Info::Groesse)
-                    && self.groesse(e).is_some_and(|g| g.ist_anschluss())
-            })
-            .map(|e| Vorschlag {
-                herkunft: herkunft.clone(),
-                ..self.groessenvorschlag(e)
-            })
             .collect()
     }
 
@@ -974,7 +931,7 @@ impl Verzeichnis {
             signatur: None,
         };
         let bereich = self.bereich_der_zeile(ort.zeile);
-        if let Some(&(bereich, erste, letzte)) = self
+        if let Some(&(bereich, _, _)) = self
             .symbole
             .iter()
             .find(|(_, kopf, letzte)| *kopf < ort.zeile && ort.zeile <= *letzte)
@@ -1012,20 +969,11 @@ impl Verzeichnis {
                     Vorschlagsort::Zeilenanfang,
                     FORMEN
                         .iter()
-                        .chain([ANSCHLUSS, "end"].iter())
                         .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
                         .collect(),
                 );
             }
-            let (wort, rest) = erstes_wort(davor);
-            return if wort == ANSCHLUSS && !rest.contains(':') {
-                fertig(
-                    Vorschlagsort::Symbolanschluesse,
-                    self.anschluesse_ohne_platz(bereich, (erste, letzte), ort.zeile),
-                )
-            } else {
-                nichts
-            };
+            return nichts;
         }
         let in_frage = self
             .fragenabschnitte

@@ -15,38 +15,40 @@ end
 # de: Feste Temperatur, etwa Raumluft oder Außenluft. Nimmt jeden Wärmestrom auf.
 # en: Fixed temperature, such as room air or outside air. Takes up any heat flow.
 component FixedTemperature
-    port a: HeatPort de "Anschluss" en "port"
+    port a: HeatPort de "Anschluss" en "port"  {pin: 0, -100}
     quantity T0 [°C] -273.15.. de "Temperatur" en "temperature"
     block Temperature: a.T = T0
 
     point Example: T0 = 20[°C]
 
-    symbol
-        rect -40, -30, 40, 30
-        line 0, -30, 0, -100
-        text 0, 5, 14 "{T0}"
-        text 0, 55, 16 "{name}"
-        port a: 0, -100
-    end
+    {
+        symbol: [
+            rect(-40, -30, 40, 30)
+            line(0, -30, 0, -100)
+            text(0, 5, 14, "{T0}")
+            text(0, 55, 16, "{name}")
+        ]
+    }
 end
 
 # de: Vorgegebener Wärmestrom in den Knoten, etwa eine Heizleistung.
 # en: Prescribed heat flow into the node, such as a heating power.
 component HeatFlow
-    port a: HeatPort de "Anschluss" en "port"
+    port a: HeatPort de "Anschluss" en "port"  {pin: 100, 0}
     quantity Q0 [W] de "Wärmestrom in den Knoten" en "heat flow into the node"
     block Heat: a.Q = -Q0
 
     point Example: Q0 = 100[W]
 
-    symbol
-        line -60, 0, 40, 0
-        polygon 40, -12, 70, 0, 40, 12 filled
-        line 70, 0, 100, 0
-        text 0, -30, 16 "{name}"
-        text 0, 30, 14 "Q = {Q0}"
-        port a: 100, 0
-    end
+    {
+        symbol: [
+            line(-60, 0, 40, 0)
+            polygon(40, -12, 70, 0, 40, 12, filled)
+            line(70, 0, 100, 0)
+            text(0, -30, 16, "{name}")
+            text(0, 30, 14, "Q = {Q0}")
+        ]
+    }
 end
 
 # de: Wärmeleitung durch eine ebene Schicht der Dicke s: Q = lambda A (a.T − b.T)/s.
@@ -54,8 +56,8 @@ end
 # en: Heat conduction through a plane layer of thickness s: Q = lambda A (a.T − b.T)/s.
 # en: Without its own heat capacity, one-dimensional. Source: VDI Heat Atlas, chapter E1.
 component ThermalConductor
-    port a: HeatPort de "warme Seite" en "warm side"
-    port b: HeatPort de "kalte Seite" en "cold side"
+    port a: HeatPort de "warme Seite" en "warm side"  {pin: -100, 0}
+    port b: HeatPort de "kalte Seite" en "cold side"  {pin: 100, 0}
     quantity lambda [W/(m*K)] 0.. de "Wärmeleitfähigkeit" en "thermal conductivity"
     quantity A      [m^2] 0.. de "Fläche" en "area"
     quantity s      [mm] 0..  de "Dicke" en "thickness"
@@ -66,15 +68,15 @@ component ThermalConductor
 
     point Example: lambda = 0.8[W/(m*K)], A = 10[m^2], s = 240[mm]
 
-    symbol
-        rect -20, -50, 20, 50 filled
-        line -100, 0, -20, 0
-        line 20, 0, 100, 0
-        text 0, -65, 16 "{name}"
-        text 0, 68, 14 "s = {s}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            rect(-20, -50, 20, 50, filled)
+            line(-100, 0, -20, 0)
+            line(20, 0, 100, 0)
+            text(0, -65, 16, "{name}")
+            text(0, 68, 14, "s = {s}")
+        ]
+    }
 end
 
 # de: Konvektiver Wärmeübergang zwischen Fläche und Fluid: Q = alpha A (a.T − b.T).
@@ -82,8 +84,8 @@ end
 # en: Convective heat transfer between surface and fluid: Q = alpha A (a.T − b.T).
 # en: alpha is given as a number (guide values VDI Heat Atlas, chapters F/G).
 component Convection
-    port a: HeatPort de "eine Seite" en "one side"
-    port b: HeatPort de "andere Seite" en "other side"
+    port a: HeatPort de "eine Seite" en "one side"  {pin: -100, 0}
+    port b: HeatPort de "andere Seite" en "other side"  {pin: 100, 0}
     quantity alpha [W/(m^2*K)] 0.. de "Wärmeübergangskoeffizient" en "heat transfer coefficient"
     quantity A     [m^2] 0..   de "Fläche" en "area"
     block Balance:  a.Q + b.Q = 0
@@ -91,17 +93,17 @@ component Convection
 
     point Example: alpha = 8[W/(m^2*K)], A = 10[m^2]
 
-    symbol
-        line -60, -30, 60, -30
-        line -60, 0, 60, 0
-        line -60, 30, 60, 30
-        line -100, 0, -60, 0
-        line 60, 0, 100, 0
-        text 0, -50, 16 "{name}"
-        text 0, 52, 14 "α = {alpha}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            line(-60, -30, 60, -30)
+            line(-60, 0, 60, 0)
+            line(-60, 30, 60, 30)
+            line(-100, 0, -60, 0)
+            line(60, 0, 100, 0)
+            text(0, -50, 16, "{name}")
+            text(0, 52, 14, "α = {alpha}")
+        ]
+    }
 end
 
 # de: Wärmekapazität, etwa ein Körper mit gleichmäßiger Temperatur: C T' = Q mit dem
@@ -113,7 +115,7 @@ end
 # en: Without a span it takes up no heat.
 # en: Source: Baehr/Stephan, Heat and Mass Transfer, chapter 2 (lumped capacity).
 component HeatCapacity
-    port a: HeatPort de "Anschluss" en "port"
+    port a: HeatPort de "Anschluss" en "port"  {pin: -100, 0}
     quantity C   [J/K] 0..         de "Wärmekapazität" en "heat capacity"
     quantity T_0 [°C] -273.15..    de "Anfangstemperatur" en "initial temperature"
     block Storage: C*der(a.T) = a.Q
@@ -121,32 +123,34 @@ component HeatCapacity
 
     point Example: C = 1000[J/K], T_0 = 20[°C]
 
-    symbol
-        rect -40, -40, 40, 40
-        line -100, 0, -40, 0
-        text 0, 6, 22 "C"
-        text 0, -55, 16 "{name}"
-        text 0, 60, 14 "C = {C}"
-        port a: -100, 0
-    end
+    {
+        symbol: [
+            rect(-40, -40, 40, 40)
+            line(-100, 0, -40, 0)
+            text(0, 6, 22, "C")
+            text(0, -55, 16, "{name}")
+            text(0, 60, 14, "C = {C}")
+        ]
+    }
 end
 
 # de: Thermometer: misst die Temperatur T des Knotens. Ideal: nimmt keine Wärme auf.
 # en: Temperature sensor: measures the temperature T of the node. Ideal: takes up no heat.
 component TemperatureSensor
-    port a: HeatPort de "Messstelle" en "measuring point"
+    port a: HeatPort de "Messstelle" en "measuring point"  {pin: -100, 0}
     quantity T(Time) [°C] -273.15.. de "gemessene Temperatur" en "measured temperature"
     block NoHeat:  a.Q = 0
     block Measure: T = a.T
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        text 0, 6, 22 "T"
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "T = {T}"
-        port a: -100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            text(0, 6, 22, "T")
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "T = {T}")
+        ]
+    }
 end
 
 # de: Temperaturdifferenz: misst dT = a.T − b.T zwischen zwei Knoten. Ideal: nimmt keine
@@ -154,23 +158,23 @@ end
 # en: Relative temperature sensor: measures dT = a.T − b.T between two nodes. Ideal: takes up
 # en: no heat.
 component RelativeTemperatureSensor
-    port a: HeatPort de "erste Messstelle" en "first measuring point"
-    port b: HeatPort de "zweite Messstelle" en "second measuring point"
+    port a: HeatPort de "erste Messstelle" en "first measuring point"  {pin: -100, 0}
+    port b: HeatPort de "zweite Messstelle" en "second measuring point"  {pin: 100, 0}
     quantity dT(Time) [K] de "gemessene Differenz a.T − b.T" en "measured difference a.T − b.T"
     block NoHeatA: a.Q = 0
     block NoHeatB: b.Q = 0
     block Measure: dT = a.T - b.T
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        line 35, 0, 100, 0
-        text 0, 6, 22 "ΔT"
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "ΔT = {dT}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            line(35, 0, 100, 0)
+            text(0, 6, 22, "ΔT")
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "ΔT = {dT}")
+        ]
+    }
 end
 
 # de: Wärmestrommesser: liegt in Reihe im Wärmepfad und misst den Wärmestrom Q von a nach b.
@@ -178,23 +182,23 @@ end
 # en: Heat flow sensor: sits in series in the heat path and measures the heat flow Q from a to
 # en: b. Ideal: no temperature drop, a.T = b.T.
 component HeatFlowSensor
-    port a: HeatPort de "Eingang des Wärmestroms" en "heat flow inlet"
-    port b: HeatPort de "Ausgang des Wärmestroms" en "heat flow outlet"
+    port a: HeatPort de "Eingang des Wärmestroms" en "heat flow inlet"  {pin: -100, 0}
+    port b: HeatPort de "Ausgang des Wärmestroms" en "heat flow outlet"  {pin: 100, 0}
     quantity Q(Time) [W] de "gemessener Wärmestrom von a nach b" en "measured heat flow from a to b"
     block Balance: a.Q + b.Q = 0
     block NoDrop:  a.T = b.T
     block Measure: Q = a.Q
 
-    symbol
-        ellipse 0, 0, 35, 35
-        line -100, 0, -35, 0
-        line 35, 0, 100, 0
-        text 0, 6, 22 "Q"
-        text 0, -55, 16 "{name}"
-        text 0, 55, 14 "Q = {Q}"
-        port a: -100, 0
-        port b: 100, 0
-    end
+    {
+        symbol: [
+            ellipse(0, 0, 35, 35)
+            line(-100, 0, -35, 0)
+            line(35, 0, 100, 0)
+            text(0, 6, 22, "Q")
+            text(0, -55, 16, "{name}")
+            text(0, 55, 14, "Q = {Q}")
+        ]
+    }
 end
 
 # Beispiel: Außenwand, 10 m² Mauerwerk 240 mm (lambda = 0,8 W/(m K)), innen 20 °C mit

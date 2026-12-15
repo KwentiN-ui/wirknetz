@@ -67,8 +67,9 @@ use crate::lesen::{
     ist_katalogzeile, ist_schluesselwort, ist_stuetzpunkt, lies_groesse_teile,
     lies_modell_alles_gehalten, lies_modell_alles_in, ohne_kommentar,
 };
+use crate::metadaten::{Anhangsart, Anhangsgang};
 use crate::modell::{pruefe_groessenname, pruefe_wertemenge};
-use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
+use crate::symbol::platzhalter_der_zeile;
 use crate::textstelle::{Datei, Stelle};
 use crate::werkzeug::Werkzeugart;
 
@@ -822,14 +823,17 @@ pub struct Quelltext {
 /// Eine Zeile mit ihrem Zeilenende.
 struct Rohzeile<'a> {
     ganz: &'a str,
+    /// Ohne Kommentar und ohne Anhang `@ x, y {…}`.
     inhalt: &'a str,
+    art: Anhangsart,
 }
 
 fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
+    let mut gang = Anhangsgang::default();
     text.split_inclusive('\n')
-        .map(|ganz| Rohzeile {
-            ganz,
-            inhalt: ohne_kommentar(ganz.trim_end_matches(['\n', '\r'])).trim(),
+        .map(|ganz| {
+            let (art, inhalt) = gang.zeile(ganz);
+            Rohzeile { ganz, inhalt, art }
         })
         .collect()
 }
@@ -858,7 +862,6 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         "row" => Elementart::Messung,
         "component" | crate::anschlussart::CONNECTOR => Elementart::Baustein,
         "end" => Elementart::Ende,
-        SYMBOL => Elementart::Symbol,
         FRAGE => Elementart::Frage,
         crate::bibliothek::IMPORT => Elementart::Nutze,
         w if Werkzeugart::von(w).is_some() => Elementart::Werkzeug,
@@ -909,11 +912,32 @@ fn gehoert_zu(kopf: &str, wort: &str) -> bool {
 }
 
 /// Teilt Zeilen in Stücke. `component` ist der Baustein, in dem die erste Zeile steht.
+#[expect(clippy::too_many_lines, reason = "ein Zweig je Stückart")]
 fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck> {
     let mut stuecke = Vec::with_capacity(zeilen.len());
     let mut i = 0;
     while let Some(zeile) = zeilen.get(i) {
         i += 1;
+        if zeile.art != Anhangsart::Kopf {
+            // Der Block eines Behälters `{ … }` bis zu seiner schließenden Klammer; eine
+            // Folgezeile ohne Anfang bleibt, wie sie ist.
+            let mut text = zeile.ganz.to_owned();
+            while let Some(folge) = zeilen.get(i).filter(|z| z.art == Anhangsart::Folge) {
+                text.push_str(folge.ganz);
+                i += 1;
+            }
+            let art = if zeile.art == Anhangsart::Block {
+                Stueckart::Element(Schluessel {
+                    art: Elementart::Symbol,
+                    name: String::new(),
+                    baustein: baustein.clone(),
+                })
+            } else {
+                Stueckart::Kommentar
+            };
+            stuecke.push(Stueck { art, text });
+            continue;
+        }
         if zeile.inhalt.is_empty() {
             let art = if zeile.ganz.trim().is_empty() {
                 Stueckart::Leerzeile
@@ -929,7 +953,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
         let abschnitt = wort;
-        if matches!(abschnitt, SYMBOL | FRAGE) || Werkzeugart::von(abschnitt).is_some() {
+        if matches!(abschnitt, FRAGE) || Werkzeugart::von(abschnitt).is_some() {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
             // Baustein (eine Frage auch bis vor die nächste Frage) oder zur letzten Zeile
             // mit Inhalt.
@@ -956,6 +980,11 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
                 text.push_str(dazu.ganz);
             }
             i = bis;
+        }
+        // Die Folgezeilen eines abgesetzten Anhangs an der Kopfzeile.
+        while let Some(folge) = zeilen.get(i).filter(|z| z.art == Anhangsart::Folge) {
+            text.push_str(folge.ganz);
+            i += 1;
         }
         // Zeilen, die zum Element gehören, auch über Kommentare und Leerzeilen hinweg.
         let mut j = i;
@@ -1341,15 +1370,11 @@ impl Quelltext {
         let neu = if anschluss { "port" } else { "quantity" };
         stueck.text.replace_range(von..von + wort.len(), neu);
         let schluessel = stueck.schluessel().cloned();
-        if !anschluss
-            && let Some(Schluessel {
-                name,
-                baustein: Some(baustein),
-                ..
-            }) = schluessel
-        {
-            self.entferne_platzzeile(&baustein, &name);
+        if !anschluss && let Some(stueck) = self.stuecke.get_mut(platz.0) {
+            // Ein Platz im Symbol gehört nur zu einem Anschluss.
+            stueck.text = symbol::ohne_pin(&stueck.text);
         }
+        let _ = schluessel;
         Ok(())
     }
 
@@ -1455,19 +1480,7 @@ impl Quelltext {
         {
             von -= 1;
         }
-        let anschluss = (self.stuecke.get(platz.0).and_then(Stueck::bildart)
-            == Some(Bildart::Groesse))
-        .then(|| {
-            schluessel
-                .baustein
-                .clone()
-                .map(|b| (b, schluessel.name.clone()))
-        })
-        .flatten();
         self.stuecke.drain(von..bis.min(self.stuecke.len()));
-        if let Some((baustein, name)) = anschluss {
-            self.entferne_platzzeile(&baustein, &name);
-        }
         Ok(())
     }
 
@@ -1638,15 +1651,8 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         Some((name, nach)) => vec![(name.trim(), Bezug::Name(art)), (nach, Bezug::Groessen)],
         None => Vec::new(),
     };
-    // Zeilen des Abschnitts `symbol`: der Anschluss eines Platzes und die Größen in den
-    // Platzhaltern eines Texts.
-    if kopfart(erstes_wort(kopf).0) == Elementart::Symbol {
-        if wort == ANSCHLUSS {
-            return match rest.split_once(':') {
-                Some((name, _)) => vec![(name.trim(), Bezug::Name(Elementart::Groesse))],
-                None => Vec::new(),
-            };
-        }
+    // Zeilen des Blocks `{ … }` eines Bausteins: die Größen in den Platzhaltern eines Texts.
+    if kopf.starts_with('{') {
         return platzhalter_der_zeile(inhalt)
             .into_iter()
             .map(|name| (name, Bezug::Groessen))
@@ -1836,8 +1842,16 @@ fn benenne_im_stueck(
     aus: &mut String,
 ) {
     let mut kopf: Option<&str> = None;
+    let mut gang = Anhangsgang::default();
     for zeile in text.split_inclusive('\n') {
-        let inhalt = ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim();
+        // Ein Anhang `@ x, y {…}` nennt keine Namen; ein Block eines Bausteins schon.
+        let (art, ohne_anhang) = gang.zeile(zeile);
+        let inhalt = match art {
+            Anhangsart::Kopf => ohne_anhang,
+            Anhangsart::Block | Anhangsart::Folge => {
+                ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim()
+            }
+        };
         if inhalt.is_empty() {
             aus.push_str(zeile);
             continue;

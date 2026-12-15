@@ -1,27 +1,31 @@
 //! Das Symbol eines Bausteins: wie seine Teile im Bild aussehen, wie es im Text steht.
 //!
-//! Ein Abschnitt `symbol … ende` im Baustein nennt je Zeile eine Form oder den Platz eines
-//! Anschlusses:
+//! Das Symbol steht in den Metadaten ([`crate::metadaten`]): die Formen als Auflistung
+//! `symbol` im Block des Bausteins, der Platz eines Anschlusses als `pin` an seiner
+//! `port`-Zeile.
 //!
 //! ```text
 //! component Stufe
-//!     port T [N*m] "Drehmoment am Ritzel"
-//!     symbol
-//!         rect -100, -60, 100, 60
-//!         ellipse  -30, 0, 40, 40
-//!         line    -100, 0, -70, 0
-//!         polygon  60, -20, 90, 0, 60, 20 filled
-//!         text     0, -80, 14 "{name}"
-//!         port T: -100, 0
-//!     end
+//!     port T [N*m] "Drehmoment am Ritzel"  {pin: -100, 0}
+//!
+//!     {
+//!         symbol: [
+//!             rect(-100, -60, 100, 60)
+//!             ellipse(-30, 0, 40, 40)
+//!             line(-100, 0, -70, 0)
+//!             polygon(60, -20, 90, 0, 60, 20, filled)
+//!             text(0, -80, 14, "{name}")
+//!         ]
+//!     }
 //! end
 //! ```
 //!
 //! Die Zahlen sind ganze Zahlen im Feld von -100 bis 100 ([`Feldwert`]; `x` nach rechts,
 //! `y` nach unten wie im Bild). Es gibt fünf Formen ([`Form`]), gezeichnet in der
-//! Reihenfolge des Texts; hinter `rect`, `ellipse` und `polygon` darf `filled`
-//! stehen. Halbachsen einer Ellipse und die Schrifthöhe eines Texts sind Maße von 1 bis 200
-//! ([`Feldmass`]). Farben, Strichstärken und Drehung stehen nicht im Text.
+//! Reihenfolge des Texts; als letztes Argument von `rect`, `ellipse` und `polygon` darf
+//! `filled` stehen. Halbachsen einer Ellipse und die Schrifthöhe eines Texts sind Maße von 1
+//! bis 200 ([`Feldmass`]). Der Text eines `text` ist sein letztes Argument. Farben,
+//! Strichstärken und Drehung stehen nicht im Text.
 //!
 //! Der Inhalt eines Texts ([`Symboltext`]) trägt Platzhalter in geschweiften Klammern:
 //! `{name}` ist der Name des Teils, `{component}` der des Bausteins, `{x}` der Wert der
@@ -30,12 +34,10 @@
 //!
 //! Der Kern liest das Symbol, prüft die Namen und reicht es durch
 //! ([`crate::Baustein::symbol`]); er rechnet nichts damit. Das Modell ist mit und ohne
-//! Abschnitt dasselbe. Eine Zeile, die sich nicht lesen lässt, ein zweiter Abschnitt im
-//! selben Baustein, ein Abschnitt ohne `end` und ein Abschnitt außerhalb eines Bausteins
-//! sind Lesefehler ([`SymbolFehler`]); sie lassen Baustein und Modell sonst unberührt. Ein
-//! Platz für eine Größe, die kein Anschluss des Bausteins ist, ein zweiter Platz für
-//! denselben Anschluss und ein Platzhalter ohne Größe sind Hinweise
-//! ([`crate::bild::Hinweisursache`]).
+//! Symbol dasselbe. Ein Eintrag, der sich nicht lesen lässt, und ein `pin`, der kein Platz
+//! ist, sind Lesefehler ([`SymbolFehler`]); sie lassen Baustein und Modell sonst
+//! unberührt. Ein Platzhalter ohne Größe ist ein Hinweis ([`crate::bild::Hinweisursache`]),
+//! `pin` und `symbol` an der falschen Stelle ein Hinweis der Metadaten.
 //!
 //! Geändert wird das Symbol am [`crate::quelltext::Quelltext`]
 //! ([`crate::quelltext::Quelltext::setze_symbol`] und die Befehle für einzelne Formen).
@@ -45,14 +47,18 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::gefaltet;
-use crate::bild::{Abschnitt, Bildart, Bildelement, Hinweis, Hinweisursache, RohBild};
+use crate::bild::{Bildart, Bildelement, Hinweis, Hinweisursache};
 use crate::id::{Bausteinebene, GroesseId};
-use crate::lesen::{Abbruch, LeseUrsache, Roh, Sammler, erstes_wort, roh};
+use crate::lesen::{Abbruch, LeseUrsache, Roh, Sammler, roh};
+use crate::metadaten::{Atom, Metadaten, Objekt, Wert, stelle_von};
 use crate::modell::Modell;
-use crate::textstelle::{Spanne, Stelle};
+use crate::textstelle::Stelle;
 
-/// Das Schlüsselwort, mit dem der Abschnitt beginnt.
+/// Der Schlüssel im Block des Bausteins, der die Formen als Auflistung trägt.
 pub const SYMBOL: &str = "symbol";
+
+/// Der Schlüssel an einer `port`-Zeile, der den Platz des Anschlusses im Symbol nennt.
+pub const PIN: &str = "pin";
 
 /// Das Wort hinter einer Form, die gefüllt gezeichnet wird.
 pub const GEFUELLT: &str = "filled";
@@ -323,11 +329,10 @@ impl fmt::Display for Symboltext {
     }
 }
 
-/// Eine Form im Symbol. Ihre [`fmt::Display`]-Ausgabe ist ihre Zeile im Text (ohne
-/// Einrückung).
+/// Eine Form im Symbol. Ihre [`fmt::Display`]-Ausgabe ist ihr Eintrag in der Auflistung.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Form {
-    /// `rect x1, y1, x2, y2`: zwei gegenüberliegende Ecken.
+    /// `rect(x1, y1, x2, y2)`: zwei gegenüberliegende Ecken.
     Rechteck {
         /// Eine Ecke.
         von: Feldpunkt,
@@ -336,7 +341,7 @@ pub enum Form {
         /// Ob es gefüllt gezeichnet wird.
         gefuellt: bool,
     },
-    /// `ellipse mx, my, rx, ry`: Mitte und Halbachsen.
+    /// `ellipse(mx, my, rx, ry)`: Mitte und Halbachsen.
     Ellipse {
         /// Die Mitte.
         mitte: Feldpunkt,
@@ -347,19 +352,19 @@ pub enum Form {
         /// Ob sie gefüllt gezeichnet wird.
         gefuellt: bool,
     },
-    /// `line x1, y1, x2, y2, …`: ein Linienzug.
+    /// `line(x1, y1, x2, y2, …)`: ein Linienzug.
     Linie {
         /// Seine Punkte.
         punkte: Punkte<2>,
     },
-    /// `polygon x1, y1, …`: geschlossen.
+    /// `polygon(x1, y1, …)`: geschlossen.
     Vieleck {
         /// Seine Ecken.
         punkte: Punkte<3>,
         /// Ob es gefüllt gezeichnet wird.
         gefuellt: bool,
     },
-    /// `text x, y, hoehe "Inhalt"`.
+    /// `text(x, y, hoehe, "Inhalt")`.
     Text {
         /// Die Mitte des Texts.
         mitte: Feldpunkt,
@@ -425,9 +430,9 @@ impl Form {
         })
     }
 
-    /// Was hinter dem Wort der Form steht: die Zahlen und `filled` oder der Inhalt.
-    pub(crate) fn rest(&self) -> String {
-        let fuellung = |gefuellt: &bool| if *gefuellt { " filled" } else { "" };
+    /// Die Argumente in den runden Klammern: die Zahlen, `filled` oder der Inhalt.
+    pub(crate) fn argumente(&self) -> String {
+        let fuellung = |gefuellt: &bool| if *gefuellt { ", filled" } else { "" };
         match self {
             Self::Rechteck { von, bis, gefuellt } => {
                 format!("{von}, {bis}{}", fuellung(gefuellt))
@@ -444,23 +449,23 @@ impl Form {
                 mitte,
                 hoehe,
                 inhalt,
-            } => format!("{mitte}, {hoehe} \"{inhalt}\""),
+            } => format!("{mitte}, {hoehe}, \"{inhalt}\""),
         }
     }
 }
 
 impl fmt::Display for Form {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", self.wort(), self.rest())
+        write!(f, "{}({})", self.wort(), self.argumente())
     }
 }
 
-/// Eine Form des Symbols mit der Zeile, in der sie steht.
+/// Eine Form des Symbols mit der Stelle, an der sie steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Symbolform {
     /// Die Form.
     pub form: Form,
-    /// Ihre Zeile im Text, vom Wort der Form bis zum letzten Zeichen.
+    /// Ihr Eintrag im Text, vom Wort der Form bis zur schließenden Klammer.
     pub stelle: Stelle,
 }
 
@@ -471,7 +476,7 @@ pub struct Anschlussplatz {
     pub anschluss: GroesseId<Bausteinebene>,
     /// Sein Platz.
     pub ort: Feldpunkt,
-    /// Seine Zeile im Text.
+    /// Seine `port`-Zeile im Text.
     pub stelle: Stelle,
 }
 
@@ -481,7 +486,6 @@ pub struct Symbol {
     formen: Vec<Symbolform>,
     plaetze: Vec<Anschlussplatz>,
     groessen: HashMap<String, GroesseId<Bausteinebene>>,
-    abschnitt: Option<Abschnitt>,
     /// Je Glied eines Anschlusses mit Art das erste Glied: Der Platz des Anschlusses gilt
     /// für alle seine Glieder.
     glieder: HashMap<GroesseId<Bausteinebene>, GroesseId<Bausteinebene>>,
@@ -520,36 +524,21 @@ impl Symbol {
         self.groessen.get(gefaltet(name.trim()).as_ref()).copied()
     }
 
-    /// Wo der Abschnitt steht; `None` ohne Abschnitt.
-    #[must_use]
-    pub fn abschnitt(&self) -> Option<Abschnitt> {
-        self.abschnitt
-    }
-
-    /// Ob der Baustein kein eigenes Symbol hat (kein Abschnitt oder keine lesbare Zeile):
+    /// Ob der Baustein kein eigenes Symbol hat (keine Auflistung oder kein lesbarer Eintrag):
     /// Die Oberfläche zeichnet dann ihren Kasten.
     #[must_use]
     pub fn ist_leer(&self) -> bool {
         self.formen.is_empty() && self.plaetze.is_empty()
     }
 }
-
-/// Lesefehler am Abschnitt `symbol`.
+/// Lesefehler am Symbol.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SymbolFehler {
-    /// Ein zweiter Abschnitt `symbol` im selben Baustein.
-    ZweiterAbschnitt,
-    /// Dem Abschnitt fehlt sein `end`.
-    EndeFehlt,
-    /// `symbol :` am Zeilenanfang: gemeint ist ein Name, `symbol` ist dort aber das
-    /// Schlüsselwort des Abschnitts.
-    AlsName,
-    /// Ein Abschnitt `symbol` außerhalb eines Bausteins.
-    AusserhalbBaustein,
-    /// Eine Zeile im Abschnitt beginnt weder mit einer der fünf Formen noch mit
-    /// `port`.
+    /// `symbol` ist keine Auflistung `[ … ]` von Objekten.
+    AuflistungErwartet,
+    /// Ein Eintrag der Auflistung ist keine der fünf Formen.
     UnbekannteForm {
-        /// Das erste Wort der Zeile.
+        /// Der Name des Objekts.
         wort: String,
     },
     /// Wo eine ganze Zahl stehen soll, steht etwas anderes.
@@ -576,19 +565,19 @@ pub enum SymbolFehler {
         /// Wie viele Zahlen dastehen.
         gelesen: usize,
     },
-    /// `filled` hinter einer Form, die keine Fläche hat.
+    /// `filled` an einer Form, die keine Fläche hat.
     NichtFuellbar {
         /// Das Wort der Form.
         form: &'static str,
     },
-    /// Dem Text fehlt sein Inhalt in Anführungszeichen, oder dahinter steht noch etwas.
+    /// Dem Text fehlt sein Inhalt in Anführungszeichen als letztes Argument.
     TextFehlt,
     /// Eine einzelne geschweifte Klammer oder ein leerer Platzhalter im Inhalt eines
     /// Texts.
     Klammer,
     /// Ein Anführungszeichen oder ein Zeilenumbruch im Inhalt eines Texts.
     TextZeichen,
-    /// Der Platz eines Anschlusses ist nicht `x, y` mit zwei ganzen Zahlen.
+    /// Der Platz eines Anschlusses ist nicht `pin: x, y` mit zwei ganzen Zahlen.
     PlatzUnlesbar {
         /// Der gelesene Text.
         text: String,
@@ -598,38 +587,15 @@ pub enum SymbolFehler {
 impl fmt::Display for SymbolFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ZweiterAbschnitt => {
-                schreibe!(
-                    f,
-                    "der Baustein hat schon einen Abschnitt `symbol`; die Zeilen in den ersten verschieben",
-                    "the component already has a `symbol` section; move the lines into the first one"
-                )
-            }
-            Self::EndeFehlt => schreibe!(
+            Self::AuflistungErwartet => schreibe!(
                 f,
-                "dem Abschnitt `symbol` fehlt `end`",
-                "the section `symbol` lacks `end`"
+                "`symbol` ist eine Auflistung von Formen: `symbol: [rect(-50, -15, 50, 15)]`",
+                "`symbol` is a list of shapes: `symbol: [rect(-50, -15, 50, 15)]`"
             ),
-            Self::AlsName => schreibe!(
-                f,
-                "`symbol` ist ein Schlüsselwort und beginnt den Abschnitt des Symbols; als \
-                 Name steht es direkt vor dem Doppelpunkt (`symbol:`)",
-                "`symbol` is a keyword and starts the section of the symbol; as a \
-                 name it stands directly before the colon (`symbol:`)"
-            ),
-            Self::AusserhalbBaustein => {
-                schreibe!(
-                    f,
-                    "ein Abschnitt `symbol` steht nur in einem Baustein",
-                    "a `symbol` section only goes in a component"
-                )
-            }
             Self::UnbekannteForm { wort } => schreibe!(
                 f,
-                "\"{wort}\" ist keine Form im Abschnitt `symbol` (rect, ellipse, line, \
-                 polygon, text) und nicht `port`",
-                "\"{wort}\" is not a shape in the section `symbol` (rect, ellipse, line, \
-                 polygon, text) and not `port`"
+                "\"{wort}\" ist keine Form im Symbol (rect, ellipse, line, polygon, text)",
+                "\"{wort}\" is not a shape in the symbol (rect, ellipse, line, polygon, text)"
             ),
             Self::KeineZahl { text } => schreibe!(
                 f,
@@ -665,9 +631,9 @@ impl fmt::Display for SymbolFehler {
             Self::TextFehlt => schreibe!(
                 f,
                 "`text` braucht hinter den drei Zahlen seinen Inhalt in Anführungszeichen \
-                 und nichts dahinter",
+                 als letztes Argument",
                 "`text` needs its content in quotes after the three numbers \
-                 and nothing after it"
+                 as its last argument"
             ),
             Self::Klammer => schreibe!(
                 f,
@@ -684,8 +650,8 @@ impl fmt::Display for SymbolFehler {
             ),
             Self::PlatzUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\" ist kein Platz; erwartet sind zwei ganze Zahlen `x, y`",
-                "\"{text}\" is not a place; expected are two integers `x, y`"
+                "\"{text}\" ist kein Platz; erwartet sind zwei ganze Zahlen `pin: x, y`",
+                "\"{text}\" is not a place; expected are two integers `pin: x, y`"
             ),
         }
     }
@@ -699,87 +665,79 @@ impl From<SymbolFehler> for LeseUrsache {
     }
 }
 
-/// Eine gelesene Zeile des Abschnitts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Symbolzeile<'a> {
-    /// Eine Form.
-    Form(Form),
-    /// Der Platz eines Anschlusses: sein Name (ohne Leerraum am Rand) und der Punkt.
-    Platz { name: &'a str, ort: Feldpunkt },
+type Gelesen<'a, T> = Result<T, Roh<'a>>;
+
+/// Eine ganze Zahl aus einem Argument; `stueck` ist das Objekt oder der Pfad, an dem ein
+/// Fehler steht.
+fn ganze_zahl<'a>(atom: &Atom, stueck: &'a str) -> Gelesen<'a, i64> {
+    let kein = |text: String| roh(stueck, SymbolFehler::KeineZahl { text });
+    match atom {
+        Atom::Zahl(z) => {
+            #[expect(clippy::cast_possible_truncation, reason = "geprüft gleich danach")]
+            let i = *z as i64;
+            #[expect(clippy::cast_precision_loss, reason = "Vergleich mit der Eingabe")]
+            let gleich = (i as f64 - z).abs() < f64::EPSILON && z.abs() < 1e12;
+            if gleich {
+                Ok(i)
+            } else {
+                Err(kein(z.to_string()))
+            }
+        }
+        Atom::Wort(w) => Err(kein(w.clone())),
+        Atom::Text(t) => Err(kein(format!("\"{t}\""))),
+    }
 }
 
-fn ganze_zahl(text: &str) -> Result<i64, Roh<'_>> {
-    let stueck = text.trim();
-    stueck.parse::<i64>().map_err(|_| {
-        roh(
-            if stueck.is_empty() { text } else { stueck },
-            SymbolFehler::KeineZahl {
-                text: stueck.to_owned(),
-            },
-        )
-    })
-}
-
-fn feldwert(text: &str) -> Result<Feldwert, Roh<'_>> {
-    let zahl = ganze_zahl(text)?;
+fn feldwert<'a>(atom: &Atom, stueck: &'a str) -> Gelesen<'a, Feldwert> {
+    let zahl = ganze_zahl(atom, stueck)?;
     i32::try_from(zahl)
         .ok()
         .and_then(Feldwert::neu)
-        .ok_or_else(|| roh(text.trim(), SymbolFehler::AusserhalbFeld { zahl }))
+        .ok_or_else(|| roh(stueck, SymbolFehler::AusserhalbFeld { zahl }))
 }
 
-fn feldmass(text: &str) -> Result<Feldmass, Roh<'_>> {
-    let zahl = ganze_zahl(text)?;
+fn feldmass<'a>(atom: &Atom, stueck: &'a str) -> Gelesen<'a, Feldmass> {
+    let zahl = ganze_zahl(atom, stueck)?;
     i32::try_from(zahl)
         .ok()
         .and_then(Feldmass::neu)
-        .ok_or_else(|| roh(text.trim(), SymbolFehler::MassUngueltig { zahl }))
+        .ok_or_else(|| roh(stueck, SymbolFehler::MassUngueltig { zahl }))
 }
 
-/// Die Punkte einer Liste `x1, y1, x2, y2, …`; die Anzahl der Zahlen prüft der Aufrufer.
-fn punkte<'a>(zahlen: &[&'a str]) -> Result<Vec<Feldpunkt>, Roh<'a>> {
+fn punkt<'a>(x: &Atom, y: &Atom, stueck: &'a str) -> Gelesen<'a, Feldpunkt> {
+    Ok(Feldpunkt {
+        x: feldwert(x, stueck)?,
+        y: feldwert(y, stueck)?,
+    })
+}
+
+/// Die Punkte einer Liste `x1, y1, x2, y2, …`; die Anzahl prüft der Aufrufer.
+fn punkte<'a>(zahlen: &[Atom], stueck: &'a str) -> Gelesen<'a, Vec<Feldpunkt>> {
     zahlen
         .chunks_exact(2)
         .map(|paar| match paar {
-            [x, y] => Ok(Feldpunkt {
-                x: feldwert(x)?,
-                y: feldwert(y)?,
-            }),
+            [x, y] => punkt(x, y, stueck),
             _ => Ok(Feldpunkt::default()),
         })
         .collect()
 }
 
-/// Die Einträge einer Liste mit Kommas; leer für einen leeren Text.
-fn liste(text: &str) -> Vec<&str> {
-    if text.trim().is_empty() {
-        Vec::new()
-    } else {
-        text.split(',').collect()
-    }
-}
-
 /// Trennt ein `filled` am Ende ab.
-fn ohne_fuellung(rest: &str) -> (&str, bool) {
-    let rest = rest.trim_end();
-    if let Some(davor) = rest.strip_suffix(GEFUELLT)
-        && davor.ends_with(|z: char| z.is_whitespace() || z == ',')
-    {
-        return (davor.trim_end(), true);
+fn ohne_fuellung(argumente: &[Atom]) -> (&[Atom], bool) {
+    match argumente.split_last() {
+        Some((Atom::Wort(w), davor)) if w == GEFUELLT => (davor, true),
+        _ => (argumente, false),
     }
-    (rest, false)
 }
 
-/// Der Fehler einer Form, die nicht die Zahlen hat, die sie braucht.
 fn zahlen_fehler<'a>(
-    wort: &'a str,
-    rest: &'a str,
+    stueck: &'a str,
     form: &'static str,
     erwartet: &'static str,
     gelesen: usize,
 ) -> Roh<'a> {
     roh(
-        if rest.is_empty() { wort } else { rest },
+        stueck,
         SymbolFehler::Zahlen {
             form,
             erwartet,
@@ -788,189 +746,148 @@ fn zahlen_fehler<'a>(
     )
 }
 
-/// `port name: x, y`.
-fn lies_platz<'a>(
-    wort: &'a str,
-    rest: &'a str,
-    inhalt: &'a str,
-) -> Result<Symbolzeile<'a>, Roh<'a>> {
-    let Some((name, nach)) = rest.split_once(':') else {
-        return Err(roh(
-            if rest.is_empty() { wort } else { rest },
-            LeseUrsache::DoppelpunktFehlt,
-        ));
-    };
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(roh(wort, LeseUrsache::NameFehlt));
+/// Liest ein Objekt der Auflistung als Form; `stueck` ist sein Text.
+#[expect(clippy::too_many_lines, reason = "ein Zweig je Form")]
+pub(crate) fn lies_form<'a>(objekt: &Objekt, stueck: &'a str) -> Gelesen<'a, Form> {
+    let (zahlen, gefuellt) = ohne_fuellung(&objekt.argumente);
+    let ist_flaeche = matches!(objekt.name.as_str(), "rect" | "ellipse" | "polygon");
+    if gefuellt && !ist_flaeche {
+        let form = if objekt.name == "line" {
+            "line"
+        } else {
+            "text"
+        };
+        return Err(roh(stueck, SymbolFehler::NichtFuellbar { form }));
     }
-    let stueck = nach.trim();
+    match objekt.name.as_str() {
+        "rect" => {
+            let [a, b, c, d] = zahlen else {
+                return Err(zahlen_fehler(
+                    stueck,
+                    "rect",
+                    t!(
+                        "vier Zahlen `x1, y1, x2, y2`",
+                        "four numbers `x1, y1, x2, y2`"
+                    ),
+                    zahlen.len(),
+                ));
+            };
+            Ok(Form::Rechteck {
+                von: punkt(a, b, stueck)?,
+                bis: punkt(c, d, stueck)?,
+                gefuellt,
+            })
+        }
+        "ellipse" => {
+            let [a, b, c, d] = zahlen else {
+                return Err(zahlen_fehler(
+                    stueck,
+                    "ellipse",
+                    t!(
+                        "vier Zahlen `mx, my, rx, ry`",
+                        "four numbers `mx, my, rx, ry`"
+                    ),
+                    zahlen.len(),
+                ));
+            };
+            Ok(Form::Ellipse {
+                mitte: punkt(a, b, stueck)?,
+                rx: feldmass(c, stueck)?,
+                ry: feldmass(d, stueck)?,
+                gefuellt,
+            })
+        }
+        "line" | "polygon" => {
+            let vieleck = objekt.name == "polygon";
+            let fehler = || {
+                if vieleck {
+                    zahlen_fehler(
+                        stueck,
+                        "polygon",
+                        t!(
+                            "mindestens drei Punkte `x1, y1, x2, y2, x3, y3`",
+                            "at least three points `x1, y1, x2, y2, x3, y3`"
+                        ),
+                        zahlen.len(),
+                    )
+                } else {
+                    zahlen_fehler(
+                        stueck,
+                        "line",
+                        t!(
+                            "mindestens zwei Punkte `x1, y1, x2, y2`",
+                            "at least two points `x1, y1, x2, y2`"
+                        ),
+                        zahlen.len(),
+                    )
+                }
+            };
+            if !zahlen.len().is_multiple_of(2) {
+                return Err(fehler());
+            }
+            let punkte = punkte(zahlen, stueck)?;
+            if vieleck {
+                Ok(Form::Vieleck {
+                    punkte: Punkte::aus(punkte).ok_or_else(fehler)?,
+                    gefuellt,
+                })
+            } else {
+                Ok(Form::Linie {
+                    punkte: Punkte::aus(punkte).ok_or_else(fehler)?,
+                })
+            }
+        }
+        "text" => {
+            let fehlt = || roh(stueck, SymbolFehler::TextFehlt);
+            let (Some((Atom::Text(inhalt), zahlen)), false) =
+                (objekt.argumente.split_last(), gefuellt)
+            else {
+                return Err(fehlt());
+            };
+            let [x, y, hoehe] = zahlen else {
+                return Err(zahlen_fehler(
+                    stueck,
+                    "text",
+                    t!(
+                        "drei Zahlen `x, y, hoehe` vor dem Inhalt",
+                        "three numbers `x, y, height` before the content"
+                    ),
+                    zahlen.len(),
+                ));
+            };
+            let inhalt = Symboltext::lies(inhalt).map_err(|fehler| roh(stueck, fehler))?;
+            Ok(Form::Text {
+                mitte: punkt(x, y, stueck)?,
+                hoehe: feldmass(hoehe, stueck)?,
+                inhalt,
+            })
+        }
+        wort => Err(roh(
+            stueck,
+            SymbolFehler::UnbekannteForm {
+                wort: wort.to_owned(),
+            },
+        )),
+    }
+}
+
+/// Der Platz aus dem Wert von `pin`.
+fn lies_pin<'a>(wert: &Wert, stueck: &'a str) -> Gelesen<'a, Feldpunkt> {
     let unlesbar = || {
         roh(
-            if stueck.is_empty() { inhalt } else { stueck },
+            stueck,
             SymbolFehler::PlatzUnlesbar {
                 text: stueck.to_owned(),
             },
         )
     };
-    let (x, y) = stueck.split_once(',').ok_or_else(unlesbar)?;
-    if y.contains(',') {
-        return Err(unlesbar());
-    }
-    Ok(Symbolzeile::Platz {
-        name,
-        ort: Feldpunkt {
-            x: feldwert(x)?,
-            y: feldwert(y)?,
+    match wert {
+        Wert::Einfach(a) => match a.as_slice() {
+            [x, y] => punkt(x, y, stueck),
+            _ => Err(unlesbar()),
         },
-    })
-}
-
-/// `rect x1, y1, x2, y2` und `ellipse mx, my, rx, ry`, je mit `filled` dahinter.
-fn lies_vier<'a>(wort: &'a str, rest: &'a str, ellipse: bool) -> Result<Form, Roh<'a>> {
-    let (zahlen, gefuellt) = ohne_fuellung(rest);
-    let zahlen = liste(zahlen);
-    let [a, b, c, d] = zahlen.as_slice() else {
-        let (form, erwartet) = if ellipse {
-            (
-                "ellipse",
-                t!(
-                    "vier Zahlen `mx, my, rx, ry`",
-                    "four numbers `mx, my, rx, ry`"
-                ),
-            )
-        } else {
-            (
-                "rect",
-                t!(
-                    "vier Zahlen `x1, y1, x2, y2`",
-                    "four numbers `x1, y1, x2, y2`"
-                ),
-            )
-        };
-        return Err(zahlen_fehler(wort, rest, form, erwartet, zahlen.len()));
-    };
-    let erster = Feldpunkt {
-        x: feldwert(a)?,
-        y: feldwert(b)?,
-    };
-    Ok(if ellipse {
-        Form::Ellipse {
-            mitte: erster,
-            rx: feldmass(c)?,
-            ry: feldmass(d)?,
-            gefuellt,
-        }
-    } else {
-        Form::Rechteck {
-            von: erster,
-            bis: Feldpunkt {
-                x: feldwert(c)?,
-                y: feldwert(d)?,
-            },
-            gefuellt,
-        }
-    })
-}
-
-/// `line x1, y1, …` und `polygon x1, y1, …` (mit `filled` dahinter).
-fn lies_zug<'a>(wort: &'a str, rest: &'a str, vieleck: bool) -> Result<Form, Roh<'a>> {
-    let (zahlen, gefuellt) = ohne_fuellung(rest);
-    if gefuellt && !vieleck {
-        return Err(roh(rest, SymbolFehler::NichtFuellbar { form: "line" }));
+        _ => Err(unlesbar()),
     }
-    let zahlen = liste(zahlen);
-    let fehler = || {
-        let (form, erwartet) = if vieleck {
-            (
-                "polygon",
-                t!(
-                    "mindestens drei Punkte `x1, y1, x2, y2, x3, y3`",
-                    "at least three points `x1, y1, x2, y2, x3, y3`"
-                ),
-            )
-        } else {
-            (
-                "line",
-                t!(
-                    "mindestens zwei Punkte `x1, y1, x2, y2`",
-                    "at least two points `x1, y1, x2, y2`"
-                ),
-            )
-        };
-        zahlen_fehler(wort, rest, form, erwartet, zahlen.len())
-    };
-    if !zahlen.len().is_multiple_of(2) {
-        return Err(fehler());
-    }
-    let punkte = punkte(&zahlen)?;
-    Ok(if vieleck {
-        Form::Vieleck {
-            punkte: Punkte::aus(punkte).ok_or_else(fehler)?,
-            gefuellt,
-        }
-    } else {
-        Form::Linie {
-            punkte: Punkte::aus(punkte).ok_or_else(fehler)?,
-        }
-    })
-}
-
-/// `text x, y, hoehe "Inhalt"`.
-fn lies_text<'a>(wort: &'a str, rest: &'a str) -> Result<Form, Roh<'a>> {
-    let fehlt = || {
-        roh(
-            if rest.is_empty() { wort } else { rest },
-            SymbolFehler::TextFehlt,
-        )
-    };
-    let (zahlen, ab) = rest.split_once('"').ok_or_else(fehlt)?;
-    let inhalt_text = ab.trim_end().strip_suffix('"').ok_or_else(fehlt)?;
-    let zahlen = liste(zahlen);
-    let [x, y, hoehe] = zahlen.as_slice() else {
-        return Err(zahlen_fehler(
-            wort,
-            rest,
-            "text",
-            t!(
-                "drei Zahlen `x, y, hoehe` vor dem Inhalt",
-                "three numbers `x, y, height` before the content"
-            ),
-            zahlen.len(),
-        ));
-    };
-    let inhalt = Symboltext::lies(inhalt_text).map_err(|fehler| roh(inhalt_text, fehler))?;
-    Ok(Form::Text {
-        mitte: Feldpunkt {
-            x: feldwert(x)?,
-            y: feldwert(y)?,
-        },
-        hoehe: feldmass(hoehe)?,
-        inhalt,
-    })
-}
-
-/// Liest eine Zeile des Abschnitts aus ihrem Inhalt (ohne Kommentar und Leerraum am
-/// Rand).
-pub(crate) fn lies_symbolzeile(inhalt: &str) -> Result<Symbolzeile<'_>, Roh<'_>> {
-    let (wort, rest) = erstes_wort(inhalt);
-    let form = match wort {
-        ANSCHLUSS => return lies_platz(wort, rest, inhalt),
-        "rect" => lies_vier(wort, rest, false)?,
-        "ellipse" => lies_vier(wort, rest, true)?,
-        "line" => lies_zug(wort, rest, false)?,
-        "polygon" => lies_zug(wort, rest, true)?,
-        "text" => lies_text(wort, rest)?,
-        _ => {
-            return Err(roh(
-                wort,
-                SymbolFehler::UnbekannteForm {
-                    wort: wort.to_owned(),
-                },
-            ));
-        }
-    };
-    Ok(Symbolzeile::Form(form))
 }
 
 /// Die Größe, an der ein Platz im Symbol hängt: ein Anschluss oder, bei einem
@@ -998,130 +915,169 @@ fn platz_anschluss(
     }
 }
 
-/// Liest das Symbol eines Bausteins aus seinem Abschnitt und löst die Namen in seinem
-/// Netz auf. Unlesbare Zeilen sind Lesefehler; mit `hinweise` werden ein Platz ohne
-/// Anschluss, ein doppelter Platz und ein Platzhalter ohne Größe als Hinweis vermerkt
-/// (ohne: stillschweigend ausgelassen, wenn der Baustein eigene Fehler hat und deshalb
-/// Größen fehlen können).
+/// Was `lies_symbol` über den Baustein wissen muss.
+pub(crate) struct Fundstelle<'a> {
+    /// Der Text der Datei des Bausteins.
+    pub(crate) text: &'a str,
+    /// Platz und Metadaten dieser Datei.
+    pub(crate) metadaten: &'a Metadaten,
+    /// Zeile von `component`.
+    pub(crate) zeile: usize,
+    /// Zeile von `end` (fehlt es, die letzte Zeile des Bausteins).
+    pub(crate) ende: usize,
+}
+
+/// Der Name einer `port`-Zeile ohne Laufgröße: `p(x)` ist `p`.
+fn portname(name: &str) -> &str {
+    name.split_once('(').map_or(name, |(n, _)| n)
+}
+
+/// Liest das Symbol eines Bausteins aus seinen Metadaten und löst die Namen in seinem
+/// Netz auf. Unlesbare Einträge sind Lesefehler; mit `hinweise` wird ein Platzhalter ohne
+/// Größe als Hinweis vermerkt (ohne: stillschweigend ausgelassen, wenn der Baustein
+/// eigene Fehler hat und deshalb Größen fehlen können).
 pub(crate) fn lies_symbol(
-    abschnitt: &RohBild<'_>,
+    wo: &Fundstelle<'_>,
     netz: &Modell,
     hinweise: bool,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<Symbol, Abbruch> {
-    let Some(kopf) = &abschnitt.kopf else {
-        return Ok(Symbol::default());
-    };
-    let mut symbol = Symbol {
-        formen: Vec::with_capacity(abschnitt.zeilen.len()),
-        plaetze: Vec::new(),
-        groessen: HashMap::new(),
-        glieder: HashMap::new(),
-        abschnitt: Some(Abschnitt {
-            datei: kopf.datei,
-            zeilen: Spanne {
-                erste: kopf.nummer,
-                letzte: abschnitt.ende.max(kopf.nummer),
-            },
-        }),
-    };
-    for zeile in &abschnitt.zeilen {
-        let gelesen = match lies_symbolzeile(zeile.ganz) {
-            Ok(gelesen) => gelesen,
+    let mut symbol = Symbol::default();
+    let stueck = |von: usize, bis: usize| wo.text.get(von..bis).unwrap_or_default();
+    let block = wo
+        .metadaten
+        .behaelter
+        .iter()
+        .find(|b| b.behaelter.is_some() && b.zeile > wo.zeile && b.zeile <= wo.ende);
+    if let Some(paar) = block.and_then(|b| b.block.paare.iter().find(|p| p.schluessel == SYMBOL)) {
+        match &paar.wert {
+            Wert::Liste(objekte) => {
+                for objekt in objekte {
+                    let text = stueck(objekt.spanne.von, objekt.spanne.bis);
+                    let form = match lies_form(objekt, text) {
+                        Ok(form) => form,
+                        Err(fehler) => {
+                            sammler.melde(fehler)?;
+                            continue;
+                        }
+                    };
+                    let stelle = stelle_von(
+                        wo.text,
+                        sammler.karten,
+                        objekt.spanne.von,
+                        objekt.spanne.bis,
+                    );
+                    if let Form::Text { inhalt, .. } = &form {
+                        for name in inhalt.groessen() {
+                            let schluessel = gefaltet(name).into_owned();
+                            if symbol.groessen.contains_key(&schluessel) {
+                                continue;
+                            }
+                            if let Some(id) = netz.groesse_id(name) {
+                                symbol.groessen.insert(schluessel, id.auf());
+                            } else if hinweise {
+                                sammler.hinweis(Hinweis {
+                                    stelle,
+                                    ursache: Hinweisursache::SymbolOhneGroesse {
+                                        name: name.to_owned(),
+                                    },
+                                });
+                            }
+                        }
+                    }
+                    symbol.formen.push(Symbolform { form, stelle });
+                }
+            }
+            _ => sammler.melde(roh(
+                stueck(paar.spanne.von, paar.spanne.bis),
+                SymbolFehler::AuflistungErwartet,
+            ))?,
+        }
+    }
+    for knoten in &wo.metadaten.knoten {
+        if knoten.wort != ANSCHLUSS || knoten.zeile <= wo.zeile || knoten.zeile > wo.ende {
+            continue;
+        }
+        let Some(paar) = knoten
+            .anhang
+            .block
+            .paare
+            .iter()
+            .find(|p| p.schluessel == PIN)
+        else {
+            continue;
+        };
+        let text = stueck(paar.spanne.von, paar.spanne.bis);
+        let ort = match lies_pin(&paar.wert, text) {
+            Ok(ort) => ort,
             Err(fehler) => {
                 sammler.melde(fehler)?;
                 continue;
             }
         };
-        let stelle = sammler.karten.stelle(zeile.ganz);
-        match gelesen {
-            Symbolzeile::Form(form) => {
-                if let Form::Text { inhalt, .. } = &form {
-                    for name in inhalt.groessen() {
-                        let schluessel = gefaltet(name).into_owned();
-                        if symbol.groessen.contains_key(&schluessel) {
-                            continue;
-                        }
-                        if let Some(id) = netz.groesse_id(name) {
-                            symbol.groessen.insert(schluessel, id.auf());
-                        } else if hinweise {
-                            sammler.hinweis(Hinweis {
-                                stelle,
-                                ursache: Hinweisursache::SymbolOhneGroesse {
-                                    name: name.to_owned(),
-                                },
-                            });
-                        }
-                    }
-                }
-                symbol.formen.push(Symbolform { form, stelle });
-            }
-            Symbolzeile::Platz { name, ort } => {
-                let anschluss = platz_anschluss(netz, name, &mut symbol.glieder);
-                let Some(anschluss) = anschluss else {
-                    if hinweise {
-                        sammler.hinweis(Hinweis {
-                            stelle,
-                            ursache: Hinweisursache::SymbolOhneAnschluss {
-                                name: name.to_owned(),
-                            },
-                        });
-                    }
-                    continue;
-                };
-                if let Some(erster) = symbol.plaetze.iter().find(|p| p.anschluss == anschluss) {
-                    if hinweise {
-                        sammler.hinweis(Hinweis {
-                            stelle,
-                            ursache: Hinweisursache::SymbolDoppelt {
-                                name: name.to_owned(),
-                                erster: erster.stelle,
-                            },
-                        });
-                    }
-                    continue;
-                }
-                symbol.plaetze.push(Anschlussplatz {
-                    anschluss,
-                    ort,
-                    stelle,
-                });
-            }
+        let Some(anschluss) = platz_anschluss(netz, portname(&knoten.name), &mut symbol.glieder)
+        else {
+            continue;
+        };
+        if symbol.plaetze.iter().any(|p| p.anschluss == anschluss) {
+            continue;
         }
+        let stelle = stelle_von(wo.text, sammler.karten, paar.spanne.von, paar.spanne.bis);
+        symbol.plaetze.push(Anschlussplatz {
+            anschluss,
+            ort,
+            stelle,
+        });
     }
     Ok(symbol)
 }
 
-/// Die Namen in den Platzhaltern einer Zeile `text` des Abschnitts als Stücke der Zeile
-/// (ohne Leerraum am Rand, ohne `name` und `component`): für Verweise, Umbenennen und
-/// Auskunft. Leer für jede andere Zeile.
+/// Die Namen in den Platzhaltern der Texte, die in `inhalt` stehen (eine Zeile oder ein
+/// ganzer Block), als Stücke von `inhalt` (ohne `name` und `component`): für Verweise,
+/// Umbenennen und Auskunft. Ein Kommentar zählt nicht.
 pub(crate) fn platzhalter_der_zeile(inhalt: &str) -> Vec<&str> {
     let mut namen = Vec::new();
-    if erstes_wort(inhalt).0 != "text" {
-        return namen;
-    }
-    let Some((_, mut rest)) = inhalt.split_once('"') else {
-        return namen;
-    };
-    while let Some(stelle) = rest.find(['{', '}', '"']) {
-        let ab = rest.get(stelle..).unwrap_or_default();
-        if ab.starts_with('"') {
+    let mut ab = 0;
+    while let Some(i) = inhalt.get(ab..).and_then(|r| r.find("text(")) {
+        let start = ab + i;
+        ab = start + "text(".len();
+        let vorher = inhalt.get(..start).and_then(|v| v.chars().next_back());
+        if vorher.is_some_and(|z| z.is_alphanumeric() || z == '_') {
+            continue;
+        }
+        let Some(anfang) = inhalt.get(ab..).and_then(|r| r.find('"')) else {
             break;
-        }
-        if let Some(nach) = ab.strip_prefix("{{").or_else(|| ab.strip_prefix("}}")) {
-            rest = nach;
-        } else if let Some(nach) = ab.strip_prefix('{') {
-            let Some((name, nach)) = nach.split_once('}') else {
+        };
+        let mut rest_von = ab + anfang + 1;
+        while let Some(stelle) = inhalt.get(rest_von..).and_then(|r| r.find(['{', '}', '"'])) {
+            let pos = rest_von + stelle;
+            let ab_hier = inhalt.get(pos..).unwrap_or_default();
+            if ab_hier.starts_with('"') {
+                rest_von = pos + 1;
                 break;
-            };
-            let name = name.trim();
-            if !name.is_empty() && name != "name" && name != "component" {
-                namen.push(name);
             }
-            rest = nach;
-        } else {
-            rest = ab.get(1..).unwrap_or_default();
+            if ab_hier.starts_with("{{") || ab_hier.starts_with("}}") {
+                rest_von = pos + 2;
+            } else if let Some(nach) = ab_hier.strip_prefix('{') {
+                let Some(ende) = nach.find('}') else {
+                    rest_von = inhalt.len();
+                    break;
+                };
+                let name = nach.get(..ende).unwrap_or_default();
+                let lang = name.len();
+                let name_t = name.trim();
+                if !name_t.is_empty() && name_t != "name" && name_t != "component" {
+                    let lead = name.len() - name.trim_start().len();
+                    if let Some(s) = inhalt.get(pos + 1 + lead..pos + 1 + lead + name_t.len()) {
+                        namen.push(s);
+                    }
+                }
+                rest_von = pos + 1 + lang + 1;
+            } else {
+                rest_von = pos + 1;
+            }
         }
+        ab = rest_von;
     }
     namen
 }

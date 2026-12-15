@@ -7,9 +7,8 @@
 use std::fmt;
 
 use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, Modellebene, TeilId, WerkzeugId};
-use crate::lesen::Zeile;
 use crate::quelltext::Elementart;
-use crate::textstelle::{Datei, Spanne, Stelle};
+use crate::textstelle::Stelle;
 use crate::werkzeug::Werkzeugart;
 
 /// Art eines Elements im Bild, nach dem ersten Wort seiner Zeile.
@@ -111,15 +110,6 @@ pub enum Bildelement<E: Ebene = Modellebene> {
     Werkzeug(WerkzeugId<E>),
 }
 
-/// Wo ein Abschnitt (etwa `symbol`) im Text steht.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Abschnitt {
-    /// Die Datei.
-    pub datei: Datei,
-    /// Die Zeilen von der Kopfzeile bis `end`.
-    pub zeilen: Spanne,
-}
-
 /// Warum ein Hinweis steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hinweisursache {
@@ -129,19 +119,6 @@ pub enum Hinweisursache {
         meldung: crate::metadaten::MetadatenHinweis,
         /// Was es behebt, wenn eine Änderung des Texts es kann.
         aenderung: Option<crate::metadaten::Aenderung>,
-    },
-    /// Eine Zeile `port` im Abschnitt `symbol` nennt eine Größe, die kein Anschluss
-    /// des Bausteins ist (oder die es nicht gibt).
-    SymbolOhneAnschluss {
-        /// Der Name, wie er dasteht.
-        name: String,
-    },
-    /// Ein zweiter Platz im Abschnitt `symbol` für denselben Anschluss; der erste gilt.
-    SymbolDoppelt {
-        /// Der Name, wie er dasteht.
-        name: String,
-        /// Der erste Platz.
-        erster: Stelle,
     },
     /// Ein Platzhalter `{name}` in einem Text des Symbols nennt keine Größe des
     /// Bausteins; die Oberfläche zeigt ihn, wie er dasteht.
@@ -348,17 +325,6 @@ impl fmt::Display for Hinweisursache {
                 "{werkzeug}: die Kontur ist zwischen {von} und {bis} offen und zählt nicht zur Fläche",
                 "{werkzeug}: the contour is open between {von} and {bis} and does not count towards the area"
             ),
-            Self::SymbolOhneAnschluss { name } => schreibe!(
-                f,
-                "das Symbol nennt einen Platz für \"{name}\", das kein Anschluss des Bausteins ist",
-                "the symbol names a place for \"{name}\", which is not a port of the component"
-            ),
-            Self::SymbolDoppelt { name, erster } => schreibe!(
-                f,
-                "das Symbol nennt den Platz von \"{name}\" schon in Zeile {}; der erste gilt",
-                "the symbol already names the place of \"{name}\" in line {}; the first applies",
-                erster.zeile
-            ),
             Self::SymbolOhneGroesse { name } => schreibe!(
                 f,
                 "der Platzhalter \"{{{name}}}\" nennt keine Größe des Bausteins",
@@ -450,15 +416,4 @@ impl fmt::Display for Hinweis {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.stelle, self.ursache)
     }
-}
-
-/// Ein Abschnitt bis `end` (etwa `symbol`), wie er in der Datei steht, noch ungelesen.
-#[derive(Debug, Default, Clone)]
-pub(crate) struct RohBild<'a> {
-    /// Die Kopfzeile.
-    pub(crate) kopf: Option<Zeile<'a>>,
-    /// Die Zeilen zwischen Kopfzeile und `end`.
-    pub(crate) zeilen: Vec<Zeile<'a>>,
-    /// Zeile von `end` (fehlt sie, die letzte Zeile des Abschnitts).
-    pub(crate) ende: usize,
 }
