@@ -532,7 +532,10 @@ fn spaltengroessen_sind_keine_zeilen_und_eingaben_je_zeile_grau() {
     );
     let g = gitter(&ord);
     let namen: Vec<&str> = g.zeilen.iter().map(|z| z.art.name()).collect();
-    assert!(!namen.contains(&"rho") && !namen.contains(&"k") && !namen.contains(&"F"));
+    assert!(
+        !namen.contains(&"rho") && !namen.contains(&"k") && !namen.contains(&"F"),
+        "{namen:?}"
+    );
     assert!(namen.contains(&"d") && namen.contains(&"Werkstoff") && namen.contains(&"Form"));
     let grau = |n: &str| {
         g.zeilen

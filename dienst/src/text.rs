@@ -33,6 +33,7 @@ pub(crate) fn herkunft(modell: &Modell, h: wirknetz_kern::Herkunft<'_>) -> Herku
 pub(crate) fn groesse_info(modell: &Modell, id: GroesseId) -> Option<GroesseInfo> {
     let mut info = groesse_angaben(modell.groesse(id)?, herkunft(modell, modell.herkunft(id)?));
     info.lauf = laufrolle(modell, id);
+    info.spalte = spaltenauskunft(modell, id);
     Some(info)
 }
 

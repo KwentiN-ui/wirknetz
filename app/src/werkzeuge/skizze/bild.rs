@@ -468,7 +468,9 @@ pub(crate) fn bedingungen(
         .map(|z| (z.clone(), bedingungsfarbe(b, z.nr, gewaehlt, ueber)));
     rsx! {
         for (i, (m, f, mitte, hb, hh, pfeile)) in masse.enumerate() {
-            g { key: "m{i}", class: "skizze-mass",
+            g {
+                key: "m{i}",
+                class: if gewaehlt.contains(&Teil::Bedingung(m.nr)) { "skizze-mass gewaehlt" } else { "skizze-mass" },
                 for (p, q) in m.hilfen.iter().copied() {
                     line { class: "skizze-masshilfe", x1: p.x, y1: p.y, x2: q.x, y2: q.y }
                 }

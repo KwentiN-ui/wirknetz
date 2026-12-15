@@ -51,6 +51,10 @@
 .skizze-masslinie { stroke: var(--masslinie); stroke-width: 1; }
 .skizze-pfeil { fill: var(--masslinie); stroke: none; }
 .skizze-masshilfe { stroke: var(--kante); stroke-width: 0.8; }
+/* Ein gewähltes Maß: Pfeil und Hilfslinien in der Auswahlfarbe, damit man sieht, worauf es zeigt. */
+.skizze-mass.gewaehlt .skizze-masslinie { stroke: var(--orange); stroke-width: 2; }
+.skizze-mass.gewaehlt .skizze-pfeil { fill: var(--orange); }
+.skizze-mass.gewaehlt .skizze-masshilfe { stroke: var(--orange); stroke-width: 1.5; }
 .skizze-massfeld { fill: var(--grund); stroke-width: 1; }
 .skizze-masstext { font-size: 11px; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .skizze-zeichen rect { fill: var(--grund); stroke-width: 1; }
