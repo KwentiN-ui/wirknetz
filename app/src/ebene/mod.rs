@@ -23,7 +23,7 @@ pub mod treffer;
 pub mod werkstatt;
 pub mod zeichnung;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use dioxus::prelude::*;
@@ -91,6 +91,9 @@ pub struct Bildlage {
     pub innen: Vec<bool>,
     /// Je Knoten, wie er in der Auswahl heißt.
     pub namen: Vec<Gewaehlt>,
+    /// Die Zeilen der Blöcke mit mehreren Zeilen: wie die Zeile in der Auswahl heißt (ihr
+    /// Block im Modell), Nummer ihres Knotens und ihre Nummer darin.
+    pub zeilen_namen: Vec<(Gewaehlt, usize, usize)>,
     /// Kasten um alle Knoten.
     pub umfang: Kasten,
     /// Kurzstatus der Teile am Punkt (Bauen, oberste Ebene): Kennwerte im Symbol, Nachweise.
@@ -147,6 +150,24 @@ impl Bildlage {
                 .knoten
                 .iter()
                 .map(|k| gewaehlt_von(&k.element))
+                .collect(),
+            zeilen_namen: lage
+                .knoten
+                .iter()
+                .enumerate()
+                .filter_map(|(i, k)| match &k.element {
+                    Ebenenelement::Block(b) if b.ist_gruppe() => Some((i, b)),
+                    _ => None,
+                })
+                .flat_map(|(i, b)| {
+                    b.zeilen.iter().enumerate().map(move |(z, r)| {
+                        (
+                            Gewaehlt::Block(protokoll::Blockkennung::Modell(r.block.clone())),
+                            i,
+                            z,
+                        )
+                    })
+                })
                 .collect(),
             innen,
             umfang,
@@ -216,6 +237,54 @@ impl Bildlage {
             .collect()
     }
 
+    /// Die gewählten Zeilen der Blöcke mit mehreren Zeilen: je Knoten die Nummern.
+    #[must_use]
+    pub fn gewaehlte_zeilen(&self, auswahl: &Auswahl) -> BTreeMap<usize, BTreeSet<usize>> {
+        let mut je_knoten: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        if auswahl.ist_leer() {
+            return je_knoten;
+        }
+        for (name, knoten, zeile) in &self.zeilen_namen {
+            if auswahl.enthaelt(name) {
+                je_knoten.entry(*knoten).or_default().insert(*zeile);
+            }
+        }
+        je_knoten
+    }
+
+    /// Der Knoten, in dem `g` liegt: das Element selbst oder die Zeile eines Blocks mit
+    /// mehreren Zeilen; dazu die Nummer der Zeile.
+    #[must_use]
+    pub fn knoten_von(&self, g: &Gewaehlt) -> Option<(usize, Option<usize>)> {
+        self.namen
+            .iter()
+            .position(|n| n == g)
+            .map(|i| (i, None))
+            .or_else(|| {
+                self.zeilen_namen
+                    .iter()
+                    .find(|(n, _, _)| n == g)
+                    .map(|(_, i, z)| (*i, Some(*z)))
+            })
+    }
+
+    /// Die Zeilen der Blöcke mit mehreren Zeilen, die eine Verbindung zu einem der Knoten
+    /// `ziele` nennt: je Knoten mit Zeilen die Nummern.
+    #[must_use]
+    pub fn zeilen_zu(&self, ziele: &BTreeSet<usize>) -> BTreeMap<usize, BTreeSet<usize>> {
+        let mut je_knoten: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for v in &self.lage.verbindungen {
+            if v.zeilen.is_empty() || !ziele.contains(&v.b.stelle()) {
+                continue;
+            }
+            je_knoten
+                .entry(v.a.stelle())
+                .or_default()
+                .extend(v.zeilen.iter().copied());
+        }
+        je_knoten
+    }
+
     /// Die Nummern der Knoten, die in `auswahl` liegen.
     #[must_use]
     pub fn gewaehlte(&self, auswahl: &Auswahl) -> BTreeSet<usize> {
@@ -280,6 +349,7 @@ pub type Schluessel = (
     Ordnerstand,
     Ebenenort,
     Option<PunktName>,
+    Vec<String>,
 );
 
 /// Der Punkt, an dem das Bild den Kurzstatus der Teile zeigt: nur beim Bauen auf der
@@ -297,7 +367,7 @@ pub fn kurzstatus_punkt(
 
 /// Holt das Bild der Ebene (Arbeitsfaden; öffentlich für die Vertragstests).
 #[must_use]
-pub fn hole((ordner, datei, _, ort, punkt): Schluessel) -> Bildantwort {
+pub fn hole((ordner, datei, _, ort, punkt, eingeklappt): Schluessel) -> Bildantwort {
     let bild = ordner.0.bestand().ebene_ganz(&EbenenAnfrage {
         datei: datei.clone(),
         ebene: ort.wahl(),
@@ -305,8 +375,44 @@ pub fn hole((ordner, datei, _, ort, punkt): Schluessel) -> Bildantwort {
         frage: None,
         um: None,
         punkt,
+        eingeklappt,
     });
     bildantwort(datei, ort, bild)
+}
+
+/// Was ein Klick auf einen Knoten mit mehreren Zeilen meint.
+enum Gruppenklick {
+    /// Das Dreieck am Kopf der Gruppe mit diesem Namen.
+    Klappen(String),
+    /// Die Zeile mit diesem Namen in der Auswahl.
+    Zeile(Gewaehlt),
+}
+
+/// Was ein Klick bei `lp` auf den Knoten `n` meint, wenn er ein Block mit mehreren Zeilen ist;
+/// auf den Kopf klickt man wie auf jeden Knoten (`None`).
+fn gruppenklick(
+    b: &Bildlage,
+    n: usize,
+    lp: Lagepunkt,
+    eingeklappt: &BTreeSet<String>,
+) -> Option<Gruppenklick> {
+    let k = b.lage.knoten.get(n)?;
+    let Ebenenelement::Block(bl) = &k.element else {
+        return None;
+    };
+    if !bl.ist_gruppe() {
+        return None;
+    }
+    let zu = eingeklappt.contains(bl.name.name().als_str());
+    match treffer::gruppenteil(&k.kasten, lp, zu, bl.zeilen.len()) {
+        treffer::Gruppenteil::Dreieck => Some(Gruppenklick::Klappen(bl.name.name().to_string())),
+        treffer::Gruppenteil::Kopf => None,
+        treffer::Gruppenteil::Zeile(z) => bl.zeilen.get(z).map(|r| {
+            Gruppenklick::Zeile(Gewaehlt::Block(protokoll::Blockkennung::Modell(
+                r.block.clone(),
+            )))
+        }),
+    }
 }
 
 /// Wechselt die offene Ebene; die Kamera der alten wird gemerkt, die Auswahl geleert (sie
@@ -404,6 +510,7 @@ pub fn Ebenenansicht(
                 (fenster.stand)(),
                 ebene.ort.clone(),
                 kurzstatus_punkt(bearbeiten, &ebene.ort, ebene.punkt.as_ref()),
+                ebene.eingeklappt.iter().cloned().collect(),
             ))
         },
         |k: Option<Schluessel>| k.map(hole),
@@ -745,6 +852,7 @@ fn Lagebild(
     let Zeichenfenster { feld, ohne_schrift } = sicht();
     let stand = ebene.read();
     let (bloecke_aus, innen_aus) = (stand.bloecke_aus, stand.innen_aus);
+    let eingeklappt = stand.eingeklappt.clone();
     drop(stand);
     let sichtbar = |i: usize| b.sichtbar(i, bloecke_aus, innen_aus);
     let im_feld = |kasten: &Kasten| feld.is_some_and(|f| schneidet(kasten, &f));
@@ -760,6 +868,24 @@ fn Lagebild(
         .filter(|n| !gewaehlt.contains(n))
         .collect();
     let jetzt_ueber = ueber();
+    // Zeilen von Blöcken mit mehreren Zeilen: betont, wo die gewählte oder überfahrene Größe
+    // vorkommt; gewählt, wo die Zeile selbst gewählt ist. Das ändert nur das Zeichnen.
+    let zeilen_gewaehlt = b.gewaehlte_zeilen(&auswahl.read());
+    let zeilen_betont = {
+        let ziele: BTreeSet<usize> = gewaehlt.iter().copied().chain(jetzt_ueber).collect();
+        b.zeilen_zu(&ziele)
+    };
+    // Die Größen einer gewählten Zeile sind betont wie die Nachbarn eines gewählten Knotens.
+    let nah: BTreeSet<usize> = nah
+        .into_iter()
+        .chain(b.lage.verbindungen.iter().filter_map(|v| {
+            let rows = zeilen_gewaehlt.get(&v.a.stelle())?;
+            v.zeilen
+                .iter()
+                .any(|z| rows.contains(z))
+                .then_some(v.b.stelle())
+        }))
+        .collect();
     let ohne_verwendung: BTreeSet<&str> =
         b.bau.ohne_verwendung.iter().map(String::as_str).collect();
 
@@ -782,7 +908,12 @@ fn Lagebild(
         w.get(b.namen.get(i)?).cloned()
     };
     // Knoten im Blickfeld.
-    let knoten: Vec<(usize, Knotenzustand, Option<zeichnung::Knotenwert>)> = b
+    let knoten: Vec<(
+        usize,
+        Knotenzustand,
+        Option<zeichnung::Knotenwert>,
+        zeichnung::Zeilenzustand,
+    )> = b
         .lage
         .knoten
         .iter()
@@ -798,7 +929,13 @@ fn Lagebild(
                 einfach: ohne_schrift,
                 ohne_verwendung: matches!(&kn.element, Ebenenelement::Groesse(g) if ohne_verwendung.contains(g.name.als_str())),
             };
-            (i, zustand, wert_von(i))
+            let zeilen = zeichnung::Zeilenzustand {
+                betont: zeilen_betont.get(&i).cloned().unwrap_or_default(),
+                gewaehlt: zeilen_gewaehlt.get(&i).cloned().unwrap_or_default(),
+                zu: matches!(&kn.element, Ebenenelement::Block(bl)
+                    if bl.ist_gruppe() && eingeklappt.contains(bl.name.name().als_str())),
+            };
+            (i, zustand, wert_von(i), zeilen)
         })
         .collect();
     let linienklasse = |a: usize, bb: usize, grund: &str| {
@@ -829,6 +966,14 @@ fn Lagebild(
                 l.art.klasse()
             };
             let mut c = linienklasse(l.a, l.b, grund);
+            let zeile_gewaehlt = b.lage.verbindungen.get(l.nr).is_some_and(|v| {
+                zeilen_gewaehlt
+                    .get(&v.a.stelle())
+                    .is_some_and(|rows| v.zeilen.iter().any(|z| rows.contains(z)))
+            });
+            if zeile_gewaehlt {
+                c.push_str(" nah");
+            }
             if kanten_gewaehlt.contains(&l.nr) {
                 c.push_str(" gewaehlt");
             } else if jetzt_ueber_kante == Some(l.nr) {
@@ -1144,6 +1289,19 @@ fn Lagebild(
             let dazu = m.shift() || m.ctrl() || m.meta();
             let name = match d.treffer {
                 Treffer::Kante(nr) => lage.0.kante(nr).map(Gewaehlt::Kante),
+                Treffer::Knoten(n) => {
+                    let lp = kamera.peek().zur_lage(schirmpunkt(e.data().as_ref()));
+                    let zu = ebene.peek().eingeklappt.clone();
+                    match gruppenklick(&lage.0, n, lp, &zu) {
+                        // Das Dreieck klappt ein oder aus und wählt nichts.
+                        Some(Gruppenklick::Klappen(gruppe)) => {
+                            ebene.with_mut(|s| s.klappe(&gruppe));
+                            return;
+                        }
+                        Some(Gruppenklick::Zeile(g)) => Some(g),
+                        None => lage.0.namen.get(n).cloned(),
+                    }
+                }
                 ref t => t.knoten().and_then(|n| lage.0.namen.get(n).cloned()),
             };
             let neu = match (name, dazu) {
@@ -1275,8 +1433,8 @@ fn Lagebild(
                         for (c, s) in stummel {
                             line { class: c, x1: s.von.x, y1: s.von.y, x2: s.nach.x, y2: s.nach.y }
                         }
-                        for (nr, zustand, wert) in knoten {
-                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert, wahl }
+                        for (nr, zustand, wert, zeilen) in knoten {
+                            Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert, zeilen, wahl }
                         }
                         {vorschau}
                     }
@@ -1764,6 +1922,7 @@ mod zeit {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         };
         for _ in 0..3 {
             let t = std::time::Instant::now();

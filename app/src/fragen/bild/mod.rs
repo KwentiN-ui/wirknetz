@@ -37,6 +37,7 @@ fn hole((ordner, datei, _, ort, frage): Schluessel) -> Option<Ebenenbild> {
             frage: Some(frage),
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .ok()
 }

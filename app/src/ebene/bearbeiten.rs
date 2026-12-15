@@ -252,6 +252,7 @@ mod tests {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         };
         match bestand.ebene_ganz(&anfrage).unwrap().inhalt {
             Ebeneninhalt::Lage(l) => l,

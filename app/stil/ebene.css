@@ -301,3 +301,14 @@ button.bib-hinzufuegen:hover { color: inherit; background: var(--flaeche); }
 .kontextmenue button { display: flex; width: 100%; justify-content: space-between; gap: 1rem; border: none; background: none; text-align: left; padding: 0.3rem 0.7rem; border-radius: 0; cursor: pointer; }
 .kontextmenue button:hover { background: var(--akzent-leise); }
 .kontextmenue kbd { color: var(--leise); font-family: var(--mono); font-size: 0.78rem; }
+
+/* Block mit mehreren Zeilen */
+.ebene-svg .knoten.gruppe rect.gruppenrahmen { fill: var(--grund); stroke: var(--text); }
+.ebene-svg .knoten.gruppe line.gruppenkopf { stroke: var(--linie); stroke-width: 1; }
+.ebene-svg .knoten.gruppe polygon.gruppendreieck { fill: var(--text); stroke: none; }
+.ebene-svg .knoten.gruppe text.gruppenname { font-weight: 600; }
+.ebene-svg .knoten.gruppe text, .ebene-svg .knoten.gruppe tspan { text-anchor: start; }
+.ebene-svg .knoten.gruppe .zeilenname, .ebene-svg .knoten.gruppe .zeilenzahl { fill: var(--leise); font-size: 0.85em; }
+.ebene-svg .knoten rect.zeilenhg { fill: transparent; stroke: none; }
+.ebene-svg .knoten rect.zeilenhg.betont { fill: var(--akzent-leise); }
+.ebene-svg .knoten rect.zeilenhg.gewaehlt { fill: var(--akzent-leise); stroke: var(--orange); stroke-width: 1.5; }
