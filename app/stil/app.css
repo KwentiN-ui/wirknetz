@@ -794,3 +794,41 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .tabellenkarte-werte td { padding: 0 0.5rem 0 0; }
 .tabellenkarte-werte td.zahl { text-align: right; font-family: var(--mono); }
 .tabellenkarte-zeile { font-size: 12px; font-weight: 600; color: var(--akzent-dunkel); }
+
+/* Variantentabelle in der Antwort (V4): Raster je Zeile, nur sichtbare Zeilen gezeichnet. */
+.varianten { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.4rem 0.75rem 0.6rem; margin: 0 0 0.75rem; background: var(--grund-2); }
+.varianten-kopf { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
+.varianten-kopf h3 { margin: 0; }
+.varianten-kopf .leise { font-size: 12px; }
+.varianten-kopf .rechnet { color: var(--akzent); font-size: 12px; }
+.varianten-kopf .veraltet { color: var(--warnung); font-size: 12px; }
+.varianten-leiste { display: flex; align-items: center; gap: 0.75rem; margin: 0.3rem 0; flex-wrap: wrap; }
+.varianten-leiste label { display: flex; align-items: center; gap: 0.25rem; cursor: pointer; }
+.spaltenwahl { position: relative; }
+.spaltenwahl-liste { position: absolute; z-index: 20; top: 100%; left: 0; background: var(--grund); border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: var(--schatten); padding: 0.3rem 0.5rem; max-height: 18rem; overflow-y: auto; min-width: 12rem; }
+.spaltenwahl-liste label { display: flex; gap: 0.35rem; align-items: center; font-size: 12px; white-space: nowrap; padding: 0.1rem 0; }
+.vt { border: 1px solid var(--linie); border-radius: var(--r-klein); background: var(--grund); overflow-x: auto; font-size: 12px; }
+.vt-kopf, .vt-zeile { display: grid; align-items: center; column-gap: 0.4rem; padding: 0 0.4rem; min-width: max-content; }
+.vt-kopf { border-bottom: 1px solid var(--linie); background: var(--grund-2); position: sticky; top: 0; }
+.vt-kopf button { background: none; border: none; padding: 0.3rem 0; font: inherit; font-weight: 650; color: inherit; cursor: pointer; text-align: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0; }
+.vt-kopf button:hover { color: var(--akzent); }
+.vt-kopf .pfeil { color: var(--akzent); }
+.vt-liste { max-height: 22rem; overflow-y: auto; overflow-x: hidden; min-width: max-content; }
+.vt-zeile { height: 26px; border-bottom: 1px solid var(--linie-leise); cursor: pointer; font-variant-numeric: tabular-nums; }
+.vt-zeile:hover { background: var(--akzent-hauch); }
+.vt-zeile.arbeit { background: var(--akzent-leise); box-shadow: inset 3px 0 0 var(--akzent); }
+.vt-zeile.unzulaessig, .vt-zeile.ohne { color: var(--leise); }
+.vt-trenner { height: 26px; display: flex; align-items: flex-end; padding: 0 0.4rem 0.15rem; font-weight: 650; color: var(--leise); border-bottom: 1px solid var(--linie); }
+.vt-zelle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt-zelle.zahl { text-align: right; }
+.vt-zelle.grund { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-style: italic; }
+.vt-zelle .abstand { color: var(--leise); }
+.vt-marke { color: var(--akzent); text-align: center; }
+.vt-zelle.auslastung { display: flex; align-items: center; gap: 0.3rem; }
+.vt-bahn { position: relative; flex: 1; height: 6px; border-radius: 3px; background: var(--flaeche-2); }
+.vt-balken { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--steigt); }
+.vt-grenze { position: absolute; left: 80%; top: -2px; bottom: -2px; width: 1px; background: var(--linie-stark); }
+.vt-zelle.bindet .vt-balken { background: var(--bindend); }
+.vt-zelle.verletzt .vt-balken { background: var(--fehler); }
+.vt-zelle.verletzt .vt-prozent { color: var(--fehler); }
+.vt-prozent { width: 2.9rem; text-align: right; }

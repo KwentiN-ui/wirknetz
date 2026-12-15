@@ -480,6 +480,15 @@ fn Suchknopf(stand: Fragestand, groessen: Vec<GroesseInfo>) -> Element {
     let b = lage.zustand().bestes;
     let fehlt = vorgabe::was_fehlt(&stand, &groessen);
     let ueber_bereich = !stand.frage.bereiche.is_empty();
+    // Mit einer diskreten Achse unter `optimize` sucht die Variantentabelle in der Mitte
+    // (über `VariantenAnfrage`); der Weg über `BestesAnfrage` bleibt für Fragen ohne Achsen.
+    if stand.frage.achsen.iter().any(|a| a.suche) {
+        return rsx! {
+            p { class: "leise klein-text",
+                {t!("Die Frage hat diskrete Achsen: Die Variantentabelle in der Mitte sucht je Kombination das Beste mit diesem Ziel und diesen optimierten Größen.", "The question has discrete axes: the variant table in the middle searches the best for each combination with this goal and these optimised quantities.")}
+            }
+        };
+    }
     let laeuft = (b.rechnung.rechnet)();
     let anfrage = stand.bestes_anfrage();
     let gesperrt = laeuft || ueber_bereich || !fehlt.is_empty() || anfrage.is_none();

@@ -584,3 +584,55 @@ fn neue_achse_nach_teilmenge() {
     let m = lies_modell(&behoben).unwrap();
     assert_eq!(liste(&m, "Vergleich").kombinationen(), 6);
 }
+
+/// Eine Tabelle als Spalte einer anderen: Aufgezählt wird nur die freie äußere, ihre Zeile
+/// legt die inneren fest; die innere als Achse ist ein Fehler, der die äußere nennt.
+#[test]
+fn nur_freie_tabellen() {
+    let modell = "\
+quantity Re [MPa] 0..
+quantity A [mm^2] 0..
+quantity t [mm] 0..
+quantity F [N] 0..
+variants Werkstoff: Re
+    S235: 235
+    S355: 355
+variants Form: A
+    Rohr:  10[mm]*t
+    Platte: 20[mm]*t
+variants Ausführung: Form, Werkstoff, t [mm]
+    leicht: Rohr,   S355, 2
+    schwer: Platte, S235, 10
+block Last: F = Re*A
+";
+    let m = lies_modell(&format!(
+        "{modell}question Alle\n    range Ausführung\n    find F\nend\n"
+    ))
+    .unwrap();
+    let liste = liste(&m, "Alle");
+    assert_eq!(liste.kombinationen(), 2);
+    let f = m.groesse_id("F").unwrap();
+    let werte: Vec<f64> = liste
+        .varianten()
+        .iter()
+        .map(|v| v.ergebnis().unwrap().wert(f).unwrap())
+        .collect();
+    // leicht: 355 MPa · 10 mm · 2 mm; schwer: 235 MPa · 20 mm · 10 mm.
+    nah(werte[0], 355e6 * 20e-6);
+    nah(werte[1], 235e6 * 200e-6);
+
+    let m = lies_modell(&format!(
+        "{modell}question Innen\n    range Form\n    find F\nend\n"
+    ))
+    .unwrap();
+    let h = hindernisse(&m, "Innen");
+    assert!(
+        h.iter().any(|h| matches!(
+            h,
+            Fragehindernis::Achse {
+                fehler: AchsenFehler::Bestimmt { durch, .. }
+            } if durch == "Ausführung"
+        )),
+        "{h:?}"
+    );
+}

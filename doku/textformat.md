@@ -440,7 +440,8 @@ variants Ausführung: Form, Werkstoff, t [mm]
   `Ausführung = leicht`). Eine Tabelle, die Spalte einer anderen ist, selbst zu wählen, ist
   ein Fehler, der auf die äußere zeigt.
 - Eine Tabelle ist Spalte höchstens einer anderen, und Tabellen dürfen nicht im Kreis
-  Spalten voneinander sein. Ketten über mehrere Stufen sind erlaubt.
+  Spalten voneinander sein. Ketten über mehrere Stufen sind erlaubt. Ebenso ist eine Größe
+  Spalte höchstens einer Tabelle.
 - Der Vergleich mit anderen Zeilen wechselt die äußere Tabelle; die inneren wechseln mit.
 - Die Tabelle in der Spalte steht in derselben Datei oder demselben Baustein.
 
@@ -689,6 +690,8 @@ optimize Werkstoff, Radsatz = "DRS 250", "DRS 315", n_R = 2..8, h 0.8..1.5[m]
   Name einer Tabelle oder Größe (`range Werkstoff = S235, S355, Form`), sagt der Hinweis das,
   und ein Klick setzt `Form` in eine eigene Zeile `range Form`.
 - Eine Größe mit Wertemenge läuft über ihre Werte in der Spanne, ohne Spanne über alle.
+- Nur freie Tabellen sind Achsen. Eine Tabelle, die Spalte einer anderen ist, folgt aus deren
+  Zeile; unter `range` oder `optimize` nennt der Hinweis die äußere Tabelle.
 - Eine Achse steht unter höchstens einem der Wörter `known`, `range`, `optimize`.
 - `range` rechnet jede Kombination; die letzte Achse läuft am schnellsten. Höchstens
   20 000 Kombinationen. Eine stetige Größe unter `range` zusammen mit diskreten Achsen ist

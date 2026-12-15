@@ -25,6 +25,7 @@ mod rechengang;
 mod schieber;
 mod spalte;
 mod tabellenkarten;
+mod varianten;
 mod verlauf;
 mod werkzeuge;
 mod zahlfeld;
@@ -73,6 +74,8 @@ pub struct Fragenzustand {
     pub faelle: faelle::Fallzustand,
     /// Die Suche nach dem Besten.
     pub bestes: bestes::Bestesstand,
+    /// Die Variantentabelle (Frage über diskrete Achsen).
+    pub varianten: varianten::Variantenstand,
     /// Reiter und Abschnitte der linken Spalte.
     pub spalte: Signal<abschnitt::Spaltenzustand>,
     /// Die Frage vor dem letzten „Frage leeren“, mit ihrer Datei: „zurückholen“ setzt sie
@@ -100,6 +103,7 @@ impl Fragenzustand {
             diskret: diskret::Wahlzustand::neu(),
             faelle: faelle::Fallzustand::neu(),
             bestes: bestes::Bestesstand::neu(),
+            varianten: varianten::Variantenstand::neu(),
             spalte: Signal::new(abschnitt::Spaltenzustand::default()),
             geleert: Signal::new(None),
             bild: bild::Bildzustand::neu(),

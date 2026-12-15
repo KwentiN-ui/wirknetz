@@ -90,6 +90,14 @@ pub enum AchsenFehler {
         /// Zahl der Werte (gesättigt).
         anzahl: usize,
     },
+    /// Die Tabelle ist eine Spalte einer anderen: Ihre Zeile legt die Zeile der äußeren
+    /// fest, aufgezählt wird nur die äußere.
+    Bestimmt {
+        /// Name der Tabelle.
+        name: String,
+        /// Name der Tabelle, die sie festlegt.
+        durch: String,
+    },
     /// Die Achse gibt es im Modell nicht.
     Unbekannt,
 }
@@ -132,6 +140,13 @@ impl fmt::Display for AchsenFehler {
                 "the span of \"{name}\" has {anzahl} values, at most {GRENZE_VARIANTEN} are \
                  allowed"
             ),
+            Self::Bestimmt { name, durch } => schreibe!(
+                f,
+                "\"{name}\" ist durch die Zeile von \"{durch}\" festgelegt; zähle \"{durch}\" \
+                 auf",
+                "\"{name}\" is determined by the row of \"{durch}\"; enumerate \"{durch}\" \
+                 instead"
+            ),
             Self::Unbekannt => schreibe!(
                 f,
                 "die Achse gibt es im Modell nicht",
@@ -169,8 +184,8 @@ impl DiskreteAchse {
     /// Angabe alle Zeilen in Tabellenreihenfolge.
     ///
     /// # Errors
-    /// [`AchsenFehler`] für eine unbekannte Tabelle oder Zeile, eine leere Teilmenge oder eine
-    /// doppelte Zeile.
+    /// [`AchsenFehler`] für eine unbekannte Tabelle oder Zeile, eine leere Teilmenge, eine
+    /// doppelte Zeile oder eine Tabelle, die eine andere festlegt ([`Modell::bestimmt_durch`]).
     pub fn tabelle(
         modell: &Modell,
         auswahl: AuswahlId,
@@ -178,6 +193,13 @@ impl DiskreteAchse {
     ) -> Result<Self, AchsenFehler> {
         let tabelle = modell.auswahl(auswahl).ok_or(AchsenFehler::Unbekannt)?;
         let name = tabelle.name().to_owned();
+        // Nur freie Tabellen sind Achsen; die inneren folgen aus ihren Zeilen.
+        if let Some(aussen) = modell.bestimmt_durch(auswahl) {
+            return Err(AchsenFehler::Bestimmt {
+                name,
+                durch: modell.auswahlname_oder_kennung(aussen),
+            });
+        }
         let zeilen = zeilen.unwrap_or_else(|| (0..tabelle.zeilen().len()).collect());
         if zeilen.is_empty() {
             return Err(AchsenFehler::Leer { name });
