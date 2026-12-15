@@ -27,7 +27,8 @@ use crate::sprache::dezimal;
 /// Die Rolle einer Variantentabelle in der Frage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tabellenrolle {
-    /// Nicht in der Frage: keine Zeile gewählt.
+    /// Keine Zeile gewählt (alte gespeicherte Frage, kein Punkt): Zustand „Zeile wählen“,
+    /// keine Rolle, die die Karte anbietet.
     Offen,
     /// Eine Zeile ist gewählt; ihre Werte gelten.
     Bekannt,
@@ -39,7 +40,7 @@ pub enum Tabellenrolle {
 
 impl Tabellenrolle {
     /// Die Rollen, die die Karte anbietet, in dieser Reihenfolge.
-    pub const ALLE: [Self; 4] = [Self::Bekannt, Self::Bereich, Self::Optimieren, Self::Offen];
+    pub const ALLE: [Self; 3] = [Self::Bekannt, Self::Bereich, Self::Optimieren];
 
     /// Name auf dem Knopf.
     #[must_use]
@@ -362,6 +363,17 @@ pub fn Tabellenkarten(
         .map(|p| p.wahlen.clone())
         .unwrap_or_default();
     let punktname = stand.frage.start.as_ref().map(ToString::to_string);
+    // Welche Tabellen auf Gesuchtes wirken (im Ausschnitt der letzten Antwort); ohne
+    // Antwort zählen alle als wirkend.
+    let wirkend: Option<Vec<AuswahlName>> = Fragelage::hole().gute().map(|g| {
+        g.nachbarquellen
+            .iter()
+            .filter_map(|q| match q {
+                protokoll::Wirkungsquelle::Auswahl(a) => Some(a.clone()),
+                protokoll::Wirkungsquelle::Groesse(_) => None,
+            })
+            .collect()
+    });
     rsx! {
         crate::fragen::abschnitt::Abschnitt {
             art: crate::fragen::abschnitt::Art::Wahlen,
@@ -385,6 +397,7 @@ pub fn Tabellenkarten(
                             (aussen, wert)
                         }),
                         vom_punkt: start.iter().find(|w| w.auswahl == a.name).zip(punktname.clone()).map(|(w, p)| (p, w.zeile.clone())),
+                        wirkt: wirkend.as_ref().is_none_or(|w| w.contains(&a.name)) || stand.frage.achse(a.name.als_str()).is_some(),
                     }
                 }
             }
@@ -401,8 +414,10 @@ fn Tabellenkarte(
     gerechnet: Gerechnet,
     bestimmt: Option<(String, Option<String>)>,
     vom_punkt: Option<(String, ZeilenName)>,
+    wirkt: bool,
 ) -> Element {
     let lage = Fragelage::hole();
+    let mut aufgeklappt = use_signal(|| false);
     let rolle = Tabellenrolle::von(&stand, &a.name, vom_punkt.is_some());
     let eigene: Option<ZeilenName> = stand
         .frage
@@ -438,6 +453,19 @@ fn Tabellenkarte(
             }
         };
     }
+    if !wirkt && !aufgeklappt() {
+        return rsx! {
+            button {
+                r#type: "button",
+                class: "tabellenkarte eingeklappt",
+                title: t!("Die Tabelle wirkt in dieser Frage auf keine gesuchte Größe. Klick: trotzdem zeigen", "The table affects no sought quantity in this question. Click: show anyway"),
+                onclick: move |_| aufgeklappt.set(true),
+                span { class: "tabellenkarte-name", "▸ ▦ {a.name}" }
+                span { class: "leise klein", {t!("wirkt nicht auf Gesuchtes", "affects nothing sought")} }
+            }
+        };
+    }
+    let achsen = stand.frage.achsen.len();
     rsx! {
         div { class: "tabellenkarte",
             div { class: "tabellenkarte-kopf",
@@ -449,8 +477,7 @@ fn Tabellenkarte(
                             key: "{r.name()}",
                             r#type: "button",
                             class: if r == rolle { "an" } else { "" },
-                            disabled: r == Tabellenrolle::Offen && punkt.is_some(),
-                            title: if r == Tabellenrolle::Offen && punkt.is_some() { t!("Der Startpunkt wählt eine Zeile; ohne Startpunkt lässt sich die Tabelle aus der Frage nehmen.", "The start point picks a row; without a start point the table can be left out of the question.") } else { r.erklaerung() },
+                            title: r.erklaerung(),
                             onclick: {
                                 let name = name.clone();
                                 let erste = erste.clone();
@@ -461,10 +488,7 @@ fn Tabellenkarte(
                                     }
                                     let name = name.clone();
                                     match r {
-                                        Tabellenrolle::Offen => lage.aendere(move |s| {
-                                            ohne_achse(&mut s.frage, &name);
-                                            s.ohne_wahl(&name);
-                                        }),
+                                        Tabellenrolle::Offen => {}
                                         Tabellenrolle::Bekannt => {
                                             // Die Zeile des Arbeitspunkts bleibt, sonst die erste.
                                             let Some(z) = gewaehlt_jetzt.clone().or_else(|| erste.clone()) else { return };
@@ -493,9 +517,17 @@ fn Tabellenkarte(
                     }
                 },
                 Tabellenrolle::Bereich | Tabellenrolle::Optimieren => rsx! {
+                    if achsen > 1 {
+                        p { class: "leise klein achsenart",
+                            {t!("Bereich und optimieren lassen sich noch nicht mischen: Alle Achsen der Frage wechseln gemeinsam.", "Range and optimize cannot be mixed yet: all axes of the question switch together.")}
+                        }
+                    }
                     Zeilenteilmenge { a: a.clone(), zeilen: teilmenge(&stand.frage, &a.name), suche: rolle == Tabellenrolle::Optimieren }
                 },
-                Tabellenrolle::Offen => rsx! {},
+                Tabellenrolle::Offen => rsx! {
+                    p { class: "meldung hinweis", {t!("Zeile wählen: Die Tabelle wirkt auf Gesuchtes, aber die Frage nennt keine Zeile.", "Pick a row: the table affects something sought, but the question names no row.")} }
+                    Zeilenwahl { a: a.clone(), text: text.clone(), gerechnet: Arc::clone(&gerechnet), gewaehlt: None }
+                },
             }
         }
     }
@@ -663,6 +695,9 @@ fn Zeilenwahl(
                     let w = Wahl { auswahl: name.clone(), zeile: ZeilenName::neu(text) };
                     lage.aendere(move |s| s.waehle(w));
                 },
+                if gewaehlt.is_none() {
+                    option { key: "{a.name}-leer", value: "", selected: true, {t!("– Zeile wählen –", "– pick a row –")} }
+                }
                 for z in zeilen.iter() {
                     option { key: "{z}", value: "{z}", selected: gewaehlt.as_ref() == Some(z), "{z}" }
                 }

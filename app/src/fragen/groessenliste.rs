@@ -50,7 +50,10 @@ impl Sicht {
             Self::Alle => true,
             Self::Bekannte => matches!(
                 wahl,
-                Rollenwahl::Bekannt | Rollenwahl::Bereich | Rollenwahl::Streut
+                Rollenwahl::Bekannt
+                    | Rollenwahl::Bereich
+                    | Rollenwahl::Streut
+                    | Rollenwahl::Optimieren
             ),
             Self::Konstante => matches!(wahl, Rollenwahl::Konstant),
             Self::Gesuchte => matches!(wahl, Rollenwahl::Gesucht),
@@ -120,6 +123,7 @@ fn kuerzel(wahl: Rollenwahl) -> &'static str {
         Rollenwahl::Bekannt => t!("B", "K"),
         Rollenwahl::Konstant => t!("K", "F"),
         Rollenwahl::Bereich => "↔",
+        Rollenwahl::Optimieren => "⇡",
         Rollenwahl::Streut => "±",
         Rollenwahl::Gesucht => "?",
         Rollenwahl::Frei => "–",
@@ -144,7 +148,7 @@ const fn klasse(wahl: Rollenwahl, falsch: bool) -> &'static str {
     match wahl {
         Rollenwahl::Bekannt => "gz bekannt",
         Rollenwahl::Konstant => "gz konstant",
-        Rollenwahl::Bereich => "gz bekannt spannweite",
+        Rollenwahl::Bereich | Rollenwahl::Optimieren => "gz bekannt spannweite",
         Rollenwahl::Streut => "gz bekannt streut",
         Rollenwahl::Gesucht => "gz gesucht",
         Rollenwahl::Frei => "gz frei",
@@ -482,6 +486,7 @@ fn Zeile(
         .and_then(|a| a.mit_zahl().find(|e| e.gesucht == g).map(|e| e.wert));
     let vorschlag = antwortwert.map(|x| format!("{x}"));
     let grenzen = info.as_ref().and_then(|i| i.bereich);
+    let diskret = info.as_ref().is_some_and(|i| !i.menge.ist_stetig());
     let (beschreibung, zeichen) = lesen::benannt(&g, info.as_ref());
     let ganz = if beschreibung.is_empty() {
         zeichen.clone()
@@ -546,7 +551,7 @@ fn Zeile(
             }
             if offen {
                 div { class: "gz-menue",
-                    for r in Rollenwahl::ALLE {
+                    for r in Rollenwahl::ALLE.into_iter().filter(|r| r.passt_zu(diskret)) {
                         button {
                             r#type: "button",
                             class: if r == wahl { "klein aktiv" } else { "klein" },
@@ -558,8 +563,13 @@ fn Zeile(
                                     let (g, v) = (g.clone(), v.clone());
                                     menue.set(None);
                                     lage.aendere(move |s| {
-                                        s.setze_rolle(&g, r, v);
-                                        s.belege_spanne(&g, grenzen);
+                                        if diskret {
+                                            // Mit Wertemenge: Bereich und optimieren als Achse.
+                                            s.setze_diskrete_rolle(&g, r, v);
+                                        } else {
+                                            s.setze_rolle(&g, r, v);
+                                            s.belege_spanne(&g, grenzen);
+                                        }
                                     });
                                 }
                             },
@@ -594,6 +604,9 @@ fn Zeile(
             if let Some(b) = stand.bereich(&g).cloned() {
                 Spannenfeld { name: g.clone(), von: b.von, bis: b.bis, streut: wahl == Rollenwahl::Streut, info: info.clone(), einheitfehler }
             }
+            if let Some((von, bis)) = stand.achsengrenzen(&g) {
+                Spannenfeld { name: g.clone(), von, bis, streut: false, achse: true, info: info.clone(), einheitfehler }
+            }
             if let Some(m) = meldung { div { class: "feldmeldung", "{m}" } }
         }
     }
@@ -607,11 +620,21 @@ fn Spannenfeld(
     von: String,
     bis: String,
     streut: bool,
+    /// Eine Achse der Variantentabelle (Größe mit Wertemenge): leer heißt die ganze Menge.
+    #[props(default)]
+    achse: bool,
     info: Option<GroesseInfo>,
     einheitfehler: Signal<HashMap<GroesseName, String>>,
 ) -> Element {
     let lage = Fragelage::hole();
     let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
+    let setze = move |s: &mut super::Fragestand, g: &GroesseName, oben: bool, t: String| {
+        if achse {
+            s.setze_achsengrenze(g, oben, t);
+        } else {
+            s.setze_grenze(g, oben, t);
+        }
+    };
     // Außerhalb der Bearbeitung in handlicher Einheit, wie das Wertfeld.
     let feld = |oben: bool, text: String| {
         let (name, einheit) = (name.clone(), einheit.clone());
@@ -623,10 +646,15 @@ fn Spannenfeld(
                 roh: text.clone(),
                 handlich,
                 titel: text,
-                platzhalter: if oben { t!("bis", "to") } else { t!("von", "from") },
+                platzhalter: match (achse, oben) {
+                    (true, true) => t!("bis (Modell)", "to (model)"),
+                    (true, false) => t!("von (Modell)", "from (model)"),
+                    (false, true) => t!("bis", "to"),
+                    (false, false) => t!("von", "from"),
+                },
                 oneingabe: move |t: String| {
                     let g = name.clone();
-                    lage.aendere(move |s| s.setze_grenze(&g, oben, t));
+                    lage.aendere(move |s| setze(s, &g, oben, t));
                 },
                 onchange: move |t: String| match in_einheit(&t, &einheit) {
                     Umgerechnet::OhneEinheit => {
@@ -635,7 +663,7 @@ fn Spannenfeld(
                     Umgerechnet::Zahl(t) => {
                         einheitfehler.write().remove(&name2);
                         let g = name2.clone();
-                        lage.aendere(move |s| s.setze_grenze(&g, oben, t));
+                        lage.aendere(move |s| setze(s, &g, oben, t));
                     }
                     Umgerechnet::Fehler(satz) => {
                         einheitfehler.write().insert(name2.clone(), satz);
@@ -646,12 +674,14 @@ fn Spannenfeld(
     };
     rsx! {
         div { class: "spannenzeile",
-            title: if streut {
+            title: if achse {
+                t!("Die Variantentabelle probiert jeden erlaubten Wert in dieser Spanne; leer heißt: im ganzen Bereich des Modells.", "The variant table tries every allowed value in this span; empty means: over the whole model range.")
+            } else if streut {
                 t!("Die Größe streut in dieser Spanne (Toleranz, Werkstoffkennwert); die Antwort zeigt, wie weit sie sich dadurch bewegt. Gerechnet wird am Wert darüber.", "The quantity scatters within this span (tolerance, material value); the answer shows how far it moves. Computed at the value above.")
             } else {
                 t!("Die Frage läuft über diese Spanne; die übrigen Werkzeuge rechnen am Wert darüber.", "The question runs over this span; the other tools compute at the value above.")
             },
-            span { class: "leise", if streut { {t!("streut", "scatters")} } else { {t!("über", "over")} } }
+            span { class: "leise", if achse { {t!("Werte", "values")} } else if streut { {t!("streut", "scatters")} } else { {t!("über", "over")} } }
             {feld(false, von)}
             span { "…" }
             {feld(true, bis)}
