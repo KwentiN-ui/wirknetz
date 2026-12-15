@@ -341,7 +341,20 @@ fn parametersatz_nimmt_alle_punkte() {
             punkt: None,
         },
     );
-    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    // Der Hinweis sagt, wie viele Zeilen entstanden und wie viele Punkte wählen.
+    let Befehlsergebnis::Gespeichert { nachsatz, .. } = &r else {
+        panic!("{r:?}");
+    };
+    assert!(
+        nachsatz.hinweis.contains("2 row") || nachsatz.hinweis.contains("2 Zeile"),
+        "{}",
+        nachsatz.hinweis
+    );
+    assert!(
+        nachsatz.hinweis.contains("3 point") || nachsatz.hinweis.contains("3 Punkt"),
+        "{}",
+        nachsatz.hinweis
+    );
     let neu = speicher.0.lock().unwrap().get(&p("m.wn")).cloned().unwrap();
     let l = tabellen(&ord);
     let namen: Vec<&str> = l.tabellen[0]

@@ -626,7 +626,16 @@ fn Spaltenkopf(
     let anzahl = t.spalten.len();
     rsx! {
         th { class: if unbekannt { "variante-spalte unbekannt" } else { "variante-spalte" },
-            title: if unbekannt { t!("Weder Größe noch Tabelle dieser Ebene", "Neither a quantity nor a table of this level") } else { "" },
+            title: if unbekannt { t!("Weder Größe noch Tabelle dieser Ebene", "Neither a quantity nor a table of this level") } else if ist_tabelle { "" } else { t!("Klick zeigt Beschreibung, Bereich und Einheit der Größe in den Eigenschaften, zum Ändern", "Click shows description, range and unit of the quantity in the properties, to edit them") },
+            onclick: {
+                let name = s.name.clone();
+                move |_| {
+                    if !ist_tabelle && !unbekannt {
+                        let mut sel = fenster.auswahl;
+                        sel.set(crate::auswahl::Auswahl::nur(crate::auswahl::Gewaehlt::Groesse(protokoll::GroesseName::neu(&name))));
+                    }
+                }
+            },
             div { class: "spalte-beschreibung",
                 if s.beschreibung.is_empty() { "\u{a0}" } else { "{s.beschreibung}" }
             }
@@ -677,6 +686,19 @@ fn Spaltenkopf(
                         ondoubleclick: move |_| { if bearbeitbar { einheit_aendern.set(true); } },
                         if !zahleneinheit.is_empty() { " [{zahleneinheit}]" } else if s.bekannt { " [1]" } else { " [?]" }
                     }
+                }
+            }
+            if bearbeitbar && !ist_tabelle && !unbekannt {
+                button { r#type: "button", class: "leise",
+                    title: t!("Spalte herauslösen: die Größe wird wieder frei, jeder Punkt bekommt den Wert seiner Zeile", "Detach column: the quantity becomes free again, each point gets the value of its row"),
+                    onclick: {
+                        let (tabelle, g, ziel) = (tabelle.clone(), s.name.clone(), ziel.clone());
+                        move |e: MouseEvent| {
+                            e.stop_propagation();
+                            aendern::pruefe(fenster, ziel.clone(), Befehl::Katalog(Katalogaenderung::SpalteHerausloesen { katalog: tabelle.clone(), groesse: g.clone() }), t!("Spalte herausgelöst (Strg+Z holt sie zurück)", "Column detached (Ctrl+Z brings it back)"));
+                        }
+                    },
+                    "⇱"
                 }
             }
             if bearbeitbar {

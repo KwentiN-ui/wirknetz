@@ -3251,8 +3251,16 @@ fn katalog_aendern(
             groessen,
             punkt,
         } => {
-            let neu = parametersatz(q, ebene, name, groessen, punkt.as_deref())?;
+            let (neu, zeilen, punkte) = parametersatz(q, ebene, name, groessen, punkt.as_deref())?;
             waehle = Some(format!("auswahl:{neu}"));
+            hinweis = t!(
+                format!(
+                    "Parametersatz {neu}: {zeilen} Zeile(n) aus den Punkten, {punkte} Punkt(e) wählen ihre Zeile."
+                ),
+                format!(
+                    "Parameter set {neu}: {zeilen} row(s) from the points, {punkte} point(s) pick their row."
+                )
+            );
         }
         K::Neu { name, spalten } => {
             let wunsch = if name.trim().is_empty() {
@@ -3350,7 +3358,7 @@ fn parametersatz(
     name: &str,
     groessen: &[String],
     punkt: Option<&str>,
-) -> Result<String, Abgewiesen> {
+) -> Result<(String, usize, usize), Abgewiesen> {
     if groessen.is_empty() {
         return Err(abgelehnt(t!(
             "Für einen Parametersatz braucht es mindestens eine Größe.",
@@ -3441,7 +3449,7 @@ fn parametersatz(
         q.setze_punktwerte(p, &aenderungen)
             .map_err(|f| aus_kern(&f))?;
     }
-    Ok(name)
+    Ok((name, saetze.len(), waehlt.len()))
 }
 
 fn zelle_getippt(w: &str) -> String {

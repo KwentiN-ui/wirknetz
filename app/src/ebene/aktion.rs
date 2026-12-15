@@ -463,7 +463,8 @@ pub fn zu_parametersatz(fenster: Fensterzustand) {
         return;
     }
     let punkt = fenster.ebene.peek().punkt.as_ref().map(ToString::to_string);
-    aendern::fuehre(
+    // Mit Vorschau: Sie sagt vorher, wie viele Zeilen entstehen und wie viele Punkte wählen.
+    aendern::pruefe(
         fenster,
         ziel(&b.0),
         Befehl::Katalog(Katalogaenderung::Parametersatz {
@@ -476,7 +477,6 @@ pub fn zu_parametersatz(fenster: Fensterzustand) {
             "Parameter set created: the point now picks its row (Ctrl+Z brings it back)"
         ),
     );
-    crate::code::wechsle(fenster, crate::code::Mittelansicht::Varianten);
 }
 
 /// Macht das Gewählte zu einem Baustein, nach einer Vorschau.
