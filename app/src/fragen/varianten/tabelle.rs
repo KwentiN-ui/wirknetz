@@ -514,7 +514,7 @@ fn fallen_aus(a: &Variantenantwort) -> Vec<String> {
     let mut saetze = Vec::new();
     {
         for (k, achse) in a.achsen.iter().enumerate() {
-            for w in &achse.werte {
+            for (j, w) in achse.werte.iter().enumerate() {
                 let mit: Vec<&Variantenzeile> = a
                     .varianten
                     .iter()
@@ -540,6 +540,23 @@ fn fallen_aus(a: &Variantenantwort) -> Vec<String> {
                     })
                     .map(|(_, n)| format!("„{n}“"))
                     .collect();
+                // Fehlt der Zeile eine Eingabe, ist das der Grund, nicht „ohne Lösung“.
+                let braucht: Vec<String> = achse
+                    .eingaben
+                    .get(j)
+                    .into_iter()
+                    .flatten()
+                    .map(ToString::to_string)
+                    .collect();
+                if geloest.is_empty() && !braucht.is_empty() {
+                    let namen = braucht.join(", ");
+                    let wert = achsentext(w);
+                    saetze.push(t!(
+                        format!("{wert} braucht {namen}: Ohne {namen} hat keine Kombination mit {wert} eine Lösung."),
+                        format!("{wert} needs {namen}: without {namen} no combination with {wert} has a solution.")
+                    ));
+                    continue;
+                }
                 let woran = if geloest.is_empty() {
                     t!("ohne Lösung", "without solution").to_owned()
                 } else if immer.is_empty() {
