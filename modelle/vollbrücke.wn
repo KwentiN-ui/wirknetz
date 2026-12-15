@@ -1,0 +1,9 @@
+import "@std/elektrik/gleichstrom.wn": Ground, Resistor, VoltageSource, VoltageSensor
+part ground: Ground
+part resistor: Resistor (p = ground.p)
+part resistor2: Resistor (p = resistor.n)
+part resistor3: Resistor (p = resistor.p)
+part resistor4: Resistor (p = resistor3.n, n = resistor2.n)
+part voltageSource: VoltageSource (p = resistor3.p, n = resistor4.n)
+point Beispiel: resistor.R = 1000[Ohm], resistor2.R = 1000[Ohm], resistor3.R = 1000[Ohm], resistor4.R = 1000[Ohm], voltageSource.U = 12[V]
+quantity U_b  [V] = resistor.n.v - resistor3.n.v  "Brückenspannung"
