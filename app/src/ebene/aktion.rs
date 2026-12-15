@@ -425,9 +425,8 @@ pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben, dann: 
     );
 }
 
-/// Setzt ein Teil des Bausteins `wahl` ein. Auf der obersten Ebene kommen die Werte
-/// seines Beispielpunkts (wenn er einen hat) in den Punkt, an dem die Ebene ihre Werte
-/// zeigt (ohne Punkt in einen neuen); so rechnet das Teil sofort.
+/// Setzt ein Teil des Bausteins `wahl` ein. Die Werte eines Beispielpunkts des Bausteins
+/// kommen nicht ungefragt in die Punkte des Modells (Quentin 2026-12-15).
 pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: bool) {
     if wahl.ist_anschlussart() {
         anschluss_anlegen(fenster, wahl.name.als_str(), wahl.aus.clone(), "");
@@ -436,15 +435,6 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
     let Some(b) = gezeigt(&fenster) else {
         return;
     };
-    let beispiel_in = matches!(b.0.kopf.ebene, protokoll::Ebenenwahl::Oberste).then(|| {
-        fenster
-            .ebene
-            .peek()
-            .punkt
-            .as_ref()
-            .map(ToString::to_string)
-            .unwrap_or_default()
-    });
     let mut ebene = fenster.ebene;
     ebene.with_mut(|e| e.dialog = None);
     crate::tasten::fokus_zurueck();
@@ -456,7 +446,7 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
             name: String::new(),
             gleichnamige,
             datei: wahl.aus.clone(),
-            beispiel_in,
+            beispiel_in: None,
         },
         t!(
             "Teil eingesetzt: Plätze am Rand mit Größen verbinden; Doppelklick öffnet es",
