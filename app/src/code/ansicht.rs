@@ -218,6 +218,8 @@ fn Codekopf(lage: Lage) -> Element {
     let fund = (code.fund)();
     let von_frueher = matches!(fund, Some(Entwurfsfund::VonFrueher(_)));
     let mut referenz = code.referenz;
+    let mut metadaten_zu = code.metadaten_zu;
+    let l0 = lage.clone();
     let (l1, l2, l3, l4, l5) = (
         lage.clone(),
         lage.clone(),
@@ -238,6 +240,23 @@ fn Codekopf(lage: Lage) -> Element {
                 ),
                 onclick: move |_| l1.sende(Editorbefehl::Formatieren),
                 {t!("Formatieren", "Format")}
+            }
+            button {
+                r#type: "button",
+                class: if metadaten_zu() { "klein aktiv" } else { "klein" },
+                title: t!(
+                    "Platz (@ x, y) und Metadaten ({…}) am Zeilenende einklappen",
+                    "Fold position (@ x, y) and metadata ({…}) at the end of lines"
+                ),
+                onclick: {
+                    let l = l0;
+                    move |_| {
+                        let neu = !metadaten_zu();
+                        metadaten_zu.set(neu);
+                        l.sende(Editorbefehl::Metadaten(neu));
+                    }
+                },
+                {t!("Metadaten einklappen", "Fold metadata")}
             }
             button {
                 r#type: "button",
@@ -355,6 +374,7 @@ fn Codekopf(lage: Lage) -> Element {
 /// Der Editor steht: Text der Sitzung zeigen, wenn sie zu dieser Datei gehört (Wechsel
 /// von Ansicht oder Sprache), sonst die Datei laden.
 fn beginne(lage: &Lage) {
+    lage.sende(Editorbefehl::Metadaten(*lage.code().metadaten_zu.peek()));
     let Some(s) = lage.eigene() else {
         lade(lage, false);
         return;

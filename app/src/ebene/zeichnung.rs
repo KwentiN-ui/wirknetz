@@ -198,7 +198,7 @@ pub struct Fragemarken {
     pub nicht: bool,
     /// Auf dem Weg zur Antwort mitgerechnet (`frage-mitgerechnet`).
     pub mitgerechnet: bool,
-    /// Vom Vorschlag von „Bestes“ verändert (`variiert`).
+    /// Optimierte Größe der Frage oder vom Vorschlag verändert (`variiert`).
     pub variiert: bool,
     /// Ein Nachweis, der den Vorschlag begrenzt (`bindend`).
     pub bindend: bool,
@@ -206,6 +206,8 @@ pub struct Fragemarken {
     pub betont: bool,
     /// Bekannt mit festem Wert (`fixed`, `frage-konstant`).
     pub konstant: bool,
+    /// Das Ziel der Suche nach dem Besten (`goal`, `frage-ziel`).
+    pub ziel: bool,
 }
 
 impl Fragemarken {
@@ -219,6 +221,7 @@ impl Fragemarken {
             (self.bindend, " bindend"),
             (self.betont, " betont"),
             (self.konstant, " frage-konstant"),
+            (self.ziel, " frage-ziel"),
         ]
         .iter()
         .filter(|(an, _)| *an)

@@ -28,6 +28,8 @@
 //! Formeln bis auf den Leerraum. Ein Stück mit eigenem Lesefehler bleibt zeichengenau
 //! stehen. Das gelesene Modell ist vor und nach dem Formatieren dasselbe.
 
+mod anhang;
+
 use crate::ausdruck::ist_kombinierend;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort, zielrichtung};
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
@@ -115,6 +117,10 @@ impl Quelltext {
     }
 
     /// Je Stück sein neuer Text.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Folge von Durchgängen über dieselben Stücke"
+    )]
     fn neue_stuecke(&self, fehler: &[LeseFehler]) -> Vec<String> {
         let zeilenende = match self.zeilenende() {
             "" => "\n",
@@ -124,6 +130,8 @@ impl Quelltext {
         let kaputt = self.mit_fehler(fehler);
         // Form und Tiefe je Stück.
         let mut formen = Vec::with_capacity(stuecke.len());
+        // Platz und Metadaten je Stück, getrennt von der Kopfzeile.
+        let mut anhaenge: Vec<Option<anhang::Geschrieben>> = Vec::with_capacity(stuecke.len());
         let mut im_baustein = false;
         for (stueck, kaputt) in stuecke.iter().zip(&kaputt) {
             let (form, tiefe) = match stueck.art() {
@@ -144,14 +152,29 @@ impl Quelltext {
                         }
                         _ => usize::from(schluessel.baustein.is_some()),
                     };
+                    let getrennt = if *kaputt || schluessel.art == Elementart::Metadaten {
+                        None
+                    } else {
+                        anhang::trenne(stueck.text())
+                    };
                     let form = if *kaputt {
                         Form::Wie
+                    } else if let Some(g) = &getrennt {
+                        forme(&g.ohne)
                     } else {
                         forme(stueck.text())
                     };
+                    // Was der Formatierer nicht liest, bleibt samt Anhang.
+                    let anhang = getrennt
+                        .filter(|_| !matches!(form, Form::Wie))
+                        .map(|g| g.anhang);
+                    anhaenge.push(anhang);
                     (form, tiefe)
                 }
             };
+            if anhaenge.len() < formen.len() + 1 {
+                anhaenge.push(None);
+            }
             formen.push((form, tiefe));
         }
         // Text je Stück; Gruppen gleicher Art stehen in Spalten.
@@ -172,11 +195,90 @@ impl Quelltext {
             };
             let glieder = formen.get(i..i + gruppe).unwrap_or_default();
             let breiten = spaltenbreiten(glieder.iter().map(|(f, _)| f));
-            for ((form, tiefe), stueck) in glieder.iter().zip(stuecke.get(i..).unwrap_or_default())
+            let start = neu.len();
+            for (((form, tiefe), stueck), anhang) in glieder
+                .iter()
+                .zip(stuecke.get(i..).unwrap_or_default())
+                .zip(anhaenge.get(i..).unwrap_or_default())
             {
-                neu.push(form.text(*tiefe, &breiten, stueck.text(), zeilenende));
+                // Mit Anhang liest der Formatierer das Stück ohne ihn.
+                let alt = if anhang.is_some() {
+                    anhang::trenne(stueck.text())
+                        .map_or_else(|| stueck.text().to_owned(), |g| g.ohne)
+                } else {
+                    stueck.text().to_owned()
+                };
+                neu.push(form.text(*tiefe, &breiten, &alt, zeilenende));
+            }
+            // Platz und Metadaten in einer gemeinsamen Spalte der Gruppe.
+            let angehaengt = anhaenge.get(i..i + gruppe).unwrap_or_default();
+            let breiten_erste: Vec<usize> = neu
+                .get(start..)
+                .unwrap_or_default()
+                .iter()
+                .map(|t| anhang::breite_der_ersten(t))
+                .collect();
+            let laengste = angehaengt
+                .iter()
+                .flatten()
+                .map(|a| zeichen(&a.erste))
+                .max()
+                .unwrap_or(0);
+            let spalte = breiten_erste
+                .iter()
+                .filter(|b| **b + SPALTENABSTAND + laengste <= anhang::SPALTE_BIS)
+                .map(|b| *b + SPALTENABSTAND)
+                .max()
+                .unwrap_or(0);
+            for (k, (anhang, breite)) in angehaengt.iter().zip(&breiten_erste).enumerate() {
+                let (Some(anhang), Some((_, tiefe)), Some(text)) =
+                    (anhang, glieder.get(k), neu.get_mut(start + k))
+                else {
+                    continue;
+                };
+                let eigene = if spalte > 0 && spalte + zeichen(&anhang.erste) <= anhang::SPALTE_BIS
+                {
+                    spalte
+                } else {
+                    *breite + SPALTENABSTAND
+                };
+                *text = anhang::haenge_an(text, anhang, eigene, *tiefe, zeilenende);
             }
             i += gruppe;
+        }
+        // Der eigene Block eines Behälters steht am Ende vor dessen `end`, der der Datei am
+        // Ende der Datei, je mit einer Leerzeile davor.
+        let mut verschoben: Vec<(Option<usize>, String)> = Vec::new();
+        for (k, stueck) in stuecke.iter().enumerate() {
+            let Stueckart::Element(schluessel) = stueck.art() else {
+                continue;
+            };
+            if schluessel.art != Elementart::Metadaten || kaputt.get(k).copied().unwrap_or(true) {
+                continue;
+            }
+            let ziel = if schluessel.baustein.is_some() {
+                let ende = (k + 1..stuecke.len()).find(|j| {
+                    matches!(
+                        stuecke.get(*j).map(crate::quelltext::Stueck::art),
+                        Some(Stueckart::Element(e)) if e.art == Elementart::Ende
+                    )
+                });
+                if ende.is_none() {
+                    continue;
+                }
+                ende
+            } else {
+                None
+            };
+            let tiefe = usize::from(schluessel.baustein.is_some());
+            let Some(text) = anhang::behaelter(stueck.text(), tiefe, zeilenende) else {
+                continue;
+            };
+            if let (Some(t), Some(f)) = (neu.get_mut(k), formen.get_mut(k)) {
+                t.clear();
+                f.0 = Form::Leer;
+            }
+            verschoben.push((ziel, text));
         }
         let versetzt = self.versetze_symbole(&kaputt, &mut neu);
         // Leerzeilen: keine am Anfang, höchstens eine hintereinander, keine am Ende.
@@ -196,6 +298,44 @@ impl Quelltext {
                 break;
             }
             text.clear();
+        }
+        for (ziel, text) in verschoben {
+            if text.is_empty() {
+                continue;
+            }
+            let leer_davor = |neu: &[String], bis: usize| {
+                neu.get(..bis)
+                    .and_then(|v| v.iter().rev().find(|t| !t.is_empty()))
+                    .is_none_or(|t| {
+                        t.trim_end_matches(['\r', '\n']).is_empty()
+                            || t.ends_with("\n\n")
+                            || t.ends_with("\r\n\r\n")
+                    })
+            };
+            if let Some(j) = ziel {
+                let blank = if leer_davor(&neu, j) { "" } else { zeilenende };
+                if let Some(t) = neu.get_mut(j) {
+                    t.insert_str(0, &format!("{blank}{text}"));
+                }
+            } else {
+                {
+                    let bis = neu.len();
+                    let blank = if leer_davor(&neu, bis) {
+                        ""
+                    } else {
+                        zeilenende
+                    };
+                    if let Some(letztes) = neu.iter_mut().rev().find(|t| !t.is_empty()) {
+                        if !letztes.ends_with('\n') {
+                            letztes.push_str(zeilenende);
+                        }
+                        letztes.push_str(blank);
+                        letztes.push_str(&text);
+                    } else if let Some(erstes) = neu.first_mut() {
+                        erstes.push_str(&text);
+                    }
+                }
+            }
         }
         if let Some(letztes) = neu.iter_mut().rev().find(|t| !t.is_empty())
             && !letztes.ends_with('\n')

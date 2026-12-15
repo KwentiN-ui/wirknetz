@@ -17,6 +17,7 @@
 //   wn-einfuegen   {text}                   Text an der Schreibmarke einfügen, auf eigener
 //                                           Zeile, wenn die Zeile nicht leer ist
 //   wn-formatieren ""                       den Text formatieren
+//   wn-metadaten   {zu}                     Platz und Metadaten einklappen (`@…`, `{…}`) oder zeigen
 //
 // Formatiert wird beim Verlassen des Editors, mit Strg+S (speichert danach sofort) und mit
 // Umschalt+Alt+F; die Ersetzungen holt der Editor über umgebung.frage (editor_formatieren).
@@ -47,6 +48,8 @@ import {
   drawSelection,
   hoverTooltip,
   showTooltip,
+  Decoration,
+  WidgetType,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
 import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit, indentOnInput } from "@codemirror/language";
@@ -54,6 +57,7 @@ import { autocompletion, completionKeymap, acceptCompletion, closeBrackets, clos
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
+import { metaBereiche } from "./metadaten.js";
 
 const PAUSE_MS = 400;
 
@@ -219,6 +223,34 @@ function wortBei(state, pos) {
   if (a === b) return null;
   return { von: zeile.from + a, bis: zeile.from + b, wort: text.slice(a, b) };
 }
+
+// Platz und Metadaten: grau gesetzt, auf Wunsch zu `@…` und `{…}` eingeklappt.
+class MetaPunkte extends WidgetType {
+  constructor(art) {
+    super();
+    this.art = art;
+  }
+  eq(anderes) {
+    return anderes.art === this.art;
+  }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = "cm-meta cm-meta-zu";
+    el.textContent = this.art === "platz" ? "@…" : "{…}";
+    return el;
+  }
+}
+const metaMarke = Decoration.mark({ class: "cm-meta" });
+function metaDekoration(text, zu) {
+  const von = metaBereiche(text).filter((b) => b.bis > b.von);
+  return Decoration.set(
+    von.map((b) =>
+      (zu ? Decoration.replace({ widget: new MetaPunkte(b.art) }) : metaMarke).range(b.von, b.bis),
+    ),
+    true,
+  );
+}
+const setzeMetaZu = StateEffect.define();
 
 function trennerVon(text) {
   return text.includes("\r\n") ? "\r\n" : "\n";
@@ -618,6 +650,18 @@ export function erzeuge(gast, umgebung) {
     },
   ];
 
+  // Ob Platz und Metadaten eingeklappt sind; gilt auch für später gesetzte Texte.
+  let metaZu = false;
+  const metaFeld = StateField.define({
+    create: (state) => metaDekoration(state.doc.toString(), metaZu),
+    update(deko, tr) {
+      const neu = tr.effects.find((e) => e.is(setzeMetaZu));
+      if (neu) return metaDekoration(tr.state.doc.toString(), neu.value);
+      return tr.docChanged ? metaDekoration(tr.state.doc.toString(), metaZu) : deko;
+    },
+    provide: (f) => EditorView.decorations.from(f),
+  });
+
   const zustand = (text) =>
     EditorState.create({
       doc: text,
@@ -631,6 +675,7 @@ export function erzeuge(gast, umgebung) {
         lintGutter(),
         sprachFach.of(macheSprache()),
         syntaxHighlighting(stil),
+        metaFeld,
         highlightSelectionMatches(),
         hinweis,
         signatur,
@@ -752,6 +797,10 @@ export function erzeuge(gast, umgebung) {
     view.focus();
   });
 
+  gast.addEventListener("wn-metadaten", (e) => {
+    metaZu = JSON.parse(e.detail).zu === true;
+    view.dispatch({ effects: setzeMetaZu.of(metaZu) });
+  });
   gast.addEventListener("wn-formatieren", () => {
     formatieren().finally(jetztMelden);
   });
