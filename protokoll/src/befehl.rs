@@ -15,6 +15,15 @@ use crate::{DateiPfad, Ebenenwahl, Meldung, Neugelesen, Ordnerstand};
 /// `auswahl:Werkstoff`, `teil:s1`.
 pub type Elementwahl = String;
 
+/// Für welche Knoten ein Befehl zu Plätzen gilt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Platzauswahl {
+    /// Diese Elemente.
+    Elemente(Vec<Elementwahl>),
+    /// Alle Knoten der gezeigten Ebene.
+    GanzeEbene,
+}
+
 /// Was eine neue oder geänderte Größe angibt. Leere Felder bleiben weg.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Groessenangaben {
@@ -193,6 +202,21 @@ pub enum Befehl {
     },
     /// Elemente entfernen.
     Entfernen(Vec<Elementwahl>),
+    /// Die Mitte von Knoten im Bild setzen (`@ x, y` an ihrer Zeile): je Element der neue
+    /// Platz. Der Dienst rundet aufs 10er-Raster; mehrere Elemente sind ein Zug (gemeinsames
+    /// Ziehen).
+    PlatzSetzen(Vec<(Elementwahl, i32, i32)>),
+    /// Knoten um 90° im Uhrzeigersinn weiterdrehen, jeden um seine eigene Drehung (auch
+    /// eine, die die Anordnung gewählt hat); schreibt `rotate`.
+    Drehen(Vec<Elementwahl>),
+    /// Knoten spiegeln (links und rechts tauschen), jeden für sich; schreibt `mirror`.
+    Spiegeln(Vec<Elementwahl>),
+    /// Plätze und Drehungen an die Automatik zurückgeben: entfernt `@`, `rotate` und
+    /// `mirror`, andere Metadaten bleiben.
+    PlatzFreigeben(Platzauswahl),
+    /// Die Plätze, die die Automatik gerade gewählt hat (aufs 10er-Raster gerundet), und
+    /// ihre Drehungen in den Text schreiben; Knoten mit Platz bleiben, wie sie sind.
+    PlatzFesthalten(Platzauswahl),
     /// Ein Befehl an ein Werkzeug (Skizze …) der Datei; Rückgängig wie bei jedem Befehl.
     Werkzeug {
         /// Der Name des Werkzeugs.
@@ -249,6 +273,10 @@ pub enum Befehl {
         /// Beispielwerte.
         #[serde(default)]
         beispiel_in: Option<String>,
+        /// Die Mitte des Teils im Bild (`@ x, y`, vom Dienst aufs 10er-Raster gerundet), etwa
+        /// die Ablagestelle beim Ziehen aus der Bibliothek. `None`: automatisch angeordnet.
+        #[serde(default)]
+        platz: Option<(i32, i32)>,
     },
     /// Eine Größe eines Teils mit einer Größe der Ebene gleichsetzen (Übergabe); was dort
     /// übergeben war, wird ersetzt.
