@@ -746,14 +746,15 @@ fn katalog_und_auswahl_als_entwurf() {
         .unwrap();
     assert_eq!(q.finde(Elementart::Katalog, "Rad", None), Some(platz));
     let neu = q.schreibe();
-    // Hinter dem bestehenden Katalog, in Spalten wie der Formatierer.
+    // Hinter dem bestehenden Katalog nach einer Leerzeile, in Spalten wie der Formatierer.
     assert_eq!(
         neu.lines()
             .skip_while(|z| !z.starts_with("    S460"))
-            .take(4)
+            .take(5)
             .collect::<Vec<_>>(),
         [
             "    S460: 460, 1.35",
+            "",
             "variants Rad: D_R, R_zul",
             "    R400:  0.4, 80e3",
             "    R1000: 1,   200e3",

@@ -535,3 +535,63 @@ fn zeilen_eingaben_durch_die_skizzen() {
         assert_eq!(ist, soll, "{zeile}: {namen:?}");
     }
 }
+
+/// Was fehlt: Eine Spalte einer Tabelle ist nie eine Angabe. Mit gewählter Zeile sind es
+/// die Maße ihrer Zelle, ohne Zeile ist die Abhilfe, eine zu wählen.
+#[test]
+fn was_fehlt_geht_durch_die_zelle_der_zeile() {
+    use wirknetz_kern::{Frage, Struktur, StrukturFehler};
+    let m = lies_modell(include_str!("../../modelle/kragarm_formen.wn")).unwrap();
+    let s = Struktur::neu(&m);
+    let form = m.auswahl_id("Form").unwrap();
+    let zeile = |n: &str| {
+        m.auswahl(form)
+            .unwrap()
+            .zeilen()
+            .iter()
+            .position(|z| z == n)
+    };
+    let fehlt = |fest: Option<usize>| {
+        let mut f = Frage::aus_namen(&m, &["F", "L", "E"], &["f"]).unwrap();
+        if let Some(z) = fest {
+            f = f.mit_festen_wahlen(vec![(form, z)]);
+        }
+        let Err(StrukturFehler::Unbestimmt { fehlt, .. }) = s.pruefe(&f) else {
+            panic!("unbestimmt erwartet");
+        };
+        fehlt.into_iter().next().unwrap()
+    };
+    let namen = |f: &wirknetz_kern::Fehlend| -> Vec<Vec<String>> {
+        f.vorschlaege().iter().map(|v| v.namen().to_vec()).collect()
+    };
+    let rechteck = fehlt(zeile("Rechteck"));
+    assert_eq!(namen(&rechteck), [["b", "h"]]);
+    assert!(rechteck.zeile_waehlen().is_empty());
+    assert_eq!(namen(&fehlt(zeile("Kreis"))), [["d"]]);
+    let ohne = fehlt(None);
+    assert_eq!(ohne.zeile_waehlen(), [(form, "Form".to_owned())]);
+    assert!(
+        !namen(&ohne).iter().flatten().any(|n| n == "I"),
+        "{:?}",
+        namen(&ohne)
+    );
+    assert!(ohne.to_string().contains("Form"), "{ohne}");
+}
+
+/// Eine neue Tabelle hinter einer Tabelle steht mit einer Leerzeile davor.
+#[test]
+fn neue_tabelle_mit_leerzeile_davor() {
+    use wirknetz_kern::entwurf::Entwurf;
+    let mut q = Quelltext::lies(TABELLE);
+    q.fuege_entwurf_ein(
+        None,
+        &Entwurf::Auswahl {
+            name: "Toleranz".to_owned(),
+            zeilen: vec!["fein".to_owned(), "grob".to_owned()],
+        },
+    )
+    .unwrap();
+    let text = q.schreibe();
+    assert!(text.contains("1.15\n\nvariants Toleranz\n"), "{text}");
+    lies_modell(&text).unwrap();
+}

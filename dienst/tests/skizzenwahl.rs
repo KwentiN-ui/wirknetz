@@ -77,10 +77,19 @@ fn feste_form_braucht_nur_ihre_masse() {
     assert!(relativ(wert(&a, "A"), pi * 400.0) < 1e-12);
     assert!(relativ(wert(&a, "I"), pi * 40.0_f64.powi(4) / 64.0) < 1e-12);
 
-    // Ohne Wahl kann jeder Fall gelten: Dann fehlt der Durchmesser des Kreises.
+    // Ohne Wahl kann jeder Fall gelten: Dann fehlt der Durchmesser des Kreises, und die
+    // Abhilfe ist, eine Zeile von Form zu wählen.
     let f = b.frage(&frage(&rohr, None)).unwrap_err();
+    let FrageFehler::Struktur { fehlt, .. } = &f else {
+        panic!("{f:?}");
+    };
+    let f_fehlt = fehlt.iter().find(|x| x.gesucht.als_str() == "f");
     assert!(
-        matches!(&f, FrageFehler::Struktur { text, .. } if text.contains("Kreis")),
+        f_fehlt.is_some_and(|x| x.zeile_waehlen.iter().any(|a| a.als_str() == "Form")
+            && x.vorschlaege
+                .iter()
+                .flatten()
+                .any(|g| g.name.als_str() == "d")),
         "{f:?}"
     );
 }

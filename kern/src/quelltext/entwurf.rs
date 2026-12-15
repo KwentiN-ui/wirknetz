@@ -67,6 +67,10 @@ impl Quelltext {
     /// Wie [`Quelltext::fuege_entwurf_ein`]. Ohne `pruefen` wird der neue Text nicht
     /// gelesen (kein Lesen des Modells): nur für Entwürfe, die der Kern selbst aus
     /// gelesenem Text und einem freien Namen gebaut hat.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Stelle, Einfügen und Ausrichten in einem Durchgang"
+    )]
     pub(super) fn fuege_entwurf_ein_aus(
         &mut self,
         ebene: Option<&str>,
@@ -113,6 +117,19 @@ impl Quelltext {
                 stuecke: stuecke.len(),
             });
         }
+        // Eine Tabelle hinter einer Tabelle: mit einer Leerzeile davor, wie Abschnitte.
+        let leer_davor =
+            matches!(art, Elementart::Katalog | Elementart::Auswahl) && letztes.is_some();
+        let mut stuecke = stuecke;
+        if leer_davor {
+            stuecke.insert(
+                0,
+                Stueck {
+                    art: Stueckart::Leerzeile,
+                    text: self.zeilenende.to_owned(),
+                },
+            );
+        }
         if let Some(davor) = stelle.checked_sub(1).and_then(|i| neu.stuecke.get_mut(i))
             && !davor.text.ends_with('\n')
         {
@@ -124,6 +141,7 @@ impl Quelltext {
             neu.stuecke.splice(stelle..stelle, stuecke);
             Vec::new()
         };
+        let stelle = stelle + usize::from(leer_davor);
         let platz = Platz(stelle);
         // In die Spalten der Nachbarn, damit der Formatierer die Zeile nicht mehr ändert.
         let formatiert = if pruefen {

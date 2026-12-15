@@ -74,6 +74,11 @@ pub struct Fehlt {
     /// `span Time = 0..t_end`, nicht ein bekannter Wert.
     #[serde(default)]
     pub nur_mit_spanne: bool,
+    /// Variantentabellen, deren Zeile zu wählen ist: Die Größe hängt an einer ihrer
+    /// Spalten, und die Frage wählt keine Zeile. Abhilfe ist dann eine Zeile, nicht ein
+    /// bekannter Wert.
+    #[serde(default)]
+    pub zeile_waehlen: Vec<crate::AuswahlName>,
 }
 
 /// Fehler einer Anfrage. Jede Variante trägt die betroffenen Kennungen und den deutschen
