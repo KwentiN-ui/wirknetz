@@ -201,6 +201,7 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .variante-tabelle th.katalog-name .griff { color: var(--blass); margin-right: 0.3rem; font-size: 11px; }
 .variante-zelle { font-family: var(--mono); font-size: 12px; min-width: 4.5rem; cursor: cell; }
 .variante-zelle.zahl { text-align: right; }
+.variante-zelle .abweichung { display: inline-block; min-width: 5.5ch; text-align: left; margin-left: 0.4em; font-size: 11px; color: var(--leise); }
 .variante-zelle.formel { color: var(--akzent-dunkel); }
 .variante-zelle.wahl { background: var(--warn-grund); }
 .variante-zelle.wahl select { font: inherit; background: transparent; border: 0; color: var(--text); }

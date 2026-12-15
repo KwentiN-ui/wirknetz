@@ -932,4 +932,7 @@ ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
 .tabellenkarte-werte td label.kreuz { font-size: 11px; }
 .tabellenkarte-formel { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.35rem; }
 .tabellenkarte-formel label.kreuz { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 12px; }
-.tabellenkarte-werte td label.kreuz .gesucht-zeichen { font-weight: 700; color: var(--warnung); }
+.rollenknopf.zeilenrolle.bekannt.an { color: var(--akzent); border-color: var(--akzent); background: var(--akzent-leise); }
+.rollenknopf.zeilenrolle.gesucht.an { color: var(--steigt); border-color: var(--steigt); background: var(--akzent-leise); }
+.tabellenkarte-streuung { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+.tabellenkarte-streuung input { margin: 0; }

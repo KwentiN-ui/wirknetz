@@ -848,6 +848,18 @@ fn Zeilenwahl(
         })
         .unwrap_or_default();
     let eingaben_je_formel = nur_fuer.clone();
+    // Streuende Zellen (`210±5`): Die Karte bietet an, die Streuung in der Frage mitzurechnen.
+    let streut = text
+        .zeilen
+        .values()
+        .flatten()
+        .any(|c| c.contains('±') || c.contains("+-"));
+    let name_streuung = a.name.to_string();
+    let streuung_aus = stand
+        .frage
+        .konstanten
+        .iter()
+        .any(|k| k.als_str() == name_streuung);
     // Skizzenplätze: der Umriss der Skizze, die die gewählte Zeile wählt (Beschreibung und
     // Name des Platzes stehen dort, nicht noch einmal in den Werten).
     let skizzenplaetze: Vec<String> = text
@@ -970,6 +982,22 @@ fn Zeilenwahl(
                         }
                     }
                 }
+                if streut {
+                    label { class: "kreuz tabellenkarte-streuung",
+                        title: t!("Die Zellen mit ± streuen: Die Antwort zeigt das Band, das die Streuung der Spalten um die Zeile legt. Ohne Haken rechnet die Frage nur am Nennwert (`fixed`).", "Cells with ± scatter: the answer shows the band the scatter of the columns puts around the row. Unchecked, the question calculates at the nominal value only (`fixed`)."),
+                        input { r#type: "checkbox", checked: !streuung_aus,
+                            onchange: {
+                                let tabelle = name_streuung.clone();
+                                move |e: FormEvent| {
+                                    let g = protokoll::GroesseName::neu(&tabelle);
+                                    let aus = !e.checked();
+                                    lage.aendere(move |st| streuung_schalten(st, &g, aus));
+                                }
+                            },
+                        }
+                        {t!("Streuung berücksichtigen", "Include scatter")}
+                    }
+                }
                 if gewaehlt.is_some() {
                     div { class: "tabellenkarte-aktionen",
                         button { r#type: "button", class: "klein",
@@ -1008,6 +1036,15 @@ fn Zeilenwahl(
                 }
             }
         }
+    }
+}
+
+/// Schaltet die Streuung einer Tabelle ab (`fixed Tabelle`: gerechnet wird am Nennwert) oder
+/// wieder an.
+fn streuung_schalten(s: &mut Fragestand, tabelle: &protokoll::GroesseName, aus: bool) {
+    s.frage.konstanten.retain(|k| k != tabelle);
+    if aus {
+        s.frage.konstanten.push(tabelle.clone());
     }
 }
 
@@ -1123,14 +1160,24 @@ fn zellen(
 }
 
 /// Eine Zahl, blank (in `einheit`) oder mit eigener Einheit (`1.5[m]`), lesbar: `1,5 m`;
-/// `None` für alles andere (Formeln, Zeilennamen).
+/// `None` für alles andere (Formeln, Zeilennamen). Mit `±` steht die Abweichung dabei.
 fn zahl_mit_einheit(zelle: &str, einheit: &str) -> Option<String> {
     let (zahl, eigene) = match zelle.split_once('[') {
         Some((z, rest)) => (z.trim(), rest.strip_suffix(']')?.trim()),
         None => (zelle, einheit),
     };
+    // Streuende Zellen (`7850±3%`, `210±5`): der Nennwert mit seiner Abweichung.
+    let (zahl, streuung) = match zahl.split_once('±').or_else(|| zahl.split_once("+-")) {
+        Some((z, d)) => (z.trim(), Some(d.trim())),
+        None => (zahl, None),
+    };
     protokoll::dezimalpunkt(zahl).parse::<f64>().ok()?;
-    let zahl = dezimal(zahl);
+    let mut zahl = dezimal(zahl);
+    if let Some(d) = streuung {
+        let (d, prozent) = d.strip_suffix('%').map_or((d, false), |d| (d.trim(), true));
+        protokoll::dezimalpunkt(d).parse::<f64>().ok()?;
+        zahl = format!("{zahl} ± {}{}", dezimal(d), if prozent { " %" } else { "" });
+    }
     Some(if eigene.is_empty() || eigene == "1" {
         zahl
     } else {
@@ -1170,40 +1217,39 @@ fn Wertetabelle(
                     }
                     if formel.iter().any(|(n, _)| n == s) {
                         td {
-                            label { class: "kreuz",
+                            button { r#type: "button",
+                                class: if formel.iter().any(|(n, b)| n == s && b.is_some()) { "rollenknopf zeilenrolle bekannt an" } else { "rollenknopf zeilenrolle bekannt" },
                                 title: t!("bekannt: der Wert der Formelspalte ist bekannt, die Frage rechnet rückwärts auf das, was die Formel braucht", "known: the value of the formula column is known, the question solves backwards for what the formula needs"),
-                                input { r#type: "checkbox", checked: formel.iter().any(|(n, b)| n == s && b.is_some()),
-                                    onchange: {
-                                        let g = protokoll::GroesseName::neu(s);
-                                        move |e: FormEvent| {
-                                            let g = g.clone();
-                                            let an = e.checked();
-                                            lage.aendere(move |st| formel_bekannt_schalten(st, &g, an));
-                                        }
-                                    },
-                                }
-                                span { class: "gesucht-zeichen", "B" }
+                                onclick: {
+                                    let g = protokoll::GroesseName::neu(s);
+                                    let an = !formel.iter().any(|(n, b)| n == s && b.is_some());
+                                    move |_| {
+                                        let g = g.clone();
+                                        lage.aendere(move |st| formel_bekannt_schalten(st, &g, an));
+                                    }
+                                },
+                                {t!("B", "K")}
                             }
                         }
                     }
                     if gesucht_faehig.contains(s) {
                         td {
-                            label { class: "kreuz",
+                            button { r#type: "button",
+                                class: if gesucht.contains(s) { "rollenknopf zeilenrolle gesucht an" } else { "rollenknopf zeilenrolle gesucht" },
                                 title: t!("gesucht: die Antwort nennt diese Größe der Zeile (auch als Verlauf und Nachweis wählbar)", "sought: the answer lists this quantity of the row (also selectable as course and check)"),
-                                input { r#type: "checkbox", checked: gesucht.contains(s),
-                                    onchange: {
-                                        let g = protokoll::GroesseName::neu(s);
-                                        move |e: FormEvent| {
-                                            let g = g.clone();
-                                            if e.checked() {
-                                                lage.aendere(move |st| st.nimm_auf(g, protokoll::Rolle::Gesucht));
-                                            } else {
-                                                lage.aendere(move |st| st.entferne(&g));
-                                            }
+                                onclick: {
+                                    let g = protokoll::GroesseName::neu(s);
+                                    let an = !gesucht.contains(s);
+                                    move |_| {
+                                        let g = g.clone();
+                                        if an {
+                                            lage.aendere(move |st| st.nimm_auf(g, protokoll::Rolle::Gesucht));
+                                        } else {
+                                            lage.aendere(move |st| st.entferne(&g));
                                         }
-                                    },
-                                }
-                                span { class: "gesucht-zeichen", "?" }
+                                    }
+                                },
+                                "?"
                             }
                         }
                     }
@@ -1281,8 +1327,6 @@ mod tests {
         assert_eq!(f.achsen.len(), 1);
     }
 
-    /// Größen, die nur manche Zeilen brauchen, sind ausgeblendet, solange die gewählte Zeile
-    /// sie nicht braucht; unter einer Achse sind alle da.
     #[test]
     fn skizzenpfad_der_gewaehlten_zeile() {
         let mut text = Tabellentext::default();
@@ -1308,6 +1352,20 @@ mod tests {
         assert_eq!(skizzenpfad(&b, "Nix", "Rohr"), None);
     }
 
+    #[test]
+    fn streuung_aus_ist_fixed_der_tabelle() {
+        let mut s = Fragestand::leer(protokoll::ModellName::neu("m"));
+        let t = protokoll::GroesseName::neu("Werkstoff");
+        streuung_schalten(&mut s, &t, true);
+        assert_eq!(s.frage.konstanten, std::slice::from_ref(&t));
+        streuung_schalten(&mut s, &t, true);
+        assert_eq!(s.frage.konstanten.len(), 1, "nicht doppelt");
+        streuung_schalten(&mut s, &t, false);
+        assert!(s.frage.konstanten.is_empty());
+    }
+
+    /// Größen, die nur manche Zeilen brauchen, sind ausgeblendet, solange die gewählte Zeile
+    /// sie nicht braucht; unter einer Achse sind alle da.
     #[test]
     fn nur_fuer_zeile_ausgeblendet() {
         let mut t = Tabellentext::default();

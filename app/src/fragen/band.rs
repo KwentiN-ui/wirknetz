@@ -19,10 +19,17 @@ use super::daten::{self, NachSchluessel};
 use crate::arbeit::{Abfrage, use_rechnung_in};
 use crate::format;
 
-/// Ob die Frage eine streuende Größe mit lesbarer Spanne hat.
+/// Ob die Frage eine streuende Größe mit lesbarer Spanne hat oder eine Zeile einer Tabelle
+/// wählt (deren Zellen können streuen, `210±5`; der Kern sagt, ob etwas streut).
 #[must_use]
 pub fn hat_unsichere(frage: &Frage, _: &Verzeichnis) -> bool {
     frage.streuungen.iter().any(|b| b.spanne().is_some())
+        || frage.wahlen.iter().any(|w| {
+            !frage
+                .konstanten
+                .iter()
+                .any(|k| k.als_str() == w.auswahl.als_str())
+        })
 }
 
 /// Ein Wert einer Größe mit Einheit.
@@ -604,6 +611,22 @@ pub fn OhneWert() -> Element {
 mod tests {
     use super::*;
     use protokoll::Blockkennung;
+
+    /// Eine gewählte Tabellenzeile kann streuen (`7850±3%`): Die Unschärfe wird abgefragt, der
+    /// Kern sagt, ob etwas streut; unter `fixed Tabelle` nicht.
+    #[test]
+    fn zeilenwahl_fragt_die_unschaerfe_ab() {
+        let mut f = Frage::leer(protokoll::ModellName::neu("m"));
+        let v = Verzeichnis::default();
+        assert!(!hat_unsichere(&f, &v));
+        f.wahlen.push(protokoll::Wahl {
+            auswahl: protokoll::AuswahlName::neu("Werkstoff"),
+            zeile: protokoll::ZeilenName::neu("Stahl"),
+        });
+        assert!(hat_unsichere(&f, &v));
+        f.konstanten.push(protokoll::GroesseName::neu("Werkstoff"));
+        assert!(!hat_unsichere(&f, &v));
+    }
 
     fn extrem(wert: f64) -> Kastenextrem {
         Kastenextrem {

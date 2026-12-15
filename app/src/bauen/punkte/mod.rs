@@ -690,7 +690,11 @@ fn spaltenwerte(
                             let w = a.katalogzeile(z)?.werte.get(ci).copied()?;
                             let text = texte.get(ri).and_then(|r| r.get(ci)).cloned();
                             Some(if w.is_finite() {
-                                let t = hilfe::mit_einheit(&w.to_string(), &einheit);
+                                let mut t = hilfe::mit_einheit(&w.to_string(), &einheit);
+                                // Streuende Zelle: die Abweichung steht beim Nennwert.
+                                if let Some(d) = text.as_deref().and_then(crate::format::streuung_suffix) {
+                                    t = format!("{t} {d}");
+                                }
                                 (t.clone(), text.unwrap_or(t))
                             } else {
                                 // Formelspalte: die Formel der Zeile, gekürzt.

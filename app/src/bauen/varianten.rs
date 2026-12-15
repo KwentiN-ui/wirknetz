@@ -939,7 +939,21 @@ fn Zelle(
             }
         };
     }
-    let zahl = ist_zahl(&text);
+    // Streuende Zelle (`7850±3%`): Nennwert wie eine Zahl, die Abweichung klein dahinter; in
+    // einer Spalte mit Streuung reservieren alle Zahlen den Platz, die Nennwerte stehen gerade.
+    let abweichung = crate::format::streuung_suffix(&text);
+    let spalte_streut = t.zeilen.iter().any(|r| {
+        r.zellen
+            .get(spalte)
+            .is_some_and(|c| crate::format::streuung_suffix(&c.text).is_some())
+    });
+    let nenn_text = text
+        .split(['±', '+'])
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let zahl = ist_zahl(&text) || (abweichung.is_some() && ist_zahl(&nenn_text));
     // Zahlen folgen der Sprache (deutsch 2,1); beim Tippen gilt beides.
     let text = if zahl {
         crate::sprache::dezimal(&text)
@@ -973,7 +987,12 @@ fn Zelle(
                     bearbeitet.set(Some(hier.clone()));
                 }
             },
-            "{text}"
+            if spalte_streut && zahl {
+                span { class: "nennwert", {crate::sprache::dezimal(&nenn_text)} }
+                span { class: "abweichung", {abweichung.clone().unwrap_or_default()} }
+            } else {
+                "{text}"
+            }
             if fehler { span { class: "zelle-fehler", " ⚠" } }
         }
     }
