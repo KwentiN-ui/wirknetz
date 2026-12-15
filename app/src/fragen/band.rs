@@ -398,7 +398,7 @@ fn sprung(lage: &Fragelage, s: &Kastenstelle, text: &str, ohne_bereiche: bool) -
         }
     } else {
         rsx! {
-            span { title: t!("Ein Katalogwert liegt dort zwischen den Zeilen des Katalogs; als gewöhnliche Frage lässt sich das nicht stellen.", "A catalog value lies there between the catalog's rows; it cannot be asked as an ordinary question."),
+            span { title: t!("Ein Wert aus einer Variantentabelle liegt dort zwischen ihren Zeilen; als gewöhnliche Frage lässt sich das nicht stellen.", "A value from a variant table lies there between its rows; it cannot be asked as an ordinary question."),
                 "{text}"
             }
         }

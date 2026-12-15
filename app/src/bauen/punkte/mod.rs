@@ -354,7 +354,7 @@ fn Gittertabelle(
             }
             if gitter.weitere > 0 {
                 p { class: "leise punkte-rand",
-                    {t!(format!("{} weitere Größen und Auswahlen nennt noch kein Punkt. ", gitter.weitere), format!("{} more quantities and choices are not named by any point yet. ", gitter.weitere))}
+                    {t!(format!("{} weitere Größen und Variantentabellen nennt noch kein Punkt. ", gitter.weitere), format!("{} more quantities and variant tables are not named by any point yet. ", gitter.weitere))}
                     Eingabefeld { wert: neu_zeile, platzhalter: t!("Name oder Pfad dazunehmen", "Add a name or path"),
                         onkeydown: move |e: KeyboardEvent| {
                             if e.key() == Key::Enter {
@@ -540,7 +540,7 @@ fn Gitterreihe(
         Gitterart::Auswahl(a) => {
             let k = kurz(a.name.als_str()).to_owned();
             rsx! {
-                span { class: "punkte-beschreibung", {t!("Auswahl ", "Choice ")} }
+                span { class: "punkte-beschreibung", {t!("Varianten ", "Variants ")} }
                 code { class: "punkte-zeichen", "{k}" }
             }
         }

@@ -1628,8 +1628,7 @@ fn legende(b: &Bildlage) -> Option<Element> {
                 BlockForm::Staerke | BlockForm::Waage | BlockForm::Abhaengigkeit => 2,
                 BlockForm::Gleichung | BlockForm::Ungleichung | BlockForm::Katalog => 0,
             }),
-            Ebenenelement::Auswahl(a) if a.katalog.is_some() => Some(3),
-            Ebenenelement::Auswahl(_) => Some(4),
+            Ebenenelement::Auswahl(_) => Some(3),
             _ => None,
         })
         .filter(|f| *f > 0)
@@ -1655,11 +1654,7 @@ fn legende(b: &Bildlage) -> Option<Element> {
             }
             if formen.contains(&3) {
                 svg { width: 26, height: 14, class: "auswahl katalog", rect { x: 1, y: 1, width: 24, height: 12, rx: 2 } line { x1: 1, y1: 5, x2: 25, y2: 5 } }
-                {t!(" Katalog ", " Catalog ")}
-            }
-            if formen.contains(&4) {
-                svg { width: 26, height: 14, class: "auswahl", polygon { points: "1,1 20,1 25,7 20,13 1,13" } }
-                {t!(" Auswahl ", " Choice ")}
+                {t!(" Varianten ", " Variants ")}
             }
         }
     })

@@ -528,8 +528,8 @@ fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
                     format!("{} over {}", k.y, k.x)
                 ),
                 Blockinhalt::Katalogspalte { katalog, spalte } => t!(
-                    format!("Spalte {spalte} aus Katalog {katalog}"),
-                    format!("Column {spalte} from catalog {katalog}")
+                    format!("Spalte {spalte} aus der Variantentabelle {katalog}"),
+                    format!("Column {spalte} from variant table {katalog}")
                 ),
             };
             rsx! {
@@ -550,11 +550,7 @@ fn Angaben(karte: Karte, knoten: Ebenenknoten) -> Element {
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
-            let art = if a.katalog.is_some() {
-                t!("Katalog", "Catalog")
-            } else {
-                t!("Auswahl", "Choice")
-            };
+            let art = t!("Variantentabelle", "Variant table");
             rsx! {
                 h3 { class: "eigenschaft-titel", span { class: "name", "{a.name}" } }
                 table { class: "eigenschaften",

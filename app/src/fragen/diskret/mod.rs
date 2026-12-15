@@ -70,7 +70,7 @@ pub fn WahlZeilen(stand: Fragestand, auswahlen: Vec<AuswahlInfo>) -> Element {
                         // Bei gekürzter Liste steht die gewählte Zeile womöglich nur nicht im Feld.
                         let vorhanden = im_feld || rest > 0;
                         let ausserhalb = (!im_feld && rest > 0).then(|| gewaehlt.clone()).flatten();
-                        let art = if a.katalog.is_some() { t!("Katalog", "Catalog") } else { t!("Auswahl", "Choice") };
+                        let art = t!("Variantentabelle", "Variant table");
                         let name = a.name.clone();
                         let zeilen: Vec<ZeilenName> = a.zeilen.eintraege().to_vec();
                         rsx! {

@@ -84,9 +84,11 @@ pub fn beschriftung(f: &Fund) -> Beschriftung {
                     };
                     (b.name.to_string(), b.formel.clone(), art)
                 }
-                Ebenenelement::Auswahl(a) => {
-                    (a.name.to_string(), String::new(), t!("Auswahl", "Choice"))
-                }
+                Ebenenelement::Auswahl(a) => (
+                    a.name.to_string(),
+                    String::new(),
+                    t!("Variantentabelle", "Variant table"),
+                ),
                 Ebenenelement::Teil { name, baustein, .. } => (
                     name.to_string(),
                     t!(

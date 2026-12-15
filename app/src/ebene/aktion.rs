@@ -508,13 +508,13 @@ pub fn katalog_anlegen(fenster: Fensterzustand) {
         .collect();
     let text = if spalten.is_empty() {
         t!(
-            "Auswahl angelegt: rechts Name und Zeilen eintragen (Strg+Z holt es zurück)",
-            "Choice created: enter name and rows on the right (Ctrl+Z brings it back)"
+            "Variantentabelle angelegt: im Reiter Varianten bearbeiten (Strg+Z holt es zurück)",
+            "Variant table created: edit it in the Variants tab (Ctrl+Z brings it back)"
         )
     } else {
         t!(
-            "Katalog angelegt: rechts die Zeilen eintragen (Strg+Z holt es zurück)",
-            "Catalog created: enter the rows on the right (Ctrl+Z brings it back)"
+            "Variantentabelle angelegt: im Reiter Varianten die Zeilen eintragen (Strg+Z holt es zurück)",
+            "Variant table created: enter the rows in the Variants tab (Ctrl+Z brings it back)"
         )
     };
     aendern::fuehre(

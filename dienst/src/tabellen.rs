@@ -73,6 +73,25 @@ fn spaltenwahl<E: Ebene>(m: Option<&Modell<E>>, tabellen: &[Variantentext]) -> V
     liste
 }
 
+/// Je Zeile die Größen, die ihre Formelzellen lesen (aus dem letzten guten Modell; passt
+/// die Zeilenzahl nicht mehr, bleibt es leer).
+fn braucht<E: Ebene>(m: Option<&Modell<E>>, t: &Variantentext) -> Vec<Vec<String>> {
+    m.and_then(|m| {
+        let a = m.auswahl_id(&t.name)?;
+        let je = m.zeilengroessen(a);
+        (je.len() == t.zeilen.len()).then(|| {
+            je.into_iter()
+                .map(|r| {
+                    r.into_iter()
+                        .filter_map(|g| m.groesse(g).map(|g| g.name().to_owned()))
+                        .collect()
+                })
+                .collect()
+        })
+    })
+    .unwrap_or_default()
+}
+
 /// Baut die Tabellen fürs Protokoll.
 fn tabellen<E: Ebene>(
     texte: &[Variantentext],
@@ -116,10 +135,12 @@ fn tabellen<E: Ebene>(
                 })
                 .collect();
             let mut vergeben = vec![false; meldungen.len()];
+            let braucht = braucht(m, t);
             let zeilen = t
                 .zeilen
                 .iter()
-                .map(|z| Tabellenreihe {
+                .enumerate()
+                .map(|(i, z)| Tabellenreihe {
                     name: z.name.clone(),
                     stelle: textstelle(&z.stelle),
                     zellen: z
@@ -141,7 +162,7 @@ fn tabellen<E: Ebene>(
                                 .collect(),
                         })
                         .collect(),
-                    braucht: Vec::new(),
+                    braucht: braucht.get(i).cloned().unwrap_or_default(),
                 })
                 .collect();
             // Was zwischen Kopf und letzter Zeile steht und keiner Zelle gehört.

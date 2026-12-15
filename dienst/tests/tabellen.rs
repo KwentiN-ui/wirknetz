@@ -218,3 +218,20 @@ fn parametersatz_nimmt_die_werte_des_punkts_und_der_punkt_waehlt_die_zeile() {
     assert!(punkt.contains("A = 400[mm^2]"), "{punkt}");
     assert!(punkt.contains(&format!("{} = P1", t.name)), "{punkt}");
 }
+
+#[test]
+fn braucht_nennt_je_zeile_die_groessen_der_formelzellen() {
+    let text = "quantity a [m] 0.. \"a\"\nquantity b [m] 0.. \"b\"\nquantity c [m] 0.. \"c\"\n\nvariants T: c\n    X: 2*a\n    Y: b + 1[m]\n    Z: 3[m]\n\npoint P1: a = 1[m], b = 2[m], T = X\n";
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let l = tabellen(&ord);
+    let t = &l.tabellen[0];
+    let braucht: Vec<&[String]> = t.zeilen.iter().map(|z| z.braucht.as_slice()).collect();
+    assert_eq!(
+        braucht,
+        [&["a".to_owned()][..], &["b".to_owned()][..], &[][..]],
+        "{t:?}"
+    );
+}
