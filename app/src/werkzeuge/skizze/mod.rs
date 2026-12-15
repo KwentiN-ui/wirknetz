@@ -245,6 +245,18 @@ const KNOEPFE: &[Knopf] = &[
         gruppe: false,
     },
     Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Mitte)),
+        zeichen: "⊹",
+        name: || {
+            t!(
+                "Mittelpunkt: Punkt und Linie (M)",
+                "Midpoint: a point and a line (M)"
+            )
+        },
+        taste: Some('m'),
+        gruppe: false,
+    },
+    Knopf {
         wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Deckend)),
         zeichen: "◉",
         name: || {
