@@ -224,6 +224,21 @@ impl<'m> Struktur<'m> {
             })
             .map(|&b| Blockname::Modell(modell.blockname_oder_kennung(b)))
             .collect();
+        // Eine Spalte mit Formeln: Wählt die Frage die Zeile fest und ist ihre Zelle eine
+        // Konstante, legt sie die bekannte Größe schon fest.
+        let mut bloecke = bloecke;
+        for &(tabelle, zeile) in &frage.feste_wahlen {
+            for k in modell.kataloge().iter().filter(|k| k.auswahl() == tabelle) {
+                for &(g, b) in k.spalten() {
+                    if frage.bekannt.contains(&g)
+                        && matches!(modell.block(b).map(Block::inhalt), Some(Inhalt::Faelle(_)))
+                        && modell.zelle_ist_konstant(g, zeile) == Some(true)
+                    {
+                        bloecke.push(Blockname::Modell(modell.blockname_oder_kennung(b)));
+                    }
+                }
+            }
+        }
         if bloecke.is_empty() {
             Ok(())
         } else {

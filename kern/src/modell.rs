@@ -4040,6 +4040,30 @@ impl<E: Ebene> Modell<E> {
         alle
     }
 
+    /// Ob die Zelle der Spalte `groesse` in der Zeile `zeile` eine Konstante ist (eine Zahl
+    /// oder ein Ausdruck ohne Größen); `None`, wenn die Größe keine Spalte ist.
+    #[must_use]
+    pub fn zelle_ist_konstant(&self, groesse: GroesseId<E>, zeile: usize) -> Option<bool> {
+        let katalog = self
+            .kataloge
+            .iter()
+            .find(|k| k.spalten.iter().any(|(g, _)| *g == groesse))?;
+        let (_, block) = katalog.spalten.iter().find(|(g, _)| *g == groesse)?;
+        match self.block(*block)?.inhalt() {
+            Inhalt::Katalogspalte { .. } => Some(true),
+            Inhalt::Faelle(faelle) => {
+                let fall = faelle.faelle().iter().find(|f| {
+                    f.bedingung()
+                        .ist()
+                        .iter()
+                        .any(|w| w.auswahl == katalog.auswahl && w.zeile == zeile)
+                })?;
+                Some(fall.gleichungsgroessen().iter().all(|g| *g == groesse))
+            }
+            _ => None,
+        }
+    }
+
     /// Zu welcher Variantentabelle eine Größe als Spalte gehört, und ob die Spalte nur Zahlen
     /// hat oder mindestens eine Formel. `None` für eine Größe, die keine Spalte ist. Gilt auch
     /// für Größen in Teilen (`s1.E` gehört `s1.Werkstoff`).

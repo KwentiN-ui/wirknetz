@@ -27,7 +27,7 @@ use crate::bestes::{
 };
 use crate::fall::Fallwahl;
 use crate::id::{AuswahlId, GroesseId};
-use crate::modell::{Modell, Wertemenge};
+use crate::modell::{Auswahl, Modell, Wertemenge};
 use crate::rechnen::{Belegung, Loesung, Ort, RechenFehler};
 use crate::struktur::{GepruefteFrage, Struktur, StrukturFehler};
 use crate::verlauf::{Nachweiswert, nachweis_mit_verletzung};
@@ -599,6 +599,16 @@ pub enum Variantengrund {
     Rechnen(RechenFehler),
     /// Die stetige Suche lief nicht.
     Suche(BestesFehler),
+    /// Die Frage nennt die Größe einer Spalte als bekannt, die Zelle der Zeile ist aber
+    /// schon eine Zahl: Die Zeile bestimmt die Größe und die Frage ebenfalls.
+    Ueberbestimmt {
+        /// Die Größe der Spalte.
+        groesse: String,
+        /// Die Tabelle.
+        tabelle: String,
+        /// Die Zeile.
+        zeile: String,
+    },
 }
 
 impl fmt::Display for Variantengrund {
@@ -607,6 +617,15 @@ impl fmt::Display for Variantengrund {
             Self::Struktur(s) => s.fmt(f),
             Self::Rechnen(r) => r.fmt(f),
             Self::Suche(s) => s.fmt(f),
+            Self::Ueberbestimmt {
+                groesse,
+                tabelle,
+                zeile,
+            } => schreibe!(
+                f,
+                "überbestimmt: {tabelle} = {zeile} legt {groesse} schon fest, die Frage nennt es auch",
+                "over-determined: {tabelle} = {zeile} already fixes {groesse}, and the question names it too"
+            ),
         }
     }
 }
@@ -1009,6 +1028,35 @@ impl<'m> Variantensuche<'m> {
         Ok(())
     }
 
+    /// Eine bekannte Größe einer Spalte, deren Zelle in der gewählten Zeile eine Zahl ist,
+    /// überbestimmt die Kombination.
+    fn pruefe_ueberbestimmt(&self, tabellen: &[(AuswahlId, usize)]) -> Result<(), Variantengrund> {
+        let modell = self.basis.modell();
+        for &(t, zeile) in tabellen {
+            let Some(katalog) = modell.kataloge().iter().find(|k| k.auswahl() == t) else {
+                continue;
+            };
+            for &(g, _) in katalog.spalten() {
+                if self.basis.bekannt().contains(&g)
+                    && modell.zelle_ist_konstant(g, zeile) == Some(true)
+                {
+                    let name = |n: Option<&str>| n.unwrap_or_default().to_owned();
+                    return Err(Variantengrund::Ueberbestimmt {
+                        groesse: name(modell.name(g)),
+                        tabelle: name(modell.auswahl(t).map(Auswahl::name)),
+                        zeile: name(
+                            modell
+                                .auswahl(t)
+                                .and_then(|a| a.zeilen().get(zeile))
+                                .map(String::as_str),
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Rechnet eine Kombination.
     fn rechne(&mut self, wahl: &[Achswert]) -> Result<Variantenstand, Variantengrund> {
         let tabellen: Vec<(AuswahlId, usize)> = self
@@ -1020,6 +1068,7 @@ impl<'m> Variantensuche<'m> {
                 _ => None,
             })
             .collect();
+        self.pruefe_ueberbestimmt(&tabellen)?;
         self.frage_fuer(&tabellen)
             .map_err(Variantengrund::Struktur)?;
         let mut start = self.arbeitspunkt.clone();
