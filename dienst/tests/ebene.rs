@@ -1056,3 +1056,255 @@ quantity V_bruecke [V] = resistor.n.v - resistor3.n.v \"Voltmeter\"
         .count();
     assert_eq!(teilgroessen, 2, "{:?}", l.verbindungen);
 }
+
+// ---------------------------------------------------------------------------------------
+// M3 Teil 1: feste Plätze und Drehungen aus dem Text
+
+/// Der Text `text`, in dem jede Zeile eines der Elemente `plaetze` (Name, x, y) `@ x, y`
+/// bekommt.
+fn mit_plaetzen(text: &str, plaetze: &[(&str, i64, i64)]) -> String {
+    let mut aus = String::new();
+    for zeile in text.lines() {
+        aus.push_str(zeile);
+        for (name, x, y) in plaetze {
+            let kopf = zeile.split_whitespace().take(2).collect::<Vec<_>>();
+            let block_name = zeile
+                .strip_prefix("block ")
+                .and_then(|r| r.split(':').next())
+                .map(str::trim);
+            if (kopf.as_slice() == ["quantity", *name]) || block_name == Some(*name) {
+                write!(aus, "  @ {x}, {y}").unwrap();
+            }
+        }
+        aus.push('\n');
+    }
+    aus
+}
+
+fn oberste(text: &str) -> Ebenenlage {
+    let b = Bestand::aus_dateien([(p("m.wn"), Quelle::Text(text.into()))]);
+    lage(&b.ebene(&anfrage("m.wn", Ebenenwahl::Oberste)).unwrap()).clone()
+}
+
+fn knoten_namens<'a>(l: &'a Ebenenlage, name: &str) -> &'a protokoll::Ebenenknoten {
+    l.knoten
+        .iter()
+        .find(|k| match &k.element {
+            Ebenenelement::Groesse(g) => g.name.als_str() == name,
+            Ebenenelement::Block(bl) => bl.name.name().als_str() == name,
+            _ => false,
+        })
+        .unwrap()
+}
+
+fn mitte(k: &protokoll::Ebenenknoten) -> (f64, f64) {
+    (
+        k.kasten.x + k.kasten.breite / 2.0,
+        k.kasten.y + k.kasten.hoehe / 2.0,
+    )
+}
+
+/// Anforderung 1: Ein Knoten mit `@` steht genau dort, mit der Mitte.
+#[test]
+fn anforderung_1_knoten_mit_at_steht_genau_dort() {
+    let l = oberste(&mit_plaetzen(KRAN, &[("Q", 700, 500), ("h", 30, 900)]));
+    for (name, x, y) in [("Q", 700.0, 500.0), ("h", 30.0, 900.0)] {
+        let k = knoten_namens(&l, name);
+        assert!(k.platz_fest);
+        assert_eq!(mitte(k), (x, y), "{name}");
+    }
+}
+
+/// Anforderung 2: Ohne `@` und `rotate` ist das Bild dasselbe wie ohne Anhang; nichts ist
+/// als fest gemeldet.
+#[test]
+fn anforderung_2_ohne_anhang_bleibt_alles_wie_es_war() {
+    let a = oberste(KRAN);
+    let b = oberste(&format!("{KRAN}\n# nur ein Kommentar\n"));
+    assert_eq!(a.knoten, b.knoten);
+    assert!(a.knoten.iter().all(|k| !k.platz_fest && !k.drehung_fest));
+}
+
+/// Anforderung 3: Bekommt ein Knoten seinen automatischen Platz als `@`, bewegt sich nichts;
+/// zieht man ihn weg, bleibt jeder andere Knoten stehen.
+#[test]
+fn anforderung_3_festhalten_bewegt_nichts_und_ziehen_nur_den_einen() {
+    let auto = oberste(KRAN);
+    let q = knoten_namens(&auto, "Q");
+    let (mx, my) = mitte(q);
+    // Der automatische Platz, auf das Raster des Texts gerundet (ganze Zahlen).
+    #[expect(clippy::cast_possible_truncation, reason = "Test mit kleinen Zahlen")]
+    let (ix, iy) = (mx.round() as i64, my.round() as i64);
+    let gehalten = oberste(&mit_plaetzen(KRAN, &[("Q", ix, iy)]));
+    for k in &auto.knoten {
+        if k.element == q.element {
+            continue;
+        }
+        let n = gehalten
+            .knoten
+            .iter()
+            .find(|n| n.element == k.element)
+            .unwrap();
+        assert_eq!(n.kasten, k.kasten, "{:?} hat sich bewegt", k.element);
+    }
+    let gezogen = oberste(&mit_plaetzen(KRAN, &[("Q", 3000, 3000)]));
+    for k in &auto.knoten {
+        if k.element == q.element {
+            continue;
+        }
+        let n = gezogen
+            .knoten
+            .iter()
+            .find(|n| n.element == k.element)
+            .unwrap();
+        assert_eq!(n.kasten, k.kasten, "{:?} hat sich bewegt", k.element);
+    }
+    assert_eq!(mitte(knoten_namens(&gezogen, "Q")), (3000.0, 3000.0));
+}
+
+/// Anforderung 4: Ein automatischer Knoten liegt nie unter einem festen, er weicht aus.
+#[test]
+fn anforderung_4_automatischer_knoten_weicht_festem_aus() {
+    let auto = oberste(KRAN);
+    let l = knoten_namens(&auto, "L");
+    let (mx, my) = mitte(l);
+    #[expect(clippy::cast_possible_truncation, reason = "Test mit kleinen Zahlen")]
+    let (ix, iy) = (mx.round() as i64, my.round() as i64);
+    // Q wird genau auf den Platz von L gesetzt.
+    let bild = oberste(&mit_plaetzen(KRAN, &[("Q", ix, iy)]));
+    let fest = knoten_namens(&bild, "Q");
+    for k in &bild.knoten {
+        if k.platz_fest {
+            continue;
+        }
+        assert!(
+            !schneidet(&k.kasten, &fest.kasten),
+            "{:?} liegt unter dem festen Knoten",
+            k.element
+        );
+    }
+    let l_neu = knoten_namens(&bild, "L");
+    assert_ne!(l_neu.kasten, l.kasten, "L hätte ausweichen müssen");
+}
+
+/// Anforderung 5: Derselbe Text gibt dasselbe Bild.
+#[test]
+fn anforderung_5_derselbe_text_gibt_dasselbe_bild() {
+    let text = mit_plaetzen(KRAN, &[("Q", 700, 500), ("L", 710, 500), ("h", 30, 900)]);
+    assert_eq!(oberste(&text), oberste(&text));
+}
+
+/// Anforderung 6: `rotate` und `mirror` aus dem Text gelten für jeden Knoten und werden
+/// gemeldet.
+#[test]
+fn anforderung_6_rotate_und_mirror_aus_dem_text_gelten() {
+    let text = KRAN.replace(
+        "quantity Q      [kg] 0..       \"Nutzlast\"",
+        "quantity Q      [kg] 0..       \"Nutzlast\"  {rotate: 90; mirror: yes}",
+    );
+    let l = oberste(&text);
+    let q = knoten_namens(&l, "Q");
+    assert!(q.drehung_fest);
+    assert_eq!(q.drehung, protokoll::Drehung::neu(1, true));
+    assert!(!q.platz_fest);
+    assert!(
+        l.knoten
+            .iter()
+            .filter(|k| k.element != q.element)
+            .all(|k| !k.drehung_fest)
+    );
+}
+
+/// Alle Knoten fest (der Fall wie in OMEdit): jede Linie rechtwinklig.
+#[test]
+fn alle_fest_gibt_rechtwinklige_linien() {
+    let auto = oberste(KRAN);
+    let plaetze: Vec<(String, i64, i64)> = auto
+        .knoten
+        .iter()
+        .filter_map(|k| {
+            let name = match &k.element {
+                Ebenenelement::Groesse(g) => g.name.als_str().to_owned(),
+                Ebenenelement::Block(b) => b.name.name().als_str().to_owned(),
+                _ => return None,
+            };
+            let (x, y) = mitte(k);
+            #[expect(clippy::cast_possible_truncation, reason = "Test mit kleinen Zahlen")]
+            Some((
+                name,
+                (x / 10.0).round() as i64 * 10,
+                (y / 10.0).round() as i64 * 10,
+            ))
+        })
+        .collect();
+    let refs: Vec<(&str, i64, i64)> = plaetze
+        .iter()
+        .map(|(n, x, y)| (n.as_str(), *x, *y))
+        .collect();
+    let l = oberste(&mit_plaetzen(KRAN, &refs));
+    for k in &l.knoten {
+        assert!(k.platz_fest, "{:?} ist nicht fest", k.element);
+    }
+    rechtwinklig(&l);
+}
+
+/// `rotate` an einem Teil mit Symbol gilt vor der Wahl der Anordnung: Das Symbol hat diese
+/// Drehung, seine Plätze liegen danach, jede Linie bleibt rechtwinklig.
+#[test]
+fn anforderung_6_teil_mit_symbol_nimmt_die_drehung_aus_dem_text() {
+    let text = "\
+import \"@std/elektrik/gleichstrom.wn\": Resistor, VoltageSource, Ground
+part resistor: Resistor  {rotate: 180; mirror: yes}
+part resistor2: Resistor (p = resistor.n)
+part voltageSource: VoltageSource (p = resistor.p, n = resistor2.n)
+part ground: Ground (p = voltageSource.p)
+";
+    let l = oberste(text);
+    rechtwinklig(&l);
+    let (_, d) = kasten_von(&l, "resistor");
+    assert_eq!(d, protokoll::Drehung::neu(2, true));
+    let k = l
+        .knoten
+        .iter()
+        .find(|k| matches!(&k.element, Ebenenelement::Teil { name, .. } if name.als_str() == "resistor"))
+        .unwrap();
+    assert!(k.drehung_fest);
+    // Plätze `p` links (−100, 0) und `n` rechts (100, 0): gespiegelt und um 180° gedreht
+    // liegt `p` wieder links.
+    assert!(k.plaetze.first().is_some_and(|p| p.links));
+}
+
+/// Zeit für eine Ebene mit 300 Knoten: automatisch, zur Hälfte und ganz fest.
+#[test]
+fn ebene_mit_300_knoten_ist_schnell_gelegt() {
+    let mut text = String::new();
+    for i in 0..150 {
+        writeln!(text, "quantity x{i} [m] 0..").unwrap();
+        if i > 0 {
+            writeln!(text, "block b{i}: x{i} = 2*x{}", i - 1).unwrap();
+        }
+    }
+    let namen: Vec<(String, i64, i64)> = (0..150_i64)
+        .map(|i| (format!("x{i}"), (i % 15) * 200, (i / 15) * 100))
+        .collect();
+    let mut halb: Vec<(&str, i64, i64)> = Vec::new();
+    let mut ganz: Vec<(&str, i64, i64)> = Vec::new();
+    for (i, (n, x, y)) in namen.iter().enumerate() {
+        ganz.push((n, *x, *y));
+        if i % 2 == 0 {
+            halb.push((n, *x, *y));
+        }
+    }
+    for (art, t) in [
+        ("automatisch", text.clone()),
+        ("gemischt", mit_plaetzen(&text, &halb)),
+        ("ganz fest", mit_plaetzen(&text, &ganz)),
+    ] {
+        let start = Instant::now();
+        let l = oberste(&t);
+        let dauer = start.elapsed();
+        eprintln!("300 Knoten, {art}: {dauer:?}");
+        assert!(l.knoten.len() >= 299);
+        assert!(dauer < Duration::from_secs(2), "{art}: {dauer:?}");
+    }
+}

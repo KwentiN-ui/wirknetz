@@ -25,6 +25,7 @@
 //! Aufwand: fast linear in Elementen und Verbindungen; die Suche nach der besten
 //! Reihenfolge ist je Spalte und je Kanal begrenzt.
 
+mod fest;
 mod hoehen;
 mod kanal;
 mod netzbild;
@@ -94,12 +95,25 @@ pub(crate) struct Platzform {
     pub(crate) namenszone: f64,
 }
 
+/// Platz und Drehung eines Elements aus dem Text.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Vorgabe {
+    /// Die Mitte des Kastens (`@ x, y`).
+    pub(crate) platz: Option<(f64, f64)>,
+    /// Drehung und Spiegelung (`rotate`, `mirror`).
+    pub(crate) drehung: Option<protokoll::Drehung>,
+}
+
 /// Ein Element: Breite und Höhe seines Kastens und seine Form.
 #[derive(Debug, Clone)]
 pub(crate) struct Knoten {
     pub(crate) breite: f64,
     pub(crate) hoehe: f64,
     pub(crate) form: Form,
+    /// Fester Platz aus dem Text: die Mitte des Kastens ([`fest`]).
+    pub(crate) platz: Option<(f64, f64)>,
+    /// Drehung aus dem Text; die Anordnung wählt sie dann nicht selbst.
+    pub(crate) drehung: Option<protokoll::Drehung>,
 }
 
 /// Ein Ende einer Verbindung.
@@ -157,8 +171,21 @@ enum Seite {
 }
 
 /// Ordnet die Elemente `knoten` (in der Reihenfolge des Texts) mit den Verbindungen
-/// `kanten` an.
+/// `kanten` an. Feste Plätze und Drehungen aus dem Text gelten danach ([`fest`]).
 pub(crate) fn ordne(knoten: &[Knoten], kanten: &[Kante]) -> Anordnung {
+    let a = ordne_frei(knoten, kanten);
+    if knoten
+        .iter()
+        .any(|k| k.platz.is_some() || k.drehung.is_some())
+    {
+        fest::wende_an(knoten, kanten, a)
+    } else {
+        a
+    }
+}
+
+/// Die Anordnung aller Elemente, als gäbe es keine festen Plätze.
+fn ordne_frei(knoten: &[Knoten], kanten: &[Kante]) -> Anordnung {
     let n = knoten.len();
     let mut nachbarn: Vec<Vec<usize>> = vec![Vec::new(); n];
     for k in kanten {
@@ -344,7 +371,7 @@ fn mit_netzbildern(
     if rest.is_empty() {
         return aus;
     }
-    let r = ordne(&rest_knoten, &rest_kanten);
+    let r = ordne_frei(&rest_knoten, &rest_kanten);
     let dy = y - RAND;
     for (j, &u) in rest.iter().enumerate() {
         if let (Some(x), Some(mut k)) = (aus.kaesten.get_mut(u), r.kaesten.get(j).copied()) {
