@@ -61,19 +61,11 @@ fn FrageInhalt() -> Element {
         }
         Abfrage::Da(None) | Abfrage::Laeuft | Abfrage::Ausgefallen => None,
     };
-    let mut spalte = lage.zustand().spalte;
     // Zug am Griff der Größenliste: die ganze Spalte folgt dem Zeiger.
-    let mut zug = use_signal(|| None::<super::groessenliste::Listenzug>);
+    let zug = use_signal(|| None::<super::groessenliste::Listenzug>);
     let faelle = stand.vorgabe.auslegungsfaelle.len();
     rsx! {
         div { class: if zug().is_some() { "frage zieht" } else { "frage" },
-            onpointermove: move |e: Event<PointerData>| {
-                let Some(z) = *zug.peek() else { return; };
-                let neu = z.hoehe(e.client_coordinates().y);
-                spalte.with_mut(|s| s.liste_hoehe = Some(neu));
-            },
-            onpointerup: move |_| zug.set(None),
-            onpointerleave: move |_| zug.set(None),
             Gespeicherte {}
             if let Some(z) = angaben.as_ref().and_then(|a| a.zeit.clone()) {
                 super::zeit::Zeitzeile { stand: stand.clone(), zeit: z }

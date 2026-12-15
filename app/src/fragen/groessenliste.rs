@@ -335,7 +335,15 @@ pub fn Groessen(
                     spawn(async move {
                         let Some(el) = el else { return; };
                         let Ok(r) = el.get_client_rect().await else { return; };
-                        zug.set(Some(Listenzug { start_y, start_hoehe: r.height() }));
+                        let z = Listenzug { start_y, start_hoehe: r.height() };
+                        zug.set(Some(z));
+                        crate::zug::folge(
+                            move |_, y| {
+                                let neu = z.hoehe(y);
+                                spalte.with_mut(|s| s.liste_hoehe = Some(neu));
+                            },
+                            move || zug.set(None),
+                        );
                     });
                 },
                 ondoubleclick: move |_| spalte.with_mut(|z| z.liste_hoehe = None),
