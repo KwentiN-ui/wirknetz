@@ -632,12 +632,84 @@ end
 Formen sind `rect`, `ellipse`, `line`, `polygon` und `text`; `rect`, `ellipse` und
 `polygon` wahlweise `filled`.
 
+## Platz und Metadaten
+
+Am Ende der Kopfzeile eines Elements, das im Bild ein Knoten ist (`quantity`, `port`,
+`block`, `part`, `domain`, `variants`, `cases`, `steps`, `curve` und Werkzeuge wie
+`sketch`), stehen in dieser Reihenfolge und beide wahlweise der Platz, die Metadaten und
+ein Kommentar:
+
+```text
+<Element> <Beschreibung>  @ x, y  {Schlüssel: Wert; Schlüssel: Wert}  # Kommentar
+```
+
+```text
+quantity F   [N]                 "Last"         @ 40, 480
+quantity A   [mm^2] = pi*d^2/4   "Querschnitt"  @ 200, 400
+block Spannung: sig = F/A                       @ 200, 480
+block Nachweis: sig <= sig_zul                                    # ohne Platz: automatisch
+part s1: Stufe (T_an = T_motor)                 @ 400, 300 {rotate: 90}
+```
+
+**`@ x, y`** ist die Mitte des Knotens im Bild seiner Ebene: zwei ganze Zahlen im
+10er-Raster (auch negativ), `y` nach unten. Leerraum um `@` und nach dem Komma ist frei.
+Ohne `@` ordnet die App den Knoten selbst an.
+
+**`{…}`** trägt weitere Eigenschaften als `Schlüssel: Wert`, kurz in der Zeile mit `;`
+getrennt, lang abgesetzt mit einem Paar je Zeile (der Block darf über mehrere Zeilen gehen):
+
+```text
+part R1: Resistor (p = U1.p, n = C1.a)  @ 300, 120 {
+    rotate: 90
+    mirror: yes
+    label: below        # Beispiel für später
+}
+```
+
+Ein Wert ist eines von dreien:
+
+- Zahlen, Wörter und Texte in `"…"`, mit Komma getrennt (`pin: -100, 0`, `label: below`);
+- ein Block `{ … }` aus Paaren;
+- eine Auflistung `[ … ]` aus Objekten `name(Argumente)`, wahlweise mit einem Block dahinter
+  (`rect(-50, -15, 50, 15)`, `text(0, -35, 16, "{name}") {color: red}`). Inline trennt ein
+  Komma die Einträge, abgesetzt das Zeilenende.
+
+Jeder Schlüssel steht in einem Block einmal. `@`, `{` und `[` in `"…"` zählen nicht; der
+Anhang beginnt am ersten `@` oder `{` außerhalb von Anführungszeichen und stört so weder
+Formel noch Beschreibung.
+
+Bekannt sind `rotate` (Drehung im Uhrzeigersinn: 0, 90, 180, 270) und `mirror` (`yes` oder
+`no`, links und rechts vor der Drehung getauscht). Ein anderer Schlüssel bleibt stehen und
+gibt nur einen Hinweis. Ein kaputter Wert eines bekannten Schlüssels, ein doppelter
+Schlüssel, ein `@` ohne zwei ganze Zahlen, ein Platz außerhalb des Rasters und eine nicht
+geschlossene Klammer geben je einen Hinweis an dieser Stelle mit Korrektur (entfernen,
+aufs Raster runden, Klammer schließen); das Element gilt weiter. Ein Anhang an einer Zeile,
+die kein Knoten ist (`point`, `import`, Zeilen in `question`), ist ein Fehler; die Korrektur
+entfernt ihn. Eine Klammer, die vor einer Leerzeile oder dem Dateiende offen bleibt, endet
+dort.
+
+`component`, `connector` und die Datei tragen ihre Metadaten als eigenen Block in ihrem
+Inneren, eine Zeile, die mit `{` beginnt (höchstens einen):
+
+```text
+component Resistor
+    quantity R [Ohm] 0.. "Widerstand"
+
+    {
+        symbol: [rect(-50, -15, 50, 15)]
+    }
+end
+```
+
+**Metadaten ändern nie eine Rechnung.** Der Kern liest sie, reicht sie durch
+(`Gelesen::metadaten`) und prüft nur ihre Form.
+
 ## Anordnung im Bild
 
-Wo die Elemente einer Ebene im Bild stehen, steht nicht im Text. Die App ordnet das Bild
-immer selbst aus den Beziehungen der Elemente an: derselbe Text gibt dasselbe Bild. Einen
-Abschnitt für eine eigene Anordnung gibt es nicht; ein alter Abschnitt `layout` ist ein
-Lesefehler und wird von Hand entfernt.
+Ohne `@` ordnet die App das Bild selbst aus den Beziehungen der Elemente an: derselbe Text
+gibt dasselbe Bild. Einen Abschnitt für eine eigene Anordnung gibt es nicht; ein alter
+Abschnitt `layout` ist ein Lesefehler und wird von Hand entfernt. Ein Knoten mit `@` steht
+an diesem Platz (siehe „Platz und Metadaten“).
 
 Ein Werkzeug wie eine Skizze ist im Bild ein Knoten, verbunden mit den Größen, die seine
 Bedingungen nennen, und den Blöcken, die seine Ergebnisse (`area(Profil)`) oder Koordinaten

@@ -371,6 +371,14 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
+    /// An einer Zeile, die kein Knoten im Bild ist (`point`, `import`, Zeilen in `question`
+    /// …), hängt ein Anhang `@ …` oder `{ … }`.
+    AnhangOhneKnoten {
+        /// Das erste Wort der Zeile.
+        wort: String,
+        /// Ob der Anhang in einer Zeile steht und eine Korrektur ihn entfernen kann.
+        entfernbar: bool,
+    },
     /// Die Liste nach `from` ist keine Folge von Zahlen, mit Komma getrennt.
     ListeUnlesbar {
         /// Der gelesene Text.
@@ -479,6 +487,8 @@ pub struct Gelesen {
     /// Die Pfade der gelesenen Dateien nach [`Datei::nummer`]: die gelesene Datei selbst
     /// (leer) und die genutzten (relativ zu ihrem Ordner).
     pub dateien: Vec<String>,
+    /// Platz und Metadaten der gelesenen Datei ([`crate::metadaten`]).
+    pub metadaten: crate::metadaten::Metadaten,
 }
 
 impl LeseUrsache {
@@ -534,6 +544,7 @@ impl LeseUrsache {
             | Self::FallzeileOhneBlock { .. }
             | Self::StufenKopfUnlesbar { .. }
             | Self::ListeUnlesbar { .. }
+            | Self::AnhangOhneKnoten { .. }
             | Self::KatalogzeileUnlesbar { .. }
             | Self::UnbekannteAuswahlzeile { .. }
             | Self::KeineAuswahl { .. }
@@ -757,6 +768,11 @@ impl fmt::Display for LeseUrsache {
                 };
                 schreibe!(f, "{seite} Seite, {fehler}", "{seite} side, {fehler}")
             }
+            Self::AnhangOhneKnoten { wort, .. } => schreibe!(
+                f,
+                "An einer Zeile `{wort}` hängt kein Platz und kein Block: Sie ist kein Knoten im Bild",
+                "no place or block can hang on a `{wort}` line: it is not a node in the picture"
+            ),
             Self::ListeUnlesbar { text } => schreibe!(
                 f,
                 "\"{text}\" ist keine Liste von Zahlen, mit Komma getrennt",
@@ -868,6 +884,7 @@ impl Error for LeseFehler {
             | LeseUrsache::FallzeileOhneBlock { .. }
             | LeseUrsache::StufenKopfUnlesbar { .. }
             | LeseUrsache::ListeUnlesbar { .. }
+            | LeseUrsache::AnhangOhneKnoten { .. }
             | LeseUrsache::KatalogzeileUnlesbar { .. }
             | LeseUrsache::UnbekannteAuswahlzeile { .. }
             | LeseUrsache::KeineAuswahl { .. }
@@ -908,21 +925,19 @@ pub(crate) struct Zeile<'a> {
 
 /// Die Zeilen eines Texts ohne Kommentare und Leerzeilen.
 pub(crate) fn zerlege(text: &str, datei: Datei) -> Vec<Zeile<'_>> {
-    text.lines()
-        .enumerate()
-        .filter_map(|(nummer, zeile)| {
-            let ganz = ohne_kommentar(zeile).trim();
-            if ganz.is_empty() {
-                return None;
-            }
-            let (wort, rest) = erstes_wort(ganz);
-            Some(Zeile {
+    // Ohne den Anhang `@ x, y {…}`: Alle Leser sehen nur den Rest der Kopfzeile.
+    crate::metadaten::teile(text)
+        .into_iter()
+        .filter(|teil| !teil.kopf.is_empty())
+        .map(|teil| {
+            let (wort, rest) = erstes_wort(teil.kopf);
+            Zeile {
                 datei,
-                nummer: nummer + 1,
+                nummer: teil.nummer,
                 wort,
                 rest,
-                ganz,
-            })
+                ganz: teil.kopf,
+            }
         })
         .collect()
 }
@@ -1307,6 +1322,19 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
     let karten = Karten::neu(ladung.dateien.iter().map(|d| d.text.as_ref()));
     let mut sammler = Sammler::neu(&karten, modus);
     let modell = lies_mit(&ladung, &mut sammler).ok();
+    let metadaten = match ladung.dateien.get(Datei::HAUPT.nummer()) {
+        Some(datei) => {
+            let (metadaten, fehler, hinweise) =
+                crate::metadaten::lies_metadaten(&datei.text, &karten);
+            for f in fehler {
+                // Nach dem Abbruch ist nichts mehr zu melden.
+                let _ = sammler.melde_an(f.stelle, f.ursache, f.art);
+            }
+            sammler.hinweise.extend(hinweise);
+            metadaten
+        }
+        None => crate::metadaten::Metadaten::default(),
+    };
     let modell = modell.filter(|_| match modus {
         Modus::Erster => sammler.fehler.is_empty(),
         Modus::Alle => !sammler.verdorben,
@@ -1317,6 +1345,7 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
         fehler,
         hinweise: sammler.hinweise,
         dateien: ladung.dateien.into_iter().map(|d| d.pfad).collect(),
+        metadaten,
     }
 }
 
