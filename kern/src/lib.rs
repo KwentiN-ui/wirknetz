@@ -63,6 +63,7 @@ pub mod feld;
 pub mod formatieren;
 pub mod frage;
 pub mod gliederung;
+pub mod gruppe;
 pub mod id;
 pub mod innen;
 pub mod kasten;
@@ -135,8 +136,8 @@ pub use frage::{
     Fragewort, GespeicherteFrage,
 };
 pub use id::{
-    AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, LaufId,
-    Modellebene, TeilId, TypVec, WerkzeugId, ZusatzId,
+    AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, GruppenId,
+    LaufId, Modellebene, TeilId, TypVec, WerkzeugId, ZusatzId,
 };
 pub use innen::Innen;
 pub use kasten::{

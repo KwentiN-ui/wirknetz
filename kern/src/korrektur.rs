@@ -87,6 +87,8 @@ pub enum Ersetzungsart {
     Schliessen,
     /// Der fehlende Doppelpunkt nach dem Namen eines Blocks, Punkts oder Eintrags.
     Doppelpunkt,
+    /// Einen leeren Block `block Name:` zu `block Name: depends` machen.
+    ZuAbhaengigkeit,
     /// Überzähliges entfernen: eine zweite Art, unerwarteten Text.
     Entfernen,
     /// Eine Schreibweise, die der Kern nicht liest, in eine, die er liest: Formelzeichen
@@ -894,6 +896,13 @@ impl Verzeichnis {
                 art: Ersetzungsart::Anfuehrungszeichen,
                 stelle: fehler.stelle,
                 text: format!("\"{name}\""),
+            });
+        }
+        if let LeseUrsache::LeereGruppe { kopf } = &fehler.ursache {
+            liste.push(Korrektur::Ersetze {
+                art: Ersetzungsart::ZuAbhaengigkeit,
+                stelle: fehler.stelle,
+                text: format!("{kopf} depends"),
             });
         }
         if let LeseUrsache::EinheitenFehlen { ersatz, .. } = &fehler.ursache {

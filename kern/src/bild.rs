@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, Modellebene, TeilId, WerkzeugId};
+use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, GruppenId, Modellebene, TeilId, WerkzeugId};
 use crate::lesen::Zeile;
 use crate::quelltext::Elementart;
 use crate::textstelle::{Datei, Spanne, Stelle};
@@ -28,6 +28,8 @@ pub enum Bildart {
     Katalog,
     /// Ein Werkzeug mit seinem Wort (`sketch`).
     Werkzeug(Werkzeugart),
+    /// `block` mit mehreren Zeilen ([`crate::gruppe`]); steht nicht in [`Bildart::ALLE`].
+    Gruppe,
 }
 
 impl Bildart {
@@ -46,7 +48,7 @@ impl Bildart {
     pub fn wort(self) -> &'static str {
         match self {
             Self::Groesse => "quantity",
-            Self::Block => "block",
+            Self::Block | Self::Gruppe => "block",
             Self::Teil => "part",
             Self::Auswahl | Self::Katalog => crate::lesen::VARIANTEN,
             Self::Werkzeug(art) => art.wort(),
@@ -69,7 +71,7 @@ impl Bildart {
     pub fn elementart(self) -> Elementart {
         match self {
             Self::Groesse => Elementart::Groesse,
-            Self::Block => Elementart::Block,
+            Self::Block | Self::Gruppe => Elementart::Block,
             Self::Teil => Elementart::Teil,
             Self::Auswahl => Elementart::Auswahl,
             Self::Katalog => Elementart::Katalog,
@@ -109,6 +111,9 @@ pub enum Bildelement<E: Ebene = Modellebene> {
     Auswahl(AuswahlId<E>),
     /// Ein Werkzeug der Ebene (`sketch`); seine inneren Größen und Blöcke liegen in ihm.
     Werkzeug(WerkzeugId<E>),
+    /// Ein Block mit mehreren Zeilen: Seine Blöcke liegen nicht einzeln im Bild, seine Kanten
+    /// sind die Kanten seiner Zeilen ([`crate::gruppe`]).
+    Gruppe(GruppenId<E>),
 }
 
 /// Wo ein Abschnitt (etwa `symbol`) im Text steht.

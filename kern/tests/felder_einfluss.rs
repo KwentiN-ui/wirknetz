@@ -229,7 +229,7 @@ fn grenzabstaende_eines_nachweises_ueber_den_verlauf() {
         m,
         &bekannt,
         &["f"],
-        &["Nachweis Spannung", "Nachweis Durchbiegung"],
+        &["Nachweise: Spannung", "Nachweise: Durchbiegung"],
     );
     let antwort = wirknetz_kern::Antwort::aus(&los).unwrap();
     let [spannung, durchbiegung] = antwort.nachweise() else {
@@ -460,7 +460,7 @@ fn baureihe_ueber_einen_bereich() {
     );
     // Der Nachweis über alle Stellen zählt mit: `M = qL²/8` an der Einspannung.
     let spannung = antwort
-        .nachweis(m.block_id("Nachweis Spannung").unwrap())
+        .nachweis(m.block_id("Nachweise: Spannung").unwrap())
         .unwrap();
     let soll = 15e3 * 2.5 * 2.5 / 8.0 / (0.05 * 0.1 * 0.1 / 6.0) / 160e6;
     assert!((spannung.schlechteste.wert() / soll - 1.0).abs() < 1e-9);
@@ -477,7 +477,7 @@ fn unschaerfe_mit_verlaeufen() {
     };
     let frage = Frage::aus_namen(m, &["q", "F", "a", "L", "E", "b", "h", "sig_zul"], &["f"])
         .unwrap()
-        .mit_nachweisen_aus_namen(m, &["Nachweis Durchbiegung", "Nachweis Spannung"])
+        .mit_nachweisen_aus_namen(m, &["Nachweise: Durchbiegung", "Nachweise: Spannung"])
         .unwrap()
         .mit_streuung([spanne("E", 200e9, 215e9), spanne("q", 9e3, 11e3)]);
     let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
@@ -501,7 +501,7 @@ fn unschaerfe_mit_verlaeufen() {
         "{gross}"
     );
     let spannung =
-        wirknetz_kern::Kastenziel::Nachweis(m.block_id("Nachweis Spannung").unwrap().into());
+        wirknetz_kern::Kastenziel::Nachweis(m.block_id("Nachweise: Spannung").unwrap().into());
     let nur_e = u.anteil(spannung, m.groesse_id("E").unwrap()).unwrap();
     assert!(nur_e.breite() < 1e-9, "{nur_e:?}");
 }
@@ -555,8 +555,8 @@ fn ableitung_der_nachweiskurve() {
     let m = modell(BALKEN);
     let mut bekannt: Vec<(&str, f64)> = STRECKENLAST.to_vec();
     bekannt.push(("sig_zul", 160e6));
-    let los = loese_mit(m, &bekannt, &["f"], &["Nachweis Spannung"]);
-    let block = m.block_id("Nachweis Spannung").unwrap();
+    let los = loese_mit(m, &bekannt, &["f"], &["Nachweise: Spannung"]);
+    let block = m.block_id("Nachweise: Spannung").unwrap();
     let alle = los.nachweis_ableitungen(block).unwrap();
     let id = |n: &str| m.groesse_id(n).unwrap();
     let je = |n: &str| alle.iter().find(|a| a.bekannt() == id(n)).unwrap();
@@ -581,7 +581,7 @@ fn ableitung_der_nachweiskurve() {
     let kurve = |name: &str, faktor: f64| {
         let mut b = bekannt.clone();
         b.iter_mut().find(|(n, _)| *n == name).unwrap().1 *= faktor;
-        let l = loese_mit(m, &b, &["f"], &["Nachweis Spannung"]);
+        let l = loese_mit(m, &b, &["f"], &["Nachweise: Spannung"]);
         l.nachweis_ableitungen(block)
             .unwrap()
             .swap_remove(0)

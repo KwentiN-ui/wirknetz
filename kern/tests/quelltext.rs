@@ -357,7 +357,16 @@ fn neu_geschrieben(text: &str, m: &Modell) -> String {
         zeile(m.schreibe(Element::Teil(id)));
     }
     for (id, _) in m.bloecke().iter() {
-        zeile(m.schreibe(Element::Block(id)));
+        // Eine Gruppe steht an der Stelle ihres ersten Blocks, ihre Zeilen darin.
+        match m.gruppe_von_block(id) {
+            Some(gruppe) => {
+                let erster = m.gruppe(gruppe).and_then(|g| g.bloecke().next());
+                if erster == Some(id) {
+                    zeile(m.schreibe(Element::Gruppe(gruppe)));
+                }
+            }
+            None => zeile(m.schreibe(Element::Block(id))),
+        }
     }
     for i in 0..m.punkte().len() {
         zeile(m.schreibe(Element::Punkt(i)));

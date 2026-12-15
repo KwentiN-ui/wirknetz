@@ -493,6 +493,17 @@ impl Modell {
                 .map(|(b, nr)| (BlockId::auf(b), nr))
                 .collect(),
             abgesenkt: self.abgesenkt.into_iter().map(BlockId::auf).collect(),
+            gruppen: self
+                .gruppen
+                .into_iter()
+                .map(crate::gruppe::Gruppe::auf)
+                .collect(),
+            gruppe_je_block: self
+                .gruppe_je_block
+                .into_iter()
+                .map(|(b, nr)| (BlockId::auf(b), nr))
+                .collect(),
+            gruppen_namen: self.gruppen_namen,
             formelbloecke: self
                 .formelbloecke
                 .into_iter()

@@ -166,7 +166,7 @@ fn antwort_mit_verlauf_und_nachweisen() {
             ("sig_zul", 160e6),
         ],
         &["f", "w", "M"],
-        &["Nachweis Durchbiegung", "Nachweis Spannung"],
+        &["Nachweise: Durchbiegung", "Nachweise: Spannung"],
     );
     let antwort = Antwort::aus(&los).unwrap();
     assert!(!antwort.einfluss_offen(), "{:?}", los.einfluss_grund());
@@ -181,7 +181,7 @@ fn antwort_mit_verlauf_und_nachweisen() {
     // Moment an der Einspannung -qL²/8.
     assert!((mm.werte().first().unwrap() / (-q * l * l / 8.0) - 1.0).abs() < 1e-12);
     let spannung = antwort
-        .nachweis(m.block_id("Nachweis Spannung").unwrap())
+        .nachweis(m.block_id("Nachweise: Spannung").unwrap())
         .unwrap();
     let Ok(Bewertung::Auslastung(r)) = spannung.bewertung() else {
         panic!("{:?}", spannung.bewertung());
@@ -195,7 +195,7 @@ fn antwort_mit_verlauf_und_nachweisen() {
     );
     assert!(spannung.stelle().unwrap().abs() < 1e-12);
     let durchbiegung = antwort
-        .nachweis(m.block_id("Nachweis Durchbiegung").unwrap())
+        .nachweis(m.block_id("Nachweise: Durchbiegung").unwrap())
         .unwrap();
     assert!(durchbiegung.bewertung().is_ok());
 }

@@ -165,6 +165,12 @@ ebenenkennung!(
     WerkzeugId,
     "W"
 );
+ebenenkennung!(
+    /// Kennung einer Gruppe (`block Name:` mit mehreren Zeilen) in einem [`crate::Modell`]:
+    /// ihr Platz in [`crate::Modell::gruppen`].
+    GruppenId,
+    "GR"
+);
 /// `auf` für Kennungen, die beim Ablegen einer Vorlage als Beschreibung die Ebene wechseln.
 macro_rules! ebenenwechsel {
     ($($name:ident),*) => {$(

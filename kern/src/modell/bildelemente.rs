@@ -3,7 +3,7 @@
 use super::{Inhalt, Modell};
 use crate::ausdruck::gefaltet;
 use crate::bild::{Bildart, Bildelement};
-use crate::id::{Ebene, Kennung, WerkzeugId};
+use crate::id::{Ebene, GruppenId, Kennung, WerkzeugId};
 
 impl<E: Ebene> Modell<E> {
     /// Die Elemente, die im Bild dieser Ebene liegen: die Größen, Auswahlen und Kataloge,
@@ -35,15 +35,20 @@ impl<E: Ebene> Modell<E> {
                     && !self.werkzeug_je_block.contains_key(id)
                     && !self.abgesenkt.contains(id)
                     && !self.formelbloecke.contains_key(id)
+                    && !self.gruppe_je_block.contains_key(id)
             })
             .map(|(id, _)| Bildelement::Block(id));
         let werkzeuge = (0..self.werkzeuge.len())
             .filter_map(WerkzeugId::aus_nummer)
             .map(Bildelement::Werkzeug);
+        let gruppen = (0..self.gruppen.len())
+            .filter_map(GruppenId::aus_nummer)
+            .map(Bildelement::Gruppe);
         groessen
             .chain(auswahlen)
             .chain(teile)
             .chain(bloecke)
+            .chain(gruppen)
             .chain(werkzeuge)
     }
 
@@ -63,6 +68,7 @@ impl<E: Ebene> Modell<E> {
                 };
                 Some((art, self.auswahl(id)?.name.as_str()))
             }
+            Bildelement::Gruppe(id) => Some((Bildart::Gruppe, self.gruppe(id)?.name())),
             Bildelement::Werkzeug(id) => {
                 let w = self.werkzeuge.get(id.nummer())?;
                 Some((Bildart::Werkzeug(w.kopf.art), w.kopf.name.as_str()))
@@ -89,6 +95,7 @@ impl<E: Ebene> Modell<E> {
                 let spalte = matches!(self.block(id)?.inhalt, Inhalt::Katalogspalte { .. });
                 (eigen && !spalte).then_some(Bildelement::Block(id))
             }
+            Bildart::Gruppe => self.gruppe_id(name).map(Bildelement::Gruppe),
             Bildart::Auswahl | Bildart::Katalog => {
                 let id = self.auswahl_id(name)?;
                 let katalog = self.kataloge.iter().any(|k| k.auswahl == id);
