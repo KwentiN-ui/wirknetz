@@ -45,6 +45,15 @@ pub struct Gezogen {
 type Zeile = (Ausdruck, Vec<Ausdruck>);
 
 impl Werkzeugeintrag {
+    /// Wie viele der ersten inneren Größen die Lage bestimmen (Koordinaten der Punkte).
+    fn lagespalten(&self) -> usize {
+        match &self.block {
+            super::Werkzeugblock::Skizze(s) => 2 * s.punkte().len(),
+            #[cfg(test)]
+            super::Werkzeugblock::Probe(_) => 0,
+        }
+    }
+
     /// Zieht die inneren Größen `gezogen` (Platz in [`Werkzeugeintrag::groessen`], Ziel in
     /// der Einheit der Größe) und gibt die neuen Werte zurück. `start` sind die Werte der
     /// inneren Größen vor dem Ziehen. Ist `gezogen` leer, löst es nur nahe `start` und hält
@@ -107,7 +116,36 @@ impl Werkzeugeintrag {
             let gemessen = messe(&zeilen, &spalten, &x, g, modell, &aussen);
             x.push(gemessen);
         }
-        let x = gauss_newton(&zeilen, &spalten, x, &gewicht, &aussen)?;
+        // Erst nur die Zeilen der Geometrie (Punkte und gemeinsame Größen): Sie bestimmen die
+        // Lage. Die abgeleiteten inneren Größen (Fläche, Momente, ...) hängen explizit an der
+        // Lage und würden den Newtonschritt weit weg von der Lösung verzerren. Danach gelten
+        // alle Zeilen mit festgehaltener Lage, was für jene Größen ein Schritt ist.
+        let lage = self.lagespalten();
+        let geometrie: Vec<Zeile> = zeilen
+            .iter()
+            .filter(|(rest, _)| {
+                rest.groessen().iter().all(|g| {
+                    spalten
+                        .iter()
+                        .position(|h| h == g)
+                        .is_none_or(|i| i < lage || i >= n)
+                })
+            })
+            .cloned()
+            .collect();
+        let x = if geometrie.len() < zeilen.len() {
+            let mut x = gauss_newton(&geometrie, &spalten, x, &gewicht, &aussen)?;
+            abgeleitete_nacheinander(&zeilen, &spalten, &mut x, lage, n, &aussen);
+            let mut fest = gewicht.clone();
+            for (i, w) in fest.iter_mut().enumerate() {
+                if i < lage || i >= n {
+                    *w = GEWICHT;
+                }
+            }
+            gauss_newton(&zeilen, &spalten, x, &fest, &aussen)?
+        } else {
+            gauss_newton(&zeilen, &spalten, x, &gewicht, &aussen)?
+        };
         Some(Gezogen {
             innen: x.get(..n)?.to_vec(),
             frei: frei.into_iter().zip(x.get(n..)?.iter().copied()).collect(),
@@ -164,8 +202,78 @@ fn messe(
     t
 }
 
+/// Setzt die abgeleiteten inneren Größen (Spalten `lage..n`) der Reihe nach aus ihren Zeilen:
+/// Jede Zeile bestimmt die erste noch freie Größe, die sie nennt (Newton in dieser einen
+/// Größe, bei Lage und übrigen Größen wie sie sind). Die Zeilen stehen in Abhängigkeits-
+/// reihenfolge; zwei Durchgänge fangen den Rest ab.
+fn abgeleitete_nacheinander(
+    zeilen: &[Zeile],
+    spalten: &[GroesseId],
+    x: &mut [f64],
+    lage: usize,
+    n: usize,
+    aussen: &dyn Fn(GroesseId) -> Option<f64>,
+) {
+    let mut zuordnung: Vec<Option<usize>> = vec![None; zeilen.len()];
+    let mut vergeben = vec![false; n];
+    for (z, (rest, _)) in zeilen.iter().enumerate() {
+        let genannt = rest.groessen();
+        let Some(c) = (lage..n).find(|&c| {
+            !vergeben.get(c).copied().unwrap_or(true)
+                && spalten.get(c).is_some_and(|g| genannt.contains(g))
+        }) else {
+            continue;
+        };
+        if let Some(v) = vergeben.get_mut(c) {
+            *v = true;
+        }
+        if let Some(slot) = zuordnung.get_mut(z) {
+            *slot = Some(c);
+        }
+    }
+    for _ in 0..2 {
+        for (z, (rest, ableitungen)) in zeilen.iter().enumerate() {
+            let Some(c) = zuordnung.get(z).copied().flatten() else {
+                continue;
+            };
+            for _ in 0..8 {
+                let wert = |g: GroesseId| {
+                    spalten
+                        .iter()
+                        .position(|&h| h == g)
+                        .and_then(|i| x.get(i).copied())
+                        .or_else(|| aussen(g))
+                };
+                let (Some(r), Some(d)) = (
+                    rest.wert(&wert).filter(|v| v.is_finite()),
+                    ableitungen
+                        .get(c)
+                        .and_then(|a| a.wert(&wert))
+                        .filter(|v| v.is_finite() && *v != 0.0),
+                ) else {
+                    break;
+                };
+                let Some(xc) = x.get_mut(c) else {
+                    break;
+                };
+                let schritt = r / d;
+                *xc -= schritt;
+                if schritt.abs() <= 1e-14 * xc.abs().max(1.0) {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// Gewichtete Projektion mit kleinster Norm: (J W⁻¹ Jᵀ + λ) y = r, Δx = −W⁻¹ Jᵀ y, bis alle
-/// Zeilen aufgehen.
+/// Zeilen aufgehen. Jede Zeile wird durch die gewichtete Norm ihrer Ableitung geteilt (ihr
+/// Rest ist dann die Länge des Schritts, der sie schließt, unabhängig vom Maßstab der Größen),
+/// und der Schritt wird gedämpft, wenn er den Rest nicht senkt.
+#[expect(
+    clippy::too_many_lines,
+    reason = "ein Newtonschritt mit Dämpfung und Abbruch"
+)]
 fn gauss_newton(
     zeilen: &[Zeile],
     spalten: &[GroesseId],
@@ -173,7 +281,7 @@ fn gauss_newton(
     gewicht: &[f64],
     aussen: &dyn Fn(GroesseId) -> Option<f64>,
 ) -> Option<Vec<f64>> {
-    for _ in 0..SCHRITTE {
+    let rest_bei = |x: &[f64], normen: &[f64]| -> Option<Vec<f64>> {
         let wert = |g: GroesseId| {
             spalten
                 .iter()
@@ -182,20 +290,41 @@ fn gauss_newton(
                 .or_else(|| aussen(g))
         };
         let mut r = Vec::with_capacity(zeilen.len());
+        for ((rest, _), &n) in zeilen.iter().zip(normen) {
+            if n == 0.0 {
+                continue;
+            }
+            r.push(rest.wert(&wert).filter(|v| v.is_finite())? / n);
+        }
+        Some(r)
+    };
+    for _ in 0..SCHRITTE {
+        let wert = |g: GroesseId| {
+            spalten
+                .iter()
+                .position(|&h| h == g)
+                .and_then(|i| x.get(i).copied())
+                .or_else(|| aussen(g))
+        };
+        let mut normen = Vec::with_capacity(zeilen.len());
         let mut j = Vec::with_capacity(zeilen.len());
-        for (rest, ableitungen) in zeilen {
+        for (_, ableitungen) in zeilen {
             let reihe: Vec<f64> = ableitungen
                 .iter()
                 .map(|a| a.wert(&wert).filter(|v| v.is_finite()).unwrap_or(0.0))
                 .collect();
-            let norm = reihe.iter().map(|v| v * v).sum::<f64>().sqrt();
-            let wert_rest = rest.wert(&wert).filter(|v| v.is_finite())?;
-            if norm == 0.0 {
-                continue;
+            let norm = reihe
+                .iter()
+                .zip(gewicht)
+                .map(|(v, w)| v * v / w)
+                .sum::<f64>()
+                .sqrt();
+            normen.push(norm);
+            if norm != 0.0 {
+                j.push(reihe.into_iter().map(|v| v / norm).collect::<Vec<f64>>());
             }
-            r.push(wert_rest / norm);
-            j.push(reihe.into_iter().map(|v| v / norm).collect::<Vec<f64>>());
         }
+        let r = rest_bei(&x, &normen)?;
         if r.iter().all(|v| v.abs() < TOLERANZ) {
             return Some(x);
         }
@@ -213,21 +342,64 @@ fn gauss_newton(
         }
         for (k, zeile_a) in a.iter_mut().enumerate() {
             if let Some(d) = zeile_a.get_mut(k) {
-                *d += 1e-15;
+                *d += 1e-12 * *d + 1e-300;
             }
         }
-        let y = loese_linear(a, r)?;
-        for (i, xi) in x.iter_mut().enumerate() {
-            let w = gewicht.get(i).copied().unwrap_or(1.0);
-            let schritt: f64 = j
-                .iter()
-                .zip(&y)
-                .map(|(reihe, yk)| reihe.get(i).copied().unwrap_or(0.0) * yk)
-                .sum();
-            *xi -= schritt / w;
+        let y = loese_linear(a, r.clone())?;
+        let schritt: Vec<f64> = (0..x.len())
+            .map(|i| {
+                let w = gewicht.get(i).copied().unwrap_or(1.0);
+                let d: f64 = j
+                    .iter()
+                    .zip(&y)
+                    .map(|(reihe, yk)| reihe.get(i).copied().unwrap_or(0.0) * yk)
+                    .sum();
+                -d / w
+            })
+            .collect();
+        // Schrittweite halbieren, bis der Rest sinkt: Weit weg von der Lösung schießt der
+        // volle Newtonschritt sonst über.
+        let alt = quadratsumme(&r);
+        let mut alpha = 1.0;
+        let mut neu = x.clone();
+        let mut gut = false;
+        for _ in 0..30 {
+            for ((n, &x0), &d) in neu.iter_mut().zip(&x).zip(&schritt) {
+                *n = x0 + alpha * d;
+            }
+            if let Some(rn) = rest_bei(&neu, &normen)
+                && quadratsumme(&rn) < alt
+            {
+                gut = true;
+                break;
+            }
+            alpha *= 0.5;
+        }
+        if !gut {
+            // Kein Abstieg: der volle Schritt (die Lösung kann hinter einem Sattel liegen).
+            for ((n, &x0), &d) in neu.iter_mut().zip(&x).zip(&schritt) {
+                *n = x0 + d;
+            }
+        }
+        // Der Maßstab der Größen ist frei (Fläche 1e8, Länge 1): am Ende gilt der Schritt
+        // relativ zum Wert, nicht der absolute Rest. Im Rundungsrauschen findet die Dämpfung
+        // keinen Abstieg mehr; ein winziger Schritt bei kleinem Rest heißt dann gelöst.
+        let groesse = x.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+        let klein = schritt
+            .iter()
+            .zip(&x)
+            .all(|(d, v)| d.abs() <= 1e-6 * (1.0 + v.abs()))
+            && alt.sqrt() <= 1e-5 * groesse;
+        x = neu;
+        if klein {
+            return Some(x);
         }
     }
     None
+}
+
+fn quadratsumme(r: &[f64]) -> f64 {
+    r.iter().map(|v| v * v).sum()
 }
 
 /// Das Ergebnis des Ziehens in einer Skizze, siehe [`Skizze::ziehe`].

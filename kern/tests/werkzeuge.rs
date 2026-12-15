@@ -1217,3 +1217,39 @@ end
     let falsch = text.replace("midpoint P, A B", "midpoint P Q, A B");
     assert!(!lies_modell_alles(&falsch).fehler.is_empty());
 }
+
+/// Die Skizze lässt sich auch weit von der Zeichnung lösen (Maße 1 bis 500 mm statt 60 × 40):
+/// Der Löser setzt erst die Lage und rechnet Fläche und Momente daraus, statt alles in einem
+/// Newtonschritt zu verschieben. Früher scheiterte so ein Rohr (500 × 80, Wand 1) mit
+/// „Zeichnung nicht erfüllbar“, obwohl die Werte stimmig sind.
+#[test]
+fn skizze_loest_weit_von_der_zeichnung() {
+    let text = std::fs::read_to_string("../modelle/rechteckrohr.wn").unwrap();
+    let modell = lies_modell(&text).unwrap();
+    let eintrag = modell.werkzeug("Profil").unwrap();
+    let Werkzeugblock::Skizze(skizze) = &eintrag.block;
+    let id = |n: &str| modell.groesse_id(n).unwrap();
+    for (b, h, t) in [
+        (500.0, 80.0, 1.0),
+        (2000.0, 150.0, 1.0),
+        (150.0, 500.0, 2.0),
+        (1.0, 1.0, 0.1),
+        (500.0, 40.0, 5.0),
+        (40.0, 10.0, 1.0),
+    ] {
+        let mut belegung = Belegung::default();
+        for (n, w) in [("b", b), ("h", h), ("t", t)] {
+            belegung.setze(id(n), w);
+        }
+        let zug = skizze
+            .ziehe(&modell, eintrag, &belegung, None)
+            .unwrap_or_else(|| panic!("{b} x {h} x {t} nicht lösbar"));
+        let p = |n: &str| zug.punkte[skizze.punkt_nr(n).unwrap().nummer()];
+        assert!((p("B")[0] - p("A")[0] - b).abs() < 1e-6 * b, "{b} {h} {t}");
+        assert!((p("C")[1] - p("B")[1] - h).abs() < 1e-6 * h, "{b} {h} {t}");
+        assert!(
+            (p("E")[1] - p("A")[1] - t).abs() < 1e-6 * t.max(1.0),
+            "{b} {h} {t}"
+        );
+    }
+}
