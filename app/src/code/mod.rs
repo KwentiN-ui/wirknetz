@@ -14,6 +14,7 @@ pub mod ablage;
 pub mod anfragen;
 pub mod ansicht;
 pub mod bruecke;
+pub mod folge;
 pub mod kurzreferenz;
 pub mod sitzung;
 
@@ -271,7 +272,10 @@ pub fn BauenMitte() -> Element {
             div { class: "mitte-inhalt",
                 match jetzt {
                     Mittelansicht::Ebene => rsx! { Ebenenansicht { bearbeiten } },
-                    Mittelansicht::Code => rsx! { ansicht::Codeansicht {} },
+                    Mittelansicht::Code => rsx! {
+                        folge::Eigenschaftenfolge { bearbeiten }
+                        ansicht::Codeansicht {}
+                    },
                     Mittelansicht::Punkte => rsx! {
                         crate::bauen::punkte::Punkteansicht {}
                     },
