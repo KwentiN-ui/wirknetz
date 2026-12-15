@@ -85,5 +85,8 @@ async fn ablauf(f: &Fensterzustand) {
     .await;
     warte(1500).await;
     foto("punkte_auf").await;
+    ansicht.set(Mittelansicht::Varianten);
+    warte(2000).await;
+    foto("varianten").await;
     std::process::exit(0);
 }
