@@ -64,6 +64,11 @@ pub struct Variantenachse {
     pub tabelle: bool,
     /// Die Werte in der Reihenfolge der Achse.
     pub werte: Vec<Achsenwert>,
+    /// Je Wert einer Tabelle die Größen der Ebene, die eine Frage mit dieser Zeile
+    /// zusätzlich kennen muss (`Kreis`: `d`), gleich lang wie [`Variantenachse::werte`];
+    /// leer bei einer Größenachse.
+    #[serde(default)]
+    pub eingaben: Vec<Vec<GroesseName>>,
 }
 
 /// Ein Nachweis einer Kombination im maßgebenden Auslegungsfall.
