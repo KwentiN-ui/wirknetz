@@ -526,7 +526,7 @@ fn Tabellenkarte(
                 },
                 Tabellenrolle::Offen => rsx! {
                     p { class: "meldung hinweis", {t!("Zeile wählen: Die Tabelle wirkt auf Gesuchtes, aber die Frage nennt keine Zeile.", "Pick a row: the table affects something sought, but the question names no row.")} }
-                    Zeilenwahl { a: a.clone(), text: text.clone(), gewaehlt: None }
+                    Zeilenwahl { a: a.clone(), text: text.clone(), gerechnet: Arc::clone(&gerechnet), gewaehlt: None }
                 },
             }
         }
