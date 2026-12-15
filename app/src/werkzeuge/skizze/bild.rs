@@ -381,7 +381,11 @@ pub fn bedingungsorte(
                     Skizzenbezug::Punkt(q) => p(q),
                     Skizzenbezug::Rund { mitte: m, .. } => p(m),
                 })
-                .take(if c.wort == "symmetric" { 1 } else { 2 })
+                .take(if c.wort == "symmetric" || c.wort == "midpoint" {
+                    1
+                } else {
+                    2
+                })
                 .collect(),
         };
         for o in orte {

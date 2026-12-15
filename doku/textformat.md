@@ -742,6 +742,25 @@ component Resistor
 end
 ```
 
+**Der Formatierer** (Speichern) hält Anhänge lesbar: Innerhalb einer Gruppe untereinander
+stehender Zeilen beginnen die Anhänge in einer gemeinsamen Spalte, zwei Leerzeichen hinter
+der längsten Zeile (Zeilen, die dadurch über 100 Zeichen kämen, bleiben aus der Spalte).
+Ein Anhang bis 40 Zeichen steht in der Zeile, ein längerer wird abgesetzt: ein Paar je Zeile,
+eingerückt, `}` allein. Die Reihenfolge ist `rotate`, `mirror`, `pin`, dann der Rest. Vorgaben
+(`rotate: 0`, `mirror: no`) und ein leerer Block verschwinden. Der Block von `component`,
+`connector` oder der Datei wandert ans Ende vor `end` (die Datei: ans Ende), mit Leerzeile
+davor. Ein Anhang, den der Formatierer nicht verlustfrei umschreiben kann (doppelter
+Schlüssel, offene Klammer, kaputter Platz), bleibt zeichengenau.
+
+**Ändern per Befehl** (`Quelltext`): `setze_bildplatz` und `entferne_bildplatz` ändern genau
+die Zeile des Elements, `setze_bildplaetze` mehrere in einem Zug oder gar nicht,
+`setze_schluessel` und `entferne_schluessel` einen Schlüssel, `entferne_bildplaetze` alle
+Plätze, Drehungen und Spiegelungen einer Ebene. Ein unlesbarer Anhang wird nicht angefasst
+(`Aenderungsfehler::AnhangUnlesbar`). Umbenennen und Entfernen eines Elements nehmen den
+Anhang mit, Namen innerhalb des Anhangs werden nicht umbenannt. `Metadaten::anhangsstellen`
+nennt Zeile, Spalte und letzte Zeile jedes Anhangs zum Ausgrauen und Falten. Die
+Vervollständigung bietet nach `{` die Schlüssel und nach `rotate:` oder `mirror:` die Werte.
+
 **Metadaten ändern nie eine Rechnung.** Der Kern liest sie, reicht sie durch
 (`Gelesen::metadaten`) und prüft nur ihre Form.
 
@@ -879,6 +898,7 @@ einen Bogen (`M P Q`). Mehrere Bezüge trennt ein Komma.
 | `tangent A B, M R` / `tangent M R, N S` | Gerade berührt Kreis / Kreise berühren sich (außen oder innen wie gezeichnet) |
 | `equal A B, C D` / `equal M R, N S` | gleich lang / gleicher Radius |
 | `symmetric P Q, A B` | `P` und `Q` spiegelbildlich zur Geraden `A B` |
+| `midpoint P, A B` | `P` liegt in der Mitte der Strecke `A B` |
 | `distance P Q = e` | Abstand zweier Punkte |
 | `distance P, A B = e` | Abstand Punkt–Gerade (auf der Seite wie gezeichnet) |
 | `distance A B, C D = e` | `C D` parallel zu `A B` im Abstand `e` |

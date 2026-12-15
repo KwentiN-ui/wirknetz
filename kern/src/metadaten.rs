@@ -276,6 +276,48 @@ impl Metadaten {
     }
 }
 
+/// Wo ein Anhang im Text steht, für Ausgrauen und Falten im Editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Anhangsstelle {
+    /// Zeile des ersten Zeichens (`@` oder `{`), ab 1.
+    pub zeile: usize,
+    /// Spalte des ersten Zeichens in Zeichen, ab 1.
+    pub spalte: usize,
+    /// Letzte Zeile des Anhangs, ab 1; größer als `zeile` bei einem abgesetzten Block.
+    pub bis_zeile: usize,
+}
+
+impl Metadaten {
+    /// Die Stellen aller Anhänge von Elementzeilen im Text, in Textreihenfolge.
+    /// `text` muss der Text sein, aus dem gelesen wurde.
+    #[must_use]
+    pub fn anhangsstellen(&self, text: &str) -> Vec<Anhangsstelle> {
+        let ort = |byte: usize| {
+            let davor = text.get(..byte).unwrap_or("");
+            let zeile = davor.matches('\n').count() + 1;
+            let anfang = davor.rfind('\n').map_or(0, |i| i + 1);
+            let spalte = davor.get(anfang..).map_or(0, |s| s.chars().count()) + 1;
+            (zeile, spalte)
+        };
+        let mut stellen: Vec<Anhangsstelle> = self
+            .knoten
+            .iter()
+            .filter_map(|k| k.anhang.spanne)
+            .map(|sp| {
+                let (zeile, spalte) = ort(sp.von);
+                let (bis_zeile, _) = ort(sp.bis.saturating_sub(1).max(sp.von));
+                Anhangsstelle {
+                    zeile,
+                    spalte,
+                    bis_zeile,
+                }
+            })
+            .collect();
+        stellen.sort_by_key(|s| (s.zeile, s.spalte));
+        stellen
+    }
+}
+
 fn ganz(z: f64) -> Option<i64> {
     #[expect(clippy::cast_possible_truncation, reason = "geprüft gleich danach")]
     let i = z as i64;
@@ -320,6 +362,12 @@ pub(crate) fn anhangsanfang(inhalt: &str) -> Option<usize> {
     }
     None
 }
+
+/// Die bekannten Schlüssel und je Schlüssel die erlaubten Werte, für die Vervollständigung.
+pub(crate) const BEKANNTE: [(&str, &[&str]); 2] = [
+    ("rotate", &["0", "90", "180", "270"]),
+    ("mirror", &["yes", "no"]),
+];
 
 /// Tiefe der Klammern `{` und `[` hinter einer Zeile, gegeben die Tiefe davor.
 pub(crate) fn tiefe_nach(zeile: &str, mut tiefe: usize) -> usize {
@@ -1177,7 +1225,7 @@ fn hinweis_aus(
 }
 
 /// Zeilen, die ein Knoten im Bild sind und einen Anhang tragen dürfen.
-fn ist_knoten(wort: &str) -> bool {
+pub(crate) fn ist_knoten(wort: &str) -> bool {
     matches!(
         wort,
         "quantity"
@@ -1346,4 +1394,43 @@ fn name_von(rest: &str) -> String {
         .trim_end_matches(':')
         .trim_matches('"')
         .to_owned()
+}
+
+/// Das Stück `text` mit unkenntlich gemachtem Anhang an der Kopfzeile, damit ein Umbenennen
+/// Namen im Anhang nicht anfasst, und der Anhang für sich. Jedes Zeichen des Anhangs außer
+/// dem Zeilenende wird zu `\u{1}`.
+pub(crate) fn maskiere_anhang(text: &str) -> (String, Option<String>) {
+    let Some(teil) = teile(text).into_iter().next() else {
+        return (text.to_owned(), None);
+    };
+    let Some(anhang) = teil.anhang else {
+        return (text.to_owned(), None);
+    };
+    let von = teil.anhang_von;
+    let bis = von + anhang.len();
+    let maske: String = anhang
+        .chars()
+        .map(|c| if c == '\n' || c == '\r' { c } else { '\u{1}' })
+        .collect();
+    let mut aus = String::with_capacity(text.len());
+    aus.push_str(text.get(..von).unwrap_or_default());
+    aus.push_str(&maske);
+    aus.push_str(text.get(bis..).unwrap_or_default());
+    (aus, Some(anhang.to_owned()))
+}
+
+/// Setzt den Anhang, den [`maskiere_anhang`] verborgen hat, wieder ein.
+pub(crate) fn stelle_anhang_wieder(text: String, anhang: Option<String>) -> String {
+    let Some(anhang) = anhang else {
+        return text;
+    };
+    let Some(von) = text.find('\u{1}') else {
+        return text;
+    };
+    let bis = text.rfind('\u{1}').map_or(von, |i| i + '\u{1}'.len_utf8());
+    let mut aus = String::with_capacity(text.len() + anhang.len());
+    aus.push_str(text.get(..von).unwrap_or_default());
+    aus.push_str(&anhang);
+    aus.push_str(text.get(bis..).unwrap_or_default());
+    aus
 }

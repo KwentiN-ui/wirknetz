@@ -126,7 +126,8 @@ fn spanne(ganz: &str, teil: &str) -> (usize, usize) {
 impl Teilzeile {
     /// Zerlegt den Text eines Stücks `part`. `None`, wenn die Zeile nicht lesbar ist.
     pub(super) fn lies(text: &str) -> Option<Self> {
-        let inhalt = ohne_kommentar(text.trim_end_matches(['\n', '\r'])).trim();
+        // Ohne Kommentar und ohne den Anhang `@ x, y {…}` am Ende der Zeile.
+        let inhalt = crate::metadaten::teile(text).into_iter().next()?.kopf;
         let (_, rest) = erstes_wort(inhalt);
         let kopf = lies_teil_kopf(rest).ok()?;
         let (_, nach_baustein) = spanne(text, kopf.baustein);

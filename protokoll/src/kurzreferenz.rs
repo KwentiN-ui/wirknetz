@@ -258,8 +258,8 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Lagebedingungen", "Geometric constraints"),
                 satz: zwei!(
-                    "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; fix P = x, y.",
-                    "horizontal, vertical, coincident (two points); parallel, perpendicular, equal (two elements); on P, A B; tangent; symmetric P Q, A B; fix P = x, y."
+                    "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; midpoint P, A B; fix P = x, y.",
+                    "horizontal, vertical, coincident (two points); parallel, perpendicular, equal (two elements); on P, A B; tangent; symmetric P Q, A B; midpoint P, A B; fix P = x, y."
                 ),
                 text: "    parallel A B, C D",
             },
