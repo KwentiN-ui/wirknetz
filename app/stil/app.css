@@ -919,3 +919,6 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .nachweisgruppe { display: block; }
 .nachweisgruppe summary { cursor: pointer; }
 ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
+.tabellenkarte-werte td label.kreuz { white-space: nowrap; font-size: 12px; color: var(--leise); }
+.tabellenkarte-aktionen, .tabellenkarte-nurfuer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.35rem; }
+.tabellenkarte-werte.bearbeiten .zelle-feld { width: 100%; }
