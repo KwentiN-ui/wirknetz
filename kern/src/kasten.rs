@@ -1254,6 +1254,13 @@ pub(crate) fn spaltenwert(
             } if g == groesse => werte.get(belegung.wahl(auswahl)?).copied(),
             _ => None,
         })
+        // Eine Spalte mit freien Zellen: der Nennwert der streuenden Zelle der gewählten Zeile.
+        .or_else(|| {
+            frage.modell().kataloge().iter().find_map(|k| {
+                let spalte = k.spalten().iter().position(|(g, _)| *g == groesse)?;
+                k.nennwert(spalte, belegung.wahl(k.auswahl())?)
+            })
+        })
 }
 
 /// Die Achse einer Kastengröße; `None`, wenn ihre Spanne keinen erlaubten Wert enthält.

@@ -1273,7 +1273,8 @@ fn zahl_laenge(text: &str) -> usize {
             .count()
     };
     let mut ende = ziffern(0);
-    if bytes.get(ende) == Some(&b'.') {
+    // `100..300` sind zwei Zahlen und ein Bereich, nicht `100.` und `.300`.
+    if bytes.get(ende) == Some(&b'.') && bytes.get(ende + 1) != Some(&b'.') {
         ende += 1 + ziffern(ende + 1);
     }
     if matches!(bytes.get(ende), Some(b'e' | b'E')) {

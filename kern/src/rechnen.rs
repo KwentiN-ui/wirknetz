@@ -1683,11 +1683,37 @@ impl<'f, 'm> Ort<'f, 'm> {
                         .iter()
                         .map(|v| Ok((programm(&v.links)?, v.art, programm(&v.rechts)?)))
                         .collect::<Result<_, RechenFehler>>()?,
-                    zeile: Some(self.gleichungszeile(
-                        fall.links(),
-                        fall.rechts(),
-                        fall.gleichungsgroessen(),
-                    )?),
+                    zeile: Some({
+                        // Eine streuende Zahlzelle in einer Spalte mit freien Zellen läuft im
+                        // Kasten um ihren Nennwert (wie eine Katalogspalte aus Zahlen).
+                        // Die Größe steht links, in der Einheit der Gleichung (Umrechnung).
+                        let abweichend = if matches!(
+                            fall.rechts(),
+                            Ausdruck::Zahl(_) | Ausdruck::ZahlMitEinheit { .. }
+                        ) {
+                            let (g, faktor, versatz) = match fall.links() {
+                                Ausdruck::Groesse(g) => (Some(g), 1.0, 0.0),
+                                Ausdruck::Umgerechnet {
+                                    innen,
+                                    faktor,
+                                    versatz,
+                                } => match &**innen {
+                                    Ausdruck::Groesse(g) => (Some(g), *faktor, *versatz),
+                                    _ => (None, 1.0, 0.0),
+                                },
+                                _ => (None, 1.0, 0.0),
+                            };
+                            g.and_then(|g| self.katalogwerte.iter().find(|(k, _)| k == g))
+                                .map(|(_, w)| Ausdruck::Zahl(w * faktor + versatz))
+                        } else {
+                            None
+                        };
+                        self.gleichungszeile(
+                            fall.links(),
+                            abweichend.as_ref().unwrap_or(fall.rechts()),
+                            fall.gleichungsgroessen(),
+                        )?
+                    }),
                 })
             })
             .collect::<Result<_, RechenFehler>>()?;
