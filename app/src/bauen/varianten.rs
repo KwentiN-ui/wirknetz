@@ -425,7 +425,7 @@ fn NeueTabelle(ziel: Ziel) -> Element {
     if !offen() {
         return rsx! {
             button { r#type: "button", class: "haupt",
-                title: t!("Eine leere Tabelle mit zwei Zeilen anlegen; Spalten kommen mit „+ Spalte“.", "Create an empty table with two rows; columns come with “+ Column”."),
+                title: t!("Eine leere Tabelle mit zwei Zeilen („Neu“, „Neu2“) anlegen; Spalten kommen mit „+ Spalte“.", "Create an empty table with two rows (“New”, “New2”); columns come with “+ Column”."),
                 onclick: move |_| offen.set(true),
                 {t!("+ Variantentabelle", "+ Variant table")}
             }
@@ -760,6 +760,15 @@ fn Tabellenzeile(
                 }
             },
             th { class: "katalog-name",
+                title: if bearbeitbar { t!("Ziehen ordnet um; Doppelklick benennt um; Strg+Doppelklick zeigt den Code", "Drag to reorder; double-click renames; Ctrl+double-click shows the code") } else { t!("Doppelklick zeigt den Code", "Double-click shows the code") },
+                ondoubleclick: move |e: MouseEvent| {
+                    let m = e.modifiers();
+                    if bearbeitbar && !(m.ctrl() || m.meta()) {
+                        umbenennen.set(true);
+                    } else {
+                        crate::code::springe(fenster, namenzeile);
+                    }
+                },
                 onpointerdown: {
                     let (tabelle, name) = (t.name.clone(), name.clone());
                     move |e: PointerEvent| {
@@ -785,18 +794,7 @@ fn Tabellenzeile(
                     }
                 } else {
                     span { class: "griff", "⠿" }
-                    code {
-                        title: if bearbeitbar { t!("Ziehen ordnet um; Doppelklick benennt um; Strg+Doppelklick zeigt den Code", "Drag to reorder; double-click renames; Ctrl+double-click shows the code") } else { t!("Doppelklick zeigt den Code", "Double-click shows the code") },
-                        ondoubleclick: move |e: MouseEvent| {
-                            let m = e.modifiers();
-                            if bearbeitbar && !(m.ctrl() || m.meta()) {
-                                umbenennen.set(true);
-                            } else {
-                                crate::code::springe(fenster, namenzeile);
-                            }
-                        },
-                        "{name}"
-                    }
+                    code { "{name}" }
                 }
             }
             for (j, s) in t.spalten.iter().enumerate() {
@@ -812,6 +810,10 @@ fn Tabellenzeile(
             }
             td { class: "katalog-knoepfe",
                 if bearbeitbar {
+                    button { r#type: "button", class: "leise", title: t!("Zeile umbenennen", "Rename row"),
+                        onclick: move |_| umbenennen.set(true),
+                        "✎"
+                    }
                     button { r#type: "button", class: "leise", title: t!("Neue Zeile darunter, eine Kopie dieser", "New row below, a copy of this one"),
                         onclick: {
                             let (tabelle, z, ziel) = (t.name.clone(), name.clone(), ziel.clone());
@@ -950,7 +952,9 @@ fn Zellenfeld(
         block: Some(String::new()),
     };
     rsx! {
-        Formelfeld { wert, stelle, fokus: true, beim_verlassen: true,
+        Formelfeld { wert, stelle, fokus: true, beim_verlassen: true, alles_markieren: true,
+            abbruch: move |()| bearbeitet.set(None),
+            verlassen_hinweis: move |()| bearbeitet.set(None),
             los: move |()| {
                 let neu = wert.peek().trim().to_owned();
                 bearbeitet.set(None);
@@ -1005,7 +1009,7 @@ fn Tabellenfuss(
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let mut einfuegen_offen = einfuegen_offen;
-    let mut neue_spalte = use_signal(String::new);
+    let neue_spalte = use_signal(String::new);
     let Some(t) = liste.0.tabellen.get(nummer) else {
         return rsx! {};
     };
@@ -1039,10 +1043,12 @@ fn Tabellenfuss(
             .iter()
             .map(|(name, _)| (name.clone(), format!("▦ {name}"))),
     );
+    let vorschlaege: Vec<String> = frei.iter().map(|(_, z)| z.clone()).collect();
     let liste_id = format!("{}-spalten", karten_id(&tabelle));
-    let mut anlegen = {
+    let anlegen = {
         let (tabelle, ziel) = (tabelle.clone(), ziel.clone());
         move || {
+            let mut neue_spalte = neue_spalte;
             // Der Vorschlag trägt Zeichen und Beschreibung („▦ Form“, „F · Last [N]“); der Name
             // ist das erste Wort.
             let g = spaltenname(&neue_spalte.peek());
@@ -1095,7 +1101,9 @@ fn Tabellenfuss(
             }
             Eingabefeld { wert: neue_spalte, class: "katalog-neue-spalte", liste: liste_id.clone(),
                 platzhalter: t!("+ Spalte: Größe oder Tabelle suchen", "+ Column: search quantity or table"),
-                onkeydown: move |e: KeyboardEvent| { if e.key() == Key::Enter { anlegen(); } },
+                onkeydown: { let anlegen = anlegen.clone(); move |e: KeyboardEvent| { if e.key() == Key::Enter { anlegen(); } } },
+                // Ein Klick auf einen Vorschlag setzt genau dessen Text ins Feld: gleich anlegen.
+                oneingabe: move |v: String| { if vorschlaege.contains(&v) { anlegen(); } },
             }
             datalist { id: "{liste_id}",
                 for (g, zusatz) in frei {

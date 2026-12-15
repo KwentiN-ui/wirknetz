@@ -2997,7 +2997,7 @@ fn katalog_aendern(
             let entwurf = if spalten.is_empty() {
                 Entwurf::Auswahl {
                     name: name.clone(),
-                    zeilen: vec!["A".to_owned(), "B".to_owned()],
+                    zeilen: vec![t!("Neu", "New").to_owned(), t!("Neu2", "New2").to_owned()],
                 }
             } else {
                 Entwurf::Katalog {
