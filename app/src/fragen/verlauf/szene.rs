@@ -443,15 +443,15 @@ pub fn streifenbild(
         .filter(|(x, y)| mx.gilt(*x) && my.gilt(*y))?;
     // Endet eine Seite vorzeitig, reicht die x-Achse ohne gewählten Ausschnitt so weit wie
     // die andere Seite: Die leere Fläche zeigt, dass dort keine Lösung ist, und warum.
-    let weiter: Vec<(f64, f64)> = if beiwerk.sicht.is_none() && !ueber_menge(v) {
-        leere_seiten(v, mx, x0, &werte)
-            .into_iter()
-            .map(|x| (x, y0))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let (lx, ly) = achsen(beiwerk.sicht, (mx, my), || alle().chain(weiter.iter()), r)?;
+    let weiter: Vec<(f64, f64)> = leere_seiten(v, mx, x0, &werte)
+        .into_iter()
+        .filter(|_| beiwerk.sicht.is_none() && !ueber_menge(v))
+        .map(|x| (x, y0))
+        .collect();
+    let sicht = beiwerk
+        .sicht
+        .or_else(|| nachweis_sicht(v, mx, x0, alle().chain(weiter.iter()).map(|w| w.0)));
+    let (lx, ly) = achsen(sicht, (mx, my), || alle().chain(weiter.iter()), r)?;
     let innen = |px: f64| (LINKS - 0.5..=r.rechts() + 0.5).contains(&px);
     let menge = ueber_menge(v);
     let px = |(x, y): (f64, f64)| (lx.px(x), ly.px(y));
@@ -622,6 +622,46 @@ fn bereich_px(
         .map(|s| lx.px(s))
         .filter(|px| (LINKS - 0.5..=r.rechts() + 0.5).contains(px));
     Some((rand(lx.px(a)), rand(lx.px(b)), s))
+}
+
+/// Vorgabe-Ausschnitt der x-Achse aus den Nachweisgrenzen: Kippt ein Nachweis auf einer Seite
+/// des Orts, reicht die Achse dort nur ein Viertel des Abstands über die (äußerste) Grenze
+/// hinaus, nicht bis zum Rand der gerechneten Spanne. `None`, wenn das nichts kürzt.
+fn nachweis_sicht(
+    v: &VerlaufAntwort,
+    mx: Mass,
+    x0: f64,
+    xs: impl Iterator<Item = f64>,
+) -> Option<(f64, f64)> {
+    if !mx.gilt(x0) || ueber_menge(v) {
+        return None;
+    }
+    let m0 = mx.hin(x0);
+    let (mut a, mut b) = (m0, m0);
+    for m in xs.filter(|x| mx.gilt(*x)).map(|x| mx.hin(x)) {
+        a = a.min(m);
+        b = b.max(m);
+    }
+    let kreuzungen = |oben: bool| {
+        v.uebergaenge
+            .iter()
+            .filter_map(|u| match if oben { u.oben } else { u.unten } {
+                Kreuzung::Bei(s) => Some(s.x(x0)),
+                _ => None,
+            })
+            .filter(|x| mx.gilt(*x))
+            .map(|x| mx.hin(x))
+            .filter(|m| if oben { *m > m0 } else { *m < m0 })
+            .reduce(|p, q| if oben { p.max(q) } else { p.min(q) })
+    };
+    let (mut lo, mut hi) = (a, b);
+    if let Some(m) = kreuzungen(true) {
+        hi = hi.min(m + 0.25 * (m - m0));
+    }
+    if let Some(m) = kreuzungen(false) {
+        lo = lo.max(m - 0.25 * (m0 - m));
+    }
+    ((lo > a || hi < b) && hi > lo).then(|| (mx.her(lo), mx.her(hi)))
 }
 
 /// Die Achsen eines Streifens: x fest im Ausschnitt `sicht` oder um alle Punkte, y um die
@@ -940,6 +980,25 @@ pub(in crate::fragen) mod tests {
         // y/9 > 1 ab x = 3, bis zum Ende.
         assert!((von - 3.0).abs() < 0.02, "{von}");
         assert!((bis - 4.0).abs() < 1e-9);
+    }
+
+    /// Kippt ein Nachweis oben bei 2,4, reicht die Vorgabe-Achse nur wenig darüber hinaus,
+    /// nicht bis 4; ohne Kreuzung bleibt sie ganz.
+    #[test]
+    fn achse_endet_kurz_hinter_der_nachweisgrenze() {
+        let mut v = beispiel();
+        let xs = || v.punkte.iter().map(|p| p.x).collect::<Vec<_>>();
+        assert_eq!(nachweis_sicht(&v, Mass::Log, 2.0, xs().into_iter()), None);
+        let u = protokoll::Uebergang {
+            block: v.nachweise[0].clone(),
+            unten: Kreuzung::KeinUebergangImVerlauf,
+            oben: Kreuzung::Bei(Stelle::Faktor(1.2)),
+            erste_ordnung: None,
+        };
+        v.uebergaenge.push(u);
+        let (lo, hi) = nachweis_sicht(&v, Mass::Log, 2.0, xs().into_iter()).expect("Ausschnitt");
+        assert!((lo - 1.0).abs() < 1e-9, "{lo}");
+        assert!(hi > 2.4 && hi < 2.6, "{hi}");
     }
 
     /// Endet die obere Seite, weil y (Bereich `0..`) null würde, reicht die x-Achse so weit
