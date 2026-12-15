@@ -106,7 +106,7 @@ und schlägt vor, welche Größe man noch bekannt geben könnte.
 
 Oben stehen die gesuchten Werte und die **Nachweise** mit ihrer Auslastung, darunter das Bild
 der Ebene mit den Rollen und Werten der Frage. Rechts unter **Werkzeuge** gibt es vier
-Reiter (mit Variantentabelle fünf), links neben „Frage“ den Reiter **Bestes**:
+Reiter (mit Variantentabelle fünf):
 
 | Reiter | Inhalt |
 | --- | --- |
@@ -116,9 +116,12 @@ Reiter (mit Variantentabelle fünf), links neben „Frage“ den Reiter **Bestes
 | **Rechnung** | Was gerechnet wurde: Ausschnitt des Modells, Startwerte, gewählte Fälle, Hinweise. |
 | **Varianten** | Nur bei einer Variantentabelle: angeheftete Zeilen im Vergleich und Säulen je Achse (siehe unten). |
 
-**Bestes** schlägt einen Arbeitspunkt vor: Ziel und optimierte Größen mit Suchbereich
-wählen, alle Nachweise werden eingehalten, auch über mehrere Auslegungsfälle. „als
-Arbeitspunkt übernehmen“ setzt die Werte in die Frage.
+**Bestes** ist keine eigene Ansicht, sondern Teil der Frage: Eine Größe bekommt in der Liste die
+Rolle **optimieren** (mit „suche von … bis …“ in der Zeile, leer: der Bereich im Modell), oben in
+der Spalte steht die Zeile **Ziel** (eine gesuchte Größe, kleinstes oder größtes; auch
+Rechtsklick auf eine gesuchte Größe, „als Ziel“), und die **Auslegungsfälle** klappen darunter
+auf. „Bestes suchen“ über der Antwort schlägt einen Arbeitspunkt vor, bei dem alle Nachweise in
+allen Fällen halten; „als Arbeitspunkt übernehmen“ setzt die Werte in die Frage.
 
 ![Bestes](bilder/05_bestes.png)
 
@@ -156,7 +159,7 @@ dieselben zwei Rollen, mit „Werte von … bis“ (leer: der Bereich im Modell)
 einer Frage haben dieselbe Rolle:
 
 - **Bereich**: Jede Kombination wird gerechnet, die Antwort zeigt das Ergebnis je Zeile.
-- **optimieren**: Je Kombination sucht wirknetz das Beste aus „Bestes“ (Ziel, optimierte
+- **optimieren**: Je Kombination sucht wirknetz das Beste (Ziel, optimierte
   Größen, Auslegungsfälle) und ordnet die Liste nach dem Ziel; ohne Ziel ist die erste
   Zeile gesucht, die alle Nachweise erfüllt (★).
 
