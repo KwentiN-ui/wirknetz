@@ -632,7 +632,7 @@ fn Gitterreihe(
                     bestimmt: if z.zellen.get(i).is_some_and(Option::is_none) { z.folgt.get(i).copied().flatten() } else { None },
                     folge_sonst: zeile_folgt,
                     zeile: name.clone(),
-                    nicht_gebraucht: z.nicht_gebraucht.get(i).copied().unwrap_or(false),
+                    nicht_gebraucht: z.nicht_gebraucht.get(i).cloned().unwrap_or_default(),
                     oben: oben.clone(),
                     unten: unten.clone(),
                     felder: felder.clone(),
@@ -645,6 +645,10 @@ fn Gitterreihe(
 
 /// Die aufgeklappten Zeilen einer Tabelle: je Spalte eine Zeile mit dem Wert der Zeile, die der
 /// Punkt wählt (nur zum Lesen). Ein Klick auf den Namen öffnet die Tabelle in den Varianten.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "kurze lokale Namen in einer Schleife über Spalten und Punkte"
+)]
 fn spaltenwerte(
     gitter: &Punktgitter,
     zeile: &Gitterzeile,
@@ -653,12 +657,9 @@ fn spaltenwerte(
     let Some(k) = &a.katalog else {
         return Vec::new();
     };
-    let infos = gitter
-        .kataloge
-        .iter()
-        .find(|g| g.auswahl.name == a.name)
-        .map(|g| g.spalten.clone())
-        .unwrap_or_default();
+    let katalog = gitter.kataloge.iter().find(|g| g.auswahl.name == a.name);
+    let infos = katalog.map(|g| g.spalten.clone()).unwrap_or_default();
+    let texte = katalog.map(|g| g.zellentexte.clone()).unwrap_or_default();
     k.spalten
         .iter()
         .enumerate()
@@ -671,7 +672,7 @@ fn spaltenwerte(
                 .filter(|b| !b.is_empty())
                 .unwrap_or_else(|| kurz(name.als_str()).to_owned());
             let kurzname = kurz(name.als_str()).to_owned();
-            let werte: Vec<String> = (0..gitter.punkte.len())
+            let werte: Vec<(String, String)> = (0..gitter.punkte.len())
                 .map(|p| {
                     zeile
                         .zellen
@@ -680,20 +681,24 @@ fn spaltenwerte(
                         .flatten()
                         .and_then(|c| {
                             let zeilenname = c.text;
-                            let z = a
+                            let ri = a
                                 .zeilen
                                 .eintraege()
                                 .iter()
-                                .find(|z| z.to_string() == zeilenname)?;
-                            a.katalogzeile(z)?.werte.get(ci).copied()
-                        })
-                        .map(|w| {
-                            // Eine Formelspalte hat keine feste Zahl je Zeile.
-                            if w.is_finite() {
-                                hilfe::mit_einheit(&w.to_string(), &einheit)
+                                .position(|z| z.to_string() == zeilenname)?;
+                            let z = a.zeilen.eintraege().get(ri)?;
+                            let w = a.katalogzeile(z)?.werte.get(ci).copied()?;
+                            let text = texte.get(ri).and_then(|r| r.get(ci)).cloned();
+                            Some(if w.is_finite() {
+                                let t = hilfe::mit_einheit(&w.to_string(), &einheit);
+                                (t.clone(), text.unwrap_or(t))
                             } else {
-                                String::from("ƒ")
-                            }
+                                // Formelspalte: die Formel der Zeile, gekürzt.
+                                let f = text.unwrap_or_else(|| String::from("ƒ"));
+                                let kurz: String = f.chars().take(18).collect();
+                                let kurz = if f.chars().count() > 18 { format!("ƒ {kurz}…") } else { format!("ƒ {kurz}") };
+                                (kurz, f)
+                            })
                         })
                         .unwrap_or_default()
                 })
@@ -713,8 +718,8 @@ fn spaltenwerte(
                         " "
                         code { class: "punkte-zeichen", "{kurzname}" }
                     }
-                    for (i, w) in werte.into_iter().enumerate() {
-                        td { key: "{i}", class: "punkte-zelle punkte-lesen", "{w}" }
+                    for (i, (w, voll)) in werte.into_iter().enumerate() {
+                        td { key: "{i}", class: "punkte-zelle punkte-lesen", title: "{voll}", "{w}" }
                     }
                 }
             }
@@ -733,7 +738,7 @@ fn Zelle(
     bestimmt: Option<f64>,
     folge_sonst: bool,
     zeile: String,
-    nicht_gebraucht: bool,
+    nicht_gebraucht: String,
     oben: Option<String>,
     unten: Option<String>,
     felder: Felder,
@@ -768,7 +773,7 @@ fn Zelle(
         (zelle.is_none(), " leer"),
         (folge, " folge"),
         (bestimmt.is_some(), " bestimmt"),
-        (nicht_gebraucht, " nicht-gebraucht"),
+        (!nicht_gebraucht.is_empty(), " nicht-gebraucht"),
     ] {
         if an {
             klasse_td.push_str(k);
@@ -789,9 +794,16 @@ fn Zelle(
                 }
             }
             // Nur zum Lesen (blass, nichts einzutragen): gerundet wie in der Antwort.
-            let bestimmt_text = bestimmt
-                .map(|w| crate::format::mit_einheit(w, &einheit_zelle, 4))
-                .unwrap_or_default();
+            let bestimmt_text = bestimmt.map_or_else(
+                || {
+                    if nicht_gebraucht.is_empty() {
+                        String::new()
+                    } else {
+                        String::from("–")
+                    }
+                },
+                |w| crate::format::mit_einheit(w, &einheit_zelle, 4),
+            );
             let stelle = zelle.as_ref().map(|c| {
                 t!(
                     format!(
@@ -953,10 +965,10 @@ fn Zelle(
     rsx! {
         td { class: "{klasse_td}",
             title: match eingang {
-                _ if nicht_gebraucht && zelle.is_none() => t!("Die gewählte Zeile der Tabelle braucht diese Größe nicht", "The chosen row of the table does not need this quantity"),
-                Some(hilfe::Eingang::Fehlt) => t!("Geht in die gewählte Größe ein; hier fehlt noch ein Wert", "Feeds the selected quantity; a value is still missing here"),
-                Some(hilfe::Eingang::Gegeben) => t!("Geht in die gewählte Größe ein; Wert ist da", "Feeds the selected quantity; value is set"),
-                None => "",
+                _ if !nicht_gebraucht.is_empty() && zelle.is_none() => t!(format!("{nicht_gebraucht} braucht {zeile} nicht"), format!("{nicht_gebraucht} does not need {zeile}")),
+                Some(hilfe::Eingang::Fehlt) => t!("Geht in die gewählte Größe ein; hier fehlt noch ein Wert", "Feeds the selected quantity; a value is still missing here").to_owned(),
+                Some(hilfe::Eingang::Gegeben) => t!("Geht in die gewählte Größe ein; Wert ist da", "Feeds the selected quantity; value is set").to_owned(),
+                None => String::new(),
             },
             {feld}
             if let Some(m) = modell_text {
