@@ -265,6 +265,8 @@ pub fn Variantenansicht() -> Element {
                     g.set(None);
                 }
             },
+            // Rückfragen vor dem Entfernen (Zeile, Spalte) stehen sonst nur im Bild der Ebene.
+            div { class: "varianten-rueckfrage", crate::ebene::leiste::Vorschaukarte {} }
             div { class: "varianten-kopf",
                 if liste.0.tabellen.is_empty() {
                     p { class: "leise", {erklaerung()} }
@@ -983,6 +985,16 @@ fn andere_tabellen(liste: &Variantenliste, t: &Variantentabelle) -> Vec<(String,
         .collect()
 }
 
+/// Der Name aus dem Feld „+ Spalte“: ohne Tabellenzeichen, das erste Wort.
+fn spaltenname(feld: &str) -> String {
+    feld.trim()
+        .trim_start_matches('▦')
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
 /// Fuß einer Tabelle: „+ Zeile“, „+ Spalte“ mit Suche, Einfügen.
 #[component]
 fn Tabellenfuss(
@@ -1007,7 +1019,10 @@ fn Tabellenfuss(
         .iter()
         .filter(|g| g.in_tabelle.is_none())
         .map(|g| {
-            let mut zusatz = g.beschreibung.clone();
+            let mut zusatz = g.name.clone();
+            if !g.beschreibung.is_empty() {
+                zusatz = format!("{zusatz} · {}", g.beschreibung);
+            }
             if !g.einheit.is_empty() {
                 zusatz = format!("{zusatz} [{}]", g.einheit);
             }
@@ -1019,20 +1034,18 @@ fn Tabellenfuss(
     // ersten Zeile.
     let tabellen_frei = andere_tabellen(&liste.0, t);
     let mut frei = frei;
-    frei.extend(tabellen_frei.iter().map(|(name, erste)| {
-        (
-            name.clone(),
-            t!(
-                format!("▦ Variantentabelle, Zellen beginnen mit {erste}"),
-                format!("▦ variant table, cells start with {erste}")
-            ),
-        )
-    }));
+    frei.extend(
+        tabellen_frei
+            .iter()
+            .map(|(name, _)| (name.clone(), format!("▦ {name}"))),
+    );
     let liste_id = format!("{}-spalten", karten_id(&tabelle));
     let mut anlegen = {
         let (tabelle, ziel) = (tabelle.clone(), ziel.clone());
         move || {
-            let g = neue_spalte.peek().trim().to_owned();
+            // Der Vorschlag trägt Zeichen und Beschreibung („▦ Form“, „F · Last [N]“); der Name
+            // ist das erste Wort.
+            let g = spaltenname(&neue_spalte.peek());
             if g.is_empty() {
                 return;
             }
@@ -1086,7 +1099,7 @@ fn Tabellenfuss(
             }
             datalist { id: "{liste_id}",
                 for (g, zusatz) in frei {
-                    option { key: "{g}", value: "{g}", "{zusatz}" }
+                    option { key: "{g}", value: "{zusatz}" }
                 }
             }
             button { r#type: "button", title: t!("Einen Block aus Excel oder einer anderen Tabelle einfügen (Tabulator-getrennt). Strg+V auf einer gewählten Zelle geht auch.", "Paste a block from Excel or another table (tab-separated). Ctrl+V on a selected cell works too."),
@@ -1254,7 +1267,14 @@ pub fn Variantenbaum() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{braucht_kurz, geschrieben, ist_zahl, zerlege};
+    use super::{braucht_kurz, geschrieben, ist_zahl, spaltenname, zerlege};
+
+    #[test]
+    fn spaltenname_nimmt_das_erste_wort_ohne_tabellenzeichen() {
+        assert_eq!(spaltenname("▦ Form"), "Form");
+        assert_eq!(spaltenname("F · Last am Ende [N]"), "F");
+        assert_eq!(spaltenname(" rho "), "rho");
+    }
 
     #[test]
     fn braucht_fasst_teile_zusammen() {
