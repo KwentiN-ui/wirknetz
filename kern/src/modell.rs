@@ -4204,17 +4204,14 @@ impl<E: Ebene> Modell<E> {
 
     /// Zu welcher Variantentabelle eine Größe als Spalte gehört, und ob die Spalte nur Zahlen
     /// hat oder mindestens eine Formel. `None` für eine Größe, die keine Spalte ist. Gilt auch
-    /// für Größen in Teilen (`s1.E` gehört `s1.Werkstoff`) und für Größen, deren Formel über
-    /// einen Skizzenplatz je Zeile gilt (Formelspalte).
+    /// für Größen in Teilen (`s1.E` gehört `s1.Werkstoff`). Eine Größe, deren Formel einen
+    /// Skizzenplatz nennt, ist keine Spalte: der Tabelle gehört nur, was ihr Kopf erklärt.
     #[must_use]
     pub fn spalte_von(&self, groesse: GroesseId<E>) -> Option<(AuswahlId<E>, Zellenart)> {
-        let Some(katalog) = self
+        let katalog = self
             .kataloge
             .iter()
-            .find(|k| k.spalten.iter().any(|(g, _)| *g == groesse))
-        else {
-            return self.platz_tabelle(groesse).map(|t| (t, Zellenart::Formel));
-        };
+            .find(|k| k.spalten.iter().any(|(g, _)| *g == groesse))?;
         let (_, block) = katalog.spalten.iter().find(|(g, _)| *g == groesse)?;
         let art = match self.block(*block)?.inhalt() {
             Inhalt::Katalogspalte { .. } => Zellenart::Zahl,

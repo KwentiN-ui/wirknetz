@@ -220,11 +220,13 @@ fn umbenennen_von_skizze_und_platz_zieht_zellen_und_formeln_nach() {
 }
 
 #[test]
-fn groesse_der_platzformel_ist_wie_eine_formelspalte() {
+fn groesse_mit_platzformel_ist_keine_spalte_der_tabelle() {
     let m = lies_modell(&mit_platz()).unwrap();
     let a = m.groesse_id("A").unwrap();
-    let (t, art) = m.spalte_von(a).unwrap();
-    assert_eq!(m.auswahl(t).unwrap().name(), "Form");
-    assert_eq!(art, wirknetz_kern::Zellenart::Formel);
+    // Der Tabelle gehört nur, was ihr Kopf erklärt; A ist eine gewöhnliche Größe.
+    assert!(m.spalte_von(a).is_none());
     assert!(m.spalte_von(m.groesse_id("b").unwrap()).is_none());
+    // Die eigene Auskunft nennt trotzdem die Tabelle des Platzes.
+    let t = m.platz_tabelle(a).unwrap();
+    assert_eq!(m.auswahl(t).unwrap().name(), "Form");
 }
