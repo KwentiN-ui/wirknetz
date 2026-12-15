@@ -477,6 +477,20 @@ fn auswahl_hoehe(katalog: bool) -> f64 {
     }
 }
 
+/// Trägt in die Auswahlen der Lage die Zeilen ein, die eine Frage wählt.
+fn zeilen_der_frage(wahlen: &[protokoll::Wahl], inhalt: &mut Ebeneninhalt) {
+    let Ebeneninhalt::Lage(lage) = inhalt else {
+        return;
+    };
+    for k in &mut lage.knoten {
+        if let Ebenenelement::Auswahl(info) = &mut k.element
+            && let Some(w) = wahlen.iter().find(|w| w.auswahl == info.name)
+        {
+            info.am_punkt = Some(w.zeile.clone());
+        }
+    }
+}
+
 /// Trägt in die Auswahlen der Lage die Zeile ein, die der Punkt wählt (ohne Namen: der
 /// erste Punkt der Datei; ein leerer Name ebenso).
 fn zeilen_am_punkt(
@@ -1708,8 +1722,10 @@ impl Bestand {
                     })
                 });
                 let mut inhalt = inhalt;
-                if anfrage.frage.is_none() {
-                    zeilen_am_punkt(modell, anfrage.punkt.as_ref(), &mut inhalt);
+                match &anfrage.frage {
+                    None => zeilen_am_punkt(modell, anfrage.punkt.as_ref(), &mut inhalt),
+                    // Im Bild einer Frage: die Zeilen, die die Frage wählt.
+                    Some(f) => zeilen_der_frage(&f.wahlen, &mut inhalt),
                 }
                 let am_punkt = match (&anfrage.frage, &anfrage.punkt) {
                     (None, Some(p)) => self.kurzstatus(

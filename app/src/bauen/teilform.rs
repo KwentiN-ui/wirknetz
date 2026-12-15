@@ -334,7 +334,7 @@ pub fn TeilFormular(
                     for a in f.auswahlen.iter() {
                         tr { key: "auswahl:{a.innen}",
                             Namenszelle { innen: a.innen.clone(), beschreibung: String::new(), voll: a.auswahl.name.to_string(),
-                                chip: Some(("art-auswahl", if a.auswahl.katalog.is_some() { t!("Katalog", "catalog") } else { t!("Auswahl", "choice") })) }
+                                chip: Some(("art-auswahl", t!("Varianten", "variants"))) }
                             td { colspan: "2",
                                 select { disabled: !bearbeitbar,
                                     onchange: {

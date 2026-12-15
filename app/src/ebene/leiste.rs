@@ -23,11 +23,6 @@ pub fn Bauleiste() -> Element {
     );
     drop(a);
     let wahl = fenster.auswahl.read();
-    let groessen = wahl
-        .elemente()
-        .iter()
-        .filter(|g| matches!(g, Gewaehlt::Groesse(_)))
-        .count();
     let leer = wahl.ist_leer();
     let ein_teil = match wahl.elemente() {
         [Gewaehlt::Teil(t)] => Some(t.to_string()),
@@ -67,9 +62,9 @@ pub fn Bauleiste() -> Element {
                 {t!("+ Teil", "+ Part")}
             }
             button { r#type: "button",
-                title: t!("Neuer Katalog mit den gewählten Größen als Spalten; ohne gewählte eine Auswahl", "New catalog with the selected quantities as columns; without any, a choice"),
+                title: t!("Neue Variantentabelle; mit gewählten Größen werden sie ihre Spalten", "New variant table; selected quantities become its columns"),
                 onclick: move |_| aktion::katalog_anlegen(fenster),
-                if groessen > 0 { {t!("+ Katalog", "+ Catalog")} } else { {t!("+ Auswahl", "+ Choice")} }
+                {t!("+ Varianten", "+ Variants")}
             }
             button { r#type: "button",
                 title: t!("Neue Skizze: ebene Geometrie mit Bedingungen", "New sketch: planar geometry with constraints"),

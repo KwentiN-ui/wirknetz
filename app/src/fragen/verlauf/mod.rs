@@ -219,7 +219,7 @@ pub fn VerlaufUnten() -> Element {
                 if !bekannte.is_empty() || !auswahlen.is_empty() {
                     select {
                         class: "verlauf-wahl",
-                        title: t!("Worüber der Verlauf läuft: eine bekannte Größe oder alle Zeilen einer Auswahl", "What the plot runs over: a known quantity or all rows of a choice"),
+                        title: t!("Worüber der Verlauf läuft: eine bekannte Größe oder alle Zeilen einer Variantentabelle", "What the plot runs over: a known quantity or all rows of a variant table"),
                         onchange: {
                             let bekannte = bekannte.clone();
                             let auswahlen = auswahlen.clone();
