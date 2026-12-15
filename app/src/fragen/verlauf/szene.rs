@@ -442,9 +442,20 @@ fn weitere_x(
     werte: &[(f64, f64)],
     beiwerk: &Beiwerk<'_>,
 ) -> Vec<(f64, f64)> {
+    // Nie über den Bereich der Größe hinaus (auch einseitig offen): dort gibt es nichts.
+    let (unten, oben) = v
+        .verzeichnis
+        .groesse(&v.ueber)
+        .and_then(|g| g.bereich)
+        .map_or((None, None), |g| (g.unten, g.oben));
     leere_seiten(v, mx, x0, werte)
         .into_iter()
         .filter(|_| beiwerk.sicht.is_none() && !ueber_menge(v))
+        .map(|x| {
+            x.max(unten.unwrap_or(f64::NEG_INFINITY))
+                .min(oben.unwrap_or(f64::INFINITY))
+        })
+        .filter(|x| mx.gilt(*x))
         .map(|x| (x, y0))
         .collect()
 }
@@ -1082,6 +1093,29 @@ pub(in crate::fragen) mod tests {
         let (u, o) = y_verschoben(b.lage.ly, 10.0);
         // Die Kurve folgt dem Zeiger nach unten: Der Ausschnitt wandert zu größeren Werten.
         assert!(u > 5.0 && o > 7.0);
+    }
+
+    /// Die x-Achse reicht über der Größe mit Bereich `0..` nicht ins Negative, auch wenn die
+    /// untere Seite früh ohne Lösung endet.
+    #[test]
+    fn leere_seite_bleibt_im_bereich() {
+        let mut v = beispiel();
+        v.verzeichnis.groessen[0].bereich = Some(protokoll::Grenzen {
+            unten: Some(0.0),
+            oben: None,
+        });
+        v.ort = 1;
+        v.ende_unten = VerlaufEnde::AstEndet {
+            stelle: Stelle::Faktor(0.4),
+            erreicht: Stelle::Faktor(0.9),
+            am_rand: Vec::new(),
+        };
+        let b = Beiwerk::default();
+        let x0 = v.punkte[v.ort].x;
+        let w = kurve(&v, 0, Mass::Linear, Mass::Linear);
+        let weiter = weitere_x(&v, (Mass::Linear, x0, 1.0), &w, &b);
+        assert!(!weiter.is_empty());
+        assert!(weiter.iter().all(|p| p.0 >= 0.0), "{weiter:?}");
     }
 
     /// Endet die obere Seite, weil y (Bereich `0..`) null würde, reicht die x-Achse so weit
