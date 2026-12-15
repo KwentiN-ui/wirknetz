@@ -427,6 +427,13 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
+    /// `known Tabelle = Zeile` wählt eine Tabelle, deren Zeile eine andere festlegt.
+    BestimmteTabelle {
+        /// Die festgelegte Tabelle, wie sie dasteht.
+        name: String,
+        /// Die Tabelle, deren Spalte sie ist.
+        durch: String,
+    },
     /// `known Tabelle = Zeile` nennt eine Zeile, die die Tabelle nicht hat.
     UnbekannteZeile {
         /// Die Auswahl.
@@ -599,6 +606,13 @@ impl fmt::Display for Fragehindernis {
                     f,
                     "die Variantentabelle \"{name}\" gibt es nicht",
                     "the variant table \"{name}\" does not exist"
+                )
+            }
+            Self::BestimmteTabelle { name, durch } => {
+                schreibe!(
+                    f,
+                    "die Zeile von \"{name}\" legt \"{durch}\" fest; dort eine Zeile wählen (known {durch} = Zeile)",
+                    "the row of \"{name}\" is set by \"{durch}\"; choose a row there (known {durch} = row)"
                 )
             }
             Self::UnbekannterName { name } => {
@@ -1570,6 +1584,16 @@ impl<'a> Bau<'_, '_, '_, '_> {
             );
             return Ok(());
         };
+        if let Some(aussen) = self.modell.bestimmt_durch(auswahl) {
+            self.hindert(
+                paar.name,
+                Fragehindernis::BestimmteTabelle {
+                    name: paar.name.to_owned(),
+                    durch: self.modell.auswahlname_oder_kennung(aussen),
+                },
+            );
+            return Ok(());
+        }
         let Some(nummer) = self
             .modell
             .auswahl(auswahl)

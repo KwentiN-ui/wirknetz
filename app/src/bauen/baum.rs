@@ -108,6 +108,7 @@ pub fn Baum() -> Element {
                 }
                 if let Some(r) = rest(&bausteine) { p { class: "rest", "{r}" } }
             }
+            crate::bauen::varianten::Variantenbaum {}
             if !u.fragen.is_empty() {
                 h3 { {t!("Fragen", "Questions")} span { class: "anzahl", " {u.fragen.len()}" } }
                 ul { class: "baum-liste",

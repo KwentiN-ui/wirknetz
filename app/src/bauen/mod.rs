@@ -18,6 +18,7 @@ pub mod standard;
 pub mod stufen;
 pub mod teil;
 pub mod teilform;
+pub mod varianten;
 
 use dioxus::prelude::*;
 

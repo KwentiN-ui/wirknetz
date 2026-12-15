@@ -40,6 +40,10 @@
 //! Was das Entfernen einer Zeile nach sich zieht, sagt vorab und ohne Änderung
 //! [`Quelltext::folgen_ohne_katalogzeile`].
 
+mod tabellen;
+
+pub use tabellen::{Kopfspalte, Variantentext, Zeilentext, Zellentext};
+
 use super::punkte::Punktzeile;
 use super::teile::ersetzt;
 use super::{Aenderungsfehler, Elementart, Platz, Quelltext, Stueck, gliedere, kopfname_stueck};

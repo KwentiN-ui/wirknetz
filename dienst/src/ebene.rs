@@ -780,6 +780,25 @@ fn verbindungen<E: Ebene>(
                 verbindungen.insert((i, j, Verbindungsart::Spalte));
             }
         }
+        // Die Größen in den Formeln der Zellen: Die Tabelle verwendet sie.
+        let spalten: Vec<GroesseId<E>> = k.spalten().iter().map(|(g, _)| *g).collect();
+        for g in netz.zeilengroessen(k.auswahl()).into_iter().flatten() {
+            if spalten.contains(&g) {
+                continue;
+            }
+            if let Some(j) = ziel(g).filter(|j| *j != i) {
+                verbindungen.insert((i, j, art_zu(g, j)));
+            }
+        }
+    }
+    // Eine Tabelle als Spalte einer anderen: Die äußere wählt die Zeile der inneren.
+    for kette in netz.ketten() {
+        if let (Some(&i), Some(&j)) = (
+            auswahl_nr.get(&kette.aussen()),
+            auswahl_nr.get(&kette.innen()),
+        ) {
+            verbindungen.insert((i, j, Verbindungsart::Wahl));
+        }
     }
     for (&t, &i) in &teil_nr {
         let Some(teil) = netz.teil(t) else {
@@ -2125,7 +2144,7 @@ fn bausteine_der_datei(datei: &DateiPfad, modell: &Modell) -> Vec<BausteinName> 
 
 /// Die Datei mit der Nummer `nummer` beim Lesen von `gelesen`: diese selbst oder eine
 /// genutzte, als Pfad im Modellordner.
-fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiPfad {
+pub(crate) fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiPfad {
     if nummer == wirknetz_kern::textstelle::Datei::HAUPT.nummer() {
         return gelesen.clone();
     }

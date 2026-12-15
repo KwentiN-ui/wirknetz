@@ -160,6 +160,12 @@ fn formeln_in_zellen() {
         Inhalt::Katalogspalte { .. }
     ));
     assert_eq!(m.katalog_von(*block_a), Some(katalog));
+    // Je Zeile die Größen ihrer Formeln.
+    let g = |n: &str| m.groesse_id(n).unwrap();
+    assert_eq!(
+        m.zeilengroessen(m.auswahl_id("Form").unwrap()),
+        [vec![g("b"), g("h")], vec![g("b")], vec![]]
+    );
     // Der Fallblock steht nicht für sich, sondern in der Tabelle; die Zahl der Zelle
     // `Fest` steht wieder in der Einheit des Kopfs.
     assert_eq!(m.schreibe(Element::Block(*block_a)), None);
@@ -205,4 +211,191 @@ fn known_mit_unbekanntem_namen() {
     let m = gelesen.modell.unwrap();
     let hinweise = format!("{:?}", m.frage("F").unwrap().hindernisse());
     assert!(hinweise.contains("UnbekannterName"), "{hinweise}");
+}
+
+const KETTE: &str = "\
+quantity Re [MPa] 0..
+quantity A [mm^2] 0..
+quantity t [mm] 0..
+quantity F [N] 0..
+variants Werkstoff: Re
+    S235: 235
+    S355: 355
+variants Form: A
+    Rohr:  10[mm]*t
+    Platte: 20[mm]*t
+variants Ausführung: Form, Werkstoff, t [mm]
+    leicht: Rohr,   S355, 2
+    schwer: Platte, S235, 10
+block Last: F = Re*A
+point P: Ausführung = leicht
+";
+
+/// Eine Tabelle als Spalte: Die Zeile der äußeren Tabelle legt die Zeilen der inneren
+/// fest; ein Punkt wählt nur die äußere.
+#[test]
+fn tabelle_als_spalte() {
+    let m = lies_modell(KETTE).unwrap();
+    let aus = m.auswahl_id("Ausführung").unwrap();
+    let form = m.auswahl_id("Form").unwrap();
+    let werkstoff = m.auswahl_id("Werkstoff").unwrap();
+    assert_eq!(m.ketten().len(), 2);
+    assert_eq!(m.bestimmt_durch(form), Some(aus));
+    assert_eq!(m.wurzel(werkstoff), aus);
+    assert_eq!(
+        m.mit_abgeleiteten(&[(aus, 1)]),
+        [(aus, 1), (form, 1), (werkstoff, 0)]
+    );
+    let kette = m.ketten().iter().find(|k| k.innen() == form).unwrap();
+    assert_eq!((kette.stelle(), kette.zeilen()), (0, &[0, 1][..]));
+    // Der Punkt wählt nur die äußere Tabelle; die übrigen Zeilen folgen beim Rechnen.
+    let wahlen = m.punkt("P").unwrap().wahlen();
+    assert_eq!(wahlen, [(aus, 0)]);
+    assert_eq!(
+        m.mit_abgeleiteten(wahlen),
+        [(aus, 0), (form, 0), (werkstoff, 1)]
+    );
+    assert_eq!(
+        m.schreibe(Element::Punkt(0)).unwrap(),
+        "point P: Ausführung = leicht"
+    );
+    // Schreiben gibt die Tabelle mit ihren Tabellenspalten an ihrer Stelle.
+    assert_eq!(
+        m.schreibe(Element::Auswahl(aus)).unwrap(),
+        "variants Ausführung: Form, Werkstoff, t [mm]\n  leicht: Rohr, S355, 2\n  schwer: Platte, S235, 10"
+    );
+}
+
+#[test]
+fn fehler_in_tabellenspalten() {
+    // Eine Zeile, die die innere Tabelle nicht hat.
+    let text = KETTE.replace("Platte, S235", "Platte, S999");
+    let fehler = lies_modell(&text).unwrap_err();
+    assert!(
+        matches!(&fehler.ursache, LeseUrsache::UnbekannteAuswahlzeile { zeile, .. } if zeile == "S999"),
+        "{fehler:?}"
+    );
+    assert_eq!(fehler.stelle.zeile, 13, "{fehler:?}");
+    // Ein Punkt, der eine festgelegte Tabelle wählt.
+    let text = KETTE.replace("point P: Ausführung = leicht", "point P: Form = Rohr");
+    let fehler = lies_modell(&text).unwrap_err();
+    assert!(
+        format!("{fehler:?}").contains("BestimmteTabelle"),
+        "{fehler:?}"
+    );
+    // Eine Tabelle als Spalte zweier Tabellen.
+    let text = format!("{KETTE}variants Zweite: Form\n    a: Rohr\n");
+    let fehler = lies_modell(&text).unwrap_err();
+    assert!(
+        format!("{fehler:?}").contains("TabelleSchonSpalte"),
+        "{fehler:?}"
+    );
+    // Ein Kreis.
+    let text = KETTE.replace(
+        "variants Werkstoff: Re\n    S235: 235\n    S355: 355",
+        "variants Werkstoff: Re, Ausführung\n    S235: 235, leicht\n    S355: 355, schwer",
+    );
+    let fehler = lies_modell(&text).unwrap_err();
+    assert!(
+        format!("{fehler:?}").contains("TabellenKreis"),
+        "{fehler:?}"
+    );
+}
+
+/// In einer Frage wählt `known Ausführung = leicht` die Zeilen der Spalten mit; die
+/// festgelegte Tabelle selbst zu wählen, hindert die Frage.
+#[test]
+fn known_auf_festgelegte_tabelle() {
+    let frage = "\nquestion Q\n    known Ausführung = leicht\n    find F\nend\n";
+    let gelesen = wirknetz_kern::lies_modell_alles(&format!("{KETTE}{frage}"));
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let m = gelesen.modell.unwrap();
+    assert!(m.frage("Q").unwrap().hindernisse().is_empty());
+    let frage = frage.replace("Ausführung = leicht", "Form = Rohr");
+    let gelesen = wirknetz_kern::lies_modell_alles(&format!("{KETTE}{frage}"));
+    let m = gelesen.modell.unwrap();
+    let hinweise = format!("{:?}", m.frage("Q").unwrap().hindernisse());
+    assert!(hinweise.contains("BestimmteTabelle"), "{hinweise}");
+}
+
+/// Im Verzeichnis nennt die Zelle einer Tabellenspalte die Zeile der inneren Tabelle.
+#[test]
+fn zelle_einer_tabellenspalte_nennt_die_innere_zeile() {
+    use std::collections::BTreeMap;
+    use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis, Ziel};
+    let quelle = BTreeMap::<String, String>::new();
+    let v = Verzeichnis::neu("m.wn", KETTE, &quelle);
+    let (nummer, zeile) = KETTE
+        .lines()
+        .enumerate()
+        .find(|(_, z)| z.contains("schwer: Platte"))
+        .unwrap();
+    let spalte = zeile.find("Platte").unwrap();
+    let Auskunft::Name(auskunft) = v.auskunft(wirknetz_kern::textstelle::Textort {
+        zeile: nummer + 1,
+        spalte: spalte + 2,
+    }) else {
+        panic!("Auskunft auf der Zelle");
+    };
+    assert!(
+        matches!(&auskunft.ziel, Ziel::Wert { auswahl, name, .. } if auswahl == "Form" && name == "Platte"),
+        "{:?}",
+        auskunft.ziel
+    );
+}
+
+/// Ein Baustein mit Tabellenspalten: Jedes Teil hat seine eigenen Ketten, ein Punkt wählt
+/// je Teil die äußere Tabelle.
+#[test]
+fn tabellenspalten_im_baustein() {
+    let mut innen = String::new();
+    for z in KETTE.lines().filter(|z| !z.starts_with("point")) {
+        innen.push_str("    ");
+        innen.push_str(z);
+        innen.push('\n');
+    }
+    let text = format!(
+        "component Stab\n{innen}end\npart a: Stab\npart b: Stab\npoint P: a.Ausführung = leicht, b.Ausführung = schwer\n"
+    );
+    let m = lies_modell(&text).unwrap();
+    assert_eq!(m.ketten().len(), 4);
+    let id = |n: &str| m.auswahl_id(n).unwrap();
+    let wahlen = m.mit_abgeleiteten(m.punkt("P").unwrap().wahlen());
+    for (tabelle, zeile) in [
+        ("a.Form", 0),
+        ("a.Werkstoff", 1),
+        ("b.Form", 1),
+        ("b.Werkstoff", 0),
+    ] {
+        assert!(
+            wahlen.contains(&(id(tabelle), zeile)),
+            "{tabelle}: {wahlen:?}"
+        );
+    }
+}
+
+/// Der Rechengang nennt für eine Formel aus einer Zelle die Wahl, wie für eine Zahl.
+#[test]
+fn rechengang_nennt_die_wahl_der_formelzelle() {
+    use wirknetz_kern::{Belegung, Frage, Ort, Rechengang, Schritt, Struktur};
+    let m = lies_modell(FORMELN).unwrap();
+    let struktur = Struktur::neu(&m);
+    let f = struktur
+        .pruefe(&Frage::aus_namen(&m, &["b", "h"], &["A"]).unwrap())
+        .unwrap();
+    let l = Ort::neu(&f, &Belegung::aus_punkt(m.punkt("P").unwrap()))
+        .unwrap()
+        .loese()
+        .unwrap();
+    let a = m.groesse_id("A").unwrap();
+    nah(l.wert(a).unwrap(), 200.0);
+    let gang = Rechengang::aus(&l);
+    assert!(
+        matches!(gang.schritt(a), Some(Schritt::Formel { .. })),
+        "{:?}",
+        gang.schritt(a)
+    );
+    let text = gang.text(&f);
+    assert!(text.contains("für die Wahl Rechteck (Form)"), "{text}");
+    assert!(!text.contains("im Fall"), "{text}");
 }

@@ -2722,7 +2722,7 @@ fn katalog_aendern(
             spalte,
             wert,
         } => {
-            q.setze_katalogzelle(ebene, katalog, zeile, spalte, &komma(wert))
+            q.setze_katalogzelle(ebene, katalog, zeile, spalte, &zelle_getippt(wert))
                 .map_err(|f| aus_kern(&f))?;
         }
         K::ZeileAnlegen {
@@ -2881,6 +2881,53 @@ fn katalog_aendern(
                 );
             }
         }
+        K::Spalteneinheit {
+            katalog,
+            spalte,
+            einheit,
+        } => {
+            hinweis = spalteneinheit_setzen(q, ebene, katalog, spalte, einheit)?;
+        }
+        K::ZeileVerschieben {
+            katalog,
+            zeile,
+            nach,
+        } => {
+            // Hinter `nach`, oder an den Anfang: vor die bisher erste Zeile.
+            let erste = q
+                .variantentexte(ebene)
+                .map_err(|f| aus_kern(&f))?
+                .into_iter()
+                .find(|t| t.name.eq_ignore_ascii_case(katalog.trim()))
+                .and_then(|t| t.zeilen.first().map(|z| z.name.clone()));
+            if let Some(n) = nach {
+                q.verschiebe_katalogzeile(ebene, katalog, zeile, Zeilenort::Nach(n))
+                    .map_err(|f| aus_kern(&f))?;
+            } else {
+                let Some(erste) = erste.filter(|e| !e.eq_ignore_ascii_case(zeile.trim())) else {
+                    return Err(Befehlsergebnis::Unveraendert.into());
+                };
+                // Erst hinter die erste, dann die erste dahinter.
+                let geschrieben = wirknetz_kern::zeilenname::geschrieben(&erste);
+                q.verschiebe_katalogzeile(ebene, katalog, zeile, Zeilenort::Nach(&geschrieben))
+                    .map_err(|f| aus_kern(&f))?;
+                q.verschiebe_katalogzeile(ebene, katalog, &geschrieben, Zeilenort::Nach(zeile))
+                    .map_err(|f| aus_kern(&f))?;
+            }
+        }
+        K::Einfuegen {
+            katalog,
+            zeile,
+            spalte,
+            zellen,
+            namen,
+        } => {
+            hinweis = if *namen {
+                einfuegen_mit_namen(q, ebene, katalog, *spalte, zellen)?
+            } else {
+                einfuegen(q, ebene, katalog, zeile.as_deref(), *spalte, zellen)?
+            };
+        }
         K::Neu { name, spalten } => {
             let wunsch = if name.trim().is_empty() {
                 if spalten.is_empty() {
@@ -2926,6 +2973,334 @@ fn katalog_aendern(
         angebote: Vec::new(),
         name: None,
     })
+}
+
+/// Eine Zelle wie getippt: Dezimalkomma in einer Zahl wird zum Punkt, sonst bleibt alles.
+fn zelle_getippt(w: &str) -> String {
+    let w = w.trim();
+    let punkt = w.replace(',', ".");
+    if punkt.parse::<f64>().is_ok() {
+        punkt
+    } else {
+        w.to_owned()
+    }
+}
+
+/// Die Einheit der Größe `name` der Ebene aus ihrer Zeile `quantity Name [Einheit] …`;
+/// leer ohne.
+fn einheit_der_groesse(q: &Quelltext, ebene: Option<&str>, name: &str) -> String {
+    let Some(p) = q.finde(Elementart::Groesse, name, ebene) else {
+        return String::new();
+    };
+    let text = q
+        .stueck(p)
+        .map(wirknetz_kern::quelltext::Stueck::text)
+        .unwrap_or_default();
+    let kopf = text
+        .lines()
+        .find(|z| !z.trim().is_empty() && !z.trim_start().starts_with('#'))
+        .unwrap_or_default()
+        .trim_start();
+    // `quantity Name [Einheit]`: nach dem Wort und dem Namen.
+    let rest = kopf
+        .split_once(char::is_whitespace)
+        .map_or("", |(_, r)| r)
+        .trim_start();
+    let rest = rest
+        .get(
+            rest.find(|c: char| c.is_whitespace() || c == '[')
+                .unwrap_or(rest.len())..,
+        )
+        .unwrap_or_default()
+        .trim_start();
+    rest.strip_prefix('[')
+        .and_then(|r| r.split_once(']'))
+        .map(|(e, _)| e.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Setzt die Einheit im Kopf einer Spalte und rechnet blanke Zahlen um, damit ihre Werte
+/// bleiben. Gibt einen Hinweis, wenn etwas nicht umzurechnen war.
+fn spalteneinheit_setzen(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    katalog: &str,
+    spalte: &str,
+    einheit: &str,
+) -> Result<String, Abgewiesen> {
+    let tabelle = q
+        .variantentexte(ebene)
+        .map_err(|f| aus_kern(&f))?
+        .into_iter()
+        .find(|t| t.name.eq_ignore_ascii_case(katalog.trim()))
+        .ok_or_else(|| {
+            abgelehnt(t!(
+                format!("Die Tabelle „{katalog}“ finde ich nicht"),
+                format!("I cannot find the table “{katalog}”")
+            ))
+        })?;
+    let nr = tabelle
+        .spalten
+        .iter()
+        .position(|s| s.name.eq_ignore_ascii_case(spalte.trim()))
+        .ok_or_else(|| {
+            abgelehnt(t!(
+                format!("Die Spalte „{spalte}“ finde ich nicht"),
+                format!("I cannot find the column “{spalte}”")
+            ))
+        })?;
+    let groesse = einheit_der_groesse(q, ebene, spalte);
+    let alt = tabelle
+        .spalten
+        .get(nr)
+        .and_then(|s| s.einheit.clone())
+        .unwrap_or_else(|| groesse.clone());
+    let neu = einheit.trim();
+    // Ohne Einheit im Kopf gilt die der Größe.
+    let neu_gilt = if neu.is_empty() {
+        groesse.as_str()
+    } else {
+        neu
+    };
+    let lies = |e: &str| wirknetz_kern::einheit::lies(if e.is_empty() { "1" } else { e });
+    let von = lies(&alt).map_err(|f| abgelehnt(f.to_string()))?;
+    let nach = lies(neu_gilt).map_err(|f| abgelehnt(f.to_string()))?;
+    let umrechnung = von.nach(&nach).ok_or_else(|| {
+        abgelehnt(t!(
+            format!("{neu_gilt} passt nicht zur Einheit der Spalte ({alt})"),
+            format!("{neu_gilt} does not fit the column's unit ({alt})")
+        ))
+    })?;
+    let mut uebrig = Vec::new();
+    for reihe in &tabelle.zeilen {
+        let Some(zelle) = reihe.zellen.get(nr) else {
+            continue;
+        };
+        match zelle.text.parse::<f64>() {
+            Ok(x) => {
+                let w = format!("{x:.11e}").parse().unwrap_or(x);
+                let w = umrechnung.wert(w);
+                let w: f64 = format!("{w:.11e}").parse().unwrap_or(w);
+                let name = wirknetz_kern::zeilenname::geschrieben(&reihe.name);
+                q.setze_katalogzelle(ebene, katalog, &name, spalte, &format!("{w}"))
+                    .map_err(|f| aus_kern(&f))?;
+            }
+            // Eine Zelle mit eigener Einheit oder eine Formel bleibt.
+            Err(_) => uebrig.push(reihe.name.clone()),
+        }
+    }
+    q.setze_spalteneinheit(ebene, katalog, spalte, (!neu.is_empty()).then_some(neu))
+        .map_err(|f| aus_kern(&f))?;
+    Ok(if uebrig.is_empty() {
+        String::new()
+    } else {
+        t!(
+            format!(
+                "Die Zellen der Zeilen {} haben eine eigene Einheit oder sind Formeln und bleiben, wie sie sind.",
+                uebrig.join(", ")
+            ),
+            format!(
+                "The cells of rows {} carry their own unit or are formulas and stay as they are.",
+                uebrig.join(", ")
+            )
+        )
+    })
+}
+
+/// Legt am Ende der Tabelle eine Zeile mit dem Namen `wunsch` an, wenn er frei und
+/// gültig ist, sonst mit freiem Namen (`Neu`, `Neu2`, …), und den Zellen `werte`.
+fn neue_zeile_am_ende(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    katalog: &str,
+    werte: &[String],
+    wunsch: Option<&str>,
+) -> Result<(), Abgewiesen> {
+    use wirknetz_kern::quelltext::Zeilenort;
+    let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
+    if let Some(w) = wunsch.map(str::trim).filter(|w| !w.is_empty())
+        && zeilenname_pruefen(w).is_ok()
+        && q.fuege_katalogzeile_ein(ebene, katalog, w, &werte, Zeilenort::AmEnde, None)
+            .is_ok()
+    {
+        return Ok(());
+    }
+    for name in std::iter::once(t!("Neu", "New").to_owned())
+        .chain((2..10_000).map(|i| t!(format!("Neu{i}"), format!("New{i}"))))
+    {
+        match q.fuege_katalogzeile_ein(ebene, katalog, &name, &werte, Zeilenort::AmEnde, None) {
+            Ok(_) => return Ok(()),
+            Err(Aenderungsfehler::ZeileVergeben { .. }) => {}
+            Err(f) => return Err(aus_kern(&f)),
+        }
+    }
+    Err(abgelehnt(t!("Kein freier Zeilenname", "No free row name")))
+}
+
+/// Überschreibt in `vorlage` ab Spalte `spalte` mit den nicht leeren Zellen von `reihe`.
+fn ueberschreibe(vorlage: &mut [String], spalte: usize, reihe: &[String]) {
+    for (j, wert) in reihe.iter().enumerate() {
+        if let Some(v) = vorlage.get_mut(spalte + j)
+            && !wert.trim().is_empty()
+        {
+            *v = zelle_getippt(wert);
+        }
+    }
+}
+
+/// Fügt einen Block ein, dessen erste Spalte die Zeilennamen trägt: Bekannte Zeilen
+/// bekommen die Werte ab Spalte `spalte`, neue werden am Ende angelegt.
+fn einfuegen_mit_namen(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    katalog: &str,
+    spalte: usize,
+    zellen: &[Vec<String>],
+) -> Result<String, Abgewiesen> {
+    let mut neue = 0;
+    let mut gesetzt = 0;
+    for reihe in zellen {
+        let Some((name, werte)) = reihe.split_first() else {
+            continue;
+        };
+        let name = name.trim().trim_matches('"');
+        if name.is_empty() {
+            continue;
+        }
+        let tabelle = q
+            .variantentexte(ebene)
+            .map_err(|f| aus_kern(&f))?
+            .into_iter()
+            .find(|t| t.name.eq_ignore_ascii_case(katalog.trim()))
+            .ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Die Tabelle „{katalog}“ finde ich nicht"),
+                    format!("I cannot find the table “{katalog}”")
+                ))
+            })?;
+        if let Some(vorhanden) = tabelle.zeilen.iter().find(|z| z.name == name) {
+            let geschrieben = wirknetz_kern::zeilenname::geschrieben(&vorhanden.name);
+            for (j, wert) in werte.iter().enumerate() {
+                let Some(sp) = tabelle.spalten.get(spalte + j) else {
+                    break;
+                };
+                if !wert.trim().is_empty() {
+                    q.setze_katalogzelle(
+                        ebene,
+                        katalog,
+                        &geschrieben,
+                        &sp.name,
+                        &zelle_getippt(wert),
+                    )
+                    .map_err(|f| aus_kern(&f))?;
+                }
+            }
+            gesetzt += 1;
+        } else {
+            let mut vorlage: Vec<String> = tabelle.zeilen.last().map_or_else(
+                || vec!["1".to_owned(); tabelle.spalten.len()],
+                |z| z.zellen.iter().map(|c| c.text.clone()).collect(),
+            );
+            ueberschreibe(&mut vorlage, spalte, werte);
+            neue_zeile_am_ende(q, ebene, katalog, &vorlage, Some(name))?;
+            neue += 1;
+        }
+    }
+    Ok(t!(
+        format!("{gesetzt} Zeilen geändert, {neue} neu angelegt."),
+        format!("{gesetzt} rows changed, {neue} created.")
+    ))
+}
+
+/// Fügt einen Block von Zellen ab Zeile `zeile` und Spalte `spalte` ein; was über die
+/// letzte Zeile hinausgeht, wird zu neuen Zeilen am Ende.
+fn einfuegen(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    katalog: &str,
+    zeile: Option<&str>,
+    spalte: usize,
+    zellen: &[Vec<String>],
+) -> Result<String, Abgewiesen> {
+    let tabelle = q
+        .variantentexte(ebene)
+        .map_err(|f| aus_kern(&f))?
+        .into_iter()
+        .find(|t| t.name.eq_ignore_ascii_case(katalog.trim()))
+        .ok_or_else(|| {
+            abgelehnt(t!(
+                format!("Die Tabelle „{katalog}“ finde ich nicht"),
+                format!("I cannot find the table “{katalog}”")
+            ))
+        })?;
+    let breite = tabelle.spalten.len();
+    if breite == 0 || spalte >= breite {
+        return Err(abgelehnt(t!(
+            "Die Tabelle hat dort keine Spalte zum Einfügen.",
+            "The table has no column there to paste into."
+        )));
+    }
+    let start = match zeile {
+        Some(z) => tabelle
+            .zeilen
+            .iter()
+            .position(|r| r.name.eq_ignore_ascii_case(z.trim().trim_matches('"')))
+            .ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Die Zeile „{z}“ finde ich nicht"),
+                    format!("I cannot find the row “{z}”")
+                ))
+            })?,
+        None => tabelle.zeilen.len(),
+    };
+    let abgeschnitten = zellen.iter().any(|r| spalte + r.len() > breite);
+    let mut neue = 0;
+    // Die Zellen der zuletzt gesetzten Zeile: Vorlage für Lücken in neuen Zeilen.
+    let mut vorlage: Vec<String> = tabelle
+        .zeilen
+        .get(start.saturating_sub(1))
+        .or_else(|| tabelle.zeilen.last())
+        .map_or_else(
+            || vec!["1".to_owned(); breite],
+            |z| z.zellen.iter().map(|c| c.text.clone()).collect(),
+        );
+    for (i, reihe) in zellen.iter().enumerate() {
+        if reihe.iter().all(|w| w.trim().is_empty()) {
+            continue;
+        }
+        if let Some(vorhanden) = tabelle.zeilen.get(start + i) {
+            let name = wirknetz_kern::zeilenname::geschrieben(&vorhanden.name);
+            for (j, wert) in reihe.iter().enumerate() {
+                let Some(sp) = tabelle.spalten.get(spalte + j) else {
+                    break;
+                };
+                if !wert.trim().is_empty() {
+                    q.setze_katalogzelle(ebene, katalog, &name, &sp.name, &zelle_getippt(wert))
+                        .map_err(|f| aus_kern(&f))?;
+                }
+            }
+            vorlage = vorhanden.zellen.iter().map(|c| c.text.clone()).collect();
+            ueberschreibe(&mut vorlage, spalte, reihe);
+        } else {
+            ueberschreibe(&mut vorlage, spalte, reihe);
+            neue_zeile_am_ende(q, ebene, katalog, &vorlage, None)?;
+            neue += 1;
+        }
+    }
+    let mut saetze = Vec::new();
+    if neue > 0 {
+        saetze.push(t!(
+            format!("{neue} neue Zeilen am Ende, bitte benennen."),
+            format!("{neue} new rows at the end, please name them.")
+        ));
+    }
+    if abgeschnitten {
+        saetze.push(t!(
+            "Was über die letzte Spalte hinausging, ist weggefallen.".to_owned(),
+            "What went past the last column was left out.".to_owned()
+        ));
+    }
+    Ok(saetze.join(" "))
 }
 
 /// Die linke Seite einer Randbedingung: `w(a)`, `der(w)(a)` oder `der(w, n)(a)`.
