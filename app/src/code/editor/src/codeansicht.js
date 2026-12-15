@@ -322,10 +322,16 @@ export function erzeuge(gast, umgebung) {
     const nachPunkt = /[\p{L}\p{N}_]\.$/u.test(davor);
     // Am Anfang eines Arguments (`der(`, `integral(q, `): was zum Argument passt.
     const inKlammer = /[(,]\s*$/.test(davor);
-    if (!ctx.explicit && !wort && !nachPunkt && !inKlammer) return null;
+    // In `{…}` am Zeilenende: nach `{`, `;` und `:` (und auf leerer Zeile im Block) kommen
+    // die Schlüssel und Werte der Metadaten vom Kern.
+    const text = ctx.state.sliceDoc();
+    const inMeta =
+      /(^|[{;:])\s*$/.test(davor) &&
+      metaBereiche(text).some((m) => m.art === "klammer" && m.von < ctx.pos && m.bis >= ctx.pos);
+    if (!ctx.explicit && !wort && !nachPunkt && !inKlammer && !inMeta) return null;
     const antwort = await frageServer("editor_vorschlaege", {
       datei,
-      text: ctx.state.sliceDoc(),
+      text,
       zeile: zeile.number,
       spalte: zeichenBis(zeile.text, ctx.pos - zeile.from) + 1,
     });
