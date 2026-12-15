@@ -12,9 +12,12 @@
 //! 4. Jede Linie, deren Ende sich bewegt hat, bekommt einen rechtwinkligen Weg zwischen
 //!    den Plätzen, die sie hat.
 
+use std::collections::BTreeMap;
+
 use protokoll::{Drehung, Kasten, Platzlage, Wegpunkt};
 
-use super::{Anordnung, Ende, Form, Kante, Knoten, RAND};
+use super::frei::{Auftrag, Gitter, Seite};
+use super::{Anordnung, Ende, Form, Kante, Knoten, Knotenpunkt, RAND};
 
 /// Raster der Ausweichplätze.
 const RASTER: f64 = 10.0;
@@ -119,8 +122,9 @@ fn weiche_aus(fest: &[bool], a: &mut Anordnung) {
     }
 }
 
-/// Linien (Schritt 4): Jede Linie, deren Ende sich bewegt hat, läuft rechtwinklig zwischen den Plätzen, die
-/// sie hat. Knotenpunkte bleiben nur dort, wo ein unveränderter Weg noch durch sie läuft.
+/// Linien (Schritt 4): Jede Linie, deren Ende sich bewegt hat, wird frei im Raster verlegt
+/// ([`super::frei`]): nicht durch Kästen, wenige Knicke, gemeinsame Stämme je Netz mit
+/// Knotenpunkten. Unveränderte Linien und ihre Knotenpunkte bleiben.
 fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Anordnung) {
     let ende = |a: &Anordnung, e: Ende, alt: Wegpunkt| {
         let (Some(k), Some(vk)) = (a.kaesten.get(e.knoten), vorher.get(e.knoten)) else {
@@ -135,7 +139,9 @@ fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Ano
         }
     };
     let ist_bewegt = |i: usize| bewegt.get(i).copied().unwrap_or(false);
-    let mut umgelegt = vec![false; kanten.len()];
+    // Aufträge in der Reihenfolge der Verbindungen.
+    let mut auftraege: Vec<(usize, Auftrag)> = Vec::new();
+    let mut netze: BTreeMap<(usize, u8), usize> = BTreeMap::new();
     for (i, k) in kanten.iter().enumerate() {
         if k.a.knoten == k.b.knoten || !(ist_bewegt(k.a.knoten) || ist_bewegt(k.b.knoten)) {
             continue;
@@ -147,13 +153,60 @@ fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Ano
             continue;
         };
         let (p0, p1) = (ende(a, k.a, erster), ende(a, k.b, letzter));
-        if let Some(w) = a.wege.get_mut(i) {
-            *w = rechtwinklig(p0, p1);
+        let seite = |e: Ende, p: Wegpunkt| {
+            a.kaesten
+                .get(e.knoten)
+                .map_or(Seite::Rechts, |kst| Seite::von(kst, p))
+        };
+        let (s0, s1) = (seite(k.a, p0), seite(k.b, p1));
+        // Das Netz: alle Linien an demselben geteilten Stift.
+        let schluessel = if k.a.geteilt {
+            Some((k.a.knoten, s0))
+        } else if k.b.geteilt {
+            Some((k.b.knoten, s1))
+        } else {
+            None
+        };
+        let neu_nr = netze.len();
+        let netz = match schluessel {
+            Some((n, s)) => *netze.entry((n, s as u8)).or_insert(neu_nr),
+            None => *netze.entry((usize::MAX - i, 0)).or_insert(neu_nr),
+        };
+        auftraege.push((
+            i,
+            Auftrag {
+                von: (p0, s0),
+                nach: (p1, s1),
+                netz,
+                uebergabe: k.uebergabe,
+            },
+        ));
+    }
+    let punkte: Vec<Wegpunkt> = auftraege
+        .iter()
+        .flat_map(|(_, t)| [t.von.0, t.nach.0])
+        .collect();
+    let mut gitter = Gitter::neu(&a.kaesten, &punkte);
+    let mut gelegt = Vec::new();
+    let mut umgelegt = vec![false; kanten.len()];
+    for (i, t) in &auftraege {
+        let weg = match gitter.lege(t) {
+            Some(g) => {
+                let w = g.weg.clone();
+                gelegt.push((t.netz, t.uebergabe, g));
+                w
+            }
+            None => rechtwinklig(t.von.0, t.nach.0),
+        };
+        if let Some(x) = a.wege.get_mut(*i) {
+            *x = weg;
         }
-        if let Some(u) = umgelegt.get_mut(i) {
+        if let Some(u) = umgelegt.get_mut(*i) {
             *u = true;
         }
     }
+    // Knotenpunkte: neue aus den Verzweigungen, alte nur, wo noch ein unveränderter Weg
+    // durch sie läuft.
     let wege = &a.wege;
     let bleibt: Vec<bool> = a
         .abzweige
@@ -168,6 +221,12 @@ fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Ano
         .collect();
     let mut es = bleibt.iter();
     a.abzweige.retain(|_| es.next().copied().unwrap_or(false));
+    let linien: Vec<(usize, &super::frei::Gelegt)> =
+        gelegt.iter().map(|(n, _, g)| (*n, g)).collect();
+    for (netz, ort) in gitter.abzweige(&linien) {
+        let uebergabe = gelegt.iter().any(|(n, u, _)| *n == netz && *u);
+        a.abzweige.push(Knotenpunkt { ort, uebergabe });
+    }
 }
 
 /// Ein Platz des Symbols im Kasten unter der Drehung `d`.

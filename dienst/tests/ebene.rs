@@ -1105,10 +1105,35 @@ fn mitte(k: &protokoll::Ebenenknoten) -> (f64, f64) {
     )
 }
 
+/// Keine Linie läuft durch das Innere eines Kastens (6 Einheiten Toleranz am Rand: Die
+/// Linien eines Blocks enden an seiner Form, 5 Einheiten im Kasten).
+fn keine_linie_durch_kasten(l: &Ebenenlage) {
+    for v in &l.verbindungen {
+        for paar in v.weg.windows(2) {
+            let [a, b] = paar else { continue };
+            let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
+            let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
+            for k in &l.knoten {
+                let k = k.kasten;
+                assert!(
+                    !(x0 < k.x + k.breite - 6.0
+                        && x1 > k.x + 6.0
+                        && y0 < k.y + k.hoehe - 6.0
+                        && y1 > k.y + 6.0),
+                    "Linie {:?} läuft durch Kasten {k:?}",
+                    v.weg
+                );
+            }
+        }
+    }
+}
+
 /// Anforderung 1: Ein Knoten mit `@` steht genau dort, mit der Mitte.
 #[test]
 fn anforderung_1_knoten_mit_at_steht_genau_dort() {
     let l = oberste(&mit_plaetzen(KRAN, &[("Q", 700, 500), ("h", 30, 900)]));
+    rechtwinklig(&l);
+    keine_linie_durch_kasten(&l);
     for (name, x, y) in [("Q", 700.0, 500.0), ("h", 30.0, 900.0)] {
         let k = knoten_namens(&l, name);
         assert!(k.platz_fest);
@@ -1247,6 +1272,7 @@ fn alle_fest_gibt_rechtwinklige_linien() {
         assert!(k.platz_fest, "{:?} ist nicht fest", k.element);
     }
     rechtwinklig(&l);
+    keine_linie_durch_kasten(&l);
 }
 
 /// `rotate` an einem Teil mit Symbol gilt vor der Wahl der Anordnung: Das Symbol hat diese
