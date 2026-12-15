@@ -916,18 +916,28 @@ fn auswahl(a: &AuswahlInfo, k: Kasten) -> Element {
         },
         ToString::to_string,
     );
-    let spalten = tabelle
-        .spalten
-        .iter()
-        .map(protokoll::GroesseName::als_str)
-        .collect::<Vec<_>>()
-        .join(" · ");
+    // Je Spalte eine Zeile: Name links, der Wert der Zeile am Punkt rechts.
+    let zeile_am_punkt = a.am_punkt.as_ref().and_then(|z| a.katalogzeile(z));
+    let spaltenzeilen = tabelle.spalten.iter().enumerate().map(|(i, s)| {
+        #[expect(clippy::cast_precision_loss, reason = "wenige Spalten")]
+        let y = zeile(3.1 + i as f64);
+        let wert = zeile_am_punkt
+            .and_then(|z| z.werte.get(i))
+            .filter(|w| w.is_finite())
+            .map(|w| format!("{w}"));
+        rsx! {
+            text { key: "{s}", class: "kopf", x: links + 8.0, y, text_anchor: "start", {kurz_auf(s.als_str(), BESCHRIFTUNG / 2)} }
+            if let Some(w) = wert {
+                text { class: "wahl", x: links + breite - 8.0, y, text_anchor: "end", {kurz_auf(&w, BESCHRIFTUNG / 2)} }
+            }
+        }
+    });
     rsx! {
         g { class: "auswahl katalog",
             rect { x: links, y: oben, width: breite, height: k.hoehe, rx: 3 }
             text { class: "titel", x: m.x, y: zeile(1.0), text_anchor: "middle", {kurz_auf(&format!("▦ {name}"), BESCHRIFTUNG)} }
             text { class: if a.am_punkt.is_some() { "wahl" } else { "rest" }, x: m.x, y: zeile(2.1), text_anchor: "middle", {kurz_auf(&wahl, BESCHRIFTUNG)} }
-            text { class: "kopf", x: m.x, y: zeile(3.1), text_anchor: "middle", {kurz_auf(&spalten, BESCHRIFTUNG)} }
+            {spaltenzeilen}
         }
     }
 }
