@@ -7,6 +7,7 @@ use protokoll::{Befehl, BlockForm, BlockInfo, Blockstufe, Laufrolle, TextAnfrage
 
 use super::eigenschaften::{Karte, Namensfeld, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
+use super::gruppe::ZeileNeu;
 use super::stufen::{
     Stufe, Vorlage, blockname_im_kopf, exponenten, formel_vorschlag, textstueck, waage_aus,
 };
@@ -299,15 +300,14 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
                     span { class: "formel-zeile",
                         Formelfeld { wert: formel, stelle, los: formel_los, fokus: gewuenscht || formel_geklickt(), beim_verlassen: true,
                             platzhalter: t!("z. B. P = M*om oder tau <= tau_zul", "e.g. P = M*om or tau <= tau_zul").to_owned() }
-                        button { r#type: "button", onclick: move |_| formel_los.call(()), {t!("übernehmen", "apply")} }
                     }
                 }
             }
+            if offen && jetzt == Some(Stufe::Formel) && !matches!(blk.inhalt, protokoll::Blockinhalt::Katalogspalte { .. }) {
+                ZeileNeu { karte: karte.clone(), block: name.clone(), an: 1 }
+            }
             if blk.form != BlockForm::Katalog {
                 Blocktext { karte: karte.clone(), name: name.clone(), zeilen, groessen: groessen.clone(), tabelle, auswahl: false }
-            }
-            if !matches!(blk.inhalt, protokoll::Blockinhalt::Katalogspalte { .. }) {
-                super::gruppe::ZeileNeu { karte: karte.clone(), block: name.clone(), an: 1 }
             }
             button { r#type: "button", class: "entfernen", onclick: entfernen, {t!("Block entfernen", "Remove block")} }
         }
@@ -335,7 +335,10 @@ fn Stufeneditor(karte: Karte, name: String, stufe: Option<Blockstufe>) -> Elemen
     };
     match stufe {
         Some(Blockstufe::Abhaengigkeit(v)) => rsx! {
-            p { class: "rest", {t!("Weitere Größen: im Bild eine Linie vom Punkt am Rand einer Größe zum Block ziehen.", "Further quantities: in the picture, drag a line from the dot at a quantity's edge to the block.")} }
+            p { class: "rest", {t!(
+                "Eine Abhängigkeit sagt nur: Diese Größen hängen irgendwie zusammen, ohne dass man schon weiß wie. Das genügt, damit das Netz Einfluss und Wirkrichtung zeigen kann. Größen hier hinzufügen oder im Bild eine Linie zum Block ziehen.",
+                "A dependency only says: these quantities are related somehow, without knowing how yet. That is enough for the network to show influence and direction. Add quantities here or drag a line to the block in the picture."
+            )} }
             div { class: "chips",
                 for g in v {
                     span { key: "{g}", class: "chip", span { class: "name", "{g}" }
@@ -349,34 +352,88 @@ fn Stufeneditor(karte: Karte, name: String, stufe: Option<Blockstufe>) -> Elemen
                     }
                 }
             }
+            GroesseHinzu { karte: karte.clone(), block: name.clone(),
+                beschriftung: t!("+ Größe", "+ quantity").to_owned(),
+                onwahl: {
+                    let karte = karte.clone();
+                    let name = name.clone();
+                    move |g: String| fuehre(fenster, &karte, Befehl::Verbinden { block: name.clone(), groesse: g, loesen: false }, t!("Größe hinzugefügt", "Quantity added"))
+                } }
         },
         Some(Blockstufe::Waage { links, rechts }) => {
-            let seite = |eigene: &[String], links_ist: bool| -> Element {
+            let seite = |links_ist: bool| -> Element {
+                let eigene = if links_ist {
+                    links.clone()
+                } else {
+                    rechts.clone()
+                };
                 rsx! {
                     div { class: "seite",
                         for g in eigene.iter().cloned() {
-                            button { key: "{g}", r#type: "button", class: "chip", title: t!("auf die andere Seite", "to the other side"),
-                                onclick: {
-                                    let (mut l, mut r, setze, g) = (links.clone(), rechts.clone(), setze.clone(), g.clone());
-                                    move |_| {
-                                        let (eigene, andere) = if links_ist { (&mut l, &mut r) } else { (&mut r, &mut l) };
-                                        eigene.retain(|x| *x != g);
-                                        andere.push(g.clone());
-                                        setze(Blockstufe::Waage { links: l.clone(), rechts: r.clone() }, t!("Seite gewechselt", "Side switched"));
-                                    }
-                                },
-                                "{g} ⇄"
+                            span { key: "{g}", class: "chip",
+                                span { class: "name", "{g}" }
+                                button { r#type: "button",
+                                    title: if links_ist { t!("auf die rechte Seite", "to the right side") } else { t!("auf die linke Seite", "to the left side") },
+                                    onclick: {
+                                        let (mut l, mut r, setze, g) = (links.clone(), rechts.clone(), setze.clone(), g.clone());
+                                        move |_| {
+                                            let (eigene, andere) = if links_ist { (&mut l, &mut r) } else { (&mut r, &mut l) };
+                                            eigene.retain(|x| *x != g);
+                                            andere.push(g.clone());
+                                            setze(Blockstufe::Waage { links: l.clone(), rechts: r.clone() }, t!("Seite gewechselt", "Side switched"));
+                                        }
+                                    },
+                                    if links_ist { "→" } else { "←" }
+                                }
+                                button { r#type: "button", title: t!("von der Waage entfernen", "remove from the balance"),
+                                    onclick: {
+                                        let (mut l, mut r, setze, g) = (links.clone(), rechts.clone(), setze.clone(), g.clone());
+                                        move |_| {
+                                            l.retain(|x| *x != g);
+                                            r.retain(|x| *x != g);
+                                            setze(Blockstufe::Waage { links: l.clone(), rechts: r.clone() }, t!("Größe entfernt", "Quantity removed"));
+                                        }
+                                    },
+                                    "×"
+                                }
                             }
                         }
+                        GroesseHinzu { karte: karte.clone(), block: name.clone(),
+                            beschriftung: if links_ist { t!("+ Größe links", "+ quantity left").to_owned() } else { t!("+ Größe rechts", "+ quantity right").to_owned() },
+                            onwahl: {
+                                let (mut l, mut r, setze) = (links.clone(), rechts.clone(), setze.clone());
+                                move |g: String| {
+                                    l.retain(|x| *x != g);
+                                    r.retain(|x| *x != g);
+                                    if links_ist { l.push(g) } else { r.push(g) }
+                                    setze(Blockstufe::Waage { links: l.clone(), rechts: r.clone() }, t!("Größe hinzugefügt", "Quantity added"));
+                                }
+                            } }
                     }
                 }
             };
             rsx! {
-                p { class: "rest", {t!("Links und rechts steigen gemeinsam; auf derselben Seite gleicht eine Größe die andere aus. Klick wechselt die Seite.", "Left and right rise together; on the same side one quantity balances the other. Click switches the side.")} }
+                div { class: "rest waage-erklaerung",
+                    p { {t!(
+                        "Eine Waage sagt: Beide Seiten bleiben im Gleichgewicht. Die Größen jeder Seite werden zusammen genommen, und das Verhältnis der beiden Seiten ist fest.",
+                        "A balance says: both sides stay in equilibrium. The quantities of each side are taken together, and the ratio of the two sides is fixed."
+                    )} }
+                    ul {
+                        li { {t!("Steigt eine Größe links, muss rechts etwas mitsteigen (verschiedene Seiten steigen gemeinsam).", "If a quantity rises on the left, something on the right must rise too (different sides rise together).")} }
+                        li { {t!("Auf derselben Seite gleichen sich Größen aus: Steigt die eine, sinkt die andere.", "On the same side quantities compensate: if one rises, the other falls.")} }
+                    }
+                    p { {t!(
+                        "Beispiel: Hebel mit F1 · l1 = F2 · l2. Links F1 und l1, rechts F2 und l2. Mehr Kraft F1 verlangt mehr F2 oder weniger l1.",
+                        "Example: lever with F1 · l1 = F2 · l2. Left F1 and l1, right F2 and l2. More force F1 needs more F2 or less l1."
+                    )} }
+                }
                 div { class: "waage",
-                    {seite(&links, true)}
+                    div { class: "kopf", {t!("links", "left")} }
+                    div { class: "strich-kopf" }
+                    div { class: "kopf", {t!("rechts", "right")} }
+                    {seite(true)}
                     div { class: "strich" }
-                    {seite(&rechts, false)}
+                    {seite(false)}
                 }
             }
         }
@@ -401,8 +458,50 @@ fn Stufeneditor(karte: Karte, name: String, stufe: Option<Blockstufe>) -> Elemen
                     }
                 }
             }
+            GroesseHinzu { karte: karte.clone(), block: name.clone(),
+                beschriftung: t!("+ Größe (Exponent 1)", "+ quantity (exponent 1)").to_owned(),
+                onwahl: {
+                    let (v, setze) = (v.clone(), setze.clone());
+                    move |g: String| {
+                        let mut neu = v.clone();
+                        if !neu.iter().any(|(n, _)| *n == g) {
+                            neu.push((g, 1.0));
+                        }
+                        setze(Blockstufe::Staerke(neu), t!("Größe hinzugefügt", "Quantity added"));
+                    }
+                } }
         },
         Some(Blockstufe::Text(_)) | None => rsx! {},
+    }
+}
+
+/// Feld „+ Größe“: Name einer Größe des Modells tippen (mit Vorschlägen), Enter übernimmt.
+#[component]
+fn GroesseHinzu(
+    karte: Karte,
+    block: String,
+    beschriftung: String,
+    onwahl: EventHandler<String>,
+) -> Element {
+    let mut wert = use_signal(String::new);
+    let stelle = Formelstelle {
+        datei: karte.datei(),
+        ebene: karte.ebene(),
+        block: Some(String::new()),
+    };
+    let _ = &block;
+    let los = use_callback(move |()| {
+        let g = wert.peek().trim().to_owned();
+        if g.is_empty() || g.contains(char::is_whitespace) {
+            return;
+        }
+        wert.set(String::new());
+        onwahl.call(g);
+    });
+    rsx! {
+        span { class: "formel-zeile groesse-hinzu",
+            Formelfeld { wert, stelle, los, platzhalter: beschriftung }
+        }
     }
 }
 

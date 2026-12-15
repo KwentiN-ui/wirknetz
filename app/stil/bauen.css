@@ -233,3 +233,11 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .zeilenkarte button.klein { padding: 0 0.35rem; min-height: 0; }
 .zeile-plus { margin-bottom: 0.4rem; }
 .eigenschaft-feld.formel > button.als-block { justify-self: start; }
+
+.waage .kopf { font-weight: 600; text-align: center; color: var(--leise); border-bottom: 1px solid var(--linie); }
+.waage .seite { flex-direction: column; align-items: flex-start; }
+.waage-erklaerung { margin: 0 0 0.4rem; }
+.waage-erklaerung ul { margin: 0.2rem 0 0.2rem 1.1rem; padding: 0; }
+.chip .name { font-family: var(--mono); }
+.groesse-hinzu { display: block; margin-top: 0.3rem; }
+.block-gleichungen { margin-top: 0.6rem; padding-top: 0.4rem; border-top: 1px dashed var(--linie); }
