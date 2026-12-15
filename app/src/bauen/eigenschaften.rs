@@ -389,7 +389,16 @@ fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
         return rsx! { Kantenkarte { karte, kante: k.clone() } };
     }
     let Some(k) = karte.knoten(&gewaehlt).cloned() else {
-        let name = gewaehlt.als_wahl().unwrap_or_default();
+        if let Gewaehlt::Auswahl(a) = &gewaehlt {
+            return rsx! {
+                p { class: "rest", {t!(
+                    format!("Variantentabelle {a}: Noch braucht keine Spalte von ihr ein Block, darum steht sie nicht im Bild. Bearbeiten im Reiter Varianten."),
+                    format!("Variant table {a}: no block uses any of its columns yet, so it is not in the picture. Edit it in the Variants tab.")
+                )} }
+            };
+        }
+        let wahl = gewaehlt.als_wahl().unwrap_or_default();
+        let name = wahl.split_once(':').map_or(wahl.as_str(), |(_, n)| n);
         return rsx! {
             p { class: "rest", {t!(format!("{name} steht nicht im Bild dieser Ebene."), format!("{name} is not in the picture of this level."))} }
         };

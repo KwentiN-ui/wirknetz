@@ -2805,8 +2805,8 @@ fn katalog_aendern(
                 .or_else(|| q.finde(Elementart::Auswahl, katalog, ebene))
                 .ok_or_else(|| {
                     abgelehnt(t!(
-                        format!("Den Katalog „{katalog}“ finde ich nicht"),
-                        format!("I cannot find the catalog “{katalog}”")
+                        format!("Die Variantentabelle „{katalog}“ finde ich nicht"),
+                        format!("I cannot find the variant table “{katalog}”")
                     ))
                 })?;
             let ort = zeilen_textort(q, p, zeile).ok_or_else(|| {
@@ -2879,7 +2879,7 @@ fn katalog_aendern(
             } else if !punkte.is_empty() {
                 hinweis = t!(
                     format!(
-                        "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",
+                        "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile der Variantentabelle.",
                         if punkte.len() == 1 {
                             t!("der Punkt", "point")
                         } else {
@@ -2888,7 +2888,7 @@ fn katalog_aendern(
                         liste_und(&punkte)
                     ),
                     format!(
-                        "{groesse} is also set by {} {}; there the catalog's row then applies in addition.",
+                        "{groesse} is also set by {} {}; there the variant table's row then applies in addition.",
                         if punkte.len() == 1 {
                             t!("der Punkt", "point")
                         } else {
@@ -2908,11 +2908,11 @@ fn katalog_aendern(
             if !nutzer.is_empty() {
                 hinweis = t!(
                     format!(
-                        "{groesse} steht in {}; danach bestimmt der Katalog sie nicht mehr.",
+                        "{groesse} steht in {}; danach bestimmt die Variantentabelle sie nicht mehr.",
                         liste_und(&nutzer)
                     ),
                     format!(
-                        "{groesse} is in {}; after that the catalog no longer determines it.",
+                        "{groesse} is in {}; after that the variant table no longer determines it.",
                         liste_und(&nutzer)
                     )
                 );
@@ -2976,9 +2976,9 @@ fn katalog_aendern(
         K::Neu { name, spalten } => {
             let wunsch = if name.trim().is_empty() {
                 if spalten.is_empty() {
-                    t!("Auswahl", "Choice")
+                    t!("Varianten", "Variants")
                 } else {
-                    t!("Katalog", "Catalog")
+                    t!("Tabelle", "Table")
                 }
             } else {
                 name.trim()
