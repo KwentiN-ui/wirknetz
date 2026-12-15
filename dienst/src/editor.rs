@@ -427,7 +427,7 @@ fn vorschlagsart(art: Vorschlagsart) -> &'static str {
         Vorschlagsart::Zeilenanfang | Vorschlagsart::Wort => t!("Schlüsselwort", "keyword"),
         Vorschlagsart::Groesse => t!("Größe", "quantity"),
         Vorschlagsart::Auswahl => t!("Auswahl", "choice"),
-        Vorschlagsart::Katalog => t!("Katalog", "catalog"),
+        Vorschlagsart::Katalog => t!("Variantentabelle", "variant table"),
         Vorschlagsart::Teil => t!("Teil", "part"),
         Vorschlagsart::Block => t!("Block", "block"),
         Vorschlagsart::Baustein => t!("Baustein", "component"),

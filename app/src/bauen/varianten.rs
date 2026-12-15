@@ -14,7 +14,7 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use protokoll::{
     Befehl, DateiPfad, Ebenenwahl, Katalogaenderung, Ordnerstand, PunktName, Spaltenart,
-    Variantenanfrage, Variantenliste, Variantenspalte,
+    Variantenanfrage, Variantenliste, Variantenspalte, Variantentabelle,
 };
 
 use crate::aendern::{self, Ziel};
@@ -265,6 +265,8 @@ pub fn Variantenansicht() -> Element {
                     g.set(None);
                 }
             },
+            // Rückfragen vor dem Entfernen (Zeile, Spalte) stehen sonst nur im Bild der Ebene.
+            div { class: "varianten-rueckfrage", crate::ebene::leiste::Vorschaukarte {} }
             div { class: "varianten-kopf",
                 if liste.0.tabellen.is_empty() {
                     p { class: "leise", {erklaerung()} }
@@ -961,6 +963,38 @@ fn Zellenfeld(
     }
 }
 
+/// Die Tabellen, die `t` als Spalte bekommen kann, mit ihrer ersten Zeile: nicht `t`
+/// selbst, keine, die schon Spalte ist, keine, die `t` als Spalte hat, keine ohne Zeilen.
+fn andere_tabellen(liste: &Variantenliste, t: &Variantentabelle) -> Vec<(String, String)> {
+    let gefaltet = |s: &str| s.to_lowercase();
+    liste
+        .tabellen
+        .iter()
+        .filter(|o| gefaltet(&o.name) != gefaltet(&t.name))
+        .filter(|o| {
+            !t.spalten
+                .iter()
+                .any(|s| gefaltet(&s.name) == gefaltet(&o.name))
+        })
+        .filter(|o| {
+            !o.spalten
+                .iter()
+                .any(|s| gefaltet(&s.name) == gefaltet(&t.name))
+        })
+        .filter_map(|o| o.zeilen.first().map(|z| (o.name.clone(), z.name.clone())))
+        .collect()
+}
+
+/// Der Name aus dem Feld „+ Spalte“: ohne Tabellenzeichen, das erste Wort.
+fn spaltenname(feld: &str) -> String {
+    feld.trim()
+        .trim_start_matches('▦')
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
 /// Fuß einer Tabelle: „+ Zeile“, „+ Spalte“ mit Suche, Einfügen.
 #[component]
 fn Tabellenfuss(
@@ -985,34 +1019,68 @@ fn Tabellenfuss(
         .iter()
         .filter(|g| g.in_tabelle.is_none())
         .map(|g| {
-            let mut zusatz = g.beschreibung.clone();
+            let mut zusatz = g.name.clone();
+            if !g.beschreibung.is_empty() {
+                zusatz = format!("{zusatz} · {}", g.beschreibung);
+            }
             if !g.einheit.is_empty() {
                 zusatz = format!("{zusatz} [{}]", g.einheit);
             }
             (g.name.clone(), zusatz)
         })
         .collect();
+    // Oder eine andere Tabelle, die noch nicht Spalte ist und diese nicht selbst als
+    // Spalte hat (sonst bestimmten sich beide gegenseitig). Ihre Zellen beginnen mit der
+    // ersten Zeile.
+    let tabellen_frei = andere_tabellen(&liste.0, t);
+    let mut frei = frei;
+    frei.extend(
+        tabellen_frei
+            .iter()
+            .map(|(name, _)| (name.clone(), format!("▦ {name}"))),
+    );
     let liste_id = format!("{}-spalten", karten_id(&tabelle));
     let mut anlegen = {
         let (tabelle, ziel) = (tabelle.clone(), ziel.clone());
         move || {
-            let g = neue_spalte.peek().trim().to_owned();
+            // Der Vorschlag trägt Zeichen und Beschreibung („▦ Form“, „F · Last [N]“); der Name
+            // ist das erste Wort.
+            let g = spaltenname(&neue_spalte.peek());
             if g.is_empty() {
                 return;
             }
             neue_spalte.set(String::new());
+            let als_tabelle = tabellen_frei.iter().find(|(name, _)| *name == g);
+            let (werte, meldung) = match als_tabelle {
+                Some((_, erste)) => (
+                    vec![geschrieben(erste); n],
+                    t!(
+                        format!(
+                            "Tabelle {g} als Spalte angelegt, alle Zellen wählen {erste} (Strg+Z nimmt sie zurück)"
+                        ),
+                        format!(
+                            "Table {g} added as a column, all cells pick {erste} (Ctrl+Z takes it back)"
+                        )
+                    ),
+                ),
+                None => (
+                    vec!["1".to_owned(); n],
+                    t!(
+                        "Spalte angelegt, alle Zellen stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)",
+                        "Column created, all cells are 1 and need to be filled in (Ctrl+Z takes it back)"
+                    )
+                    .to_owned(),
+                ),
+            };
             aendere(
                 &fenster,
                 &ziel,
                 Katalogaenderung::SpalteAnlegen {
                     katalog: tabelle.clone(),
                     groesse: g,
-                    werte: vec!["1".to_owned(); n],
+                    werte,
                 },
-                t!(
-                    "Spalte angelegt, alle Zellen stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)",
-                    "Column created, all cells are 1 and need to be filled in (Ctrl+Z takes it back)"
-                ),
+                &meldung,
             );
         }
     };
@@ -1026,12 +1094,12 @@ fn Tabellenfuss(
                 {t!("+ Zeile", "+ Row")}
             }
             Eingabefeld { wert: neue_spalte, class: "katalog-neue-spalte", liste: liste_id.clone(),
-                platzhalter: t!("+ Spalte: Größe suchen", "+ Column: search quantity"),
+                platzhalter: t!("+ Spalte: Größe oder Tabelle suchen", "+ Column: search quantity or table"),
                 onkeydown: move |e: KeyboardEvent| { if e.key() == Key::Enter { anlegen(); } },
             }
             datalist { id: "{liste_id}",
                 for (g, zusatz) in frei {
-                    option { key: "{g}", value: "{g}", "{zusatz}" }
+                    option { key: "{g}", value: "{zusatz}" }
                 }
             }
             button { r#type: "button", title: t!("Einen Block aus Excel oder einer anderen Tabelle einfügen (Tabulator-getrennt). Strg+V auf einer gewählten Zelle geht auch.", "Paste a block from Excel or another table (tab-separated). Ctrl+V on a selected cell works too."),
@@ -1199,7 +1267,14 @@ pub fn Variantenbaum() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{braucht_kurz, geschrieben, ist_zahl, zerlege};
+    use super::{braucht_kurz, geschrieben, ist_zahl, spaltenname, zerlege};
+
+    #[test]
+    fn spaltenname_nimmt_das_erste_wort_ohne_tabellenzeichen() {
+        assert_eq!(spaltenname("▦ Form"), "Form");
+        assert_eq!(spaltenname("F · Last am Ende [N]"), "F");
+        assert_eq!(spaltenname(" rho "), "rho");
+    }
 
     #[test]
     fn braucht_fasst_teile_zusammen() {

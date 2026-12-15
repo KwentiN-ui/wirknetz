@@ -249,10 +249,10 @@ fn bausatz(m: &wirknetz_kern::Modell, u: &wirknetz_kern::bild::Hinweisursache) -
             Some(match katalog_von(m, baustein.as_deref(), block) {
                 Some(k) => t!(
                     format!(
-                        "{w} kommt nur aus dem Katalog {k} und steht sonst nirgends (Eingang oder Ergebnis)"
+                        "{w} kommt nur aus der Variantentabelle {k} und steht sonst nirgends (Eingang oder Ergebnis)"
                     ),
                     format!(
-                        "{w} comes only from the catalog {k} and appears nowhere else (input or result)"
+                        "{w} comes only from the variant table {k} and appears nowhere else (input or result)"
                     )
                 ),
                 None => t!(

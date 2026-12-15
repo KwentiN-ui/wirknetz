@@ -400,7 +400,7 @@ fn kataloge_im_gitter_bearbeiten() {
     assert!(ok(&e), "{e:?}");
     let t = text(&ord);
     assert!(t.contains("variants Farbe\n    rot\n    gruen"), "{t}");
-    assert!(t.contains("variants Katalog: d"), "{t}");
+    assert!(t.contains("variants Tabelle: d"), "{t}");
     assert_eq!(gitter(&ord).kataloge.len(), 3);
 }
 

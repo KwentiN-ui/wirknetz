@@ -1003,6 +1003,23 @@ impl<'g> Uebersetzer<'g> {
         Ok(FallName::neu(fall.name()))
     }
 
+    /// Ob der Block die Formelspalte einer Variantentabelle ist (`Tabelle (Spalte)`).
+    fn ist_tabellenspalte(&self, block: Blockkennung) -> bool {
+        let Blockkennung::Modell(id) = block else {
+            return false;
+        };
+        let Some(b) = self.modell().block(id) else {
+            return false;
+        };
+        let name = b.name();
+        name.strip_suffix(')')
+            .and_then(|n| n.split_once(" ("))
+            .is_some_and(|(tabelle, spalte)| {
+                self.modell().auswahl_id(tabelle).is_some()
+                    && wirknetz_kern::katalogspalte_name(tabelle, spalte) == name
+            })
+    }
+
     fn fallstand(&mut self, f: &wirknetz_kern::Fallstand) -> Result<Fallstand, FrageFehler> {
         let modell = self.modell();
         let faelle = self.faelle_von(f.block()).ok_or_else(intern)?;
@@ -1145,7 +1162,16 @@ impl<'g> Uebersetzer<'g> {
                     })
                     .collect::<Result<Vec<_>, FrageFehler>>()?,
                 self.nachweise(antwort)?,
-                self.liste(antwort.faelle(), Self::fallstand)?,
+                {
+                    // Formelspalten einer Variantentabelle sind innen ein Fallblock; die
+                    // Karte der Tabelle zeigt Zeile und Zellen schon, „Fälle“ nicht.
+                    let eigene: Vec<&wirknetz_kern::Fallstand> = antwort
+                        .faelle()
+                        .iter()
+                        .filter(|f| !self.ist_tabellenspalte(f.block()))
+                        .collect();
+                    self.liste(&eigene, |s, f| s.fallstand(f))?
+                },
                 self.liste(antwort.segmente(), Self::segmentstand)?,
             ),
             None => (
