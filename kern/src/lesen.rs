@@ -183,8 +183,8 @@ use crate::frage::{FragenFehler, RohFrage, lies_fragen};
 use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId};
 use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
-    Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Streuart,
-    Wertemenge, Zeilenwahl, Zelle,
+    Auswahl, Bereich, Freigabe, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
+    Streuart, Wertemenge, Zeilenwahl, Zelle,
 };
 use crate::symbol::{Fundstelle, SymbolFehler, lies_symbol};
 use crate::textstelle::{
@@ -280,6 +280,16 @@ pub enum LeseUrsache {
         groesse: String,
         /// Der Skizzenplatz.
         platz: String,
+    },
+    /// Eine Zelle einer Spalte ist keine Zahl, Formel, Zeile, kein Bereich und keine Reihe.
+    ZelleUnlesbar {
+        /// Was in der Zelle steht.
+        zelle: String,
+    },
+    /// Die Grenzen einer freien Zelle sind vertauscht (`40..12`).
+    ZelleGrenzenVertauscht {
+        /// Die Zelle.
+        zelle: String,
     },
     /// Die Abweichung einer streuenden Zelle (`210±5`) ist negativ.
     StreuungNegativ {
@@ -586,6 +596,8 @@ impl LeseUrsache {
             | Self::SkizzenplatzNameBelegt { .. }
             | Self::ZelleOhneSkizze { .. }
             | Self::SkizzenpunktFehlt { .. }
+            | Self::ZelleUnlesbar { .. }
+            | Self::ZelleGrenzenVertauscht { .. }
             | Self::StreuungNegativ { .. }
             | Self::StreuungInFormelzelle { .. }
             | Self::StreuungInFormelspalte { .. }
@@ -785,6 +797,21 @@ impl fmt::Display for LeseUrsache {
                 "the sketch \"{skizze}\" has no \"{groesse}\" that the formula over the \
                  sketch slot \"{platz}\" needs; every sketch of the column needs it under the \
                  same name"
+            ),
+            Self::ZelleUnlesbar { zelle } => schreibe!(
+                f,
+                "\"{zelle}\" ist keine Zelle: erlaubt sind ein Wert (`210`, `235[MPa]`, `2*105`), \
+                 ein streuender Wert (`210±5`, `210±2%`), eine Formel (`pi*D^2/4`), der Name \
+                 einer Zeile, ein Bereich (`12..40`, `12..`, `..40`), eine Reihe (`from (1, 1.5, \
+                 2)`) oder `-`",
+                "\"{zelle}\" is not a cell: allowed are a value (`210`, `235[MPa]`, `2*105`), a \
+                 scattering value (`210±5`, `210±2%`), a formula (`pi*D^2/4`), the name of a row, \
+                 a range (`12..40`, `12..`, `..40`), a list (`from (1, 1.5, 2)`) or `-`"
+            ),
+            Self::ZelleGrenzenVertauscht { zelle } => schreibe!(
+                f,
+                "die Grenzen in \"{zelle}\" sind vertauscht: erst die kleinere, dann die größere",
+                "the bounds in \"{zelle}\" are swapped: the smaller one comes first"
             ),
             Self::StreuungNegativ { zelle } => schreibe!(
                 f,
@@ -1004,6 +1031,8 @@ impl Error for LeseFehler {
             | LeseUrsache::SkizzenplatzNameBelegt { .. }
             | LeseUrsache::ZelleOhneSkizze { .. }
             | LeseUrsache::SkizzenpunktFehlt { .. }
+            | LeseUrsache::ZelleUnlesbar { .. }
+            | LeseUrsache::ZelleGrenzenVertauscht { .. }
             | LeseUrsache::StreuungNegativ { .. }
             | LeseUrsache::StreuungInFormelzelle { .. }
             | LeseUrsache::StreuungInFormelspalte { .. }
@@ -2696,6 +2725,9 @@ enum Zellwert<'a> {
     /// Eine streuende Zahl `210±5` oder `210±2%`: der Wert in der Einheit der Spaltengröße,
     /// seine Streuung und der Teil vor dem `±`, wie er dasteht.
     Streuend(f64, Streuart, &'a str),
+    /// Eine freie Zelle: `-`, `12..40`, `12..`, `..40` oder `from (1, 2)`, wie sie dasteht.
+    /// Die Größe ist in dieser Zeile frei; was die Zelle ihr lässt, gibt [`lies_freigabe`].
+    Frei(&'a str),
     /// Eine Formel über Größen des Modells, wie sie dasteht; sie wird gelesen, wenn alle
     /// Größen (auch die der Teile) angelegt sind.
     Formel(&'a str),
@@ -2739,6 +2771,9 @@ fn lies_zelle<'a>(
             },
         )
     };
+    if let Some(frei) = lies_freigabe(text, spalte.groesse, spalte.einheit, bauer) {
+        return frei.map(|_| Zellwert::Frei(text));
+    }
     if let Some((links, rechts, plusminus)) = trenne_streuung(text) {
         return lies_streuzelle(text, (links, rechts), plusminus, spalte, bauer);
     }
@@ -2754,6 +2789,97 @@ fn lies_zelle<'a>(
             .map_err(wertfehler),
         None => Ok(Zellwert::Zahl(x, text)),
     }
+}
+
+/// Liest eine freie Zelle einer Spalte: `-` (die Größe ist frei, wie ihr Kopf es sagt),
+/// Grenzen `12..40`, `12..`, `..40` oder eine Reihe `from (1, 1.5, 2)`; die Zahlen in der
+/// Einheit der Zelle, sonst des Kopfs. `None`, wenn die Zelle keine freie Zelle ist.
+fn lies_freigabe<'a>(
+    text: &'a str,
+    groesse: GroesseId,
+    kopfeinheit: Option<&str>,
+    bauer: &ModellBauer,
+) -> Option<Result<Freigabe, Roh<'a>>> {
+    let text_trim = text.trim();
+    let unlesbar = || {
+        roh(
+            text,
+            LeseUrsache::ZelleUnlesbar {
+                zelle: text.to_owned(),
+            },
+        )
+    };
+    if text_trim == "-" {
+        return Some(Ok(Freigabe::default()));
+    }
+    let reihe = text_trim
+        .strip_prefix("from")
+        .filter(|r| r.starts_with(|c: char| c.is_whitespace() || c == '('));
+    let bereich = text_trim.split_once("..");
+    if reihe.is_none() && bereich.is_none() {
+        return None;
+    }
+    let Some(g) = bauer.groesse_von(groesse) else {
+        return Some(Err(unlesbar()));
+    };
+    // Eine Zahl der Zelle in der Einheit der Größe: eigene Einheit, sonst die des Kopfs.
+    let zahl = |t: &str| -> Result<f64, Roh<'a>> {
+        let (z, einheit) = crate::wertangabe::teile(t.trim());
+        let x = stuetzwert(z, Seite::Rechts).map_err(|_| unlesbar())?;
+        match einheit.or(kopfeinheit) {
+            Some(e) => crate::wertangabe::umgerechnet(x, e, g).map_err(|_| unlesbar()),
+            None => Ok(x),
+        }
+    };
+    let ergebnis = if let Some(liste) = reihe {
+        let liste = liste.trim();
+        let innen = liste
+            .strip_prefix('(')
+            .and_then(|l| l.strip_suffix(')'))
+            .unwrap_or(liste);
+        innen
+            .split(',')
+            .map(zahl)
+            .collect::<Result<Vec<f64>, _>>()
+            .and_then(|r| {
+                if r.is_empty() {
+                    Err(unlesbar())
+                } else {
+                    Ok(Freigabe {
+                        von: None,
+                        bis: None,
+                        reihe: r,
+                    })
+                }
+            })
+    } else {
+        let (von, bis) = bereich?;
+        let grenze = |t: &str| {
+            if t.trim().is_empty() {
+                Ok(None)
+            } else {
+                zahl(t).map(Some)
+            }
+        };
+        grenze(von).and_then(|von| {
+            let bis = grenze(bis)?;
+            match (von, bis) {
+                (None, None) => Err(unlesbar()),
+                (Some(v), Some(b)) if v > b => Err(roh(
+                    text,
+                    LeseUrsache::ZelleGrenzenVertauscht {
+                        zelle: text.to_owned(),
+                    },
+                )),
+                _ => Ok(Freigabe {
+                    von,
+                    bis,
+                    reihe: Vec::new(),
+                }),
+            }
+        })
+    };
+    Some(ergebnis)
 }
 
 /// Teilt eine Zelle `210±5` (tippbar `210+-5`) in den Wert vor und die Abweichung nach dem
@@ -3064,6 +3190,10 @@ fn zahl_der_zelle(wert: f64, text: &str, kopfeinheit: Option<&str>) -> Ausdruck 
 /// Spalte von Zahlen, eine mit einer Formel wird ein Fallblock
 /// ([`ModellBauer::spalten_zu_auswahl`]). Eine Formel, die sich nicht lesen lässt, ist ein
 /// Fehler an ihrer Zelle; die Tabelle behält dann nur ihre Zeilen.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Zahlen-, Formel- und freie Spalten einer Tabelle in einem Gang"
+)]
 fn spalten_mit_formeln<'a>(
     id: AuswahlId,
     name: &'a str,
@@ -3074,6 +3204,7 @@ fn spalten_mit_formeln<'a>(
 ) -> Result<(), Abbruch> {
     let mut inhalte = Vec::with_capacity(offen.spalten.len());
     let mut streuungen: Vec<(GroesseId, Vec<Option<Streuart>>)> = Vec::new();
+    let mut freigaben: Vec<(GroesseId, Vec<Option<Freigabe>>)> = Vec::new();
     let mut lesbar = true;
     for (k, (groesse, kopfeinheit)) in offen.spalten.iter().enumerate() {
         let zellen = offen.zellen.iter().filter_map(|z| z.get(k));
@@ -3093,7 +3224,7 @@ fn spalten_mit_formeln<'a>(
                         streuung.push(Some(*art));
                         *x
                     }
-                    Zellwert::Formel(_) | Zellwert::Zeile(_) => f64::NAN,
+                    Zellwert::Formel(_) | Zellwert::Zeile(_) | Zellwert::Frei(_) => f64::NAN,
                 })
                 .collect();
             if streuung.iter().any(Option::is_some) {
@@ -3102,8 +3233,15 @@ fn spalten_mit_formeln<'a>(
             inhalte.push((*groesse, crate::modell::Spalteninhalt::Werte(werte)));
             continue;
         }
-        let mut formeln = Vec::with_capacity(offen.zellen.len());
+        let mut formeln: Vec<Option<Ausdruck>> = Vec::with_capacity(offen.zellen.len());
+        let mut frei: Vec<Option<Freigabe>> = Vec::with_capacity(offen.zellen.len());
         for zelle in zellen {
+            if let Zellwert::Frei(text) = zelle {
+                formeln.push(None);
+                frei.push(lies_freigabe(text, *groesse, *kopfeinheit, bauer).and_then(Result::ok));
+                continue;
+            }
+            frei.push(None);
             // Eine Zahl bleibt, wie sie dasteht; ohne eigene Einheit trägt sie die des
             // Kopfs, ohne beide gilt sie gegenüber der Spaltengröße in deren Einheit.
             let gelesen = match zelle {
@@ -3125,16 +3263,23 @@ fn spalten_mit_formeln<'a>(
                 Zellwert::Formel(text) | Zellwert::Zeile(text) => {
                     formel(&|n| bauer.groesse_id(n), text, Seite::Rechts)
                 }
+                Zellwert::Frei(_) => continue,
             };
             match gelesen {
-                Ok(f) => formeln.push(f),
+                Ok(f) => formeln.push(Some(f)),
                 Err(fehler) => {
                     lesbar = false;
                     sammler.melde(fehler)?;
                 }
             }
         }
-        inhalte.push((*groesse, crate::modell::Spalteninhalt::Formeln(formeln)));
+        if frei.iter().any(Option::is_some) {
+            freigaben.push((*groesse, frei));
+            inhalte.push((*groesse, crate::modell::Spalteninhalt::MitLuecken(formeln)));
+        } else {
+            let formeln = formeln.into_iter().flatten().collect();
+            inhalte.push((*groesse, crate::modell::Spalteninhalt::Formeln(formeln)));
+        }
     }
     if !lesbar {
         return Ok(());
@@ -3148,6 +3293,11 @@ fn spalten_mit_formeln<'a>(
         Ok(()) => {
             for (groesse, streuung) in streuungen {
                 if let Err(fehler) = bauer.katalog_streuung(id, groesse, streuung) {
+                    return sammler.melde(roh(name, fehler));
+                }
+            }
+            for (groesse, frei) in freigaben {
+                if let Err(fehler) = bauer.katalog_freigaben(id, groesse, frei) {
                     return sammler.melde(roh(name, fehler));
                 }
             }
@@ -3334,9 +3484,10 @@ fn baue_tabelle<'a>(
     eintraege_: Vec<(String, Vec<Zellwert<'a>>)>,
     bauer: &mut ModellBauer,
 ) -> Result<GebauteTabelle<'a>, ModellFehler> {
-    let mit_formeln = eintraege_
-        .iter()
-        .any(|(_, z)| z.iter().any(|z| matches!(z, Zellwert::Formel(_))));
+    let mit_formeln = eintraege_.iter().any(|(_, z)| {
+        z.iter()
+            .any(|z| matches!(z, Zellwert::Formel(_) | Zellwert::Frei(_)))
+    });
     if spalten.is_empty() || mit_formeln {
         let (namen, zellen): (Vec<String>, Vec<Vec<Zellwert<'a>>>) = eintraege_.into_iter().unzip();
         let id = bauer.auswahl(name, namen)?;
@@ -3362,7 +3513,9 @@ fn baue_tabelle<'a>(
                     let (x, art) = match z {
                         Zellwert::Zahl(x, _) => (x, None),
                         Zellwert::Streuend(x, art, _) => (x, Some(art)),
-                        Zellwert::Formel(_) | Zellwert::Zeile(_) => (f64::NAN, None),
+                        Zellwert::Formel(_) | Zellwert::Zeile(_) | Zellwert::Frei(_) => {
+                            (f64::NAN, None)
+                        }
                     };
                     if let Some(spalte) = streuungen.get_mut(k) {
                         spalte.push(art);
@@ -4180,6 +4333,10 @@ fn lies_groessenbereich<'a>(
 }
 
 /// Liest den Rest einer `quantity`-Zeile; gibt dazu ihre Stücke.
+#[expect(
+    clippy::too_many_lines,
+    reason = "die Teile einer `quantity`-Zeile in der Reihenfolge, in der sie stehen"
+)]
 pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'_>), Roh<'_>> {
     let ganz = rest;
     let (wort, rest) = erstes_wort(rest);
@@ -4231,7 +4388,12 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
             .unwrap_or(danach.len());
         let (liste, danach) = danach.split_at(ende);
         let liste = liste.trim_end();
-        let werte = liste
+        // In Klammern, wo ein Komma sonst Spalten trennt (Kopf einer Tabelle): `from (1, 2)`.
+        let innen = liste
+            .strip_prefix('(')
+            .and_then(|l| l.strip_suffix(')'))
+            .unwrap_or(liste);
+        let werte = innen
             .split(',')
             .map(|w| lies_zahl(w.trim()).ok())
             .collect::<Option<Vec<f64>>>()
