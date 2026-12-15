@@ -1,0 +1,64 @@
+quantity h_dms          [mm]    0..                                 "Querschnittshöhe beim DMS"
+quantity h2             [mm]    0..                                 "Querschnittshöhe an Stelle 2"
+quantity dms_position   [mm]    0..                                 "Abstand DMS zur Mitte"
+quantity a              [mm]    0..                                 "Spannweite"
+quantity z_dms          [mm]    0..                                 "Abstand Kraft DMS"
+quantity F_S_max        [N]     0..                                 "maximale Seilkraft"
+quantity Mb_max_dms     [N*m]   0..     = F_SW_max*z_dms            "maximales Biegemoment DMS"
+quantity sigma_dms_max  [MPa]   0..     = Mb_max_dms/I_dms*h_dms/2  "max Biegespannung DMS"
+quantity I_dms          [mm^4]  0..     = b*h_dms^3/12              "FTM am DMS"
+quantity b              [mm]    0..                                 "Querschnittsbreite"
+quantity I_2            [mm^4]  0..     = b*h2^3/12                 "FTM 2"
+quantity sigma_2_max    [MPa]   0..     = Mb_2_max/I_2*h2/2         "max Biegespannung Schnitt 2"
+quantity z_2            [mm]    0..                                 "Abstand Kraft Punkt 2"
+quantity F_S            [N]     0..                                 "Seilkraft"
+quantity alpha_soll     [deg]   0..30                               "Auslenkungswinkel"
+quantity Mb_2_max       [N*m]   0..     = z_2*F_SW_max/2            "max Biegemoment Schnitt 2"
+quantity eps_dms        [mm/m]  0..     = sigma_dms/E               "Dehnung im DMS"
+quantity E              [GPa]   0..220                              "E-Modul"
+quantity sigma_dms      [MPa]   0..     = Mb_dms/I_dms*h_dms/2      "Spannung DMS"
+quantity Mb_dms         [N*m]   0..     = z_dms*F_SW                "Biegemoment DMS"
+
+quantity F_SW      [N]  0..  = delta_soll/(1/c_s + 1/c_sw)  "eingeleitete Kraft"
+quantity F_SW_max  [N]  0..  = 2*F_S_max*sin(alpha_soll)    "max eingeleitete Kraft"
+
+quantity delta_soll  [mm]    0..  = a/4*sin(alpha_soll)  "Zielvorschub"
+quantity c_s         [N/mm]  0..  = 4*F_S/a              "Ersatzsteifigkeit Seil"
+quantity c_sw        [N/mm]  0..                         "Ersatzsteifigkeit Seilwächter"
+quantity sigma_zul   [MPa]                               "Zulässige Biegespannung im DMS"
+
+sketch Skizze [mm]
+    point A 40, 31.42454
+    point B 90, 23.771423
+    point O 0, 0
+    point C 103.348455, 0
+    point D 25, 31.42454
+    point E 0, 31.42454
+    point I 18.296173, 0
+    point J 116.478641, 0
+    line A B
+    line O C
+    construction line D E
+    construction line A D
+    fix O = 0[mm], 0[mm]
+    horizontal O C
+    vertical C B
+    distance A, O C = h_dms
+    distance B C = h2
+    horizontal D E
+    horizontal A D
+    distance A D = 15[mm]
+    distance D E = 25[mm]
+    vertical E O
+    on I, O C
+    distance I O = dms_position
+    distance J O = a/2
+    horizontal J O
+    distance I J = z_dms
+    distance J C = z_2
+end
+point Punkt: F_S_max = 20000[N], a = 245[mm], alpha_soll = 5, b = 77.27[mm], sigma_dms_max = 20[MPa], F_S = 10[N], E = 210[GPa], z_2 = 20[mm], sigma_zul = 220[MPa], z_dms = 25[mm]
+block Spannungs-GG:                            sigma_dms_max = sigma_2_max
+block Nachweis Seilkraft:                      F_S <= F_S_max
+block Schätzung Ersatzsteifigkeit Seilwächter: I_dms*E = c_sw*1 [m^3]
+block Nachweis Spannung DMS:                   sigma_dms <= sigma_zul

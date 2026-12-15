@@ -44,6 +44,3 @@ variants Werkstoff: E [GPa] 0.. "E-Modul Werkstoff", rho [kg/m^3] 0.. "Materiald
     Stahl: 210, 7850
     Aluminium:   70, 2700
 
-variants Querschnitte
-    A
-    B
