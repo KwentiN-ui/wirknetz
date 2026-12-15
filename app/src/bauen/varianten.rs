@@ -901,6 +901,7 @@ fn Zelle(
     let (tabelle, zeilenname, spaltenname) =
         (t.name.clone(), geschrieben(&z.name), art.name.clone());
     if let Spaltenart::Tabelle(zeilen) | Spaltenart::Skizze(zeilen) = &art.art {
+        let ist_skizzenplatz = matches!(art.art, Spaltenart::Skizze(_));
         // Bei einem Skizzenplatz: der Umriss der gewählten Skizze als Vorschau.
         let vorschau = matches!(art.art, Spaltenart::Skizze(_))
             .then(|| {
@@ -919,12 +920,20 @@ fn Zelle(
                 select { disabled: !bearbeitbar,
                     onchange: move |e: FormEvent| {
                         let neu = e.value();
+                        if neu == NEUE_SKIZZE || neu == KOPIE_SKIZZE {
+                            skizze_fuer_zelle(&fenster, &ziel, &tabelle, &zeilenname, &spaltenname, &text, neu == KOPIE_SKIZZE);
+                            return;
+                        }
                         if neu != text {
                             aendere(&fenster, &ziel, Katalogaenderung::Zelle { katalog: tabelle.clone(), zeile: zeilenname.clone(), spalte: spaltenname.clone(), wert: geschrieben(&neu) }, t!("Zeile gewählt (Strg+Z holt es zurück)", "Row picked (Ctrl+Z brings it back)"));
                         }
                     },
                     for r in zeilen.iter() {
                         option { key: "{r}", value: "{r}", selected: *r == c.text.trim_matches('"'), "{r}" }
+                    }
+                    if ist_skizzenplatz && bearbeitbar {
+                        option { value: "{NEUE_SKIZZE}", {t!("＋ neue Skizze", "+ new sketch")} }
+                        option { value: "{KOPIE_SKIZZE}", {t!("⧉ Kopie der gewählten", "⧉ copy of the picked one")} }
                     }
                 }
             }
@@ -1034,6 +1043,78 @@ fn spaltenname(feld: &str) -> String {
         .next()
         .unwrap_or_default()
         .to_owned()
+}
+
+/// Werte der Zusatzeinträge in der Auswahl eines Skizzenplatzes.
+const NEUE_SKIZZE: &str = "\u{1}neue";
+const KOPIE_SKIZZE: &str = "\u{1}kopie";
+
+/// „Neue Skizze“ oder „Kopie der gewählten“ aus der Zelle eines Skizzenplatzes: legt die
+/// Skizze an, setzt sie in die Zelle und lässt sie in den Eigenschaften gewählt (der Name
+/// kommt aus der Antwort des Befehls).
+fn skizze_fuer_zelle(
+    fenster: &Fensterzustand,
+    ziel: &Ziel,
+    tabelle: &str,
+    zeile: &str,
+    spalte: &str,
+    gewaehlt: &str,
+    kopie: bool,
+) {
+    let befehl = if kopie {
+        Befehl::WerkzeugKopieren {
+            werkzeug: gewaehlt.trim_matches('"').to_owned(),
+        }
+    } else {
+        Befehl::WerkzeugAnlegen {
+            art: protokoll::Werkzeugart::Skizze,
+            name: t!("Skizze", "Sketch").to_owned(),
+        }
+    };
+    let (z, tabelle, zeile, spalte) = (
+        ziel.clone(),
+        tabelle.to_owned(),
+        zeile.to_owned(),
+        spalte.to_owned(),
+    );
+    let fenster = *fenster;
+    aendern::fuehre_dann(
+        fenster,
+        ziel.clone(),
+        befehl,
+        t!(
+            "Skizze angelegt und in die Zelle gesetzt (Strg+Z holt sie zurück)",
+            "Sketch created and put in the cell (Ctrl+Z brings it back)"
+        ),
+        move || {
+            // Der Befehl hat die neue Skizze gewählt: ihr Name gehört in die Zelle.
+            let neu = fenster
+                .auswahl
+                .peek()
+                .elemente()
+                .iter()
+                .find_map(|g| match g {
+                    crate::auswahl::Gewaehlt::Werkzeug(n) => Some(n.clone()),
+                    _ => None,
+                });
+            if let Some(n) = neu {
+                aendere(
+                    &fenster,
+                    &z,
+                    Katalogaenderung::Zelle {
+                        katalog: tabelle,
+                        zeile,
+                        spalte,
+                        wert: n,
+                    },
+                    t!(
+                        "Skizze in der Zelle (Strg+Z holt es zurück)",
+                        "Sketch in the cell (Ctrl+Z brings it back)"
+                    ),
+                );
+            }
+        },
+    );
 }
 
 /// Die Linienzüge eines Umrisses (Feld −1..1) als Pfad für ein kleines SVG.
