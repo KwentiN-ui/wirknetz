@@ -279,6 +279,18 @@ fn natuerlich(a: &str, b: &str) -> std::cmp::Ordering {
 /// Zahl wie geschrieben mit der Einheit dahinter. Ohne Einheit nur die Zahl.
 #[must_use]
 pub fn mit_einheit(text: &str, einheit: &str) -> String {
+    // Eine Zahl mit eigener Einheit im Text (`210[GPa]`) steht lesbar da: `210 GPa`.
+    if let Some((zahl, rest)) = text.split_once('[')
+        && let Some(eigene) = rest.strip_suffix(']')
+        && protokoll::dezimalpunkt(zahl).trim().parse::<f64>().is_ok()
+    {
+        let zahl = anzeige(&ohne_nullen(zahl.trim()));
+        return if eigene.trim().is_empty() || eigene.trim() == "1" {
+            zahl
+        } else {
+            format!("{zahl} {}", crate::format::einheit_schoen(eigene.trim()))
+        };
+    }
     let ohne = einheit.trim().is_empty() || einheit.trim() == "1";
     let Ok(x) = protokoll::dezimalpunkt(text).trim().parse::<f64>() else {
         return anzeige(text);
@@ -317,6 +329,12 @@ fn kuerzer(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zahl_mit_eigener_einheit_ist_lesbar() {
+        assert_eq!(mit_einheit("210[GPa]", "Pa"), "210 GPa");
+        assert_eq!(mit_einheit("1.5[1]", ""), "1,5");
+    }
     use protokoll::{Gitterzelle, GroesseInfo, GroesseName};
 
     fn zeile(texte: &[Option<&str>]) -> Gitterzeile {
