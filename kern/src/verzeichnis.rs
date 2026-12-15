@@ -76,6 +76,16 @@ pub enum Ziel {
         /// Sein Name.
         name: String,
     },
+    /// Eine benannte Zeile eines Blocks mit mehreren Zeilen ([`crate::gruppe`]); als Block
+    /// heißt sie `Gruppe: Zeile`.
+    Zeile {
+        /// Wo die Gruppe festgelegt ist.
+        bereich: Sichtbereich,
+        /// Name der Gruppe.
+        gruppe: String,
+        /// Der Zeilenname.
+        name: String,
+    },
     /// Ein Teil.
     Teil {
         /// Wo es festgelegt ist.
@@ -159,6 +169,11 @@ fn element_in<'a, E: Ebene>(netz: &Modell<E>, ziel: &'a Ziel) -> Option<Element<
             .map(Element::Punkt),
         Ziel::Datenreihe { name, .. } => netz.datenreihe_id(name).map(Element::Datenreihe),
         Ziel::Baustein { name, .. } => Some(Element::Baustein(name)),
+        Ziel::Zeile { gruppe, name, .. } => netz
+            .bloecke()
+            .iter()
+            .find(|(_, b)| gefaltet(b.name()) == format!("{gruppe}: {name}"))
+            .map(|(id, _)| Element::Block(id)),
         Ziel::Wert { .. } | Ziel::Datei { .. } | Ziel::Frage { .. } | Ziel::Werkzeug { .. } => None,
     }
 }
@@ -173,6 +188,7 @@ impl Ziel {
             | Self::Auswahl { bereich, .. }
             | Self::Wert { bereich, .. }
             | Self::Block { bereich, .. }
+            | Self::Zeile { bereich, .. }
             | Self::Teil { bereich, .. }
             | Self::Werkzeug { bereich, .. } => Some(bereich),
             Self::Baustein { .. }
@@ -230,6 +246,13 @@ pub enum Bedeutung {
     /// Ein Block.
     Block {
         /// Ob er ein Nachweis ist: eine Zeile `block` mit `<=` oder `>=`.
+        nachweis: bool,
+    },
+    /// Eine benannte Zeile eines Blocks mit mehreren Zeilen.
+    Zeile {
+        /// Der Name der Gruppe, wie er im Text steht.
+        gruppe: String,
+        /// Ob die Zeile ein Nachweis ist (`<=`, `>=`).
         nachweis: bool,
     },
     /// Ein Teil.
@@ -312,6 +335,11 @@ pub(crate) enum Info {
         auswahl: usize,
     },
     Block {
+        nachweis: bool,
+    },
+    /// Eine benannte Zeile unter dem Kopf `gruppe` (Nummer seines Eintrags).
+    Zeile {
+        gruppe: usize,
         nachweis: bool,
     },
     /// Der Baustein, gefaltet und wie er dasteht.
@@ -855,6 +883,29 @@ impl Verzeichnis {
         Some(e)
     }
 
+    /// Legt die benannte Zeile `name` des Blocks mit mehreren Zeilen an, dessen Kopf der
+    /// Eintrag `gruppe` ist. Sie steht im Sichtbereich unter `Gruppe: Zeile` bei den
+    /// Blöcken; `stelle` ist die des Zeilennamens.
+    fn gruppenzeile(&mut self, gruppe: usize, name: &str, stelle: Stelle, nachweis: bool) {
+        let Some(kopf) = self.eintraege.get(gruppe) else {
+            return;
+        };
+        let (bereich, schluessel) = (
+            kopf.bereich,
+            format!("{}: {}", gefaltet(&kopf.name), gefaltet(name)),
+        );
+        let Some(b) = self.bereiche.get(bereich) else {
+            return;
+        };
+        if name.is_empty() || b.bloecke.contains_key(&schluessel) {
+            return;
+        }
+        let e = self.lege_an(bereich, name, stelle, Info::Zeile { gruppe, nachweis });
+        if let Some(b) = self.bereiche.get_mut(bereich) {
+            b.bloecke.insert(schluessel, e);
+        }
+    }
+
     /// Legt eine Zeile der Variantentabelle `choice` an: `name` ohne Anführungszeichen, `stelle`
     /// ist die des Namens, wie er dasteht (mit ihnen).
     fn wert(&mut self, auswahl: usize, name: &str, stelle: Stelle) {
@@ -924,6 +975,15 @@ impl Verzeichnis {
             },
             Info::Block { .. } => Ziel::Block {
                 bereich: sicht(),
+                name,
+            },
+            Info::Zeile { gruppe, .. } => Ziel::Zeile {
+                bereich: sicht(),
+                gruppe: self
+                    .eintraege
+                    .get(*gruppe)
+                    .map(|g| gefaltet(&g.name).into_owned())
+                    .unwrap_or_default(),
                 name,
             },
             Info::Teil { .. } => Ziel::Teil {
@@ -1012,6 +1072,8 @@ impl Verzeichnis {
         let wurzel = haupt.then_some(0);
         let mut aktuell = wurzel;
         let mut katalog = None;
+        // Der Eintrag des Kopfs `block Name:` ohne Inhalt, unter dem die Zeilen laufen.
+        let mut gruppenkopf: Option<usize> = None;
         let pfad = self.dateien.get(datei).cloned().unwrap_or_default();
         for (z, reihe) in gang(text) {
             match reihe {
@@ -1037,9 +1099,26 @@ impl Verzeichnis {
                     }
                     continue;
                 }
+                Some(Reihenart::Gruppe) => {
+                    if let Some(kopf) = gruppenkopf {
+                        let nachweis = z.inhalt.contains("<=") || z.inhalt.contains(">=");
+                        if nachweis
+                            && let Some(Info::Block { nachweis }) =
+                                self.eintraege.get_mut(kopf).map(|e| &mut e.info)
+                        {
+                            *nachweis = true;
+                        }
+                        if let Some((name, _)) = teile_einmal(z.inhalt, ':') {
+                            let name = name.trim();
+                            self.gruppenzeile(kopf, name, z.stelle(datei, name), nachweis);
+                        }
+                    }
+                    continue;
+                }
                 Some(_) => continue,
                 None => katalog = None,
             }
+            gruppenkopf = None;
             let wort = z.wort;
             if wort == FRAGE {
                 if haupt {
@@ -1147,7 +1226,8 @@ impl Verzeichnis {
                     };
                     let nachweis = wort == "block" && (nach.contains("<=") || nach.contains(">="));
                     let info = Info::Block { nachweis };
-                    self.benenne(bereich, name, z.stelle(datei, name), info);
+                    let e = self.benenne(bereich, name, z.stelle(datei, name), info);
+                    gruppenkopf = e.filter(|_| wort == "block" && nach.trim().is_empty());
                 }
                 w if Werkzeugart::von(w).is_some() => {
                     if let Some(art) = Werkzeugart::von(w) {
@@ -1455,6 +1535,33 @@ impl Verzeichnis {
             }
             Fragezeile::Nachweise(namen) => {
                 for name in namen {
+                    // `Gruppe: Zeile`: Der Kopf und, wenn sie einen Namen trägt, die Zeile.
+                    if let Some((gruppe, zeile)) = teile_einmal(name, ':')
+                        && let Some(kopf) = self.bereiche.first().and_then(|b| {
+                            b.bloecke
+                                .get(gefaltet(gruppe.trim()).as_ref())
+                                .copied()
+                                .filter(|e| {
+                                    matches!(
+                                        self.eintraege.get(*e).map(|e| &e.info),
+                                        Some(Info::Block { .. })
+                                    )
+                                })
+                        })
+                    {
+                        self.vermerke(kopf, z.stelle(0, gruppe.trim()));
+                        let schluessel =
+                            format!("{}: {}", gefaltet(gruppe.trim()), gefaltet(zeile.trim()));
+                        if let Some(e) = self
+                            .bereiche
+                            .first()
+                            .and_then(|b| b.bloecke.get(&schluessel))
+                            .copied()
+                        {
+                            self.vermerke(e, z.stelle(0, zeile.trim()));
+                        }
+                        continue;
+                    }
                     for (glied, e) in self.nachweisglieder(name) {
                         self.vermerke(e, z.stelle(0, glied));
                     }
@@ -1502,7 +1609,12 @@ impl Verzeichnis {
         let mut tabellenspalten: Vec<Option<usize>> = Vec::new();
         // Der Kopf (`faelle`, `stufen`), unter dem die Zeilen einer Frage gerade stehen.
         let mut tabelle: Option<Fragewort> = None;
+        // Der Eintrag des Kopfs `block Name:` ohne Inhalt, unter dem die Zeilen laufen.
+        let mut gruppenkopf: Option<usize> = None;
         for (z, reihe) in gang(text) {
+            if reihe != Some(Reihenart::Gruppe) {
+                gruppenkopf = None;
+            }
             match reihe {
                 Some(Reihenart::Katalog) => {
                     let (name, zellen) = crate::lesen::tabellenzeile(z.inhalt);
@@ -1541,8 +1653,27 @@ impl Verzeichnis {
                 Some(Reihenart::Gruppe) => {
                     // Die Zeile eines Blocks: `Name: Inhalt` oder nur der Inhalt.
                     let Some(bereich) = aktuell else { continue };
-                    let inhalt = crate::zeilenname::teile_einmal(z.inhalt, ':')
-                        .map_or(z.inhalt, |(_, nach)| nach.trim());
+                    let benannt = crate::zeilenname::teile_einmal(z.inhalt, ':');
+                    if let Some((name, _)) = benannt
+                        && let Some(kopf) = gruppenkopf
+                    {
+                        let name = name.trim();
+                        let e = self
+                            .eintraege
+                            .get(kopf)
+                            .and_then(|k| {
+                                self.bereiche.get(bereich)?.bloecke.get(&format!(
+                                    "{}: {}",
+                                    gefaltet(&k.name),
+                                    gefaltet(name)
+                                ))
+                            })
+                            .copied();
+                        if let Some(e) = e {
+                            self.vermerke(e, z.stelle(0, name));
+                        }
+                    }
+                    let inhalt = benannt.map_or(z.inhalt, |(_, nach)| nach.trim());
                     self.blockinhalt(bereich, &z, "block", inhalt);
                     continue;
                 }
@@ -1745,6 +1876,7 @@ impl Verzeichnis {
                         .and_then(|b| b.bloecke.get(gefaltet(name).as_ref()))
                         .copied();
                     fest(self, e, name);
+                    gruppenkopf = e.filter(|_| wort == "block" && nach.trim().is_empty());
                     if let Some(a) = self.blockinhalt(bereich, &z, wort, nach) {
                         auswahl = Some(a);
                     }
@@ -1881,6 +2013,14 @@ impl Verzeichnis {
                     .unwrap_or_default(),
             },
             Info::Block { nachweis } => Bedeutung::Block {
+                nachweis: *nachweis,
+            },
+            Info::Zeile { gruppe, nachweis } => Bedeutung::Zeile {
+                gruppe: self
+                    .eintraege
+                    .get(*gruppe)
+                    .map(|g| g.name.clone())
+                    .unwrap_or_default(),
                 nachweis: *nachweis,
             },
             Info::Teil { geschrieben, .. } => Bedeutung::Teil {

@@ -885,14 +885,28 @@ impl Verzeichnis {
                     .bloecke
                     .values()
                     .filter_map(|e| self.eintraege.get(*e))
-                    .filter(|e| matches!(e.info, Info::Block { nachweis: true }))
+                    .filter(|e| {
+                        matches!(
+                            e.info,
+                            Info::Block { nachweis: true } | Info::Zeile { nachweis: true, .. }
+                        )
+                    })
                     .collect();
+                // Eine Gruppe mit Nachweisen vor ihren Zeilen: Der Kopf steht zuerst.
                 eigene.sort_by_key(|e| (e.stelle.zeile, e.stelle.spalte));
                 for eintrag in eigene {
                     if liste.len() >= GRENZE_NACHWEISE {
                         return liste;
                     }
-                    liste.push(format!("{vor}{}", eintrag.name));
+                    let name = match eintrag.info {
+                        Info::Zeile { gruppe, .. } => format!(
+                            "{}: {}",
+                            self.eintraege.get(gruppe).map_or("", |g| g.name.as_str()),
+                            eintrag.name
+                        ),
+                        _ => eintrag.name.clone(),
+                    };
+                    liste.push(format!("{vor}{name}"));
                 }
                 for eintrag in b.folge.iter().filter_map(|e| self.eintraege.get(*e)) {
                     if naechste.len() < GRENZE_NACHWEISE
