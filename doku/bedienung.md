@@ -49,9 +49,11 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen vier Ansichten derselben D
 - **Varianten**: die Variantentabellen der Ebene (Werkstoffe, Formen, Normteile). Eine Zeile
   ist eine Variante, eine Zelle eine Zahl, eine Formel (`area(Rohr)`) oder die Zeile einer
   anderen Tabelle. **+ Variantentabelle** legt eine an, **+ Spalte** nimmt eine Größe oder eine
-  andere Tabelle als Spalte dazu (die Zellen einer Tabellenspalte sind Auswahllisten),
+  andere Tabelle als Spalte dazu (die Zellen einer Tabellenspalte sind Auswahllisten; eine
+  vorhandene Größe wandert mit ihrer Einheit, ihrem Bereich und ihrer Beschreibung in den
+  Kopf der Tabelle, denn der Kopf erklärt die Spalten),
   **aus Zwischenablage …** fügt einen Block aus Excel ein, mit Zeilennamen in der ersten
-  Spalte. Ein Doppelklick auf die Einheit im Spaltenkopf rechnet die Spalte um; Zeilen
+  Spalte. Ein Doppelklick auf die Einheit im Spaltenkopf rechnet die Spalte um (die Einheit im Kopf ist die der Größe); Zeilen
   ordnet man durch Ziehen am Namen. Die Spalte „braucht“ nennt je Zeile die Größen, die nur
   diese Variante verlangt. Im Bild der Ebene steht jede Tabelle als ein Knoten mit der Zeile
   des Arbeitspunkts; ein Doppelklick darauf öffnet den Reiter.

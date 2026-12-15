@@ -850,6 +850,55 @@ impl Verzeichnis {
     }
 
     /// Legt einen Namen im Sichtbereich an; `None`, wenn er leer oder schon vergeben ist.
+    /// Die Größen, die ein Stück des Kopfs einer Tabelle erklärt: jede Spalte mit `[Einheit]`.
+    fn kopfgroessen(&mut self, bereich: usize, datei: usize, z: &Zeile<'_>, spalten: &str) {
+        for eintrag in crate::lesen::kopfeintraege(spalten) {
+            let (name, einheit) = crate::lesen::tabellenspalte(eintrag);
+            if einheit.is_some() {
+                self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
+            }
+        }
+    }
+
+    /// Die Spalten eines Stücks vom Kopf einer Tabelle im zweiten Durchgang: Eine Größe ist
+    /// dort erklärt (ihr Name ist ein Vorkommen), eine Tabelle als Spalte ein Verweis.
+    /// `spalten` bekommt je Spalte die Tabelle, wenn sie eine ist.
+    fn kopfspalten(
+        &mut self,
+        bereich: usize,
+        z: &Zeile<'_>,
+        text: &str,
+        spalten: &mut Vec<Option<usize>>,
+    ) {
+        for eintrag in crate::lesen::kopfeintraege(text) {
+            let (name, einheit) = crate::lesen::tabellenspalte(eintrag);
+            let e = self
+                .bereiche
+                .get(bereich)
+                .and_then(|b| b.namen.get(gefaltet(name).as_ref()))
+                .copied();
+            if einheit.is_some() {
+                if let Some(e) = e {
+                    self.vermerke(e, z.stelle(0, name));
+                }
+                spalten.push(None);
+                continue;
+            }
+            let tabelle = e.filter(|e| {
+                matches!(
+                    self.eintraege.get(*e).map(|e| &e.info),
+                    Some(Info::Auswahl { .. })
+                )
+            });
+            match tabelle {
+                Some(e) => self.vermerke(e, z.stelle(0, name)),
+                // Ein Glied eines Anschlusses (`m.E`) oder eine Größe von anderswo.
+                None => self.formel(bereich, z, name),
+            }
+            spalten.push(tabelle);
+        }
+    }
+
     fn benenne(&mut self, bereich: usize, name: &str, stelle: Stelle, info: Info) -> Option<usize> {
         let g = gefaltet(name).into_owned();
         let b = self.bereiche.get(bereich)?;
@@ -1072,12 +1121,22 @@ impl Verzeichnis {
         let wurzel = haupt.then_some(0);
         let mut aktuell = wurzel;
         let mut katalog = None;
+        // Der Kopf der Tabelle bricht nach einem Komma um: In welchem Bereich die Zeilen
+        // darunter noch Spalten erklären.
+        let mut kopf_offen: Option<usize> = None;
         // Der Eintrag des Kopfs `block Name:` ohne Inhalt, unter dem die Zeilen laufen.
         let mut gruppenkopf: Option<usize> = None;
         let pfad = self.dateien.get(datei).cloned().unwrap_or_default();
         for (z, reihe) in gang(text) {
             match reihe {
                 Some(Reihenart::Katalog) => {
+                    if let Some(bereich) = kopf_offen {
+                        self.kopfgroessen(bereich, datei, &z, z.inhalt);
+                        if !z.inhalt.ends_with(',') {
+                            kopf_offen = None;
+                        }
+                        continue;
+                    }
                     if let Some(k) = katalog {
                         let name = crate::lesen::tabellenzeile(z.inhalt).0;
                         self.wert(k, ohne_anfuehrungszeichen(name), z.stelle(datei, name));
@@ -1208,6 +1267,11 @@ impl Verzeichnis {
                         continue;
                     };
                     katalog = Some(e);
+                    if let Some(spalten) = spalten {
+                        // Der Kopf erklärt seine Größen.
+                        self.kopfgroessen(bereich, datei, &z, spalten);
+                        kopf_offen = z.inhalt.ends_with(',').then_some(bereich);
+                    }
                 }
                 "part" => {
                     let Some((name, nach)) = z.benannt() else {
@@ -1607,6 +1671,8 @@ impl Verzeichnis {
         let mut auswahl: Option<usize> = None;
         // Je Spalte der Tabelle darüber: die Tabelle, wenn die Spalte eine ist.
         let mut tabellenspalten: Vec<Option<usize>> = Vec::new();
+        // Der Kopf der Tabelle bricht nach einem Komma um.
+        let mut kopf_offen = false;
         // Der Kopf (`faelle`, `stufen`), unter dem die Zeilen einer Frage gerade stehen.
         let mut tabelle: Option<Fragewort> = None;
         // Der Eintrag des Kopfs `block Name:` ohne Inhalt, unter dem die Zeilen laufen.
@@ -1617,6 +1683,13 @@ impl Verzeichnis {
             }
             match reihe {
                 Some(Reihenart::Katalog) => {
+                    if kopf_offen {
+                        if let Some(bereich) = aktuell {
+                            self.kopfspalten(bereich, &z, z.inhalt, &mut tabellenspalten);
+                        }
+                        kopf_offen = z.inhalt.ends_with(',');
+                        continue;
+                    }
                     let (name, zellen) = crate::lesen::tabellenzeile(z.inhalt);
                     if let Some(k) = auswahl
                         && let Some(w) = self.wert_im_text(k, name)
@@ -1852,18 +1925,10 @@ impl Verzeichnis {
                     fest(self, e, name);
                     auswahl = e;
                     tabellenspalten.clear();
+                    kopf_offen = false;
                     if let Some(spalten) = spalten {
-                        self.formel(bereich, &z, spalten);
-                        for spalte in crate::lesen::zellen_von(spalten) {
-                            let e =
-                                name_in(self, crate::lesen::tabellenspalte(spalte).0).filter(|e| {
-                                    matches!(
-                                        self.eintraege.get(*e).map(|e| &e.info),
-                                        Some(Info::Auswahl { .. })
-                                    )
-                                });
-                            tabellenspalten.push(e);
-                        }
+                        self.kopfspalten(bereich, &z, spalten, &mut tabellenspalten);
+                        kopf_offen = z.inhalt.ends_with(',');
                     }
                 }
                 "block" | "cases" | "steps" | "curve" => {

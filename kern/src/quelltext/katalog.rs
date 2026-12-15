@@ -136,8 +136,13 @@ struct Tabelle {
     name: String,
     /// Byte hinter dem Doppelpunkt des Kopfs; ohne Spalten hinter dem Namen.
     nach_doppelpunkt: usize,
-    /// Die Spalten im Kopf, je mit einer Einheit, wenn eine dasteht.
+    /// Die Spalten im Kopf, je mit ihrer Einheit, Beschreibung und was sonst dahinter steht.
     kopf: Vec<Bytes>,
+    /// Bytes des Texts der Spalten im Kopf, vom ersten Eintrag bis hinter den letzten, über
+    /// die Zeilen eines umbrochenen Kopfs.
+    kopftext: Bytes,
+    /// Wie viele Zeilen des Texts (ab der ersten mit Inhalt) der Kopf einnimmt.
+    kopfzeilen: usize,
     /// Die Zeilen unter dem Kopf.
     reihen: Vec<Reihe>,
     /// Je Zeile des Texts ihre Bytes mit Zeilenende und ob sie nur ein Kommentar ist.
@@ -164,6 +169,17 @@ fn liste(ganz: &str, text: &str) -> Option<Vec<Bytes>> {
         .collect()
 }
 
+/// Die Einträge im Kopf einer Tabelle als Bytes: der Text der Spalten in `bytes`.
+fn kopfliste(ganz: &str, (von, bis): Bytes) -> Option<Vec<Bytes>> {
+    let text = ganz.get(von..bis)?;
+    Some(
+        crate::lesen::kopfeintraege(text)
+            .into_iter()
+            .map(|e| spanne(ganz, e))
+            .collect(),
+    )
+}
+
 impl Tabelle {
     /// Zerlegt den Text eines Stücks `variants`. `None`, wenn eine Zeile nicht
     /// `name: wert, ...` (ohne Spalten: `name`) ist, ein Eintrag leer ist oder eine Zeile
@@ -172,6 +188,8 @@ impl Tabelle {
         let mut tabelle: Option<Self> = None;
         let mut zeilen = Vec::new();
         let mut von = 0;
+        // Der Kopf bricht nach einem Komma um: Die Zeilen dazu gehören zu ihm.
+        let mut kopf_offen = false;
         for zeile in text.split_inclusive('\n') {
             let bytes = (von, von + zeile.len());
             von = bytes.1;
@@ -179,6 +197,14 @@ impl Tabelle {
             let inhalt = ohne_kommentar(ohne_ende).trim();
             zeilen.push((bytes, inhalt.is_empty() && !ohne_ende.trim().is_empty()));
             if inhalt.is_empty() {
+                continue;
+            }
+            if kopf_offen && let Some(tabelle) = &mut tabelle {
+                let bis = spanne(text, inhalt).1;
+                tabelle.kopftext.1 = bis;
+                tabelle.kopf = kopfliste(text, tabelle.kopftext)?;
+                tabelle.kopfzeilen += 1;
+                kopf_offen = inhalt.ends_with(',');
                 continue;
             }
             let Some(tabelle) = &mut tabelle else {
@@ -192,12 +218,15 @@ impl Tabelle {
                         None => spanne(text, name).1,
                     },
                     kopf: match nach {
-                        Some(nach) => liste(text, nach)?,
+                        Some(nach) => kopfliste(text, spanne(text, nach))?,
                         None => Vec::new(),
                     },
+                    kopftext: nach.map_or((0, 0), |nach| spanne(text, nach)),
+                    kopfzeilen: 1,
                     reihen: Vec::new(),
                     zeilen: Vec::new(),
                 });
+                kopf_offen = nach.is_some() && inhalt.ends_with(',');
                 continue;
             };
             let (name, werte) = match crate::lesen::tabellenzeile(inhalt) {
@@ -456,7 +485,101 @@ struct OhneZeile {
     texte: Vec<(usize, String)>,
 }
 
+/// Die Größen, die der Kopf einer Tabelle erklärt (Einträge mit Einheit), je als gefalteter
+/// Name und Text einer gedachten `quantity`-Zeile.
+pub(super) fn kopfgroessen(text: &str) -> Vec<(String, String)> {
+    let Some(tabelle) = Tabelle::lies(text) else {
+        return Vec::new();
+    };
+    tabelle
+        .kopf
+        .iter()
+        .filter_map(|&(von, bis)| text.get(von..bis))
+        .filter(|e| crate::lesen::tabellenspalte(e).1.is_some())
+        .map(|e| {
+            (
+                gefaltet(crate::lesen::tabellenspalte(e).0).into_owned(),
+                format!("quantity {e}"),
+            )
+        })
+        .collect()
+}
+
 impl Quelltext {
+    /// Der Text der Zeile `quantity …` der Größe `name`: ihre eigene Zeile oder, wenn der Kopf
+    /// einer Tabelle sie erklärt, der Eintrag im Kopf mit dem Wort davor.
+    #[must_use]
+    pub fn groessentext(&self, name: &str, baustein: Option<&str>) -> Option<String> {
+        if let Some(platz) = self.finde(Elementart::Groesse, name, baustein) {
+            return self.stueck(platz).map(|s| s.text().to_owned());
+        }
+        let platz = self.tabelle_der_groesse(name, baustein)?;
+        let text = self.stueck(platz)?.text();
+        let name = gefaltet(name.trim());
+        kopfgroessen(text)
+            .into_iter()
+            .find(|(n, _)| *n == name.as_ref())
+            .map(|(_, t)| t)
+    }
+
+    /// Ersetzt den Eintrag der Größe `name` im Kopf ihrer Tabelle durch `eintrag`
+    /// (`name [Einheit] Bereich "Beschreibung"`, ohne das Wort `quantity`) und gibt den Platz
+    /// der Tabelle. Die Zellen bleiben, wie sie stehen.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::UnbekannterName`], wenn kein Kopf die Größe erklärt;
+    /// [`Aenderungsfehler::KatalogUnlesbar`] für einen Eintrag ohne Einheit oder mit Zeilenumbruch.
+    pub fn ersetze_kopfgroesse(
+        &mut self,
+        ebene: Option<&str>,
+        name: &str,
+        eintrag: &str,
+    ) -> Result<Platz, Aenderungsfehler> {
+        let unbekannt = || Aenderungsfehler::UnbekannterName {
+            name: name.trim().to_owned(),
+        };
+        let platz = self
+            .tabelle_der_groesse(name, ebene)
+            .ok_or_else(unbekannt)?;
+        let tabellenname = self
+            .stuecke
+            .get(platz.0)
+            .and_then(|s| s.schluessel())
+            .map(|k| k.name.clone())
+            .ok_or_else(unbekannt)?;
+        let gefunden = self.katalog(ebene, &tabellenname)?;
+        let eintrag = eintrag.trim();
+        if crate::lesen::tabellenspalte(eintrag).1.is_none() || eintrag.contains(['\n', '\r']) {
+            return Err(gefunden.unlesbar());
+        }
+        let nr = gefunden
+            .tabelle
+            .im_kopf(&gefunden.text, &gefaltet(name.trim()))
+            .ok_or_else(unbekannt)?;
+        let &(von, bis) = gefunden
+            .tabelle
+            .kopf
+            .get(nr)
+            .ok_or_else(|| gefunden.unlesbar())?;
+        self.setze_katalog(&gefunden, &ersetzt(&gefunden.text, von, bis, eintrag))?;
+        Ok(gefunden.platz)
+    }
+
+    /// Der Platz der Tabelle, in deren Kopf die Größe `name` erklärt ist (`variants T: name [E]`).
+    #[must_use]
+    pub fn tabelle_der_groesse(&self, name: &str, baustein: Option<&str>) -> Option<Platz> {
+        let name = gefaltet(name.trim());
+        let baustein = baustein.map(|b| gefaltet(b.trim()));
+        self.stuecke
+            .iter()
+            .position(|s| {
+                s.schluessel().is_some_and(|k| {
+                    k.art == Elementart::Katalog && k.baustein.as_deref() == baustein.as_deref()
+                }) && Tabelle::lies(&s.text).is_some_and(|t| t.im_kopf(&s.text, &name).is_some())
+            })
+            .map(Platz)
+    }
+
     /// Sucht den Katalog oder die Auswahl `name` der Ebene und zerlegt den Text.
     fn katalog(&self, ebene: Option<&str>, name: &str) -> Result<Gefunden, Aenderungsfehler> {
         let ebene = self.ebene(ebene)?.map(|(baustein, _)| baustein);
@@ -1033,23 +1156,52 @@ impl Quelltext {
         let gefunden = self.katalog(ebene, katalog)?;
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
         let groesse = groesse.trim();
-        // Eine Spalte ist eine Größe oder eine andere Tabelle der Ebene.
+        // Der Name der neuen Spalte: Mit `[Einheit]` erklärt der Kopf eine neue Größe.
+        let (name, einheit) = crate::lesen::tabellenspalte(groesse);
+        let neu_erklaert = einheit.is_some();
+        // Eine Spalte ist eine neue Größe, eine Größe der Ebene (ihre Zeile wandert in den
+        // Kopf) oder eine andere Tabelle der Ebene.
         let ebene_ = gefunden.ebene.as_deref();
-        let ist_tabelle = gefaltet(groesse) != gefaltet(&tabelle.name)
+        let ist_tabelle = !neu_erklaert
+            && gefaltet(name) != gefaltet(&tabelle.name)
             && [Elementart::Auswahl, Elementart::Katalog]
                 .into_iter()
-                .any(|art| self.finde(art, groesse, ebene_).is_some());
-        if self.finde(Elementart::Groesse, groesse, ebene_).is_none() && !ist_tabelle {
-            return Err(Aenderungsfehler::UnbekannterName {
-                name: groesse.to_owned(),
-            });
-        }
-        if tabelle.im_kopf(text, &gefaltet(groesse)).is_some() {
+                .any(|art| self.finde(art, name, ebene_).is_some());
+        let alte_zeile = (!neu_erklaert && !ist_tabelle)
+            .then(|| self.finde(Elementart::Groesse, name, ebene_))
+            .flatten();
+        if tabelle.im_kopf(text, &gefaltet(name)).is_some()
+            || (neu_erklaert && self.finde(Elementart::Groesse, name, ebene_).is_some())
+        {
             return Err(Aenderungsfehler::SpalteVergeben {
                 katalog: tabelle.name.clone(),
-                groesse: groesse.to_owned(),
+                groesse: name.to_owned(),
             });
         }
+        if !neu_erklaert && !ist_tabelle && alte_zeile.is_none() {
+            return Err(Aenderungsfehler::UnbekannterName {
+                name: name.to_owned(),
+            });
+        }
+        // Die Zeile `quantity …` einer vorhandenen Größe ist der neue Eintrag im Kopf.
+        let eintrag = match alte_zeile {
+            Some(platz) => {
+                let zeile = self
+                    .stuecke
+                    .get(platz.0)
+                    .map(|s| ohne_kommentar(s.text.lines().next().unwrap_or_default()).trim())
+                    .unwrap_or_default();
+                let (wort, rest) = erstes_wort(zeile);
+                let ist_groesse = wort == "quantity"
+                    && crate::lesen::formel_der_groessenzeile(rest).is_none()
+                    && crate::lesen::tabellenspalte(rest).1.is_some();
+                if !ist_groesse {
+                    return Err(gefunden.unlesbar());
+                }
+                crate::formatieren::kopfeintrag(rest)
+            }
+            None => groesse.to_owned(),
+        };
         gefunden.pruefe_werte(werte, tabelle.reihen.len())?;
         // Von hinten nach vorn, damit die Bytes davor gelten.
         let mut neu = text.clone();
@@ -1068,9 +1220,16 @@ impl Quelltext {
             None => (tabelle.nach_doppelpunkt, " "),
         };
         let davor = format!("{doppelpunkt}{davor}");
-        neu.insert_str(stelle, &format!("{davor}{groesse}"));
+        neu.insert_str(stelle, &format!("{davor}{eintrag}"));
         self.setze_katalog(&gefunden, &neu)?;
-        Ok(gefunden.platz)
+        if alte_zeile.is_some()
+            && let Some(platz) = self.finde(Elementart::Groesse, name, ebene_)
+        {
+            self.entferne(platz)?;
+        }
+        Ok(self
+            .finde(Elementart::Katalog, katalog, ebene_)
+            .unwrap_or(gefunden.platz))
     }
 
     /// Nimmt die Spalte `quantity` mit ihren Werten aus der Tabelle; die Größe selbst
@@ -1092,6 +1251,20 @@ impl Quelltext {
         gefunden.als_katalog()?;
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
         let k = gefunden.spalte(groesse)?;
+        // Die Größe bleibt: Ihr Eintrag im Kopf wird eine eigene Zeile `quantity`, sonst
+        // fehlte sie dort, wo sie gebraucht wird. Eine Spalte, die eine Tabelle ist, hat
+        // keine.
+        let eintrag = tabelle
+            .kopf
+            .get(k)
+            .and_then(|&(von, bis)| text.get(von..bis))
+            .filter(|e| crate::lesen::tabellenspalte(e).1.is_some())
+            .map(crate::formatieren::kopfeintrag);
+        let einzug: String = text
+            .lines()
+            .find(|z| !ohne_kommentar(z).trim().is_empty())
+            .map(|z| z.chars().take_while(|c| c.is_whitespace()).collect())
+            .unwrap_or_default();
         // Von hinten nach vorn, damit die Bytes davor gelten.
         let mut neu = text.clone();
         if tabelle.kopf.len() == 1 {
@@ -1110,6 +1283,7 @@ impl Quelltext {
                 .ok_or_else(|| gefunden.unlesbar())?;
             neu.replace_range(doppelpunkt..kopf_bis, "");
             self.setze_katalog(&gefunden, &neu)?;
+            self.groesse_als_zeile(gefunden.platz, &einzug, eintrag.as_deref())?;
             return Ok(gefunden.platz);
         }
         for reihe in tabelle.reihen.iter().rev() {
@@ -1119,6 +1293,33 @@ impl Quelltext {
         neu = ohne_eintrag(&neu, &tabelle.kopf, k, tabelle.nach_doppelpunkt)
             .ok_or_else(|| gefunden.unlesbar())?;
         self.setze_katalog(&gefunden, &neu)?;
+        self.groesse_als_zeile(gefunden.platz, &einzug, eintrag.as_deref())?;
         Ok(gefunden.platz)
+    }
+
+    /// Legt vor dem Element an `platz` die Zeile `quantity <eintrag>` an, wenn es einen
+    /// Eintrag gibt.
+    fn groesse_als_zeile(
+        &mut self,
+        platz: Platz,
+        einzug: &str,
+        eintrag: Option<&str>,
+    ) -> Result<(), Aenderungsfehler> {
+        let Some(eintrag) = eintrag else {
+            return Ok(());
+        };
+        // Vor die Tabelle, wie die Größen sonst vor ihrem Gebrauch stehen.
+        let ort = (0..platz.0)
+            .rev()
+            .find(|&i| {
+                self.stuecke
+                    .get(i)
+                    .is_some_and(|s| s.schluessel().is_some_and(|k| k.art != Elementart::Ende))
+            })
+            .map_or(platz, Platz);
+        self.fuege_ein(
+            crate::quelltext::Einfuegeort::Nach(ort),
+            &format!("{einzug}quantity {eintrag}"),
+        )
     }
 }

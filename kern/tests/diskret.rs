@@ -69,12 +69,17 @@ fn abnahme_1_lesen() {
     let modell = lies_modell(
         "quantity n [1] 1..8 integer \"Zahl\"\n\
          quantity m [m] from 0.002, 0.0025, 0.003 \"Modul\"\n\
-         quantity s [Pa] 0..\nquantity p [1] 0..\n\
-         variants Qualitaet\n    Q8\n    Q10\n    Q12\n\
-         variants Werkstoff: s, p\n\
+         \n\
+         \n\
+         variants Qualitaet\n\
+         \x20   Q8\n\
+         \x20   Q10\n\
+         \x20   Q12\n\
+         variants Werkstoff: s [Pa] 0.., p [1] 0..\n\
          \x20 S235: 235e6, 1.0\n\
          \x20 S355: 355e6, 2*0.575\n\
-         point P: Qualitaet = Q10, Werkstoff = S355, n = 3\n",
+         point P: Qualitaet = Q10, Werkstoff = S355, n = 3\n\
+",
     )
     .unwrap();
     let n = modell.groesse(id(&modell, "n")).unwrap();
@@ -154,7 +159,7 @@ fn abnahme_1_lesefehler() {
             zeile: "Q8".into()
         }
     );
-    let fehler = lies_modell("quantity s [1] 0..\nvariants W: s\n  A: 1\n  A: 2\n").unwrap_err();
+    let fehler = lies_modell("\nvariants W: s [1] 0..\n  A: 1\n  A: 2\n").unwrap_err();
     assert_eq!(
         fehler.stelle.zeile, 4,
         "der Fehler gehört zur doppelten Zeile"
@@ -166,10 +171,8 @@ fn abnahme_1_lesefehler() {
             zeile: "A".into()
         })
     );
-    let fehler = lies_modell(
-        "quantity s [1] 0..\nquantity p [1] 0..\nvariants W: s, p\n  A: 1, 2\n  B: 3\n",
-    )
-    .unwrap_err();
+    let fehler =
+        lies_modell("\n\nvariants W: s [1] 0.., p [1] 0..\n  A: 1, 2\n  B: 3\n").unwrap_err();
     assert_eq!(fehler.stelle.zeile, 5);
     assert_eq!(
         fehler.ursache,
@@ -181,7 +184,7 @@ fn abnahme_1_lesefehler() {
         })
     );
     assert_eq!(
-        modell_fehler("quantity s [1] 0..\nvariants W: s\nblock X: s = 1\n"),
+        modell_fehler("\nvariants W: s [1] 0..\nblock X: s = 1\n"),
         ModellFehler::AuswahlOhneZeile { name: "W".into() }
     );
     assert_eq!(
@@ -498,7 +501,7 @@ fn abnahme_7_rechengang_fuer_die_wahl() {
         &Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap()),
     )
     .unwrap();
-    relativ(l.wert(sig_y).unwrap(), 235e6, 1e-15, "sig_y");
+    relativ(l.wert(sig_y).unwrap(), 235.0, 1e-15, "sig_y");
     let gang = Rechengang::aus(&l);
     let Some(Schritt::Formel {
         ausdruck,
@@ -508,7 +511,7 @@ fn abnahme_7_rechengang_fuer_die_wahl() {
     else {
         panic!("kein Formelschritt: {:?}", gang.schritt(sig_y));
     };
-    assert_eq!(ausdruck, &wirknetz_kern::Ausdruck::Zahl(235e6));
+    assert_eq!(ausdruck, &wirknetz_kern::Ausdruck::Zahl(235.0));
     assert_eq!(
         gueltigkeit,
         &Gueltigkeit::FuerDieWahl {
@@ -521,7 +524,7 @@ fn abnahme_7_rechengang_fuer_die_wahl() {
     );
     let text = gang.text(&f);
     assert!(
-        text.contains("sig_y = 235000000 (für die Wahl S235 (Werkstoff))"),
+        text.contains("sig_y = 235 (für die Wahl S235 (Werkstoff))"),
         "{text}"
     );
 }
@@ -529,8 +532,15 @@ fn abnahme_7_rechengang_fuer_die_wahl() {
 #[test]
 fn eingesetzte_formel_erbt_die_wahl() {
     let modell = lies_modell(
-        "quantity x [1] 0..\nquantity k [1] 0..\nquantity y [1] 0..\nblock Y: y = k*x^2\n\
-         variants Sorte: k\n  A: 2\n  B: 3\npoint P: Sorte = B\n",
+        "quantity x [1] 0..\n\
+         \n\
+         quantity y [1] 0..\n\
+         block Y: y = k*x^2\n\
+         variants Sorte: k [1] 0..\n\
+         \x20 A: 2\n\
+         \x20 B: 3\n\
+         point P: Sorte = B\n\
+",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -717,10 +727,16 @@ fn abnahme_6_katalogspalte_bekannt_und_wahl_fehlt() {
 // Abnahme 8: Bausteine
 
 const TRAEGER: &str = "component Traeger\n\
-port M [N*m] 0..\nport W [m^3] 0..\nquantity sig_y [Pa] 0..\nquantity eta [1] 0..\n\
-variants Werkstoff: sig_y\n  S235: 235e6\n  S355: 355e6\n\
+port M [N*m] 0..\n\
+port W [m^3] 0..\n\
+\n\
+quantity eta [1] 0..\n\
+variants Werkstoff: sig_y [Pa] 0..\n\
+\x20 S235: 235e6\n\
+\x20 S355: 355e6\n\
 block Auslastung: eta = M/(W*sig_y)\n\
-end\n";
+end\n\
+";
 
 #[test]
 fn abnahme_8_baustein_mit_katalog() {

@@ -479,13 +479,12 @@ fn neue_datei_anlegen() {
 }
 
 const LAGER: &str = "quantity F     [N] 0.. \"Last\"
-quantity C     [N] 0.. \"Tragzahl\"
 quantity L     [1] 0.. \"Lebensdauer\"
 quantity L_min [1] 0.. \"Geforderte Lebensdauer\"
 block Lebensdauer: L = (C/F)^3
 block Nachweis Lebensdauer: L >= L_min
 
-variants Lager: C
+variants Lager: C [N] 0.. \"Tragzahl\"
     \"L1\": 1000
     \"L2\": 2000
     \"L3\": 3000

@@ -333,6 +333,7 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
                     }
                     Korrektur::ErsetzeAlle { .. }
                     | Korrektur::Anlegen { .. }
+                    | Korrektur::Aendere { .. }
                     | Korrektur::ZeileEntfernen { .. } => {
                         panic!("nichts anzulegen")
                     }

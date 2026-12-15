@@ -142,6 +142,10 @@ impl<E: Ebene> Modell<E> {
                 {
                     return None;
                 }
+                // Der Kopf einer Variantentabelle erklärt ihre Spalten.
+                if self.ist_spalte(id) {
+                    return None;
+                }
                 self.schreibe_groesse(id)
             }
             Element::Block(id) => {
@@ -156,32 +160,7 @@ impl<E: Ebene> Modell<E> {
                 self.schreibe_block(&block.name, &block.inhalt)
             }
             Element::Auswahl(id) => self.schreibe_auswahl(id),
-            Element::Punkt(i) => {
-                let punkt = self.punkte.get(i)?;
-                let mut eintraege: Vec<String> = punkt
-                    .werte
-                    .iter()
-                    .map(|(g, w)| {
-                        let wert = zahl(*w);
-                        let wert = match self.groessen.get(*g) {
-                            Some(groesse) => {
-                                crate::wertangabe::mit_einheit(&wert, groesse.einheit())
-                            }
-                            None => wert,
-                        };
-                        format!("{} = {wert}", self.groessenname(*g))
-                    })
-                    .collect();
-                for (a, zeile) in &punkt.wahlen {
-                    let auswahl = self.auswahlen.get(*a)?;
-                    eintraege.push(format!(
-                        "{} = {}",
-                        auswahl.name,
-                        geschrieben(auswahl.zeilen.get(*zeile)?)
-                    ));
-                }
-                Some(format!("point {}: {}", punkt.name, eintraege.join(", ")))
-            }
+            Element::Punkt(i) => self.schreibe_punkt(i),
             Element::Datenreihe(id) => {
                 let reihe = self.datenreihen.get(id)?;
                 let mut text = format!("data {}: {}", reihe.name, self.namen(&reihe.spalten));
@@ -230,6 +209,32 @@ impl<E: Ebene> Modell<E> {
             Element::Gruppe(id) => self.schreibe_gruppe(id),
             Element::Baustein(_) => None,
         }
+    }
+
+    /// Der Punkt `i` als Zeile `point Name: Größe = Wert, …`.
+    fn schreibe_punkt(&self, i: usize) -> Option<String> {
+        let punkt = self.punkte.get(i)?;
+        let mut eintraege: Vec<String> = punkt
+            .werte
+            .iter()
+            .map(|(g, w)| {
+                let wert = zahl(*w);
+                let wert = match self.groessen.get(*g) {
+                    Some(groesse) => crate::wertangabe::mit_einheit(&wert, groesse.einheit()),
+                    None => wert,
+                };
+                format!("{} = {wert}", self.groessenname(*g))
+            })
+            .collect();
+        for (a, zeile) in &punkt.wahlen {
+            let auswahl = self.auswahlen.get(*a)?;
+            eintraege.push(format!(
+                "{} = {}",
+                auswahl.name,
+                geschrieben(auswahl.zeilen.get(*zeile)?)
+            ));
+        }
+        Some(format!("point {}: {}", punkt.name, eintraege.join(", ")))
     }
 
     /// Ein Block mit mehreren Zeilen: der Kopf und je Zeile ihr Name und ihr Inhalt.
@@ -421,6 +426,13 @@ impl<E: Ebene> Modell<E> {
         Some(text)
     }
 
+    /// Ob die Größe Spalte einer Variantentabelle ist.
+    pub(crate) fn ist_spalte(&self, id: GroesseId<E>) -> bool {
+        self.kataloge
+            .iter()
+            .any(|k| k.spalten.iter().any(|(g, _)| *g == id))
+    }
+
     fn schreibe_auswahl(&self, id: AuswahlId<E>) -> Option<String> {
         let auswahl = self.auswahlen.get(id)?;
         if auswahl.name.contains('.') {
@@ -468,11 +480,16 @@ impl<E: Ebene> Modell<E> {
         for spalte in &spalten {
             kopf.push(match spalte {
                 Spaltenart::Groesse(k) => {
+                    // Der Kopf erklärt die Größe wie eine `quantity`-Zeile, in der Einheit,
+                    // in der die Zellen stehen.
                     let katalog = katalog?;
-                    let name = self.groessen.get(katalog.spalten.get(*k)?.0)?.name.as_str();
-                    katalog
-                        .spalteneinheit(*k)
-                        .map_or_else(|| name.to_owned(), |e| format!("{name} [{e}]"))
+                    let mut groesse = self.groessen.get(katalog.spalten.get(*k)?.0)?.clone();
+                    if let Some(einheit) = katalog.spalteneinheit(*k) {
+                        einheit.clone_into(&mut groesse.einheit);
+                    }
+                    groesse_text(&groesse)
+                        .split_once(' ')
+                        .map(|(_, rest)| rest.to_owned())?
                 }
                 Spaltenart::Tabelle(kette) => self.auswahlen.get(kette.innen)?.name.clone(),
             });

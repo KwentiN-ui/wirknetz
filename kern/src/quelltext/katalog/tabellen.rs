@@ -21,6 +21,9 @@ pub struct Kopfspalte {
     pub einheit: Option<String>,
     /// Stelle des ganzen Eintrags im Kopf.
     pub stelle: Stelle,
+    /// Der ganze Eintrag, wie er dasteht: `E [GPa] 0.. "Elastizitätsmodul"`. Hinter Name
+    /// und Einheit stehen Bereich und Beschreibung der Größe.
+    pub eintrag: String,
 }
 
 /// Eine Zelle einer Variantentabelle, wie sie dasteht.
@@ -148,6 +151,7 @@ impl Quelltext {
                         name: name.to_owned(),
                         einheit: einheit.map(ToOwned::to_owned),
                         stelle: orte.stelle(b),
+                        eintrag: eintrag.to_owned(),
                     }
                 })
                 .collect();
@@ -212,10 +216,14 @@ impl Quelltext {
             .ok_or_else(|| gefunden.unlesbar())?;
         let eintrag = gefunden.text.get(von..bis).unwrap_or_default();
         let name = crate::lesen::tabellenspalte(eintrag).0;
-        let neu = match einheit {
-            Some(e) => format!("{name} [{e}]"),
-            None => name.to_owned(),
+        // Der Kopf erklärt die Größe: Ohne Einheit wäre der Eintrag keine Größe mehr.
+        let Some(einheit) = einheit else {
+            return Err(gefunden.unlesbar());
         };
+        // Nur die Einheit tauscht; Bereich und Beschreibung dahinter bleiben.
+        let nach = eintrag.get(name.len()..).unwrap_or_default();
+        let hinten = nach.split_once(']').map_or(nach, |(_, h)| h);
+        let neu = format!("{name} [{einheit}]{hinten}");
         self.setze_katalog(&gefunden, &ersetzt(&gefunden.text, von, bis, &neu))?;
         Ok(gefunden.platz)
     }
