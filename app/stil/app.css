@@ -857,14 +857,16 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .vergleich-tabelle tr.knoepfe button { display: inline-block; margin: 0.15rem 0.15rem 0 0; }
 /* V4 Nachzug: Die Variantentabelle nimmt den freien Platz des Antwortbereichs (bei
    zugeklapptem Bild bis zum Verlauf); der Trenner zum Bild stellt ihn weiter ein. Reicht
-   der Platz nicht, bleibt die Liste mindestens 10rem hoch und der Antwortbereich rollt. */
+   der Platz nicht, bleibt die Liste mindestens vier Zeilen hoch und der Antwortbereich rollt. */
 .fragen-mitte:not(.gezogen) .fragen-antwort:has(.antwortvarianten) { flex: 1 1 55%; max-height: none; }
 .fragen-mitte:has(.frage-bild.zu) .fragen-antwort { flex: 1 1 0; max-height: none; }
 .fragen-antwort:has(.antwortvarianten) { display: flex; flex-direction: column; }
 .fragen-antwort > .antwort:has(> .antwortvarianten) { flex: 1 0 auto; display: flex; flex-direction: column; }
 .antwortvarianten { flex: 1 0 auto; display: flex; flex-direction: column; }
-.antwortvarianten > .vt { flex: 1 1 0; display: flex; flex-direction: column; min-height: 12rem; }
-.antwortvarianten .vt-liste { flex: 1 1 0; min-height: 10rem; max-height: none; }
+/* Bei knappem Platz gibt die Tabelle ab (bis vier Zeilen), damit die Ergebniskarten darunter
+   sichtbar bleiben. */
+.antwortvarianten > .vt { flex: 1 1 0; display: flex; flex-direction: column; min-height: calc(104px + 2.8rem); }
+.antwortvarianten .vt-liste { flex: 1 1 0; min-height: 104px; max-height: none; }
 .woran { margin: 0.4rem 0 0; }
 /* Was Zeilen ohne Lösung brauchen, einmal über ihnen. */
 .vt-bedarf { height: 32px; display: flex; align-items: center; gap: 0.5rem; padding: 0 0.4rem 0 2.9rem; border-bottom: 1px solid var(--linie-leise); white-space: nowrap; }
