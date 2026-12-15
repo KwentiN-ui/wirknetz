@@ -368,6 +368,26 @@ impl Verzeichnis {
         })
     }
 
+    /// Das Paar an der Stelle (`E = aussen`) durch die Bindung der Tabelle `tabelle` des
+    /// Bausteins an eine gleichnamige Tabelle außen ersetzen; `None`, wenn es außen keine
+    /// gibt.
+    pub(super) fn tabelle_binden(&self, s: Stelle, tabelle: &str) -> Option<Korrektur> {
+        let gefaltet_name = crate::gefaltet(tabelle);
+        let gibt_es = self.eintraege.iter().any(|e| {
+            matches!(e.info, crate::verzeichnis::Info::Auswahl { .. })
+                && crate::gefaltet(&e.name) == gefaltet_name
+                && self
+                    .bereiche
+                    .get(e.bereich)
+                    .is_some_and(|b| b.sicht.baustein.is_none())
+        });
+        gibt_es.then(|| Korrektur::Ersetze {
+            art: Ersetzungsart::TabelleBinden,
+            stelle: s,
+            text: format!("{tabelle} = {tabelle}"),
+        })
+    }
+
     /// Das Glied an der Stelle durch `neu` ersetzen.
     pub(super) fn glied_ersetzen(&self, s: Stelle, neu: String) -> Option<Korrektur> {
         let ((von, bis), _) = self.glied_an(s)?;

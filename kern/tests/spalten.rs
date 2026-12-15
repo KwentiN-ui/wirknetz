@@ -12,7 +12,8 @@ use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::korrektur::{Ersetzungsart, Korrektur};
 use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::{
-    Fragehindernis, Hinweis, LeseFehler, LeseUrsache, Zellenart, lies_modell, lies_modell_alles,
+    BausteinFehler, Fragehindernis, Hinweis, LeseFehler, LeseUrsache, Zellenart, lies_modell,
+    lies_modell_alles,
 };
 
 /// Eine Zahlspalte (`Re`), eine Formelspalte (`A`) und eine freie Größe `s`.
@@ -196,9 +197,10 @@ fn range_optimize_und_uncertain_einer_spaltengroesse() {
     for (zeile, wort) in [
         ("range Re = 200..400[MPa]", "range"),
         ("uncertain Re = 200..400[MPa]", "uncertain"),
+        ("optimize Re 200..400[MPa]", "optimize"),
     ] {
         let text = mit(&format!(
-            "\nquestion F\n    known b = 10[mm], Werkstoff = S235\n    {zeile}\n    find  s\nend\n"
+            "\nquestion F\n    known b = 10[mm], Werkstoff = S235\n    {zeile}\n    goal s min\n    find  s\nend\n"
         ));
         let h = spalten_hinweis(&text);
         assert!(h.ursache.to_string().contains(wort), "{}", h.ursache);
@@ -237,4 +239,54 @@ fn formelspalte_darf_unter_known_aber_nicht_unter_range() {
         ),
         "{h:?}"
     );
+}
+
+const STAB: &str = "component Stab\n    quantity F [N] 0..\n    variants Werkstoff: E [GPa] 0.., rho [kg/m^3] 0..\n        S235: 210, 7850\n        S355: 210, 7850\nend\n\n";
+
+#[test]
+fn spaltengroesse_eines_bausteins_laesst_sich_nicht_binden() {
+    // Ohne gleichnamige Tabelle außen: nur die Meldung.
+    let text = format!("{STAB}quantity Ea [GPa] 0..\npart s1: Stab (E = Ea)\n");
+    let fehler = lies_modell(&text).unwrap_err();
+    let f = &fehler;
+    assert!(
+        matches!(
+            f.ursache,
+            LeseUrsache::Baustein(BausteinFehler::SpaltengroesseGebunden { .. })
+        ),
+        "{f:?}"
+    );
+    let de = f.ursache.to_string();
+    assert!(de.contains("Spalte der Variantentabelle"), "{de}");
+    assert!(korrekturen_zu_fehler(&text, f).is_empty());
+    // Mit gleichnamiger Tabelle außen: „Tabelle binden“.
+    let text = format!(
+        "{STAB}variants Werkstoff: E [GPa] 0.., rho [kg/m^3] 0..\n    S235: 210, 7850\n    S355: 210, 7850\npart s1: Stab (E = E)\n"
+    );
+    let fehler = lies_modell(&text).unwrap_err();
+    let f = &fehler;
+    let k = korrekturen_zu_fehler(&text, f);
+    let k = k.first().unwrap();
+    assert!(
+        matches!(
+            k,
+            Korrektur::Ersetze {
+                art: Ersetzungsart::TabelleBinden,
+                ..
+            }
+        ),
+        "{k:?}"
+    );
+    let neu = angewendet(&text, k);
+    assert!(
+        neu.contains("part s1: Stab (Werkstoff = Werkstoff)"),
+        "{neu}"
+    );
+    lies_modell(&neu).unwrap();
+}
+
+fn korrekturen_zu_fehler(text: &str, f: &LeseFehler) -> Vec<Korrektur> {
+    Quelltext::lies(text)
+        .verzeichnis()
+        .korrekturen(f, &KeineQuelle)
 }

@@ -108,6 +108,8 @@ pub enum Ersetzungsart {
     GliedEntfernen,
     /// Statt des Werts einer Spaltengröße die Zeile der Tabelle wählen: `Werkstoff = S235`.
     ZeileWaehlen,
+    /// Statt einer Spaltengröße des Bausteins seine Tabelle binden: `Werkstoff = Werkstoff`.
+    TabelleBinden,
     /// Die fehlenden Namen hinter dem Pfad einer `import`-Zeile: `: *` oder `: Baustein`.
     Importnamen,
     /// Eine Sprachkennung einer Beschreibung setzen ([`crate::mehrsprachig`]): eine
@@ -655,6 +657,9 @@ impl Verzeichnis {
             LeseUrsache::GroesseImKopf { name } => {
                 liste.extend(self.spalte_in_den_kopf(Some(name)));
                 liste.extend(self.spalte_in_den_kopf(None));
+            }
+            LeseUrsache::Baustein(BausteinFehler::SpaltengroesseGebunden { tabelle, .. }) => {
+                liste.extend(self.tabelle_binden(s, tabelle));
             }
             LeseUrsache::SpaltengroesseImPunkt { .. } => {
                 liste.extend(self.glied_entfernen(s, false));

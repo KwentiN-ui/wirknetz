@@ -532,6 +532,10 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Stattdessen die Zeile wählen: „{neu}“"),
             format!("Pick the row instead: “{neu}”")
         ),
+        Ersetzungsart::TabelleBinden => t!(
+            format!("Die Tabelle binden: „{neu}“"),
+            format!("Bind the table: “{neu}”")
+        ),
         Ersetzungsart::GrenzenTauschen => t!(
             format!("Grenzen tauschen: „{neu}“"),
             format!("Swap the limits: “{neu}”")

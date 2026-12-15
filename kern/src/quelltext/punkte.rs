@@ -342,6 +342,17 @@ impl Quelltext {
         }
     }
 
+    /// Die Namen aller Punkte der obersten Ebene in der Reihenfolge des Textes.
+    #[must_use]
+    pub fn punktnamen(&self) -> Vec<String> {
+        self.stuecke
+            .iter()
+            .filter_map(|s| s.schluessel())
+            .filter(|k| k.art == Elementart::Punkt && k.baustein.is_none())
+            .map(|k| k.name.clone())
+            .collect()
+    }
+
     /// Name und Paare `(Name, Wert als Text)` des Punkts `punkt` (ohne Namen: der erste
     /// Punkt des Texts), in der Reihenfolge der Zeile; `None` ohne solchen Punkt oder wenn
     /// seine Zeile unlesbar ist.
