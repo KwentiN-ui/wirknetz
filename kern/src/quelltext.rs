@@ -911,6 +911,14 @@ fn gehoert_zu(kopf: &str, wort: &str) -> bool {
     }
 }
 
+/// Die Zeile ohne Kommentar und ohne Anhang (`@ x, y {…}`) hinter dem Kopf.
+fn kopf_ohne_anhang(zeile: &str) -> &str {
+    crate::metadaten::teile(zeile)
+        .into_iter()
+        .next()
+        .map_or("", |t| t.kopf)
+}
+
 /// Die Zahl der Zeichen Leerraum am Anfang einer Zeile.
 fn einzug_von(zeile: &str) -> usize {
     zeile.len() - zeile.trim_start().len()
@@ -1017,7 +1025,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         }
         // `block Name:` ohne Inhalt nimmt die tiefer eingerückten Zeilen darunter mit, auch
         // über Kommentare und Leerzeilen hinweg, aber nicht über die letzte hinaus.
-        if wort == "block" && ist_gruppenkopf(rest) {
+        if wort == "block" && ist_gruppenkopf(erstes_wort(kopf_ohne_anhang(zeile.ganz)).1) {
             let bis = ende_der_gruppe(zeilen, i);
             for dazu in zeilen.get(i..bis).unwrap_or_default() {
                 text.push_str(dazu.ganz);

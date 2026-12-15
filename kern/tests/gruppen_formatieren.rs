@@ -68,3 +68,13 @@ fn gruppe_im_baustein_steht_eine_stufe_tiefer() {
         "component K\n    port a  [1]\n    port b  [1]\n    port c  [1]\n    block G:\n        a = b\n        c = 3\nend\n"
     );
 }
+
+#[test]
+fn kopf_mit_anhang_und_folgezeilen_bleibt_eine_gruppe() {
+    let neu = formatiert("block G:   @ 420, 300\n  a = b\n  c = 3\n");
+    assert!(
+        neu.contains("block G:") && neu.contains("@ 420, 300"),
+        "{neu}"
+    );
+    assert!(neu.contains("\n    a = b\n    c = 3\n"), "{neu}");
+}
