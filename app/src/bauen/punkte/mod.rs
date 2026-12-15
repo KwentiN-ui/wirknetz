@@ -262,6 +262,28 @@ fn Gittertabelle(
     let abgelehnt = fenster.aendern.read().abgelehnt;
     let auswahl = fenster.auswahl.read().clone();
 
+    // Ist genau eine Größe gewählt, je Punkt, woraus sie sich ergibt.
+    let gewaehlte_zeile = {
+        let mut treffer = gitter
+            .zeilen
+            .iter()
+            .enumerate()
+            .filter(|(_, z)| match &z.art {
+                Gitterart::Groesse(g) => auswahl.enthaelt(&Gewaehlt::Groesse(g.name.clone())),
+                Gitterart::Auswahl(_) => false,
+            });
+        match (treffer.next(), treffer.next()) {
+            (Some((i, _)), None) => Some(i),
+            _ => None,
+        }
+    };
+    let eingaenge: Vec<Vec<Option<hilfe::Eingang>>> = (0..n)
+        .map(|s| match gewaehlte_zeile {
+            Some(g) => hilfe::eingaenge(&gitter.zeilen, g, s),
+            None => Vec::new(),
+        })
+        .collect();
+
     let mut koerper: Vec<Element> = Vec::new();
     let mut gruppe_vorher: Option<&str> = None;
     for (zi, z) in gitter.zeilen.iter().enumerate() {
@@ -299,6 +321,10 @@ fn Gittertabelle(
             unten,
             felder: felder.clone(),
             abgelehnt,
+            eingang: eingaenge
+                .iter()
+                .map(|e| e.get(zi).copied().flatten())
+                .collect(),
         });
         koerper.push(rsx! {
             Fragment { key: "zeile:{z.art.name()}", {zeile_rsx} }
@@ -493,6 +519,7 @@ fn Gitterreihe(
     unten: Option<String>,
     felder: Felder,
     abgelehnt: u64,
+    eingang: Vec<Option<hilfe::Eingang>>,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let n = punkte.len();
@@ -566,6 +593,7 @@ fn Gitterreihe(
                     oben: oben.clone(),
                     unten: unten.clone(),
                     felder: felder.clone(),
+                    eingang: eingang.get(i).copied().flatten(),
                 }
             }
         }
@@ -586,6 +614,7 @@ fn Zelle(
     oben: Option<String>,
     unten: Option<String>,
     felder: Felder,
+    eingang: Option<hilfe::Eingang>,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let roh = zelle.as_ref().map(|c| c.text.clone()).unwrap_or_default();
@@ -607,6 +636,11 @@ fn Zelle(
     let folge = zelle.as_ref().is_some_and(|c| c.folge);
     let modellwert = zelle.as_ref().and_then(|c| c.modellwert);
     let mut klasse_td = String::from("punkte-zelle");
+    match eingang {
+        Some(hilfe::Eingang::Fehlt) => klasse_td.push_str(" eingang-fehlt"),
+        Some(hilfe::Eingang::Gegeben) => klasse_td.push_str(" eingang-gegeben"),
+        None => {}
+    }
     for (an, k) in [
         (zelle.is_none(), " leer"),
         (folge, " folge"),
@@ -794,6 +828,11 @@ fn Zelle(
     };
     rsx! {
         td { class: "{klasse_td}",
+            title: match eingang {
+                Some(hilfe::Eingang::Fehlt) => t!("Geht in die gewählte Größe ein; hier fehlt noch ein Wert", "Feeds the selected quantity; a value is still missing here"),
+                Some(hilfe::Eingang::Gegeben) => t!("Geht in die gewählte Größe ein; Wert ist da", "Feeds the selected quantity; value is set"),
+                None => "",
+            },
             {feld}
             if let Some(m) = modell_text {
                 span { class: "punkte-modellwert",
