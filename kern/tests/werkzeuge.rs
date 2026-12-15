@@ -1165,3 +1165,32 @@ block Um_C: IyC = inertia_x(R, R.C)
     assert_eq!(namen, ["A", "B", "C", "D"]);
     assert_eq!(vorschlaege.liste[0].art, Vorschlagsart::Punkt);
 }
+
+/// `midpoint P, A B` setzt `P` in die Mitte der Strecke und nimmt zwei Freiheitsgrade.
+#[test]
+fn mittelpunktbedingung() {
+    let text = "\
+sketch S [mm]
+    point A 0, 0
+    point B 10, 4
+    point P 4, 1
+    line A B
+    fix A = 0[mm], 0[mm]
+    fix B = 10[mm], 4[mm]
+    midpoint P, A B
+end
+";
+    let gelesen = lies_modell_alles(text);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    let eintrag = modell.werkzeug("S").unwrap();
+    assert_eq!(eintrag.freiheit(&modell).frei, 0);
+    let w = loese(&modell, &[], &["S.P.x", "S.P.y"]).unwrap();
+    assert!(
+        relativ(w[0], 5.0) < 1e-9 && relativ(w[1], 2.0) < 1e-9,
+        "{w:?}"
+    );
+
+    let falsch = text.replace("midpoint P, A B", "midpoint P Q, A B");
+    assert!(!lies_modell_alles(&falsch).fehler.is_empty());
+}

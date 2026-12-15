@@ -837,6 +837,7 @@ einen Bogen (`M P Q`). Mehrere Bezüge trennt ein Komma.
 | `tangent A B, M R` / `tangent M R, N S` | Gerade berührt Kreis / Kreise berühren sich (außen oder innen wie gezeichnet) |
 | `equal A B, C D` / `equal M R, N S` | gleich lang / gleicher Radius |
 | `symmetric P Q, A B` | `P` und `Q` spiegelbildlich zur Geraden `A B` |
+| `midpoint P, A B` | `P` liegt in der Mitte der Strecke `A B` |
 | `distance P Q = e` | Abstand zweier Punkte |
 | `distance P, A B = e` | Abstand Punkt–Gerade (auf der Seite wie gezeichnet) |
 | `distance A B, C D = e` | `C D` parallel zu `A B` im Abstand `e` |
