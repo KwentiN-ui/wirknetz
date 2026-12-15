@@ -1870,6 +1870,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
     /// Zeilen oder die genannten) oder eine Größe mit Wertemenge (ihre Werte in der Spanne,
     /// ohne Spanne alle). [`Achsenlesung::Stetig`] für eine stetige oder unbekannte Größe:
     /// Dann gilt das Bisherige.
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Art der Größe")]
     fn achse(
         &mut self,
         frei: &Frei<'a>,
@@ -1952,27 +1953,22 @@ impl<'a> Bau<'_, '_, '_, '_> {
         if groesse.wertemenge().ist_stetig() {
             // Eine Reihe `from (…)` in der Zelle der gewählten Zeile macht die Größe dort
             // zu einer Achse über die Werte der Reihe.
-            let reihe = self
-                .modell
-                .spalte_von(id)
-                .and_then(|(tabelle, _)| wahlen.iter().find(|(t, _)| *t == tabelle))
-                .and_then(|&(_, zeile)| self.modell.zelle_frei(id, zeile))
-                .map(|f| f.reihe.clone())
-                .filter(|r| !r.is_empty());
-            let Some(mut werte) = reihe else {
+            let Some(werte) = self.reihe_der_zeile(id, wahlen) else {
                 return Ok(Achsenlesung::Stetig);
             };
-            if let Some(text) = frei.bereich {
-                match wertangabe::lies_spanne(text, &groesse) {
-                    Some(Ok((von, bis))) if von <= bis => {
-                        werte.retain(|w| (von..=bis).contains(w));
-                    }
+            let werte = match frei.bereich {
+                None => werte,
+                Some(text) => match wertangabe::lies_spanne(text, &groesse) {
+                    Some(Ok((von, bis))) if von <= bis => werte
+                        .into_iter()
+                        .filter(|w| (von..=bis).contains(w))
+                        .collect(),
                     _ => {
                         self.sammler.melde(unlesbar)?;
                         return Ok(Achsenlesung::Erledigt);
                     }
-                }
-            }
+                },
+            };
             return match DiskreteAchse::reihe(self.modell, id, werte) {
                 Ok(achse) => Ok(Achsenlesung::Achse(achse)),
                 Err(fehler) => hindert_achse(self, fehler),
@@ -1996,6 +1992,19 @@ impl<'a> Bau<'_, '_, '_, '_> {
             Ok(achse) => Ok(Achsenlesung::Achse(achse)),
             Err(fehler) => hindert_achse(self, fehler),
         }
+    }
+
+    /// Die Reihe `from (…)` in der Zelle der Spaltengröße `groesse` in der gewählten Zeile ihrer
+    /// Tabelle; `None` ohne gewählte Zeile oder ohne Reihe.
+    fn reihe_der_zeile(
+        &self,
+        groesse: GroesseId,
+        wahlen: &[(AuswahlId, usize)],
+    ) -> Option<Vec<f64>> {
+        let (tabelle, _) = self.modell.spalte_von(groesse)?;
+        let &(_, zeile) = wahlen.iter().find(|(t, _)| *t == tabelle)?;
+        let reihe = &self.modell.zelle_frei(groesse, zeile)?.reihe;
+        (!reihe.is_empty()).then(|| reihe.clone())
     }
 
     /// Nimmt eine gelesene Achse unter `range` (`bereich`) oder `optimize` auf.
