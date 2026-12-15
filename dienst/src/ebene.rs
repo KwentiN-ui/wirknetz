@@ -508,9 +508,10 @@ fn zeilen(f: &Fundort) -> Zeilen {
 
 /// Höhe einer Auswahl im Bild: eine Variantentabelle zeigt Name, Zeile am Punkt und
 /// Spalten in drei Zeilen, nicht ihre ganze Tabelle (die zeigt der Reiter Varianten).
-fn auswahl_hoehe(katalog: bool) -> f64 {
-    if katalog {
-        (3.6 * KATALOG_ZEILE).max(GROESSE.1)
+fn auswahl_hoehe(spalten: Option<usize>) -> f64 {
+    if let Some(n) = spalten {
+        // Name, Zeile am Punkt, dann je Spalte eine Zeile.
+        ((to_f64(n) + 2.9) * KATALOG_ZEILE).max(GROESSE.1)
     } else {
         GROESSE.1
     }
@@ -618,7 +619,7 @@ fn zeichne<E: Ebene>(
         let Some(mut info) = auswahl_info(netz, a) else {
             continue;
         };
-        let hoehe = auswahl_hoehe(info.katalog.is_some());
+        let hoehe = auswahl_hoehe(info.katalog.as_ref().map(|k| k.spalten.len()));
         if let Some(k) = info.katalog.as_mut() {
             k.zeilen = protokoll::Liste::begrenzt(
                 k.zeilen
