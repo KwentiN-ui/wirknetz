@@ -109,3 +109,46 @@ fn kanten_nennen_die_zeilen_und_einklappen_macht_den_knoten_niedriger() {
         .unwrap();
     assert_eq!(kante.zeilen, [1]);
 }
+
+#[test]
+fn knotenbreite_waechst_mit_der_laengsten_zeile_bis_zur_grenze() {
+    let kurz = "quantity a [1] 0..10\nquantity b [1] 0..10\nblock G:\n    a = 1\n    b = 2\n";
+    let lang = "quantity a [1] 0..10\nquantity b [1] 0..10\nblock G:\n    a = 1\n    Biegung: b = a*a*a + a*a*a*a + a*a*a*a*a\n";
+    let sehr = format!(
+        "quantity a [1] 0..10\nquantity b [1] 0..10\nblock G:\n    a = 1\n    b = a{}\n",
+        " + a".repeat(80)
+    );
+    let breite = |t: &str| {
+        let b = bild(t, &[]);
+        let (i, _) = knoten(lage(&b), "G").unwrap();
+        lage(&b).knoten[i].kasten.breite
+    };
+    let (k, l, s) = (breite(kurz), breite(lang), breite(&sehr));
+    assert!(l > k, "{l} <= {k}");
+    assert!(s <= 320.0 + 1e-9, "{s}");
+    // die längste Zeile (Name plus Formel) passt ungekürzt hinein
+    let zeichen = "Biegung: b = a*a*a + a*a*a*a + a*a*a*a*a".chars().count();
+    assert!(protokoll::zeichen_in(l) >= zeichen, "{l}");
+}
+
+#[test]
+fn jede_zeile_nennt_ihre_zeile_in_der_datei_fuer_den_codesprung() {
+    let b = bild(BALKEN, &[]);
+    let (i, balken) = knoten(lage(&b), "Balken").unwrap();
+    let kopf = lage(&b).knoten[i].zeilen.erste;
+    let nummern: Vec<usize> = balken.zeilen.iter().map(|z| z.zeile).collect();
+    assert!(
+        nummern.iter().all(|n| *n > kopf),
+        "{nummern:?} nach Kopf {kopf}"
+    );
+    assert!(nummern.windows(2).all(|w| w[0] < w[1]), "{nummern:?}");
+    let text = BALKEN.lines().collect::<Vec<_>>();
+    for (z, n) in balken.zeilen.iter().zip(&nummern) {
+        let formel = z.formel.replace(' ', "");
+        let in_datei = text[n - 1].replace(' ', "");
+        assert!(
+            in_datei.contains(&formel),
+            "{in_datei} enthält nicht {formel}"
+        );
+    }
+}

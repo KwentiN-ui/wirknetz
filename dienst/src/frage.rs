@@ -18,6 +18,35 @@ use wirknetz_kern::{
 };
 
 use crate::bestand::{Bestand, Geladen};
+
+/// Was `checks name` meint: ein Zusatzblock, ein Block, oder die Ungleichungen einer Gruppe
+/// (Block mit mehreren Zeilen). Leer, wenn der Name nichts davon nennt.
+fn nachweise_zu(
+    modell: &Modell,
+    kern_frage: &wirknetz_kern::Frage,
+    name: &str,
+) -> Vec<Blockkennung> {
+    if let Some(z) = kern_frage.zusatz_id(name) {
+        return vec![Blockkennung::Zusatz(z)];
+    }
+    if let Some(b) = modell.block_id(name) {
+        return vec![Blockkennung::Modell(b)];
+    }
+    modell
+        .gruppe_id(name)
+        .and_then(|g| modell.gruppe(g))
+        .map(|g| {
+            g.bloecke()
+                .filter(|b| {
+                    modell
+                        .block(*b)
+                        .is_some_and(|b| matches!(b.inhalt(), Inhalt::Ungleichung { .. }))
+                })
+                .map(Blockkennung::Modell)
+                .collect()
+        })
+        .unwrap_or_default()
+}
 use crate::bild;
 use crate::text::{
     auswahl_info, block_info, fallgleichung, fallvergleich, groesse_info, zusatz_info,
@@ -259,44 +288,39 @@ impl Bestand {
         let mut behalten: Vec<Blockkennung> = Vec::new();
         let mut weg = Vec::new();
         for name in &frage.nachweise {
-            let Some(id) = kern_frage
-                .zusatz_id(name.als_str())
-                .map(Blockkennung::Zusatz)
-                .or_else(|| modell.block_id(name.als_str()).map(Blockkennung::Modell))
-            else {
-                continue;
-            };
-            if behalten.contains(&id) {
-                continue;
-            }
-            let mit: Vec<Blockkennung> = behalten
-                .iter()
-                .copied()
-                .chain(std::iter::once(id))
-                .collect();
-            match struktur.pruefe(&kern_frage.clone().mit_nachweisen(mit)) {
-                Ok(_) => behalten.push(id),
-                Err(e) => weg.push(NichtAuswertbar {
-                    nachweis: name.clone(),
-                    fehlt: match struktur_fehler(&e, Some(modell)) {
-                        // Legt keine Gleichung die Größe fest (meist die Grenze), genügt ein
-                        // Wert für sie: Das ist dann der Vorschlag.
-                        FrageFehler::Struktur { fehlt, .. } => fehlt
-                            .into_iter()
-                            .map(|mut f| {
-                                if f.vorschlaege.is_empty()
-                                    && let Some(info) = modell
-                                        .groesse_id(f.gesucht.als_str())
-                                        .and_then(|id| crate::text::groesse_info(modell, id))
-                                {
-                                    f.vorschlaege.push(vec![info]);
-                                }
-                                f
-                            })
-                            .collect(),
-                        _ => Vec::new(),
-                    },
-                }),
+            for id in nachweise_zu(modell, &kern_frage, name.als_str()) {
+                if behalten.contains(&id) {
+                    continue;
+                }
+                let mit: Vec<Blockkennung> = behalten
+                    .iter()
+                    .copied()
+                    .chain(std::iter::once(id))
+                    .collect();
+                match struktur.pruefe(&kern_frage.clone().mit_nachweisen(mit)) {
+                    Ok(_) => behalten.push(id),
+                    Err(e) => weg.push(NichtAuswertbar {
+                        nachweis: name.clone(),
+                        fehlt: match struktur_fehler(&e, Some(modell)) {
+                            // Legt keine Gleichung die Größe fest (meist die Grenze), genügt ein
+                            // Wert für sie: Das ist dann der Vorschlag.
+                            FrageFehler::Struktur { fehlt, .. } => fehlt
+                                .into_iter()
+                                .map(|mut f| {
+                                    if f.vorschlaege.is_empty()
+                                        && let Some(info) = modell
+                                            .groesse_id(f.gesucht.als_str())
+                                            .and_then(|id| crate::text::groesse_info(modell, id))
+                                    {
+                                        f.vorschlaege.push(vec![info]);
+                                    }
+                                    f
+                                })
+                                .collect(),
+                            _ => Vec::new(),
+                        },
+                    }),
+                }
             }
         }
         let geprueft = struktur
@@ -409,7 +433,10 @@ impl Bestand {
             .filter_map(|z| protokoll::zusatz_name(z))
             .collect();
         for b in &frage.nachweise {
-            if !zusatz.contains(&b.als_str()) && modell.block_id(b.als_str()).is_none() {
+            if !zusatz.contains(&b.als_str())
+                && modell.block_id(b.als_str()).is_none()
+                && modell.gruppe_id(b.als_str()).is_none()
+            {
                 nimm(Kennung::Block(b.clone()));
             }
         }
@@ -512,17 +539,18 @@ impl Bestand {
             .mit_zusatzbloecken(bloecke)
             .map_err(|f| zusatz_fehler(frage.zusatz.last().map_or("", String::as_str), &f))?;
         // Zusatzblöcke tragen keinen Namen eines Modellblocks; der Name ist also eindeutig.
-        let nachweise = frage
-            .nachweise
-            .iter()
-            .map(|name| {
-                kern_frage
-                    .zusatz_id(name.als_str())
-                    .map(Blockkennung::Zusatz)
-                    .or_else(|| modell.block_id(name.als_str()).map(Blockkennung::Modell))
-                    .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Block(name.clone())))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut nachweise: Vec<Blockkennung> = Vec::new();
+        for name in &frage.nachweise {
+            let ids = nachweise_zu(modell, &kern_frage, name.als_str());
+            if ids.is_empty() {
+                return Err(FrageFehler::UnbekannteKennung(Kennung::Block(name.clone())));
+            }
+            for id in ids {
+                if !nachweise.contains(&id) {
+                    nachweise.push(id);
+                }
+            }
+        }
         let start = match &frage.start {
             Some(name) => Some(
                 modell

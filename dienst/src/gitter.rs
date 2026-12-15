@@ -131,6 +131,7 @@ impl Bestand {
         let (punkte, mut werte, mut wahlen) = zellen_der_punkte(m, geladen.struktur(), text);
         self.modellwerte(&anfrage.datei.modell(), m, &mut werte);
 
+        let spalten = spaltengroessen(text);
         let alle = m.groessen().len() + m.auswahlen().len();
         let klein = alle <= GITTER_ALLE_BIS;
         let mut liste: Vec<Gitterzeile> = Vec::new();
@@ -143,12 +144,19 @@ impl Bestand {
             let Some(info) = groesse_info(m, id) else {
                 continue;
             };
+            // R2: Die Größe einer Spalte gehört ihrer Tabelle; ein Punkt wählt die Zeile. Nur
+            // wenn ein Punkt sie dennoch nennt (der Kern meldet es), bleibt die Zeile, damit
+            // man den Wert sieht und streichen kann.
+            if zellen.is_none() && spalten.contains(&info.name.als_str().to_ascii_lowercase()) {
+                continue;
+            }
             liste.push(Gitterzeile {
                 gruppe: gruppe(info.name.als_str()).to_owned(),
                 art: Gitterart::Groesse(info),
                 zellen: zellen.unwrap_or_else(|| vec![None; n]),
                 folgt: Vec::new(),
                 verbunden: Vec::new(),
+                nicht_gebraucht: Vec::new(),
             });
         }
         for (id, _) in m.auswahlen().iter() {
@@ -165,6 +173,7 @@ impl Bestand {
                 zellen: zellen.unwrap_or_else(|| vec![None; n]),
                 folgt: Vec::new(),
                 verbunden: Vec::new(),
+                nicht_gebraucht: Vec::new(),
             });
         }
         // Gruppen in der Reihenfolge ihres ersten Auftretens, die oberste Ebene zuerst; in
@@ -183,6 +192,7 @@ impl Bestand {
         liste.sort_by_key(|z| rang.get(z.gruppe.as_str()).copied().unwrap_or(0));
         self.folgende(&anfrage.datei.modell(), m, geladen.struktur(), &mut liste);
         verbinde(m, &mut liste);
+        nicht_gebraucht(m, &mut liste);
         let gezeigt = liste.len();
         let kataloge = m
             .auswahlen()
@@ -236,6 +246,95 @@ impl Bestand {
             weitere: alle.saturating_sub(gezeigt),
             kataloge,
         })
+    }
+}
+
+/// Die Namen (klein geschrieben) der Größen, die Spalte einer Variantentabelle der obersten
+/// Ebene sind; Tabellen als Spalte zählen nicht.
+fn spaltengroessen(text: &str) -> std::collections::HashSet<String> {
+    let Ok(texte) = wirknetz_kern::quelltext::Quelltext::lies(text).variantentexte(None) else {
+        return std::collections::HashSet::new();
+    };
+    let tabellen: std::collections::HashSet<String> =
+        texte.iter().map(|t| t.name.to_ascii_lowercase()).collect();
+    texte
+        .iter()
+        .flat_map(|t| t.spalten.iter())
+        .map(|s| s.name.to_ascii_lowercase())
+        .filter(|n| !tabellen.contains(n))
+        .collect()
+}
+
+/// Markiert je Größen-Zeile die Punkte, deren gewählte Zeile in einer Variantentabelle die
+/// Größe nicht braucht (`Gitterzeile::nicht_gebraucht`).
+fn nicht_gebraucht(m: &wirknetz_kern::Modell, liste: &mut [Gitterzeile]) {
+    use std::collections::BTreeSet;
+    let n = m.punkte().len();
+    // Je Tabelle: der Name, je Zeile die Namen, die nur diese Zeile braucht.
+    let mut tabellen: Vec<(String, Vec<BTreeSet<String>>)> = Vec::new();
+    for (id, a) in m.auswahlen().iter() {
+        let je = m.zeilen_eingaben(id);
+        if je.len() < 2 {
+            continue;
+        }
+        let je: Vec<BTreeSet<String>> = je
+            .into_iter()
+            .map(|z| {
+                z.into_iter()
+                    .filter_map(|g| m.groesse(g).map(|g| g.name().to_owned()))
+                    .collect()
+            })
+            .collect();
+        tabellen.push((a.name().to_owned(), je));
+    }
+    if tabellen.is_empty() {
+        return;
+    }
+    // Je Tabelle und Punkt die gewählte Zeile.
+    let wahl: Vec<Vec<Option<usize>>> = tabellen
+        .iter()
+        .map(|(name, _)| {
+            let id = m.auswahl_id(name);
+            m.punkte()
+                .iter()
+                .map(|p| id.and_then(|id| p.wahlen().iter().find(|(a, _)| *a == id).map(|w| w.1)))
+                .collect()
+        })
+        .collect();
+    for z in liste.iter_mut() {
+        let Gitterart::Groesse(g) = &z.art else {
+            continue;
+        };
+        let name = g.name.als_str();
+        let betroffen: Vec<usize> = tabellen
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, je))| je.iter().any(|z| z.contains(name)))
+            .map(|(i, _)| i)
+            .collect();
+        if betroffen.is_empty() {
+            continue;
+        }
+        let grau: Vec<bool> = (0..n)
+            .map(|p| {
+                // Grau, wenn jede Tabelle, die die Größe verlangt, gewählt ist und sie nicht braucht.
+                betroffen.iter().all(|&t| {
+                    wahl.get(t)
+                        .and_then(|w| w.get(p))
+                        .copied()
+                        .flatten()
+                        .is_some_and(|zeile| {
+                            tabellen
+                                .get(t)
+                                .and_then(|(_, je)| je.get(zeile))
+                                .is_some_and(|z| !z.contains(name))
+                        })
+                })
+            })
+            .collect();
+        if grau.iter().any(|b| *b) {
+            z.nicht_gebraucht = grau;
+        }
     }
 }
 

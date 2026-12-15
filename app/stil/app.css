@@ -915,3 +915,6 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 /* Die Antwort „Bestes“ (eine Zeile) im selben Kasten wie die Variantentabelle, aber ohne den freien Platz zu füllen. */
 .antwortvarianten.bestes { flex: 0 0 auto; }
 .antwortvarianten.bestes .vt-liste { flex: none; min-height: 0; }
+.nachweisgruppe { display: block; }
+.nachweisgruppe summary { cursor: pointer; }
+ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }

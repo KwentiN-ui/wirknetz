@@ -528,7 +528,7 @@ fn symbol_setzen_und_am_teil_sehen() {
     );
     let t = text(&ord, "lager.wn");
     assert!(
-        t.contains("symbol") && t.contains("0, 0, 30 \"{name}\""),
+        t.contains("symbol: [") && t.contains("text(0, 0, 30, \"{name}\")"),
         "{t}"
     );
     let bild = ord

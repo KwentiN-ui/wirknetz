@@ -770,6 +770,10 @@ pub struct Verwendungswerte {
     pub pfad: TeilPfad,
     /// Wert je Knoten, der in der Frage vorkommt.
     pub werte: Vec<(KnotenNr, Elementwert)>,
+    /// Werte der Zeilen eines Blocks mit mehreren Zeilen (Nachweise der Frage): Knoten,
+    /// Nummer der Zeile darin, Wert.
+    #[serde(default)]
+    pub zeilenwerte: Vec<(KnotenNr, usize, Elementwert)>,
     /// Werte der Größen in Teilen, die Blöcke dieser Ebene verwenden
     /// ([`Ebenenelement::Teil`] `aussen_benutzt`), die an Plätzen oder in Texten des Symbols
     /// stehen oder die die Frage als bekannt oder gesucht nennt (in allen Tiefen), mit dem
@@ -1270,6 +1274,7 @@ mod tests {
         };
         let werte = vec![Verwendungswerte {
             pfad: TeilPfad::neu("s1"),
+            zeilenwerte: Vec::new(),
             werte: vec![
                 (nr(0), Elementwert::Bekannt { wert: "3".into() }),
                 (nr(0), Elementwert::Gesucht { wert: Some(1.5) }),

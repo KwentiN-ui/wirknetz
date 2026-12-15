@@ -68,7 +68,7 @@ use crate::lesen::{
     lies_modell_alles_gehalten, lies_modell_alles_in, ohne_kommentar,
 };
 use crate::modell::{pruefe_groessenname, pruefe_wertemenge};
-use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
+use crate::symbol::platzhalter_der_zeile;
 use crate::textstelle::{Datei, Stelle};
 use crate::werkzeug::Werkzeugart;
 
@@ -122,9 +122,6 @@ pub enum Elementart {
     Baustein,
     /// `end` eines Bausteins.
     Ende,
-    /// Der Abschnitt `symbol` eines Bausteins von `symbol` bis zu seinem `end`, ohne
-    /// Namen ([`crate::symbol`]).
-    Symbol,
     /// Der Abschnitt `question` von der Kopfzeile bis zu seinem `end`, mit dem Namen der
     /// Frage ([`crate::frage`]); nur in der obersten Ebene.
     Frage,
@@ -913,7 +910,6 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         "row" => Elementart::Messung,
         "component" | crate::anschlussart::CONNECTOR => Elementart::Baustein,
         "end" => Elementart::Ende,
-        SYMBOL => Elementart::Symbol,
         FRAGE => Elementart::Frage,
         crate::bibliothek::IMPORT => Elementart::Nutze,
         w if Werkzeugart::von(w).is_some() => Elementart::Werkzeug,
@@ -940,9 +936,7 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
             wort.split_once('(').map_or(wort, |(name, _)| name)
         }
         Elementart::Baustein | Elementart::Frage | Elementart::Werkzeug => erstes_wort(rest).0,
-        Elementart::Ende | Elementart::Symbol | Elementart::Unbekannt => {
-            rest.get(..0).unwrap_or_default()
-        }
+        Elementart::Ende | Elementart::Unbekannt => rest.get(..0).unwrap_or_default(),
         Elementart::Nutze => crate::bibliothek::zerlege_import(rest)
             .map_or(rest.get(..0).unwrap_or_default(), |z| z.pfad),
         Elementart::Auswahl | Elementart::Katalog => crate::lesen::tabellenkopf(rest).0,
@@ -1047,7 +1041,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
             continue;
         }
         let abschnitt = wort;
-        if matches!(abschnitt, SYMBOL | FRAGE) || Werkzeugart::von(abschnitt).is_some() {
+        if matches!(abschnitt, FRAGE) || Werkzeugart::von(abschnitt).is_some() {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
             // Baustein (eine Frage auch bis vor die nächste Frage) oder zur letzten Zeile
             // mit Inhalt.
@@ -1261,12 +1255,11 @@ impl Quelltext {
         if !passt {
             return Err(Aenderungsfehler::KeinElement { stuecke: elemente });
         }
-        if stuecke.iter().filter_map(Stueck::schluessel).any(|s| {
-            matches!(
-                s.art,
-                Elementart::Baustein | Elementart::Ende | Elementart::Symbol
-            )
-        }) {
+        if stuecke
+            .iter()
+            .filter_map(Stueck::schluessel)
+            .any(|s| matches!(s.art, Elementart::Baustein | Elementart::Ende))
+        {
             return Err(Aenderungsfehler::Bausteinzeile);
         }
         Ok(stuecke)
@@ -1357,12 +1350,7 @@ impl Quelltext {
             .stuecke
             .get(platz.0)
             .and_then(Stueck::schluessel)
-            .filter(|s| {
-                !matches!(
-                    s.art,
-                    Elementart::Baustein | Elementart::Ende | Elementart::Symbol
-                )
-            })
+            .filter(|s| !matches!(s.art, Elementart::Baustein | Elementart::Ende))
             .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
         let neu = self.neues_element(text, alt.baustein.as_ref())?;
         self.setze(platz.0, platz.0 + 1, neu, quelle).map(|_| ())
@@ -1460,22 +1448,18 @@ impl Quelltext {
         if anschluss && stueck.schluessel().is_some_and(|k| k.baustein.is_none()) {
             return Err(Aenderungsfehler::AnschlussAusserhalb);
         }
-        let wort = erstes_wort(stueck.text.trim_start()).0;
+        let wort = erstes_wort(stueck.text.trim_start()).0.to_owned();
         if (wort == "port") == anschluss {
             return Ok(());
         }
-        let von = stueck.text.len() - stueck.text.trim_start().len();
-        let neu = if anschluss { "port" } else { "quantity" };
-        stueck.text.replace_range(von..von + wort.len(), neu);
-        let schluessel = stueck.schluessel().cloned();
-        if !anschluss
-            && let Some(Schluessel {
-                name,
-                baustein: Some(baustein),
-                ..
-            }) = schluessel
-        {
-            self.entferne_platzzeile(&baustein, &name);
+        if !anschluss {
+            // Ein Platz im Symbol gehört nur zu einem Anschluss.
+            self.entferne_schluessel(platz, crate::symbol::PIN)?;
+        }
+        if let Some(stueck) = self.stuecke.get_mut(platz.0) {
+            let von = stueck.text.len() - stueck.text.trim_start().len();
+            let neu = if anschluss { "port" } else { "quantity" };
+            stueck.text.replace_range(von..von + wort.len(), neu);
         }
         Ok(())
     }
@@ -1582,19 +1566,7 @@ impl Quelltext {
         {
             von -= 1;
         }
-        let anschluss = (self.stuecke.get(platz.0).and_then(Stueck::bildart)
-            == Some(Bildart::Groesse))
-        .then(|| {
-            schluessel
-                .baustein
-                .clone()
-                .map(|b| (b, schluessel.name.clone()))
-        })
-        .flatten();
         self.stuecke.drain(von..bis.min(self.stuecke.len()));
-        if let Some((baustein, name)) = anschluss {
-            self.entferne_platzzeile(&baustein, &name);
-        }
         Ok(())
     }
 
@@ -1682,6 +1654,10 @@ impl Quelltext {
         let mut text = String::with_capacity(self.stuecke.iter().map(|s| s.text.len()).sum());
         for stueck in &self.stuecke {
             match stueck.schluessel() {
+                Some(k) if k.art == Elementart::Metadaten => {
+                    // Der Block `{ … }`: die Platzhalter der Texte nennen Größen.
+                    benenne_im_stueck(&stueck.text, k, &ziel, neu, &teile, &mut text);
+                }
                 Some(k) => {
                     // Der Anhang `@ …  {…}` gehört der Zeile, aber kein Name darin ist ein Verweis.
                     let (maske, anhang) = crate::metadaten::maskiere_anhang(&stueck.text);
@@ -1774,15 +1750,8 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         Some((name, nach)) => vec![(name.trim(), Bezug::Name(art)), (nach, Bezug::Groessen)],
         None => Vec::new(),
     };
-    // Zeilen des Abschnitts `symbol`: der Anschluss eines Platzes und die Größen in den
-    // Platzhaltern eines Texts.
-    if kopfart(erstes_wort(kopf).0) == Elementart::Symbol {
-        if wort == ANSCHLUSS {
-            return match rest.split_once(':') {
-                Some((name, _)) => vec![(name.trim(), Bezug::Name(Elementart::Groesse))],
-                None => Vec::new(),
-            };
-        }
+    // Zeilen des Blocks `{ … }` eines Bausteins: die Größen in den Platzhaltern eines Texts.
+    if kopf.starts_with('{') {
         return platzhalter_der_zeile(inhalt)
             .into_iter()
             .map(|name| (name, Bezug::Groessen))

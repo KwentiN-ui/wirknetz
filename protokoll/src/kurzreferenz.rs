@@ -333,6 +333,17 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "block Spannung: sig = F/A",
             },
             Eintrag {
+                titel: zwei!(
+                    "Mehrere Gleichungen in einem Block",
+                    "Several equations in one block"
+                ),
+                satz: zwei!(
+                    "Nichts nach dem Doppelpunkt, die Gleichungen eingerückt darunter, jede mit eigenem Namen oder ohne. Im Bild ein Knoten mit seinen Zeilen; gerechnet wird jede Zeile für sich.",
+                    "Nothing after the colon, the equations indented below, each with its own name or without. In the picture one node with its lines; each line is solved on its own."
+                ),
+                text: "block Balken:\n    Fläche: A = b*h\n    I = b*h^3/12\n    W = I/(h/2)",
+            },
+            Eintrag {
                 titel: zwei!("Zahl mit Einheit", "Number with unit"),
                 satz: zwei!(
                     "Formeln werden auf ihre Dimension geprüft; eine Konstante trägt ihre Einheit in eckigen Klammern.",
@@ -471,10 +482,10 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Symbol", "Symbol"),
                 satz: zwei!(
-                    "Bild eines Bausteins im Blockbild: Formen, Texte mit {Größe}, Anschlüsse.",
-                    "Picture of a component in the block view: shapes, texts with {quantity}, ports."
+                    "Bild eines Bausteins im Blockbild: Liste von Formen, Texte mit {Größe}; Anschlusslagen als `pin: x, y` an der Port-Zeile.",
+                    "Picture of a component in the block view: a list of shapes, texts with {quantity}; port positions as `pin: x, y` on the port line."
                 ),
-                text: "    symbol\n        rect -100, -60, 100, 60\n        text 0, -80, 14 \"{name}\"\n        port T: -100, 0\n    end",
+                text: "    port T: Pin  {pin: -100, 0}\n    {\n        symbol: [\n            rect(-100, -60, 100, 60)\n            text(0, -80, 14, \"{name}\")\n        ]\n    }",
             },
         ],
     ),

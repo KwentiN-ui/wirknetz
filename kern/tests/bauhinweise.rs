@@ -8,7 +8,7 @@ use wirknetz_kern::lesen::lies_modell;
 use wirknetz_kern::modell::{Gleichungszahl, zahl_gekuerzt};
 use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::textstelle::Datei;
-use wirknetz_kern::{Hinweisursache, Struktur, lies_zahl};
+use wirknetz_kern::{Hinweisursache, STD, Struktur, lies_zahl};
 
 /// Alle `.wn`-Dateien eines Ordners mit Unterordnern, nach Pfad ab dem Ordner.
 fn dateien(ordner: &Path) -> BTreeMap<String, String> {
@@ -38,9 +38,15 @@ fn zaehle(ordner: &str) -> Vec<(String, [usize; 3])> {
         .join("..")
         .join(ordner);
     let alle = dateien(&ordner);
+    // Die Quelle wie in der App: die Standardbibliothek liegt unter ihren `@std/…`-Pfaden.
+    let bibliothek = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bibliothek");
+    let mut quelle = alle.clone();
+    for (pfad, text) in dateien(&bibliothek) {
+        quelle.insert(format!("{STD}{pfad}"), text);
+    }
     alle.iter()
         .map(|(pfad, text)| {
-            let gelesen = Quelltext::lies_in(pfad, text, &alle).modell();
+            let gelesen = Quelltext::lies_in(pfad, text, &quelle).modell();
             assert!(gelesen.fehler.is_empty(), "{pfad}: {:?}", gelesen.fehler);
             let mut zahl = [0; 3];
             for hinweis in &gelesen.hinweise {

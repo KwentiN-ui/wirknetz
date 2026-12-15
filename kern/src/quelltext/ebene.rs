@@ -27,11 +27,11 @@ impl Quelltext {
         })
     }
 
-    /// Platz des Abschnitts `symbol` der Ebene: Davor stehen ihre Elemente.
+    /// Platz des Blocks `{ … }` der Ebene: Davor stehen ihre Elemente.
     pub(super) fn abschnitt(&self, ebene: Option<&str>) -> Option<usize> {
         self.stuecke.iter().position(|s| {
             s.schluessel()
-                .is_some_and(|k| k.art == Elementart::Symbol && k.baustein.as_deref() == ebene)
+                .is_some_and(|k| k.art == Elementart::Metadaten && k.baustein.as_deref() == ebene)
         })
     }
 }

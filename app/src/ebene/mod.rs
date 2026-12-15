@@ -14,6 +14,7 @@
 pub mod aktion;
 pub mod bearbeiten;
 pub mod geometrie;
+pub mod gruppenaktion;
 pub mod kaertchen;
 pub mod kamera;
 pub mod kante;
@@ -191,6 +192,13 @@ impl Bildlage {
     /// Die erste Zeile des Elements `g` im Text, wenn es auf dieser Ebene liegt.
     #[must_use]
     pub fn zeile_von(&self, g: &Gewaehlt) -> Option<usize> {
+        // Die Zeile eines Blocks mit mehreren Zeilen steht in ihrer eigenen Zeile der Datei.
+        if let Some((i, Some(z))) = self.knoten_von(g)
+            && let Some(Ebenenelement::Block(b)) = self.lage.knoten.get(i).map(|k| &k.element)
+            && let Some(r) = b.zeilen.get(z).filter(|r| r.zeile > 0)
+        {
+            return Some(r.zeile);
+        }
         let i = self.namen.iter().position(|n| n == g)?;
         self.lage.knoten.get(i).map(|k| k.zeilen.erste)
     }
@@ -198,6 +206,14 @@ impl Bildlage {
     /// Das Element, in dessen Zeilen `zeile` liegt (das engste, wenn mehrere).
     #[must_use]
     pub fn an_zeile(&self, zeile: usize) -> Option<Gewaehlt> {
+        // Steht die Schreibmarke in einer Zeile eines Blocks mit mehreren Zeilen: die Zeile.
+        for (name, i, z) in &self.zeilen_namen {
+            if let Some(Ebenenelement::Block(b)) = self.lage.knoten.get(*i).map(|k| &k.element)
+                && b.zeilen.get(*z).is_some_and(|r| r.zeile == zeile)
+            {
+                return Some(name.clone());
+            }
+        }
         let zeilen: Vec<Zeilen> = self.lage.knoten.iter().map(|k| k.zeilen).collect();
         engste(&zeilen, zeile).and_then(|i| self.namen.get(i).cloned())
     }
@@ -1042,6 +1058,21 @@ fn Lagebild(
         "bild ebene-svg"
     };
 
+    // Nadeln der gewählten, festen Knoten (nur beim Bearbeiten).
+    let nadeln: Vec<(f64, f64)> = if bearbeiten {
+        let gew = b.gewaehlte(&auswahl.read());
+        gew.iter()
+            .filter_map(|n| b.lage.knoten.get(*n))
+            .filter(|k| k.platz_fest)
+            .map(|k| {
+                let p = treffer::nadelplatz(&k.kasten);
+                (p.x, p.y)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     // Gummilinie oder Rahmen während des Ziehens.
     let vorschau = match &geste {
         Some(Geste::Linie { von, bis }) => {
@@ -1096,6 +1127,16 @@ fn Lagebild(
             let stand = ebene.peek();
             let (ba, ia) = (stand.bloecke_aus, stand.innen_aus);
             let lp = k.zur_lage(p);
+            if griffe
+                && let Some(n) = treffer::nadel_bei(
+                    &lage.0.lage,
+                    &lage.0.gewaehlte(&auswahl.peek()),
+                    lp,
+                    k.zoom(),
+                )
+            {
+                return Treffer::Nadel(n);
+            }
             let t = treffer::treffer(&lage.0.lage, lp, k.zoom(), griffe, |i| {
                 lage.0.sichtbar(i, ba, ia)
             });
@@ -1154,15 +1195,14 @@ fn Lagebild(
                     },
                     bis: lp,
                 }),
+                Treffer::Nadel(_) => None,
                 // Ein Knoten lässt sich ziehen (die gewählten gemeinsam); ohne Ziehen
                 // bleibt es ein Klick. Links ziehen spannt sonst einen Rahmen auf.
-                Treffer::Knoten(n) if bearbeiten && aktion::PLATZ_BEFEHLE_DA => {
-                    Some(Geste::Verschieben {
-                        knoten: bearbeiten::ziehknoten(&lage.0.gewaehlte(&auswahl.peek()), *n),
-                        start: lp,
-                        bis: lp,
-                    })
-                }
+                Treffer::Knoten(n) if bearbeiten => Some(Geste::Verschieben {
+                    knoten: bearbeiten::ziehknoten(&lage.0.gewaehlte(&auswahl.peek()), *n),
+                    start: lp,
+                    bis: lp,
+                }),
                 _ => Some(Geste::Rahmen { start: lp, bis: lp }),
             };
             if ueber.peek().is_some() {
@@ -1233,7 +1273,13 @@ fn Lagebild(
         let treffer_bei = treffer_bei.clone();
         move |e: PointerEvent| {
             // Ein Baustein aus der Bibliothek, über dem Bild losgelassen.
-            if crate::bauen::bibliothek::abgelegt(fenster) {
+            let platz = {
+                let lp = kamera.peek().zur_lage(schirmpunkt(e.data().as_ref()));
+                #[expect(clippy::cast_possible_truncation, reason = "Bildkoordinaten")]
+                let ganz = |v: f64| ((v / bearbeiten::RASTER).round() * bearbeiten::RASTER) as i32;
+                Some((ganz(lp.x), ganz(lp.y)))
+            };
+            if crate::bauen::bibliothek::abgelegt(fenster, platz) {
                 druck.set(None);
                 return;
             }
@@ -1250,6 +1296,15 @@ fn Lagebild(
                 }
                 let was = match treffer_bei(p, true) {
                     Treffer::Kante(nr) => lage.0.kante(nr).map(Gewaehlt::Kante),
+                    Treffer::Knoten(n) => {
+                        // Auf einer Zeile eines Blocks mit mehreren Zeilen: die Zeile.
+                        let lp = kamera.peek().zur_lage(p);
+                        let zu = ebene.peek().eingeklappt.clone();
+                        match gruppenklick(&lage.0, n, lp, &zu) {
+                            Some(Gruppenklick::Zeile(g)) => Some(g),
+                            _ => lage.0.namen.get(n).cloned(),
+                        }
+                    }
                     t => t.knoten().and_then(|n| lage.0.namen.get(n).cloned()),
                 };
                 if let Some(was) = &was
@@ -1281,6 +1336,29 @@ fn Lagebild(
                 match geste {
                     Geste::Linie { von, bis } => {
                         let ziel = treffer_bei(schirmpunkt(e.data().as_ref()), true);
+                        // Auf eine Zeile eines Blocks mit mehreren Zeilen: wie auf einen Block
+                        // mit Formel; die Zeile ist danach gewählt, ihre Formel steht rechts.
+                        if let (Quelle::Knoten(a), Treffer::Knoten(n)) = (&von, &ziel)
+                            && b.namen
+                                .get(*a)
+                                .is_some_and(|g| matches!(g, Gewaehlt::Groesse(_)))
+                        {
+                            let zu = ebene.peek().eingeklappt.clone();
+                            let lp = kamera.peek().zur_lage(schirmpunkt(e.data().as_ref()));
+                            if let Some(Gruppenklick::Zeile(g)) = gruppenklick(b, *n, lp, &zu) {
+                                auswahl.set(Auswahl::nur(g));
+                                aendern.with_mut(|a| {
+                                    a.melde(
+                                        t!(
+                                            "Die Zeile hat eine Formel: Welche Größen sie verbindet, sagt die Formel. Rechts in der Formel der Zeile ändern.",
+                                            "The line has a formula: the formula says which quantities it connects. Change the line's formula on the right."
+                                        ),
+                                        false,
+                                    );
+                                });
+                                return;
+                            }
+                        }
                         match bearbeiten::linie_los(&b.lage, &von, &ziel, bis) {
                             Ergebnis::Befehl { befehl, text } => {
                                 crate::aendern::fuehre(fenster, aktion::ziel(b), befehl, text);
@@ -1320,6 +1398,10 @@ fn Lagebild(
                         auswahl.set(neu);
                     }
                 }
+                return;
+            }
+            if let Treffer::Nadel(n) = d.treffer {
+                aktion::knoten_freigeben(fenster, &lage.0, n);
                 return;
             }
             let m = e.modifiers();
@@ -1472,6 +1554,13 @@ fn Lagebild(
                         }
                         for (nr, zustand, wert, zeilen) in knoten {
                             Knotenbild { key: "{nr}", lage: lage.clone(), nr, zustand, wert, zeilen, wahl }
+                        }
+                        for (x , y) in nadeln {
+                            g { class: "nadel", transform: "translate({x} {y})",
+                                title { {t!("Platz ist festgehalten: Klick gibt ihn frei", "Place is pinned: click releases it")} }
+                                circle { r: 6 }
+                                path { d: "M-2.5 -2.5 L2.5 2.5 M-2.5 2.5 L2.5 -2.5" }
+                            }
                         }
                         {vorschau}
                     }

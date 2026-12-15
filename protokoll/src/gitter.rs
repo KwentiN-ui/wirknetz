@@ -85,6 +85,11 @@ pub struct Gitterzeile {
     /// Größe ergibt. Leer für Auswahlen.
     #[serde(default)]
     pub verbunden: Vec<usize>,
+    /// Je Punkt: Die Zeile, die der Punkt in einer Variantentabelle wählt, braucht diese
+    /// Größe nicht (sie steht nur für andere Zeilen da, etwa `d` für den Kreis, wenn der Punkt
+    /// das Rechteck wählt). Das Gitter zeigt die Zelle grau. Leer, wenn kein Punkt so wählt.
+    #[serde(default)]
+    pub nicht_gebraucht: Vec<bool>,
 }
 
 /// Das Gitter der Punkte einer Datei.

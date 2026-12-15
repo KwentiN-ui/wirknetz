@@ -248,6 +248,8 @@ fn Gittertabelle(
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let mut weitere = use_signal(Vec::<String>::new);
+    // Tabellen, deren Spaltenwerte (je Punkt, nur lesen) aufgeklappt sind.
+    let mut offen = use_signal(Vec::<String>::new);
     let mut neu_zeile = use_signal(String::new);
     let f = filter();
     let nur = nur_unterschiede();
@@ -325,10 +327,38 @@ fn Gittertabelle(
                 .iter()
                 .map(|e| e.get(zi).copied().flatten())
                 .collect(),
+            aufgeklappt: match &z.art {
+                Gitterart::Auswahl(a) if a.katalog.is_some() => {
+                    Some(offen.read().iter().any(|o| o == a.name.als_str()))
+                }
+                _ => None,
+            },
+            umschalten: {
+                let name = z.art.name().to_owned();
+                EventHandler::new(move |()| {
+                    let mut o = offen.write();
+                    if let Some(i) = o.iter().position(|x| *x == name) {
+                        o.remove(i);
+                    } else {
+                        o.push(name.clone());
+                    }
+                })
+            },
         });
+        let spaltenzeilen = match &z.art {
+            Gitterart::Auswahl(a) if zu_sehen.get(zi).copied().unwrap_or(true) => {
+                if offen.read().iter().any(|o| o == a.name.als_str()) {
+                    spaltenwerte(&gitter, z, a)
+                } else {
+                    Vec::new()
+                }
+            }
+            _ => Vec::new(),
+        };
         koerper.push(rsx! {
             Fragment { key: "zeile:{z.art.name()}", {zeile_rsx} }
         });
+        koerper.extend(spaltenzeilen);
     }
     let leer = gitter.punkte.is_empty();
     rsx! {
@@ -520,6 +550,8 @@ fn Gitterreihe(
     felder: Felder,
     abgelehnt: u64,
     eingang: Vec<Option<hilfe::Eingang>>,
+    aufgeklappt: Option<bool>,
+    umschalten: EventHandler<()>,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let n = punkte.len();
@@ -567,6 +599,16 @@ fn Gitterreihe(
         Gitterart::Auswahl(a) => {
             let k = kurz(a.name.als_str()).to_owned();
             rsx! {
+                if let Some(auf) = aufgeklappt {
+                    button { r#type: "button", class: "leise punkte-pfeil",
+                        title: t!("Zeigt die Werte der gewählten Zeile je Punkt (nur lesen)", "Shows the values of the chosen row per point (read only)"),
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            umschalten.call(());
+                        },
+                        if auf { "▾" } else { "▸" }
+                    }
+                }
                 span { class: "punkte-beschreibung", {t!("Varianten ", "Variants ")} }
                 code { class: "punkte-zeichen", "{k}" }
             }
@@ -590,6 +632,7 @@ fn Gitterreihe(
                     bestimmt: if z.zellen.get(i).is_some_and(Option::is_none) { z.folgt.get(i).copied().flatten() } else { None },
                     folge_sonst: zeile_folgt,
                     zeile: name.clone(),
+                    nicht_gebraucht: z.nicht_gebraucht.get(i).copied().unwrap_or(false),
                     oben: oben.clone(),
                     unten: unten.clone(),
                     felder: felder.clone(),
@@ -598,6 +641,85 @@ fn Gitterreihe(
             }
         }
     }
+}
+
+/// Die aufgeklappten Zeilen einer Tabelle: je Spalte eine Zeile mit dem Wert der Zeile, die der
+/// Punkt wählt (nur zum Lesen). Ein Klick auf den Namen öffnet die Tabelle in den Varianten.
+fn spaltenwerte(
+    gitter: &Punktgitter,
+    zeile: &Gitterzeile,
+    a: &protokoll::AuswahlInfo,
+) -> Vec<Element> {
+    let Some(k) = &a.katalog else {
+        return Vec::new();
+    };
+    let infos = gitter
+        .kataloge
+        .iter()
+        .find(|g| g.auswahl.name == a.name)
+        .map(|g| g.spalten.clone())
+        .unwrap_or_default();
+    k.spalten
+        .iter()
+        .enumerate()
+        .map(|(ci, name)| {
+            let info = infos.get(ci).cloned().flatten();
+            let einheit = info.as_ref().map(|i| i.einheit.clone()).unwrap_or_default();
+            let beschreibung = info
+                .as_ref()
+                .map(|i| i.beschreibung.clone())
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| kurz(name.als_str()).to_owned());
+            let kurzname = kurz(name.als_str()).to_owned();
+            let werte: Vec<String> = (0..gitter.punkte.len())
+                .map(|p| {
+                    zeile
+                        .zellen
+                        .get(p)
+                        .cloned()
+                        .flatten()
+                        .and_then(|c| {
+                            let zeilenname = c.text;
+                            let z = a
+                                .zeilen
+                                .eintraege()
+                                .iter()
+                                .find(|z| z.to_string() == zeilenname)?;
+                            a.katalogzeile(z)?.werte.get(ci).copied()
+                        })
+                        .map(|w| {
+                            // Eine Formelspalte hat keine feste Zahl je Zeile.
+                            if w.is_finite() {
+                                hilfe::mit_einheit(&w.to_string(), &einheit)
+                            } else {
+                                String::from("ƒ")
+                            }
+                        })
+                        .unwrap_or_default()
+                })
+                .collect();
+            let tabelle = a.name.clone();
+            rsx! {
+                tr { key: "spalte:{a.name}:{name}", class: "punkte-zeile punkte-spaltenzeile",
+                    th { class: "punkte-groesse punkte-spalte",
+                        title: t!("Gehört zur Tabelle; hier nur lesen. Klick öffnet sie in den Varianten.", "Belongs to the table; read only here. Click opens it in the variants."),
+                        onclick: move |_| {
+                            let fenster = use_context::<Fensterzustand>();
+                            let mut sel = fenster.auswahl;
+                            sel.set(Auswahl::nur(Gewaehlt::Auswahl(tabelle.clone())));
+                            crate::code::wechsle(fenster, crate::code::Mittelansicht::Varianten);
+                        },
+                        span { class: "punkte-beschreibung", "{beschreibung}" }
+                        " "
+                        code { class: "punkte-zeichen", "{kurzname}" }
+                    }
+                    for (i, w) in werte.into_iter().enumerate() {
+                        td { key: "{i}", class: "punkte-zelle punkte-lesen", "{w}" }
+                    }
+                }
+            }
+        })
+        .collect()
 }
 
 /// Eine Zelle: ein Wert (Textfeld) oder eine Wahl (Liste).
@@ -611,6 +733,7 @@ fn Zelle(
     bestimmt: Option<f64>,
     folge_sonst: bool,
     zeile: String,
+    nicht_gebraucht: bool,
     oben: Option<String>,
     unten: Option<String>,
     felder: Felder,
@@ -645,6 +768,7 @@ fn Zelle(
         (zelle.is_none(), " leer"),
         (folge, " folge"),
         (bestimmt.is_some(), " bestimmt"),
+        (nicht_gebraucht, " nicht-gebraucht"),
     ] {
         if an {
             klasse_td.push_str(k);
@@ -829,6 +953,7 @@ fn Zelle(
     rsx! {
         td { class: "{klasse_td}",
             title: match eingang {
+                _ if nicht_gebraucht && zelle.is_none() => t!("Die gewählte Zeile der Tabelle braucht diese Größe nicht", "The chosen row of the table does not need this quantity"),
                 Some(hilfe::Eingang::Fehlt) => t!("Geht in die gewählte Größe ein; hier fehlt noch ein Wert", "Feeds the selected quantity; a value is still missing here"),
                 Some(hilfe::Eingang::Gegeben) => t!("Geht in die gewählte Größe ein; Wert ist da", "Feeds the selected quantity; value is set"),
                 None => "",

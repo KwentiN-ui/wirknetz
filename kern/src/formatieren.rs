@@ -13,17 +13,15 @@
 //! - Höchstens eine Leerzeile hintereinander, keine am Anfang und am Ende; kein Leerraum
 //!   am Zeilenende; die Datei endet mit genau einem Zeilenende.
 //!
-//! - Der Abschnitt `symbol` steht am Ende seines Bausteins vor `end`, die
-//!   Wörter der Formen in einer Spalte, die Plätze der Anschlüsse in einer eigenen; der
-//!   Inhalt eines Texts bleibt zeichengenau.
+//! - Der Block `{ … }` eines Bausteins (mit `symbol: [ … ]`) steht am Ende des Bausteins vor
+//!   `end`; der Inhalt eines Texts bleibt zeichengenau.
 //!
 //! - Im Abschnitt `question` stehen die Wörter der Zeilen in einer Spalte, dahinter der Rest
 //!   mit dem Leerraum der Regeln; die Zeilen unter `cases`, `steps` und `curve`
 //!   stehen wie im Modell in Spalten, eine Ebene tiefer. Der
 //!   Abschnitt bleibt, wo er steht, und seine Zeilen in ihrer Reihenfolge.
 //!
-//! Erhalten bleiben die Reihenfolge der Stücke (bis auf einen versetzten Abschnitt
-//! `symbol`), jeder Kommentar, die Art der Zeilenenden,
+//! Erhalten bleiben die Reihenfolge der Stücke (bis auf einen versetzten Block), jeder Kommentar, die Art der Zeilenenden,
 //! die Schreibweise von Namen, Zahlen und
 //! Formeln bis auf den Leerraum. Ein Stück mit eigenem Lesefehler bleibt zeichengenau
 //! stehen. Das gelesene Modell ist vor und nach dem Formatieren dasselbe.
@@ -34,7 +32,6 @@ use crate::ausdruck::ist_kombinierend;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort, zielrichtung};
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
 use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
-use crate::symbol::{ANSCHLUSS, SYMBOL};
 use crate::textstelle::{Datei, Textort, Textspanne};
 use crate::zeilenname;
 
@@ -280,13 +277,9 @@ impl Quelltext {
             }
             verschoben.push((ziel, text));
         }
-        let versetzt = self.versetze_symbole(&kaputt, &mut neu);
         // Leerzeilen: keine am Anfang, höchstens eine hintereinander, keine am Ende.
         let mut davor_leer = true;
-        for (i, ((form, _), text)) in formen.iter().zip(&mut neu).enumerate() {
-            if versetzt.contains(&i) {
-                continue;
-            }
+        for ((form, _), text) in formen.iter().zip(&mut neu) {
             let leer = matches!(form, Form::Leer);
             if leer && davor_leer {
                 text.clear();
@@ -343,61 +336,6 @@ impl Quelltext {
             letztes.push_str(zeilenende);
         }
         neu
-    }
-
-    /// Setzt den Abschnitt `symbol` eines Bausteins vor dessen `end`, wenn dahinter noch
-    /// etwas anderes steht. Ein Abschnitt mit Lesefehler bleibt, wo er ist. Gibt die Plätze
-    /// der versetzten Abschnitte (ihr eigener Text ist dann leer).
-    fn versetze_symbole(&self, kaputt: &[bool], neu: &mut [String]) -> Vec<usize> {
-        let stuecke = self.stuecke();
-        let art = |i: usize| match stuecke.get(i).map(crate::quelltext::Stueck::art) {
-            Some(Stueckart::Element(k)) => Some(k.art),
-            _ => None,
-        };
-        let leer = |i: usize| {
-            matches!(
-                stuecke.get(i).map(crate::quelltext::Stueck::art),
-                Some(Stueckart::Leerzeile)
-            )
-        };
-        let heil = |i: usize| !kaputt.get(i).copied().unwrap_or(true);
-        let mut versetzt = Vec::new();
-        for (p, stueck) in stuecke.iter().enumerate() {
-            let Stueckart::Element(schluessel) = stueck.art() else {
-                continue;
-            };
-            if schluessel.art != Elementart::Symbol || schluessel.baustein.is_none() || !heil(p) {
-                continue;
-            }
-            // Ende der Ebene: das `end` des Bausteins.
-            let Some(ende) = (p + 1..stuecke.len())
-                .find(|i| matches!(art(*i), Some(Elementart::Ende | Elementart::Baustein)))
-                .filter(|i| art(*i) == Some(Elementart::Ende))
-            else {
-                continue;
-            };
-            // Was hinter dem Abschnitt noch steht (ohne Leerzeilen).
-            let dahinter: Vec<usize> = (p + 1..ende).filter(|i| !leer(*i)).collect();
-            if dahinter.is_empty() {
-                continue;
-            }
-            // Über einen Abschnitt mit Lesefehler (etwa einen zweiten) wandert nichts: Die
-            // Abschnitte tauschten sonst ihren Platz.
-            if dahinter
-                .iter()
-                .any(|i| art(*i) == Some(Elementart::Symbol) && !heil(*i))
-            {
-                continue;
-            }
-            let Some(text) = neu.get_mut(p).map(std::mem::take) else {
-                continue;
-            };
-            if let Some(ziel) = neu.get_mut(ende) {
-                ziel.insert_str(0, &text);
-            }
-            versetzt.push(p);
-        }
-        versetzt
     }
 
     /// Je Stück, ob in ihm ein eigener Lesefehler der Datei liegt.
@@ -736,75 +674,6 @@ fn eintraege(text: &str) -> Vec<String> {
     zeilenname::teile(text, ',').map(zeilenname_form).collect()
 }
 
-/// Die Form eines Abschnitts `symbol`: Kopfzeile, die Formen mit ihrem Wort in einer
-/// Spalte und den Zahlen dahinter, die Plätze der Anschlüsse mit Name und Doppelpunkt in
-/// einer eigenen Spalte, `end`. Der Inhalt eines Texts bleibt zeichengenau.
-fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'a str>) -> Form {
-    // Je Zeile: Kopf, Rest, Kommentar, ob sie ein Platz ist; `None` für Kommentarzeilen.
-    let mut fertig = vec![Zeile::ganz(0, woerter(kopf), kommentar)];
-    let mut inhalte: Vec<(usize, String, String, bool)> = Vec::new();
-    let mut davor_leer = false;
-    for zeile in zeilen {
-        let (inhalt, kommentar) = teile(zeile);
-        if inhalt.is_empty() {
-            if kommentar.is_empty() && davor_leer {
-                continue;
-            }
-            davor_leer = kommentar.is_empty();
-            fertig.push(Zeile::kommentar(1, kommentar));
-            continue;
-        }
-        davor_leer = false;
-        let (wort, rest) = erstes_wort(inhalt);
-        if wort == "end" {
-            fertig.push(Zeile::ganz(0, woerter(inhalt), kommentar));
-            continue;
-        }
-        let (kopf, rest, platz) = if wort == ANSCHLUSS {
-            let Some((name, ort)) = rest.split_once(':') else {
-                return Form::Wie;
-            };
-            (
-                format!("{wort} {}:", woerter(name)),
-                eintraege(ort).join(", "),
-                true,
-            )
-        } else {
-            // Zahlen vor dem Inhalt eines Texts; der Inhalt selbst bleibt.
-            let (zahlen, text) = match rest.find('"') {
-                Some(stelle) => rest.split_at(stelle),
-                None => (rest, ""),
-            };
-            let zahlen = eintraege(zahlen).join(", ");
-            let rest = match (zahlen.is_empty(), text.is_empty()) {
-                (_, true) => zahlen,
-                (true, false) => text.to_owned(),
-                (false, false) => format!("{zahlen} {text}"),
-            };
-            (wort.to_owned(), rest, false)
-        };
-        inhalte.push((fertig.len(), kopf, rest, platz));
-        fertig.push(Zeile::ganz(1, String::new(), kommentar));
-    }
-    for platz in [false, true] {
-        let breite = inhalte
-            .iter()
-            .filter(|(_, _, _, p)| *p == platz)
-            .map(|(_, kopf, _, _)| zeichen(kopf))
-            .max()
-            .unwrap_or(0);
-        for (nummer, kopf, rest, _) in inhalte.iter().filter(|(_, _, _, p)| *p == platz) {
-            let mut text = String::with_capacity(breite + rest.len() + 1);
-            spalte(&mut text, kopf, breite, 1);
-            text.push_str(rest);
-            if let Some(zeile) = fertig.get_mut(*nummer) {
-                text.trim_end().clone_into(&mut zeile.kopf);
-            }
-        }
-    }
-    Form::Zeilen(fertig)
-}
-
 /// Der Rest einer Zeile des Abschnitts `question` hinter ihrem Wort, mit dem Leerraum der
 /// Regeln. `None`, wenn er sich nicht zerlegen lässt.
 fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
@@ -1039,7 +908,6 @@ fn forme(text: &str) -> Form {
             }
             _ => Form::Wie,
         },
-        SYMBOL => forme_symbol(inhalt, kommentar, zeilen),
         FRAGE => forme_frage(wort, rest, kommentar, zeilen),
         w if crate::werkzeug::Werkzeugart::von(w).is_some() => {
             forme_werkzeug(wort, rest, kommentar, zeilen)

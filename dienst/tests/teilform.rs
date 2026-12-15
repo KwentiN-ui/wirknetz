@@ -117,10 +117,12 @@ component Feder
     quantity x [mm] 0.. \"Weg\"
     block Hooke: F = c*x
 
-    symbol
-        rect -50, -20, 50, 20
-        text 0, 40, 14 \"c = {c}\"
-    end
+    {
+        symbol: [
+            rect(-50, -20, 50, 20)
+            text(0, 40, 14, \"c = {c}\")
+        ]
+    }
 end
 
 part k: Feder

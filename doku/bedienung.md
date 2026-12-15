@@ -45,7 +45,12 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen vier Ansichten derselben D
   Formats zum Einfügen. Gespeichert wird nach einer Tipp-Pause, sobald der Text keinen
   eigenen Fehler mehr hat.
 - **Punkte**: eine Tabelle mit den Größen als Zeilen und den Punkten des Modells als
-  Spalten. Zellen, Zeilen und Spalten lassen sich direkt ändern.
+  Spalten. Zellen, Zeilen und Spalten lassen sich direkt ändern. Die Größen einer
+  Variantentabelle (ihre Spalten) stehen hier nicht als Zeilen: Ein Punkt wählt nur die Zeile
+  der Tabelle, und der Pfeil ▸ an der Tabelle klappt die Werte dieser Zeile je Punkt auf
+  (nur lesen; ein Klick darauf öffnet die Tabelle in den Varianten). Eingaben, die nur manche
+  Zeilen brauchen (etwa `d` für den Kreis), sind in Punkten grau, deren Zeile sie nicht
+  braucht.
 - **Varianten**: die Variantentabellen der Ebene (Werkstoffe, Formen, Normteile). Eine Zeile
   ist eine Variante, eine Zelle eine Zahl, eine Formel (`area(Rohr)`) oder die Zeile einer
   anderen Tabelle. **+ Variantentabelle** legt eine an, **+ Spalte** nimmt eine Größe oder eine
@@ -77,14 +82,37 @@ Punkte, Linien, Bögen und Kreise zeichnen, Bedingungen setzen, Maße an Größe
 Ergebnisse (Fläche, Flächenmomente …) sind im Modell Größen wie alle anderen.
 
 **Plätze im Bild.** Ein Knoten lässt sich mit der linken Taste ziehen (Raster 10, die gewählten
-gemeinsam, ein leichter Umriss zeigt das Ziel); Ziehen auf freiem Grund spannt wie bisher einen
-Rahmen auf, mittlere oder rechte Taste schwenkt die Ansicht. In schreibgeschützten Dateien
-(`@std/…`) ist nichts ziehbar. Das Menü der rechten Taste am Knoten hat „Platz festhalten“,
-„Platz freigeben“, „Drehen“ (Strg+R) und „Spiegeln“, auf freiem Grund „Alle festhalten“ und
-„Automatisch ausrichten“ (Taste `A`). *Stand: Das Ziehen zeigt die Vorschau; die Befehle, die
-den Platz in die Datei schreiben, sind noch nicht angeschlossen (Menüeinträge blass).*
+gemeinsam, ein Umriss zeigt das Ziel). Beim Loslassen steht sein Platz als `@ x, y` in seiner
+Zeile (nur diese Zeile ändert sich); Strg+Z nimmt es zurück. Pfeiltasten schieben die Auswahl
+um einen Rasterschritt. Ziehen auf freiem Grund spannt wie bisher einen Rahmen auf, mittlere
+oder rechte Taste schwenkt die Ansicht. In schreibgeschützten Dateien (`@std/…`) ist nichts
+ziehbar. Ein Baustein, der aus der Bibliothek ins Bild gezogen wird, bekommt seinen Platz an
+der Ablagestelle. **Strg+R** (oder Menü „Drehen“) dreht die gewählten Knoten um 90° im
+Uhrzeigersinn (`rotate`), „Spiegeln“ schreibt `mirror`. Das Menü der rechten Taste am Knoten
+hat außerdem „Platz festhalten“ und „Platz freigeben“; ein fester, gewählter Knoten zeigt an
+seiner Ecke eine Nadel, ein Klick darauf gibt ihn frei. Auf freiem Grund gibt es „Alle
+festhalten“ und „Automatisch ausrichten“. Der Knopf **Automatisch ausrichten** (Taste `A`)
+gibt Plätze und Drehungen an die Automatik zurück: mit Auswahl die der gewählten Knoten, ohne
+Auswahl die der ganzen Ebene; er ist blass, wenn nichts fest ist.
 In der **Codeansicht** stehen Platz (`@ x, y`) und Metadaten (`{…}`) am Zeilenende grau;
-„Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung.
+„Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung. In `{…}` bietet die Vervollständigung nach `{`, `;` und `:` die Schlüssel und Werte an (`rotate`, `mirror`, …).
+
+**Mehrere Gleichungen in einem Block.** Ein Block mit mehreren Zeilen (`block Balken:` ohne
+Text hinter dem Doppelpunkt, die Gleichungen eingerückt darunter) ist im Bild ein Knoten mit
+einer Zeile je Gleichung; er wird so breit wie seine längste Zeile (bis etwa 320 Pixel).
+Das Dreieck am Kopf klappt die Zeilen ein („3 Gleichungen“, bei einer „1 Gleichung“). Ein Klick
+auf eine Zeile wählt sie; über einer Zeile zeigt ein Hinweis die volle Formel und die
+Beschreibung jeder Größe. Das Menü der rechten Taste bietet bei zwei oder mehr gewählten
+Blöcken **Zusammenfassen** (der Name steht danach rechts zum Tippen bereit), am Kopf
+**Aufteilen** (jede Zeile wird wieder ein Block), an einer Zeile **Zeile herauslösen** und
+**Zeile löschen**. **Entf** löscht die gewählte Zeile, am gewählten Kopf den ganzen Block.
+Alles ist ein Schritt für Strg+Z und stellt den Text zeichengenau wieder her. In
+**Eigenschaften** steht die Liste der Zeilen (Name, Formel, Meldungen je Zeile, ▲ ▼ zum
+Umsortieren, ✕ zum Entfernen) mit **+ Zeile**; auch ein einzeiliger Block bekommt dort
+„+ Zeile“. In der Frage stehen die Ungleichungen einer Gruppe unter ihr aufklappbar, ein Klick
+auf „✓ alle“ nimmt alle als Nachweise auf, und im Bild zeigt jede Zeile ihre Auslastung.
+Ebene → Code springt bei gewählter Zeile auf deren Zeile, sonst auf den Kopf; Code → Ebene
+wählt die Zeile unter der Schreibmarke.
 
 Rechts zeigt **Eigenschaften** das gewählte Element: Name, Einheit, Art, Bereich, Formel. Ohne
 Wahl steht dort eine Bilanz der Ebene (wie viele Größen, Gleichungen und Nachweise, wie viele

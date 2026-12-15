@@ -105,6 +105,10 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-groesse:hover { background: var(--flaeche); }
 .punkte-zeile.gewaehlt .punkte-groesse { background: var(--akzent-leise); }
 .punkte-zeile.folgt .punkte-groesse, .punkte-zeile.bestimmt .punkte-groesse { color: var(--blass); }
+.punkte-pfeil { border: 0; background: transparent; padding: 0 0.25rem; min-height: 0; }
+.punkte-spaltenzeile .punkte-groesse { padding-left: 1.4rem; color: var(--leise); }
+.punkte-zelle.punkte-lesen { color: var(--leise); font-variant-numeric: tabular-nums; }
+.punkte-zelle.nicht-gebraucht { background: var(--flaeche); opacity: 0.55; }
 .punkte-zelle.eingang-fehlt { background: var(--warn-grund); box-shadow: inset 0 0 0 2px var(--warnung); }
 .punkte-zelle.eingang-gegeben { background: var(--akzent-leise); }
 .verborgen { display: none; }

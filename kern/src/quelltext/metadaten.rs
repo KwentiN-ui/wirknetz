@@ -195,7 +195,7 @@ impl Quelltext {
 }
 
 /// Liest einen Wert im Format des Texts.
-fn lies_wert(schluessel: &str, wert: &str) -> Option<Wert> {
+pub(super) fn lies_wert(schluessel: &str, wert: &str) -> Option<Wert> {
     if schluessel.is_empty() || !schluessel.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return None;
     }

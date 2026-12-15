@@ -114,6 +114,9 @@ pub struct Knotenwert {
     /// Ein Verlauf über der Zeit (Frage mit Spanne): kleine Kurve statt der Zahl, ein
     /// SVG-Pfad im Feld [`KURVE_B`] × [`KURVE_H`].
     pub kurve: Option<String>,
+    /// Bei einem Block mit mehreren Zeilen: je Zeile mit einem Nachweis der Frage ihre
+    /// Nummer, Ampel und Wert.
+    pub zeilen: Vec<(usize, Option<Ampel>, String)>,
 }
 
 /// Breite und Höhe der kleinen Kurve am Knoten oder Platz (Pixel).
@@ -429,7 +432,7 @@ pub fn Knotenbild(
     }
     let form = match &knoten.element {
         Ebenenelement::Groesse(g) => groesse(g, k, zustand.bearbeitbar),
-        Ebenenelement::Block(b) if b.ist_gruppe() => gruppe(b, k, &zeilen),
+        Ebenenelement::Block(b) if b.ist_gruppe() => gruppe(b, k, &zeilen, wert.as_ref()),
         Ebenenelement::Block(b) => block(b, k),
         Ebenenelement::Auswahl(a) => auswahl(a, k),
         Ebenenelement::Werkzeug(w) => werkzeug(w, k),
@@ -716,9 +719,9 @@ fn block(b: &BlockInfo, k: Kasten) -> Element {
     clippy::many_single_char_names,
     reason = "Geometrie: Kasten, Zustand, Zeile, Höhe"
 )]
-fn gruppe(b: &BlockInfo, k: Kasten, z: &Zeilenzustand) -> Element {
+fn gruppe(b: &BlockInfo, k: Kasten, z: &Zeilenzustand, wert: Option<&Knotenwert>) -> Element {
     let name = b.name.to_string();
-    let zeichen = zeichen_in(k.breite - 12.0);
+    let zeichen = zeichen_in(k.breite);
     let dreieck = if z.zu {
         format!(
             "{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
@@ -744,7 +747,7 @@ fn gruppe(b: &BlockInfo, k: Kasten, z: &Zeilenzustand) -> Element {
     let zeilen: Vec<Element> = if z.zu {
         vec![rsx! {
             text { class: "zeilenzahl", x: k.x + 10.0, y: k.y + GRUPPE_KOPF + 12.0,
-                {t!(format!("{n} Gleichungen"), format!("{n} equations"))}
+                {if n == 1 { t!("1 Gleichung".to_owned(), "1 equation".to_owned()) } else { t!(format!("{n} Gleichungen"), format!("{n} equations")) }}
             }
         }]
     } else {
@@ -761,11 +764,26 @@ fn gruppe(b: &BlockInfo, k: Kasten, z: &Zeilenzustand) -> Element {
                     klasse.push_str(" gewaehlt");
                 }
                 let vorn = r.name.as_ref().map(|n| format!("{n}: ")).unwrap_or_default();
+                // Ein Nachweis der Frage: Ampel und Wert stehen rechts in der Zeile.
+                let nachweis = wert.and_then(|w| w.zeilen.iter().find(|(nr, _, _)| *nr == i));
+                let zeichen = match nachweis {
+                    Some((_, _, t)) => zeichen.saturating_sub(t.chars().count() + 2),
+                    None => zeichen,
+                };
                 let text = kurz_auf(&format!("{vorn}{}", r.formel), zeichen);
                 let hinweis = zeilenhinweis(r);
                 rsx! {
                     g { class: "zeile",
                         rect { class: klasse, x: k.x + 3.0, y: y, width: k.breite - 6.0, height: GRUPPE_ZEILE }
+                        if let Some((_, a, t)) = nachweis {
+                            text {
+                                class: format!("zeilenwert{}", a.map_or("", |a| a.klasse())),
+                                x: k.x + k.breite - 8.0,
+                                y: y + 12.0,
+                                style: "text-anchor: end",
+                                "{t}"
+                            }
+                        }
                         if r.name.is_some() {
                             text { class: "zeilenname", x: k.x + 10.0, y: y + 12.0,
                                 title { "{hinweis}" }
@@ -1347,6 +1365,7 @@ mod tests {
         let status = Kurzstatus::aus(&Verwendungswerte {
             pfad: TeilPfad::neu(""),
             werte: Vec::new(),
+            zeilenwerte: Vec::new(),
             in_teilen: vec![
                 (
                     GroesseName::neu("s1.T"),

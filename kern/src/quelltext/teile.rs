@@ -687,7 +687,7 @@ impl Quelltext {
                 return false;
             };
             if k.baustein != bereich
-                || k.art == Elementart::Symbol
+                || k.art == Elementart::Metadaten
                 || (k.art == Elementart::Groesse && k.name == name)
             {
                 return false;

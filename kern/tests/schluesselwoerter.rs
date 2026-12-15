@@ -5,9 +5,7 @@ use wirknetz_kern::schluesselwoerter;
 #[test]
 fn schluesselwoerter_in_beiden_schreibweisen() {
     let w = schluesselwoerter();
-    for wort in [
-        "question", "quantity", "quantity", "symbol", "find", "cases",
-    ] {
+    for wort in ["question", "quantity", "quantity", "find", "cases"] {
         assert!(
             w.zeilenanfang.contains(&wort),
             "{wort} fehlt am Zeilenanfang"

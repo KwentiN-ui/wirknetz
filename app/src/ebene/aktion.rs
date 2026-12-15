@@ -4,11 +4,12 @@
 
 use dioxus::prelude::*;
 use protokoll::{
-    Bausteinwahl, Befehl, Ebenenelement, Groessenangaben, Katalogaenderung, Laufrolle, Werkzeugart,
+    Bausteinwahl, Befehl, Ebenenelement, Elementwahl, Groessenangaben, Katalogaenderung, Laufrolle,
+    Platzauswahl, Werkzeugart,
 };
 
-use super::Bildlage;
 use super::zeichnung::Geteilt;
+use super::{Bildlage, bearbeiten};
 use crate::aendern::{self, Ziel};
 use crate::auswahl::{Auswahl, Gewaehlt};
 use crate::fenster::Fensterzustand;
@@ -72,23 +73,200 @@ pub struct Kontextmenue {
     pub was: Option<Gewaehlt>,
 }
 
-/// Ob die Befehle für Plätze und Drehung (M3 Teil 3) schon angeschlossen sind; bis dahin
-/// zeigt das Menü seine Einträge blass.
-pub const PLATZ_BEFEHLE_DA: bool = false;
+/// Die Knoten der Auswahl als Elementnamen für einen Befehl (Knoten ohne Namen im Text, etwa
+/// ein Zusatzblock, entfallen).
+fn knotenwahlen(b: &Bildlage, nummern: impl IntoIterator<Item = usize>) -> Vec<Elementwahl> {
+    nummern
+        .into_iter()
+        .filter_map(|n| b.namen.get(n)?.als_wahl())
+        .collect()
+}
 
-/// Die Plätze der verschobenen Knoten (Nummer, Mitte x, Mitte y; Raster) an den Dienst.
-/// Der Befehl „Platz setzen“ kommt mit M3 Teil 3; bis dahin bleibt das Bild stehen und sagt es.
-pub fn platz_setzen(fenster: Fensterzustand, _b: &Bildlage, _plaetze: &[(usize, i64, i64)]) {
-    let mut aendern = fenster.aendern;
-    aendern.with_mut(|a| {
-        a.melde(
-            t!(
-                "Plätze im Bild festlegen ist noch nicht angeschlossen.",
-                "Setting places in the picture is not connected yet."
-            ),
-            false,
-        );
-    });
+/// Die Plätze der verschobenen Knoten (Nummer, Mitte x, Mitte y; Raster) an den Dienst:
+/// ein Rückgängig-Schritt für alle.
+pub fn platz_setzen(fenster: Fensterzustand, b: &Bildlage, plaetze: &[(usize, i64, i64)]) {
+    let liste: Vec<(Elementwahl, i32, i32)> = plaetze
+        .iter()
+        .filter_map(|(n, x, y)| {
+            Some((
+                b.namen.get(*n)?.als_wahl()?,
+                i32::try_from(*x).ok()?,
+                i32::try_from(*y).ok()?,
+            ))
+        })
+        .collect();
+    if liste.is_empty() {
+        return;
+    }
+    aendern::fuehre(
+        fenster,
+        ziel(b),
+        Befehl::PlatzSetzen(liste),
+        t!(
+            "Platz gesetzt: steht als @ in der Zeile (Strg+Z nimmt es zurück)",
+            "Place set: it is written as @ on the line (Ctrl+Z undoes it)"
+        ),
+    );
+}
+
+/// Um 90° im Uhrzeigersinn drehen (Strg+R): die gewählten Knoten.
+#[must_use]
+pub fn drehen(fenster: Fensterzustand) -> bool {
+    mit_wahl(&fenster, |w| (Befehl::Drehen(w), t!("Gedreht", "Rotated")))
+}
+
+/// Spiegeln (links und rechts tauschen): die gewählten Knoten.
+#[must_use]
+pub fn spiegeln(fenster: Fensterzustand) -> bool {
+    mit_wahl(&fenster, |w| {
+        (Befehl::Spiegeln(w), t!("Gespiegelt", "Mirrored"))
+    })
+}
+
+/// Plätze der gewählten Knoten festhalten.
+#[must_use]
+pub fn festhalten(fenster: Fensterzustand) -> bool {
+    mit_wahl(&fenster, |w| {
+        (
+            Befehl::PlatzFesthalten(Platzauswahl::Elemente(w)),
+            t!("Platz festgehalten", "Place pinned"),
+        )
+    })
+}
+
+/// Plätze und Drehungen der gewählten Knoten freigeben.
+#[must_use]
+pub fn freigeben(fenster: Fensterzustand) -> bool {
+    mit_wahl(&fenster, |w| {
+        (
+            Befehl::PlatzFreigeben(Platzauswahl::Elemente(w)),
+            t!("Platz freigegeben", "Place released"),
+        )
+    })
+}
+
+/// Platz und Drehung des Knotens `n` freigeben (Klick auf seine Nadel).
+pub fn knoten_freigeben(fenster: Fensterzustand, b: &Bildlage, n: usize) {
+    let wahlen = knotenwahlen(b, [n]);
+    if wahlen.is_empty() {
+        return;
+    }
+    aendern::fuehre(
+        fenster,
+        ziel(b),
+        Befehl::PlatzFreigeben(Platzauswahl::Elemente(wahlen)),
+        t!("Platz freigegeben", "Place released"),
+    );
+}
+
+/// Alle Knoten der Ebene festhalten.
+#[must_use]
+pub fn alle_festhalten(fenster: Fensterzustand) -> bool {
+    ganze_ebene(
+        &fenster,
+        Befehl::PlatzFesthalten(Platzauswahl::GanzeEbene),
+        t!("Alle Plätze festgehalten", "All places pinned"),
+    )
+}
+
+/// „Automatisch ausrichten“ (Taste A): mit Auswahl gibt es deren Plätze frei, ohne Auswahl
+/// die der ganzen Ebene. `false`, wenn nichts fest ist.
+#[must_use]
+pub fn ausrichten(fenster: Fensterzustand) -> bool {
+    let Some(b) = gezeigt(&fenster) else {
+        return false;
+    };
+    if !fest_vorhanden(&b.0) {
+        return false;
+    }
+    let nummern = gewaehlte(&fenster, &b.0);
+    let wahlen = knotenwahlen(&b.0, nummern);
+    let auswahl = if wahlen.is_empty() {
+        Platzauswahl::GanzeEbene
+    } else {
+        Platzauswahl::Elemente(wahlen)
+    };
+    aendern::fuehre(
+        fenster,
+        ziel(&b.0),
+        Befehl::PlatzFreigeben(auswahl),
+        t!(
+            "Automatisch ausgerichtet (Strg+Z nimmt es zurück)",
+            "Aligned automatically (Ctrl+Z undoes it)"
+        ),
+    );
+    true
+}
+
+/// Die gewählten Knoten um `(dx, dy)` Rasterschritte schieben (Pfeiltasten). `false` ohne
+/// gewählte Knoten.
+#[must_use]
+pub fn schieben(fenster: Fensterzustand, dx: i32, dy: i32) -> bool {
+    let Some(b) = gezeigt(&fenster) else {
+        return false;
+    };
+    let nummern = gewaehlte(&fenster, &b.0);
+    if nummern.is_empty() {
+        return false;
+    }
+    let plaetze: Vec<(usize, i64, i64)> = bearbeiten::neue_plaetze(
+        &b.0.lage,
+        &nummern,
+        (
+            f64::from(dx) * bearbeiten::RASTER,
+            f64::from(dy) * bearbeiten::RASTER,
+        ),
+    );
+    platz_setzen(fenster, &b.0, &plaetze);
+    true
+}
+
+/// Ob in der Ebene ein Platz oder eine Drehung im Text steht (sonst hat „Automatisch
+/// ausrichten“ nichts zu tun).
+#[must_use]
+pub fn fest_vorhanden(b: &Bildlage) -> bool {
+    b.lage.knoten.iter().any(|k| k.platz_fest || k.drehung_fest)
+}
+
+/// Ob unter den gewählten Knoten feste und lose sind: `(feste, lose)`.
+#[must_use]
+pub fn fest_und_lose(b: &Bildlage, auswahl: &Auswahl) -> (bool, bool) {
+    let mut r = (false, false);
+    for n in b.gewaehlte(auswahl) {
+        if let Some(k) = b.lage.knoten.get(n) {
+            if k.platz_fest || k.drehung_fest {
+                r.0 = true;
+            }
+            if !k.platz_fest || !k.drehung_fest {
+                r.1 = true;
+            }
+        }
+    }
+    r
+}
+
+fn mit_wahl(
+    fenster: &Fensterzustand,
+    f: impl FnOnce(Vec<Elementwahl>) -> (Befehl, &'static str),
+) -> bool {
+    let Some(b) = gezeigt(fenster) else {
+        return false;
+    };
+    let wahlen = knotenwahlen(&b.0, gewaehlte(fenster, &b.0));
+    if wahlen.is_empty() {
+        return false;
+    }
+    let (befehl, text) = f(wahlen);
+    aendern::fuehre(*fenster, ziel(&b.0), befehl, text);
+    true
+}
+
+fn ganze_ebene(fenster: &Fensterzustand, befehl: Befehl, text: &'static str) -> bool {
+    let Some(b) = gezeigt(fenster) else {
+        return false;
+    };
+    aendern::fuehre(*fenster, ziel(&b.0), befehl, text);
+    true
 }
 
 /// Wohin Befehle an dieses Bild gehen.
@@ -101,7 +279,7 @@ pub fn ziel(b: &Bildlage) -> Ziel {
 }
 
 /// Das gezeigte Bild, wenn es zur offenen Ebene gehört.
-fn gezeigt(fenster: &Fensterzustand) -> Option<Geteilt<Bildlage>> {
+pub(super) fn gezeigt(fenster: &Fensterzustand) -> Option<Geteilt<Bildlage>> {
     let stand = fenster.ebene.peek();
     stand.gezeigt.clone().filter(|b| b.0.ort == stand.ort)
 }
@@ -120,6 +298,9 @@ pub fn taste(fenster: Fensterzustand, k: Kuerzel) -> bool {
         Kuerzel::NeuesTeil => oeffne(fenster, Dialog::NeuesTeil),
         Kuerzel::NeuerBlock => block_aus_wahl(fenster),
         Kuerzel::ZuBaustein => zu_baustein(fenster),
+        Kuerzel::Drehen => drehen(fenster),
+        Kuerzel::Ausrichten => ausrichten(fenster),
+        Kuerzel::Schieben(dx, dy) => schieben(fenster, i32::from(dx), i32::from(dy)),
         Kuerzel::Abbrechen => abbrechen(fenster),
         Kuerzel::DateiWaehlen
         | Kuerzel::Finden
@@ -171,7 +352,11 @@ pub fn abbrechen(fenster: Fensterzustand) -> bool {
 ///
 /// # Errors
 /// Wenn keine der gewählten Linien sich lösen lässt und nichts anderes gewählt ist.
-pub fn loeschbefehl(auswahl: &Auswahl) -> Result<Option<(Befehl, &'static str)>, &'static str> {
+pub fn loeschbefehl(
+    auswahl: &Auswahl,
+    bild: &Bildlage,
+) -> Result<Option<(Befehl, &'static str)>, &'static str> {
+    let (zeilenbefehle, ganze, zeilen) = super::gruppenaktion::zeilen_loeschen(auswahl, bild);
     let mut befehle = Vec::new();
     let mut texte = Vec::new();
     let mut grund = None;
@@ -186,12 +371,20 @@ pub fn loeschbefehl(auswahl: &Auswahl) -> Result<Option<(Befehl, &'static str)>,
             }
         }
     }
-    let namen: Vec<String> = auswahl
+    let mut namen: Vec<String> = auswahl
         .elemente()
         .iter()
+        .filter(|g| !zeilen.contains(g))
         .filter_map(Gewaehlt::als_wahl)
         .collect();
-    let n = namen.len() + befehle.len();
+    for g in ganze.iter().filter_map(Gewaehlt::als_wahl) {
+        if !namen.contains(&g) {
+            namen.push(g);
+        }
+    }
+    // Einzelne Zeilen zuerst: Danach stehen die übrigen Blöcke noch an ihrem Platz.
+    let n = namen.len() + befehle.len() + zeilenbefehle.len();
+    befehle.extend(zeilenbefehle);
     if !namen.is_empty() {
         befehle.push(Befehl::Entfernen(namen));
     }
@@ -221,7 +414,7 @@ pub fn loeschen(fenster: Fensterzustand) -> bool {
     let Some(b) = gezeigt(&fenster) else {
         return false;
     };
-    let befehl = loeschbefehl(&fenster.auswahl.peek());
+    let befehl = loeschbefehl(&fenster.auswahl.peek(), &b.0);
     match befehl {
         Ok(Some((befehl, text))) => aendern::fuehre(fenster, ziel(&b.0), befehl, text),
         Ok(None) => return false,
@@ -446,7 +639,12 @@ pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben, dann: 
 
 /// Setzt ein Teil des Bausteins `wahl` ein. Die Werte eines Beispielpunkts des Bausteins
 /// kommen nicht ungefragt in die Punkte des Modells (Quentin 2026-12-15).
-pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: bool) {
+pub fn teil_anlegen(
+    fenster: Fensterzustand,
+    wahl: &Bausteinwahl,
+    gleichnamige: bool,
+    platz: Option<(i32, i32)>,
+) {
     if wahl.ist_anschlussart() {
         anschluss_anlegen(fenster, wahl.name.als_str(), wahl.aus.clone(), "");
         return;
@@ -466,7 +664,7 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
             gleichnamige,
             datei: wahl.aus.clone(),
             beispiel_in: None,
-            platz: None,
+            platz,
         },
         t!(
             "Teil eingesetzt: Plätze am Rand mit Größen verbinden; Doppelklick öffnet es",

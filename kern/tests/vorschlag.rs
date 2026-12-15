@@ -106,7 +106,6 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
         ]
     );
     // Ort 2: angefangenes Wort im Baustein; der Kern filtert nicht, nennt aber das Wort.
-    // `anschluss` und `symbol` gibt es nur im Baustein.
     let v = in_stufe("    gro");
     assert_eq!(v.ort, Vorschlagsort::Zeilenanfang);
     assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (5, 3));
@@ -114,7 +113,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
         texte(&v),
         [
             "quantity", "domain", "port", "variants", "block", "cases", "steps", "curve", "part",
-            "point", "symbol", "sketch", "end"
+            "point", "sketch", "end"
         ]
     );
 }
