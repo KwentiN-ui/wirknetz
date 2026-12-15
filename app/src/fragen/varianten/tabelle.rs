@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 
 use protokoll::{
-    Achsenwert, Bindend, Blockkennung, FrageFehler, GroesseName, Nachweiswert, Variantenantwort,
+    Achsenwert, Bindend, Blockkennung, GroesseName, Nachweiswert, Variantenantwort,
     Variantenergebnis, Variantenzeile,
 };
 
@@ -294,80 +294,75 @@ pub fn randtext(b: &Bindend) -> String {
     .to_owned()
 }
 
-/// Was einer Zeile ohne Lösung fehlt, in Worten des Nutzers, und welche Größen sich mit
-/// einem Klick bekannt machen lassen: „braucht für m (Masse): A (Fläche) oder d
-/// (Durchmesser)“. `None`, wenn der Grund keine fehlende Größe ist.
+/// Was einer Zeile ohne Lösung an Eingaben fehlt: die Werte der Tabellenachsen, deren
+/// Zeile etwas zusätzlich braucht (`Kreis`), und die Größen, die die Frage dafür noch nicht
+/// kennt (`d`). `None`, wenn die Zeilen nichts fehlen lassen (dann bleibt der Grund des
+/// Dienstes).
 #[must_use]
-pub fn fehlt(f: &FrageFehler) -> Option<(String, Vec<GroesseName>)> {
-    let FrageFehler::Struktur { fehlt, .. } = f else {
-        return None;
-    };
-    if fehlt.is_empty() {
-        return None;
-    }
-    let benannt = |name: &GroesseName, beschreibung: &str| {
-        if beschreibung.is_empty() {
-            name.to_string()
-        } else {
-            format!("{name} ({beschreibung})")
+pub fn zeilenbedarf(
+    a: &Variantenantwort,
+    z: &Variantenzeile,
+    bekannt: &dyn Fn(&GroesseName) -> bool,
+) -> Option<(Vec<String>, Vec<GroesseName>)> {
+    let mut werte = Vec::new();
+    let mut fehlt: Vec<GroesseName> = Vec::new();
+    for (achse, w) in a.achsen.iter().zip(&z.wahl) {
+        let Some(j) = achse.werte.iter().position(|x| x == w) else {
+            continue;
+        };
+        let offen: Vec<&GroesseName> = achse
+            .eingaben
+            .get(j)
+            .into_iter()
+            .flatten()
+            .filter(|g| !bekannt(g))
+            .collect();
+        if offen.is_empty() {
+            continue;
         }
-    };
-    let mut knoepfe: Vec<GroesseName> = Vec::new();
-    let teile: Vec<String> = fehlt
-        .iter()
-        .map(|x| {
-            // Einzelne Größen der eigenen Ebene zuerst; Pfade in Teile (Kreis.area) sind
-            // Innereien und bleiben weg, solange es etwas anderes gibt.
-            let einzeln: Vec<&protokoll::GroesseInfo> = x
-                .vorschlaege
-                .iter()
-                .filter(|v| v.len() == 1)
-                .filter_map(|v| v.first())
-                .filter(|g| !g.name.als_str().contains('.'))
-                .collect();
-            let namen: Vec<String> = if einzeln.is_empty() {
-                x.vorschlaege
-                    .iter()
-                    .take(3)
-                    .map(|v| {
-                        v.iter()
-                            .map(|g| benannt(&g.name, &g.beschreibung))
-                            .collect::<Vec<_>>()
-                            .join(t!(" und ", " and "))
-                    })
-                    .collect()
-            } else {
-                for g in &einzeln {
-                    if !knoepfe.contains(&g.name) {
-                        knoepfe.push(g.name.clone());
-                    }
-                }
-                einzeln
-                    .iter()
-                    .map(|g| benannt(&g.name, &g.beschreibung))
-                    .collect()
-            };
-            let wofuer = benannt(&x.gesucht, &x.beschreibung);
-            let oder = namen.join(t!(" oder ", " or "));
-            t!(
-                format!("für {wofuer}: {oder}"),
-                format!("for {wofuer}: {oder}")
-            )
-        })
-        .collect();
-    Some((
-        t!(
-            format!("braucht {}", teile.join("; ")),
-            format!("needs {}", teile.join("; "))
-        ),
-        knoepfe,
-    ))
+        werte.push(achsentext(w));
+        for g in offen {
+            if !fehlt.contains(g) {
+                fehlt.push(g.clone());
+            }
+        }
+    }
+    (!fehlt.is_empty()).then_some((werte, fehlt))
 }
 
-/// Der Grund einer Zeile ohne Lösung als Satz: was fehlt, sonst der Text des Dienstes.
+/// Der Satz zu einem Bedarf für `n` Zeilen: „Kreis braucht d (Durchmesser)“, bei mehreren
+/// „3 Zeilen mit Kreis: brauchen d (Durchmesser)“.
 #[must_use]
-pub fn grund(f: &FrageFehler) -> String {
-    fehlt(f).map_or_else(|| f.to_string(), |(t, _)| t)
+pub fn bedarfsatz(
+    werte: &[String],
+    fehlt: &[GroesseName],
+    n: usize,
+    beschreibung: &dyn Fn(&GroesseName) -> String,
+) -> String {
+    let namen = fehlt
+        .iter()
+        .map(|g| {
+            let b = beschreibung(g);
+            if b.is_empty() {
+                g.to_string()
+            } else {
+                format!("{g} ({b})")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(t!(" und ", " and "));
+    let mit = werte.join(" + ");
+    if n == 1 {
+        t!(
+            format!("{mit} braucht {namen}"),
+            format!("{mit} needs {namen}")
+        )
+    } else {
+        t!(
+            format!("{n} Zeilen mit {mit}: brauchen {namen}"),
+            format!("{n} rows with {mit}: need {namen}")
+        )
+    }
 }
 
 /// Ab so großer Spanne (bezogen auf das beste) bewegt eine Achse das Ziel spürbar.
@@ -519,7 +514,7 @@ fn fallen_aus(a: &Variantenantwort) -> Vec<String> {
     let mut saetze = Vec::new();
     {
         for (k, achse) in a.achsen.iter().enumerate() {
-            for w in &achse.werte {
+            for (j, w) in achse.werte.iter().enumerate() {
                 let mit: Vec<&Variantenzeile> = a
                     .varianten
                     .iter()
@@ -545,6 +540,23 @@ fn fallen_aus(a: &Variantenantwort) -> Vec<String> {
                     })
                     .map(|(_, n)| format!("„{n}“"))
                     .collect();
+                // Fehlt der Zeile eine Eingabe, ist das der Grund, nicht „ohne Lösung“.
+                let braucht: Vec<String> = achse
+                    .eingaben
+                    .get(j)
+                    .into_iter()
+                    .flatten()
+                    .map(ToString::to_string)
+                    .collect();
+                if geloest.is_empty() && !braucht.is_empty() {
+                    let namen = braucht.join(", ");
+                    let wert = achsentext(w);
+                    saetze.push(t!(
+                        format!("{wert} braucht {namen}: Ohne {namen} hat keine Kombination mit {wert} eine Lösung."),
+                        format!("{wert} needs {namen}: without {namen} no combination with {wert} has a solution.")
+                    ));
+                    continue;
+                }
                 let woran = if geloest.is_empty() {
                     t!("ohne Lösung", "without solution").to_owned()
                 } else if immer.is_empty() {
@@ -622,6 +634,7 @@ mod tests {
                     .iter()
                     .map(|z| Achsenwert::Zeile(ZeilenName::neu(*z)))
                     .collect(),
+                eingaben: Vec::new(),
             }],
             frei: vec![],
             gesucht: vec![GroesseName::neu("K")],
@@ -700,43 +713,27 @@ mod tests {
     }
 
     #[test]
-    fn fehlt_in_worten_mit_knoepfen() {
-        let info = |n: &str, b: &str| protokoll::GroesseInfo {
-            name: GroesseName::neu(n),
-            einheit: "1".into(),
-            beschreibung: b.into(),
-            bereich: None,
-            wertart: protokoll::Wertart::Positiv,
-            herkunft: protokoll::Herkunft::default(),
-            menge: protokoll::Wertemenge::default(),
-            anschluss: false,
-            lauf: protokoll::Laufrolle::Keine,
-            formel: None,
-            randbedingung_fuer: Vec::new(),
-            glied_von: None,
-        };
-        let f = FrageFehler::Struktur {
-            betroffen: protokoll::Betroffen {
-                groessen: protokoll::Liste::aus([]),
-                bloecke: protokoll::Liste::aus([]),
-            },
-            text: "unbestimmt".into(),
-            fehlt: vec![protokoll::Fehlt {
-                gesucht: GroesseName::neu("m"),
-                beschreibung: "Masse".into(),
-                vorschlaege: vec![
-                    vec![info("A", "Fläche")],
-                    vec![info("Kreis.area", "")],
-                    vec![info("d", "Durchmesser")],
-                ],
-                nur_mit_spanne: false,
-            }],
-        };
-        let (text, knoepfe) = fehlt(&f).unwrap();
+    fn bedarf_je_zeile_zusammengefasst() {
+        let mut a = antwort();
+        if let Some(x) = a.achsen.first_mut() {
+            x.eingaben = vec![vec![], vec![], vec![], vec![GroesseName::neu("d")]];
+        }
+        let z = |w: &str| zeile(9, w, Ok(ergebnis(1.0, true, 0.5)));
+        let unbekannt = |_: &GroesseName| false;
+        assert_eq!(zeilenbedarf(&a, &z("A"), &unbekannt), None);
+        let (werte, fehlt) = zeilenbedarf(&a, &z("D"), &unbekannt).unwrap_or_default();
+        assert_eq!(werte, ["D"]);
+        assert_eq!(fehlt, [GroesseName::neu("d")]);
+        // Kennt die Frage d schon, fehlt nichts.
+        assert_eq!(zeilenbedarf(&a, &z("D"), &|g| g.als_str() == "d"), None);
+        let b = |_: &GroesseName| "Durchmesser".to_owned();
         assert_eq!(
-            text,
-            "braucht für m (Masse): A (Fläche) oder d (Durchmesser)"
+            bedarfsatz(&werte, &fehlt, 1, &b),
+            "D braucht d (Durchmesser)"
         );
-        assert_eq!(knoepfe, [GroesseName::neu("A"), GroesseName::neu("d")]);
+        assert_eq!(
+            bedarfsatz(&werte, &fehlt, 3, &b),
+            "3 Zeilen mit D: brauchen d (Durchmesser)"
+        );
     }
 }

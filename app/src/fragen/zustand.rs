@@ -500,6 +500,14 @@ impl Fragestand {
             .filter(|a| self.frage.wahlen.iter().any(|w| &w.auswahl == *a))
     }
 
+    /// Nimmt die Wahl einer Tabelle aus der Frage.
+    pub fn ohne_wahl(&mut self, a: &protokoll::AuswahlName) {
+        self.frage.wahlen.retain(|w| &w.auswahl != a);
+        if self.wahlverlauf.as_ref() == Some(a) {
+            self.wahlverlauf = None;
+        }
+    }
+
     /// Wählt eine Zeile einer Auswahl (eine frühere Wahl derselben Auswahl weicht).
     pub fn waehle(&mut self, w: protokoll::Wahl) {
         self.frage.waehle(w);

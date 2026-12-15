@@ -777,16 +777,33 @@ th.spaltenkopf .kopf-beschreibung { font-weight: normal; font-size: 11px; color:
 .funkenkurve { fill: none; stroke: var(--steigt); stroke-width: 1.2; }
 .bib-uhr, .uhrzeichen { color: var(--leise); }
 svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
+/* Variantentabellen in der Frage (V2 Teil B) */
+.tabellenkarten { display: flex; flex-direction: column; gap: 0.45rem; }
+.tabellenkarte { border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0.35rem 0.45rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.tabellenkarte.bestimmt { background: var(--flaeche); }
+.tabellenkarte-kopf { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.tabellenkarte p { margin: 0; }
+.tabellenkarte-name { font-family: var(--mono); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tabellenkarte-zeilen { font-size: 11px; flex: 1; white-space: nowrap; }
+.tabellenkarte-rollen { display: inline-flex; border: 1px solid var(--linie); border-radius: var(--r-klein); overflow: hidden; }
+.tabellenkarte-rollen button { border: 0; border-radius: 0; padding: 0.1rem 0.45rem; font-size: 11px; background: transparent; }
+.tabellenkarte-rollen button.an { background: var(--akzent-leise); color: var(--akzent-dunkel); font-weight: 600; }
+.tabellenkarte-teil { display: flex; flex-direction: column; gap: 0.25rem; }
+.tabellenkarte-teil select { width: 100%; }
+.tabellenkarte-werte { font-size: 12px; border-collapse: collapse; }
+.tabellenkarte-werte td { padding: 0 0.5rem 0 0; }
+.tabellenkarte-werte td.zahl { text-align: right; font-family: var(--mono); }
+.tabellenkarte-zeile { font-size: 12px; font-weight: 600; color: var(--akzent-dunkel); }
 
 /* Variantentabelle in der Antwort (V4): Raster je Zeile, nur sichtbare Zeilen gezeichnet. */
-.varianten { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.4rem 0.75rem 0.6rem; margin: 0 0 0.75rem; background: var(--grund-2); }
-.varianten-kopf { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
-.varianten-kopf h3 { margin: 0; }
-.varianten-kopf .leise { font-size: 12px; }
-.varianten-kopf .rechnet { color: var(--akzent); font-size: 12px; }
-.varianten-kopf .veraltet { color: var(--warnung); font-size: 12px; }
-.varianten-leiste { display: flex; align-items: center; gap: 0.75rem; margin: 0.3rem 0; flex-wrap: wrap; }
-.varianten-leiste label { display: flex; align-items: center; gap: 0.25rem; cursor: pointer; }
+.antwortvarianten { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.4rem 0.75rem 0.6rem; margin: 0 0 0.75rem; background: var(--grund-2); }
+.antwortvarianten-kopf { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
+.antwortvarianten-kopf h3 { margin: 0; }
+.antwortvarianten-kopf .leise { font-size: 12px; }
+.antwortvarianten-kopf .rechnet { color: var(--akzent); font-size: 12px; }
+.antwortvarianten-kopf .veraltet { color: var(--warnung); font-size: 12px; }
+.antwortvarianten-leiste { display: flex; align-items: center; gap: 0.75rem; margin: 0.3rem 0; flex-wrap: wrap; }
+.antwortvarianten-leiste label { display: flex; align-items: center; gap: 0.25rem; cursor: pointer; }
 .spaltenwahl { position: relative; }
 .spaltenwahl-liste { position: absolute; z-index: 20; top: 100%; left: 0; background: var(--grund); border: 1px solid var(--linie); border-radius: var(--r-klein); box-shadow: var(--schatten); padding: 0.3rem 0.5rem; max-height: 18rem; overflow-y: auto; min-width: 12rem; }
 .spaltenwahl-liste label { display: flex; gap: 0.35rem; align-items: center; font-size: 12px; white-space: nowrap; padding: 0.1rem 0; }
@@ -824,7 +841,6 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .vt-marke { display: flex; align-items: center; gap: 0.15rem; justify-content: flex-start; }
 .vt-marke .heften { background: none; border: none; padding: 0 0.1rem; min-height: 0; color: var(--leise); cursor: pointer; font-size: 11px; line-height: 1; }
 .vt-marke .heften:hover, .vt-marke .heften.an { color: var(--akzent); }
-.vt-zeile.ohne { height: 52px; }
 /* Der Grund darf über die Zahlenspalten hinaus nach rechts laufen; die Knöpfe stehen darunter. */
 .vt-zelle.grund { overflow: visible; display: flex; flex-direction: column; justify-content: center; gap: 2px; line-height: 1.25; }
 .vt-zelle.grund .grund-text { white-space: nowrap; }
@@ -856,3 +872,21 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .vergleich-tabelle td.vergleich-name { text-align: right; font-weight: 650; color: inherit; padding: 0.15rem 0.5rem; border-left: 1px solid var(--linie-leise); }
 .vergleich-tabelle tr.knoepfe td { white-space: normal; }
 .vergleich-tabelle tr.knoepfe button { display: inline-block; margin: 0.15rem 0.15rem 0 0; }
+/* V4 Nachzug: Die Variantentabelle nimmt den freien Platz des Antwortbereichs (bei
+   zugeklapptem Bild bis zum Verlauf); der Trenner zum Bild stellt ihn weiter ein. Reicht
+   der Platz nicht, bleibt die Liste mindestens vier Zeilen hoch und der Antwortbereich rollt. */
+.fragen-mitte:not(.gezogen) .fragen-antwort:has(.antwortvarianten) { flex: 1 1 55%; max-height: none; }
+.fragen-mitte:has(.frage-bild.zu) .fragen-antwort { flex: 1 1 0; max-height: none; }
+.fragen-antwort:has(.antwortvarianten) { display: flex; flex-direction: column; }
+.fragen-antwort > .antwort:has(> .antwortvarianten) { flex: 1 0 auto; display: flex; flex-direction: column; }
+.antwortvarianten { flex: 1 0 auto; display: flex; flex-direction: column; }
+/* Bei knappem Platz gibt die Tabelle ab (bis vier Zeilen), damit die Ergebniskarten darunter
+   sichtbar bleiben. */
+.antwortvarianten > .vt { flex: 1 1 0; display: flex; flex-direction: column; min-height: calc(104px + 2.8rem); }
+.antwortvarianten .vt-liste { flex: 1 1 0; min-height: 104px; max-height: none; }
+.woran { margin: 0.4rem 0 0; }
+/* Was Zeilen ohne Lösung brauchen, einmal über ihnen. */
+.vt-bedarf { height: 32px; display: flex; align-items: center; gap: 0.5rem; padding: 0 0.4rem 0 2.9rem; border-bottom: 1px solid var(--linie-leise); white-space: nowrap; }
+.vt-bedarf .bedarf-text { color: var(--text); font-weight: 500; }
+.vt-bedarf button { min-height: 0; padding: 0 0.45rem; font-size: 11px; line-height: 1.6; }
+.vt-zelle.grund { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; }

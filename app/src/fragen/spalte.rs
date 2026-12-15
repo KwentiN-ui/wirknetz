@@ -92,7 +92,7 @@ fn FrageInhalt() -> Element {
                     super::groessenliste::Groessen { stand: stand.clone(), angaben: angaben.clone(), zug }
                     if let Some(a) = &angaben {
                         Punkte { stand: stand.clone(), punkte: a.punkte.clone() }
-                        super::diskret::WahlZeilen { stand: stand.clone(), auswahlen: a.auswahlen.clone() }
+                        super::tabellenkarten::Tabellenkarten { stand: stand.clone(), auswahlen: a.auswahlen.clone(), punkte: a.punkte.eintraege().to_vec() }
                     }
                     Nachweise { stand: stand.clone(), angaben: angaben.clone() }
                     super::zusatz::Zusaetze { stand: stand.clone() }
