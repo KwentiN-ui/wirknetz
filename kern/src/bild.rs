@@ -123,6 +123,13 @@ pub struct Abschnitt {
 /// Warum ein Hinweis steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hinweisursache {
+    /// Platz oder Metadaten einer Zeile stimmen nicht ([`crate::metadaten`]).
+    Metadaten {
+        /// Was nicht stimmt.
+        meldung: crate::metadaten::MetadatenHinweis,
+        /// Was es behebt, wenn eine Änderung des Texts es kann.
+        aenderung: Option<crate::metadaten::Aenderung>,
+    },
     /// Eine Zeile `port` im Abschnitt `symbol` nennt eine Größe, die kein Anschluss
     /// des Bausteins ist (oder die es nicht gibt).
     SymbolOhneAnschluss {
@@ -311,6 +318,7 @@ impl fmt::Display for Hinweisursache {
     #[expect(clippy::too_many_lines, reason = "eine Meldung je Variante")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Metadaten { meldung, .. } => write!(f, "{meldung}"),
             Self::WerkzeugFrei {
                 werkzeug,
                 frei,

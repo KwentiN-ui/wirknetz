@@ -113,6 +113,9 @@ pub enum Ersetzungsart {
     /// Zeile desselben Worts: `range Werkstoff = S235, S355, Form` wird `range Werkstoff =
     /// S235, S355` und darunter `range Form`.
     NeueAchsenzeile,
+    /// Platz und Metadaten einer Zeile ([`crate::metadaten`]): einen kaputten Teil entfernen,
+    /// den Platz aufs Raster runden, eine Klammer schließen.
+    Metadaten,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -702,6 +705,23 @@ impl Verzeichnis {
             Hinweisursache::PunktwertNichtPositiv {
                 name: Some(name), ..
             } => return self.bereich_entfernen(*name).into_iter().collect(),
+            Hinweisursache::Metadaten { aenderung, .. } => {
+                return aenderung
+                    .iter()
+                    .map(|a| match a {
+                        crate::metadaten::Aenderung::Ersetze { stelle, text } => {
+                            Korrektur::Ersetze {
+                                art: Ersetzungsart::Metadaten,
+                                stelle: *stelle,
+                                text: text.clone(),
+                            }
+                        }
+                        crate::metadaten::Aenderung::ZeileEntfernen { zeile } => {
+                            Korrektur::ZeileEntfernen { zeile: *zeile }
+                        }
+                    })
+                    .collect();
+            }
             Hinweisursache::AnschlussOffen { anschluss, fluesse } => {
                 return self
                     .fluss_null(hinweis.stelle.zeile, anschluss, fluesse)
@@ -867,6 +887,16 @@ impl Verzeichnis {
         let mut liste = Vec::new();
         if zahl_erwartet(&fehler.ursache) {
             liste.extend(self.dezimalpunkt(fehler.stelle));
+        }
+        if let LeseUrsache::AnhangOhneKnoten {
+            entfernbar: true, ..
+        } = fehler.ursache
+        {
+            liste.push(Korrektur::Ersetze {
+                art: Ersetzungsart::Metadaten,
+                stelle: fehler.stelle,
+                text: String::new(),
+            });
         }
         if let LeseUrsache::Baustein(BausteinFehler::EndeFehlt { .. }) = fehler.ursache {
             liste.extend(self.ende(fehler.stelle.zeile));
