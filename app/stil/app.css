@@ -799,6 +799,7 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .tabellenkarte-rollen button.an { background: var(--akzent-leise); color: var(--akzent-dunkel); font-weight: 600; }
 .tabellenkarte-teil { display: flex; flex-direction: column; gap: 0.25rem; }
 .tabellenkarte-teil select { width: 100%; }
+.vt-zelle.achse .skizzenvorschau { vertical-align: middle; margin-right: 4px; color: var(--text); }
 .tabellenkarte-skizze { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--text); }
 .tabellenkarte-skizze .skizzenvorschau.gross { flex: none; border: 1px solid var(--linie); border-radius: 4px; padding: 2px; }
 .tabellenkarte-werte { font-size: 12px; border-collapse: collapse; }

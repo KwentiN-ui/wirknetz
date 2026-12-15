@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bildschirmfotos der Hauptansichten hell und dunkel, für Kontrast- und Vorher/Nachher-
 # Vergleiche. Braucht Xvfb und ImageMagick. Aufruf aus dem Arbeitsbereich:
-#   (THEMAFOTO_HOEHE=1500 macht das Fenster höher)
+#   (THEMAFOTO_HOEHE=1500 macht das Fenster höher, THEMAFOTO_FRAGE=Name wählt die gespeicherte Frage)
 #   THEMAFOTO_SKIZZE=Rohr THEMAFOTO_VERLAUF=L app/pruefung/themafoto.sh modelle/kragarm_formen.wn <ordner>
 # schreibt <ordner>/<thema>_<ansicht>.png (ebene, code, skizze, fragen, verlauf).
 set -u
