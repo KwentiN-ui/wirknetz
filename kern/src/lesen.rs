@@ -311,6 +311,14 @@ pub enum LeseUrsache {
         /// Die Zelle.
         zelle: String,
     },
+    /// Eine Zelle einer Spalte, deren Größe ein Verlauf ist, streut oder ist frei: Ein
+    /// Verlauf ist ein Wert (konstant) oder eine Formel über der Laufgröße.
+    ZelleBeiVerlauf {
+        /// Die Zelle.
+        zelle: String,
+        /// Der Verlauf der Spalte.
+        groesse: String,
+    },
     /// Eine Spalte, in der eine andere Zelle eine Formel ist, hat eine streuende Zelle.
     StreuungInFormelspalte {
         /// Die Zelle.
@@ -611,6 +619,7 @@ impl LeseUrsache {
             | Self::ZelleGrenzenVertauscht { .. }
             | Self::StreuungNegativ { .. }
             | Self::StreuungInFormelzelle { .. }
+            | Self::ZelleBeiVerlauf { .. }
             | Self::StreuungInFormelspalte { .. }
             | Self::FormelFehlt
             | Self::UnerwarteterText { .. }
@@ -843,6 +852,13 @@ impl fmt::Display for LeseUrsache {
                 "\"{zelle}\" streut nicht: Nur eine Zahl kann mit `±` streuen, keine Formel",
                 "\"{zelle}\" cannot scatter: only a number can take `±`, not a formula"
             ),
+            Self::ZelleBeiVerlauf { zelle, groesse } => schreibe!(
+                f,
+                "\"{zelle}\": Der Verlauf \"{groesse}\" hat in der Tabelle einen Wert oder \
+                 eine Formel über der Laufgröße; `±`, `-`, Bereiche und `from` gehen nicht",
+                "\"{zelle}\": the field \"{groesse}\" takes a value or a formula over its \
+                 domain in the table; `±`, `-`, ranges and `from` are not allowed"
+            ),
             Self::StreuungInFormelspalte { zelle, groesse } => schreibe!(
                 f,
                 "\"{zelle}\" streut, aber die Spalte \"{groesse}\" hat auch Formeln; nur eine \
@@ -1054,6 +1070,7 @@ impl Error for LeseFehler {
             | LeseUrsache::ZelleGrenzenVertauscht { .. }
             | LeseUrsache::StreuungNegativ { .. }
             | LeseUrsache::StreuungInFormelzelle { .. }
+            | LeseUrsache::ZelleBeiVerlauf { .. }
             | LeseUrsache::StreuungInFormelspalte { .. }
             | LeseUrsache::FormelFehlt
             | LeseUrsache::UnerwarteterText { .. }
@@ -2330,6 +2347,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 // Eine Größe, die der Kopf einer Tabelle erklärt, erklärt keine eigene Zeile.
                 let spaltenname = (!anschluss)
                     .then(|| erstes_wort(zeile.rest).0)
+                    .map(|wort| feld::name_und_lauf(wort).map_or(wort, |(n, _)| n))
                     .filter(|wort| spalten.contains_key(gefaltet(wort).as_ref()));
                 if let Some(wort) = spaltenname {
                     let nur_kopf = spalten
@@ -2797,6 +2815,8 @@ pub(crate) fn tabellenspalte(eintrag: &str) -> (&str, Option<&str>) {
         .find(|c: char| c.is_whitespace() || c == '[')
         .unwrap_or(eintrag.len());
     let (name, rest) = eintrag.split_at(ende);
+    // Ein Verlauf `q(x)` heißt nach seinem Namen; die Laufgröße liest `lies_groesse_teile`.
+    let name = feld::name_und_lauf(name).map_or(name, |(name, _)| name);
     if let Some(innen) = rest.trim_start().strip_prefix('[')
         && let Some((einheit, _)) = innen.split_once(']')
     {
@@ -3136,11 +3156,53 @@ fn lies_katalogzeile<'a>(
         .iter()
         .zip(spalten)
         .map(|(text, spalte)| match spalte {
-            Some(spalte) => lies_zelle(text, spalte, bauer),
+            Some(spalte) => {
+                verlaufszelle_pruefen(text, spalte, bauer)?;
+                lies_zelle(text, spalte, bauer)
+            }
             None => Ok(Zellwert::Zeile(text)),
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok((zeile, werte))
+}
+
+/// Eine Zelle einer Verlaufsspalte ist ein Wert oder eine Formel über der Laufgröße: Streuung
+/// (`±`), freie Zellen (`-`, `a..b`, `from (…)`) gehen dort nicht.
+fn verlaufszelle_pruefen<'a>(
+    text: &'a str,
+    spalte: &Kopfspalte<'_>,
+    bauer: &ModellBauer,
+) -> Result<(), Roh<'a>> {
+    if bauer.feldrolle(spalte.groesse).is_none() {
+        return Ok(());
+    }
+    let t = text.trim();
+    let streut = t.contains('±')
+        || trenne_streuung(t).is_some_and(|(links, _, _)| {
+            crate::wertangabe::teile(links)
+                .0
+                .trim()
+                .parse::<f64>()
+                .is_ok()
+        });
+    let frei = t == "-"
+        || t.contains("..")
+        || t.strip_prefix("from")
+            .is_some_and(|r| r.starts_with(|c: char| c.is_whitespace() || c == '('));
+    if streut || frei {
+        let groesse = bauer
+            .groesse_von(spalte.groesse)
+            .map(|g| g.name().to_owned())
+            .unwrap_or_default();
+        return Err(roh(
+            text,
+            LeseUrsache::ZelleBeiVerlauf {
+                zelle: text.to_owned(),
+                groesse,
+            },
+        ));
+    }
+    Ok(())
 }
 
 /// Die Zellen einer Zeile einer Tabelle als Stücke ohne Leerraum am Rand: Ein Komma

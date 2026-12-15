@@ -532,3 +532,21 @@ fn quantity_zeile_einer_kopfgroesse_wird_in_den_kopf_geschoben() {
     );
     assert!(fehler(ganz, &leer).is_empty(), "{:?}", fehler(ganz, &leer));
 }
+
+/// R5: Dasselbe für einen Verlauf: Die Beschreibung wandert in den Kopf, `(x)` bleibt, die
+/// Datei liest danach ohne Meldung.
+#[test]
+fn quantity_zeile_eines_verlaufs_wird_in_den_kopf_geschoben() {
+    let leer = Dateien::new();
+    let text = "domain x [m] 0..2[m]\nquantity q(x) [N/m] \"Streckenlast\"\n\
+                variants Last: q(x) [N/m]\n    flach: 10\n    rampe: 10[N/m]*x/1[m]\n";
+    assert_eq!(fehler(text, &leer).len(), 1, "{:?}", fehler(text, &leer));
+    let liste = korrekturen(text, &leer);
+    let (_, neu) = liste.first().unwrap();
+    assert!(
+        neu.contains("variants Last: q(x) [N/m] \"Streckenlast\"\n"),
+        "{neu}"
+    );
+    assert!(!neu.contains("quantity q"), "{neu}");
+    assert!(fehler(neu, &leer).is_empty(), "{:?}", fehler(neu, &leer));
+}
