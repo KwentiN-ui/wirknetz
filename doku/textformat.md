@@ -782,9 +782,18 @@ Wie feste und automatische Knoten zusammenleben (`dienst/src/anordnung/fest.rs`)
 3. Ein Knoten mit `@` sitzt mit der Mitte genau dort, auch bei negativen Zahlen.
 4. Ein automatischer Knoten, der nun unter einem anderen läge, weicht auf den nächsten
    freien Rasterplatz aus.
-5. Eine Linie, deren Ende sich gegen die freie Anordnung bewegt hat, läuft rechtwinklig
-   zwischen den Plätzen (ein Knick in der Mitte); freie Wege im Raster mit gemeinsamen
-   Stämmen folgen in Teil 2.
+5. Eine Linie, deren Ende sich gegen die freie Anordnung bewegt hat, wird frei rechtwinklig
+   im Raster (10 Einheiten) verlegt (`dienst/src/anordnung/frei.rs`): nicht durch Kästen,
+   wenige Knicke, gemeinsame Stämme je Netz mit Knotenpunkten. Findet die Suche in ihrem
+   Rahmen keinen Weg, läuft die Linie mit einem Knick in der Mitte.
+6. Bei Größe und Block wandern die Seiten, an denen die Linien ansetzen, mit `rotate` und
+   `mirror` (Schrift bleibt aufrecht).
+
+Die App schreibt diese Angaben über Befehle (`dienst/src/befehl/platz.rs`), jeder mit
+Rückweg im Text: `PlatzSetzen` (rundet aufs 10er Raster, mehrere Elemente in einem Zug),
+`Drehen`/`Spiegeln` (ausgehend von der im Bild gezeigten Lage), `PlatzFreigeben` (nimmt
+`@`, `rotate`, `mirror` zurück) und `PlatzFesthalten` (schreibt die gerade gezeigten
+Plätze) für eine Auswahl oder die ganze Ebene. `TeilAnlegen` nimmt optional einen Platz mit.
 
 Ein Werkzeug wie eine Skizze ist im Bild ein Knoten, verbunden mit den Größen, die seine
 Bedingungen nennen, und den Blöcken, die seine Ergebnisse (`area(Profil)`) oder Koordinaten

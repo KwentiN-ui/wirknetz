@@ -1167,6 +1167,7 @@ fn baustein_aus_einem_modell_einsetzen() {
             gleichnamige: false,
             datei: welle.aus.clone(),
             beispiel_in: None,
+            platz: None,
         },
     );
     assert!(
