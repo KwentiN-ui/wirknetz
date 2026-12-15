@@ -49,6 +49,12 @@ pub fn AntwortMitte() -> Element {
                 super::werkzeuge::zeige_verlaeufe(z.werkzeug, fenster.felder);
             }
             gute.set(Some((o.datei, a.clone())));
+        } else if let Abfrage::Da(None) = &*z.antwort.ergebnis.read() {
+            // Die Frage sucht nichts (mehr): die alte Antwort gilt nicht mehr. Nur ein
+            // Fehler lässt die letzte gültige blass stehen.
+            if gute.peek().is_some() {
+                gute.set(None);
+            }
         }
     });
     let Some(stand) = lage.stand() else {

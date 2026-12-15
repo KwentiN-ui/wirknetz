@@ -486,15 +486,14 @@ fn ablehnungen_nennen_alle_hindernisse() {
         matches!(&liste[..], [Umbauhindernis::Lesefehler(f)] if matches!(f.ursache, LeseUrsache::Formel { .. })),
         "{liste:?}"
     );
-    // Ein Block außen nennt eine Größe eines Teils der Menge, und der Baustein hätte
-    // Anschlüsse: der Zugriff ginge an ihnen vorbei.
-    let liste = hindernisse(q.fasse_zusammen(None, &[(T, "s1")], Umbaunamen::default()));
-    assert_eq!(liste.len(), 2, "{liste:?}");
-    assert!(
-        liste
-            .iter()
-            .all(|h| matches!(h, Umbauhindernis::VerweisInTeil { stelle } if stelle.zeile == 82))
-    );
+    // Ein Block außen nennt Größen eines Teils der Menge: kein Hindernis, von außen ist
+    // jede Größe erreichbar; der Pfad führt danach durch das neue Teil.
+    let ergebnis = q
+        .fasse_zusammen(None, &[(T, "s1")], Umbaunamen::default())
+        .unwrap();
+    let text = ergebnis.quelltext.schreibe();
+    assert!(text.contains("n2 = gruppe.s1.n/gruppe.s1.u"), "{text}");
+    assert!(ergebnis.quelltext.modell().fehler.is_empty());
     // Ein Katalog über die Grenze.
     let text = "quantity p [1]\nquantity x [1]\nvariants Sorte: p\n    a: 1\n    b: 2\nblock R: x = 2*p\npoint P: Sorte = a\n";
     let q = Quelltext::lies(text);

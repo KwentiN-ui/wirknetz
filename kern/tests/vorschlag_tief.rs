@@ -1,5 +1,5 @@
 //! Vorschläge hinter tiefen Pfaden: `r3.n.` nennt die Glieder der Anschlussart, Punkte
-//! erreichen jede Größe in jeder Tiefe, Formeln nur über Anschlüsse.
+//! erreichen jede Größe in jeder Tiefe, Formeln ebenso (Anschlüsse zuerst).
 #![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
 
 use std::collections::HashMap;
@@ -80,19 +80,26 @@ fn hinter_einem_anschluss_mit_art_ihre_glieder() {
 #[test]
 fn anschluss_mit_art_zeigt_art_und_beschreibung() {
     let v = nach(None, "block X: 0 = resistor3.");
-    assert_eq!(texte(&v), ["p", "n"]);
+    assert_eq!(texte(&v), ["p", "n", "R", "P"]);
     let n = v.liste.iter().find(|v| v.text == "n").unwrap();
     assert_eq!(n.baustein.as_deref(), Some("Pin"));
     assert_eq!(n.beschreibung.as_deref(), Some("negativer Anschluss"));
 }
 
 #[test]
-fn formeln_greifen_nur_ueber_anschluesse_hinein() {
-    // Hinter einem Teil im Teil: nichts (Anschlüsse sind streng).
-    assert!(texte(&nach(None, "block X: 0 = d.r1.")).is_empty());
-    assert!(texte(&nach(None, "block X: 0 = d.r1.n.")).is_empty());
-    // Über den Anschluss des Teils: die Glieder der Art.
+fn formeln_erreichen_jede_groesse_anschluesse_zuerst() {
+    // Hinter einem Teil im Teil: erst die Anschlüsse, dann die übrigen Größen.
+    assert_eq!(
+        texte(&nach(None, "block X: 0 = d.r1.")),
+        ["p", "n", "R", "P"]
+    );
+    assert_eq!(texte(&nach(None, "block X: 0 = d.r1.n.")), ["v", "i"]);
     assert_eq!(texte(&nach(None, "block X: 0 = d.a.")), ["v", "i"]);
+    // Die Teile des Teils kommen nach den Größen.
+    assert_eq!(
+        texte(&nach(None, "block X: 0 = d.")),
+        ["a", "U", "r1", "r2"]
+    );
     // Eine Größe ohne Art führt nirgends hin.
     assert!(texte(&nach(None, "block X: 0 = resistor3.R.")).is_empty());
 }
@@ -124,7 +131,7 @@ fn auch_aus_einer_importierten_datei() {
     };
     let v = Verzeichnis::neu("modell.wn", text, &dateien)
         .vorschlaege(ort("block X: 0 = resistor3."), &dateien);
-    assert_eq!(texte(&v), ["p", "n"]);
+    assert_eq!(texte(&v), ["p", "n", "R", "P"]);
     assert_eq!(v.liste[1].baustein.as_deref(), Some("Pin"));
     assert_eq!(
         v.liste[1].beschreibung.as_deref(),

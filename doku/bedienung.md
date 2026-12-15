@@ -32,7 +32,7 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen vier Ansichten derselben D
   - Den Platz eines Anschlusses am Teil auf eine Größe ziehen übergibt sie an das Teil.
     Rot gestrichelte Plätze sind Fehler: Größen ohne `port`, die trotzdem von außen
     benutzt werden. „… Größen zu Anschlüssen machen“ in den Eigenschaften des Teils behebt das.
-  - Die App ordnet das Bild immer selbst an. Ziehen mit der linken Taste spannt einen Rahmen
+  - Die App ordnet das Bild selbst an, außer Knoten mit `@ x, y` im Text: Sie stehen genau dort (Mitte). Ziehen mit der linken Taste spannt einen Rahmen
     auf und wählt, was darin liegt (mit Umschalt kommt es zur Auswahl dazu); Ziehen mit der
     mittleren oder rechten Taste verschiebt die Ansicht, das Rad zoomt. Mehrere gewählte
     Elemente lassen sich zu einem Baustein zusammenfassen.

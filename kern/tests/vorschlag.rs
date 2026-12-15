@@ -152,7 +152,10 @@ fn hinter_einem_teil_stehen_die_groessen_seines_bausteins() {
     let v = am_ende(KETTE, "block X: n2 = s1.");
     assert_eq!(v.ort, Vorschlagsort::Formel);
     assert_eq!(v.ersetzt.laenge, 0);
-    assert_eq!(texte(&v), anschluesse_der_stufe());
+    // Die Anschlüsse zuerst, dann die übrigen Größen des Bausteins.
+    let ports = anschluesse_der_stufe();
+    assert_eq!(texte(&v)[..ports.len()], ports);
+    assert!(texte(&v).contains(&"sigH1"));
     assert!(v.liste.iter().all(|v| v.art == Vorschlagsart::Groesse
         && v.beschreibung.is_some()
         && v.einheit.is_some()));
@@ -161,7 +164,7 @@ fn hinter_einem_teil_stehen_die_groessen_seines_bausteins() {
     // Mit angefangenem Glied wird nur das Glied ersetzt.
     let v = am_ende(KETTE, "block X: n2 = s1.sig");
     assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (18, 3));
-    assert_eq!(texte(&v), anschluesse_der_stufe());
+    assert_eq!(texte(&v)[..7], anschluesse_der_stufe());
     // Ohne Punkt: Größen der Ebene, dann die Teile mit ihrem Baustein.
     let v = am_ende(KETTE, "block X: n2 = ");
     assert_eq!(
@@ -191,7 +194,7 @@ fn teil_baustein_und_uebergaben() {
         .into_iter()
         .filter(|g| !["alpha", "KA"].contains(g))
         .collect();
-    assert_eq!(texte(&v), erwartet);
+    assert_eq!(texte(&v)[..erwartet.len()], erwartet);
 
     // Ort 8: rechts vom `=` die Namen der Ebene.
     let v = am_ende(KETTE, "part s3: Stufe (n = ");
@@ -201,7 +204,7 @@ fn teil_baustein_und_uebergaben() {
         ["alpha", "KA", "ZE", "sigHzul", "x_max", "n2"]
     );
     let v = am_ende(KETTE, "part s3: Stufe (n = s1.");
-    assert_eq!(texte(&v), anschluesse_der_stufe());
+    assert_eq!(texte(&v)[..7], anschluesse_der_stufe());
 }
 
 #[test]
@@ -312,7 +315,7 @@ fn dateien_hinter_nutze_und_bausteine_genutzter_dateien() {
     assert_eq!(texte(&v), ["Stufe"]);
     let v = nach(KETTE_GETEILT, None, "block X: n2 = s1.", &dateien);
     assert!(texte(&v).contains(&"sigHzul"));
-    assert!(!texte(&v).contains(&"sigH1"));
+    assert!(texte(&v).contains(&"sigH1"));
     let n = v.liste.iter().find(|v| v.text == "n").unwrap();
     assert_eq!(n.beschreibung.as_deref(), Some("Drehzahl des Ritzels"));
     assert_eq!(n.einheit.as_deref(), Some("1/s"));

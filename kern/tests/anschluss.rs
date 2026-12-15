@@ -1,6 +1,6 @@
-//! `port` statt `quantity` im Baustein: Von außen geht es nur über Anschlüsse. Der Kern sagt,
-//! was von außen benutzt wird; ein Zugriff an den Anschlüssen vorbei ist ein Lesefehler
-//! mit der Korrektur `port` in der Zeile der Größe.
+//! `port` statt `quantity` im Baustein: Ein Anschluss ist hervorgehoben, von außen ist aber
+//! jede Größe erreichbar. Der Kern sagt, was von außen benutzt wird, getrennt in Anschlüsse
+//! und andere.
 #![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
 
 use std::collections::BTreeMap;
@@ -83,18 +83,10 @@ fn kette_mit_anschluessen() -> String {
 }
 
 #[test]
-fn ohne_anschluesse_ist_jeder_zugriff_von_aussen_ein_fehler() {
-    let text = ohne_anschluesse();
-    let gelesen = lies_modell_alles(&text);
-    // Je zugreifendem Element ein Fehler: die Teile s1, s2 und der Block `Drehzahl 1-2`.
-    assert_eq!(gelesen.fehler.len(), 3, "{:?}", gelesen.fehler);
-    assert!(
-        gelesen
-            .fehler
-            .iter()
-            .all(|f| matches!(&f.ursache, LeseUrsache::KeinAnschluss { baustein, angelegt: Some(_), .. } if &**baustein == "Stufe"))
-    );
-    // Das Modell bleibt und sagt, was von außen benutzt wird: alles bei den anderen.
+fn ohne_anschluesse_ist_jeder_zugriff_von_aussen_erlaubt() {
+    let gelesen = lies_modell_alles(&ohne_anschluesse());
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    // Das Modell sagt, was von außen benutzt wird: alles bei den anderen.
     let modell = gelesen.modell.unwrap();
     let stufe = modell.baustein_id("Stufe").unwrap();
     assert_eq!(modell.baustein(stufe).unwrap().anschluesse().count(), 0);
@@ -107,57 +99,26 @@ fn ohne_anschluesse_ist_jeder_zugriff_von_aussen_ein_fehler() {
     // Je Baustein über alle Verwendungen: dasselbe wie an `s1`, das alles von `s2` enthält.
     let (_, andere) = namen(&modell, modell.aussennutzung().baustein(stufe));
     assert_eq!(andere, AN_S1);
-
-    // Die Korrekturen machen nacheinander alles zu Anschlüssen: zurück zur Kette.
-    let dateien = BTreeMap::new();
-    let mut text = text;
-    for _ in 0..AN_S1.len() {
-        let gelesen = lies_modell_alles(&text);
-        let Some(fehler) = gelesen.fehler.first() else {
-            break;
-        };
-        let liste = Verzeichnis::neu("modell.wn", &text, &dateien).korrekturen(fehler, &dateien);
-        let Some(Korrektur::Ersetze {
-            art: Ersetzungsart::Zeilenanfang,
-            stelle,
-            text: neu,
-        }) = liste.first()
-        else {
-            panic!("Ersetzung erwartet: {liste:?}");
-        };
-        assert_eq!(neu, "port");
-        let mut zeilen: Vec<String> = text.split('\n').map(str::to_owned).collect();
-        let zeile = &mut zeilen[stelle.zeile - 1];
-        let von = stelle.spalte - 1;
-        assert_eq!(&zeile[von..von + stelle.laenge], "quantity");
-        zeile.replace_range(von..von + stelle.laenge, neu);
-        text = zeilen.join("\n");
-    }
-    assert_eq!(text, KETTE);
-    assert!(lies_modell_alles(&text).fehler.is_empty());
 }
 
 #[test]
-fn tiefer_als_ein_teil_ist_ein_fehler() {
-    let text = "component Innen\n    port a [1]\n    port c [1]\nend\ncomponent Aussen\n    port b [1]\n    part i: Innen (a = b)\nend\nquantity x [1]\npart g: Aussen\nblock B: x = g.i.c\n";
+fn tiefer_als_ein_teil_ist_erlaubt() {
+    let text = "component Innen\n    port a [1]\n    quantity c [1]\n    block C: c = 2*a\nend\ncomponent Aussen\n    port b [1]\n    part i: Innen (a = b)\nend\nquantity x [1]\npart g: Aussen\nblock B: x = g.i.c\npoint P: g.b = 3\n";
     let gelesen = lies_modell_alles(text);
-    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
-    let fehler = &gelesen.fehler[0];
-    assert_eq!(fehler.stelle.zeile, 11);
-    assert_eq!(
-        fehler.ursache,
-        LeseUrsache::KeinAnschluss {
-            baustein: "Aussen".into(),
-            teil: "g".into(),
-            groesse: "i.c".into(),
-            angelegt: None,
-        }
-    );
-    assert!(fehler.to_string().contains("g.i.c"));
-    // Über den Anschluss des äußeren Teils geht es, auch als Pfad, der innen derselben
-    // Größe gleichgesetzt ist.
-    let gut = text.replace("g.i.c", "g.b + g.i.a");
-    assert!(lies_modell_alles(&gut).fehler.is_empty());
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    let punkt = modell.punkt("P").unwrap();
+    let bekannt: Vec<_> = punkt.werte().iter().map(|(g, _)| *g).collect();
+    let gesucht = modell.groesse_id("x").unwrap();
+    let frage = Struktur::neu(&modell)
+        .pruefe(&Frage::neu(bekannt, vec![gesucht]))
+        .unwrap();
+    let mut belegung = Belegung::default();
+    for (g, w) in punkt.werte() {
+        belegung.setze(*g, *w);
+    }
+    let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
+    assert!((loesung.wert(gesucht).unwrap() - 6.0).abs() < 1e-9);
 }
 
 #[test]
@@ -190,23 +151,15 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
         am_teil(&modell, "s2"),
         (AN_S2.map(str::to_owned).to_vec(), Vec::new())
     );
-    // Dieselbe Antwort wie ohne Anschlüsse (mit Fehlern gelesen), auf das letzte Bit.
+    // Dieselbe Antwort wie ohne Anschlüsse, auf das letzte Bit.
     let ohne = lies_modell_alles(&ohne_anschluesse()).modell.unwrap();
     assert_eq!(antwort(&modell).to_bits(), antwort(&ohne).to_bits());
 
-    // Ein Pfad von außen auf eine Größe, die kein Anschluss ist: ein Fehler am Block,
-    // und die Größe steht bei den anderen.
+    // Ein Pfad von außen auf eine Größe, die kein Anschluss ist: erlaubt, und die Größe
+    // steht bei den anderen.
     let vorbei = format!("{text}quantity d [m]\nblock Durchmesser: d = s1.d1\n");
     let gelesen = lies_modell_alles(&vorbei);
-    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
-    let fehler = &gelesen.fehler[0];
-    assert!(matches!(
-        &fehler.ursache,
-        LeseUrsache::KeinAnschluss { baustein, teil, groesse, angelegt: Some(_) }
-            if &**baustein == "Stufe" && &**teil == "s1" && &**groesse == "d1"
-    ));
-    assert_eq!(fehler.stelle.zeile, vorbei.lines().count());
-    assert!(fehler.to_string().contains("s1.d1"));
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     let modell = gelesen.modell.unwrap();
     assert_eq!(am_teil(&modell, "s1").1, ["d1"]);
 

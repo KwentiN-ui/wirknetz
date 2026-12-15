@@ -2,21 +2,17 @@
 //! werden.
 //!
 //! Eine Größe, die im Baustein mit `port` statt `quantity` beginnt, ist ein Anschluss
-//! ([`super::Groesse::ist_anschluss`]). Von außen geht es nur über Anschlüsse: Eine
-//! Übergabe oder ein Pfad in einem Block oder Nachweis auf eine andere Größe eines Teils
-//! ist ein Lesefehler ([`crate::lesen::LeseUrsache::KeinAnschluss`]). [`Modell::aussennutzung`]
+//! ([`super::Groesse::ist_anschluss`]). Von außen ist jede Größe eines Teils erreichbar,
+//! auch tief (`gruppe.s1.T`): Ein Anschluss ist nur hervorgehoben (ein Platz am Rand,
+//! zuerst in der Vervollständigung) und trägt eine Anschlussart. [`Modell::aussennutzung`]
 //! sagt je Teil und je Baustein, welche Größen von außen benutzt werden, getrennt in
-//! Anschlüsse und andere; die anderen sind die "gestrichelten Anschlüsse" des Bilds, also
-//! genau die Fehler. Ein Pfad tiefer als ein Teil (`gruppe.s1.T`) ist immer ein Fehler:
-//! Was ein Teil innen hat, zeigt es nur über seine eigenen Anschlüsse. Ein Punkt zählt nicht: Er legt Werte eines Entwurfs fest, auch tief im
-//! Inneren, und geht nicht durch den Rand eines Teils. Gespeicherte Fragen ebenso nicht.
+//! Anschlüsse und andere. Ein Punkt zählt nicht: Er legt Werte eines Entwurfs fest und geht
+//! nicht durch den Rand eines Teils. Gespeicherte Fragen ebenso nicht.
 
 use std::collections::{BTreeSet, HashMap};
 
 use super::{Baustein, Groesse, Modell};
 use crate::id::{BausteinId, Bausteinebene, BlockId, Ebene, GroesseId, Kennung, TeilId};
-use crate::lesen::LeseUrsache;
-use crate::textstelle::{Element, Stelle};
 
 /// Die Größen eines Bausteins, die von außen benutzt werden, in der Reihenfolge des Texts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -144,87 +140,6 @@ impl<E: Ebene> Modell<E> {
         }
         zugriffe
     }
-
-    /// Ob der Nutzer auf der eigenen Ebene dieses Netzes steht (nicht in einem Teil).
-    fn eigener_nutzer(&self, nutzer: Nutzer<E>) -> bool {
-        match nutzer {
-            Nutzer::Uebergabe(teil) | Nutzer::UebergabeAn(teil) => {
-                self.teile.get(teil).is_some_and(|t| t.pfad.len() == 1)
-            }
-            Nutzer::Block(id) => self
-                .block_ursprung
-                .get(id.nummer())
-                .is_none_or(Option::is_none),
-        }
-    }
-
-    /// Die Zugriffe dieses Netzes an Anschlüssen vorbei: je Nutzer der eigenen Ebene einer,
-    /// an der Stelle des Nutzers (der Block oder das Teil mit der Übergabe).
-    fn vorbei(
-        &self,
-        bausteine: &super::TypVec<BausteinId, Baustein>,
-        aus: &mut Vec<(Stelle, LeseUrsache)>,
-    ) {
-        let mut gemeldet = BTreeSet::new();
-        for (teil, baustein, groesse, nutzer) in self.zugriffe(bausteine) {
-            let Some(b) = bausteine.get(baustein) else {
-                continue;
-            };
-            let Some(g) = b.beschreibung().groesse(groesse) else {
-                continue;
-            };
-            let Some(knoten) = self.teile.get(teil) else {
-                continue;
-            };
-            // Tiefer als ein Teil hinein ist immer vorbei: am Anschluss des äußersten Teils.
-            let tief = knoten.pfad.len() > 1;
-            if (g.ist_anschluss() && !tief)
-                || !self.eigener_nutzer(nutzer)
-                || !gemeldet.insert(nutzer)
-            {
-                continue;
-            }
-            let element = match nutzer {
-                Nutzer::Uebergabe(t) | Nutzer::UebergabeAn(t) => Element::Teil(t),
-                Nutzer::Block(id) => Element::Block(id),
-            };
-            let Some(fundort) = self.stelle(element) else {
-                continue;
-            };
-            let mut namen = knoten
-                .pfad
-                .iter()
-                .filter_map(|t| self.teile.get(*t))
-                .map(|t| t.name.as_str());
-            let Some(aussen) = knoten.pfad.first().and_then(|t| self.teile.get(*t)) else {
-                continue;
-            };
-            let aussen_name = namen.next().unwrap_or_default().to_owned();
-            let innen: Vec<&str> = namen.chain([g.name()]).collect();
-            let (baustein_name, angelegt) = if tief {
-                let name = bausteine
-                    .get(aussen.baustein_id)
-                    .map_or("", |a| a.name())
-                    .to_owned();
-                (name, None)
-            } else {
-                let angelegt = b
-                    .beschreibung()
-                    .stelle(Element::Groesse(groesse))
-                    .map(|f| (f.name.datei, f.name.zeile));
-                (b.name().to_owned(), angelegt)
-            };
-            aus.push((
-                fundort.name,
-                LeseUrsache::KeinAnschluss {
-                    baustein: baustein_name.into(),
-                    teil: aussen_name.into(),
-                    groesse: innen.join(".").into(),
-                    angelegt,
-                },
-            ));
-        }
-    }
 }
 
 /// Teilt die benutzten Größen eines Bausteins in Anschlüsse und andere, in der Reihenfolge
@@ -294,16 +209,5 @@ impl Modell {
                 .collect(),
             leer: Aussennutzung::default(),
         }
-    }
-
-    /// Die Zugriffe von außen auf Größen, die kein Anschluss sind: auf der obersten Ebene
-    /// und in jeder Beschreibung, je Nutzer einer, mit der Stelle des Nutzers.
-    pub(crate) fn zugriffe_ohne_anschluss(&self) -> Vec<(Stelle, LeseUrsache)> {
-        let mut fehler = Vec::new();
-        self.vorbei(&self.bausteine, &mut fehler);
-        for (_, b) in self.bausteine.iter() {
-            b.beschreibung().vorbei(&self.bausteine, &mut fehler);
-        }
-        fehler
     }
 }

@@ -162,6 +162,13 @@ pub fn Formelfeld(
     #[props(default)] platzhalter: String,
     #[props(default)] fokus: bool,
     #[props(default)] beim_verlassen: bool,
+    /// Esc (ohne offene Vorschlagsliste): Eingabe verwerfen.
+    abbruch: Option<EventHandler<()>>,
+    /// Das Feld hat den Fokus verloren (nach einem etwaigen `los` durch `change`).
+    verlassen_hinweis: Option<EventHandler<()>>,
+    /// Beim Einhängen fokussieren und den ganzen Text markieren (Überschreiben ohne Löschen).
+    #[props(default)]
+    alles_markieren: bool,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let id = use_hook(|| {
@@ -260,6 +267,12 @@ pub fn Formelfeld(
                 e.stop_propagation();
                 hilfe.set(Hilfe::default());
             }
+            Key::Escape if abbruch.is_some() => {
+                e.stop_propagation();
+                if let Some(a) = abbruch {
+                    a.call(());
+                }
+            }
             Key::Enter => {
                 e.prevent_default();
                 los.call(());
@@ -271,7 +284,22 @@ pub fn Formelfeld(
             _ => {}
         }
     });
-    let verlassen = use_callback(move |()| hilfe.set(Hilfe::default()));
+    let verlassen = use_callback(move |()| {
+        hilfe.set(Hilfe::default());
+        if let Some(h) = verlassen_hinweis {
+            h.call(());
+        }
+    });
+    use_hook({
+        let id = id.clone();
+        move || {
+            if alles_markieren {
+                let _ = document::eval(&format!(
+                    "setTimeout(() => {{ const e = document.getElementById('{id}'); if (e) {{ e.focus(); e.select(); }} }}, 0);"
+                ));
+            }
+        }
+    });
     let geaendert = use_callback(move |()| {
         if beim_verlassen {
             los.call(());

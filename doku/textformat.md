@@ -474,11 +474,10 @@ Ein **Baustein** ist ein wiederverwendbares Teilnetz mit eigenen Größen und Bl
 anschließt. Ein **Teil** setzt einen Baustein ein. In den Klammern steht, welche Größe innen
 welcher Größe außen gleich ist. Die Größen eines Teils heißen danach `teil.name`, etwa `s1.T_ab`.
 
-Von außen geht es nur über Anschlüsse: Die Klammern eines Teils und Formeln außerhalb des
-Teils (Blöcke, Nachweise) dürfen nur seine Anschlüsse nennen, und nur eine Ebene tief
-(`g.i.x` ist ein Fehler; `g` muss `x` selbst als Anschluss nach außen reichen). Alles andere
-ist ein Fehler mit der Korrektur `port` statt `quantity`. Punkte und gespeicherte Fragen
-dürfen dagegen jede Größe eines Teils nennen, auch tief (`point P: s1.u = 3`).
+Von außen ist jede Größe eines Teils erreichbar, auch tief (`g.i.x`, `point P: s1.u = 3`):
+Die Klammern eines Teils, Formeln und Punkte dürfen sie nennen. Ein Anschluss ist nur
+hervorgehoben: Er ist ein Platz am Rand des Teils im Bild, trägt eine Anschlussart und steht
+in der Vervollständigung vor den übrigen Größen.
 
 ```text
 component Stufe
@@ -714,6 +713,21 @@ Ohne `@` ordnet die App das Bild selbst aus den Beziehungen der Elemente an: der
 gibt dasselbe Bild. Einen Abschnitt für eine eigene Anordnung gibt es nicht; ein alter
 Abschnitt `layout` ist ein Lesefehler und wird von Hand entfernt. Ein Knoten mit `@` steht
 an diesem Platz (siehe „Platz und Metadaten“).
+
+Wie feste und automatische Knoten zusammenleben (`dienst/src/anordnung/fest.rs`):
+
+1. Die Ordnung läuft wie ohne `@` über **alle** Knoten; feste nehmen dabei ihren Platz in
+   der Spalte weiter ein. Ein Knoten, der seinen automatischen Platz als `@` bekommt, bewegt
+   nichts; zieht man einen weg, bleibt jeder andere stehen.
+2. `rotate` und `mirror` gelten für jeden Knoten (die App meldet sie am Knoten). Bei einem
+   Teil mit Symbol wählt die Anordnung im Schaltplan nur für Teile ohne Angabe selbst; die
+   Plätze des Symbols liegen nach der Drehung.
+3. Ein Knoten mit `@` sitzt mit der Mitte genau dort, auch bei negativen Zahlen.
+4. Ein automatischer Knoten, der nun unter einem anderen läge, weicht auf den nächsten
+   freien Rasterplatz aus.
+5. Eine Linie, deren Ende sich gegen die freie Anordnung bewegt hat, läuft rechtwinklig
+   zwischen den Plätzen (ein Knick in der Mitte); freie Wege im Raster mit gemeinsamen
+   Stämmen folgen in Teil 2.
 
 Ein Werkzeug wie eine Skizze ist im Bild ein Knoten, verbunden mit den Größen, die seine
 Bedingungen nennen, und den Blöcken, die seine Ergebnisse (`area(Profil)`) oder Koordinaten
