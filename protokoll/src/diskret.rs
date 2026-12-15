@@ -77,6 +77,9 @@ pub struct AuswahlInfo {
     pub zeilen: Liste<ZeilenName>,
     /// Die Tabelle, wenn die Auswahl ein Katalog ist.
     pub katalog: Option<Katalogtabelle>,
+    /// Im Bild der Ebene: die Zeile, die der gezeigte Punkt wählt.
+    #[serde(default)]
+    pub am_punkt: Option<ZeilenName>,
 }
 
 impl AuswahlInfo {

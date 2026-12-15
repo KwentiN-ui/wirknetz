@@ -2928,6 +2928,14 @@ fn katalog_aendern(
                 einfuegen(q, ebene, katalog, zeile.as_deref(), *spalte, zellen)?
             };
         }
+        K::Parametersatz {
+            name,
+            groessen,
+            punkt,
+        } => {
+            let neu = parametersatz(q, ebene, name, groessen, punkt.as_deref())?;
+            waehle = Some(format!("auswahl:{neu}"));
+        }
         K::Neu { name, spalten } => {
             let wunsch = if name.trim().is_empty() {
                 if spalten.is_empty() {
@@ -2976,10 +2984,94 @@ fn katalog_aendern(
 }
 
 /// Eine Zelle wie getippt: Dezimalkomma in einer Zahl wird zum Punkt, sonst bleibt alles.
+/// Legt aus `groessen` eine Variantentabelle mit einer Zeile aus den Werten des Punkts an
+/// (auf der obersten Ebene; sonst Einsen) und lässt den Punkt diese Zeile wählen statt
+/// die Werte zu nennen. Gibt den Namen der Tabelle.
+fn parametersatz(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    name: &str,
+    groessen: &[String],
+    punkt: Option<&str>,
+) -> Result<String, Abgewiesen> {
+    if groessen.is_empty() {
+        return Err(abgelehnt(t!(
+            "Für einen Parametersatz braucht es mindestens eine Größe.",
+            "A parameter set needs at least one quantity."
+        )));
+    }
+    let wunsch = if name.trim().is_empty() {
+        t!("Parametersatz", "ParameterSet")
+    } else {
+        name.trim()
+    };
+    let name = q
+        .freier_name(ebene, Elementart::Katalog, wunsch)
+        .ok_or_else(|| {
+            abgelehnt(t!(
+                format!("„{wunsch}“ ist kein gültiger Name"),
+                format!("“{wunsch}” is not a valid name")
+            ))
+        })?;
+    let paare = if ebene.is_none() {
+        q.punktpaare(punkt)
+    } else {
+        None
+    };
+    let wert = |g: &str| {
+        paare
+            .as_ref()
+            .and_then(|(_, p)| p.iter().find(|(n, _)| n.eq_ignore_ascii_case(g)))
+            .map(|(_, w)| w.clone())
+    };
+    // Die Einheit eines Werts wandert in den Kopf der Spalte, die Zelle trägt die Zahl.
+    let (werte, einheiten): (Vec<String>, Vec<Option<String>>) = groessen
+        .iter()
+        .map(|g| {
+            let w = wert(g).unwrap_or_else(|| "1".to_owned());
+            match wirknetz_kern::wertangabe::teile(&w) {
+                (zahl, Some(e)) if !e.is_empty() => (zahl.to_owned(), Some(e.to_owned())),
+                _ => (w.trim().to_owned(), None),
+            }
+        })
+        .unzip();
+    let zeile = paare
+        .as_ref()
+        .map_or_else(|| "Z1".to_owned(), |(p, _)| p.clone());
+    let entwurf = Entwurf::Katalog {
+        name: name.clone(),
+        spalten: groessen.to_vec(),
+        zeilen: vec![(zeile.clone(), werte)],
+    };
+    q.fuege_entwurf_ein(ebene, &entwurf)
+        .map_err(|f| aus_kern(&f))?;
+    for (g, e) in groessen.iter().zip(&einheiten) {
+        if let Some(e) = e {
+            q.setze_spalteneinheit(ebene, &name, g, Some(e))
+                .map_err(|f| aus_kern(&f))?;
+        }
+    }
+    if let Some((p, _)) = &paare {
+        let mut aenderungen: Vec<wirknetz_kern::quelltext::Punktaenderung<'_>> = groessen
+            .iter()
+            .filter(|g| wert(g).is_some())
+            .map(|g| wirknetz_kern::quelltext::Punktaenderung::OhneWert { groesse: g })
+            .collect();
+        aenderungen.push(wirknetz_kern::quelltext::Punktaenderung::Wahl {
+            auswahl: &name,
+            zeile: &zeile,
+        });
+        q.setze_punktwerte(p, &aenderungen)
+            .map_err(|f| aus_kern(&f))?;
+    }
+    Ok(name)
+}
+
 fn zelle_getippt(w: &str) -> String {
     let w = w.trim();
     let punkt = w.replace(',', ".");
-    if punkt.parse::<f64>().is_ok() {
+    let zahl = punkt.split('[').next().unwrap_or_default().trim();
+    if zahl.parse::<f64>().is_ok() {
         punkt
     } else {
         w.to_owned()

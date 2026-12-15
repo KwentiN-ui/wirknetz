@@ -166,6 +166,14 @@ fn zerlege(text: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Was eine Variantentabelle ist, in einem Satz für Neulinge.
+fn erklaerung() -> &'static str {
+    t!(
+        "Eine Zeile ist eine Variante. Eine Zelle ist eine Zahl, eine Formel oder die Zeile einer anderen Tabelle. Die Reihenfolge der Zeilen zählt: Ziehen am Namen ordnet um.",
+        "A row is a variant. A cell is a number, a formula or a row of another table. The order of rows matters: drag a row by its name to reorder."
+    )
+}
+
 /// Der Reiter Varianten.
 #[component]
 pub fn Variantenansicht() -> Element {
@@ -177,8 +185,33 @@ pub fn Variantenansicht() -> Element {
         gezogen: use_signal(|| None),
     };
     let mut ziel_rollen = fenster.code.tabelle;
+    // Der Reiter folgt der Auswahl: Ist genau eine Tabelle gewählt (in der Ebene, im
+    // Code, nach „Zu Parametersatz machen“), rollt er zu ihr.
+    use_effect(move || {
+        let gewaehlt = match fenster.auswahl.read().elemente() {
+            [crate::auswahl::Gewaehlt::Auswahl(n)] => Some(n.to_string()),
+            _ => None,
+        };
+        if let Some(n) = gewaehlt {
+            ziel_rollen.set(Some(n));
+        }
+    });
     // Daten für das Einfügen: die zuletzt gelesenen Tabellen.
     let mut zuletzt = use_signal(|| None::<Geteilt<Variantenliste>>);
+    // Erst rollen, wenn die Tabelle da ist (eine neue kommt mit dem nächsten Lesen).
+    use_effect(move || {
+        let Some(name) = ziel_rollen.read().clone() else {
+            return;
+        };
+        let da = zuletzt
+            .read()
+            .as_ref()
+            .is_some_and(|l| l.0.tabellen.iter().any(|t| t.name == name));
+        if da {
+            rolle_hin(&name);
+            ziel_rollen.set(None);
+        }
+    });
     let mut feldtext = use_context_provider(|| Feldeinfuegen(Signal::new(None))).0;
     use_hook(move || {
         spawn(async move {
@@ -217,11 +250,7 @@ pub fn Variantenansicht() -> Element {
     if zuletzt.peek().as_ref() != Some(&liste) {
         zuletzt.set(Some(liste.clone()));
     }
-    let rollen_zu = ziel_rollen.peek().clone();
-    if let Some(name) = rollen_zu {
-        rolle_hin(&name);
-        ziel_rollen.set(None);
-    }
+
     let ziel = Ziel {
         datei: liste.0.datei.clone(),
         ebene: fenster.ebene.peek().ort.wahl(),
@@ -237,11 +266,10 @@ pub fn Variantenansicht() -> Element {
                 }
             },
             div { class: "varianten-kopf",
-                p { class: "leise",
-                    {t!(
-                        "Eine Zeile ist eine Variante. Eine Zelle ist eine Zahl, eine Formel oder die Zeile einer anderen Tabelle. Die Reihenfolge der Zeilen zählt: Ziehen am Namen ordnet um.",
-                        "A row is a variant. A cell is a number, a formula or a row of another table. The order of rows matters: drag a row by its name to reorder."
-                    )}
+                if liste.0.tabellen.is_empty() {
+                    p { class: "leise", {erklaerung()} }
+                } else {
+                    span { class: "varianten-hilfe", title: "{erklaerung()}", "?" }
                 }
                 if liste.0.bearbeitbar {
                     NeueTabelle { ziel: ziel.clone() }
@@ -849,6 +877,12 @@ fn Zelle(
         };
     }
     let zahl = ist_zahl(&text);
+    // Zahlen folgen der Sprache (deutsch 2,1); beim Tippen gilt beides.
+    let text = if zahl {
+        crate::sprache::dezimal(&text)
+    } else {
+        text
+    };
     let mut klasse = String::from("variante-zelle");
     klasse.push_str(if zahl { " zahl" } else { " formel" });
     if ist_markiert {
@@ -1142,7 +1176,7 @@ pub fn Variantenbaum() -> Element {
                         },
                         "▦ "
                         span { class: "name", "{name}" }
-                        span { class: "baum-zusatz", {t!(format!("{n} Zeilen"), format!("{n} rows"))} }
+                        span { class: "baum-zusatz", {if n == 1 { t!("1 Zeile", "1 row").to_owned() } else { t!(format!("{n} Zeilen"), format!("{n} rows")) }} }
                     }
                 }
             }

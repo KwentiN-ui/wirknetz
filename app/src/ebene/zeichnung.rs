@@ -758,42 +758,36 @@ fn auswahl(a: &AuswahlInfo, k: Kasten) -> Element {
                     m.x + 55.0, m.y + 14.0, m.x - 65.0, m.y + 14.0
                 ) }
                 text { x: m.x - 4.0, y: m.y + 4.0, text_anchor: "middle",
-                    {kurz_auf(&format!("{name}: {}", t!("keine Wahl", "no pick")), BESCHRIFTUNG)}
+                    {kurz_auf(&format!("{name}: {}", a.am_punkt.as_ref().map_or_else(|| t!("keine Wahl", "no pick").to_owned(), ToString::to_string)), BESCHRIFTUNG)}
                 }
             }
         };
     };
-    let zeilen = tabelle.zeilen.eintraege();
-    let anzahl = |n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX));
-    let hoehe = (anzahl(zeilen.len() + 2) * KATALOG_ZEILE).max(44.0);
-    let oben = m.y - 0.5 * hoehe;
-    let links = m.x - 65.0;
-    let breite_name = 34.0;
-    let breite_spalte = (130.0 - breite_name) / anzahl(tabelle.spalten.len().max(1));
-    let zeile_y = |i: usize| oben + KATALOG_ZEILE * (anzahl(i) + 1.0);
-    let spalte_x = |j: usize| links + breite_name + breite_spalte * (anzahl(j) + 0.5);
-    let rest = tabelle.zeilen.weggelassen();
+    // Eine Variantentabelle zeigt nur Name, Zeile am Punkt und Spalten; die ganze
+    // Tabelle steht im Reiter Varianten (Doppelklick).
+    let oben = k.y;
+    let links = k.x;
+    let breite = k.breite;
+    let zeile = |i: f64| oben + KATALOG_ZEILE * i;
+    let wahl = a.am_punkt.as_ref().map_or_else(
+        || {
+            let n = tabelle.zeilen.gesamt();
+            t!(format!("{n} Zeilen"), format!("{n} rows"))
+        },
+        ToString::to_string,
+    );
+    let spalten = tabelle
+        .spalten
+        .iter()
+        .map(protokoll::GroesseName::als_str)
+        .collect::<Vec<_>>()
+        .join(" · ");
     rsx! {
         g { class: "auswahl katalog",
-            rect { x: links, y: oben, width: 130, height: hoehe, rx: 3 }
-            text { class: "titel", x: m.x, y: oben + KATALOG_ZEILE - 4.0, text_anchor: "middle", {kurz_auf(&name, BESCHRIFTUNG)} }
-            line { x1: links, y1: zeile_y(1), x2: links + 130.0, y2: zeile_y(1) }
-            for (j, s) in tabelle.spalten.iter().enumerate() {
-                text { class: "kopf", x: spalte_x(j), y: zeile_y(1) - 4.0, text_anchor: "middle", {kurz_auf(s.als_str(), BESCHRIFTUNG)} }
-            }
-            for (i, z) in zeilen.iter().enumerate() {
-                g { class: "zeile",
-                    text { x: links + 3.0, y: zeile_y(i + 2) - 4.0, "{z.name}" }
-                    for (j, w) in z.werte.iter().enumerate() {
-                        text { x: spalte_x(j), y: zeile_y(i + 2) - 4.0, text_anchor: "middle", {crate::format::knapp(*w)} }
-                    }
-                }
-            }
-            if rest > 0 {
-                text { class: "rest", x: m.x, y: oben + hoehe - 3.0, text_anchor: "middle",
-                    {t!(format!("… {rest} weitere"), format!("… {rest} more"))}
-                }
-            }
+            rect { x: links, y: oben, width: breite, height: k.hoehe, rx: 3 }
+            text { class: "titel", x: m.x, y: zeile(1.0), text_anchor: "middle", {kurz_auf(&format!("▦ {name}"), BESCHRIFTUNG)} }
+            text { class: if a.am_punkt.is_some() { "wahl" } else { "rest" }, x: m.x, y: zeile(2.1), text_anchor: "middle", {kurz_auf(&wahl, BESCHRIFTUNG)} }
+            text { class: "kopf", x: m.x, y: zeile(3.1), text_anchor: "middle", {kurz_auf(&spalten, BESCHRIFTUNG)} }
         }
     }
 }
