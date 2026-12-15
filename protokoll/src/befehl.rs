@@ -146,6 +146,48 @@ pub enum Befehl {
         /// Der neue Text, erste Zeile ohne Einrückung.
         text: String,
     },
+    /// Eine Zeile in einen Block einfügen: in einen Block mit mehreren Zeilen vor die Zeile
+    /// Nr. `an` (ab 0; die Zahl der Zeilen hängt an), in einen einzeiligen Block nach seiner
+    /// Zeile (er wird dabei zum Block mit mehreren Zeilen). Gewählt ist danach der Block.
+    ZeileEinfuegen {
+        /// Der Block (Name der Gruppe, bei einem einzeiligen Block sein Name).
+        block: String,
+        /// Vor welche Zeile (ab 0).
+        an: usize,
+        /// Zeilenname, wenn die Zeile einen trägt.
+        name: Option<String>,
+        /// Inhalt der Zeile wie hinter `block X:`.
+        inhalt: String,
+    },
+    /// Name und Inhalt der Zeile Nr. `nummer` (ab 0) eines Blocks mit mehreren Zeilen setzen;
+    /// nur diese Zeile der Datei ändert sich.
+    ZeileAendern {
+        /// Der Block (Name der Gruppe).
+        block: String,
+        /// Nummer der Zeile (ab 0).
+        nummer: usize,
+        /// Zeilenname, wenn die Zeile einen trägt.
+        name: Option<String>,
+        /// Neuer Inhalt.
+        inhalt: String,
+    },
+    /// Die Zeile Nr. `nummer` (ab 0) aus einem Block mit mehreren Zeilen löschen; die letzte
+    /// Zeile bleibt (dafür gibt es das Entfernen des Blocks).
+    ZeileEntfernen {
+        /// Der Block (Name der Gruppe).
+        block: String,
+        /// Nummer der Zeile (ab 0).
+        nummer: usize,
+    },
+    /// Die Zeile Nr. `von` so verschieben, dass sie danach Nr. `nach` ist (beide ab 0).
+    ZeileVerschieben {
+        /// Der Block (Name der Gruppe).
+        block: String,
+        /// Bisherige Nummer.
+        von: usize,
+        /// Neue Nummer.
+        nach: usize,
+    },
     /// Den ganzen Text einer Auswahl oder eines Katalogs ersetzen, Kopf und Zeilen, wie in
     /// der Datei (`choice …` oder `catalog …`). Die Einrückung der Ebene setzt der Dienst
     /// davor. Gewählt ist danach die Auswahl mit dem Namen aus dem neuen Kopf.

@@ -301,6 +301,9 @@ pub struct Blockzeile {
     pub formel: String,
     /// Die Größen der Zeile mit ihrer Beschreibung.
     pub groessen: Vec<Zeilengroesse>,
+    /// Zeile der Datei (ab 1), in der die Zeile steht; 0, wenn unbekannt.
+    #[serde(default)]
+    pub zeile: usize,
 }
 
 /// Eine Größe in einer [`Blockzeile`].
