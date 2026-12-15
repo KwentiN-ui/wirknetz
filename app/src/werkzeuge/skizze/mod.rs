@@ -103,8 +103,8 @@ const KNOEPFE: &[Knopf] = &[
         zeichen: "↖",
         name: || {
             t!(
-                "Wählen und ziehen: Punkte ziehen löst live, Umschalt+Ziehen wählt im Rahmen (Esc)",
-                "Select and drag: dragging points solves live, Shift+drag selects in a box (Esc)"
+                "Wählen und ziehen: Punkte ziehen löst live, Ziehen auf freier Fläche wählt im Rahmen, mittlere oder rechte Taste schwenkt (Esc)",
+                "Select and drag: dragging points solves live, dragging on empty space selects in a box, middle or right button pans (Esc)"
             )
         },
         taste: None,
@@ -735,7 +735,7 @@ fn Leiste() -> Element {
 enum Zug {
     /// Einen Punkt (sein Name).
     Punkt { weg: Ziehen, name: String },
-    /// Einen Rahmen zum Wählen (Umschalt + Ziehen auf freier Fläche).
+    /// Einen Rahmen zum Wählen (Ziehen auf freier Fläche).
     Rahmen { weg: Ziehen },
     /// Den Ausschnitt.
     Schwenk { weg: Ziehen, kamera: Kamera },
@@ -801,7 +801,9 @@ fn Skizzenflaeche() -> Element {
             let p = schirmpunkt(e.data().as_ref());
             let knopf = e.trigger_button();
             let m = e.modifiers();
-            if knopf == Some(MouseButton::Auxiliary) {
+            // Wie in der Ebene: mittlere oder rechte Taste schwenkt, die linke wählt.
+            if matches!(knopf, Some(MouseButton::Auxiliary | MouseButton::Secondary)) {
+                e.prevent_default();
                 zug.set(Some(Zug::Schwenk {
                     weg: Ziehen::ab(p),
                     kamera: k,
@@ -854,11 +856,8 @@ fn Skizzenflaeche() -> Element {
             }
             let dazu = m.shift() || m.ctrl() || m.meta();
             match treffer_bei(p) {
-                None if m.shift() => zug.set(Some(Zug::Rahmen { weg: Ziehen::ab(p) })),
-                None => zug.set(Some(Zug::Schwenk {
-                    weg: Ziehen::ab(p),
-                    kamera: k,
-                })),
+                // Links ziehen auf freiem Grund spannt einen Rahmen auf (wie in der Ebene).
+                None => zug.set(Some(Zug::Rahmen { weg: Ziehen::ab(p) })),
                 Some(t) => {
                     sicht_aendern(z, |s| {
                         if dazu {
@@ -937,21 +936,28 @@ fn Skizzenflaeche() -> Element {
             }
         }
     };
-    let lass_los = {
+    let mut lass_los = {
         let (b, schirm) = (b.clone(), schirm.clone());
-        move |_e: PointerEvent| {
+        move |e: PointerEvent| {
             let Some(laufend) = zug.take() else {
                 return;
             };
             match laufend {
-                Zug::Schwenk { weg, .. } => {
-                    if !weg.ist_gezogen() {
-                        sicht_aendern(z, |s| s.gewaehlt.clear());
-                    }
-                }
+                Zug::Schwenk { .. } => {}
                 Zug::Rahmen { weg } => {
-                    let neu = treffer::im_rahmen(&b, &schirm, weg.ab, weg.bis);
+                    // Mit Umschalt (oder Strg) kommt der Rahmen dazu, sonst ersetzt er die
+                    // Auswahl; ein Klick ins Leere leert sie.
+                    let m = e.modifiers();
+                    let dazu = m.shift() || m.ctrl() || m.meta();
+                    let neu = if weg.ist_gezogen() {
+                        treffer::im_rahmen(&b, &schirm, weg.ab, weg.bis)
+                    } else {
+                        Vec::new()
+                    };
                     sicht_aendern(z, |s| {
+                        if !dazu {
+                            s.gewaehlt.clear();
+                        }
                         for t in neu {
                             if !s.gewaehlt.contains(&t) {
                                 s.gewaehlt.push(t);
@@ -1039,8 +1045,15 @@ fn Skizzenflaeche() -> Element {
             },
             onpointerdown: drueck,
             onpointermove: bewege,
-            onpointerup: lass_los,
-            onpointerleave: move |_| {
+            onpointerup: lass_los.clone(),
+            // Das Menü des Webviews nicht zeigen: Die rechte Taste schwenkt.
+            oncontextmenu: move |e: MouseEvent| e.prevent_default(),
+            onpointerleave: move |e| {
+                // Ein Rahmen, der über den Rand gezogen wird, wählt bis zum Rand.
+                if matches!(zug.peek().as_ref(), Some(Zug::Rahmen { .. })) {
+                    lass_los(e);
+                    return;
+                }
                 // Verlässt der Zeiger die Fläche, endet ein Ziehen, ohne zu speichern.
                 if zug.peek().is_some() {
                     zug.set(None);
