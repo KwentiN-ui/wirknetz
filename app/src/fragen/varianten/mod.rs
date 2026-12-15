@@ -1143,7 +1143,14 @@ fn Zelle(
                 Nachweiswert::Abstand(x) => (if n.haelt { 40.0 } else { 100.0 }, format::kurz(x)),
                 Nachweiswert::NichtBewertbar => (0.0, "–".to_owned()),
             };
-            let titel = if bindet {
+            // Hält er nur am Nennwert, nicht über das Band der streuenden Größen?
+            let nur_nennwert = n.haelt && n.sicher == Some(false);
+            let titel = if nur_nennwert {
+                t!(
+                    "hält nur am Nennwert, nicht über das ganze Band der Streuung",
+                    "holds at the nominal value only, not over the whole scatter band"
+                )
+            } else if bindet {
                 t!(
                     "bindet: Hier hält die Suche an",
                     "binding: the search stops here"
@@ -1157,7 +1164,10 @@ fn Zelle(
                         span { class: "vt-balken", style: "width: {breite}%" }
                         span { class: "vt-grenze" }
                     }
-                    span { class: "vt-prozent", "{text}" }
+                    span { class: "vt-prozent",
+                        if nur_nennwert { "≈ " }
+                        "{text}"
+                    }
                 }
             }
         }
