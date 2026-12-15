@@ -232,6 +232,10 @@ impl Fragelage {
     #[must_use]
     pub fn gute(self) -> Option<Antwort> {
         let o = self.offen()?;
+        // Sucht die Frage nichts, gibt es keine Antwort: nichts Altes zeigen.
+        if !self.stand().is_some_and(|s| s.frage.sucht_etwas()) {
+            return None;
+        }
         self.fenster
             .fragen
             .gute

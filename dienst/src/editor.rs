@@ -465,6 +465,13 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Neue Achse in eigener Zeile: „{}“", neu.trim()),
             format!("New axis on its own line: “{}”", neu.trim())
         ),
+        Ersetzungsart::Metadaten if neu.is_empty() => {
+            t!("Anhang entfernen", "Remove attachment").to_owned()
+        }
+        Ersetzungsart::Metadaten if neu.starts_with('@') => t!(
+            format!("Platz aufs Raster runden: „{neu}“"),
+            format!("Round place to the grid: “{neu}”")
+        ),
         Ersetzungsart::BereichEntfernen => t!(
             format!(
                 "Bereich „{}“ entfernen: null und negative Werte erlauben",
@@ -475,7 +482,7 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
                 alt.trim()
             )
         ),
-        Ersetzungsart::Schliessen => t!(
+        Ersetzungsart::Schliessen | Ersetzungsart::Metadaten => t!(
             format!("Fehlendes „{neu}“ ergänzen"),
             format!("Add missing “{neu}”")
         ),

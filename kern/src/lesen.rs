@@ -270,20 +270,6 @@ pub enum LeseUrsache {
         /// Der Name.
         name: String,
     },
-    /// Eine Übergabe oder ein Pfad in einem Block oder Nachweis greift von außen auf eine
-    /// Größe eines Teils zu, die kein Anschluss (`port`) seines Bausteins ist. Die Stelle
-    /// ist das Element, das zugreift; das Element bleibt im Modell. Punkte und Fragen
-    /// dürfen jede Größe nennen.
-    KeinAnschluss {
-        /// Der Baustein.
-        baustein: Box<str>,
-        /// Das Teil, in das zugegriffen wird (Pfad, etwa `s1.lager`).
-        teil: Box<str>,
-        /// Die Größe im Baustein, die kein Anschluss ist.
-        groesse: Box<str>,
-        /// Die Datei und die Zeile, in der die Größe im Baustein angelegt ist.
-        angelegt: Option<(Datei, usize)>,
-    },
     /// Ein Punkt nennt eine Größe, die nicht angelegt ist.
     UnbekannteGroesseImPunkt {
         /// Der Name.
@@ -388,6 +374,14 @@ pub enum LeseUrsache {
     StuetzpunktOhneKennlinie {
         /// Der gelesene Text.
         text: String,
+    },
+    /// An einer Zeile, die kein Knoten im Bild ist (`point`, `import`, Zeilen in `question`
+    /// …), hängt ein Anhang `@ …` oder `{ … }`.
+    AnhangOhneKnoten {
+        /// Das erste Wort der Zeile.
+        wort: String,
+        /// Ob der Anhang in einer Zeile steht und eine Korrektur ihn entfernen kann.
+        entfernbar: bool,
     },
     /// Die Liste nach `from` ist keine Folge von Zahlen, mit Komma getrennt.
     ListeUnlesbar {
@@ -497,6 +491,8 @@ pub struct Gelesen {
     /// Die Pfade der gelesenen Dateien nach [`Datei::nummer`]: die gelesene Datei selbst
     /// (leer) und die genutzten (relativ zu ihrem Ordner).
     pub dateien: Vec<String>,
+    /// Platz und Metadaten der gelesenen Datei ([`crate::metadaten`]).
+    pub metadaten: crate::metadaten::Metadaten,
 }
 
 impl LeseUrsache {
@@ -537,7 +533,6 @@ impl LeseUrsache {
             | Self::UnbekannterInhalt { .. }
             | Self::WaageOhneTrenner
             | Self::StaerkeUnlesbar { .. }
-            | Self::KeinAnschluss { .. }
             | Self::UnbekannteGroesseImPunkt { .. }
             | Self::PunktwertUnlesbar { .. }
             | Self::Wert { .. }
@@ -555,6 +550,7 @@ impl LeseUrsache {
             | Self::ZeileNichtImBlock { .. }
             | Self::StufenKopfUnlesbar { .. }
             | Self::ListeUnlesbar { .. }
+            | Self::AnhangOhneKnoten { .. }
             | Self::KatalogzeileUnlesbar { .. }
             | Self::UnbekannteAuswahlzeile { .. }
             | Self::KeineAuswahl { .. }
@@ -721,16 +717,6 @@ impl fmt::Display for LeseUrsache {
                 "quantity \"{name}\" is not defined; {}",
                 crate::ausdruck::anlegen_hinweis(name)
             ),
-            Self::KeinAnschluss {
-                baustein,
-                teil,
-                groesse,
-                ..
-            } => schreibe!(
-                f,
-                "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\"; von außen geht es nur über Anschlüsse (`port` statt `quantity`)",
-                "\"{teil}.{groesse}\" is not a port of the component \"{baustein}\"; from outside only ports are reachable (`port` instead of `quantity`)"
-            ),
             Self::UnbekannteGroesseImPunkt { name } => {
                 schreibe!(
                     f,
@@ -793,6 +779,11 @@ impl fmt::Display for LeseUrsache {
                 };
                 schreibe!(f, "{seite} Seite, {fehler}", "{seite} side, {fehler}")
             }
+            Self::AnhangOhneKnoten { wort, .. } => schreibe!(
+                f,
+                "An einer Zeile `{wort}` hängt kein Platz und kein Block: Sie ist kein Knoten im Bild",
+                "no place or block can hang on a `{wort}` line: it is not a node in the picture"
+            ),
             Self::ListeUnlesbar { text } => schreibe!(
                 f,
                 "\"{text}\" ist keine Liste von Zahlen, mit Komma getrennt",
@@ -888,7 +879,6 @@ impl Error for LeseFehler {
             | LeseUrsache::UnbekannterInhalt { .. }
             | LeseUrsache::WaageOhneTrenner
             | LeseUrsache::StaerkeUnlesbar { .. }
-            | LeseUrsache::KeinAnschluss { .. }
             | LeseUrsache::UnbekannteGroesse { .. }
             | LeseUrsache::UnbekannteGroesseImPunkt { .. }
             | LeseUrsache::PunktwertUnlesbar { .. }
@@ -907,6 +897,7 @@ impl Error for LeseFehler {
             | LeseUrsache::ZeileNichtImBlock { .. }
             | LeseUrsache::StufenKopfUnlesbar { .. }
             | LeseUrsache::ListeUnlesbar { .. }
+            | LeseUrsache::AnhangOhneKnoten { .. }
             | LeseUrsache::KatalogzeileUnlesbar { .. }
             | LeseUrsache::UnbekannteAuswahlzeile { .. }
             | LeseUrsache::KeineAuswahl { .. }
@@ -1009,28 +1000,33 @@ pub(crate) fn zerlege(text: &str, datei: Datei) -> Vec<Zeile<'_>> {
     zeilen
 }
 
-/// Die Zeilen eines Texts ohne Kommentare und Leerzeilen, jede für sich; die erste Zeile
-/// des Texts hat die Nummer `erste`.
+/// Die Zeilen eines Texts ohne Kommentare, Leerzeilen und Anhang `@ x, y {…}`, jede für sich;
+/// die erste Zeile des Texts hat die Nummer `erste`.
 fn zerlege_flach(text: &str, datei: Datei, erste: usize) -> Vec<Zeile<'_>> {
-    text.lines()
-        .enumerate()
-        .filter_map(|(nummer, zeile)| {
-            let ganz = ohne_kommentar(zeile).trim();
-            if ganz.is_empty() {
-                return None;
-            }
-            let (wort, rest) = erstes_wort(ganz);
-            let einzug = zeile.chars().take_while(|z| z.is_whitespace()).count();
-            Some(Zeile {
+    // Ohne den Anhang: Alle Leser sehen nur den Rest der Kopfzeile.
+    crate::metadaten::teile(text)
+        .into_iter()
+        .filter(|teil| !teil.kopf.is_empty())
+        .map(|teil| {
+            let (wort, rest) = erstes_wort(teil.kopf);
+            let anfang = teil.kopf.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+            let zeilenanfang = text
+                .get(..anfang)
+                .and_then(|davor| davor.rfind('\n'))
+                .map_or(0, |i| i + 1);
+            let einzug = text
+                .get(zeilenanfang..anfang)
+                .map_or(0, |vor| vor.chars().count());
+            Zeile {
                 datei,
-                nummer: nummer + erste,
+                nummer: teil.nummer + erste - 1,
                 wort,
                 rest,
-                ganz,
+                ganz: teil.kopf,
                 einzug,
                 folge: "",
                 folge_ab: 0,
-            })
+            }
         })
         .collect()
 }
@@ -1415,6 +1411,19 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
     let karten = Karten::neu(ladung.dateien.iter().map(|d| d.text.as_ref()));
     let mut sammler = Sammler::neu(&karten, modus);
     let modell = lies_mit(&ladung, &mut sammler).ok();
+    let metadaten = match ladung.dateien.get(Datei::HAUPT.nummer()) {
+        Some(datei) => {
+            let (metadaten, fehler, hinweise) =
+                crate::metadaten::lies_metadaten(&datei.text, &karten);
+            for f in fehler {
+                // Nach dem Abbruch ist nichts mehr zu melden.
+                let _ = sammler.melde_an(f.stelle, f.ursache, f.art);
+            }
+            sammler.hinweise.extend(hinweise);
+            metadaten
+        }
+        None => crate::metadaten::Metadaten::default(),
+    };
     let modell = modell.filter(|_| match modus {
         Modus::Erster => sammler.fehler.is_empty(),
         Modus::Alle => !sammler.verdorben,
@@ -1425,6 +1434,7 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
         fehler,
         hinweise: sammler.hinweise,
         dateien: ladung.dateien.into_iter().map(|d| d.pfad).collect(),
+        metadaten,
     }
 }
 
@@ -1586,10 +1596,6 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     modell.setze_anschlussarten(vorlagen.arten());
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
     modell.setze_bausteine(vorlagen.in_bausteine());
-    // Zugriffe an Anschlüssen vorbei: Fehler, aber das Modell bleibt, wie es ist.
-    for (stelle, ursache) in modell.zugriffe_ohne_anschluss() {
-        sammler.melde_an(stelle, ursache, Fehlerart::Eigen)?;
-    }
     let ganz = ganz && sammler.anzahl() == vorher;
     if ganz {
         for hinweis in modell.hinweise_an_punktwerten() {

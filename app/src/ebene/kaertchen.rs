@@ -115,7 +115,7 @@ pub(crate) fn kaertchen(element: &Ebenenelement) -> Element {
                     }
                 }
                 if !anschluesse.is_empty() {
-                    p { class: "rest", {t!("Anschlüsse:", "Ports:")} }
+                    p { class: "rest", {t!("Anschlüsse und von außen benutzte Größen:", "Ports and quantities used from outside:")} }
                     ul { class: "kaertchen-liste",
                         for a in anschluesse.iter() {
                             li { class: if a.anschluss { "" } else { "gestrichelt" },

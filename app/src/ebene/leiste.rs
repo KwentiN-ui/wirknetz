@@ -359,7 +359,7 @@ pub fn Vorschaukarte() -> Element {
         div { class: "vorschaukarte", role: "dialog",
             p {
                 if v.text.trim().is_empty() {
-                    {t!("Sonst hängt nichts daran. Ausführen?", "Nothing else depends on it. Go ahead?")}
+                    {frage_titel(&v.befehl)}
                 } else {
                     "{v.text}"
                 }
@@ -379,10 +379,37 @@ pub fn Vorschaukarte() -> Element {
                 }
             }
             div { class: "knoepfe",
-                button { r#type: "button", class: "haupt", onclick: { let ja = ja.clone(); move |_| ja() }, {t!("Ja, ausführen", "Yes, do it")} }
-                button { r#type: "button", onclick: move |_| { aendern_s.with_mut(|a| a.vorschau = None); crate::tasten::fokus_zurueck(); }, {t!("Nein", "No")} }
+                button { r#type: "button", class: "haupt", onclick: { let ja = ja.clone(); move |_| ja() }, {ja_text(&v.befehl)} }
+                button { r#type: "button", onclick: move |_| { aendern_s.with_mut(|a| a.vorschau = None); crate::tasten::fokus_zurueck(); }, {t!("Abbrechen", "Cancel")} }
             }
         }
+    }
+}
+
+/// Die Frage der Vorschau, wenn der Dienst keine Sätze mitgibt: sagt, was geschieht.
+fn frage_titel(befehl: &protokoll::Befehl) -> String {
+    use protokoll::Befehl;
+    match befehl {
+        Befehl::Aufloesen { teil } => t!(
+            format!("Teil „{teil}“ auflösen? Sein Inhalt kommt auf die Ebene."),
+            format!("Dissolve part \"{teil}\"? Its contents move onto the level.")
+        ),
+        Befehl::Zusammenfassen { .. } => t!(
+            "Auswahl zu einem Baustein zusammenfassen?",
+            "Combine the selection into one component?"
+        )
+        .to_owned(),
+        _ => t!("Diese Änderung durchführen?", "Make this change?").to_owned(),
+    }
+}
+
+/// Der Knopf zum Bestätigen: nennt die Tat statt „Ja“.
+fn ja_text(befehl: &protokoll::Befehl) -> &'static str {
+    use protokoll::Befehl;
+    match befehl {
+        Befehl::Aufloesen { .. } => t!("Auflösen", "Dissolve"),
+        Befehl::Zusammenfassen { .. } => t!("Zusammenfassen", "Combine"),
+        _ => t!("Durchführen", "Apply"),
     }
 }
 

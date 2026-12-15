@@ -146,6 +146,7 @@ fn fehlende_datei() {
         fehler: gelesen.fehler[..1].to_vec(),
         hinweise: Vec::new(),
         dateien: gelesen.dateien.clone(),
+        metadaten: wirknetz_kern::metadaten::Metadaten::default(),
     };
     einziger(&erster, &texte, &ursache, "", 1, "fehlt.wn");
 }

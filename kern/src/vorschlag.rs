@@ -186,8 +186,9 @@ enum InFrage {
 struct Namen {
     auswahlen: bool,
     teile: bool,
-    /// Hinter einem Pfad und in den Klammern eines Teils nur die Anschlüsse des Bausteins
-    /// (und keine Teile in ihm): Formeln und Übergaben greifen nur über sie hinein.
+    /// Hinter einem Pfad und in den Klammern eines Teils die Anschlüsse des Bausteins zuerst
+    /// (Formeln und Übergaben): Von außen ist jede Größe erreichbar, Anschlüsse sind nur
+    /// hervorgehoben.
     anschluesse: bool,
 }
 
@@ -385,17 +386,9 @@ impl Verzeichnis {
             Some(pfad) => {
                 let glieder = self.glieder(bereich, pfad);
                 let ganz = glieder.len() == pfad.split('.').count();
-                // Formeln und Übergaben greifen nur über Anschlüsse hinein: hinter dem
-                // ersten Glied (einem Teil) nur noch Anschlüsse mit Art (`r.n.`).
-                let streng = was.anschluesse
-                    && glieder.iter().skip(1).any(|(_, e)| {
-                        self.eintraege
-                            .get(*e)
-                            .is_none_or(|e| !matches!(e.info, Info::Groesse))
-                    });
                 glieder
                     .last()
-                    .filter(|_| ganz && was.teile && !streng)
+                    .filter(|_| ganz && was.teile)
                     .and_then(|(_, e)| self.eintraege.get(*e))
                     .and_then(|e| self.bereich_hinter(e))
             }
@@ -413,12 +406,22 @@ impl Verzeichnis {
                 .filter(|e| !ohne.iter().any(|o| *o == gefaltet(&e.name)))
         };
         let herkunft = Some(b.sicht.clone());
-        // Hinter einem Pfad oder in den Klammern eines Teils (innen) nur Anschlüsse.
-        let nur_anschluesse = was.anschluesse && !art && (pfad.is_some() || !was.teile);
+        // Hinter einem Pfad oder in den Klammern eines Teils (innen) die Anschlüsse zuerst.
+        let anschluesse_zuerst = was.anschluesse && !art && (pfad.is_some() || !was.teile);
         let mut liste = Vec::with_capacity(b.folge.len());
+        if anschluesse_zuerst {
+            let anschluesse =
+                eintraege().filter(|e| matches!(e.info, Info::Groesse) && self.ist_anschluss(e));
+            for e in anschluesse {
+                liste.push(Vorschlag {
+                    herkunft: herkunft.clone(),
+                    ..self.groessenvorschlag(e)
+                });
+            }
+        }
         for e in eintraege() {
             match &e.info {
-                Info::Groesse if nur_anschluesse && !self.ist_anschluss(e) => {}
+                Info::Groesse if anschluesse_zuerst && self.ist_anschluss(e) => {}
                 Info::Groesse => liste.push(Vorschlag {
                     herkunft: herkunft.clone(),
                     ..self.groessenvorschlag(e)
@@ -437,7 +440,7 @@ impl Verzeichnis {
                 _ => {}
             }
         }
-        if was.teile && !nur_anschluesse {
+        if was.teile {
             for e in eintraege() {
                 if let Info::Teil { geschrieben, .. } = &e.info {
                     liste.push(Vorschlag {

@@ -115,6 +115,9 @@ pub enum Ersetzungsart {
     /// Zeile desselben Worts: `range Werkstoff = S235, S355, Form` wird `range Werkstoff =
     /// S235, S355` und darunter `range Form`.
     NeueAchsenzeile,
+    /// Platz und Metadaten einer Zeile ([`crate::metadaten`]): einen kaputten Teil entfernen,
+    /// den Platz aufs Raster runden, eine Klammer schließen.
+    Metadaten,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -704,6 +707,23 @@ impl Verzeichnis {
             Hinweisursache::PunktwertNichtPositiv {
                 name: Some(name), ..
             } => return self.bereich_entfernen(*name).into_iter().collect(),
+            Hinweisursache::Metadaten { aenderung, .. } => {
+                return aenderung
+                    .iter()
+                    .map(|a| match a {
+                        crate::metadaten::Aenderung::Ersetze { stelle, text } => {
+                            Korrektur::Ersetze {
+                                art: Ersetzungsart::Metadaten,
+                                stelle: *stelle,
+                                text: text.clone(),
+                            }
+                        }
+                        crate::metadaten::Aenderung::ZeileEntfernen { zeile } => {
+                            Korrektur::ZeileEntfernen { zeile: *zeile }
+                        }
+                    })
+                    .collect();
+            }
             Hinweisursache::AnschlussOffen { anschluss, fluesse } => {
                 return self
                     .fluss_null(hinweis.stelle.zeile, anschluss, fluesse)
@@ -836,27 +856,6 @@ impl Verzeichnis {
         })
     }
 
-    /// `port` statt `quantity` am Anfang der Zeile `nummer`, in der die Größe angelegt ist;
-    /// `None` in einer genutzten Datei oder wenn die Zeile nicht mit `quantity` beginnt.
-    fn zum_anschluss(&self, (datei, nummer): (Datei, usize)) -> Option<Korrektur> {
-        if datei != Datei::HAUPT {
-            return None;
-        }
-        let zeile = self.zeile(nummer)?;
-        let einzug = zeile.chars().take_while(|c| c.is_whitespace()).count();
-        let (wort, _) = erstes_wort(zeile.trim_start());
-        (wort == "quantity").then(|| Korrektur::Ersetze {
-            art: Ersetzungsart::Zeilenanfang,
-            stelle: Stelle {
-                datei: Datei::HAUPT,
-                zeile: nummer,
-                spalte: einzug + 1,
-                laenge: wort.chars().count(),
-            },
-            text: "port".to_owned(),
-        })
-    }
-
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe
     /// [`crate::korrektur`]: erst die Ersetzungen, die ähnlichste zuerst, dann das
     /// Anlegen. Leer, wenn der Kern nichts vorschlagen kann oder der Fehler in einer
@@ -870,6 +869,16 @@ impl Verzeichnis {
         if zahl_erwartet(&fehler.ursache) {
             liste.extend(self.dezimalpunkt(fehler.stelle));
         }
+        if let LeseUrsache::AnhangOhneKnoten {
+            entfernbar: true, ..
+        } = fehler.ursache
+        {
+            liste.push(Korrektur::Ersetze {
+                art: Ersetzungsart::Metadaten,
+                stelle: fehler.stelle,
+                text: String::new(),
+            });
+        }
         if let LeseUrsache::Baustein(BausteinFehler::EndeFehlt { .. }) = fehler.ursache {
             liste.extend(self.ende(fehler.stelle.zeile));
         }
@@ -879,13 +888,6 @@ impl Verzeichnis {
                 stelle: fehler.stelle,
                 text: "quantity".to_owned(),
             });
-        }
-        if let LeseUrsache::KeinAnschluss {
-            angelegt: Some(angelegt),
-            ..
-        } = &fehler.ursache
-        {
-            liste.extend(self.zum_anschluss(*angelegt));
         }
         if let LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { name }) =
             &fehler.ursache

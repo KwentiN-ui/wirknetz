@@ -57,6 +57,8 @@ pub(crate) struct Geladen {
     /// Zu einem Modell mit geteilter Laufgröße ohne Spanne das stationäre und das
     /// zeitliche Modell, je mit eigener Struktur, einmal gebaut (K9).
     zeit: Option<Box<Zeitgeladen>>,
+    /// Platz und Metadaten der Elementzeilen der gelesenen Datei (Ebenenbild).
+    pub(crate) metadaten: wirknetz_kern::metadaten::Metadaten,
 }
 
 /// Das stationäre und das zeitliche Modell zu einem gelesenen ([`Geladen::fuer_frage`]).
@@ -125,6 +127,7 @@ impl Geladen {
             findliste: std::sync::OnceLock::new(),
             vorlage: std::sync::Mutex::new(None),
             zeit,
+            metadaten: wirknetz_kern::metadaten::Metadaten::default(),
         }
     }
 
@@ -189,9 +192,14 @@ impl Datei {
             nutzt,
             modell,
             fehlende_groesse: _,
+            metadaten,
         } = lesung;
         let geladen = match modell {
-            Some(m) => Some(Arc::new(Geladen::neu(m))),
+            Some(m) => {
+                let mut g = Geladen::neu(m);
+                g.metadaten = metadaten;
+                Some(Arc::new(g))
+            }
             None => vorher,
         };
         Self {
