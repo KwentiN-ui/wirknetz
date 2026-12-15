@@ -141,6 +141,11 @@ impl Quelltext {
                 },
                 pruefen,
             )?;
+            if ebene.is_none() {
+                for g in &alte {
+                    arbeit.werte_aus_punkten(g);
+                }
+            }
             *self = arbeit;
             return Ok(platz);
         }

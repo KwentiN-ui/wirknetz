@@ -93,6 +93,19 @@ pub struct GroesseInfo {
     /// und Beschreibung kommen aus der Art, außen zeigt das Teil nur den Anschluss `a`.
     #[serde(default)]
     pub glied_von: Option<Box<Gliedvon>>,
+    /// Die Variantentabelle, deren Spalte die Größe ist (`variants W: E [GPa]`): Sie wird
+    /// nur über die Zeile der Tabelle gesetzt, nicht als eigener Punktwert.
+    #[serde(default)]
+    pub spalte: Option<Spaltenauskunft>,
+}
+
+/// Wozu eine Größe als Spalte einer Variantentabelle gehört.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spaltenauskunft {
+    /// Die Tabelle (`Werkstoff`, bei Teilen mit Teilname: `s1.Werkstoff`).
+    pub tabelle: String,
+    /// Ob die Spalte eine Formel enthält (sonst nur Zahlen).
+    pub formel: bool,
 }
 
 /// Der Anschluss mit Art, zu dem eine Größe als Glied gehört.

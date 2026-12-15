@@ -549,6 +549,21 @@ pub enum Fragehindernis {
         /// `range` oder `optimize`.
         wort: Fragewort,
     },
+    /// Die Größe ist Spalte einer Variantentabelle: Ihren Wert setzt die gewählte Zeile, die
+    /// Frage wählt die Zeile statt den Wert (`known` mit Zahlspalte, `range`, `optimize`,
+    /// `uncertain`). Nur die Größe einer Spalte mit Formeln darf unter `known` stehen.
+    Spaltengroesse {
+        /// Der Name, wie er dasteht.
+        name: String,
+        /// Die Tabelle, deren Spalte sie ist.
+        tabelle: String,
+        /// Das Wort der Zeile.
+        wort: Fragewort,
+        /// Ob die Spalte Formeln hat (sonst nur Zahlen).
+        formel: bool,
+        /// Bei `known`: die Zeilen der Tabelle, deren Zelle diesen Wert hat.
+        zeilen: Vec<String>,
+    },
     /// Eine stetige Größe unter `range` zusammen mit diskreten Achsen: noch nicht
     /// unterstützt.
     BereichGemischt {
@@ -684,6 +699,35 @@ impl fmt::Display for Fragehindernis {
                 "die Spanne von \"{name}\" liegt nicht im Bereich der Größe im Modell",
                 "the span of \"{name}\" is not within the range of the quantity in the model"
             ),
+            Self::Spaltengroesse {
+                name,
+                tabelle,
+                wort,
+                formel,
+                ..
+            } => {
+                if *formel {
+                    schreibe!(
+                        f,
+                        "\"{name}\" ist eine Spalte mit Formeln der Variantentabelle \
+                         \"{tabelle}\": unter `{wort}` darf sie nicht stehen, nur unter `known`; \
+                         sonst wählt die Frage die Zeile ({tabelle} = Zeile)",
+                        "\"{name}\" is a column with formulas of the variant table \
+                         \"{tabelle}\": it cannot stand under `{wort}`, only under `known`; \
+                         otherwise the question picks the row ({tabelle} = row)"
+                    )
+                } else {
+                    schreibe!(
+                        f,
+                        "\"{name}\" ist eine Spalte der Variantentabelle \"{tabelle}\": ihren \
+                         Wert setzt die gewählte Zeile, unter `{wort}` darf sie nicht stehen; \
+                         die Frage wählt die Zeile ({tabelle} = Zeile)",
+                        "\"{name}\" is a column of the variant table \"{tabelle}\": the chosen \
+                         row sets its value, it cannot stand under `{wort}`; the question \
+                         picks the row ({tabelle} = row)"
+                    )
+                }
+            }
             Self::BekanntUndBereich { name } => schreibe!(
                 f,
                 "\"{name}\" steht unter `known` und unter `range`; eine Größe hat einen Wert \
@@ -1395,6 +1439,50 @@ impl Bau<'_, '_, '_, '_> {
         self.sammler.karten.stelle(stueck)
     }
 
+    /// Meldet eine Größe, die Spalte einer Variantentabelle ist und unter `wort` nicht stehen
+    /// darf; `true`, wenn sie gemeldet wurde. Unter `known` darf die Spalte mit Formeln stehen
+    /// (die Frage rechnet dann durch die Formel der gewählten Zeile zurück).
+    fn spaltengroesse(
+        &mut self,
+        name: &str,
+        groesse: GroesseId,
+        wort: Fragewort,
+        gesetzt: Option<f64>,
+    ) -> bool {
+        let Some((tabelle, art)) = self.modell.spalte_von(groesse) else {
+            return false;
+        };
+        let formel = art == crate::Zellenart::Formel;
+        if formel && wort == Fragewort::Bekannt {
+            return false;
+        }
+        let zeilen = match (wort, gesetzt) {
+            (Fragewort::Bekannt, Some(w)) => self
+                .modell
+                .zeilen_mit_wert(groesse, w)
+                .into_iter()
+                .filter_map(|i| {
+                    self.modell
+                        .auswahl(tabelle)
+                        .and_then(|a| a.zeilen().get(i).map(ToString::to_string))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let tabelle = self.modell.auswahlname_oder_kennung(tabelle);
+        self.hindert(
+            name,
+            Fragehindernis::Spaltengroesse {
+                name: name.to_owned(),
+                tabelle,
+                wort,
+                formel,
+                zeilen,
+            },
+        );
+        true
+    }
+
     fn hindert(&mut self, stueck: &str, hindernis: Fragehindernis) {
         let stelle = self.stelle(stueck);
         self.hindernisse.push(Hinweis {
@@ -1894,6 +1982,9 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     let Some((groesse, wert)) = self.wertpaar(&paar)? else {
                         continue;
                     };
+                    if self.spaltengroesse(paar.name, groesse, Fragewort::Bekannt, Some(wert)) {
+                        continue;
+                    }
                     if a.bekannt.iter().any(|(g, _)| *g == groesse) {
                         self.hindert(
                             paar.name,
@@ -2113,6 +2204,9 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     };
+                    if self.spaltengroesse(frei.name, groesse, Fragewort::Bereich, None) {
+                        continue;
+                    }
                     a.bereiche.push((kastengroesse, frei.name));
                     self.eintrag(
                         Frageinhalt::Bereich(kastengroesse),
@@ -2190,6 +2284,9 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     };
+                    if self.spaltengroesse(paar.name, groesse, Fragewort::Streuung, None) {
+                        continue;
+                    }
                     if a.streuung.iter().any(|(k, _)| k.groesse() == groesse) {
                         self.hindert(
                             paar.name,
@@ -2275,6 +2372,9 @@ impl<'a> Bau<'_, '_, '_, '_> {
                             }
                         },
                     };
+                    if self.spaltengroesse(frei.name, groesse, Fragewort::Optimiere, None) {
+                        continue;
+                    }
                     if a.variiert.iter().any(|(v, _)| v.groesse == groesse) {
                         self.hindert(
                             frei.name,

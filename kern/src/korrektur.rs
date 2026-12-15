@@ -103,6 +103,11 @@ pub enum Ersetzungsart {
     Zusammensetzen,
     /// Die Grenzen eines verkehrten Bereichs tauschen: `5..1` wird `1..5`.
     GrenzenTauschen,
+    /// Ein Glied einer Zeile mit seinem Komma entfernen: den Wert einer Spaltengröße im
+    /// Punkt oder in der Frage.
+    GliedEntfernen,
+    /// Statt des Werts einer Spaltengröße die Zeile der Tabelle wählen: `Werkstoff = S235`.
+    ZeileWaehlen,
     /// Die fehlenden Namen hinter dem Pfad einer `import`-Zeile: `: *` oder `: Baustein`.
     Importnamen,
     /// Eine Sprachkennung einer Beschreibung setzen ([`crate::mehrsprachig`]): eine
@@ -652,6 +657,9 @@ impl Verzeichnis {
                 liste.extend(self.spalte_in_den_kopf(Some(name)));
                 liste.extend(self.spalte_in_den_kopf(None));
             }
+            LeseUrsache::SpaltengroesseImPunkt { .. } => {
+                liste.extend(self.glied_entfernen(s, false));
+            }
             LeseUrsache::LaufOhneBereich { .. } => liste.extend(self.spanne_ergaenzen(s.zeile)),
             LeseUrsache::BeschreibungOffen => liste.push(Self::schliessen(s, "\"")),
             LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {
@@ -846,6 +854,25 @@ impl Verzeichnis {
             }
             _ => return Vec::new(),
         };
+        if let Fragehindernis::Spaltengroesse {
+            tabelle,
+            zeilen,
+            wort,
+            ..
+        } = hindernis
+        {
+            let mut liste = Vec::new();
+            if *wort == crate::frage::Fragewort::Bekannt
+                && let [zeile] = zeilen.as_slice()
+            {
+                liste.extend(self.glied_ersetzen(
+                    hinweis.stelle,
+                    format!("{tabelle} = {}", crate::zeilenname::geschrieben(zeile)),
+                ));
+            }
+            liste.extend(self.glied_entfernen(hinweis.stelle, true));
+            return liste;
+        }
         if let Fragehindernis::NeueAchseNachTeilmenge { .. } = hindernis {
             return self.neue_achsenzeile(hinweis.stelle).into_iter().collect();
         }

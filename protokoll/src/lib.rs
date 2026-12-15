@@ -65,8 +65,9 @@ pub use antwort::{
     Bewertung, BlockForm, BlockInfo, Blockzeile, Einfluss, Ergebnis, GRUPPE_KOPF, GRUPPE_ZEILE,
     Gliedvon, Grenzen, GroesseInfo, LadeFehler, Laufrolle, Liste, ModellEintrag, ModellZustand,
     Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert, Reichweite, Richtung,
-    Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig, Verzeichnis, Wertart,
-    Widerspruchsstand, Wirkform, Wirkung, Zeilengroesse, Zeitangaben, Zustand,
+    Spaltenauskunft, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
+    Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zeilengroesse, Zeitangaben,
+    Zustand,
 };
 pub use befehl::{
     Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Folgevorschlag,

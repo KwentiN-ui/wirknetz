@@ -158,7 +158,7 @@ pub use modell::{
     Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Kette, Modell, ModellBauer,
     ModellFehler, Nutzer, Punkt, Rand, Spalteninhalt, StaerkePort, TOLERANZ_MENGE, TeilKnoten,
     Uebergabe, Uebergaben, Uebergeben, Wertart, Wertemenge, Wissensform, Zeilenwahl, Zelle,
-    katalogspalte_name,
+    Zellenart, katalogspalte_name,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,

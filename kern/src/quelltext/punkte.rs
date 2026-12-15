@@ -321,6 +321,27 @@ impl Quelltext {
         funde
     }
 
+    /// Nimmt den Wert der Größe `name` aus allen Punkten der obersten Ebene, die ihn nennen:
+    /// Eine Größe, die Spalte einer Tabelle wird, setzt ihr Wert nicht mehr der Punkt.
+    pub(super) fn werte_aus_punkten(&mut self, name: &str) {
+        let punkte: Vec<String> = self
+            .stuecke
+            .iter()
+            .filter_map(|s| s.schluessel())
+            .filter(|k| k.art == Elementart::Punkt && k.baustein.is_none())
+            .map(|k| k.name.clone())
+            .collect();
+        for punkt in punkte {
+            let nennt = self
+                .punktpaare(Some(&punkt))
+                .is_some_and(|(_, paare)| paare.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)));
+            if nennt {
+                let _ =
+                    self.setze_punktwerte(&punkt, &[Punktaenderung::OhneWert { groesse: name }]);
+            }
+        }
+    }
+
     /// Name und Paare `(Name, Wert als Text)` des Punkts `punkt` (ohne Namen: der erste
     /// Punkt des Texts), in der Reihenfolge der Zeile; `None` ohne solchen Punkt oder wenn
     /// seine Zeile unlesbar ist.
