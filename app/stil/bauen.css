@@ -102,6 +102,8 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-groesse:hover { background: var(--flaeche); }
 .punkte-zeile.gewaehlt .punkte-groesse { background: var(--akzent-leise); }
 .punkte-zeile.folgt .punkte-groesse, .punkte-zeile.bestimmt .punkte-groesse { color: var(--blass); }
+.punkte-zelle.eingang-fehlt { background: var(--warn-grund); box-shadow: inset 0 0 0 2px var(--warnung); }
+.punkte-zelle.eingang-gegeben { background: var(--akzent-leise); }
 .verborgen { display: none; }
 .punkte-beschreibung { color: var(--text); }
 .punkte-zeichen { font-family: var(--mono); font-size: 12px; color: var(--leise); }

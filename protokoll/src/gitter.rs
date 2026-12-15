@@ -80,6 +80,11 @@ pub struct Gitterzeile {
     /// wenn nicht gerechnet (Auswahl, Frist um).
     #[serde(default)]
     pub folgt: Vec<Option<f64>>,
+    /// Die Größen-Zeilen (Indizes in [`Punktgitter::zeilen`]), die mit dieser Größe in einem
+    /// Block stehen (Nachbarn im Netz). Das Gitter verfolgt sie, um zu zeigen, woraus sich eine
+    /// Größe ergibt. Leer für Auswahlen.
+    #[serde(default)]
+    pub verbunden: Vec<usize>,
 }
 
 /// Das Gitter der Punkte einer Datei.
