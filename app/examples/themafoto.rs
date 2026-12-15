@@ -104,7 +104,14 @@ async fn ablauf(f: &Fensterzustand) {
     let schluessel = (offen.ordner.clone(), offen.datei.clone(), *f.stand.peek());
     if let Some(erste) = app::fragen::daten::gespeicherte(schluessel)
         .ok()
-        .and_then(|l| l.into_iter().next())
+        .and_then(|l| {
+            // `THEMAFOTO_FRAGE=Vergleich` wählt die gespeicherte Frage dieses Namens.
+            let gewuenscht = std::env::var("THEMAFOTO_FRAGE").ok();
+            match gewuenscht {
+                Some(n) => l.into_iter().find(|f| f.name == n),
+                None => l.into_iter().next(),
+            }
+        })
     {
         let (paare, name) = (erste.abfrage.clone(), erste.name.clone());
         let modell = offen.datei.modell();

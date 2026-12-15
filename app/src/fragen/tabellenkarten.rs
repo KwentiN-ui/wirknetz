@@ -285,6 +285,21 @@ pub(super) fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>
     )
 }
 
+/// Der Pfad des Umrisses der Skizze, die die Zeile `zeile` der Tabelle `tabelle` an einem
+/// Skizzenplatz wählt; `None` ohne Platz oder ohne Umriss.
+pub(super) fn skizzenpfad(bestimmt: &Bestimmt, tabelle: &str, zeile: &str) -> Option<String> {
+    let t = bestimmt.get(tabelle)?;
+    let spalte = t.spalten.iter().position(|s| s.skizze)?;
+    let name = t
+        .zeilen
+        .get(zeile.trim_matches('"'))?
+        .get(spalte)?
+        .trim()
+        .trim_matches('"');
+    let w = t.skizzenbilder.iter().find(|w| w.name == name)?;
+    Some(crate::bauen::varianten::umriss_pfad(&w.umriss))
+}
+
 /// Je Größe einer Formelspalte ihr gerechneter Wert (in der Einheit der Größe).
 type Gerechnet = Arc<HashMap<String, f64>>;
 
@@ -1268,6 +1283,31 @@ mod tests {
 
     /// Größen, die nur manche Zeilen brauchen, sind ausgeblendet, solange die gewählte Zeile
     /// sie nicht braucht; unter einer Achse sind alle da.
+    #[test]
+    fn skizzenpfad_der_gewaehlten_zeile() {
+        let mut text = Tabellentext::default();
+        text.spalten.push(Kartenspalte {
+            name: "Profil".into(),
+            skizze: true,
+            ..Kartenspalte::default()
+        });
+        text.zeilen.insert("Rohr".into(), vec!["Rohr".into()]);
+        text.skizzenbilder = Arc::new(vec![protokoll::WerkzeugInfo {
+            art: protokoll::Werkzeugart::Skizze,
+            name: "Rohr".into(),
+            beschreibung: None,
+            umriss: vec![vec![[0.0, 0.0], [1.0, 1.0]]],
+            abgeblendet: false,
+        }]);
+        let b: Bestimmt = Arc::new(HashMap::from([("Form".to_owned(), text)]));
+        assert_eq!(
+            skizzenpfad(&b, "Form", "Rohr").as_deref(),
+            Some("M0.000,0.000 L1.000,1.000 ")
+        );
+        assert_eq!(skizzenpfad(&b, "Form", "Kreis"), None);
+        assert_eq!(skizzenpfad(&b, "Nix", "Rohr"), None);
+    }
+
     #[test]
     fn nur_fuer_zeile_ausgeblendet() {
         let mut t = Tabellentext::default();

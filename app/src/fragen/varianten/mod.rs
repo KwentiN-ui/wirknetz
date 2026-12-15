@@ -241,6 +241,9 @@ const VORRAT: usize = 8;
 /// Die Variantentabelle über der Antwort (nur, wenn die Frage Achsen hat).
 #[component]
 pub fn Variantentabelle() -> Element {
+    // Die Tabellen im Text: Zellen der Achsen mit einer Skizze zeigen sie als kleines Bild.
+    let bestimmt = super::tabellenkarten::use_bestimmt();
+    use_context_provider(|| bestimmt);
     let lage = Fragelage::hole();
     let v = lage.zustand().varianten;
     let fortschritt = use_hook(Fortschritt::default);
@@ -1057,9 +1060,35 @@ fn Zelle(
         }
     };
     match spalte {
-        Spalte::Achse(i) => rsx! {
-            span { class: "vt-zelle achse", {zeile.wahl.get(i).map(tabelle::achsentext).unwrap_or_default()} }
-        },
+        Spalte::Achse(i) => {
+            let text = zeile
+                .wahl
+                .get(i)
+                .map(tabelle::achsentext)
+                .unwrap_or_default();
+            // Eine Tabelle mit Skizzenplatz: der Umriss der Skizze der Zeile vor dem Namen.
+            let bild = try_consume_context::<
+                Signal<Abfrage<Option<Result<super::tabellenkarten::Bestimmt, String>>>>,
+            >()
+            .and_then(|b| match &*b.read() {
+                Abfrage::Da(Some(Ok(m))) => a
+                    .achsen
+                    .get(i)
+                    .filter(|x| x.tabelle)
+                    .and_then(|x| super::tabellenkarten::skizzenpfad(m, &x.name, &text)),
+                _ => None,
+            });
+            rsx! {
+                span { class: "vt-zelle achse",
+                    if let Some(d) = bild {
+                        svg { class: "skizzenvorschau", view_box: "-1.1 -1.1 2.2 2.2", width: "18", height: "18",
+                            path { d, fill: "none", stroke: "currentColor", stroke_width: "0.09", stroke_linejoin: "round" }
+                        }
+                    }
+                    "{text}"
+                }
+            }
+        }
         Spalte::Frei(i) => {
             let rand = e
                 .zip(a.frei.get(i))
