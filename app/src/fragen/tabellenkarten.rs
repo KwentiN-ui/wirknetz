@@ -411,6 +411,41 @@ pub(super) fn nicht_noetig(
         .collect()
 }
 
+/// Ob eine Zelle die Größe frei lässt (`-`, `12..40`, `0..`, `..50`, `from (1, 2)`): Dann ist
+/// die Größe in dieser Zeile eine gewöhnliche, nicht gekapselte Größe.
+pub(crate) fn zelle_laesst_frei(zelle: &str) -> bool {
+    let z = zelle.trim();
+    z == "-" || z.starts_with("from") || (z.contains("..") && !z.contains('±'))
+}
+
+/// Spaltengrößen, die die gewählte Zeile ihrer Tabelle frei lässt (unter Bereich oder
+/// optimieren: irgendeine Zeile): Sie stehen in der Größenliste wie jede freie Größe.
+pub(super) fn freie_spalten(
+    durch: &Bestimmt,
+    stand: &Fragestand,
+    start: &[Wahl],
+) -> std::collections::HashSet<String> {
+    let mut frei = std::collections::HashSet::new();
+    for (tabelle, t) in durch.iter() {
+        let achse = stand.frage.achse(tabelle).is_some();
+        let zeile = gewaehlte_zeile(stand, start, tabelle);
+        for (i, s) in t.spalten.iter().enumerate().filter(|(_, s)| s.groesse) {
+            let hier = |c: Option<&Vec<String>>| {
+                c.and_then(|z| z.get(i))
+                    .is_some_and(|c| zelle_laesst_frei(c))
+            };
+            let ist_frei = match (&zeile, achse) {
+                (Some(z), false) => hier(t.zeilen.get(z.trim_matches('"'))),
+                _ => t.zeilen.values().any(|z| hier(Some(z))),
+            };
+            if ist_frei {
+                frei.insert(s.name.clone());
+            }
+        }
+    }
+    frei
+}
+
 /// Die Kennung der Karte einer Tabelle im Dokument.
 fn karte_id(tabelle: &str) -> String {
     let sauber: String = tabelle
@@ -1145,7 +1180,15 @@ fn zellen(
         .zip(z)
         .map(|(s, c)| {
             let c = c.trim();
-            let (w, titel) = if let Some(w) = zahl_mit_einheit(c, &s.zahleneinheit) {
+            let (w, titel) = if s.groesse && zelle_laesst_frei(c) {
+                // Die Zeile lässt die Größe frei: Sie steht in der Größenliste, hier nur die Grenzen.
+                let grenzen = if c == "-" {
+                    String::new()
+                } else {
+                    format!(" ({c})")
+                };
+                (format!("{}{grenzen}", t!("frei", "free")), c.to_owned())
+            } else if let Some(w) = zahl_mit_einheit(c, &s.zahleneinheit) {
                 (w, String::new())
             } else if !s.groesse {
                 (c.trim_matches('"').to_owned(), String::new())
@@ -1374,6 +1417,16 @@ mod tests {
         assert_eq!(t, "210 ± 5");
         let t = zahl_mit_einheit("7850±3%", "kg/m^3").unwrap();
         assert!(t.starts_with("7850") && t.ends_with("± 3 %"), "{t}");
+    }
+
+    #[test]
+    fn freie_zellen_werden_erkannt() {
+        for frei in ["-", "12..40", "0..", "..50", "from (1, 2)"] {
+            assert!(zelle_laesst_frei(frei), "{frei}");
+        }
+        for gesetzt in ["7850", "7850±3%", "pi*d^2/4", "Rohr", "2*105"] {
+            assert!(!zelle_laesst_frei(gesetzt), "{gesetzt}");
+        }
     }
 
     #[test]

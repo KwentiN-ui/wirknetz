@@ -353,6 +353,7 @@ mod tests {
             folgt: Vec::new(),
             verbunden: Vec::new(),
             nicht_gebraucht: Vec::new(),
+            gesetzt_von: Vec::new(),
         }
     }
 
