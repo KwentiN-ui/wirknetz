@@ -354,6 +354,19 @@ fn FehltListe(fehlt: Vec<Fehlt>) -> Element {
                     if !f.vorschlaege.is_empty() {
                         span { class: "leise", {t!(" Bekannt geben:", " Make known:")} }
                     }
+                    for t in f.zeile_waehlen.iter() {
+                        button {
+                            key: "zeile-{t}",
+                            r#type: "button",
+                            class: "klein",
+                            title: t!("Zur Karte der Tabelle links springen", "Jump to the table's card on the left"),
+                            onclick: {
+                                let t = t.to_string();
+                                move |_| super::tabellenkarten::zeige_karte(&t)
+                            },
+                            {t!(format!("Zeile von {t} wählen"), format!("Pick a row of {t}"))}
+                        }
+                    }
                     for (i, vorschlag) in f.vorschlaege.iter().enumerate() {
                         button {
                             key: "{i}",
