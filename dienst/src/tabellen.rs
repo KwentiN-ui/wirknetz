@@ -261,6 +261,25 @@ impl Bestand {
             }
             (_, m) => (tabellen(&texte, m, &meldungen), spaltenwahl(m, &texte)),
         };
+        // Auf der obersten Ebene: „braucht“ durch Werkzeuge hindurch bis zu den Größen der
+        // Ebene, ohne was alle Zeilen brauchen.
+        if let (None, Some(m)) = (baustein, modell) {
+            for t in &mut tabellen {
+                let Some(a) = m.auswahl_id(&t.name) else {
+                    continue;
+                };
+                let je = m.zeilen_eingaben(a);
+                if je.len() != t.zeilen.len() {
+                    continue;
+                }
+                for (z, ein) in t.zeilen.iter_mut().zip(je) {
+                    z.braucht = ein
+                        .into_iter()
+                        .filter_map(|g| m.groesse(g).map(|g| g.name().to_owned()))
+                        .collect();
+                }
+            }
+        }
         // Die Zeile des Arbeitspunkts (Punkte stehen auf der obersten Ebene).
         let punkt = modell.and_then(|m| match &anfrage.punkt {
             Some(p) => m.punkte().iter().find(|x| x.name() == p.als_str()),
