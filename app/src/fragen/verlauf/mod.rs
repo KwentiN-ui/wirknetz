@@ -53,6 +53,22 @@ pub struct Geste {
     pub bewegt: bool,
 }
 
+/// Ein Druck auf die y-Achse eines Streifens: Ziehen zoomt um die gedrückte Zeile,
+/// mit Umschalt verschiebt es.
+#[derive(Debug, Clone, PartialEq)]
+pub struct YGeste {
+    /// Schlüssel des Streifens (Verlauf, Größe, Maß).
+    pub schluessel: String,
+    /// Die y-Achse des Streifens beim Drücken.
+    pub ly: Achse,
+    /// Pixelzeile im Streifen beim Drücken.
+    pub zeile: f64,
+    /// Bildschirmzeile beim ersten Ziehen (`None`: noch nicht gezogen).
+    pub ab: Option<f64>,
+    /// Mit Umschalt gedrückt: Ziehen verschiebt statt zu zoomen.
+    pub schiebt: bool,
+}
+
 /// Zustand des Verlaufs im Fenster (überlebt Sprach- und Vorwahlwechsel).
 #[derive(Clone, Copy)]
 pub struct Verlaufszustand {
@@ -78,6 +94,13 @@ pub struct Verlaufszustand {
     pub geste: Signal<Option<Geste>>,
     /// Der Ausschnitt während des Ziehens (erst beim Loslassen in die Frage).
     pub vorschau: Signal<Option<(f64, f64)>>,
+    /// Feste y-Ausschnitte je Streifen (Schlüssel, von, bis); nur im Fenster, nicht in der
+    /// Frage.
+    pub y_sicht: Signal<Vec<(String, (f64, f64))>>,
+    /// Der laufende Druck auf eine y-Achse.
+    pub y_geste: Signal<Option<YGeste>>,
+    /// Der y-Ausschnitt während des Ziehens.
+    pub y_vorschau: Signal<Option<(String, (f64, f64))>>,
 }
 
 impl Verlaufszustand {
@@ -96,6 +119,9 @@ impl Verlaufszustand {
             hoehe: Signal::new(0.0),
             geste: Signal::new(None),
             vorschau: Signal::new(None),
+            y_sicht: Signal::new(Vec::new()),
+            y_geste: Signal::new(None),
+            y_vorschau: Signal::new(None),
         }
     }
 }
@@ -416,11 +442,13 @@ fn Streifen() -> Element {
     let weitere = v.gesucht.len().saturating_sub(STREIFEN_HOECHSTENS);
     let hoehe = if gezeigt.len() > 2 { 110.0 } else { 140.0 };
     let letzter = gezeigt.len().saturating_sub(1);
+    let y_gewaehlt = z.y_sicht.read().clone();
     let bilder: Vec<(GroesseName, Option<Streifenbild>)> = gezeigt
         .iter()
         .enumerate()
         .map(|(i, &(k, g))| {
             let unten = i == letzter;
+            let schluessel = y_schluessel(&v.ueber, g, linear);
             let r = Rahmen {
                 breite,
                 hoehe: hoehe + if unten { szene::UNTEN } else { 0.0 },
@@ -441,6 +469,15 @@ fn Streifen() -> Element {
                     })
                     .unwrap_or_default(),
                 sicht,
+                sicht_y: (z.y_vorschau)()
+                    .filter(|(k, _)| *k == schluessel)
+                    .map(|(_, b)| b)
+                    .or_else(|| {
+                        y_gewaehlt
+                            .iter()
+                            .find(|(k, _)| *k == schluessel)
+                            .map(|(_, b)| *b)
+                    }),
             };
             (g.clone(), szene::streifenbild(v, k, r, linear, &beiwerk))
         })
@@ -457,6 +494,35 @@ fn Streifen() -> Element {
     let mut hoehe_signal = z.hoehe;
     let mut geste_signal = z.geste;
     let mut vorschau = z.vorschau;
+    let mut y_sicht = z.y_sicht;
+    let mut y_geste = z.y_geste;
+    let mut y_vorschau = z.y_vorschau;
+    // Ziehen an einer y-Achse: Vorschau des Ausschnitts bei Bildschirmzeile `y`.
+    let mut y_bewegen = move |y: f64| {
+        let Some(mut g) = y_geste.peek().clone() else {
+            return;
+        };
+        let ab = *g.ab.get_or_insert(y);
+        y_geste.set(Some(g.clone()));
+        let dy = y - ab;
+        let roh = if g.schiebt {
+            szene::y_verschoben(g.ly, dy)
+        } else {
+            szene::y_gezoomt(g.ly, g.zeile, (-dy / ZOOM_PIXEL).exp())
+        };
+        if Achse::fest(g.ly.mass, roh.0, roh.1, 0.0, 1.0).is_some() {
+            y_vorschau.set(Some((g.schluessel, roh)));
+        }
+    };
+    let mut y_loslassen = move || {
+        y_geste.set(None);
+        if let Some((k, b)) = y_vorschau.take() {
+            let mut liste = y_sicht.peek().clone();
+            liste.retain(|(h, _)| *h != k);
+            liste.push((k, b));
+            y_sicht.set(liste);
+        }
+    };
     let setzen = {
         let lage0 = lage0.clone();
         let ueber_name = ueber_name.clone();
@@ -578,6 +644,10 @@ fn Streifen() -> Element {
                 zeiger_signal.set(Some(Zeiger { px: p.x, zieht: !achse, auf_achse: achse }));
             },
             onpointermove: move |e| {
+                if y_geste.peek().is_some() {
+                    y_bewegen(e.client_coordinates().y);
+                    return;
+                }
                 let p = crate::zeiger::schirmpunkt(e.data().as_ref());
                 let laeuft = *geste_signal.peek();
                 if let Some(mut g) = laeuft {
@@ -595,6 +665,10 @@ fn Streifen() -> Element {
             onpointerup: {
                 let mut loslassen = loslassen.clone();
                 move |e: Event<PointerData>| {
+                    if y_geste.peek().is_some() {
+                        y_loslassen();
+                        return;
+                    }
                     let p = crate::zeiger::schirmpunkt(e.data().as_ref());
                     loslassen(Some(p.x));
                     zeiger_signal.set(Some(Zeiger { px: p.x, zieht: false, auf_achse: auf_achse(p.y) }));
@@ -603,6 +677,7 @@ fn Streifen() -> Element {
             onpointerleave: {
                 let mut loslassen = loslassen.clone();
                 move |_| {
+                    y_loslassen();
                     loslassen(None);
                     zeiger_signal.set(None);
                 }
@@ -637,6 +712,60 @@ fn Streifen() -> Element {
                     if let Some(t) = naeherung(&g) {
                         span { class: "streifen-naeherung", title: "{t}", {t!("≈ Näherung", "≈ approximation")} }
                     }
+                    if let Some(b) = bild.as_ref() {
+                        {
+                            let ly = b.lage.ly;
+                            let schluessel = y_schluessel(&ueber_name, &g, linear);
+                            let hoehe_achse = b.rahmen.unten();
+                            let (k1, k2, k3) = (schluessel.clone(), schluessel.clone(), schluessel.clone());
+                            rsx! {
+                                div {
+                                    class: "y-achse",
+                                    style: "height: {hoehe_achse}px; width: {szene::LINKS}px;",
+                                    title: t!("Ziehen zoomt die y-Achse, Umschalt+Ziehen verschiebt, Rad zoomt, Doppelklick stellt zurück", "Drag zooms the y axis, Shift+drag pans, wheel zooms, double-click resets"),
+                                    onpointerdown: move |e| {
+                                        e.stop_propagation();
+                                        e.prevent_default();
+                                        let zeile = crate::zeiger::schirmpunkt(e.data().as_ref()).y;
+                                        y_geste.set(Some(YGeste {
+                                            schluessel: k1.clone(),
+                                            ly,
+                                            zeile,
+                                            ab: None,
+                                            schiebt: e.modifiers().shift(),
+                                        }));
+                                    },
+                                    onpointermove: move |e| {
+                                        e.stop_propagation();
+                                        y_bewegen(e.client_coordinates().y);
+                                    },
+                                    onpointerup: move |e| {
+                                        e.stop_propagation();
+                                        y_loslassen();
+                                    },
+                                    ondoubleclick: move |e| {
+                                        e.stop_propagation();
+                                        let mut liste = y_sicht.peek().clone();
+                                        liste.retain(|(h, _)| *h != k2);
+                                        y_sicht.set(liste);
+                                    },
+                                    onwheel: move |e: Event<WheelData>| {
+                                        e.stop_propagation();
+                                        e.prevent_default();
+                                        let zeile = crate::zeiger::schirmpunkt(e.data().as_ref()).y;
+                                        let f = crate::zeiger::radfaktor(crate::zeiger::radschritte(e.delta()));
+                                        let roh = szene::y_gezoomt(ly, zeile, f);
+                                        if Achse::fest(ly.mass, roh.0, roh.1, 0.0, 1.0).is_some() {
+                                            let mut liste = y_sicht.peek().clone();
+                                            liste.retain(|(h, _)| *h != k3);
+                                            liste.push((k3.clone(), roh));
+                                            y_sicht.set(liste);
+                                        }
+                                    },
+                                }
+                            }
+                        }
+                    }
                     if let Some(b) = bild {
                         StreifenSvg { nr: i, bild: b, x: x_zeiger, einheit_x: einheit_x.clone(), einheit_y: v.verzeichnis.groesse(&g).map_or(String::new(), |i| i.einheit.clone()), zieht: zeiger.is_some_and(|z| z.zieht) }
                     } else {
@@ -656,11 +785,11 @@ fn Streifen() -> Element {
             }
         }
         p { class: "spanne-zeile leise",
-            {t!("Klick setzt den Wert · Ziehen verschiebt · Ziehen an der x-Achse oder Rad dort (Strg+Rad im Bild) zoomt · Doppelklick auf die Achse stellt zurück", "Click sets the value · drag pans · drag on the x axis or wheel there (Ctrl+wheel in the plot) zooms · double-click on the axis resets")}
+            {t!("Klick setzt den Wert · Ziehen verschiebt · Ziehen an der x- oder y-Achse oder Rad dort (Strg+Rad im Bild) zoomt (y: Umschalt+Ziehen verschiebt) · Doppelklick auf die Achse stellt zurück", "Click sets the value · drag pans · drag on the x or y axis or wheel there (Ctrl+wheel in the plot) zooms (y: Shift+drag pans) · double-click on the axis resets")}
             if (z.rechnung.rechnet)() {
                 span { {t!(" · rechnet …", " · computing …")} }
             }
-            if gewaehlt.is_some() {
+            if gewaehlt.is_some() || !y_gewaehlt.is_empty() {
                 " "
                 button {
                     r#type: "button",
@@ -668,7 +797,12 @@ fn Streifen() -> Element {
                     title: t!("Den Verlauf wieder über die Vorgabe des Kerns zeigen (wie Doppelklick auf die x-Achse)", "Show the curve over the core's default span again (like double-clicking the x axis)"),
                     onclick: {
                         let uebernehmen = uebernehmen.clone();
-                        move |_| uebernehmen(None)
+                        move |_| {
+                            y_sicht.set(Vec::new());
+                            if gewaehlt.is_some() {
+                                uebernehmen(None);
+                            }
+                        }
                     },
                     {t!("↺ Vorgabe", "↺ Default")}
                 }
@@ -680,6 +814,11 @@ fn Streifen() -> Element {
             }
         }
     }
+}
+
+/// Schlüssel des y-Ausschnitts eines Streifens: gilt nur für diesen Verlauf und dieses Maß.
+fn y_schluessel(ueber: &GroesseName, g: &GroesseName, linear: bool) -> String {
+    format!("{ueber}/{g}/{linear}")
 }
 
 /// So viele Pixel Ziehen an der x-Achse zoomen um den Faktor e (nach rechts hinein).

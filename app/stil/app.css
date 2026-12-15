@@ -479,6 +479,7 @@ button.gewaehlt { background: var(--akzent-leise); border-color: var(--akzent); 
 .streifen-gitter * { pointer-events: none; }
 .streifen-gitter.schiebt { cursor: grabbing; }
 .streifen-gitter.auf-achse { cursor: ew-resize; }
+.streifen-gitter .y-achse { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: ns-resize; }
 .streifen { padding: 0; margin: 0; }
 .streifen p { margin: 0 0 0 70px; }
 svg.verlauf-svg { display: block; font-size: 11px; }
