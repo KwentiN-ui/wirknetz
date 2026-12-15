@@ -279,11 +279,15 @@ pub fn ZeileNeu(karte: Karte, block: String, an: usize) -> Element {
             }
         } else {
             button { r#type: "button", class: "zeile-plus",
+                title: t!(
+                    "Fügt dem Block eine weitere Formel hinzu: Ein Block kann mehrere Beziehungen bündeln.",
+                    "Adds another formula to this block: a block can bundle several relations."
+                ),
                 onclick: move |_| {
                     name.set(String::new());
                     offen.set(true);
                 },
-                {t!("+ Zeile", "+ line")}
+                {t!("+ Formel", "+ formula")}
             }
         }
     }
