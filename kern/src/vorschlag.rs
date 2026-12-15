@@ -686,6 +686,7 @@ impl Verzeichnis {
                 | Reihenart::Block
                 | Reihenart::Symbol
                 | Reihenart::Frage
+                | Reihenart::Gruppe
                 | Reihenart::Werkzeug(_),
             )
             | None => &[],

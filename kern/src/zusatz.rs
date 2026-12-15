@@ -152,8 +152,6 @@ impl Zusatzblock {
     ) -> Result<Self, (ZusatzFehler, Option<&'a str>)> {
         let ohne = |fehler: ZusatzFehler| (fehler, None);
         let finde = |n: &str| modell.groesse_id(n);
-        let name_von = |g: GroesseId| modell.name(g);
-        let groesse_von = |g: GroesseId| modell.groesse(g);
         if let Some(block) = Self::lies_faelle(modell, &finde, text).map_err(ohne)? {
             return Ok(block);
         }
@@ -162,7 +160,30 @@ impl Zusatzblock {
         }
         let (name, formel) =
             name_und_rest(text.trim()).map_err(|u| ohne(ZusatzFehler::Lesen(u)))?;
-        let name_stueck = name;
+        Self::lies_benannt(modell, name, name, formel)
+    }
+
+    /// Liest die Zeile eines Blocks mit mehreren Zeilen als Zusatzblock `Gruppe: Zeile`;
+    /// `zeilenstueck` ist der Name der Zeile oder ihr Inhalt, wie er dasteht.
+    pub(crate) fn lies_gruppenzeile<'a>(
+        modell: &Modell,
+        name: &str,
+        zeilenstueck: &'a str,
+        formel: &'a str,
+    ) -> Result<Self, (ZusatzFehler, Option<&'a str>)> {
+        Self::lies_benannt(modell, name, zeilenstueck, formel)
+    }
+
+    fn lies_benannt<'a>(
+        modell: &Modell,
+        name: &str,
+        name_stueck: &'a str,
+        formel: &'a str,
+    ) -> Result<Self, (ZusatzFehler, Option<&'a str>)> {
+        let ohne = |fehler: ZusatzFehler| (fehler, None);
+        let finde = |n: &str| modell.groesse_id(n);
+        let name_von = |g: GroesseId| modell.name(g);
+        let groesse_von = |g: GroesseId| modell.groesse(g);
         let name = crate::ausdruck::gefaltet(name);
         let name = name.as_ref();
         if name.is_empty() {

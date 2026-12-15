@@ -409,6 +409,11 @@ pub(crate) fn erster_anhang(text: &str) -> Option<Anhangsort> {
     })
 }
 
+/// Tiefe der Klammern, die der Anhang einer Zeile (ohne Kommentar) offen lässt.
+pub(crate) fn anhangs_tiefe(inhalt: &str) -> usize {
+    anhangsanfang(inhalt).map_or(0, |p| tiefe_nach(inhalt.get(p..).unwrap_or_default(), 0))
+}
+
 /// Teilt einen Text in Kopfzeilen und Blöcke von Behältern, ohne Kommentare und Leerzeilen,
 /// den Anhang je Zeile abgetrennt.
 pub(crate) fn teile(text: &str) -> Vec<Teil<'_>> {
@@ -786,6 +791,21 @@ fn pruefe_schluessel(block: &Block, befunde: &mut Vec<Befund>) {
             }),
         }
     }
+}
+
+/// Liest den Anhang `text` ganz, nur wenn er sich ohne Verlust neu schreiben lässt: ohne
+/// doppelte Schlüssel, unlesbaren Rest, offene Klammer und kaputten Platz.
+pub(crate) fn lies_anhang_genau(text: &str) -> Option<Anhang> {
+    let (anhang, befunde) = lies_anhang(text, 0, text.len());
+    befunde
+        .iter()
+        .all(|b| {
+            matches!(
+                b,
+                Befund::Unbekannt { .. } | Befund::Kaputt { .. } | Befund::PlatzRaster { .. }
+            )
+        })
+        .then_some(anhang)
 }
 
 /// Liest den Anhang `text[von..bis]`.

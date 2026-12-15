@@ -132,6 +132,9 @@ pub enum Elementart {
     Werkzeug,
     /// `import` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
+    /// Der eigene Block `{ … }` eines Bausteins, einer Anschlussart oder der Datei, ohne
+    /// Namen ([`crate::metadaten`]).
+    Metadaten,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
     Unbekannt,
 }
@@ -952,6 +955,27 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         }
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
+        // Ein abgesetzter Block `{ … }` am Kopf geht über mehrere Zeilen.
+        let mut tiefe = crate::metadaten::anhangs_tiefe(zeile.inhalt);
+        while tiefe > 0 {
+            let Some(folge) = zeilen.get(i).filter(|z| !z.ganz.trim().is_empty()) else {
+                break;
+            };
+            text.push_str(folge.ganz);
+            tiefe = crate::metadaten::tiefe_nach(folge.inhalt, tiefe);
+            i += 1;
+        }
+        if zeile.inhalt.starts_with('{') {
+            stuecke.push(Stueck {
+                art: Stueckart::Element(Schluessel {
+                    art: Elementart::Metadaten,
+                    name: String::new(),
+                    baustein: baustein.clone(),
+                }),
+                text,
+            });
+            continue;
+        }
         let abschnitt = wort;
         if matches!(abschnitt, FRAGE) || Werkzeugart::von(abschnitt).is_some() {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten

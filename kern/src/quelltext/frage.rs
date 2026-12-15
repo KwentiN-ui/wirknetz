@@ -100,6 +100,11 @@ impl Quelltext {
         {
             entwurf.beschreibung = Some(alt.mit(wirknetz_sprache::jetzt(), text));
         }
+        if !entwurf.nachweise.is_empty()
+            && let Some(modell) = self.modell().modell
+        {
+            entwurf.nachweise_buendeln(&modell);
+        }
         let entwurf = &entwurf;
         let roh = Self::lies(&entwurf.text(zeilenende));
         let text = roh.formatiert_bei(&[]).text;

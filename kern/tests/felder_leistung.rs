@@ -275,7 +275,7 @@ fn kasten_und_bestes_zeiten() {
     let m = modell(&text);
     let frage = Frage::aus_namen(m, &["q", "F", "a", "L", "E", "b", "h", "sig_zul"], &["f"])
         .unwrap()
-        .mit_nachweisen_aus_namen(m, &["Nachweis Durchbiegung", "Nachweis Spannung"])
+        .mit_nachweisen_aus_namen(m, &["Nachweise: Durchbiegung", "Nachweise: Spannung"])
         .unwrap();
     let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
     let gf = s.pruefe(&frage).unwrap();

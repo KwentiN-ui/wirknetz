@@ -477,6 +477,9 @@ pub(crate) enum Reihenart {
     Frage,
     /// In einem Werkzeugabschnitt, bis zu seinem `end` (eingeschlossen).
     Werkzeug(Werkzeugart),
+    /// Unter `block Name:` ohne Inhalt, eingerückt: die Zeilen des Blocks
+    /// ([`crate::gruppe`]). Nur [`gang`] kennt sie: Sie hängen am Einzug, nicht am Wort.
+    Gruppe,
 }
 
 impl Reihenart {
@@ -501,6 +504,7 @@ impl Reihenart {
             Self::Block | Self::Symbol => false,
             Self::Werkzeug(_) => !matches!(wort, "component" | crate::anschlussart::CONNECTOR),
             Self::Frage => !matches!(wort, "component" | crate::anschlussart::CONNECTOR | FRAGE),
+            Self::Gruppe => true,
         }
     }
 }
@@ -509,6 +513,8 @@ impl Reihenart {
 pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihenart>)> {
     let mut kopf: Option<Reihenart> = None;
     let mut anhang = Anhangsgang::default();
+    // Der Einzug des Kopfs `block Name:` ohne Inhalt, dessen eingerückte Zeilen laufen.
+    let mut gruppe: Option<usize> = None;
     text.lines().enumerate().filter_map(move |(i, roh)| {
         let (art, inhalt) = anhang.zeile(roh);
         match art {
@@ -523,6 +529,21 @@ pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihen
         let zeile = Zeile::mit_inhalt(i + 1, roh, inhalt);
         if zeile.inhalt.is_empty() {
             return None;
+        }
+        let einzug = roh.chars().take_while(|z| z.is_whitespace()).count();
+        if let Some(kopf_einzug) = gruppe {
+            if einzug > kopf_einzug {
+                return Some((zeile, Some(Reihenart::Gruppe)));
+            }
+            gruppe = None;
+        }
+        if zeile.wort == "block"
+            && zeile
+                .rest
+                .split_once(':')
+                .is_some_and(|(n, r)| !n.trim().is_empty() && r.trim().is_empty())
+        {
+            gruppe = Some(einzug);
         }
         if let Some(art) = kopf
             && art.nimmt(zeile.wort)
@@ -1519,6 +1540,14 @@ impl Verzeichnis {
                     continue;
                 }
                 Some(Reihenart::Kennlinie) => continue,
+                Some(Reihenart::Gruppe) => {
+                    // Die Zeile eines Blocks: `Name: Inhalt` oder nur der Inhalt.
+                    let Some(bereich) = aktuell else { continue };
+                    let inhalt = crate::zeilenname::teile_einmal(z.inhalt, ':')
+                        .map_or(z.inhalt, |(_, nach)| nach.trim());
+                    self.blockinhalt(bereich, &z, "block", inhalt);
+                    continue;
+                }
                 Some(Reihenart::Block | Reihenart::Symbol) => {
                     // Die Größen in den Platzhaltern der Texte im Block.
                     let Some(bereich) = aktuell else { continue };
