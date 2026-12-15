@@ -194,6 +194,8 @@ struct Kartenspalte {
     einheit: String,
     /// Ob die Spalte eine Größe ist (sonst eine Tabelle).
     groesse: bool,
+    /// Beschreibung der Größe (steht vor dem Zeichen); leer ohne.
+    beschreibung: String,
 }
 
 /// Je Tabelle ihr Text.
@@ -247,6 +249,7 @@ pub(super) fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>
                                                     protokoll::Spaltenart::Groesse
                                                 ),
                                                 einheit: s.einheit,
+                                                beschreibung: s.beschreibung,
                                                 name: s.name,
                                             })
                                             .collect(),
@@ -796,6 +799,34 @@ fn Zeilenwahl(
                 .collect()
         })
         .unwrap_or_default();
+    // Formelspalten: Rolle „bekannt“ mit Wert (rückwärts rechnen), nur über die Karte.
+    let formel: Vec<(String, Option<String>)> = gewaehlt
+        .as_ref()
+        .and_then(|z| text.zeilen.get(z.als_str().trim_matches('"')))
+        .map(|z| {
+            text.spalten
+                .iter()
+                .zip(z)
+                .filter(|(s, c)| {
+                    s.groesse && zahl_mit_einheit(c.trim(), &s.zahleneinheit).is_none()
+                })
+                .map(|(s, _)| {
+                    let bekannt = stand.frage.groessen.iter().find_map(|e| {
+                        match (&e.rolle, e.groesse.als_str() == s.name) {
+                            (protokoll::Rolle::Bekannt(w), true) => Some(w.clone()),
+                            _ => None,
+                        }
+                    });
+                    (s.name.clone(), bekannt)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let beschreibungen: Vec<(String, String)> = text
+        .spalten
+        .iter()
+        .map(|s| (s.name.clone(), s.beschreibung.clone()))
+        .collect();
     let abwandeln = {
         let (name, gewaehlt, zeilen) = (a.name.clone(), gewaehlt.clone(), zeilen.clone());
         move |_| {
@@ -865,7 +896,10 @@ fn Zeilenwahl(
                 Zellenfelder { katalog: name_zelle.clone(), zeile: gewaehlt.as_ref().map(ToString::to_string).unwrap_or_default(), roh }
                 button { r#type: "button", class: "klein", onclick: move |_| bearbeite.set(None), {t!("fertig", "done")} }
             } else {
-                Wertetabelle { werte, gesucht_faehig: groessen, gesucht }
+                Wertetabelle { werte, gesucht_faehig: groessen, gesucht, beschreibungen }
+                for (g, wert) in formel {
+                    Formelbekannt { key: "{g}", g, wert, eingaben: nur_fuer.clone() }
+                }
                 if gewaehlt.is_some() {
                     div { class: "tabellenkarte-aktionen",
                         button { r#type: "button", class: "klein",
@@ -900,6 +934,59 @@ fn Zeilenwahl(
                                 {t!(format!("{g} bekannt machen"), format!("make {g} known"))}
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Rolle „bekannt“ einer Formelspalte der gewählten Zeile: Die Formel ist eine Beziehung,
+/// ihr Wert darf bekannt sein (dann wird rückwärts gerechnet, was sie braucht).
+#[component]
+fn Formelbekannt(g: String, wert: Option<String>, eingaben: Vec<String>) -> Element {
+    let lage = Fragelage::hole();
+    let text = use_signal(|| wert.clone().unwrap_or_default());
+    let name = protokoll::GroesseName::neu(&g);
+    let bekannt = wert.is_some();
+    rsx! {
+        div { class: "tabellenkarte-formel",
+            label { class: "kreuz",
+                title: t!("Der Wert der Formelspalte ist bekannt: Die Frage rechnet rückwärts auf das, was die Formel braucht.", "The value of the formula column is known: the question solves backwards for what the formula needs."),
+                input { r#type: "checkbox", checked: bekannt,
+                    onchange: {
+                        let name = name.clone();
+                        move |e: FormEvent| {
+                            let n = name.clone();
+                            if e.checked() {
+                                lage.aendere(move |s| s.nimm_auf(n, protokoll::Rolle::Bekannt(String::new())));
+                            } else {
+                                lage.aendere(move |s| s.entferne(&n));
+                            }
+                        }
+                    },
+                }
+                span { class: "mono", "{g}" }
+                {t!(" bekannt", " known")}
+            }
+            if bekannt {
+                crate::feld::Eingabefeld { wert: text, class: "zelle-feld", platzhalter: t!("Wert", "value"),
+                    onchange: {
+                        let name = name.clone();
+                        move |()| {
+                            let neu = text.peek().trim().to_owned();
+                            let n = name.clone();
+                            lage.aendere(move |s| {
+                                if let Some(e) = s.frage.groessen.iter_mut().find(|e| e.groesse == n) {
+                                    e.rolle = protokoll::Rolle::Bekannt(neu);
+                                }
+                            });
+                        }
+                    },
+                }
+                if !eingaben.is_empty() {
+                    span { class: "leise klein",
+                        {t!(format!("gesucht wird dadurch: {}", eingaben.join(", ")), format!("sought through it: {}", eingaben.join(", ")))}
                     }
                 }
             }
@@ -1006,6 +1093,7 @@ fn Wertetabelle(
     werte: Vec<(String, String, String)>,
     #[props(default)] gesucht_faehig: Vec<String>,
     #[props(default)] gesucht: Vec<String>,
+    #[props(default)] beschreibungen: Vec<(String, String)>,
 ) -> Element {
     let lage = Fragelage::hole();
     if werte.is_empty() {
@@ -1015,7 +1103,12 @@ fn Wertetabelle(
         table { class: "tabellenkarte-werte",
             for (s, w, titel) in werte.iter() {
                 tr { key: "{s}",
-                    td { class: "mono", "{s}" }
+                    td { class: "spaltenname",
+                        if let Some((_, b)) = beschreibungen.iter().find(|(n, b)| n == s && !b.is_empty()) {
+                            span { class: "beschreibung", "{b} " }
+                        }
+                        span { class: "mono", "{s}" }
+                    }
                     td { class: "zahl", title: "{titel}", "{w}" }
                     if gesucht_faehig.contains(s) {
                         td {

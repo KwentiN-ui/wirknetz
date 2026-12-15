@@ -922,3 +922,9 @@ ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
 .tabellenkarte-werte td label.kreuz { white-space: nowrap; font-size: 12px; color: var(--leise); }
 .tabellenkarte-aktionen, .tabellenkarte-nurfuer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.35rem; }
 .tabellenkarte-werte.bearbeiten .zelle-feld { width: 100%; }
+.tabellenkarte-werte td.zahl { white-space: nowrap; }
+.tabellenkarte-werte td.spaltenname .beschreibung { color: var(--leise); font-size: 12px; }
+.tabellenkarte-werte td:last-child label.kreuz { display: inline-flex; align-items: center; gap: 0.2rem; }
+.tabellenkarte-werte td.spaltenname { max-width: 8.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabellenkarte-werte td label.kreuz { font-size: 11px; }
+.tabellenkarte-formel { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.35rem; }
