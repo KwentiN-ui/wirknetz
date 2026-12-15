@@ -1,6 +1,6 @@
 //! Die Größen der Frage als dichte Liste: eine Zeile je Größe (Rolle, Name, Wert), oben
-//! ein Filter, der zugleich im Modell sucht, und Reiter Alle / Bekannte / Konstante /
-//! Gesuchte. Nur bekannte Größen, mit denen man spielt, tragen einen Schieber; feste
+//! ein Filter, der zugleich im Modell sucht, und Reiter Alle und je vorkommender Rolle
+//! (nur die mit Größen). Nur bekannte Größen, mit denen man spielt, tragen einen Schieber; feste
 //! (`fixed`) stehen kompakt ohne ihn. Die Liste hat eine eigene, ziehbare Höhe, damit
 //! Punkte und Nachweise darunter erreichbar bleiben.
 //!
@@ -25,49 +25,38 @@ use crate::feld::{Eingabefeld, Feldart};
 const HOEHE_MIN: f64 = 120.0;
 const HOEHE_MAX: f64 = 2000.0;
 
-/// Welche Größen die Liste zeigt.
+/// Welche Größen die Liste zeigt: alle oder die einer Rolle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Sicht {
     /// Alle Größen der Frage.
     #[default]
     Alle,
-    /// Bekannte mit Schieber, über einem Bereich oder streuend: die, mit denen man spielt.
-    Bekannte,
-    /// Feste Werte (`fixed`).
-    Konstante,
-    /// Gesuchte.
-    Gesuchte,
+    /// Nur Größen mit dieser Rolle.
+    Rolle(Rollenwahl),
 }
 
 impl Sicht {
-    /// Alle in der Reihenfolge der Reiter.
-    pub const ALLE: [Self; 4] = [Self::Alle, Self::Bekannte, Self::Konstante, Self::Gesuchte];
-
     /// Ob eine Größe mit dieser Wahl in die Sicht gehört.
     #[must_use]
-    pub const fn zeigt(self, wahl: Rollenwahl) -> bool {
+    pub fn zeigt(self, wahl: Rollenwahl) -> bool {
         match self {
             Self::Alle => true,
-            Self::Bekannte => matches!(
-                wahl,
-                Rollenwahl::Bekannt
-                    | Rollenwahl::Bereich
-                    | Rollenwahl::Streut
-                    | Rollenwahl::Optimieren
-            ),
-            Self::Konstante => matches!(wahl, Rollenwahl::Konstant),
-            Self::Gesuchte => matches!(wahl, Rollenwahl::Gesucht),
+            Self::Rolle(r) => r == wahl,
         }
     }
 
     /// Name auf dem Reiter.
     #[must_use]
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> String {
         match self {
-            Self::Alle => t!("Alle", "All"),
-            Self::Bekannte => t!("Bekannt", "Known"),
-            Self::Konstante => t!("Konstant", "Fixed"),
-            Self::Gesuchte => t!("Gesucht", "Sought"),
+            Self::Alle => t!("Alle", "All").to_string(),
+            Self::Rolle(r) => {
+                let n = r.name();
+                let mut z = n.chars();
+                z.next()
+                    .map(|c| c.to_uppercase().chain(z).collect())
+                    .unwrap_or_default()
+            }
         }
     }
 
@@ -76,20 +65,27 @@ impl Sicht {
     pub fn titel(self) -> &'static str {
         match self {
             Self::Alle => t!("Alle Größen der Frage", "All quantities of the question"),
-            Self::Bekannte => t!(
-                "Bekannte Größen mit Schieber und über einem Bereich: die, mit denen du spielst",
-                "Known quantities with slider and over a range: the ones you play with"
-            ),
-            Self::Konstante => t!(
-                "Feste Werte: vorgegeben, ohne Schieber, nicht im Einfluss",
-                "Fixed values: given, without slider, not in Influence"
-            ),
-            Self::Gesuchte => t!(
-                "Was die Frage wissen will",
-                "What the question wants to know"
-            ),
+            Self::Rolle(r) => r.erklaerung(),
         }
     }
+}
+
+/// Die Reiter mit Zahl: „Alle“ immer, je Rolle nur, wenn es Größen mit ihr gibt.
+#[must_use]
+pub fn reiter(stand: &Fragestand) -> Vec<(Sicht, usize)> {
+    let zahl = |s: Sicht| {
+        stand
+            .frage
+            .groessen
+            .iter()
+            .filter(|e| stand.wahl(&e.groesse).is_some_and(|w| s.zeigt(w)))
+            .count()
+    };
+    std::iter::once(Sicht::Alle)
+        .chain(Rollenwahl::ALLE.into_iter().map(Sicht::Rolle))
+        .map(|s| (s, zahl(s)))
+        .filter(|(s, n)| *s == Sicht::Alle || *n > 0)
+        .collect()
 }
 
 /// Ob eine Größe zum Filtertext passt: Jedes Wort steht im Namen oder in der Beschreibung
@@ -101,19 +97,6 @@ pub fn passt(text: &str, name: &str, beschreibung: &str) -> bool {
     text.split_whitespace().all(|w| {
         let w = w.to_lowercase();
         name.contains(&w) || beschreibung.contains(&w)
-    })
-}
-
-/// Zahl der Größen je Sicht, in der Reihenfolge von [`Sicht::ALLE`].
-#[must_use]
-pub fn zaehle(stand: &Fragestand) -> [usize; 4] {
-    Sicht::ALLE.map(|s| {
-        stand
-            .frage
-            .groessen
-            .iter()
-            .filter(|e| stand.wahl(&e.groesse).is_some_and(|w| s.zeigt(w)))
-            .count()
     })
 }
 
@@ -188,7 +171,13 @@ pub fn Groessen(
     let sicht = spalte.read().sicht;
     let hoehe = spalte.read().liste_hoehe;
     let filter = text();
-    let zahlen = zaehle(&stand);
+    let reiter = reiter(&stand);
+    // Ein Reiter, den es nicht mehr gibt, fällt auf „Alle“ zurück.
+    let sicht = if reiter.iter().any(|(s, _)| *s == sicht) {
+        sicht
+    } else {
+        Sicht::Alle
+    };
     let leer = stand.frage.groessen.is_empty();
 
     // Größen einer Variantentabelle (Spalten) stehen in der Karte ihrer Tabelle, Größen, die
@@ -284,7 +273,7 @@ pub fn Groessen(
             }
             if !leer {
                 div { class: "sichten", role: "tablist",
-                    for (s, n) in Sicht::ALLE.into_iter().zip(zahlen) {
+                    for (s, n) in reiter.iter().copied() {
                         button {
                             r#type: "button",
                             role: "tab",
@@ -868,10 +857,17 @@ mod tests {
     #[test]
     fn sichten_teilen_die_rollen() {
         let s = stand();
-        // Alle, Bekannte (mit Schieber und Bereich), Konstante, Gesuchte.
-        assert_eq!(zaehle(&s), [5, 2, 1, 1]);
-        assert!(Sicht::Bekannte.zeigt(Rollenwahl::Bereich));
-        assert!(!Sicht::Bekannte.zeigt(Rollenwahl::Konstant));
+        let r = reiter(&s);
+        // „Alle“ immer, sonst nur Rollen, die vorkommen.
+        assert_eq!(r[0], (Sicht::Alle, 5));
+        assert!(r.iter().all(|(x, n)| *x == Sicht::Alle || *n > 0));
+        assert!(r.contains(&(Sicht::Rolle(Rollenwahl::Bereich), 1)));
+        assert!(r.contains(&(Sicht::Rolle(Rollenwahl::Konstant), 1)));
+        assert!(
+            !r.iter()
+                .any(|(x, _)| *x == Sicht::Rolle(Rollenwahl::Streut))
+        );
+        assert!(!Sicht::Rolle(Rollenwahl::Bekannt).zeigt(Rollenwahl::Konstant));
     }
 
     #[test]

@@ -174,6 +174,15 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
             )
         }))
         .collect();
+    // Nur Ziele, die wirklich streuen (Band mit Breite): sonst wäre die Spalte leer und
+    // verschwände nach der Wahl samt Auswahl.
+    let ziele: Vec<(Anteilsziel, String)> = match &*z.unschaerfe.ergebnis.read() {
+        Abfrage::Da(Some(Ok(u))) => ziele
+            .into_iter()
+            .filter(|(x, _)| !band::anteile(u, x).is_empty())
+            .collect(),
+        _ => Vec::new(),
+    };
     let gewaehlt = ziel()
         .filter(|z| ziele.iter().any(|(x, _)| x == z))
         .or_else(|| ziele.first().map(|(x, _)| x.clone()));
@@ -219,7 +228,7 @@ fn Einflussmatrix(antwort: Antwort) -> Element {
                 if mit_anteil {
                     th { class: "anteil",
                         title: t!("Wie breit der Streubereich wäre, wenn nur diese Größe in ihrer Spanne streut, im Verhältnis zum ganzen: hier lohnt es, die Unsicherheit zu verkleinern.", "How wide the scatter range would be if only this quantity scattered within its span, relative to the whole: here it pays to reduce the uncertainty."),
-                        {t!("Anteil an der Streuung von ", "Share of the scatter of ")}
+                        {t!("Streuanteil der Eingänge am Ergebnis: ", "Share of each input in the spread of: ")}
                         select {
                             onchange: {
                                 let ziele = ziele.clone();
