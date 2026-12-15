@@ -382,7 +382,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                     span { class: "rest", {t!("am Rand jedes Teils zeigen", "show at the edge of every part")} }
                 }
             }
-            if !ist_lauf { GroesseImKatalog { karte: karte.clone(), name: name.clone() } }
+            if !ist_lauf { GroesseImKatalog { karte: karte.clone(), name: name.clone(), spalte: g.spalte.clone() } }
             div { class: "eigenschaft-feld formel nachweis-neu",
                 span { {t!("Nachweis", "Check")} }
                 span { class: "formel-zeile",
@@ -452,9 +452,54 @@ pub fn GliedEinesAnschlusses(von: protokoll::Gliedvon, g: GroesseInfo) -> Elemen
 /// Was eine Größe mit den Katalogen der Ebene zu tun hat: aus welchem sie kommt, oder in
 /// welchen (bestehenden oder neuen) sie als Spalte gehen kann.
 #[component]
-fn GroesseImKatalog(karte: Karte, name: String) -> Element {
+fn GroesseImKatalog(
+    karte: Karte,
+    name: String,
+    spalte: Option<protokoll::Spaltenauskunft>,
+) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let kataloge = karte.kataloge();
+    if let Some(sp) = spalte {
+        let tabelle = sp.tabelle.clone();
+        let satz = if sp.formel {
+            t!(
+                format!(
+                    "Gehört zur Variantentabelle {}: Je Zeile gibt sie eine Formel vor, nur die Eingaben dazu stellt man. Stellen kann man nur die Zeile.",
+                    sp.tabelle
+                ),
+                format!(
+                    "Belongs to the variant table {}: each row gives a formula, only its inputs are set. Only the row can be set.",
+                    sp.tabelle
+                )
+            )
+        } else {
+            t!(
+                format!(
+                    "Gehört zur Variantentabelle {}: Ihr Wert ist der der gewählten Zeile und lässt sich nicht einzeln überschreiben. Stellen kann man nur die Zeile.",
+                    sp.tabelle
+                ),
+                format!(
+                    "Belongs to the variant table {}: its value is that of the chosen row and cannot be overridden on its own. Only the row can be set.",
+                    sp.tabelle
+                )
+            )
+        };
+        return rsx! {
+            p { class: "eigenschaft-feld",
+                span { {t!("Gehört zu", "Belongs to")} }
+                button { r#type: "button", class: "leise",
+                    title: t!("Öffnet die Tabelle im Reiter Varianten", "Opens the table in the Variants tab"),
+                    onclick: move |_| {
+                        let mut sel = fenster.auswahl;
+                        sel.set(crate::auswahl::Auswahl::nur(crate::auswahl::Gewaehlt::Auswahl(protokoll::AuswahlName::neu(&tabelle))));
+                        crate::code::wechsle(fenster, crate::code::Mittelansicht::Varianten);
+                    },
+                    "▦ {sp.tabelle}"
+                }
+            }
+            p { class: "rest", "{satz}" }
+        };
+    }
     if let Some(k) = kataloge.iter().find(|k| k.spalten.contains(&name)) {
         return rsx! {
             p { class: "rest", {t!(
