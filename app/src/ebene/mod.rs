@@ -1011,11 +1011,13 @@ fn Lagebild(
                 }),
                 // Ein Knoten lässt sich ziehen (die gewählten gemeinsam); ohne Ziehen
                 // bleibt es ein Klick. Links ziehen spannt sonst einen Rahmen auf.
-                Treffer::Knoten(n) if bearbeiten => Some(Geste::Verschieben {
-                    knoten: bearbeiten::ziehknoten(&lage.0.gewaehlte(&auswahl.peek()), *n),
-                    start: lp,
-                    bis: lp,
-                }),
+                Treffer::Knoten(n) if bearbeiten && aktion::PLATZ_BEFEHLE_DA => {
+                    Some(Geste::Verschieben {
+                        knoten: bearbeiten::ziehknoten(&lage.0.gewaehlte(&auswahl.peek()), *n),
+                        start: lp,
+                        bis: lp,
+                    })
+                }
                 _ => Some(Geste::Rahmen { start: lp, bis: lp }),
             };
             if ueber.peek().is_some() {
