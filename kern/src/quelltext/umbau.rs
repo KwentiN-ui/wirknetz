@@ -787,6 +787,7 @@ impl Quelltext {
                     _,
                     Info::Wert { .. }
                     | Info::Block { .. }
+                    | Info::Zeile { .. }
                     | Info::Baustein { .. }
                     | Info::Punkt
                     | Info::Datenreihe

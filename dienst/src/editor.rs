@@ -827,6 +827,16 @@ fn bedeutung_text(name: &impl std::fmt::Display, bedeutung: &Bedeutung) -> Strin
         Bedeutung::Block { nachweis: false } => {
             t!(format!("Block {}", n), format!("block {}", n))
         }
+        Bedeutung::Zeile { gruppe, nachweis } => match nachweis {
+            true => t!(
+                format!("Nachweis {n} in Block {gruppe}"),
+                format!("check {n} in block {gruppe}")
+            ),
+            false => t!(
+                format!("Zeile {n} in Block {gruppe}"),
+                format!("line {n} in block {gruppe}")
+            ),
+        },
         Bedeutung::Teil { baustein } => {
             t!(
                 format!("Teil {} aus Baustein {baustein}", n),
