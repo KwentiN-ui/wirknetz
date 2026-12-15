@@ -74,6 +74,16 @@ Eine **Skizze** (Abschnitt `sketch`) öffnet sich mit Doppelklick in ihrem eigen
 Punkte, Linien, Bögen und Kreise zeichnen, Bedingungen setzen, Maße an Größen binden. Ihre
 Ergebnisse (Fläche, Flächenmomente …) sind im Modell Größen wie alle anderen.
 
+**Plätze im Bild.** Ein Knoten lässt sich mit der linken Taste ziehen (Raster 10, die gewählten
+gemeinsam, ein leichter Umriss zeigt das Ziel); Ziehen auf freiem Grund spannt wie bisher einen
+Rahmen auf, mittlere oder rechte Taste schwenkt die Ansicht. In schreibgeschützten Dateien
+(`@std/…`) ist nichts ziehbar. Das Menü der rechten Taste am Knoten hat „Platz festhalten“,
+„Platz freigeben“, „Drehen“ (Strg+R) und „Spiegeln“, auf freiem Grund „Alle festhalten“ und
+„Automatisch ausrichten“ (Taste `A`). *Stand: Das Ziehen zeigt die Vorschau; die Befehle, die
+den Platz in die Datei schreiben, sind noch nicht angeschlossen (Menüeinträge blass).*
+In der **Codeansicht** stehen Platz (`@ x, y`) und Metadaten (`{…}`) am Zeilenende grau;
+„Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung.
+
 Rechts zeigt **Eigenschaften** das gewählte Element: Name, Einheit, Art, Bereich, Formel. Ohne
 Wahl steht dort eine Bilanz der Ebene (wie viele Größen, Gleichungen und Nachweise, wie viele
 Werte vorzugeben sind). Unten nennen die **Meldungen** Fehler und Hinweise vom Bauen, jeweils
