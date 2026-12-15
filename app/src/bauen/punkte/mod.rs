@@ -455,17 +455,17 @@ fn Punktkopf(datei: DateiPfad, gitter: Punktgitter, spalte: usize) -> Element {
                 button { r#type: "button", class: "leise",
                     title: t!("Diesen Punkt als Start der Frage nehmen: seine Eingänge werden bekannt", "Use this point as the question's start: its inputs become known"),
                     onclick: { let (datei, p) = (datei.clone(), p.name.clone()); move |_| in_fragen(fenster, datei.clone(), Some(p.clone()), None) },
-                    {t!("als Start", "as start")}
+                    "▶"
                 }
-                button { r#type: "button", class: "leise", title: t!("Kopie dieses Punkts anlegen", "Create a copy of this point"), onclick: kopiere, {t!("kopieren", "copy")} }
+                button { r#type: "button", class: "leise", title: t!("Kopie dieses Punkts anlegen", "Create a copy of this point"), onclick: kopiere, "⧉" }
                 button { r#type: "button", class: "leise", title: t!("umbenennen", "rename"),
                     onclick: { let n = name.clone(); move |_| umbenennen.set(Some(n.clone())) },
-                    {t!("umbenennen", "rename")}
+                    "✎"
                 }
                 button { r#type: "button", class: "leise",
                     title: t!(format!("Im Code zeigen (Zeile {zeile_im_text})"), format!("Show in code (line {zeile_im_text})")),
                     onclick: move |_| zum_code(fenster, zeile_im_text),
-                    "Code"
+                    "{{ }}"
                 }
                 button { r#type: "button", class: "leise entfernen", title: t!("Punkt entfernen (Strg+Z holt ihn zurück)", "Remove point (Ctrl+Z brings it back)"),
                     onclick: { let (datei, n) = (datei.clone(), name.clone()); move |_| aendern::fuehre(fenster, ziel(&datei), Befehl::Entfernen(vec![format!("punkt:{n}")]), t!("Punkt entfernt (Strg+Z holt ihn zurück)", "Point removed (Ctrl+Z brings it back)")) },

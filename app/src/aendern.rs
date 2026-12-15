@@ -320,6 +320,11 @@ pub fn pruefe(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: imp
     // (etwa ein Formular), dabei verschwindet.
     let _ = dioxus::dioxus_core::spawn_forever(async move {
         let antwort = im_hintergrund(move || ordner.befehl(&anfrage)).await;
+        // Hängt nichts daran (keine Sätze zur Vorschau), gibt es nichts zu bestätigen:
+        // Außer beim Zusammenfassen (Namensfeld) geht der Befehl gleich durch; Strg+Z
+        // holt ihn zurück.
+        let sofort = matches!(&antwort, Some(Ok(Befehlsergebnis::Vorschau { hinweis, .. })) if hinweis.trim().is_empty())
+            && !matches!(befehl, Befehl::Zusammenfassen { .. });
         aendern.with_mut(|a| {
             a.laeuft = false;
             match antwort {
@@ -348,6 +353,9 @@ pub fn pruefe(fenster: Fensterzustand, ziel: Ziel, befehl: Befehl, erledigt: imp
                 None => a.melde(ausgefallen(), true),
             }
         });
+        if sofort {
+            vorschau_ausfuehren(fenster, None);
+        }
     });
 }
 
