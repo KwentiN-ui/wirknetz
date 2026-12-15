@@ -549,7 +549,7 @@ fn raster(spalten: &[Spalte]) -> String {
 
 /// Die Tabelle selbst: Kopf mit Sortierung, Werkzeugzeile, Zeilen (nur die sichtbaren).
 #[component]
-fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
+pub(crate) fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
     let lage = Fragelage::hole();
     let v = lage.zustand().varianten;
     let mut sortierung = v.sortierung;

@@ -121,7 +121,12 @@ Rolle **optimieren** (mit „suche von … bis …“ in der Zeile, leer: der Be
 der Spalte steht die Zeile **Ziel** (eine gesuchte Größe, kleinstes oder größtes; auch
 Rechtsklick auf eine gesuchte Größe, „als Ziel“), und die **Auslegungsfälle** klappen darunter
 auf. „Bestes suchen“ über der Antwort schlägt einen Arbeitspunkt vor, bei dem alle Nachweise in
-allen Fällen halten; „als Arbeitspunkt übernehmen“ setzt die Werte in die Frage.
+allen Fällen halten. Das Ergebnis ist **eine Tabelle**, auch ohne diskrete Achse: dann mit genau
+einer Zeile, dem Vorschlag (Spalten: optimierte Größen, Ziel, Nachweise mit Auslastung).
+„als Arbeitspunkt übernehmen“ oder ein Klick auf die Zeile setzt die Werte in die Frage; was
+den Vorschlag begrenzt und welches Verfahren lief, steht darunter bei „Woran es hängt“.
+Über der Antwort sagt die Suchleiste, was fehlt („Ziel“, „mindestens eine optimierte Größe“,
+„Suchbereich für …“). Der Erklärtext steht als Tooltip an der Rolle.
 
 ![Bestes](bilder/05_bestes.png)
 

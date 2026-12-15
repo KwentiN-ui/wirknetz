@@ -179,6 +179,7 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .ebene-svg .knoten.groesse.frage-nicht text { fill: var(--leise); }
 .ebene-svg .knoten.groesse.frage-mitgerechnet > rect { fill: var(--flaeche); }
 .ebene-svg .knoten.variiert > rect { stroke: var(--akzent); stroke-width: 2.5; }
+.ebene-svg .knoten.frage-ziel > rect { stroke: var(--akzent); stroke-width: 2.5; stroke-dasharray: 6 3; }
 .ebene-svg .knoten.bindend rect, .ebene-svg .knoten.bindend polygon, .ebene-svg .knoten.bindend ellipse { stroke: var(--bindend); stroke-width: 3; }
 
 /* Symbol-Werkstatt (über dem Bild einer Bausteinebene) */

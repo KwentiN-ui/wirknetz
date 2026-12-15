@@ -90,7 +90,7 @@ fn FrageInhalt() -> Element {
                 titel: t!("Auslegungsfälle", "Design cases").to_owned(),
                 anzahl: Some(faelle),
                 standard: false,
-                hinweis: t!("Weitere Lastfälle für „Bestes suchen“: Die Nachweise gelten in allen.", "Further load cases for “Search best”: the checks hold in all of them.").to_owned(),
+                hinweis: t!("Weitere Auslegungsfälle für „Bestes suchen“: Die Nachweise gelten in allen.", "Further design cases for “Search best”: the checks hold in all of them.").to_owned(),
                 if let Some(a) = &angaben {
                     super::bestes::Auslegungsfaelle { stand: stand.clone(), punkte: a.punkte.clone() }
                 }
