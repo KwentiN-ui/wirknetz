@@ -188,6 +188,28 @@ pub enum Befehl {
         /// Neue Nummer.
         nach: usize,
     },
+    /// Mehrere Blöcke (einzeilige oder solche mit mehreren Zeilen) zu einem Block `name` mit
+    /// mehreren Zeilen zusammenfassen; er steht an der Stelle des ersten. Gewählt ist danach
+    /// der neue Block.
+    BloeckeZusammenfassen {
+        /// Die Blöcke (Namen; bei einer Gruppe ihr Name).
+        bloecke: Vec<String>,
+        /// Name des neuen Blocks.
+        name: String,
+    },
+    /// Einen Block mit mehreren Zeilen in einzelne Blöcke aufteilen, einen je Zeile.
+    GruppeAufteilen {
+        /// Der Block (Name der Gruppe).
+        block: String,
+    },
+    /// Die Zeile Nr. `nummer` (ab 0) aus dem Block lösen: sie wird ein eigener einzeiliger
+    /// Block hinter ihm. Gewählt ist danach der neue Block.
+    ZeileHerausloesen {
+        /// Der Block (Name der Gruppe).
+        block: String,
+        /// Nummer der Zeile (ab 0).
+        nummer: usize,
+    },
     /// Den ganzen Text einer Auswahl oder eines Katalogs ersetzen, Kopf und Zeilen, wie in
     /// der Datei (`choice …` oder `catalog …`). Die Einrückung der Ebene setzt der Dienst
     /// davor. Gewählt ist danach die Auswahl mit dem Namen aus dem neuen Kopf.

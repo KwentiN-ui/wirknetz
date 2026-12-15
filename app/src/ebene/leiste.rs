@@ -190,7 +190,32 @@ pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
     } else {
         let n = fenster.auswahl.read().elemente().len();
         let groessen = aktion::gewaehlte_groessen(&fenster).len();
+        let gruppe = super::gruppenaktion::lage_der_auswahl(&fenster);
+        let zeile = gruppe.zeile.is_some();
         rsx! {
+            if gruppe.bloecke.len() > 1 {
+                button { r#type: "button",
+                    title: t!("Die gewählten Blöcke werden ein Block mit mehreren Zeilen.", "The selected blocks become one block with several lines."),
+                    onclick: move |_| { zu(); super::gruppenaktion::zusammenfassen(fenster); },
+                    span { {t!("Zusammenfassen", "Merge")} }
+                }
+            }
+            if gruppe.kopf.is_some() && !zeile {
+                button { r#type: "button",
+                    title: t!("Jede Zeile wird wieder ein eigener Block.", "Each line becomes a block of its own again."),
+                    onclick: move |_| { zu(); super::gruppenaktion::aufteilen(fenster); },
+                    span { {t!("Aufteilen", "Split")} }
+                }
+            }
+            if let Some((_, _, anzahl)) = gruppe.zeile.clone() {
+                if anzahl > 1 {
+                    button { r#type: "button",
+                        title: t!("Die Zeile wird ein eigener Block hinter diesem.", "The line becomes a block of its own after this one."),
+                        onclick: move |_| { zu(); super::gruppenaktion::herausloesen(fenster); },
+                        span { {t!("Zeile herauslösen", "Detach line")} }
+                    }
+                }
+            }
             button { r#type: "button", disabled: !lose,
                 onclick: move |_| { zu(); let _ = aktion::festhalten(fenster); },
                 span { {t!("Platz festhalten", "Pin place")} }
@@ -210,7 +235,7 @@ pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
             }
             button { r#type: "button",
                 onclick: move |_| { zu(); let _ = aktion::loeschen(fenster); },
-                span { {if n > 1 { t!(format!("{n} entfernen"), format!("Remove {n}")) } else { t!("Entfernen", "Remove").to_owned() }} }
+                span { {if zeile { t!("Zeile löschen".to_owned(), "Delete line".to_owned()) } else if n > 1 { t!(format!("{n} entfernen"), format!("Remove {n}")) } else { t!("Entfernen", "Remove").to_owned() }} }
                 kbd { {t!("Entf", "Del")} }
             }
             button { r#type: "button",

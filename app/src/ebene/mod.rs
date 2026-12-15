@@ -14,6 +14,7 @@
 pub mod aktion;
 pub mod bearbeiten;
 pub mod geometrie;
+pub mod gruppenaktion;
 pub mod kaertchen;
 pub mod kamera;
 pub mod kante;
@@ -191,6 +192,13 @@ impl Bildlage {
     /// Die erste Zeile des Elements `g` im Text, wenn es auf dieser Ebene liegt.
     #[must_use]
     pub fn zeile_von(&self, g: &Gewaehlt) -> Option<usize> {
+        // Die Zeile eines Blocks mit mehreren Zeilen steht in ihrer eigenen Zeile der Datei.
+        if let Some((i, Some(z))) = self.knoten_von(g)
+            && let Some(Ebenenelement::Block(b)) = self.lage.knoten.get(i).map(|k| &k.element)
+            && let Some(r) = b.zeilen.get(z).filter(|r| r.zeile > 0)
+        {
+            return Some(r.zeile);
+        }
         let i = self.namen.iter().position(|n| n == g)?;
         self.lage.knoten.get(i).map(|k| k.zeilen.erste)
     }
@@ -198,6 +206,14 @@ impl Bildlage {
     /// Das Element, in dessen Zeilen `zeile` liegt (das engste, wenn mehrere).
     #[must_use]
     pub fn an_zeile(&self, zeile: usize) -> Option<Gewaehlt> {
+        // Steht die Schreibmarke in einer Zeile eines Blocks mit mehreren Zeilen: die Zeile.
+        for (name, i, z) in &self.zeilen_namen {
+            if let Some(Ebenenelement::Block(b)) = self.lage.knoten.get(*i).map(|k| &k.element)
+                && b.zeilen.get(*z).is_some_and(|r| r.zeile == zeile)
+            {
+                return Some(name.clone());
+            }
+        }
         let zeilen: Vec<Zeilen> = self.lage.knoten.iter().map(|k| k.zeilen).collect();
         engste(&zeilen, zeile).and_then(|i| self.namen.get(i).cloned())
     }
@@ -1280,6 +1296,15 @@ fn Lagebild(
                 }
                 let was = match treffer_bei(p, true) {
                     Treffer::Kante(nr) => lage.0.kante(nr).map(Gewaehlt::Kante),
+                    Treffer::Knoten(n) => {
+                        // Auf einer Zeile eines Blocks mit mehreren Zeilen: die Zeile.
+                        let lp = kamera.peek().zur_lage(p);
+                        let zu = ebene.peek().eingeklappt.clone();
+                        match gruppenklick(&lage.0, n, lp, &zu) {
+                            Some(Gruppenklick::Zeile(g)) => Some(g),
+                            _ => lage.0.namen.get(n).cloned(),
+                        }
+                    }
                     t => t.knoten().and_then(|n| lage.0.namen.get(n).cloned()),
                 };
                 if let Some(was) = &was
@@ -1311,6 +1336,29 @@ fn Lagebild(
                 match geste {
                     Geste::Linie { von, bis } => {
                         let ziel = treffer_bei(schirmpunkt(e.data().as_ref()), true);
+                        // Auf eine Zeile eines Blocks mit mehreren Zeilen: wie auf einen Block
+                        // mit Formel; die Zeile ist danach gewählt, ihre Formel steht rechts.
+                        if let (Quelle::Knoten(a), Treffer::Knoten(n)) = (&von, &ziel)
+                            && b.namen
+                                .get(*a)
+                                .is_some_and(|g| matches!(g, Gewaehlt::Groesse(_)))
+                        {
+                            let zu = ebene.peek().eingeklappt.clone();
+                            let lp = kamera.peek().zur_lage(schirmpunkt(e.data().as_ref()));
+                            if let Some(Gruppenklick::Zeile(g)) = gruppenklick(b, *n, lp, &zu) {
+                                auswahl.set(Auswahl::nur(g));
+                                aendern.with_mut(|a| {
+                                    a.melde(
+                                        t!(
+                                            "Die Zeile hat eine Formel: Welche Größen sie verbindet, sagt die Formel. Rechts in der Formel der Zeile ändern.",
+                                            "The line has a formula: the formula says which quantities it connects. Change the line's formula on the right."
+                                        ),
+                                        false,
+                                    );
+                                });
+                                return;
+                            }
+                        }
                         match bearbeiten::linie_los(&b.lage, &von, &ziel, bis) {
                             Ergebnis::Befehl { befehl, text } => {
                                 crate::aendern::fuehre(fenster, aktion::ziel(b), befehl, text);

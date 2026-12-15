@@ -333,6 +333,17 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "block Spannung: sig = F/A",
             },
             Eintrag {
+                titel: zwei!(
+                    "Mehrere Gleichungen in einem Block",
+                    "Several equations in one block"
+                ),
+                satz: zwei!(
+                    "Nichts nach dem Doppelpunkt, die Gleichungen eingerückt darunter, jede mit eigenem Namen oder ohne. Im Bild ein Knoten mit seinen Zeilen; gerechnet wird jede Zeile für sich.",
+                    "Nothing after the colon, the equations indented below, each with its own name or without. In the picture one node with its lines; each line is solved on its own."
+                ),
+                text: "block Balken:\n    Fläche: A = b*h\n    I = b*h^3/12\n    W = I/(h/2)",
+            },
+            Eintrag {
                 titel: zwei!("Zahl mit Einheit", "Number with unit"),
                 satz: zwei!(
                     "Formeln werden auf ihre Dimension geprüft; eine Konstante trägt ihre Einheit in eckigen Klammern.",

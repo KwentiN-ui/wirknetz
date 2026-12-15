@@ -572,21 +572,71 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
             titel: t!("Nachweise", "Checks").to_owned(),
             anzahl: Some(stand.frage.nachweise.len()),
             ul { class: "gewaehlt",
-                for n in stand.frage.nachweise.iter().cloned() {
-                    li { key: "{n}",
-                        span { class: "zeichen", title: "{formel(&n)}", "{n}" }
-                        button {
-                            r#type: "button",
-                            class: "klappe",
-                            title: t!("aus der Frage nehmen", "remove from the question"),
-                            onclick: {
-                                let n = n.clone();
-                                move |_| {
-                                    let n = n.clone();
-                                    lage.aendere(move |s| s.entferne_nachweis(&n));
+                for (gruppe, namen) in gruppiert(stand.frage.nachweise.clone(), |n: &protokoll::BlockName| n.to_string()) {
+                    if let Some(g) = gruppe {
+                        li { key: "{g}", class: "nachweisgruppe",
+                            details {
+                                summary {
+                                    span { class: "zeichen", "{g}" }
+                                    span { class: "leise", " · {namen.len()}" }
                                 }
-                            },
-                            "✕"
+                                ul { class: "gewaehlt",
+                                    for n in namen.iter().cloned() {
+                                        li { key: "{n}",
+                                            span { class: "zeichen", title: "{formel(&n)}", "{kurzer_name(&n)}" }
+                                            button {
+                                                r#type: "button",
+                                                class: "klappe",
+                                                title: t!("aus der Frage nehmen", "remove from the question"),
+                                                onclick: {
+                                                    let n = n.clone();
+                                                    move |_| {
+                                                        let n = n.clone();
+                                                        lage.aendere(move |s| s.entferne_nachweis(&n));
+                                                    }
+                                                },
+                                                "✕"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            button {
+                                r#type: "button",
+                                class: "klappe",
+                                title: t!("alle Zeilen aus der Frage nehmen", "remove all lines from the question"),
+                                onclick: {
+                                    let namen = namen.clone();
+                                    move |_| {
+                                        let namen = namen.clone();
+                                        lage.aendere(move |s| {
+                                            for n in &namen {
+                                                s.entferne_nachweis(n);
+                                            }
+                                        });
+                                    }
+                                },
+                                "✕"
+                            }
+                        }
+                    } else {
+                        for n in namen.iter().cloned() {
+                            li { key: "{n}",
+                                span { class: "zeichen", title: "{formel(&n)}", "{n}" }
+                                button {
+                                    r#type: "button",
+                                    class: "klappe",
+                                    title: t!("aus der Frage nehmen", "remove from the question"),
+                                    onclick: {
+                                        let n = n.clone();
+                                        move |_| {
+                                            let n = n.clone();
+                                            lage.aendere(move |s| s.entferne_nachweis(&n));
+                                        }
+                                    },
+                                    "✕"
+                                }
+                            }
                         }
                     }
                 }
@@ -594,20 +644,64 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
             if !weitere.is_empty() {
                 div { class: "passend",
                     span { class: "leise", {t!("Lassen sich auswerten: ", "Can be evaluated: ")} }
-                    for b in weitere.iter().cloned() {
-                        button {
-                            key: "{b.name}",
-                            r#type: "button",
-                            class: "klein",
-                            title: "{b.formel}",
-                            onclick: {
-                                let n = b.name.name().clone();
-                                move |_| {
-                                    let n = n.clone();
-                                    lage.aendere(move |s| s.nimm_nachweis(n));
+                    for (gruppe, bloecke) in gruppiert(weitere.clone(), |b: &protokoll::BlockInfo| b.name.name().to_string()) {
+                        if let Some(g) = gruppe {
+                            details { key: "{g}", class: "nachweisgruppe",
+                                summary {
+                                    span { class: "zeichen", "{g}" }
+                                    span { class: "leise", " · {bloecke.len()}" }
                                 }
-                            },
-                            "+ {b.name}"
+                                for b in bloecke.iter().cloned() {
+                                    button {
+                                        key: "{b.name}",
+                                        r#type: "button",
+                                        class: "klein",
+                                        title: "{b.formel}",
+                                        onclick: {
+                                            let n = b.name.name().clone();
+                                            move |_| {
+                                                let n = n.clone();
+                                                lage.aendere(move |s| s.nimm_nachweis(n));
+                                            }
+                                        },
+                                        "+ {kurzer_name(b.name.name())}"
+                                    }
+                                }
+                                button {
+                                    r#type: "button",
+                                    class: "klein",
+                                    title: t!("Haken für alle Zeilen der Gruppe", "tick all lines of the group"),
+                                    onclick: {
+                                        let namen: Vec<protokoll::BlockName> = bloecke.iter().map(|b| b.name.name().clone()).collect();
+                                        move |_| {
+                                            let namen = namen.clone();
+                                            lage.aendere(move |s| {
+                                                for n in namen {
+                                                    s.nimm_nachweis(n);
+                                                }
+                                            });
+                                        }
+                                    },
+                                    {t!("✓ alle", "✓ all")}
+                                }
+                            }
+                        } else {
+                            for b in bloecke.iter().cloned() {
+                                button {
+                                    key: "{b.name}",
+                                    r#type: "button",
+                                    class: "klein",
+                                    title: "{b.formel}",
+                                    onclick: {
+                                        let n = b.name.name().clone();
+                                        move |_| {
+                                            let n = n.clone();
+                                            lage.aendere(move |s| s.nimm_nachweis(n));
+                                        }
+                                    },
+                                    "+ {b.name}"
+                                }
+                            }
                         }
                     }
                     if weitere.len() > 1 {
@@ -680,4 +774,38 @@ fn Nachweise(stand: Fragestand, angaben: Option<Angaben>) -> Element {
             }
         }
     }
+}
+
+/// Teilt Nachweise nach Gruppen: Zeilen eines Blocks mit mehreren Zeilen heißen
+/// `Gruppe: Zeile` und stehen unter ihrer Gruppe (`Some`), alle anderen einzeln (`None`).
+/// Die Reihenfolge des ersten Auftretens bleibt.
+fn gruppiert<T: Clone>(
+    eintraege: Vec<T>,
+    name: impl Fn(&T) -> String,
+) -> Vec<(Option<String>, Vec<T>)> {
+    let mut aus: Vec<(Option<String>, Vec<T>)> = Vec::new();
+    for e in eintraege {
+        let n = name(&e);
+        let gruppe = n.split_once(": ").map(|(g, _)| g.to_owned());
+        match gruppe {
+            Some(g) => match aus
+                .iter_mut()
+                .find(|(k, _)| k.as_deref() == Some(g.as_str()))
+            {
+                Some((_, v)) => v.push(e),
+                None => aus.push((Some(g), vec![e])),
+            },
+            None => match aus.iter_mut().find(|(k, _)| k.is_none()) {
+                Some((_, v)) => v.push(e),
+                None => aus.push((None, vec![e])),
+            },
+        }
+    }
+    aus
+}
+
+/// Der Zeilenname eines Nachweises `Gruppe: Zeile` ohne die Gruppe.
+fn kurzer_name(n: &protokoll::BlockName) -> String {
+    let t = n.to_string();
+    t.split_once(": ").map_or(t.clone(), |(_, z)| z.to_owned())
 }

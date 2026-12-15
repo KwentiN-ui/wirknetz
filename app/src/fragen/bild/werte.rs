@@ -305,6 +305,27 @@ pub fn knotenwerte(
                     matches!(kw.rolle, Some(Rolle::Bekannt(_))) && marken.konstant.contains(&n);
                 Some(kw)
             }
+            Ebenenelement::Block(b) if b.ist_gruppe() => hier.and_then(|h| {
+                let zeilen: Vec<_> = h
+                    .zeilenwerte
+                    .iter()
+                    .filter(|(nr, _, _)| nr.stelle() == i)
+                    .filter_map(|(_, z, w)| match w {
+                        Elementwert::Nachweis {
+                            zustand,
+                            auslastung,
+                        } => {
+                            let kw = nachweis(*zustand, *auslastung);
+                            Some((*z, kw.ampel, kw.text))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                (!zeilen.is_empty()).then(|| Knotenwert {
+                    zeilen,
+                    ..Knotenwert::default()
+                })
+            }),
             Ebenenelement::Block(b) => match w {
                 Some(Elementwert::Nachweis {
                     zustand,
@@ -492,6 +513,8 @@ pub fn zaehle(werte: &Knotenwerte) -> Zahlen {
             (Some(Rolle::Gesucht), _) => z.gesucht += 1,
             (Some(Rolle::Bekannt(_)), _) if w.marken.konstant => z.konstant += 1,
             (Some(Rolle::Bekannt(_)), _) => z.bekannt += 1,
+            // Ein Block mit mehreren Zeilen zählt seine Ungleichungen, nicht sich selbst.
+            (_, Gewaehlt::Block(_)) if !w.zeilen.is_empty() => z.nachweise += w.zeilen.len(),
             (_, Gewaehlt::Block(_)) => z.nachweise += 1,
             _ => {}
         }
@@ -621,6 +644,7 @@ mod tests {
         let hier = Verwendungswerte {
             pfad: TeilPfad::neu(""),
             werte: Vec::new(),
+            zeilenwerte: Vec::new(),
             in_teilen: vec![
                 (
                     GroesseName::neu("r1.R"),
