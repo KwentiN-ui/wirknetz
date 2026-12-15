@@ -118,7 +118,7 @@ fn Vergleich(antwort: Variantenantwort, ziel: Option<String>) -> Element {
             div { class: "einfluss-rahmen",
                 table { class: "vergleich-tabelle",
                     tbody {
-                        tr { class: "varianten-namen",
+                        tr { class: "vergleich-namen",
                             th {}
                             for (i, name) in namen.iter().enumerate() {
                                 td { key: "{i}", class: "vergleich-name", "{name}" }

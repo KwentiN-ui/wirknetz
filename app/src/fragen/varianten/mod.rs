@@ -335,8 +335,8 @@ pub fn Variantentabelle() -> Element {
     };
     let art = art(&jetzt);
     rsx! {
-        section { class: "varianten",
-            div { class: "varianten-kopf",
+        section { class: "antwortvarianten",
+            div { class: "antwortvarianten-kopf",
                 h3 { {t!("Varianten", "Variants")} }
                 if let Some(u) = &umfang_text {
                     span { class: "leise", {umfang_satz(u, art)} }
@@ -597,7 +597,7 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
     let alle_gezeigt = a.varianten.len();
     let zurueck = gewaehlt_w.is_some() && beste.is_some() && arbeit != beste;
     rsx! {
-        div { class: "varianten-leiste",
+        div { class: "antwortvarianten-leiste",
             label { class: "klein-text",
                 input {
                     r#type: "checkbox",
@@ -652,16 +652,6 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
                     class: "klein",
                     onclick: move |_| gewaehlt.set(None),
                     {t!("zurück zur besten", "back to the best")}
-                }
-            }
-        }
-        if !woran.is_empty() {
-            div { class: "woran",
-                span { class: "woran-titel", {t!("Woran es hängt", "What it hinges on")} }
-                ul {
-                    for (i, satz) in woran.iter().enumerate() {
-                        li { key: "{i}", "{satz}" }
-                    }
                 }
             }
         }
@@ -761,6 +751,16 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
                     }
                 }
                 div { style: "height: {nachher_px}px" }
+            }
+        }
+        if !woran.is_empty() {
+            div { class: "woran",
+                span { class: "woran-titel", {t!("Woran es hängt", "What it hinges on")} }
+                ul {
+                    for (i, satz) in woran.iter().enumerate() {
+                        li { key: "{i}", "{satz}" }
+                    }
+                }
             }
         }
     }
