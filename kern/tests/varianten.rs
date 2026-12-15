@@ -512,3 +512,26 @@ fn bearbeiten_mit_formeln_und_zeilennamen() {
             .is_err()
     );
 }
+
+/// Je Zeile die Größen der Ebene, die nur sie braucht: durch die Skizzen hindurch.
+#[test]
+fn zeilen_eingaben_durch_die_skizzen() {
+    let m = lies_modell(include_str!("../../modelle/kragarm_formen.wn")).unwrap();
+    let form = m.auswahl_id("Form").unwrap();
+    let namen: Vec<Vec<&str>> = m
+        .zeilen_eingaben(form)
+        .iter()
+        .map(|z| z.iter().map(|g| m.name(*g).unwrap()).collect())
+        .collect();
+    let zeilen = m.auswahl(form).unwrap().zeilen();
+    for (zeile, soll) in [
+        ("Rechteck", vec!["b", "h"]),
+        ("Rohr", vec!["b", "h", "t"]),
+        ("Kreis", vec!["d"]),
+    ] {
+        let nr = zeilen.iter().position(|z| z == zeile).unwrap();
+        let mut ist = namen[nr].clone();
+        ist.sort_unstable();
+        assert_eq!(ist, soll, "{zeile}: {namen:?}");
+    }
+}
