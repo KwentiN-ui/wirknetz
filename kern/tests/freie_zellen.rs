@@ -321,3 +321,49 @@ fn optimize_ueber_die_tabelle_sucht_nur_in_den_freien_zeilen() {
         assert!(w.is_some_and(|w| (w - e).abs() < 1.0), "{werte:?}");
     }
 }
+
+/// Eine Reihe `from (…)` in der Zelle der gewählten Zeile macht die Größe unter `range` und
+/// `optimize` zur Achse über die Werte der Reihe; in einer Zeile ohne Reihe bleibt sie stetig.
+#[test]
+fn reihe_der_zelle_ist_achse_in_dieser_zeile() {
+    let text = TEXT
+        .replace("m [mm]", "m [1]")
+        .replace("y = z*D", "y = z*D*m");
+    let liste = |frage: &str| {
+        let m = lies_modell(&format!("{text}{frage}")).unwrap();
+        let f = m.fragen().iter().find(|f| f.name() == "Q").unwrap();
+        assert!(f.ist_stellbar(), "{:?}", f.hindernisse());
+        let s = f.stellung().unwrap();
+        let geprueft = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+        let y = m.groesse_id("y").unwrap();
+        let l = s.varianten(&geprueft).unwrap().unwrap().loese();
+        let werte: Vec<Option<f64>> = l
+            .varianten()
+            .iter()
+            .map(|v| v.ergebnis().ok().and_then(|st| st.wert(y)))
+            .collect();
+        werte
+    };
+    let werte = liste(
+        "question Q \"x\"\n    known Radsatz = klein, z = 20\n    range m\n    find y\nend\n",
+    );
+    // m = 1, 1.5, 2 bei y = 20 * 200 * m.
+    let erwartet = [4000.0, 6000.0, 8000.0];
+    assert_eq!(werte.len(), 3, "{werte:?}");
+    for (w, e) in werte.iter().zip(erwartet) {
+        assert!(w.is_some_and(|w| (w - e).abs() < 1e-6), "{werte:?}");
+    }
+    // Eingegrenzt auf 1.5..2: nur zwei Werte.
+    let werte = liste(
+        "question Q \"x\"\n    known Radsatz = klein, z = 20\n    range m = 1.5..2\n    find y\nend\n",
+    );
+    assert_eq!(werte.len(), 2, "{werte:?}");
+    // `optimize m` wählt den besten Wert der Reihe.
+    let werte = liste(
+        "question Q \"x\"\n    known Radsatz = klein, z = 20\n    goal y max\n    optimize m\n    find y\nend\n",
+    );
+    assert!(
+        werte.iter().flatten().any(|w| (w - 8000.0).abs() < 1e-6),
+        "{werte:?}"
+    );
+}

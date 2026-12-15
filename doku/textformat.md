@@ -500,7 +500,9 @@ Was eine Zelle sein darf, nennt die Meldung zu einer Zelle, die nichts davon ist
 In der Frage gilt für die Zeile, die `known Tabelle = Zeile` wählt und die Größe frei lässt:
 `known z = 20` (in den Grenzen der Zelle, sonst „außerhalb“), `range z = 15..20`, `optimize z`
 (sucht nur in den Grenzen der Zelle, eingeengt um einen Suchbereich der Frage) und
-`find z`. Setzt die gewählte Zeile die Größe, ist ein Wert dafür doppelt festgelegt. Ein Punkt
+`find z`. Steht in der Zelle der gewählten Zeile eine Reihe `from (1, 1.5, 2)`, ist `range m`
+(auch `range m = 1.5..2`) und `optimize m` eine diskrete Achse über die Werte der Reihe; die
+Zeile muss dafür vorher in der Frage stehen (`known Radsatz = klein`). Setzt die gewählte Zeile die Größe, ist ein Wert dafür doppelt festgelegt. Ein Punkt
 darf `z = 20` nennen, wenn seine Zeile `z` frei lässt, in den Grenzen der Zelle.
 
 **Spaltengrößen gehören der Tabelle.** Nur die Zeile wird von außen gewählt; die Werte der
