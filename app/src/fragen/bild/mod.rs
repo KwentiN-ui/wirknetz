@@ -255,7 +255,7 @@ fn Rollenzahlen(werte: Memo<Knotenwerte>, betont: Signal<Option<werte::Rollengru
         (R::Nachweise, z.nachweise, "rollenzahl nachweis", t!(format!("{} Nachweise", z.nachweise), format!("{} checks", z.nachweise)), t!("Nachweise der Frage mit Ampel", "Checks of the question with traffic light")),
         (R::Mitgerechnet, z.mitgerechnet, "rollenzahl mitgerechnet", t!(format!("{} mitgerechnet", z.mitgerechnet), format!("{} computed along", z.mitgerechnet)), t!("Liegen auf dem Weg zur Antwort und bekommen dabei einen Wert, ohne dass die Frage sie nennt", "Lie on the way to the answer and get a value there without the question naming them")),
         (R::Nicht, z.nicht, "rollenzahl nicht", t!(format!("{} nicht in der Frage", z.nicht), format!("{} not in the question", z.nicht)), t!("Gestrichelt: anklicken, dann hier aufnehmen", "Dashed: click one, then add it here")),
-        (R::Variiert, z.variiert, "rollenzahl variiert", t!(format!("{} vom Vorschlag verändert", z.variiert), format!("{} changed by the proposal", z.variiert)), t!("Die Suche nach dem Besten verändert diese Größen", "The search for the best changes these quantities")),
+        (R::Variiert, z.variiert, "rollenzahl variiert", t!(format!("{} optimiert", z.variiert), format!("{} optimised", z.variiert)), t!("Die Suche nach dem Besten verändert diese Größen (Rolle „optimieren“)", "The search for the best changes these quantities (role “optimize”)")),
         (R::Bindend, z.bindend, "rollenzahl bindend", t!(format!("{} bindend", z.bindend), format!("{} binding", z.bindend)), t!("Diese Nachweise begrenzen den Vorschlag", "These checks limit the proposal")),
     ]
     .into_iter()

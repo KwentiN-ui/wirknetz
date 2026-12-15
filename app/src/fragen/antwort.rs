@@ -103,6 +103,9 @@ pub fn AntwortMitte() -> Element {
                     span { class: "veraltet", {t!("keine Lösung für die Eingabe; gezeigt ist der letzte gültige Stand", "no solution for the input; the last valid state is shown")} }
                 }
             }
+            if super::bestes::sucht_bestes(&stand) {
+                super::bestes::Suchleiste { stand: stand.clone() }
+            }
             super::bestes::VorschlagOben {}
             if stand.frage.hat_achsen() {
                 super::varianten::Variantentabelle {}

@@ -93,6 +93,8 @@ pub struct Codestand {
     pub fund: Signal<Option<Entwurfsfund>>,
     /// Kurzreferenz neben dem Code zeigen.
     pub referenz: Signal<bool>,
+    /// Platz und Metadaten (`@ x, y`, `{…}`) eingeklappt; gilt für die Sitzung.
+    pub metadaten_zu: Signal<bool>,
     /// Zeile, zu der der Editor springen soll, sobald er steht (ab 1).
     pub sprung: Signal<Option<usize>>,
     /// Zeile der Schreibmarke (ab 1).
@@ -127,6 +129,7 @@ impl Codestand {
             entwuerfe: Signal::new(Entwuerfe::default()),
             fund: Signal::new(None),
             referenz: Signal::new(false),
+            metadaten_zu: Signal::new(false),
             sprung: Signal::new(None),
             marke: Signal::new(None),
             befehle: Signal::new(Vec::new()),

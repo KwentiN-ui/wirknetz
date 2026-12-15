@@ -48,6 +48,8 @@ pub enum Editorbefehl {
     Einfuegen(String),
     /// Den Text formatieren (und danach melden, als Tipp-Pause).
     Formatieren,
+    /// Platz und Metadaten (`@ x, y`, `{…}`) zu `@…` und `{…}` einklappen (`true`) oder zeigen.
+    Metadaten(bool),
 }
 
 impl Editorbefehl {
@@ -64,6 +66,7 @@ impl Editorbefehl {
             Self::Springe(zeile) => ("wn-springe", detail(json!({ "zeile": zeile }))),
             Self::Einfuegen(text) => ("wn-einfuegen", detail(json!({ "text": text }))),
             Self::Formatieren => ("wn-formatieren", String::new()),
+            Self::Metadaten(zu) => ("wn-metadaten", detail(json!({ "zu": zu }))),
         }
     }
 }

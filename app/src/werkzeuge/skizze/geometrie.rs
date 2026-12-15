@@ -133,6 +133,7 @@ pub fn zeichen(wort: &str) -> &'static str {
         "tangent" => "⌒",
         "equal" => "=",
         "symmetric" => "⋈",
+        "midpoint" => "⊹",
         "fix" => "⚓",
         "coincident" => "◉",
         "on" => "∈",

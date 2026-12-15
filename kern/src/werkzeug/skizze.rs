@@ -448,6 +448,7 @@ impl Werkzeug for Skizze {
         "tangent",
         "equal",
         "symmetric",
+        "midpoint",
         "distance",
         "distance_x",
         "distance_y",

@@ -11,6 +11,65 @@ use crate::zeiger::Lagepunkt;
 /// Ab so vielen Bildpunkten auf dem Schirm gilt ein Druck als Ziehen.
 pub const ZIEHSCHWELLE: f64 = 4.0;
 
+/// Rastermaß für Plätze im Bild (Lage-Einheiten).
+pub const RASTER: f64 = 10.0;
+
+/// Welche Knoten ein Druck auf `getroffen` verschiebt: die gewählten, wenn er einen von ihnen
+/// trifft, sonst nur ihn. Der getroffene steht vorn.
+#[must_use]
+pub fn ziehknoten(gewaehlt: &std::collections::BTreeSet<usize>, getroffen: usize) -> Vec<usize> {
+    let mut v = vec![getroffen];
+    if gewaehlt.contains(&getroffen) {
+        v.extend(gewaehlt.iter().copied().filter(|n| *n != getroffen));
+    }
+    v
+}
+
+fn eingerastet(v: f64) -> f64 {
+    (v / RASTER).round() * RASTER
+}
+
+/// Um wie viel die Knoten beim Ziehen von `start` nach `bis` wandern: Die Mitte des ersten
+/// landet auf dem Raster, alle anderen wandern um dasselbe Stück mit.
+#[must_use]
+pub fn ziehversatz(
+    lage: &Ebenenlage,
+    knoten: &[usize],
+    start: Lagepunkt,
+    bis: Lagepunkt,
+) -> (f64, f64) {
+    let Some(k) = knoten.first().and_then(|n| lage.knoten.get(*n)) else {
+        return (0.0, 0.0);
+    };
+    let m = mitte(&k.kasten);
+    (
+        eingerastet(m.x + bis.x - start.x) - m.x,
+        eingerastet(m.y + bis.y - start.y) - m.y,
+    )
+}
+
+/// Die neuen Plätze (Mitte, ganze Zahlen im Raster) der Knoten nach dem Verschieben um
+/// `versatz`: je Knoten seine Nummer und Mitte.
+#[must_use]
+pub fn neue_plaetze(
+    lage: &Ebenenlage,
+    knoten: &[usize],
+    versatz: (f64, f64),
+) -> Vec<(usize, i64, i64)> {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Bildkoordinaten, klein und gerundet"
+    )]
+    let ganz = |v: f64| eingerastet(v) as i64;
+    knoten
+        .iter()
+        .filter_map(|n| {
+            let m = mitte(&lage.knoten.get(*n)?.kasten);
+            Some((*n, ganz(m.x + versatz.0), ganz(m.y + versatz.1)))
+        })
+        .collect()
+}
+
 /// Wo eine Linie beginnt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Quelle {
@@ -32,6 +91,16 @@ pub enum Geste {
     Linie {
         /// Ihr Anfang.
         von: Quelle,
+        /// Wo der Zeiger steht (Lage).
+        bis: Lagepunkt,
+    },
+    /// Knoten verschieben: Das Bild zeigt nur eine Vorschau, beim Loslassen geht der Platz an
+    /// den Dienst.
+    Verschieben {
+        /// Die Knoten; der erste ist der angefasste (an ihm rastet das Ziehen ein).
+        knoten: Vec<usize>,
+        /// Wo gedrückt wurde (Lage).
+        start: Lagepunkt,
         /// Wo der Zeiger steht (Lage).
         bis: Lagepunkt,
     },
@@ -312,5 +381,58 @@ mod tests {
             linie_los(&l, &Quelle::Knoten(c), &Treffer::Knoten(c), punkt(0.0, 0.0)),
             Ergebnis::Nichts
         );
+    }
+}
+
+#[cfg(test)]
+mod ziehen_tests {
+    use std::collections::BTreeSet;
+
+    use protokoll::{DateiPfad, EbenenAnfrage, Ebenenwahl};
+
+    use super::*;
+
+    fn lage() -> Ebenenlage {
+        let datei = DateiPfad::neu("t.wn").unwrap();
+        let text = "quantity a [m] 0.. \"A\"\nquantity b [m] 0.. \"B\"\nblock f: b = 2 * a\n";
+        let bestand =
+            dienst::Bestand::aus_dateien([(datei.clone(), dienst::Quelle::Text(text.into()))]);
+        let anfrage = EbenenAnfrage {
+            datei,
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+        };
+        match bestand.ebene_ganz(&anfrage).unwrap().inhalt {
+            protokoll::Ebeneninhalt::Lage(l) => l,
+            anders => panic!("keine Lage: {anders:?}"),
+        }
+    }
+
+    #[test]
+    fn gewaehlte_ziehen_gemeinsam_sonst_nur_der_getroffene() {
+        let gewaehlt = BTreeSet::from([0, 2]);
+        assert_eq!(ziehknoten(&gewaehlt, 2), vec![2, 0]);
+        assert_eq!(ziehknoten(&gewaehlt, 1), vec![1]);
+    }
+
+    #[test]
+    fn mitte_des_angefassten_rastet_ein_und_alle_wandern_gleich() {
+        let l = lage();
+        let m0 = mitte(&l.knoten[0].kasten);
+        let start = punkt(m0.x, m0.y);
+        let bis = punkt(m0.x + 33.0, m0.y - 14.0);
+        let v = ziehversatz(&l, &[0, 1], start, bis);
+        assert!(((m0.x + v.0) % RASTER).abs() < 1e-9);
+        assert!(((m0.y + v.1) % RASTER).abs() < 1e-9);
+        assert!((v.0 - 33.0).abs() <= RASTER / 2.0 && (v.1 + 14.0).abs() <= RASTER / 2.0);
+        let plaetze = neue_plaetze(&l, &[0, 1], v);
+        assert_eq!(plaetze.len(), 2);
+        assert_eq!(plaetze[0].0, 0);
+        // Ohne Bewegung bleibt der angefasste Knoten auf seiner Mitte (gerundet).
+        assert!(ziehversatz(&l, &[0], start, start).0.abs() <= RASTER / 2.0);
+        assert_eq!(ziehversatz(&l, &[], start, bis), (0.0, 0.0));
     }
 }

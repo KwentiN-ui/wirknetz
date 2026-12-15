@@ -73,6 +73,7 @@
   /* Codeansicht */
   --code-schluessel: #7a3e9d;
   --code-kommentar: #6a737d;
+  --code-meta: #8a8f98;
   --code-zahl: #005cc5;
   --code-text: #22863a;
   /* Maße: ein Raster von 4 px, Bedienelemente 28 px hoch */
@@ -155,6 +156,7 @@
   --logo-punkt: #1f9e86;
   --code-schluessel: #d2a8ff;
   --code-kommentar: #8b949e;
+  --code-meta: #7d8590;
   --code-zahl: #79c0ff;
   --code-text: #7ee787;
   --schatten: 0 1px 2px rgba(0,0,0,0.4), 0 4px 12px rgba(0,0,0,0.4);
@@ -324,10 +326,13 @@ input.grenzfeld.falsch { border-color: var(--fehler); }
 input.schmal { width: 5rem; min-width: 0; }
 .klein-text { font-size: 12px; margin: 0.15rem 0; }
 .fehler-satz { color: var(--fehler); }
-.ziel select.breit { flex: 1; min-width: 0; }
+.ziel select.breit, .ziel input.breit { flex: 1; min-width: 0; }
+.zeile.ziel { align-items: center; margin: 0.2rem 0 0.4rem; }
+.zielmarke { color: var(--akzent); }
+.zeile.suchen { align-items: center; flex-wrap: wrap; margin: 0 0 0.5rem; }
 .vorschlag-oben { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.4rem 0.75rem 0.6rem; margin: 0 0 0.75rem; background: var(--grund-2); }
 .vorschlag-oben h3 { margin: 0; flex: 1; }
-.vorschlag-oben .rechnet { color: var(--akzent); font-size: 12px; }
+.vorschlag-oben .rechnet, .antwortvarianten-kopf .rechnet { color: var(--akzent); font-size: 12px; }
 .vorschlag-oben .veraltet { color: var(--warnung); font-size: 12px; }
 .vorschlag-kopf { font-weight: 650; margin: 0.35rem 0; }
 .vorschlag-zustand { color: var(--warnung); font-weight: 650; margin: 0.25rem 0; }
@@ -906,3 +911,7 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .zeilenteilmenge-liste { line-height: 1.2; }
 .zeilenteilmenge-liste label { padding: 0; min-height: 0; gap: 0.3rem; }
 .zeilenteilmenge-liste input[type="checkbox"] { margin: 1px 0; width: 12px; height: 12px; }
+
+/* Die Antwort „Bestes“ (eine Zeile) im selben Kasten wie die Variantentabelle, aber ohne den freien Platz zu füllen. */
+.antwortvarianten.bestes { flex: 0 0 auto; }
+.antwortvarianten.bestes .vt-liste { flex: none; min-height: 0; }

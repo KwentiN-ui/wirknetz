@@ -258,8 +258,8 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Lagebedingungen", "Geometric constraints"),
                 satz: zwei!(
-                    "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; fix P = x, y.",
-                    "horizontal, vertical, coincident (two points); parallel, perpendicular, equal (two elements); on P, A B; tangent; symmetric P Q, A B; fix P = x, y."
+                    "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; midpoint P, A B; fix P = x, y.",
+                    "horizontal, vertical, coincident (two points); parallel, perpendicular, equal (two elements); on P, A B; tangent; symmetric P Q, A B; midpoint P, A B; fix P = x, y."
                 ),
                 text: "    parallel A B, C D",
             },
@@ -523,6 +523,14 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Everything after # up to the end of the line."
                 ),
                 text: "# Annahme: ",
+            },
+            Eintrag {
+                titel: zwei!("Platz und Metadaten", "Position and metadata"),
+                satz: zwei!(
+                    "Am Zeilenende: @ x, y setzt den Platz im Bild (sonst ordnet die Automatik an), {Schlüssel: Wert} hängt Metadaten an, etwa rotate: 90.",
+                    "At the end of a line: @ x, y sets the place in the picture (otherwise the layout is automatic), {key: value} attaches metadata, e.g. rotate: 90."
+                ),
+                text: "block Spannung: sig = F/A  @ 200, 480 {rotate: 90}",
             },
         ],
     ),
