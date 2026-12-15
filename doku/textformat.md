@@ -186,6 +186,44 @@ Formeln kennen `+ - * / ^`, Klammern, `sqrt`, `sin`, `cos`, `tan`, `exp`, `ln`, 
 [Verläufe über Ort und Zeit](#verläufe-über-ort-und-zeit)). Eine **Ungleichung** (`<=` oder `>=`) ist ein **Nachweis**: Die
 Antwort zeigt ihre Auslastung, die Optimierung hält sie ein.
 
+### Mehrere Gleichungen in einem Block
+
+Steht hinter dem Doppelpunkt von `block Name:` nichts, gehören die tiefer eingerückten Zeilen
+darunter zum Block. Er fasst Zusammengehöriges unter einem Namen zusammen, etwa die Gleichungen
+eines Balkens, seine Randbedingungen oder seine Nachweise.
+
+```text
+block Balken:
+    Biegelinie: der(w) = phi        # Zeile mit Namen
+    Krümmung:   der(phi) = M/(E*I)
+    der(M) = V                      # Zeile ohne Namen
+    der(V) = -q
+
+block Nachweise:
+    Durchbiegung: f <= L/300
+    Spannung:     abs(M)/W <= sig_zul
+```
+
+- Eine Zeile ist alles, was einzeilig hinter `block Name:` stehen darf: Gleichung, Ungleichung,
+  `depends`, `balance`, `scaling`. Der Name davor (`Krümmung:`) ist wahlweise. Leerzeilen und
+  Kommentarzeilen dazwischen sind erlaubt. `cases`, `steps`, `curve`, `quantity` und alle
+  anderen Elemente stehen nicht in einem Block.
+- **Der Block rechnet nichts Eigenes.** Er ist gleichbedeutend mit seinen Zeilen als einzelnen
+  Blöcken: Der Kern nennt sie `Balken: Biegelinie`, `Balken: der(M) = V` und löst jede für sich.
+  Der Block muss weder quadratisch noch für sich lösbar sein. Meldungen und der Rechenweg nennen
+  die Zeile mit diesem Namen und zeigen auf sie.
+- Der Name des Blocks teilt den Namensraum der Blöcke; zwei Zeilen eines Blocks heißen nie
+  gleich (auch ohne Namen gilt der Text der Zeile als Name).
+- `block Name: depends` ohne Liste bleibt der leere einzeilige Block. `block Name:` ganz ohne
+  Zeilen ist ein Fehler; der Editor bietet an, es zu `depends` zu machen.
+- In einer Frage meint `checks Nachweise` alle Ungleichungen des Blocks, `checks Nachweise:
+  Spannung` eine einzelne. Eine Frage darf ihre Zusatzblöcke ebenso mehrzeilig schreiben.
+- Im Bild liegt der Block als **ein** Element; die Leitungen sind die seiner Zeilen.
+
+**Block oder Baustein?** Ein Block hat keine eigenen Größen, ist nicht wiederverwendbar, hat
+keine Anschlüsse und keine eigene Ebene im Bild. Braucht die Gruppe eigene Hilfsgrößen oder soll
+sie mehrfach vorkommen, ist es ein [Baustein](#bausteine-und-teile); sonst ein Block.
+
 ### Frühe Auslegung, ohne Formel
 
 Solange es noch keine Formel gibt, sagen drei Formen, *dass* und *wie* Größen zusammenhängen.
@@ -750,7 +788,7 @@ end
 | `uncertain` | bekannte Größe, die in einer Spanne streut (Werkstoffkennwert, Reibwert); die Antwort zeigt das Band: `uncertain E = 200e9..215e9[Pa], mu = 0.1..0.2` |
 | `find` | Größen, die die Antwort liefern soll |
 | `range` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `range Q = 1000..5000[kg/h]`; oder diskrete Achsen, deren Kombinationen alle gerechnet werden (siehe unten) |
-| `checks` | Ungleichungen, deren Auslastung die Antwort zeigt |
+| `checks` | Ungleichungen (oder ganze mehrzeilige Blöcke), deren Auslastung die Antwort zeigt |
 | `start` | Punkt mit Startwerten |
 | `block`, `cases`, `steps`, `curve` | Zusatzblöcke, die nur in dieser Frage gelten; Größen legt das Modell an |
 | `goal` | für die Suche nach dem Besten: `goal m min` oder `goal P max` |

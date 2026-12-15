@@ -487,6 +487,11 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             format!("Add missing “{neu}”")
         ),
         Ersetzungsart::Doppelpunkt => t!("Doppelpunkt ergänzen", "Add colon").to_owned(),
+        Ersetzungsart::ZuAbhaengigkeit => t!(
+            "Zu „depends“ machen (Block ohne Gleichung)",
+            "Turn into “depends” (block without equation)"
+        )
+        .to_owned(),
         Ersetzungsart::Sprachkennung => t!(
             format!("Sprache „{}“ setzen", neu.trim()),
             format!("Set language “{}”", neu.trim())
