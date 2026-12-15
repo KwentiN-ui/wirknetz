@@ -11,7 +11,7 @@ pub mod vorgabe;
 use dioxus::prelude::*;
 use protokoll::{
     Auslegungsfall, Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend,
-    DateiPfad, GroesseInfo, GroesseName, Liste, Optimiert, PunktInfo, Rolle, Zielrichtung,
+    DateiPfad, GroesseInfo, GroesseName, Liste, Optimiert, PunktInfo,
 };
 
 use super::zahlfeld::Zahlfeld;
@@ -102,7 +102,7 @@ pub fn marken(lage: &Fragelage) -> super::bild::werte::Marken {
 }
 
 /// Der Fehler der gezeigten Suche, falls sie scheiterte.
-fn fehler(lage: &Fragelage) -> Option<BestesFehler> {
+pub(super) fn fehler(lage: &Fragelage) -> Option<BestesFehler> {
     gezeigt(lage).and_then(|(_, e)| e.err())
 }
 
@@ -149,143 +149,15 @@ fn Grenzfeld(
     }
 }
 
-/// Die Vorgabe der Suche in der Spalte links.
+/// Der Suchbereich einer optimierten stetigen Größe in ihrer Zeile: von … bis …, die Prüfung
+/// gegen den Bereich im Modell und, was ein Fehler der Suche an ihr bemängelt.
 #[component]
-pub fn BestesEingabe(
-    stand: Fragestand,
-    groessen: Vec<GroesseInfo>,
-    punkte: Liste<PunktInfo>,
-) -> Element {
-    rsx! {
-        div { class: "bestes-eingabe",
-            p { class: "leise klein-text",
-                {t!("Bestes sucht die Werte der optimierten Größen, bei denen das Ziel am kleinsten oder größten wird und alle Nachweise der Frage gelten. Der Vorschlag erscheint in der Mitte.", "Best searches the values of the optimised quantities at which the goal becomes smallest or largest and all checks of the question hold. The proposal appears in the middle.")}
-            }
-            Ziel { stand: stand.clone(), groessen: groessen.clone() }
-            if stand.vorgabe.ziel.is_some() {
-                Optimierte { stand: stand.clone(), groessen: groessen.clone() }
-                Auslegungsfaelle { stand: stand.clone(), punkte }
-                Suchknopf { stand: stand.clone(), groessen }
-            }
-        }
-    }
-}
-
-/// Ziel und Richtung.
-#[component]
-fn Ziel(stand: Fragestand, groessen: Vec<GroesseInfo>) -> Element {
-    let lage = Fragelage::hole();
-    let gesuchte: Vec<(GroesseName, String)> = stand
-        .frage
-        .groessen
-        .iter()
-        .filter(|e| matches!(e.rolle, Rolle::Gesucht))
-        .map(|e| {
-            let info = groessen.iter().find(|i| i.name == e.groesse);
-            let (b, n) = super::lesen::benannt(&e.groesse, info);
-            let text = if b.is_empty() {
-                n
-            } else {
-                format!("{b} ({n})")
-            };
-            (e.groesse.clone(), text)
-        })
-        .collect();
-    let ziel = stand.vorgabe.ziel.clone();
-    let gewaehlt = ziel
-        .as_ref()
-        .map(|(g, _)| g.to_string())
-        .unwrap_or_default();
-    let falsch = fehler(&lage).is_some_and(|f| {
-        matches!(
-            f,
-            BestesFehler::ZielNichtGesucht { .. }
-                | BestesFehler::ZielOhneFreie { .. }
-                | BestesFehler::KeineFreieGroesse
-        )
-    });
-    rsx! {
-        div { class: if falsch { "zeile ziel fehler" } else { "zeile ziel" },
-            span { class: "leise", {t!("Ziel", "Goal")} }
-            select {
-                class: "breit",
-                onchange: move |e: Event<FormData>| {
-                    let v = e.value();
-                    lage.aendere(move |s| s.setze_ziel((!v.is_empty()).then(|| GroesseName::neu(v))));
-                },
-                option { value: "", selected: ziel.is_none(), {t!("– keins –", "– none –")} }
-                for (g, text) in gesuchte {
-                    option { key: "{g}", value: "{g}", selected: gewaehlt == g.als_str(), "{text}" }
-                }
-                if !gewaehlt.is_empty() && !stand.frage.groessen.iter().any(|e| e.groesse.als_str() == gewaehlt && matches!(e.rolle, Rolle::Gesucht)) {
-                    option { value: "{gewaehlt}", selected: true, {t!(format!("{gewaehlt} (nicht gesucht)"), format!("{gewaehlt} (not sought)"))} }
-                }
-            }
-            if let Some((_, r)) = ziel {
-                select {
-                    onchange: move |e: Event<FormData>| {
-                        let r = Zielrichtung::aus_wort(&e.value()).unwrap_or(Zielrichtung::Kleinstes);
-                        lage.aendere(move |s| s.setze_richtung(r));
-                    },
-                    option { value: "kleinstes", selected: r == Zielrichtung::Kleinstes, {t!("kleinstes", "smallest")} }
-                    option { value: "groesstes", selected: r == Zielrichtung::Groesstes, {t!("größtes", "largest")} }
-                }
-            }
-        }
-        if stand.vorgabe.ziel.is_none() {
-            p { class: "leise klein-text",
-                {t!("Ziel: eine gesuchte Größe, die möglichst klein oder groß werden soll.", "Goal: a sought quantity that should become as small or as large as possible.")}
-            }
-        }
-    }
-}
-
-/// Die bekannten Größen der Frage mit Haken „optimieren“ und Suchbereich.
-#[component]
-fn Optimierte(stand: Fragestand, groessen: Vec<GroesseInfo>) -> Element {
-    let bekannte: Vec<(GroesseInfo, Option<f64>)> = stand
-        .frage
-        .groessen
-        .iter()
-        .filter_map(|e| match &e.rolle {
-            Rolle::Bekannt(w) if stand.bereich(&e.groesse).is_none() => {
-                let info = groessen.iter().find(|i| i.name == e.groesse)?.clone();
-                // Eine Auswahl wird nicht optimiert.
-                if !matches!(info.menge, protokoll::Wertemenge::Stetig) {
-                    return None;
-                }
-                Some((info, super::schieber::zahl(w)))
-            }
-            _ => None,
-        })
-        .collect();
-    rsx! {
-        p { class: "unterkopf", {t!("Optimierte Größen", "Optimised quantities")} }
-        if bekannte.is_empty() {
-            p { class: "leise klein-text", {t!("Noch keine bekannte Größe in der Frage.", "No known quantity in the question yet.")} }
-        }
-        ul { class: "optimierte",
-            for (info, wert) in bekannte {
-                Optimierzeile {
-                    key: "{info.name}",
-                    optimiert: stand.optimiert(&info.name).cloned(),
-                    info,
-                    wert,
-                }
-            }
-        }
-    }
-}
-
-/// Eine bekannte Größe: Haken, Name, bei Haken der Suchbereich mit Prüfung.
-#[component]
-fn Optimierzeile(info: GroesseInfo, wert: Option<f64>, optimiert: Option<Optimiert>) -> Element {
+pub fn Suchbereich(info: GroesseInfo, wert: Option<f64>, optimiert: Optimiert) -> Element {
     let lage = Fragelage::hole();
     let name = info.name.clone();
-    let an = optimiert.is_some();
-    let eigen = optimiert.and_then(|o| o.suchbereich);
+    let eigen = optimiert.suchbereich;
     let wirksam = vorgabe::wirksam(eigen, &info);
-    let geprueft = an.then(|| vorgabe::pruefe(eigen, &info));
+    let geprueft = vorgabe::pruefe(eigen, &info);
     let vorschlag = wert.and_then(|x| vorgabe::bereich_vorschlag(x, info.wertart));
     let suchfehler = fehler(&lage).filter(|f| vorgabe::betroffene_groesse(f) == Some(&name));
     let einheit = info.einheit.clone();
@@ -305,63 +177,48 @@ fn Optimierzeile(info: GroesseInfo, wert: Option<f64>, optimiert: Option<Optimie
             });
         }
     };
-    let n2 = info.name.clone();
     let n3 = info.name.clone();
     let modell = info
         .bereich
         .map(|b| super::lesen::bereich_text(Some(b), &info.einheit));
     rsx! {
-        li { class: if suchfehler.is_some() { "optimierzeile fehler" } else { "optimierzeile" },
-            label {
-                input {
-                    r#type: "checkbox",
-                    checked: an,
-                    onchange: move |e: Event<FormData>| {
-                        let ja = e.checked();
-                        let n = n2.clone();
-                        lage.aendere(move |s| s.optimiere(&n, ja, None));
-                    },
+        div { class: if suchfehler.is_some() { "optimierzeile fehler" } else { "optimierzeile" },
+            div { class: "zeile suchbereich",
+                span { class: "leise", {t!("suche", "search")} }
+                Grenzfeld { wert: wirksam.map(|b| b.unten), einheit: einheit.clone(), platzhalter: t!("von", "from").to_owned(), setze: setze(false) }
+                span { "…" }
+                Grenzfeld { wert: wirksam.map(|b| b.oben), einheit: einheit.clone(), platzhalter: t!("bis", "to").to_owned(), setze: setze(true) }
+                if wirksam.is_none_or(|b| super::lesen::handlich(&vorgabe::feldtext(b.unten), &einheit).is_none()) {
+                    span { class: "leise", "{format::einheit_schoen(&einheit)}" }
                 }
-                if !info.beschreibung.is_empty() { span { " {info.beschreibung} " } }
-                span { class: "zeichen", "{info.name}" }
             }
-            if an {
-                div { class: "zeile suchbereich",
-                    Grenzfeld { wert: wirksam.map(|b| b.unten), einheit: einheit.clone(), platzhalter: t!("von", "from").to_owned(), setze: setze(false) }
-                    span { "…" }
-                    Grenzfeld { wert: wirksam.map(|b| b.oben), einheit: einheit.clone(), platzhalter: t!("bis", "to").to_owned(), setze: setze(true) }
-                    if wirksam.is_none_or(|b| super::lesen::handlich(&vorgabe::feldtext(b.unten), &einheit).is_none()) {
-                        span { class: "leise", "{format::einheit_schoen(&einheit)}" }
-                    }
-                }
-                if let Some(m) = &modell {
-                    p { class: "leise klein-text", {t!(format!("Modellbereich {m}"), format!("model range {m}"))} }
-                }
-                match geprueft {
-                    Some(Err(m)) => rsx! {
-                        p { class: "fehler-satz klein-text", {m.satz(&info.name)}
-                            if let Some(b) = vorschlag {
-                                button {
-                                    r#type: "button",
-                                    class: "klein",
-                                    title: "{format::kurz(b.unten)} … {format::kurz(b.oben)}",
-                                    onclick: move |_| {
-                                        let n = n3.clone();
-                                        lage.aendere(move |s| s.setze_suchbereich(&n, Some(b)));
-                                    },
-                                    {t!("Suchbereich vorschlagen", "Propose search range")}
-                                }
+            if let Some(m) = &modell {
+                p { class: "leise klein-text", {t!(format!("Modellbereich {m}"), format!("model range {m}"))} }
+            }
+            match geprueft {
+                Err(m) => rsx! {
+                    p { class: "fehler-satz klein-text", {m.satz(&info.name)}
+                        if let Some(b) = vorschlag {
+                            button {
+                                r#type: "button",
+                                class: "klein",
+                                title: "{format::kurz(b.unten)} … {format::kurz(b.oben)}",
+                                onclick: move |_| {
+                                    let n = n3.clone();
+                                    lage.aendere(move |s| s.setze_suchbereich(&n, Some(b)));
+                                },
+                                {t!("Suchbereich vorschlagen", "Propose search range")}
                             }
                         }
-                    },
-                    Some(Ok(Some(_))) => rsx! {
-                        p { class: "leise klein-text", {t!("Teils außerhalb des Modellbereichs; gesucht wird im Schnitt.", "Partly outside the model range; the search stays in the overlap.")} }
-                    },
-                    Some(Ok(None)) | None => rsx! {},
-                }
-                if let Some(f) = &suchfehler {
-                    p { class: "fehler-satz klein-text", "{f}" }
-                }
+                    }
+                },
+                Ok(Some(_)) => rsx! {
+                    p { class: "leise klein-text", {t!("Teils außerhalb des Modellbereichs; gesucht wird im Schnitt.", "Partly outside the model range; the search stays in the overlap.")} }
+                },
+                Ok(None) => rsx! {},
+            }
+            if let Some(f) = &suchfehler {
+                p { class: "fehler-satz klein-text", "{f}" }
             }
         }
     }
@@ -369,7 +226,7 @@ fn Optimierzeile(info: GroesseInfo, wert: Option<f64>, optimiert: Option<Optimie
 
 /// Liste der Auslegungsfälle mit Eingabe und Punkten als Auslegungsfall.
 #[component]
-fn Auslegungsfaelle(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
+pub fn Auslegungsfaelle(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
     let lage = Fragelage::hole();
     let mut name = use_signal(String::new);
     let mut werte = use_signal(String::new);
@@ -399,7 +256,6 @@ fn Auslegungsfaelle(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
         })
         .collect();
     rsx! {
-        p { class: "unterkopf", {t!("Auslegungsfälle", "Design cases")} }
         p { class: "leise klein-text",
             {t!("Der Arbeitspunkt ist der erste; jeder weitere ändert bekannte, nicht optimierte Größen. Die Nachweise gelten in allen.", "The working point is the first; each further one changes known, non-optimised quantities. The checks hold in all of them.")}
         }
@@ -473,19 +329,28 @@ fn Auslegungsfaelle(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element {
     }
 }
 
-/// Der Knopf „Bestes suchen“ mit dem, was noch fehlt.
+/// Ob irgendetwas die Rolle „optimieren“ hat oder ein Ziel gesetzt ist: dann steht über der
+/// Antwort die Suchleiste.
+#[must_use]
+pub fn sucht_bestes(s: &Fragestand) -> bool {
+    !s.vorgabe.optimiert.is_empty() || s.frage.achsen.iter().any(|a| a.suche)
+}
+
+/// Die Leiste über der Antwort: der Knopf „Bestes suchen“ mit dem, was kommt, und dem, was
+/// noch fehlt.
 #[component]
-fn Suchknopf(stand: Fragestand, groessen: Vec<GroesseInfo>) -> Element {
+pub fn Suchleiste(stand: Fragestand) -> Element {
     let lage = Fragelage::hole();
     let b = lage.zustand().bestes;
-    let fehlt = vorgabe::was_fehlt(&stand, &groessen);
+    let infos = (lage.zustand().infos)();
+    let fehlt = vorgabe::was_fehlt(&stand, &infos);
     let ueber_bereich = !stand.frage.bereiche.is_empty();
     // Mit einer diskreten Achse unter `optimize` sucht die Variantentabelle in der Mitte
     // (über `VariantenAnfrage`); der Weg über `BestesAnfrage` bleibt für Fragen ohne Achsen.
     if stand.frage.achsen.iter().any(|a| a.suche) {
         return rsx! {
             p { class: "leise klein-text",
-                {t!("Die Frage hat diskrete Achsen: Die Variantentabelle in der Mitte sucht je Kombination das Beste mit diesem Ziel und diesen optimierten Größen.", "The question has discrete axes: the variant table in the middle searches the best for each combination with this goal and these optimised quantities.")}
+                {t!("Die Frage hat diskrete Achsen: Die Variantentabelle sucht je Kombination das Beste mit diesem Ziel und diesen optimierten Größen.", "The question has discrete axes: the variant table searches the best for each combination with this goal and these optimised quantities.")}
             }
         };
     }
@@ -505,13 +370,15 @@ fn Suchknopf(stand: Fragestand, groessen: Vec<GroesseInfo>) -> Element {
                 },
                 if laeuft { {t!("Suche läuft …", "Searching …")} } else { {t!("Bestes suchen", "Search best")} }
             }
-        }
-        if ueber_bereich {
-            p { class: "leise klein-text",
-                {t!("Die Frage läuft über einen Bereich; die Suche braucht einen festen Wert jeder bekannten Größe. Erst „über Bereich“ zurück auf „bekannt“ stellen.", "The question runs over a range; the search needs a fixed value of every known quantity. First set “over range” back to “known”.")}
+            if ueber_bereich {
+                span { class: "leise klein-text",
+                    {t!("Die Frage läuft über einen Bereich; die Suche braucht einen festen Wert jeder bekannten Größe.", "The question runs over a range; the search needs a fixed value of every known quantity.")}
+                }
+            } else if !fehlt.is_empty() {
+                span { class: "leise klein-text", {t!(format!("Es fehlt: {}", fehlt.join(", ")), format!("Missing: {}", fehlt.join(", ")))} }
+            } else {
+                span { class: "leise klein-text", {t!("Sucht die Werte der optimierten Größen mit dem Ziel; alle Nachweise gelten in allen Fällen.", "Searches the values of the optimised quantities for the goal; all checks hold in all cases.")} }
             }
-        } else if !fehlt.is_empty() {
-            p { class: "leise klein-text", {t!(format!("Es fehlt: {}", fehlt.join(", ")), format!("Missing: {}", fehlt.join(", ")))} }
         }
     }
 }

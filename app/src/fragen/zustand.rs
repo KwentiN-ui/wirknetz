@@ -30,8 +30,9 @@ pub enum Rollenwahl {
     /// Bekannt, streut aber von … bis … (`uncertain`): Die Antwort zeigt, wie weit sie sich
     /// dadurch bewegt (Unschärfe-Band); gerechnet wird am Wert.
     Streut,
-    /// Nur Größen mit Wertemenge (`integer`, `from …`): Der beste Wert wird gesucht
-    /// (`optimize`, Achse der Variantentabelle). „Bereich“ macht sie bei ihnen ebenfalls zur
+    /// Der beste Wert wird gesucht (`optimize`): bei einer Größe mit Wertemenge (`integer`,
+    /// `from …`) als Achse der Variantentabelle, bei einer stetigen als Größe der Suche nach
+    /// dem Besten mit Suchbereich. „Bereich“ macht eine Größe mit Wertemenge ebenfalls zur
     /// Achse (`range`), statt stetig zu laufen.
     Optimieren,
 }
@@ -48,12 +49,10 @@ impl Rollenwahl {
         Self::Frei,
     ];
 
-    /// Ob die Wahl einer Größe mit dieser Wertemenge offensteht: „optimieren“ nur mit
-    /// Wertemenge (stetig optimiert man unter „Bestes“), „streut“ nur stetig.
+    /// Ob die Wahl einer Größe mit dieser Wertemenge offensteht: „streut“ nur stetig.
     #[must_use]
     pub fn passt_zu(self, diskret: bool) -> bool {
         match self {
-            Self::Optimieren => diskret,
             Self::Streut => !diskret,
             _ => true,
         }
@@ -128,8 +127,8 @@ impl Rollenwahl {
                 "Free: neither given nor sought. The solver determines it if needed but does not show it as a result."
             ),
             Self::Optimieren => t!(
-                "Optimieren: Jeder erlaubte Wert wird probiert, die Variantentabelle in der Mitte zeigt den besten (mit dem Ziel aus „Bestes“, ohne Ziel den ersten passenden).",
-                "Optimize: every allowed value is tried; the variant table in the middle shows the best (with the goal from “Best”, without a goal the first fitting one)."
+                "Optimieren: Der beste Wert wird gesucht, sobald du „Bestes suchen“ drückst: bei einer stetigen Größe im Suchbereich von … bis … (leer: Bereich im Modell), sonst über jeden erlaubten Wert. Das Ziel steht oben („Ziel“), die Nachweise gelten in allen Auslegungsfällen; ohne Ziel gilt die erste Zeile, die alles erfüllt. Nichts ändert sich, bis du den Vorschlag als Arbeitspunkt übernimmst.",
+                "Optimize: the best value is searched when you press “Search best”: for a continuous quantity within the search range from … to … (empty: the model range), otherwise over every allowed value. The goal is set at the top (“Goal”), the checks hold in all design cases; without a goal the first row that meets everything counts. Nothing changes until you take the proposal as the working point."
             ),
         }
     }
@@ -300,6 +299,7 @@ impl Fragestand {
         let bereich = self.frage.bereiche.iter().any(|b| &b.groesse == g);
         let streut = self.frage.streuung(g).is_some();
         Some(match Rollenwahl::von(&e.rolle) {
+            Rollenwahl::Bekannt if self.optimiert(g).is_some() => Rollenwahl::Optimieren,
             Rollenwahl::Bekannt if bereich => Rollenwahl::Bereich,
             Rollenwahl::Bekannt if streut => Rollenwahl::Streut,
             Rollenwahl::Bekannt if self.ist_konstant(g) => Rollenwahl::Konstant,
@@ -406,6 +406,9 @@ impl Fragestand {
         self.frage.streuungen.retain(|b| &b.groesse != g);
         self.frage.konstanten.retain(|k| k != g);
         self.frage.achsen.retain(|a| a.name() != g.als_str());
+        if matches!(wahl, Rollenwahl::Gesucht | Rollenwahl::Frei) {
+            self.optimiere(g, false, None);
+        }
         let spanne = || {
             alt.clone().unwrap_or_else(|| Bereichsangabe {
                 groesse: g.clone(),
@@ -444,6 +447,28 @@ impl Fragestand {
         if let (Some((von, bis)), Rollenwahl::Bereich | Rollenwahl::Optimieren) = (alt, wahl) {
             self.setze_achsengrenze(g, false, von);
             self.setze_achsengrenze(g, true, bis);
+        }
+    }
+
+    /// Die Rolle einer stetigen Größe: „optimieren“ nimmt sie mit ihrem Suchbereich in die
+    /// Suche nach dem Besten (ihr Wert bleibt der Startwert); jede andere Rolle nimmt sie
+    /// wieder heraus.
+    pub fn setze_stetige_rolle(
+        &mut self,
+        g: &GroesseName,
+        wahl: Rollenwahl,
+        vorschlag: Option<String>,
+    ) {
+        let suchbereich = self.optimiert(g).and_then(|o| o.suchbereich);
+        match wahl {
+            Rollenwahl::Optimieren => {
+                self.setze_rolle(g, Rollenwahl::Bekannt, vorschlag);
+                self.optimiere(g, true, suchbereich);
+            }
+            w => {
+                self.setze_rolle(g, w, vorschlag);
+                self.optimiere(g, false, None);
+            }
         }
     }
 
@@ -975,7 +1000,38 @@ mod tests {
             s.eintrag(&g("n")).map(|e| &e.rolle),
             Some(&Rolle::Bekannt("2".into()))
         );
-        assert!(Rollenwahl::Optimieren.passt_zu(true) && !Rollenwahl::Optimieren.passt_zu(false));
+        assert!(Rollenwahl::Optimieren.passt_zu(true) && Rollenwahl::Optimieren.passt_zu(false));
+    }
+
+    #[test]
+    fn stetige_groesse_optimieren_schreibt_die_vorgabe() {
+        let mut s = stand();
+        s.nimm_auf(g("h"), Rolle::Bekannt("1".into()));
+        s.setze_stetige_rolle(&g("h"), Rollenwahl::Optimieren, None);
+        assert_eq!(s.wahl(&g("h")), Some(Rollenwahl::Optimieren));
+        assert!(s.frage.achsen.is_empty(), "stetig: keine Achse");
+        s.setze_suchbereich(
+            &g("h"),
+            Some(protokoll::Bereich {
+                unten: 0.8,
+                oben: 1.5,
+            }),
+        );
+        assert!(
+            s.paare()
+                .iter()
+                .any(|(k, w)| k == "variiert" && w.starts_with('h')),
+            "{:?}",
+            s.paare()
+        );
+        // Wechsel auf Bereich nimmt sie aus der Suche, behält aber den Suchbereich nicht.
+        s.setze_stetige_rolle(&g("h"), Rollenwahl::Bereich, None);
+        assert_eq!(s.wahl(&g("h")), Some(Rollenwahl::Bereich));
+        assert!(s.vorgabe.optimiert.is_empty());
+        // Gesucht nimmt sie ebenfalls heraus, auch ohne den stetigen Weg.
+        s.setze_stetige_rolle(&g("h"), Rollenwahl::Optimieren, None);
+        s.setze_rolle(&g("h"), Rollenwahl::Gesucht, None);
+        assert!(s.vorgabe.optimiert.is_empty());
     }
 
     #[test]

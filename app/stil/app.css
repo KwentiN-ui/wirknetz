@@ -324,7 +324,10 @@ input.grenzfeld.falsch { border-color: var(--fehler); }
 input.schmal { width: 5rem; min-width: 0; }
 .klein-text { font-size: 12px; margin: 0.15rem 0; }
 .fehler-satz { color: var(--fehler); }
-.ziel select.breit { flex: 1; min-width: 0; }
+.ziel select.breit, .ziel input.breit { flex: 1; min-width: 0; }
+.zeile.ziel { align-items: center; margin: 0.2rem 0 0.4rem; }
+.zielmarke { color: var(--akzent); }
+.zeile.suchen { align-items: center; flex-wrap: wrap; margin: 0 0 0.5rem; }
 .vorschlag-oben { border: 1px solid var(--linie); border-radius: var(--r); padding: 0.4rem 0.75rem 0.6rem; margin: 0 0 0.75rem; background: var(--grund-2); }
 .vorschlag-oben h3 { margin: 0; flex: 1; }
 .vorschlag-oben .rechnet { color: var(--akzent); font-size: 12px; }
