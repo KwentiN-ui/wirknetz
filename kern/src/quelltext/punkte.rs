@@ -310,6 +310,36 @@ impl Quelltext {
         funde
     }
 
+    /// Name und Paare `(Name, Wert als Text)` des Punkts `punkt` (ohne Namen: der erste
+    /// Punkt des Texts), in der Reihenfolge der Zeile; `None` ohne solchen Punkt oder wenn
+    /// seine Zeile unlesbar ist.
+    #[must_use]
+    pub fn punktpaare(&self, punkt: Option<&str>) -> Option<(String, Vec<(String, String)>)> {
+        let stueck = self.stuecke.iter().find(|s| {
+            s.schluessel().is_some_and(|k| {
+                k.art == Elementart::Punkt
+                    && k.baustein.is_none()
+                    && punkt.is_none_or(|p| k.name == gefaltet(p.trim()))
+            })
+        })?;
+        let zeile = Punktzeile::lies(&stueck.text)?;
+        let teil = |(von, bis): (usize, usize)| stueck.text.get(von..bis).unwrap_or_default();
+        let paare = zeile
+            .paare
+            .iter()
+            .map(|p| {
+                let ganz = teil(p.ganz);
+                let name = ganz.split_once('=').map_or(ganz, |(n, _)| n).trim();
+                (name.to_owned(), teil(p.wert).to_owned())
+            })
+            .collect();
+        let name = stueck
+            .schluessel()
+            .map(|k| k.name.clone())
+            .unwrap_or_default();
+        Some((name, paare))
+    }
+
     /// Wendet `aenderungen` der Reihe nach auf den Punkt `point` an und gibt seinen Platz,
     /// siehe [`crate::quelltext`] und [`Punktaenderung`]. Nur die Zeile des Punkts ändert
     /// sich, alle anderen Paare bleiben zeichengenau. Kein Lesen des Modells, linear in der

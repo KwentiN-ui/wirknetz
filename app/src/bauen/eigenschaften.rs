@@ -364,6 +364,14 @@ fn Mehrfach(karte: Karte, gewaehlt: Vec<Gewaehlt>) -> Element {
                     onclick: move |_| { let _ = crate::ebene::aktion::zu_baustein(fenster); },
                     {t!("Zu Baustein machen …", "Make component …")}
                 }
+                if k > 0 {
+                    " "
+                    button { r#type: "button",
+                        title: t!("Die gewählten Größen werden Spalten einer Variantentabelle; ihre Werte im Punkt werden die erste Zeile, und der Punkt wählt sie.", "The selected quantities become columns of a variant table; their values in the point become the first row, and the point picks it."),
+                        onclick: move |_| crate::ebene::aktion::zu_parametersatz(fenster),
+                        {t!(format!("{k} Größen zu Parametersatz machen"), format!("Make {k} quantities a parameter set"))}
+                    }
+                }
             }
             button { r#type: "button", class: "entfernen",
                 onclick: move |_| { let _ = crate::ebene::aktion::loeschen(fenster); },

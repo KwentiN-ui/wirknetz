@@ -50,6 +50,7 @@ pub mod kurzreferenz;
 mod lauf;
 mod projekt;
 mod rechengang;
+mod tabellen;
 mod teilform;
 mod varianten;
 mod verlauf;
@@ -115,9 +116,9 @@ pub use fall::{
 };
 pub use fehler::{Betroffen, Fehlt, FrageFehler, Kennung};
 pub use frage::{
-    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, Frage, KONSTANT, Rolle, SPANNE, STREUT,
-    SuchAnfrage, dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung,
-    zusatz_name,
+    ACHSENZEILE, BEREICH_SCHLUESSEL, BEREICHSGROESSE, BEREICHSTABELLE, Bereichsangabe, Eintrag,
+    Frage, Frageachse, KONSTANT, Rolle, SPANNE, STREUT, SUCHGROESSE, SUCHTABELLE, SuchAnfrage,
+    dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 pub use frueh::{
     Fruehergebnis, Kennzeichnung, NichtBewertet, OhneZahl, Tendenz, Tendenzzeile, Wissensform,
@@ -150,10 +151,14 @@ pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, Grund, Gueltigkeit, Naeherung, Paar, RechengangAnfrage,
     RechengangAntwort, Schritt, Term,
 };
+pub use tabellen::{
+    Spaltenart, Spaltenwahl, Tabellenreihe, Variantenanfrage, Variantenliste, Variantenspalte,
+    Variantentabelle, Variantenzelle,
+};
 pub use teilform::{Teilauswahl, Teilfeld, Teilform, TeilformAnfrage, Teilnachweis};
 pub use varianten::{
     Achsenangabe, Achsenwert, VariantenAnfrage, Variantenachse, Variantenantwort,
-    Variantenergebnis, Variantennachweis, Variantenzeile,
+    Variantenergebnis, Variantennachweis, Variantenumfang, Variantenzeile,
 };
 pub use verlauf::{
     AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,

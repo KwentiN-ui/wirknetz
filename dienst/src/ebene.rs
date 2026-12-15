@@ -467,11 +467,49 @@ fn zeilen(f: &Fundort) -> Zeilen {
     }
 }
 
-fn auswahl_hoehe(zeilen: usize, katalog: bool) -> f64 {
+/// Höhe einer Auswahl im Bild: eine Variantentabelle zeigt Name, Zeile am Punkt und
+/// Spalten in drei Zeilen, nicht ihre ganze Tabelle (die zeigt der Reiter Varianten).
+fn auswahl_hoehe(katalog: bool) -> f64 {
     if katalog {
-        (to_f64(zeilen.min(KATALOG_ZEILEN_BILD) + 2) * KATALOG_ZEILE).max(GROESSE.1)
+        (3.6 * KATALOG_ZEILE).max(GROESSE.1)
     } else {
         GROESSE.1
+    }
+}
+
+/// Trägt in die Auswahlen der Lage die Zeile ein, die der Punkt wählt (ohne Namen: der
+/// erste Punkt der Datei; ein leerer Name ebenso).
+fn zeilen_am_punkt(
+    modell: &Modell,
+    punkt: Option<&protokoll::PunktName>,
+    inhalt: &mut Ebeneninhalt,
+) {
+    let Ebeneninhalt::Lage(lage) = inhalt else {
+        return;
+    };
+    let gefunden = match punkt {
+        Some(p) if !p.als_str().is_empty() => {
+            modell.punkte().iter().find(|x| x.name() == p.als_str())
+        }
+        _ => modell.punkte().first(),
+    };
+    let Some(punkt) = gefunden else {
+        return;
+    };
+    for &(a, zeile) in punkt.wahlen() {
+        let Some(auswahl) = modell.auswahl(a) else {
+            continue;
+        };
+        let Some(name) = auswahl.zeilenname(zeile) else {
+            continue;
+        };
+        for k in &mut lage.knoten {
+            if let Ebenenelement::Auswahl(info) = &mut k.element
+                && info.name.als_str() == auswahl.name()
+            {
+                info.am_punkt = Some(protokoll::ZeilenName::neu(name));
+            }
+        }
     }
 }
 
@@ -520,7 +558,7 @@ fn zeichne<E: Ebene>(
         let Some(mut info) = auswahl_info(netz, a) else {
             continue;
         };
-        let hoehe = auswahl_hoehe(info.zeilen.gesamt(), info.katalog.is_some());
+        let hoehe = auswahl_hoehe(info.katalog.is_some());
         if let Some(k) = info.katalog.as_mut() {
             k.zeilen = protokoll::Liste::begrenzt(
                 k.zeilen
@@ -1669,6 +1707,10 @@ impl Bestand {
                         vec![v]
                     })
                 });
+                let mut inhalt = inhalt;
+                if anfrage.frage.is_none() {
+                    zeilen_am_punkt(modell, anfrage.punkt.as_ref(), &mut inhalt);
+                }
                 let am_punkt = match (&anfrage.frage, &anfrage.punkt) {
                     (None, Some(p)) => self.kurzstatus(
                         &anfrage.datei.modell(),
@@ -2144,7 +2186,7 @@ fn bausteine_der_datei(datei: &DateiPfad, modell: &Modell) -> Vec<BausteinName> 
 
 /// Die Datei mit der Nummer `nummer` beim Lesen von `gelesen`: diese selbst oder eine
 /// genutzte, als Pfad im Modellordner.
-fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiPfad {
+pub(crate) fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiPfad {
     if nummer == wirknetz_kern::textstelle::Datei::HAUPT.nummer() {
         return gelesen.clone();
     }

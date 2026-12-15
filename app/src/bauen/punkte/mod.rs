@@ -4,7 +4,6 @@
 //! Punkt nennt die Größe nicht. Darunter stehen die Kataloge als Tabellen.
 
 pub mod hilfe;
-pub mod katalog;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -306,15 +305,6 @@ fn Gittertabelle(
         });
     }
     let leer = gitter.punkte.is_empty();
-    let groessen_oben: Vec<String> = gitter
-        .zeilen
-        .iter()
-        .filter_map(|z| match &z.art {
-            Gitterart::Groesse(g) if z.gruppe.is_empty() => Some(g.name.to_string()),
-            _ => None,
-        })
-        .collect();
-    let erster_punkt = gitter.punkte.first().map(|p| p.name.clone());
     rsx! {
         div { class: "punkte-inhalt",
             if let Some(t) = altstand(&gitter) {
@@ -378,10 +368,11 @@ fn Gittertabelle(
                     }
                 }
             }
-            for k in gitter.kataloge.iter() {
-                katalog::Katalogtabelle { key: "{k.auswahl.name}", datei: datei.clone(), katalog: k.clone(), erster_punkt: erster_punkt.clone(), groessen: groessen_oben.clone() }
+            p { class: "leise punkte-rand",
+                {t!("Die Variantentabellen (Werkstoffe, Normteile, Formen) stehen im Reiter Varianten; hier wählt jeder Punkt seine Zeile.", "The variant tables (materials, standard parts, shapes) are in the Variants tab; here each point picks its row.")}
+                " "
+                button { r#type: "button", class: "leise", onclick: move |_| crate::code::wechsle(fenster, crate::code::Mittelansicht::Varianten), {t!("zu den Varianten", "to the variants")} }
             }
-            katalog::KatalogNeu { datei: datei.clone() }
         }
     }
 }

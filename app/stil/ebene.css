@@ -47,6 +47,7 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg .auswahl.katalog text { font-size: 10px; }
 .ebene-svg .auswahl.katalog text.titel { font-size: 12px; font-weight: 600; }
 .ebene-svg .auswahl.katalog text.kopf, .ebene-svg .auswahl.katalog text.rest { fill: var(--leise); }
+.ebene-svg .auswahl.katalog text.wahl { font-size: 12px; font-family: var(--mono); fill: var(--akzent-dunkel); font-weight: 600; }
 .ebene-svg .auswahl.katalog line, .bild .auswahl line { stroke: var(--lila); stroke-width: 0.8; }
 
 .ebene-svg .knoten.teil rect { fill: var(--flaeche); stroke: var(--leise); stroke-width: 1.5; }

@@ -163,3 +163,51 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .teilform-knoepfe button.klein { min-height: 22px; font-size: 12px; }
 .eigenschaft-feld.artanschluss-neu { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; margin-top: 0.6rem; }
 .kantenenden button.link { background: none; border: none; padding: 0; color: var(--akzent); text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; }
+
+/* Reiter Varianten (V2) */
+.varianten { display: flex; flex-direction: column; gap: 1.1rem; padding: 0.8rem 1rem 2rem; overflow: auto; height: 100%; box-sizing: border-box; outline: none; }
+.varianten-kopf { display: flex; gap: 0.8rem; align-items: flex-start; justify-content: space-between; }
+.varianten-kopf p { margin: 0; max-width: 60rem; }
+.variante { display: flex; flex-direction: column; gap: 0.35rem; scroll-margin-top: 0.5rem; }
+.variante-kopf { display: flex; align-items: baseline; gap: 0.35rem; flex-wrap: wrap; }
+.variante-kopf h3 { margin: 0; font-size: 15px; }
+.variante-kopf .dehnen { flex: 1; }
+.variante-zeichen { color: var(--leise); }
+.variante-punkt { font-size: 12px; padding: 0 0.4rem; border-radius: var(--r-klein); background: var(--akzent-leise); color: var(--akzent-dunkel); }
+.variante-rahmen { align-self: flex-start; max-width: 100%; }
+.variante-tabelle th.variante-spalte { font-weight: 600; }
+.variante-tabelle th.variante-spalte.unbekannt code { color: var(--fehler); }
+.variante-tabelle th.variante-spalte code { font-family: var(--mono); }
+.variante-einheit { font-family: var(--mono); font-weight: 400; color: var(--leise); cursor: default; }
+.variante-einheit.eigen { color: var(--text); }
+.variante-tabelle tr.variante-zeile { height: 30px; }
+.variante-tabelle tr.luecke td, .variante-tabelle tr.luecke { padding: 0; border: 0; }
+.variante-tabelle tr.am-punkt > th, .variante-tabelle tr.am-punkt > td { background: var(--akzent-hauch); }
+.variante-tabelle tr.drueber > th, .variante-tabelle tr.drueber > td { box-shadow: inset 0 2px 0 var(--akzent); }
+.variante-tabelle th.katalog-name { cursor: grab; }
+.variante-tabelle th.katalog-name .griff { color: var(--blass); margin-right: 0.3rem; font-size: 11px; }
+.variante-zelle { font-family: var(--mono); font-size: 12px; min-width: 4.5rem; cursor: cell; }
+.variante-zelle.zahl { text-align: right; }
+.variante-zelle.formel { color: var(--akzent-dunkel); }
+.variante-zelle.wahl { background: var(--warn-grund); }
+.variante-zelle.wahl select { font: inherit; background: transparent; border: 0; color: var(--text); }
+.variante-zelle.markiert { box-shadow: inset 0 0 0 2px var(--akzent); }
+.variante-zelle.fehler { background: var(--fehler-grund); }
+.variante-zelle .zelle-fehler { color: var(--fehler); }
+.variante-zelle.bearbeitet { padding: 0; min-width: 12rem; }
+.variante-zelle.bearbeitet input { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 12px; }
+.variante-braucht { font-family: var(--mono); font-size: 12px; }
+.variante-umbenennen, .variante-einheit-feld { max-width: 9rem; font-family: var(--mono); }
+.variante-einfuegen { display: flex; flex-direction: column; gap: 0.35rem; max-width: 48rem; }
+.variante-einfuegen textarea { font-family: var(--mono); font-size: 12px; background: var(--grund); color: var(--text); border: 1px solid var(--linie); border-radius: var(--r-klein); }
+.variante-rahmen { overflow-x: auto; }
+.variante-tabelle th.variante-spalte { vertical-align: bottom; }
+.variante-tabelle .spalte-beschreibung { font-weight: 400; font-size: 11px; color: var(--leise); max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+.variante-tabelle .spalte-name { display: flex; align-items: baseline; gap: 0.1rem; }
+.variante-tabelle button.entfernen { border: 0; background: transparent; color: var(--blass); min-height: 18px; padding: 0 0.25rem; font-size: 12px; }
+.variante-tabelle button.entfernen:hover { color: var(--fehler); }
+.variante-tabelle td.katalog-knoepfe button { min-height: 20px; padding: 0 0.3rem; font-size: 11px; }
+.varianten-kopf button { white-space: nowrap; }
+.varianten.ziehen, .varianten.ziehen * { cursor: grabbing !important; user-select: none; }
+.variante-tabelle th.katalog-name { user-select: none; }
+.varianten-hilfe { margin-left: auto; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 1px solid var(--linie); color: var(--leise); font-size: 12px; cursor: help; }

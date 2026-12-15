@@ -150,6 +150,7 @@ pub(crate) fn auswahl_info<E: Ebene>(modell: &Modell<E>, id: AuswahlId<E>) -> Op
         name: AuswahlName::neu(auswahl.name()),
         zeilen: Liste::aus(auswahl.zeilen().iter().map(ZeilenName::neu)),
         katalog,
+        am_punkt: None,
     })
 }
 

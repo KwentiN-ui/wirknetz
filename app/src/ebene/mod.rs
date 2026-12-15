@@ -1184,6 +1184,10 @@ fn Lagebild(
                 Some(Ebenenelement::Werkzeug(w)) => {
                     crate::werkzeuge::oeffne(fenster, w.art, w.name.clone());
                 }
+                // Eine Variantentabelle öffnet sich im Reiter Varianten.
+                Some(Ebenenelement::Auswahl(a)) => {
+                    crate::bauen::varianten::zeige_tabelle(fenster, a.name.als_str());
+                }
                 _ => {}
             }
         }

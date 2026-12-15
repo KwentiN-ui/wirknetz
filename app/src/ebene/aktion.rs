@@ -214,6 +214,59 @@ pub fn loeschen(fenster: Fensterzustand) -> bool {
     true
 }
 
+/// Die gewählten Größen, für „Zu Parametersatz machen“.
+#[must_use]
+pub fn gewaehlte_groessen(fenster: &Fensterzustand) -> Vec<String> {
+    fenster
+        .auswahl
+        .peek()
+        .elemente()
+        .iter()
+        .filter_map(|g| match g {
+            Gewaehlt::Groesse(n) => Some(n.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Macht die gewählten Größen zu einem Parametersatz: eine Variantentabelle mit ihnen als
+/// Spalten und den Werten des gezeigten Punkts als erster Zeile; der Punkt wählt sie dann.
+/// Danach zeigt der Reiter Varianten die neue Tabelle.
+pub fn zu_parametersatz(fenster: Fensterzustand) {
+    let Some(b) = gezeigt(&fenster) else {
+        return;
+    };
+    let groessen = gewaehlte_groessen(&fenster);
+    if groessen.is_empty() {
+        let mut a = fenster.aendern;
+        a.with_mut(|a| {
+            a.melde(
+                t!(
+                    "Erst die Größen wählen, die zusammen einen Satz bilden (Umschalt+Klick wählt dazu).",
+                    "First select the quantities that form a set together (Shift+click adds)."
+                ),
+                false,
+            );
+        });
+        return;
+    }
+    let punkt = fenster.ebene.peek().punkt.as_ref().map(ToString::to_string);
+    aendern::fuehre(
+        fenster,
+        ziel(&b.0),
+        Befehl::Katalog(Katalogaenderung::Parametersatz {
+            name: String::new(),
+            groessen,
+            punkt,
+        }),
+        t!(
+            "Parametersatz angelegt: Der Punkt wählt jetzt seine Zeile (Strg+Z holt es zurück)",
+            "Parameter set created: the point now picks its row (Ctrl+Z brings it back)"
+        ),
+    );
+    crate::code::wechsle(fenster, crate::code::Mittelansicht::Varianten);
+}
+
 /// Macht das Gewählte zu einem Baustein, nach einer Vorschau.
 #[must_use]
 pub fn zu_baustein(fenster: Fensterzustand) -> bool {

@@ -20,6 +20,36 @@ use crate::frage::{Uebersetzer, Vorbereitet, rechen_fehler, struktur_fehler};
 pub const FRIST_VARIANTEN: Duration = Duration::from_secs(20);
 
 impl Bestand {
+    /// Wie viele Kombinationen die Anfrage hat, ohne zu rechnen (Hinweis vor dem Rechnen).
+    ///
+    /// # Errors
+    /// Unbekanntes Modell, eine Achse, die sich nicht bilden lässt.
+    pub fn variantenumfang(
+        &self,
+        anfrage: &VariantenAnfrage,
+    ) -> Result<protokoll::Variantenumfang, FrageFehler> {
+        let geladen = self.geladen(&anfrage.frage.modell)?;
+        let modell = geladen.modell();
+        let achsen = anfrage
+            .achsen
+            .iter()
+            .map(|a| achse(modell, a).map(|a| (a.name().to_owned(), a.len())))
+            .collect::<Result<Vec<_>, _>>()?;
+        let kombinationen = achsen
+            .iter()
+            .fold(1_usize, |p, (_, n)| p.saturating_mul(*n));
+        let grenze = if anfrage.suche.is_some() {
+            wirknetz_kern::GRENZE_AUFZAEHLEN
+        } else {
+            wirknetz_kern::GRENZE_VARIANTEN
+        };
+        Ok(protokoll::Variantenumfang {
+            achsen,
+            kombinationen,
+            grenze,
+        })
+    }
+
     /// Die Frage über die Achsen der Anfrage, höchstens [`FRIST_VARIANTEN`] lang.
     ///
     /// # Errors
@@ -33,14 +63,29 @@ impl Bestand {
     ///
     /// # Errors
     /// Wie [`Bestand::varianten`].
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Anfrage übersetzen, rechnen, Antwort übersetzen"
-    )]
     pub fn varianten_mit_frist(
         &self,
         anfrage: &VariantenAnfrage,
         frist: Duration,
+    ) -> Result<Variantenantwort, FrageFehler> {
+        self.varianten_mit(anfrage, frist, &mut |_, _| true)
+    }
+
+    /// Wie [`Bestand::varianten_mit_frist`], dazu nach jedem Schritt `melde(fertig, alle)`;
+    /// gibt es `false`, hört die Suche auf und die Liste bis dahin kommt als abgebrochen
+    /// (für Fortschritt und „Abbrechen“ in der Oberfläche).
+    ///
+    /// # Errors
+    /// Wie [`Bestand::varianten`].
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Anfrage übersetzen, rechnen, Antwort übersetzen"
+    )]
+    pub fn varianten_mit(
+        &self,
+        anfrage: &VariantenAnfrage,
+        frist: Duration,
+        melde: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Variantenantwort, FrageFehler> {
         let beginn = Instant::now();
         let geladen = self.geladen(&anfrage.frage.modell)?;
@@ -156,6 +201,9 @@ impl Bestand {
             .map_err(|f| rechnen(&f.to_string()))?;
         while !suche.ist_fertig() && beginn.elapsed() < frist {
             suche.schritt();
+            if !melde(suche.fertig(), suche.kombinationen()) {
+                break;
+            }
         }
         let liste = suche.abbrechen();
         let mut t = Uebersetzer::neu(geladen, &geprueft);

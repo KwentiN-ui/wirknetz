@@ -161,6 +161,7 @@ pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
         }
     } else {
         let n = fenster.auswahl.read().elemente().len();
+        let groessen = aktion::gewaehlte_groessen(&fenster).len();
         rsx! {
             button { r#type: "button",
                 onclick: move |_| { zu(); let _ = aktion::loeschen(fenster); },
@@ -171,6 +172,13 @@ pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
                 onclick: move |_| { zu(); let _ = aktion::zu_baustein(fenster); },
                 span { {t!("Zu Baustein machen …", "Make component …")} }
                 kbd { {t!("Strg+G", "Ctrl+G")} }
+            }
+            if groessen > 0 {
+                button { r#type: "button",
+                    title: t!("Die gewählten Größen werden Spalten einer Variantentabelle; ihre Werte im Punkt werden die erste Zeile.", "The selected quantities become columns of a variant table; their values in the point become the first row."),
+                    onclick: move |_| { zu(); aktion::zu_parametersatz(fenster); },
+                    span { {t!("Zu Parametersatz machen", "Make parameter set")} }
+                }
             }
         }
     };
