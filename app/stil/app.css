@@ -429,8 +429,8 @@ input.schieber { width: 100%; margin: 0.25rem 0 0; min-height: 0; height: 16px; 
 table.einfluss { width: 100%; font-size: 13px; }
 table.einfluss th { text-align: right; }
 table.einfluss th:first-child { text-align: left; }
-table.einfluss td.eingang { max-width: 10rem; }
-table.einfluss td.zelle { text-align: right; min-width: 4.5rem; }
+table.einfluss td.eingang { max-width: 7rem; }
+table.einfluss td.zelle { text-align: right; min-width: 3.6rem; }
 table.einfluss .zahl { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px; }
 .zellbahn { display: block; height: 4px; background: var(--flaeche-2); border-radius: 2px; margin-top: 2px; overflow: hidden; }
 .zellbahn .balken { display: block; height: 100%; background: var(--blass); }
@@ -595,7 +595,9 @@ button.lauf-vorschau:hover { border-color: var(--akzent); }
 
 /* Einfluss: breite Tabellen rollen quer statt die Spalte zu sprengen. */
 .einfluss-rahmen { overflow-x: auto; max-width: 100%; }
-table.einfluss th.anteil { white-space: normal; min-width: 7rem; }
+table.einfluss th.anteil { white-space: normal; min-width: 4.5rem; text-align: left; }
+table.einfluss td.zelle.anteil { min-width: 4.5rem; }
+table.einfluss th.anteil select { max-width: 100%; }
 select.verlauf-wahl { margin-left: 0.4rem; max-width: 18rem; }
 
 /* Diskrete Wahlen, Nachbarwahl, Verlauf über alle Zeilen einer Auswahl. */
