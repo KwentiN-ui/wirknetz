@@ -821,7 +821,7 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .vt-trenner { height: 26px; display: flex; align-items: flex-end; padding: 0 0.4rem 0.15rem; font-weight: 650; color: var(--leise); border-bottom: 1px solid var(--linie); }
 .vt-zelle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vt-zelle.zahl { text-align: right; }
-.vt-zelle.grund { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-style: italic; }
+.vt-zelle.grund { font-style: italic; }
 .vt-zelle .abstand { color: var(--leise); }
 .vt-marke { color: var(--akzent); text-align: center; }
 .vt-zelle.auslastung { display: flex; align-items: center; gap: 0.3rem; }
@@ -832,3 +832,44 @@ svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
 .vt-zelle.verletzt .vt-balken { background: var(--fehler); }
 .vt-zelle.verletzt .vt-prozent { color: var(--fehler); }
 .vt-prozent { width: 2.9rem; text-align: right; }
+/* V4 Teil 2: zweizeiliger Kopf, Anheften, Grund ohne Lösung, Rand der Suche, Woran es hängt,
+   Werkzeug Varianten (Vergleich, Säulen). */
+.vt-kopf button { display: flex; flex-direction: column; align-items: stretch; line-height: 1.2; }
+.vt-kopf button.zahl { text-align: right; }
+.vt-kopf .kopf-beschreibung { font-weight: 400; color: var(--leise); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.2em; }
+.vt-kopf .kopf-zeichen { white-space: nowrap; }
+.vt-marke { display: flex; align-items: center; gap: 0.15rem; justify-content: flex-start; }
+.vt-marke .heften { background: none; border: none; padding: 0 0.1rem; min-height: 0; color: var(--leise); cursor: pointer; font-size: 11px; line-height: 1; }
+.vt-marke .heften:hover, .vt-marke .heften.an { color: var(--akzent); }
+.vt-zeile.ohne { height: 52px; }
+/* Der Grund darf über die Zahlenspalten hinaus nach rechts laufen; die Knöpfe stehen darunter. */
+.vt-zelle.grund { overflow: visible; display: flex; flex-direction: column; justify-content: center; gap: 2px; line-height: 1.25; }
+.vt-zelle.grund .grund-text { white-space: nowrap; }
+.vt-zelle.grund .grund-knoepfe { display: flex; gap: 0.3rem; white-space: nowrap; }
+.vt-zelle.grund button { font-style: normal; min-height: 0; padding: 0 0.4rem; font-size: 11px; line-height: 1.5; }
+.vt-zelle.am-rand .rand { color: var(--warnung); }
+.woran { margin: 0.2rem 0 0.4rem; font-size: 12px; }
+.woran-titel { font-weight: 650; }
+.woran ul { margin: 0.15rem 0 0; padding-left: 1.2rem; }
+.vergleich, .saeulen { margin-bottom: 1rem; }
+.vergleich-tabelle { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.vergleich-tabelle th { text-align: left; font-weight: 500; color: var(--leise); padding: 0.15rem 0.5rem 0.15rem 0; white-space: nowrap; }
+.vergleich-tabelle td { padding: 0.15rem 0.5rem; text-align: right; white-space: nowrap; border-left: 1px solid var(--linie-leise); }
+.vergleich-tabelle tr.anders td { background: var(--akzent-hauch); font-weight: 650; }
+.vergleich-tabelle tr.knoepfe td { text-align: left; vertical-align: top; }
+
+.saeulenbild { margin: 0.4rem 0 0.6rem; }
+.saeulen-titel { font-weight: 650; font-size: 12px; margin-bottom: 0.15rem; }
+.saeule { display: grid; grid-template-columns: minmax(4rem, 7rem) 1fr 4.5rem; align-items: center; gap: 0.4rem; width: 100%; background: none; border: none; padding: 0.1rem 0.2rem; min-height: 0; font: inherit; font-size: 12px; color: inherit; cursor: pointer; text-align: left; border-radius: var(--r-klein); }
+.saeule:hover:not(.leer) { background: var(--akzent-hauch); }
+.saeule.aktiv { background: var(--akzent-leise); }
+.saeule.leer { cursor: help; color: var(--leise); }
+.saeule-wert { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saeule-bahn { position: relative; height: 8px; border-radius: 4px; background: var(--flaeche-2); }
+.saeule-balken { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--steigt); }
+.saeule.aktiv .saeule-balken { background: var(--akzent); }
+.saeule.leer .saeule-bahn { background: none; border: 1px dashed var(--linie); }
+.saeule-text { text-align: right; font-variant-numeric: tabular-nums; }
+.vergleich-tabelle td.vergleich-name { text-align: right; font-weight: 650; color: inherit; padding: 0.15rem 0.5rem; border-left: 1px solid var(--linie-leise); }
+.vergleich-tabelle tr.knoepfe td { white-space: normal; }
+.vergleich-tabelle tr.knoepfe button { display: inline-block; margin: 0.15rem 0.15rem 0 0; }

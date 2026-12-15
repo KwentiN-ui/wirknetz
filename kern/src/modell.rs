@@ -3567,6 +3567,72 @@ impl Modell {
         self.werkzeuge.iter().find(|w| w.kopf.name == name)
     }
 
+    /// Je Zeile einer Tabelle die Größen der Ebene, die eine Frage mit dieser Zeile
+    /// zusätzlich kennen muss: die Größen in den Formeln der Zeile, durch Werkzeuge
+    /// (Skizzen) hindurch bis zu den Größen der Ebene aufgelöst, ohne die, die jede Zeile
+    /// braucht. Aufsteigend ohne Doppelte; für `kragarm_formen.wn` etwa Rechteck: `b`, `h`,
+    /// Kreis: `d`. Größen in Teilen zählen nicht. Leer für eine fremde Kennung.
+    #[must_use]
+    pub fn zeilen_eingaben(&self, tabelle: AuswahlId) -> Vec<Vec<GroesseId>> {
+        let je_zeile: Vec<BTreeSet<GroesseId>> = self
+            .zeilengroessen(tabelle)
+            .into_iter()
+            .map(|start| self.eingaben_von(start))
+            .collect();
+        let alle: BTreeSet<GroesseId> = je_zeile.first().map_or_else(BTreeSet::new, |erste| {
+            erste
+                .iter()
+                .copied()
+                .filter(|g| je_zeile.iter().all(|z| z.contains(g)))
+                .collect()
+        });
+        // Eine einzige Zeile braucht nichts „zusätzlich“ gegenüber anderen.
+        let alle = if je_zeile.len() > 1 {
+            alle
+        } else {
+            BTreeSet::new()
+        };
+        je_zeile
+            .into_iter()
+            .map(|z| z.difference(&alle).copied().collect())
+            .collect()
+    }
+
+    /// Die Größen der Ebene, von denen diese Größen abhängen: eine Größe der Ebene selbst,
+    /// eine Größe eines Werkzeugs über die Gleichungen des Werkzeugs.
+    fn eingaben_von(&self, start: Vec<GroesseId>) -> BTreeSet<GroesseId> {
+        let mut eingaben = BTreeSet::new();
+        let mut gesehen: BTreeSet<GroesseId> = BTreeSet::new();
+        let mut offen = start;
+        let mut werkzeuge_gesehen: BTreeSet<usize> = BTreeSet::new();
+        while let Some(g) = offen.pop() {
+            if !gesehen.insert(g) {
+                continue;
+            }
+            match self.werkzeug_je_groesse.get(&g) {
+                Some(&nr) => {
+                    if !werkzeuge_gesehen.insert(nr) {
+                        continue;
+                    }
+                    let Some(werkzeug) = self.werkzeuge.get(nr) else {
+                        continue;
+                    };
+                    for block in &werkzeug.bloecke {
+                        if let Some(b) = self.block(*block) {
+                            offen.extend(b.inhalt().ports());
+                        }
+                    }
+                }
+                None => {
+                    if self.herkunft(g).is_some_and(|h| h.pfad().is_empty()) {
+                        eingaben.insert(g);
+                    }
+                }
+            }
+        }
+        eingaben
+    }
+
     /// Das Werkzeug, zu dem eine Größe gehört (als innere Größe oder Ergebnis).
     #[must_use]
     pub fn werkzeug_von_groesse(
