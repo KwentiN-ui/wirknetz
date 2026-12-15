@@ -9,6 +9,9 @@
 //! deshalb stehen, während man durch die Zeilen klickt.
 
 pub mod tabelle;
+mod vergleich;
+
+pub use self::vergleich::Variantenwerkzeug;
 
 use dioxus::prelude::*;
 use protokoll::{
@@ -39,6 +42,9 @@ pub struct Variantenstand {
     pub nur_zulaessige: Signal<bool>,
     /// Ausgeblendete Spalten ([`Spalte::schluessel`]).
     pub verborgen: Signal<Vec<String>>,
+    /// Angeheftete Zeilen (ihre Achsenwerte) mit ihrer Datei: oben in der Tabelle und
+    /// nebeneinander im Werkzeug „Varianten“.
+    pub angeheftet: Signal<Vec<(DateiPfad, Vec<Achsenwert>)>>,
 }
 
 impl Variantenstand {
@@ -51,6 +57,39 @@ impl Variantenstand {
             sortierung: Signal::new(Sortierung::default()),
             nur_zulaessige: Signal::new(false),
             verborgen: Signal::new(Vec::new()),
+            angeheftet: Signal::new(Vec::new()),
+        }
+    }
+
+    /// Die angehefteten Zeilen der Datei `datei`, in der Reihenfolge des Anheftens.
+    #[must_use]
+    pub fn angeheftete(&self, datei: Option<&DateiPfad>) -> Vec<Vec<Achsenwert>> {
+        self.angeheftet
+            .read()
+            .iter()
+            .filter(|(d, _)| Some(d) == datei)
+            .map(|(_, w)| w.clone())
+            .collect()
+    }
+
+    /// Heftet eine Zeile an oder löst sie.
+    pub fn hefte(mut self, datei: DateiPfad, wahl: Vec<Achsenwert>) {
+        self.angeheftet.with_mut(|v| {
+            if let Some(i) = v.iter().position(|(d, w)| *d == datei && *w == wahl) {
+                v.remove(i);
+            } else {
+                v.push((datei, wahl));
+            }
+        });
+    }
+
+    /// Die gezeigte Tabelle, wenn sie zur Frage `s` gehört.
+    #[must_use]
+    pub fn gezeigt(&self, s: &Fragestand) -> Option<Variantenantwort> {
+        let jetzt = anfrage(s)?;
+        match &*self.rechnung.ergebnis.read() {
+            Abfrage::Da(Some(Ok((auftrag, a)))) if *auftrag == jetzt => Some(a.clone()),
+            _ => None,
         }
     }
 }
@@ -418,30 +457,65 @@ fn grenze_satz(u: &Variantenumfang) -> String {
 /// Ein Eintrag der gezeichneten Liste.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Eintrag {
-    /// Eine Zeile (Platz in der Antwort) mit ihrer Klasse.
-    Zeile(usize, Klasse),
+    /// Eine Zeile (Platz in der Antwort) mit ihrer Klasse; `true`: in der Gruppe der
+    /// angehefteten.
+    Zeile(usize, Klasse, bool),
     /// Überschrift einer Gruppe mit ihrer Zahl.
-    Trenner(Klasse, usize),
+    Trenner(Gruppe, usize),
+}
+
+/// Eine Gruppe der Tabelle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Gruppe {
+    /// Oben die angehefteten.
+    Angeheftet,
+    /// Eine Klasse.
+    Klasse(Klasse),
+}
+
+impl Eintrag {
+    /// Höhe in Pixeln: Zeilen ohne Lösung haben Platz für ihren Grund in zwei Zeilen.
+    fn hoehe(self) -> f64 {
+        match self {
+            Self::Zeile(_, Klasse::OhneLoesung, _) => 2.0 * ZEILE_PX,
+            Self::Zeile(..) | Self::Trenner(..) => ZEILE_PX,
+        }
+    }
 }
 
 /// Die zu zeichnenden Einträge `erste..letzte` bei `oben` Pixeln gerollt und `hoehe`
-/// Pixeln sichtbar, mit [`VORRAT`] Zeilen davor und danach.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "Pixel durch Zeilenhöhe, nicht negativ und klein"
-)]
-fn sichtbare(oben: f64, hoehe: f64, n: usize) -> (usize, usize) {
-    let erste = ((oben.max(0.0) / ZEILE_PX).floor() as usize)
-        .saturating_sub(VORRAT)
-        .min(n);
-    let letzte = (erste + (hoehe.max(0.0) / ZEILE_PX).ceil() as usize + 2 * VORRAT).min(n);
-    (erste, letzte)
+/// Pixeln sichtbar, mit [`VORRAT`] Einträgen davor und danach, und die Höhe davor und
+/// danach in Pixeln.
+fn sichtbare(eintraege: &[Eintrag], oben: f64, hoehe: f64) -> (usize, usize, f64, f64) {
+    let n = eintraege.len();
+    let mut y = 0.0;
+    let mut erste_sichtbar = n;
+    let mut letzte_sichtbar = n;
+    for (i, e) in eintraege.iter().enumerate() {
+        let h = e.hoehe();
+        if erste_sichtbar == n && y + h > oben {
+            erste_sichtbar = i;
+        }
+        if y >= oben + hoehe {
+            letzte_sichtbar = i;
+            break;
+        }
+        y += h;
+    }
+    let erste = erste_sichtbar.saturating_sub(VORRAT).min(n);
+    let letzte = (letzte_sichtbar + VORRAT).min(n);
+    let summe = |r: &[Eintrag]| r.iter().map(|e| e.hoehe()).sum::<f64>();
+    (
+        erste,
+        letzte,
+        summe(eintraege.get(..erste).unwrap_or_default()),
+        summe(eintraege.get(letzte..).unwrap_or_default()),
+    )
 }
 
 /// Spaltenbreiten des Rasters: Marke, dann je Spalte.
 fn raster(spalten: &[Spalte]) -> String {
-    let mut r = vec!["1.6rem".to_owned()];
+    let mut r = vec!["2.6rem".to_owned()];
     r.extend(spalten.iter().map(|s| {
         match s {
             Spalte::Achse(_) => "6rem",
@@ -474,23 +548,44 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
         .copied()
         .filter(|s| !verborgen_jetzt.contains(&s.schluessel(a)))
         .collect();
+    let datei = lage.offen().map(|o| o.datei);
+    let geheftet = v.angeheftete(datei.as_ref());
     let [ok, nein, ohne] = tabelle::ordnung(a, sortierung(), nur_zulaessige());
-    let mut eintraege: Vec<Eintrag> = ok
+    let mut eintraege: Vec<Eintrag> = Vec::new();
+    // Oben die angehefteten in der Reihenfolge des Anheftens.
+    let oben_geheftet: Vec<(usize, Klasse)> = geheftet
         .iter()
-        .map(|&i| Eintrag::Zeile(i, Klasse::Zulaessig))
+        .filter_map(|w| {
+            let i = a.varianten.iter().position(|z| z.wahl == *w)?;
+            Some((i, tabelle::klasse(a.varianten.get(i)?)))
+        })
         .collect();
+    if !oben_geheftet.is_empty() {
+        eintraege.push(Eintrag::Trenner(Gruppe::Angeheftet, oben_geheftet.len()));
+        eintraege.extend(
+            oben_geheftet
+                .iter()
+                .map(|&(i, k)| Eintrag::Zeile(i, k, true)),
+        );
+        eintraege.push(Eintrag::Trenner(
+            Gruppe::Klasse(Klasse::Zulaessig),
+            ok.len(),
+        ));
+    }
+    eintraege.extend(
+        ok.iter()
+            .map(|&i| Eintrag::Zeile(i, Klasse::Zulaessig, false)),
+    );
     for (k, g) in [(Klasse::Unzulaessig, &nein), (Klasse::OhneLoesung, &ohne)] {
         if !g.is_empty() {
-            eintraege.push(Eintrag::Trenner(k, g.len()));
-            eintraege.extend(g.iter().map(|&i| Eintrag::Zeile(i, k)));
+            eintraege.push(Eintrag::Trenner(Gruppe::Klasse(k), g.len()));
+            eintraege.extend(g.iter().map(|&i| Eintrag::Zeile(i, k, false)));
         }
     }
-    let n = eintraege.len();
     // Nur die sichtbaren Zeilen zeichnen (bis 20 000 Kombinationen).
-    let (erste, letzte) = sichtbare(oben(), sichtbar(), n);
-    let vorher_px = format::anzahl_f64(erste) * ZEILE_PX;
-    let nachher_px = format::anzahl_f64(n - letzte) * ZEILE_PX;
-    let datei = lage.offen().map(|o| o.datei);
+    let (erste, letzte, vorher_px, nachher_px) = sichtbare(&eintraege, oben(), sichtbar());
+    let woran = tabelle::woran_es_haengt(a, ziel.is_some());
+    let verzeichnis = lage.gute().map(|g| g.verzeichnis);
     let gewaehlt_w: Option<Vec<Achsenwert>> = gewaehlt()
         .filter(|(d, _)| Some(d) == datei.as_ref())
         .map(|(_, w)| w);
@@ -560,6 +655,16 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
                 }
             }
         }
+        if !woran.is_empty() {
+            div { class: "woran",
+                span { class: "woran-titel", {t!("Woran es hängt", "What it hinges on")} }
+                ul {
+                    for (i, satz) in woran.iter().enumerate() {
+                        li { key: "{i}", "{satz}" }
+                    }
+                }
+            }
+        }
         div { class: "vt",
             div { class: "vt-kopf", style: "grid-template-columns: {raster}",
                 span {}
@@ -573,9 +678,17 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
                             let neu_s = sortierung.peek().klick(s);
                             sortierung.set(neu_s);
                         },
-                        {kopftext(a, s, ziel.as_deref())}
-                        if sort.spalte == Some(s) {
-                            span { class: "pfeil", if sort.absteigend { " ▼" } else { " ▲" } }
+                        {
+                            let (b, z) = kopftext(a, s, ziel.as_deref(), verzeichnis.as_ref());
+                            rsx! {
+                                span { class: "kopf-beschreibung", title: "{b} {z}", "{b}" }
+                                span { class: "kopf-zeichen",
+                                    "{z}"
+                                    if sort.spalte == Some(s) {
+                                        span { class: "pfeil", if sort.absteigend { " ▼" } else { " ▲" } }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -603,22 +716,32 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
                         Eintrag::Trenner(k, zahl) => rsx! {
                             div { key: "t{k:?}", class: "vt-trenner",
                                 {match k {
-                                    Klasse::Unzulaessig => t!(format!("Unzulässig ({zahl})"), format!("Infeasible ({zahl})")),
-                                    Klasse::OhneLoesung => t!(format!("Ohne Lösung ({zahl})"), format!("Without solution ({zahl})")),
-                                    Klasse::Zulaessig => String::new(),
+                                    Gruppe::Angeheftet => t!(format!("Angeheftet ({zahl})"), format!("Pinned ({zahl})")),
+                                    Gruppe::Klasse(Klasse::Zulaessig) => t!(format!("Zulässig ({zahl})"), format!("Feasible ({zahl})")),
+                                    Gruppe::Klasse(Klasse::Unzulaessig) => t!(format!("Unzulässig ({zahl})"), format!("Infeasible ({zahl})")),
+                                    Gruppe::Klasse(Klasse::OhneLoesung) => t!(format!("Ohne Lösung ({zahl})"), format!("Without solution ({zahl})")),
                                 }}
                             }
                         },
-                        Eintrag::Zeile(i, k) => {
+                        Eintrag::Zeile(i, k, oben_g) => {
                             let Some(z) = a.varianten.get(i).cloned() else {
                                 return rsx! {};
                             };
                             let ist_arbeit = arbeit == Some(z.nummer);
                             let ist_beste = beste == Some(z.nummer);
                             let wahl = z.wahl.clone();
+                            let wahl_h = z.wahl.clone();
+                            let ist_geheftet = geheftet.contains(&z.wahl);
+                            let schluessel = if oben_g { format!("p{}", z.nummer) } else { format!("z{}", z.nummer) };
                             rsx! {
                                 Zeile {
-                                    key: "{z.nummer}",
+                                    key: "{schluessel}",
+                                    geheftet: ist_geheftet,
+                                    hefte: move |()| {
+                                        if let Some(d) = lage.offen().map(|o| o.datei) {
+                                            v.hefte(d, wahl_h.clone());
+                                        }
+                                    },
                                     antwort: antwort.clone(),
                                     zeile: z,
                                     klasse: k,
@@ -643,22 +766,56 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
     }
 }
 
-/// Kopf einer Spalte mit Einheit.
-fn kopftext(a: &Variantenantwort, s: Spalte, ziel: Option<&str>) -> String {
-    let titel = s.titel(a, ziel);
-    let einheit = match s {
+/// Kopf einer Spalte: Beschreibung (darf gekürzt werden) und Zeichen mit Einheit (nie
+/// gekürzt). Tabellen und Nachweise tragen ihren Namen als Zeichen; das Ziel heißt „Ziel“.
+fn kopftext(
+    a: &Variantenantwort,
+    s: Spalte,
+    ziel: Option<&str>,
+    ersatz: Option<&protokoll::Verzeichnis>,
+) -> (String, String) {
+    let groesse = match s {
         Spalte::Achse(i) => a
             .achsen
             .get(i)
             .filter(|x| !x.tabelle)
-            .and_then(|x| a.verzeichnis.groesse(&GroesseName::neu(&x.name)))
-            .map(|g| g.einheit.clone()),
-        Spalte::Frei(_) | Spalte::Gesucht(_) | Spalte::Ziel | Spalte::Nachweis(_) => None,
+            .map(|x| GroesseName::neu(&x.name)),
+        Spalte::Frei(i) => a.frei.get(i).cloned(),
+        Spalte::Gesucht(i) => a.gesucht.get(i).cloned(),
+        Spalte::Ziel => ziel.map(GroesseName::neu),
+        Spalte::Nachweis(_) => None,
     };
-    match einheit.filter(|e| !e.is_empty() && e != "1") {
-        Some(e) => format!("{titel} [{}]", format::einheit_schoen(&e)),
-        None => titel,
-    }
+    let Some(name) = groesse else {
+        let art = match s {
+            Spalte::Achse(_) => t!("Tabelle", "table"),
+            Spalte::Nachweis(_) => t!("Auslastung", "utilization"),
+            Spalte::Frei(_) | Spalte::Gesucht(_) | Spalte::Ziel => "",
+        };
+        return (art.to_owned(), s.titel(a, ziel));
+    };
+    // Fehlt die Größe im Verzeichnis der Tabelle (etwa eine Achse), dann aus der Antwort.
+    let info = a
+        .verzeichnis
+        .groesse(&name)
+        .or_else(|| ersatz.and_then(|v| v.groesse(&name)));
+    let (beschr, zeichen0) = super::lesen::benannt(&name, info);
+    let einheit = info
+        .map(|i| i.einheit.clone())
+        .filter(|e| !e.is_empty() && e != "1");
+    let zeichen = match einheit {
+        Some(e) => format!("{zeichen0} [{}]", format::einheit_schoen(&e)),
+        None => zeichen0,
+    };
+    let beschreibung = if matches!(s, Spalte::Ziel) {
+        if beschr.is_empty() {
+            t!("Ziel", "goal").to_owned()
+        } else {
+            t!(format!("Ziel: {beschr}"), format!("goal: {beschr}"))
+        }
+    } else {
+        beschr
+    };
+    (beschreibung, zeichen)
 }
 
 /// Eine Zeile der Tabelle.
@@ -672,8 +829,11 @@ fn Zeile(
     arbeit: bool,
     beste: bool,
     bestes_ziel: Option<f64>,
+    geheftet: bool,
     waehle: EventHandler<()>,
+    hefte: EventHandler<()>,
 ) -> Element {
+    let lage = Fragelage::hole();
     let a = &antwort;
     let z = &zeile;
     let mut klassen = vec!["vt-zeile"];
@@ -690,7 +850,7 @@ fn Zeile(
             format!("verletzt: {}", tabelle::verletzt(a, e)),
             format!("violated: {}", tabelle::verletzt(a, e))
         ),
-        Err(f) => f.to_string(),
+        Err(f) => tabelle::grund(f),
         Ok(_) => t!(
             "Klick: diese Variante als Arbeitspunkt",
             "Click: this variant as working point"
@@ -709,17 +869,51 @@ fn Zeile(
             title: "{titel}",
             onclick: move |_| waehle.call(()),
             span { class: "vt-marke",
+                button {
+                    r#type: "button",
+                    class: if geheftet { "heften an" } else { "heften" },
+                    title: if geheftet { t!("lösen", "unpin") } else { t!("anheften: bleibt oben und kommt in den Vergleich (Werkzeug Varianten)", "pin: stays on top and joins the comparison (tool Variants)") },
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        hefte.call(());
+                    },
+                    if geheftet { "●" } else { "○" }
+                }
                 if beste { span { title: t!("die beste", "the best"), "★" } }
             }
             match &z.ergebnis {
-                Err(f) => rsx! {
-                    for s in spalten.iter().copied().filter(|s| matches!(s, Spalte::Achse(_))) {
-                        Zelle { key: "{s.schluessel(a)}", antwort: antwort.clone(), zeile: zeile.clone(), spalte: s, bestes_ziel }
+                Err(f) => {
+                    let (text, knoepfe) = tabelle::fehlt(f).unwrap_or_else(|| (f.to_string(), Vec::new()));
+                    rsx! {
+                        for s in spalten.iter().copied().filter(|s| matches!(s, Spalte::Achse(_))) {
+                            Zelle { key: "{s.schluessel(a)}", antwort: antwort.clone(), zeile: zeile.clone(), spalte: s, bestes_ziel }
+                        }
+                        if rest > 0 {
+                            span { class: "vt-zelle grund", style: "grid-column: span {rest}",
+                                span { class: "grund-text", "{text}" }
+                                span { class: "grund-knoepfe",
+                                for g in knoepfe {
+                                    button {
+                                        key: "{g}",
+                                        r#type: "button",
+                                        class: "klein",
+                                        title: t!("in der Frage bekannt machen; dann einen Wert eintragen", "make it known in the question, then enter a value"),
+                                        onclick: {
+                                            let g = g.clone();
+                                            move |e: MouseEvent| {
+                                                e.stop_propagation();
+                                                let g = g.clone();
+                                                lage.aendere(move |s| s.nimm_auf(g, protokoll::Rolle::Bekannt(String::new())));
+                                            }
+                                        },
+                                        {t!(format!("{g} bekannt machen"), format!("make {g} known"))}
+                                    }
+                                }
+                                }
+                            }
+                        }
                     }
-                    if rest > 0 {
-                        span { class: "vt-zelle grund", style: "grid-column: span {rest}", "{f}" }
-                    }
-                },
+                }
                 Ok(_) => rsx! {
                     for s in spalten.iter().copied() {
                         Zelle { key: "{s.schluessel(a)}", antwort: antwort.clone(), zeile: zeile.clone(), spalte: s, bestes_ziel }
@@ -752,9 +946,26 @@ fn Zelle(
         Spalte::Achse(i) => rsx! {
             span { class: "vt-zelle achse", {zeile.wahl.get(i).map(tabelle::achsentext).unwrap_or_default()} }
         },
-        Spalte::Frei(i) => rsx! {
-            span { class: "vt-zelle zahl", {groesse(a.frei.get(i), e.and_then(|e| e.frei.get(i).copied()))} }
-        },
+        Spalte::Frei(i) => {
+            let rand = e
+                .zip(a.frei.get(i))
+                .and_then(|(e, g)| tabelle::am_rand(e, g));
+            let zeichen = match rand {
+                Some(protokoll::Bindend::Rand {
+                    rand: protokoll::Rand::Unten,
+                    ..
+                }) => "⇤ ",
+                Some(_) => "⇥ ",
+                None => "",
+            };
+            let titel = rand.map(tabelle::randtext).unwrap_or_default();
+            rsx! {
+                span { class: if rand.is_some() { "vt-zelle zahl am-rand" } else { "vt-zelle zahl" }, title: "{titel}",
+                    if rand.is_some() { span { class: "rand", "{zeichen}" } }
+                    {groesse(a.frei.get(i), e.and_then(|e| e.frei.get(i).copied()))}
+                }
+            }
+        }
         Spalte::Gesucht(i) => rsx! {
             span { class: "vt-zelle zahl", {groesse(a.gesucht.get(i), e.and_then(|e| e.werte.get(i).copied()))} }
         },

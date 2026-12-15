@@ -17,6 +17,8 @@ pub enum Werkzeug {
     /// Matrix der Einflüsse.
     #[default]
     Einfluss,
+    /// Die Variantentabelle: angeheftete nebeneinander, das Beste je Wert (nur mit Achsen).
+    Varianten,
     /// Die Verläufe über x (über t) mit Bedingungen, Marken, Band und Geisterkurven.
     Verlaeufe,
     /// Reichweite je Nachweis.
@@ -29,8 +31,9 @@ pub enum Werkzeug {
 
 impl Werkzeug {
     /// Alle in der Reihenfolge der Leiste.
-    pub const ALLE: [Self; 5] = [
+    pub const ALLE: [Self; 6] = [
         Self::Einfluss,
+        Self::Varianten,
         Self::Verlaeufe,
         Self::Reichweite,
         Self::Rechengang,
@@ -42,6 +45,7 @@ impl Werkzeug {
     pub fn name(self) -> &'static str {
         match self {
             Self::Einfluss => t!("Einfluss", "Influence"),
+            Self::Varianten => t!("Varianten", "Variants"),
             Self::Verlaeufe => t!("Verläufe", "Plots"),
             Self::Reichweite => t!("Reichweite", "Reach"),
             Self::Rechengang => t!("Rechengang", "Derivation"),
@@ -84,7 +88,13 @@ pub fn Werkzeuge() -> Element {
     let gute = lage.gute();
     // Den Reiter Verläufe gibt es nur, wenn die Antwort Verläufe hat.
     let mit_laeufen = gute.as_ref().is_some_and(|a| !a.laeufe.is_empty());
-    let reiter_da = move |w: Werkzeug| w != Werkzeug::Verlaeufe || mit_laeufen;
+    // Den Reiter Varianten nur, wenn die Frage diskrete Achsen hat.
+    let mit_achsen = lage.stand().is_some_and(|s| s.frage.hat_achsen());
+    let reiter_da = move |w: Werkzeug| match w {
+        Werkzeug::Verlaeufe => mit_laeufen,
+        Werkzeug::Varianten => mit_achsen,
+        _ => true,
+    };
     let jetzt = Some(reiter()).filter(|w| reiter_da(*w)).unwrap_or_default();
     rsx! {
         div { class: "reiter",
@@ -98,9 +108,11 @@ pub fn Werkzeuge() -> Element {
             }
         }
         match gute {
+            _ if jetzt == Werkzeug::Varianten => rsx! { super::varianten::Variantenwerkzeug {} },
             None => rsx! { p { class: "leise", {t!("Erscheint mit der ersten Antwort.", "Appears with the first answer.")} } },
             Some(a) => match jetzt {
                 Werkzeug::Einfluss => rsx! { Einflussmatrix { antwort: a } },
+                Werkzeug::Varianten => rsx! { super::varianten::Variantenwerkzeug {} },
                 Werkzeug::Verlaeufe => rsx! { super::lauf::Laeufe { antwort: a } },
                 Werkzeug::Reichweite => rsx! { Reichweiten { antwort: a } },
                 Werkzeug::Rechengang => rsx! { super::rechengang::Rechengaenge { antwort: a } },
