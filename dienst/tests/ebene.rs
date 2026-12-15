@@ -1308,7 +1308,7 @@ fn ebene_mit_300_knoten_ist_schnell_gelegt() {
     for i in 0..150 {
         writeln!(text, "quantity x{i} [m] 0..").unwrap();
         if i > 0 {
-            writeln!(text, "block b{i}: x{i} = 2*x{}", i - 1).unwrap();
+            writeln!(text, "block b{i}: x{i} = 2*x{}", (i - 1) / 2).unwrap();
         }
     }
     // Größen und Blöcke je Zeile eines Gitters; gemischt: jede zweite Stelle fest.
@@ -1337,6 +1337,8 @@ fn ebene_mit_300_knoten_ist_schnell_gelegt() {
         let dauer = start.elapsed();
         eprintln!("300 Knoten, {art}: {dauer:?}");
         assert!(l.knoten.len() >= 299);
+        keine_linie_durch_kasten(&l);
+        rechtwinklig(&l);
         assert!(dauer < Duration::from_secs(2), "{art}: {dauer:?}");
     }
 }
@@ -1418,4 +1420,20 @@ fn alle_festhalten_aufs_raster_gerundet_ueberdeckt_nichts() {
             n.kasten
         );
     }
+}
+
+/// Gemischt, mit weit entfernten festen Knoten: keine Linie läuft durch einen Kasten, jede
+/// ist rechtwinklig.
+#[test]
+fn gemischt_mit_weit_entfernten_festen_keine_linie_durch_kasten() {
+    let l = oberste(&mit_plaetzen(
+        KRAN,
+        &[
+            ("Q", 6000, 300),
+            ("h", -2000, 900),
+            ("Kopftraegermasse", 3000, -1500),
+        ],
+    ));
+    rechtwinklig(&l);
+    keine_linie_durch_kasten(&l);
 }

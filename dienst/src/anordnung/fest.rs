@@ -16,13 +16,13 @@ use std::collections::BTreeMap;
 
 use protokoll::{Drehung, Kasten, Platzlage, Wegpunkt};
 
-use super::frei::{Auftrag, Gitter, Seite};
+use super::frei::{Auftrag, Gitter, RASTER as RASTER_FEIN, Seite, aussenweg, frei_von_kaesten};
 use super::{Anordnung, Ende, Form, Kante, Knoten, Knotenpunkt, RAND};
 
 /// Raster der Ausweichplätze.
 const RASTER: f64 = 10.0;
 /// Abstand, den zwei Kästen mindestens haben.
-const LUFT: f64 = 10.0;
+const LUFT: f64 = 30.0;
 /// Wie viele Ringe (Rasterschritte) das Ausweichen höchstens sucht.
 const RINGE: i32 = 400;
 
@@ -207,17 +207,42 @@ fn lege_linien(
         .iter()
         .flat_map(|(_, t)| [t.von.0, t.nach.0])
         .collect();
-    let mut gitter = Gitter::neu(&a.kaesten, &punkte);
+    let mut gitter = Gitter::neu(&a.kaesten, &punkte, RASTER_FEIN);
+    let mut grob = Gitter::neu(&a.kaesten, &punkte, RASTER_FEIN * 2.0);
+    let mut weit: Option<Gitter> = None;
     let mut gelegt = Vec::new();
     let mut umgelegt = vec![false; kanten.len()];
     for (i, t) in &auftraege {
-        let weg = match gitter.lege(t) {
-            Some(g) => {
-                let w = g.weg.clone();
-                gelegt.push((t.netz, t.uebergabe, g));
-                w
-            }
-            None => rechtwinklig(t.von.0, t.nach.0),
+        // Erst fein im Fenster, dann grob über das ganze Bild, dann fein über das ganze Bild,
+        // dann außen herum; jeder Weg muss frei von Kästen sein.
+        let fein = gitter
+            .lege(t)
+            .filter(|g| frei_von_kaesten(&g.weg, &a.kaesten));
+        let weg = if let Some(g) = fein {
+            let w = g.weg.clone();
+            gelegt.push((t.netz, t.uebergabe, g));
+            w
+        } else if let Some(w) = grob
+            .lege(t)
+            .map(|g| g.weg)
+            .filter(|w| frei_von_kaesten(w, &a.kaesten))
+        {
+            w
+        } else if let Some(w) = weit
+            .get_or_insert_with(|| {
+                let mut g = Gitter::neu(&a.kaesten, &punkte, RASTER_FEIN);
+                g.weite_suche();
+                g
+            })
+            .lege(t)
+            .map(|g| g.weg)
+            .filter(|w| frei_von_kaesten(w, &a.kaesten))
+        {
+            w
+        } else if let Some(w) = aussenweg(&a.kaesten, t.von, t.nach) {
+            w
+        } else {
+            rechtwinklig(t.von.0, t.nach.0)
         };
         if let Some(x) = a.wege.get_mut(*i) {
             *x = weg;
