@@ -553,6 +553,21 @@ fn punkte_mit_wert(q: &Quelltext, groesse: &str) -> Vec<String> {
         .collect()
 }
 
+/// Die Punkte, die die Tabelle `tabelle` selbst wählen.
+fn punkte_mit_wahl(q: &Quelltext, tabelle: &str) -> Vec<String> {
+    let Some(m) = q.modell().modell else {
+        return Vec::new();
+    };
+    let Some(a) = m.auswahl_id(tabelle) else {
+        return Vec::new();
+    };
+    m.punkte()
+        .iter()
+        .filter(|p| p.wahl(a).is_some())
+        .map(|p| p.name().to_owned())
+        .collect()
+}
+
 /// Zeilennamen sind seit Kern M25 jeder Text ohne Anführungszeichen und Zeilenumbruch
 /// (6204, 8.8, IPE 200); der Kern schreibt die Anführungszeichen selbst. Die Ablehnung nennt
 /// die Regel. Leer heißt: Den Namen wählt der Dienst.
@@ -2837,9 +2852,31 @@ fn katalog_aendern(
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
             // K4: Setzen Punkte die Größe schon, sagt es der Hinweis.
             let punkte = punkte_mit_wert(q, groesse);
+            // Eine Tabelle als Spalte wird von dieser Tabelle bestimmt: Punkte, die sie
+            // selbst wählen, verlieren diese Wahl (sonst wäre sie doppelt festgelegt).
+            let waehlende = if ebene.is_none() {
+                punkte_mit_wahl(q, groesse)
+            } else {
+                Vec::new()
+            };
             q.fuege_katalogspalte_ein(ebene, katalog, groesse, &werte)
                 .map_err(|f| aus_kern(&f))?;
-            if !punkte.is_empty() {
+            for p in &waehlende {
+                q.setze_punktwerte(p, &[Punktaenderung::OhneWahl { auswahl: groesse }])
+                    .map_err(|f| aus_kern(&f))?;
+            }
+            if !waehlende.is_empty() {
+                hinweis = t!(
+                    format!(
+                        "{groesse} folgt jetzt der Zeile von {katalog}; die eigene Wahl in {} ist entfernt.",
+                        liste_und(&waehlende)
+                    ),
+                    format!(
+                        "{groesse} now follows the row of {katalog}; its own pick in {} was removed.",
+                        liste_und(&waehlende)
+                    )
+                );
+            } else if !punkte.is_empty() {
                 hinweis = t!(
                     format!(
                         "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",
