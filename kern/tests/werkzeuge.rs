@@ -324,7 +324,7 @@ fn freiheitsgrade_der_skizze() {
 
     let doppelt = ROHR.replace(
         "    distance B C = h\n",
-        "    distance B C = h\n    distance D C = b\n",
+        "    distance B C = h\n    distance D C = 60[mm]\n    distance C D = 60[mm]\n",
     );
     let gelesen = lies_modell_alles(&doppelt);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
@@ -341,8 +341,31 @@ fn freiheitsgrade_der_skizze() {
         .iter()
         .find(|h| matches!(h.ursache, Hinweisursache::WerkzeugUeberbestimmt { .. }))
         .unwrap();
-    assert_eq!(hinweis.stelle.zeile, 28);
-    assert!(hinweis.ursache.to_string().contains("distance D C"));
+    assert_eq!(hinweis.stelle.zeile, 29);
+    assert!(hinweis.ursache.to_string().contains("distance C D"));
+}
+
+/// Eine Bemaßung, die an eine Größe des Modells gebunden ist, gibt keinen Wert vor: Auch
+/// überzählig ist sie nicht überbestimmt, die Größe wird berechnet.
+#[test]
+fn gebundene_bemassung_ist_nicht_ueberbestimmt() {
+    let doppelt = ROHR.replace(
+        "    distance B C = h\n",
+        "    distance B C = h\n    distance D C = b\n    distance A D = h\n",
+    );
+    let gelesen = lies_modell_alles(&doppelt);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    let eintrag = modell.werkzeug("Profil").unwrap();
+    let freiheit = eintrag.freiheit(&modell);
+    assert_eq!(freiheit.frei, 0);
+    assert!(freiheit.abhaengige.is_empty(), "{:?}", freiheit.abhaengige);
+    assert!(
+        !gelesen
+            .hinweise
+            .iter()
+            .any(|h| matches!(h.ursache, Hinweisursache::WerkzeugUeberbestimmt { .. }))
+    );
 }
 
 /// Eine Zeichnung, die die Bedingungen nicht erfüllen können, scheitert vom Startwert aus
