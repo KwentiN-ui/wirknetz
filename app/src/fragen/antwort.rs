@@ -78,6 +78,14 @@ pub fn AntwortMitte() -> Element {
             return rsx! { p { class: "meldung fehler", {t!("Die Rechnung brach ab.", "The computation aborted.")} } };
         }
     };
+    // Fehlt der Frage nur der Wert einer Achse (die Variantentabelle hat noch keine Zeile
+    // gesetzt, etwa über der Grenze), sagt die Tabelle, was zu tun ist.
+    let wartet_auf_achse = fehler.is_some_and(|f| fehlt_nur_achswert(&stand.frage, f));
+    let (fehler, gezeigt) = if wartet_auf_achse {
+        (None, None)
+    } else {
+        (fehler, gezeigt)
+    };
     let veraltet = fehler.is_some() && gezeigt.is_some();
     rsx! {
         div { class: "antwort",
@@ -100,11 +108,26 @@ pub fn AntwortMitte() -> Element {
                 div { class: if veraltet { "antwort-inhalt blass" } else { "antwort-inhalt" },
                     Antwortinhalt { antwort: a.clone() }
                 }
-            } else if fehler.is_none() {
+            } else if fehler.is_none() && !wartet_auf_achse {
                 p { class: "leer", {t!("Rechne …", "Computing …")} }
             }
         }
     }
+}
+
+/// Ob jeder fehlenden Größe nur ein Achsenwert fehlt: Die Frage hat Achsen, und jede
+/// unbestimmte Größe wäre mit den Achsen allein bestimmt.
+pub(super) fn fehlt_nur_achswert(frage: &protokoll::Frage, f: &FrageFehler) -> bool {
+    let FrageFehler::Struktur { fehlt, .. } = f else {
+        return false;
+    };
+    frage.hat_achsen()
+        && !fehlt.is_empty()
+        && fehlt.iter().all(|x| {
+            x.vorschlaege
+                .iter()
+                .any(|v| v.iter().all(|g| frage.achse(g.name.als_str()).is_some()))
+        })
 }
 
 /// Ergebnisse, Nachweise und Hinweise einer Antwort.

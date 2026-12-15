@@ -209,10 +209,21 @@ pub fn Groessen(
     let zu = zu_gruppen.read().clone();
     let mut zeilen: Vec<(Option<String>, Option<protokoll::Eintrag>)> = Vec::new();
     let mut sichtbar: Vec<GroesseName> = Vec::new();
+    // Größenachsen stehen in der Liste, auch bevor die Tabelle ihnen einen Wert gibt (etwa
+    // über der Grenze): Dort stellt man ihre Spanne enger.
+    let mut eintraege = stand.frage.groessen.clone();
+    for a in &stand.frage.achsen {
+        if let protokoll::Achsenangabe::Groesse { groesse, .. } = &a.angabe
+            && !eintraege.iter().any(|e| &e.groesse == groesse)
+        {
+            eintraege.push(protokoll::Eintrag {
+                groesse: groesse.clone(),
+                rolle: Rolle::Bekannt(String::new()),
+            });
+        }
+    }
     for gr in &alle_gruppen {
-        let drin: Vec<protokoll::Eintrag> = stand
-            .frage
-            .groessen
+        let drin: Vec<protokoll::Eintrag> = eintraege
             .iter()
             .filter(|e| teile.gruppe(e.groesse.als_str()) == gr.as_str())
             .filter(|e| gezeigt(e))
@@ -476,11 +487,15 @@ fn Zeile(
     let wahl = stand
         .wahl(&g)
         .unwrap_or_else(|| Rollenwahl::von(&eintrag.rolle));
+    let achse = stand.achsengrenzen(&g).is_some();
     let falsch = !nur_spanne
+        && !achse
         && lage
             .fehler()
             .as_ref()
-            .is_some_and(|f| f.betrifft_groesse(&g));
+            .is_some_and(|f| {
+                f.betrifft_groesse(&g) && !super::antwort::fehlt_nur_achswert(&stand.frage, f)
+            });
     let antwortwert = lage
         .gute()
         .and_then(|a| a.mit_zahl().find(|e| e.gesucht == g).map(|e| e.wert));
@@ -538,6 +553,9 @@ fn Zeile(
                     if nur_spanne { span { class: "leise nur-spanne", {t!("nur mit Zeitspanne", "only with time span")} } }
                 }
                 match &eintrag.rolle {
+                    Rolle::Bekannt(w) if w.is_empty() && achse => rsx! {
+                        span { class: "leise", title: t!("Den Wert setzt die gewählte Zeile der Variantentabelle.", "The chosen row of the variant table sets the value."), {t!("aus der Tabelle", "from the table")} }
+                    },
                     Rolle::Bekannt(w) => rsx! {
                         Wertfeld { name: g.clone(), text: w.clone(), info: info.clone(), einheitfehler }
                     },
