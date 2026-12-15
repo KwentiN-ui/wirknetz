@@ -38,7 +38,7 @@ impl Bestand {
 
     /// Löst `frage` ohne Spanne mit `felder` als einzigen Gesuchten; die Werte, die eine
     /// Zahl haben.
-    fn stationaer_loesen(
+    pub(crate) fn stationaer_loesen(
         &self,
         frage: &Frage,
         felder: &[GroesseName],

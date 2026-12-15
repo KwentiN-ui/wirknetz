@@ -14,7 +14,7 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use protokoll::{
     Befehl, DateiPfad, Ebenenwahl, Katalogaenderung, Ordnerstand, PunktName, Spaltenart,
-    Variantenanfrage, Variantenliste, Variantenspalte,
+    Variantenanfrage, Variantenliste, Variantenspalte, Variantentabelle,
 };
 
 use crate::aendern::{self, Ziel};
@@ -961,6 +961,28 @@ fn Zellenfeld(
     }
 }
 
+/// Die Tabellen, die `t` als Spalte bekommen kann, mit ihrer ersten Zeile: nicht `t`
+/// selbst, keine, die schon Spalte ist, keine, die `t` als Spalte hat, keine ohne Zeilen.
+fn andere_tabellen(liste: &Variantenliste, t: &Variantentabelle) -> Vec<(String, String)> {
+    let gefaltet = |s: &str| s.to_lowercase();
+    liste
+        .tabellen
+        .iter()
+        .filter(|o| gefaltet(&o.name) != gefaltet(&t.name))
+        .filter(|o| {
+            !t.spalten
+                .iter()
+                .any(|s| gefaltet(&s.name) == gefaltet(&o.name))
+        })
+        .filter(|o| {
+            !o.spalten
+                .iter()
+                .any(|s| gefaltet(&s.name) == gefaltet(&t.name))
+        })
+        .filter_map(|o| o.zeilen.first().map(|z| (o.name.clone(), z.name.clone())))
+        .collect()
+}
+
 /// Fuß einer Tabelle: „+ Zeile“, „+ Spalte“ mit Suche, Einfügen.
 #[component]
 fn Tabellenfuss(
@@ -992,6 +1014,20 @@ fn Tabellenfuss(
             (g.name.clone(), zusatz)
         })
         .collect();
+    // Oder eine andere Tabelle, die noch nicht Spalte ist und diese nicht selbst als
+    // Spalte hat (sonst bestimmten sich beide gegenseitig). Ihre Zellen beginnen mit der
+    // ersten Zeile.
+    let tabellen_frei = andere_tabellen(&liste.0, t);
+    let mut frei = frei;
+    frei.extend(tabellen_frei.iter().map(|(name, erste)| {
+        (
+            name.clone(),
+            t!(
+                format!("▦ Variantentabelle, Zellen beginnen mit {erste}"),
+                format!("▦ variant table, cells start with {erste}")
+            ),
+        )
+    }));
     let liste_id = format!("{}-spalten", karten_id(&tabelle));
     let mut anlegen = {
         let (tabelle, ziel) = (tabelle.clone(), ziel.clone());
@@ -1001,18 +1037,37 @@ fn Tabellenfuss(
                 return;
             }
             neue_spalte.set(String::new());
+            let als_tabelle = tabellen_frei.iter().find(|(name, _)| *name == g);
+            let (werte, meldung) = match als_tabelle {
+                Some((_, erste)) => (
+                    vec![geschrieben(erste); n],
+                    t!(
+                        format!(
+                            "Tabelle {g} als Spalte angelegt, alle Zellen wählen {erste} (Strg+Z nimmt sie zurück)"
+                        ),
+                        format!(
+                            "Table {g} added as a column, all cells pick {erste} (Ctrl+Z takes it back)"
+                        )
+                    ),
+                ),
+                None => (
+                    vec!["1".to_owned(); n],
+                    t!(
+                        "Spalte angelegt, alle Zellen stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)",
+                        "Column created, all cells are 1 and need to be filled in (Ctrl+Z takes it back)"
+                    )
+                    .to_owned(),
+                ),
+            };
             aendere(
                 &fenster,
                 &ziel,
                 Katalogaenderung::SpalteAnlegen {
                     katalog: tabelle.clone(),
                     groesse: g,
-                    werte: vec!["1".to_owned(); n],
+                    werte,
                 },
-                t!(
-                    "Spalte angelegt, alle Zellen stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)",
-                    "Column created, all cells are 1 and need to be filled in (Ctrl+Z takes it back)"
-                ),
+                &meldung,
             );
         }
     };
@@ -1026,7 +1081,7 @@ fn Tabellenfuss(
                 {t!("+ Zeile", "+ Row")}
             }
             Eingabefeld { wert: neue_spalte, class: "katalog-neue-spalte", liste: liste_id.clone(),
-                platzhalter: t!("+ Spalte: Größe suchen", "+ Column: search quantity"),
+                platzhalter: t!("+ Spalte: Größe oder Tabelle suchen", "+ Column: search quantity or table"),
                 onkeydown: move |e: KeyboardEvent| { if e.key() == Key::Enter { anlegen(); } },
             }
             datalist { id: "{liste_id}",

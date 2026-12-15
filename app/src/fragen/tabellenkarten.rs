@@ -20,7 +20,7 @@ use super::Fragelage;
 use super::zustand::Fragestand;
 use crate::arbeit::{Abfrage, use_abfrage};
 use crate::fenster::Fensterzustand;
-use crate::format::knapp;
+use crate::format::{self, knapp};
 use crate::projekt::OrdnerZeiger;
 use crate::sprache::dezimal;
 
@@ -174,10 +174,23 @@ type Schluessel = (OrdnerZeiger, protokoll::DateiPfad, Ordnerstand);
 pub struct Tabellentext {
     /// Die äußere Tabelle, in deren Spalten sie steht.
     bestimmt_von: Option<String>,
-    /// Die Spalten (Größen und Tabellen) mit Einheit im Kopf.
-    spalten: Vec<(String, Option<String>)>,
+    /// Die Spalten (Größen und Tabellen).
+    spalten: Vec<Kartenspalte>,
     /// Je Zeilenname die Zellen, wie sie im Text stehen.
     zeilen: HashMap<String, Vec<String>>,
+}
+
+/// Eine Spalte, wie die Karte sie braucht.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Kartenspalte {
+    /// Name der Größe oder Tabelle.
+    name: String,
+    /// Die Einheit blanker Zahlen (im Kopf, sonst die der Größe); leer ohne.
+    zahleneinheit: String,
+    /// Die Einheit der Größe (in ihr kommen gerechnete Werte).
+    einheit: String,
+    /// Ob die Spalte eine Größe ist (sonst eine Tabelle).
+    groesse: bool,
 }
 
 /// Je Tabelle ihr Text.
@@ -218,7 +231,15 @@ fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>> {
                                         spalten: t
                                             .spalten
                                             .into_iter()
-                                            .map(|s| (s.name, s.kopfeinheit))
+                                            .map(|s| Kartenspalte {
+                                                zahleneinheit: s.zahleneinheit().to_owned(),
+                                                groesse: matches!(
+                                                    s.art,
+                                                    protokoll::Spaltenart::Groesse
+                                                ),
+                                                einheit: s.einheit,
+                                                name: s.name,
+                                            })
                                             .collect(),
                                         zeilen: t
                                             .zeilen
@@ -242,6 +263,69 @@ fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>> {
     )
 }
 
+/// Je Größe einer Formelspalte ihr gerechneter Wert (in der Einheit der Größe).
+type Gerechnet = Arc<HashMap<String, f64>>;
+
+/// Schlüssel der gerechneten Formelzellen: die Frage und die Größen der Formelspalten.
+type Zellenschluessel = (
+    OrdnerZeiger,
+    protokoll::Frage,
+    Ordnerstand,
+    Vec<protokoll::GroesseName>,
+);
+
+/// Rechnet die Formelspalten aller Tabellen für die Zeilen, die die Frage wählt.
+fn use_zellenwerte(
+    bestimmt: Signal<Abfrage<Option<Result<Bestimmt, String>>>>,
+) -> Signal<Abfrage<Option<Result<Gerechnet, String>>>> {
+    let lage = Fragelage::hole();
+    use_abfrage(
+        move || -> Option<Zellenschluessel> {
+            let Abfrage::Da(Some(Ok(texte))) = &*bestimmt.read() else {
+                return None;
+            };
+            let mut namen: Vec<protokoll::GroesseName> = texte
+                .values()
+                .flat_map(|t| {
+                    t.spalten.iter().enumerate().filter(move |(i, s)| {
+                        s.groesse
+                            && t.zeilen.values().any(|z| {
+                                z.get(*i).is_some_and(|c| {
+                                    zahl_mit_einheit(c.trim(), &s.zahleneinheit).is_none()
+                                })
+                            })
+                    })
+                })
+                .map(|(_, s)| protokoll::GroesseName::neu(&s.name))
+                .collect();
+            if namen.is_empty() {
+                return None;
+            }
+            namen.sort_by(|a, b| a.als_str().cmp(b.als_str()));
+            namen.dedup();
+            let o = lage.offen()?;
+            let s = lage.stand()?;
+            Some((o.ordner, s.frage, lage.ordnerstand(), namen))
+        },
+        |k| {
+            k.map(|(ordner, frage, _, namen)| {
+                ordner
+                    .0
+                    .bestand()
+                    .zellenwerte(&frage, &namen)
+                    .map(|w| {
+                        Arc::new(
+                            w.into_iter()
+                                .map(|(g, x)| (g.als_str().to_owned(), x))
+                                .collect(),
+                        )
+                    })
+                    .map_err(|f| f.to_string())
+            })
+        },
+    )
+}
+
 /// Die Karten aller Variantentabellen der Frage.
 #[component]
 pub fn Tabellenkarten(
@@ -250,6 +334,7 @@ pub fn Tabellenkarten(
     punkte: Vec<PunktInfo>,
 ) -> Element {
     let bestimmt = use_bestimmt();
+    let gerechnet = use_zellenwerte(bestimmt);
     if auswahlen.is_empty() {
         return rsx! {};
     }
@@ -257,6 +342,17 @@ pub fn Tabellenkarten(
         Abfrage::Da(Some(Ok(m))) => Arc::clone(m),
         _ => Arc::default(),
     };
+    let gerechnet: Gerechnet = match &*gerechnet.read() {
+        Abfrage::Da(Some(Ok(w))) => Arc::clone(w),
+        _ => Arc::default(),
+    };
+    // Erst die wählbaren Tabellen, danach die durch eine andere bestimmten.
+    let mut auswahlen = auswahlen;
+    auswahlen.sort_by_key(|a| {
+        durch
+            .get(a.name.als_str())
+            .is_some_and(|t| t.bestimmt_von.is_some())
+    });
     // Die Zeilen, die der Startpunkt der Frage wählt.
     let start: Vec<Wahl> = stand
         .frage
@@ -278,11 +374,12 @@ pub fn Tabellenkarten(
                         stand: stand.clone(),
                         a: a.clone(),
                         text: durch.get(a.name.als_str()).cloned().unwrap_or_default(),
+                        gerechnet: Arc::clone(&gerechnet),
                         bestimmt: durch.get(a.name.als_str()).and_then(|t| t.bestimmt_von.clone()).map(|aussen| {
                             let zeile = gewaehlte_zeile(&stand, &start, &aussen);
                             let wert = zeile.as_ref().and_then(|z| {
                                 let o = durch.get(&aussen)?;
-                                let i = o.spalten.iter().position(|(n, _)| n.eq_ignore_ascii_case(a.name.als_str()))?;
+                                let i = o.spalten.iter().position(|s| s.name.eq_ignore_ascii_case(a.name.als_str()))?;
                                 o.zeilen.get(z)?.get(i).cloned()
                             });
                             (aussen, wert)
@@ -301,6 +398,7 @@ fn Tabellenkarte(
     stand: Fragestand,
     a: AuswahlInfo,
     text: Tabellentext,
+    gerechnet: Gerechnet,
     bestimmt: Option<(String, Option<String>)>,
     vom_punkt: Option<(String, ZeilenName)>,
 ) -> Element {
@@ -320,7 +418,7 @@ fn Tabellenkarte(
     if let Some((aussen, zeile)) = bestimmt {
         let werte = zeile
             .as_ref()
-            .map(|z| zellen(&text, z.trim_matches('"')))
+            .map(|z| zellen(&text, z.trim_matches('"'), &gerechnet))
             .unwrap_or_default();
         return rsx! {
             div { class: "tabellenkarte bestimmt",
@@ -389,7 +487,7 @@ fn Tabellenkarte(
             }
             match rolle {
                 Tabellenrolle::Bekannt => rsx! {
-                    Zeilenwahl { a: a.clone(), text: text.clone(), gewaehlt }
+                    Zeilenwahl { a: a.clone(), text: text.clone(), gerechnet: Arc::clone(&gerechnet), gewaehlt }
                     if let Some((p, _)) = &punkt {
                         p { class: "leise klein", {t!(format!("aus Punkt {p}"), format!("from point {p}"))} }
                     }
@@ -522,7 +620,12 @@ fn zeilenzahl(n: usize) -> String {
 
 /// Rolle „bekannt“: die Zeile wählen, darunter ihre Werte.
 #[component]
-fn Zeilenwahl(a: AuswahlInfo, text: Tabellentext, gewaehlt: Option<ZeilenName>) -> Element {
+fn Zeilenwahl(
+    a: AuswahlInfo,
+    text: Tabellentext,
+    gerechnet: Gerechnet,
+    gewaehlt: Option<ZeilenName>,
+) -> Element {
     let lage = Fragelage::hole();
     let zeilen: Vec<ZeilenName> = a.zeilen.eintraege().to_vec();
     let rest = a.zeilen.weggelassen();
@@ -531,10 +634,10 @@ fn Zeilenwahl(a: AuswahlInfo, text: Tabellentext, gewaehlt: Option<ZeilenName>) 
     let ausserhalb = (!im_feld && rest > 0).then(|| gewaehlt.clone()).flatten();
     let fehlt = !im_feld && rest == 0;
     // Die Zellen wie im Text (Formeln, Zeilen anderer Tabellen); ohne Text die Zahlen.
-    let werte: Vec<(String, String)> = gewaehlt
+    let werte: Vec<(String, String, String)> = gewaehlt
         .as_ref()
         .map(|z| {
-            let aus_text = zellen(&text, z.als_str());
+            let aus_text = zellen(&text, z.als_str(), &gerechnet);
             if !aus_text.is_empty() {
                 return aus_text;
             }
@@ -545,7 +648,7 @@ fn Zeilenwahl(a: AuswahlInfo, text: Tabellentext, gewaehlt: Option<ZeilenName>) 
                 .spalten
                 .iter()
                 .zip(&zeile.werte)
-                .map(|(s, w)| (s.to_string(), zellwert(*w)))
+                .map(|(s, w)| (s.to_string(), zellwert(*w), String::new()))
                 .collect()
         })
         .unwrap_or_default();
@@ -583,9 +686,14 @@ fn Zeilenwahl(a: AuswahlInfo, text: Tabellentext, gewaehlt: Option<ZeilenName>) 
     }
 }
 
-/// Spalte und Zelle einer Zeile, Zahlen in der Schreibweise der Sprache, mit der Einheit
-/// des Kopfs.
-fn zellen(text: &Tabellentext, zeile: &str) -> Vec<(String, String)> {
+/// Spalte, Wert und Tooltip einer Zeile: Zahlen wie überall („2 mm“, Einheit des Kopfs,
+/// sonst der Größe), Formelzellen mit ihrem gerechneten Wert (die Formel im Tooltip), Zeilen
+/// anderer Tabellen wie sie dastehen.
+fn zellen(
+    text: &Tabellentext,
+    zeile: &str,
+    gerechnet: &Gerechnet,
+) -> Vec<(String, String, String)> {
     let Some(z) = text
         .zeilen
         .get(zeile)
@@ -596,31 +704,50 @@ fn zellen(text: &Tabellentext, zeile: &str) -> Vec<(String, String)> {
     text.spalten
         .iter()
         .zip(z)
-        .map(|((s, einheit), c)| {
+        .map(|(s, c)| {
             let c = c.trim();
-            let zahl = protokoll::dezimalpunkt(c).parse::<f64>().is_ok();
-            let w = match (zahl, einheit) {
-                (true, Some(e)) => format!("{} [{e}]", dezimal(c)),
-                (true, None) => dezimal(c),
-                (false, _) => c.to_owned(),
+            let (w, titel) = if let Some(w) = zahl_mit_einheit(c, &s.zahleneinheit) {
+                (w, String::new())
+            } else if !s.groesse {
+                (c.trim_matches('"').to_owned(), String::new())
+            } else if let Some(x) = gerechnet.get(&s.name) {
+                (format::mit_einheit(*x, &s.einheit, 4), c.to_owned())
+            } else {
+                (c.to_owned(), String::new())
             };
-            (s.clone(), w)
+            (s.name.clone(), w, titel)
         })
         .collect()
 }
 
+/// Eine Zahl, blank (in `einheit`) oder mit eigener Einheit (`1.5[m]`), lesbar: `1,5 m`;
+/// `None` für alles andere (Formeln, Zeilennamen).
+fn zahl_mit_einheit(zelle: &str, einheit: &str) -> Option<String> {
+    let (zahl, eigene) = match zelle.split_once('[') {
+        Some((z, rest)) => (z.trim(), rest.strip_suffix(']')?.trim()),
+        None => (zelle, einheit),
+    };
+    protokoll::dezimalpunkt(zahl).parse::<f64>().ok()?;
+    let zahl = dezimal(zahl);
+    Some(if eigene.is_empty() || eigene == "1" {
+        zahl
+    } else {
+        format!("{zahl} {}", format::einheit_schoen(eigene))
+    })
+}
+
 /// Die Werte einer Zeile als kleine Tabelle.
 #[component]
-fn Wertetabelle(werte: Vec<(String, String)>) -> Element {
+fn Wertetabelle(werte: Vec<(String, String, String)>) -> Element {
     if werte.is_empty() {
         return rsx! {};
     }
     rsx! {
         table { class: "tabellenkarte-werte",
-            for (s, w) in werte.iter() {
+            for (s, w, titel) in werte.iter() {
                 tr { key: "{s}",
                     td { class: "mono", "{s}" }
-                    td { class: "zahl", "{w}" }
+                    td { class: "zahl", title: "{titel}", "{w}" }
                 }
             }
         }

@@ -123,6 +123,7 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .katalog-wert { text-align: right; font-family: var(--mono); font-size: 12px; }
 .katalog-name code { font-family: var(--mono); }
 .katalog-fuss, .katalog-neu { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.katalog-neue-spalte { min-width: 16rem; }
 .katalog-neu .breit { min-width: 20rem; }
 .punkte-werkzeuge label.kreuz { display: inline-flex; align-items: center; gap: 0.25rem; }
 
