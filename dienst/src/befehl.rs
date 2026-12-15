@@ -1100,6 +1100,25 @@ fn eins(
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("block:{block}"))))
         }
+        Befehl::BloeckeZusammenfassen { bloecke, name } => {
+            let mut plaetze = Vec::new();
+            for b in bloecke {
+                plaetze.push(gruppenplatz(&q, b, ebene)?);
+            }
+            q.fasse_bloecke_zusammen(&plaetze, name)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{}", name.trim()))))
+        }
+        Befehl::GruppeAufteilen { block } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            q.teile_gruppe_auf(p).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::ZeileHerausloesen { block, nummer } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            q.loese_zeile_heraus(p, *nummer).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
         Befehl::Auswahltext { auswahl, text } => {
             let p = platz(&q, Elementart::Auswahl, auswahl, ebene).ok_or_else(|| {
                 abgelehnt(t!(

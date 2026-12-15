@@ -84,6 +84,23 @@ den Platz in die Datei schreiben, sind noch nicht angeschlossen (Menüeinträge 
 In der **Codeansicht** stehen Platz (`@ x, y`) und Metadaten (`{…}`) am Zeilenende grau;
 „Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung.
 
+**Mehrere Gleichungen in einem Block.** Ein Block mit mehreren Zeilen (`block Balken:` ohne
+Text hinter dem Doppelpunkt, die Gleichungen eingerückt darunter) ist im Bild ein Knoten mit
+einer Zeile je Gleichung; er wird so breit wie seine längste Zeile (bis etwa 320 Pixel).
+Das Dreieck am Kopf klappt die Zeilen ein („3 Gleichungen“, bei einer „1 Gleichung“). Ein Klick
+auf eine Zeile wählt sie; über einer Zeile zeigt ein Hinweis die volle Formel und die
+Beschreibung jeder Größe. Das Menü der rechten Taste bietet bei zwei oder mehr gewählten
+Blöcken **Zusammenfassen** (der Name steht danach rechts zum Tippen bereit), am Kopf
+**Aufteilen** (jede Zeile wird wieder ein Block), an einer Zeile **Zeile herauslösen** und
+**Zeile löschen**. **Entf** löscht die gewählte Zeile, am gewählten Kopf den ganzen Block.
+Alles ist ein Schritt für Strg+Z und stellt den Text zeichengenau wieder her. In
+**Eigenschaften** steht die Liste der Zeilen (Name, Formel, Meldungen je Zeile, ▲ ▼ zum
+Umsortieren, ✕ zum Entfernen) mit **+ Zeile**; auch ein einzeiliger Block bekommt dort
+„+ Zeile“. In der Frage stehen die Ungleichungen einer Gruppe unter ihr aufklappbar, ein Klick
+auf „✓ alle“ nimmt alle als Nachweise auf, und im Bild zeigt jede Zeile ihre Auslastung.
+Ebene → Code springt bei gewählter Zeile auf deren Zeile, sonst auf den Kopf; Code → Ebene
+wählt die Zeile unter der Schreibmarke.
+
 Rechts zeigt **Eigenschaften** das gewählte Element: Name, Einheit, Art, Bereich, Formel. Ohne
 Wahl steht dort eine Bilanz der Ebene (wie viele Größen, Gleichungen und Nachweise, wie viele
 Werte vorzugeben sind). Unten nennen die **Meldungen** Fehler und Hinweise vom Bauen, jeweils

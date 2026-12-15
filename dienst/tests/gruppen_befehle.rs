@@ -2,6 +2,7 @@
 //! Block die mehrzeilige Form, eine Zeile ändern ändert genau diese Zeile der Datei.
 #![expect(
     clippy::unwrap_used,
+    clippy::panic,
     reason = "Tests dürfen bei verletzter Annahme abbrechen"
 )]
 
@@ -121,4 +122,60 @@ fn zeile_verschieben_und_entfernen() {
         },
     );
     assert!(!text(&ord).contains("c = 2*a"));
+}
+
+fn aenderungen(r: Befehlsergebnis) -> Vec<protokoll::Aenderung> {
+    match r {
+        Befehlsergebnis::Gespeichert { aenderungen, .. } => aenderungen,
+        anders => panic!("nicht gespeichert: {anders:?}"),
+    }
+}
+
+#[test]
+fn zusammenfassen_aufteilen_und_rueckgaengig_stellen_den_text_zeichengenau_her() {
+    let ord = ordner();
+    let start = text(&ord);
+    let r = fuehre(
+        &ord,
+        Befehl::BloeckeZusammenfassen {
+            bloecke: vec!["Eins".into(), "Drei".into()],
+            name: "Alle".into(),
+        },
+    );
+    let a = aenderungen(r);
+    let zusammen = text(&ord);
+    assert!(zusammen.contains("block Alle:\n"), "{zusammen}");
+    assert!(!zusammen.contains("block Eins:"), "{zusammen}");
+    // Rückgängig: genau der Text von vorher.
+    let r = fuehre(&ord, Befehl::Zuruecksetzen(a));
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    assert_eq!(text(&ord), start);
+    // Aufteilen und wieder zurück.
+    let r = fuehre(
+        &ord,
+        Befehl::GruppeAufteilen {
+            block: "Drei".into(),
+        },
+    );
+    let a = aenderungen(r);
+    assert!(!text(&ord).contains("block Drei:"));
+    fuehre(&ord, Befehl::Zuruecksetzen(a));
+    assert_eq!(text(&ord), start);
+}
+
+#[test]
+fn zeile_herausloesen_macht_einen_eigenen_block() {
+    let ord = ordner();
+    let r = fuehre(
+        &ord,
+        Befehl::ZeileHerausloesen {
+            block: "Drei".into(),
+            nummer: 0,
+        },
+    );
+    let a = aenderungen(r);
+    let t = text(&ord);
+    assert!(t.contains("block Erste: b = a"), "{t}");
+    fuehre(&ord, Befehl::Zuruecksetzen(a));
+    assert!(text(&ord).contains("block Drei:\n    Erste: b = a\n"));
 }

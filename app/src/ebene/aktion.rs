@@ -101,7 +101,7 @@ pub fn ziel(b: &Bildlage) -> Ziel {
 }
 
 /// Das gezeigte Bild, wenn es zur offenen Ebene gehört.
-fn gezeigt(fenster: &Fensterzustand) -> Option<Geteilt<Bildlage>> {
+pub(super) fn gezeigt(fenster: &Fensterzustand) -> Option<Geteilt<Bildlage>> {
     let stand = fenster.ebene.peek();
     stand.gezeigt.clone().filter(|b| b.0.ort == stand.ort)
 }
@@ -171,7 +171,11 @@ pub fn abbrechen(fenster: Fensterzustand) -> bool {
 ///
 /// # Errors
 /// Wenn keine der gewählten Linien sich lösen lässt und nichts anderes gewählt ist.
-pub fn loeschbefehl(auswahl: &Auswahl) -> Result<Option<(Befehl, &'static str)>, &'static str> {
+pub fn loeschbefehl(
+    auswahl: &Auswahl,
+    bild: &Bildlage,
+) -> Result<Option<(Befehl, &'static str)>, &'static str> {
+    let (zeilenbefehle, ganze, zeilen) = super::gruppenaktion::zeilen_loeschen(auswahl, bild);
     let mut befehle = Vec::new();
     let mut texte = Vec::new();
     let mut grund = None;
@@ -186,12 +190,20 @@ pub fn loeschbefehl(auswahl: &Auswahl) -> Result<Option<(Befehl, &'static str)>,
             }
         }
     }
-    let namen: Vec<String> = auswahl
+    let mut namen: Vec<String> = auswahl
         .elemente()
         .iter()
+        .filter(|g| !zeilen.contains(g))
         .filter_map(Gewaehlt::als_wahl)
         .collect();
-    let n = namen.len() + befehle.len();
+    for g in ganze.iter().filter_map(Gewaehlt::als_wahl) {
+        if !namen.contains(&g) {
+            namen.push(g);
+        }
+    }
+    // Einzelne Zeilen zuerst: Danach stehen die übrigen Blöcke noch an ihrem Platz.
+    let n = namen.len() + befehle.len() + zeilenbefehle.len();
+    befehle.extend(zeilenbefehle);
     if !namen.is_empty() {
         befehle.push(Befehl::Entfernen(namen));
     }
@@ -221,7 +233,7 @@ pub fn loeschen(fenster: Fensterzustand) -> bool {
     let Some(b) = gezeigt(&fenster) else {
         return false;
     };
-    let befehl = loeschbefehl(&fenster.auswahl.peek());
+    let befehl = loeschbefehl(&fenster.auswahl.peek(), &b.0);
     match befehl {
         Ok(Some((befehl, text))) => aendern::fuehre(fenster, ziel(&b.0), befehl, text),
         Ok(None) => return false,

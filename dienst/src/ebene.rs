@@ -47,6 +47,8 @@ const GROESSTE_BREITE: f64 = 280.0;
 /// Was eine Form links und rechts innerhalb ihres Kastens frei lässt: Größe, Block.
 /// Rand unter den Zeilen eines Knotens mit mehreren Zeilen.
 const GRUPPE_RAND: f64 = 6.0;
+/// Größte Breite eines Knotens mit mehreren Zeilen; erst darüber kürzt die App.
+pub const GRUPPE_GROESSTE_BREITE: f64 = 320.0;
 const EINZUG_GROESSE: f64 = 8.0;
 const EINZUG_BLOCK: f64 = 10.0;
 
@@ -55,6 +57,14 @@ const EINZUG_BLOCK: f64 = 10.0;
 fn nach_text(grund: (f64, f64), zeichen: usize, einzug: f64) -> (f64, f64) {
     let breite = (protokoll::breite_fuer(zeichen) + einzug).min(GROESSTE_BREITE);
     (grund.0.max(breite), grund.1)
+}
+
+/// Breite eines Knotens mit mehreren Zeilen: wächst mit der längsten Zeile (Name plus
+/// Formel) bis [`GRUPPE_GROESSTE_BREITE`].
+fn gruppenbreite(zeichen: usize) -> f64 {
+    (protokoll::breite_fuer(zeichen) + 2.0)
+        .max(BLOCK.0)
+        .min(GRUPPE_GROESSTE_BREITE)
 }
 
 /// Kasten einer Größe: Die Beschreibung steht darin über dem Zeichen; sehr lange kürzt die
@@ -662,7 +672,15 @@ fn zeichne<E: Ebene>(
             .zeilen
             .iter()
             .map(|r| {
-                r.name.as_ref().map_or(0, |n| n.chars().count() + 2) + r.formel.chars().count()
+                // Eine Ungleichung trägt in der Frage ihre Auslastung rechts („87,9 %“).
+                let wert = if r.form == protokoll::BlockForm::Ungleichung {
+                    8
+                } else {
+                    0
+                };
+                r.name.as_ref().map_or(0, |n| n.chars().count() + 2)
+                    + r.formel.chars().count()
+                    + wert
             })
             .chain([gruppe.name().chars().count() + 4])
             .max()
@@ -681,7 +699,7 @@ fn zeichne<E: Ebene>(
                 element: Ebenenelement::Block(info),
                 zeilen: z,
                 bezug: Bezug::Gruppe(g),
-                groesse: (nach_text(BLOCK, breit, EINZUG_BLOCK).0, hoehe),
+                groesse: (gruppenbreite(breit), hoehe),
                 vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
@@ -1610,7 +1628,21 @@ fn verwendungswerte<E: Ebene>(
     werte: &Werte<'_>,
     groesse: impl Fn(GroesseId<E>) -> Option<GroesseId>,
     block: impl Fn(BlockId<E>) -> Option<BlockId>,
+    zeilen: impl Fn(GruppenId<E>) -> Vec<BlockId<E>>,
 ) -> Verwendungswerte {
+    let mut zeilenwerte = Vec::new();
+    for (bezug, nr) in bezuege {
+        if let Bezug::Gruppe(g) = bezug {
+            for (z, b) in zeilen(*g).into_iter().enumerate() {
+                if let Some(w) = block(b)
+                    .and_then(|b| modell.block(b))
+                    .and_then(|b| werte.block(b.name()))
+                {
+                    zeilenwerte.push((*nr, z, w));
+                }
+            }
+        }
+    }
     let werte = bezuege
         .iter()
         .filter_map(|(bezug, nr)| {
@@ -1625,6 +1657,7 @@ fn verwendungswerte<E: Ebene>(
     Verwendungswerte {
         pfad,
         werte,
+        zeilenwerte,
         in_teilen: Vec::new(),
         nachweise_in_teilen: Vec::new(),
     }
@@ -1769,6 +1802,8 @@ fn bausteinwerte(
                 werte,
                 |g| modell.groesse_im_teil(t, g),
                 |b| modell.block_im_teil(t, b),
+                // Gruppen im Baustein kennen die Nachweise der Frage nicht einzeln.
+                |_| Vec::new(),
             )
         })
         .collect()
@@ -1899,8 +1934,20 @@ impl Bestand {
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
                         let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
-                        let mut v =
-                            verwendungswerte(TeilPfad::neu(""), modell, &bezuege, &w, Some, Some);
+                        let mut v = verwendungswerte(
+                            TeilPfad::neu(""),
+                            modell,
+                            &bezuege,
+                            &w,
+                            Some,
+                            Some,
+                            |g| {
+                                modell
+                                    .gruppe(g)
+                                    .map(|x| x.bloecke().collect())
+                                    .unwrap_or_default()
+                            },
+                        );
                         v.in_teilen = in_teilen(modell, &inhalt, &v.pfad, &w);
                         v.nachweise_in_teilen = nachweise_in_teilen(&inhalt, &v.pfad, &w);
                         vec![v]
@@ -2922,6 +2969,7 @@ impl Bestand {
         Some(Verwendungswerte {
             pfad,
             werte: Vec::new(),
+            zeilenwerte: Vec::new(),
             in_teilen,
             nachweise_in_teilen,
         })

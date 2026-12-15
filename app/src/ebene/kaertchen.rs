@@ -91,6 +91,11 @@ pub(crate) fn kaertchen(element: &Ebenenelement) -> Element {
                             span { class: "rest", "{n}: " }
                         }
                         code { "{z.formel}" }
+                        if !z.groessen.is_empty() {
+                            div { class: "rest",
+                                {z.groessen.iter().map(|g| if g.beschreibung.is_empty() { g.name.to_string() } else { format!("{} = {}", g.name, g.beschreibung) }).collect::<Vec<_>>().join(" · ")}
+                            }
+                        }
                     }
                 }
             }

@@ -305,6 +305,24 @@ pub fn knotenwerte(
                     matches!(kw.rolle, Some(Rolle::Bekannt(_))) && marken.konstant.contains(&n);
                 Some(kw)
             }
+            Ebenenelement::Block(b) if b.ist_gruppe() => hier.map(|h| Knotenwert {
+                zeilen: h
+                    .zeilenwerte
+                    .iter()
+                    .filter(|(nr, _, _)| nr.stelle() == i)
+                    .filter_map(|(_, z, w)| match w {
+                        Elementwert::Nachweis {
+                            zustand,
+                            auslastung,
+                        } => {
+                            let kw = nachweis(*zustand, *auslastung);
+                            Some((*z, kw.ampel, kw.text))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                ..Knotenwert::default()
+            }),
             Ebenenelement::Block(b) => match w {
                 Some(Elementwert::Nachweis {
                     zustand,
@@ -621,6 +639,7 @@ mod tests {
         let hier = Verwendungswerte {
             pfad: TeilPfad::neu(""),
             werte: Vec::new(),
+            zeilenwerte: Vec::new(),
             in_teilen: vec![
                 (
                     GroesseName::neu("r1.R"),

@@ -314,3 +314,7 @@ button.bib-hinzufuegen:hover { color: inherit; background: var(--flaeche); }
 .ebene-svg .knoten rect.zeilenhg { fill: transparent; stroke: none; }
 .ebene-svg .knoten rect.zeilenhg.betont { fill: var(--akzent-leise); }
 .ebene-svg .knoten rect.zeilenhg.gewaehlt { fill: var(--akzent-leise); stroke: var(--orange); stroke-width: 1.5; }
+.ebene-svg .zeilenwert { font-size: 10px; fill: var(--leise); }
+.ebene-svg .zeilenwert.ampel-gut { fill: var(--bekannt); }
+.ebene-svg .zeilenwert.ampel-knapp { fill: var(--knapp); }
+.ebene-svg .zeilenwert.ampel-verletzt { fill: var(--verletzt); font-weight: 700; }

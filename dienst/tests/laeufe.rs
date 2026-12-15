@@ -182,6 +182,14 @@ fn balken_zeigt_nur_gesuchte_verlaeufe() {
     assert!(bild.marken.is_empty());
     assert_eq!(bild.nachweise.len(), 1);
     assert!(bild.nachweise[0].werte.iter().any(|w| w.is_finite()));
+    // `checks Nachweise` nennt die Gruppe: Beide Ungleichungen gehören zur Frage (die Frage
+    // wird gestellt statt „Block Nachweise gibt es nicht“); ein Laufbild hat nur die über dem
+    // Verlauf, hier die Spannung.
+    let a = b.frage(&frage(&bekannt, &["f"], &["Nachweise"])).unwrap();
+    let [bild] = a.laeufe.as_slice() else {
+        panic!("ein Laufbild erwartet: {:?}", a.laeufe.len());
+    };
+    assert_eq!(bild.nachweise.len(), 1);
 }
 
 fn durchbiegung(a: &protokoll::Antwort) -> Option<f64> {
