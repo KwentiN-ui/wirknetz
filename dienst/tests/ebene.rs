@@ -42,6 +42,7 @@ fn anfrage(datei: &str, ebene: Ebenenwahl) -> EbenenAnfrage {
         frage: None,
         um: None,
         punkt: None,
+        eingeklappt: Vec::new(),
     }
 }
 

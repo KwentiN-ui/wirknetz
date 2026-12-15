@@ -64,6 +64,30 @@ fn name_fokus_erledigt() {
     NAME_FOKUS.with(|f| f.set(None));
 }
 
+/// Ein Block mit mehreren Zeilen, nur zum Lesen: die Zeilen mit Namen und Formel. Bearbeiten
+/// kommt mit der Liste der Zeilen (G2 Teil B).
+#[component]
+pub fn GruppeLesen(blk: BlockInfo) -> Element {
+    let n = blk.zeilen.len();
+    rsx! {
+        div { class: "gruppe-lesen",
+            p { class: "hinweis",
+                {t!(format!("{n} Gleichungen in einem Block."), format!("{n} equations in one block."))}
+            }
+            ul {
+                for z in blk.zeilen.iter() {
+                    li { key: "{z.block}",
+                        if let Some(name) = &z.name {
+                            span { class: "zeilenname", "{name}: " }
+                        }
+                        code { "{z.formel}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Das Formular eines Blocks.
 #[component]
 pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element {
