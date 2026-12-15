@@ -71,7 +71,7 @@ impl Quelltext {
 
     /// Entfernt Plätze und Drehungen (`@`, `rotate`, `mirror`) aller Elemente einer Ebene:
     /// `None` ist die oberste Ebene der Datei, sonst der Baustein dieses Namens. Andere
-    /// Metadaten bleiben. Ein Elemente mit unlesbarem Anhang bleibt, wie es ist.
+    /// Metadaten bleiben. Ein Element mit unlesbarem Anhang bleibt, wie es ist.
     ///
     /// # Errors
     /// [`Aenderungsfehler::UnbekannterBaustein`] und [`Aenderungsfehler::InAndererDatei`];
