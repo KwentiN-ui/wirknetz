@@ -2052,7 +2052,10 @@ pub fn wahlverlauf_mit(
                     crate::wahl::zeile_unbestimmt(frage, auswahl, zeile, grund.clone()),
                 ),
                 Err(crate::varianten::Variantengrund::Rechnen(f)) => Err(f.clone()),
-                Err(crate::varianten::Variantengrund::Suche(_)) => Err(RechenFehler::intern()),
+                Err(
+                    crate::varianten::Variantengrund::Suche(_)
+                    | crate::varianten::Variantengrund::Ueberbestimmt { .. },
+                ) => Err(RechenFehler::intern()),
             };
             Ok(Wahlpunkt { zeile, ergebnis })
         })

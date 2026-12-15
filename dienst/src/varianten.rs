@@ -334,6 +334,7 @@ impl Bestand {
                     Err(Variantengrund::Struktur(f)) => Err(struktur_fehler(f, Some(modell))),
                     Err(Variantengrund::Rechnen(f)) => Err(rechen_fehler(f)),
                     Err(Variantengrund::Suche(f)) => Err(rechnen(&f.to_string())),
+                    Err(g @ Variantengrund::Ueberbestimmt { .. }) => Err(rechnen(&g.to_string())),
                 };
                 Ok(Variantenzeile {
                     nummer: v.nummer(),
