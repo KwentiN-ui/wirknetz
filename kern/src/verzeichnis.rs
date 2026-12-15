@@ -865,6 +865,10 @@ impl Verzeichnis {
     /// Die Größen, die ein Stück des Kopfs einer Tabelle erklärt: jede Spalte mit `[Einheit]`.
     fn kopfgroessen(&mut self, bereich: usize, datei: usize, z: &Zeile<'_>, spalten: &str) {
         for eintrag in crate::lesen::kopfeintraege(spalten) {
+            if let Some((platz, _)) = crate::lesen::skizzenplatz(eintrag) {
+                self.benenne(bereich, platz, z.stelle(datei, platz), Info::Groesse);
+                continue;
+            }
             let (name, einheit) = crate::lesen::tabellenspalte(eintrag);
             if einheit.is_some() {
                 self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
@@ -883,6 +887,18 @@ impl Verzeichnis {
         spalten: &mut Vec<Option<usize>>,
     ) {
         for eintrag in crate::lesen::kopfeintraege(text) {
+            if let Some((platz, _)) = crate::lesen::skizzenplatz(eintrag) {
+                let e = self
+                    .bereiche
+                    .get(bereich)
+                    .and_then(|b| b.namen.get(gefaltet(platz).as_ref()))
+                    .copied();
+                if let Some(e) = e {
+                    self.vermerke(e, z.stelle(0, platz));
+                }
+                spalten.push(None);
+                continue;
+            }
             let (name, einheit) = crate::lesen::tabellenspalte(eintrag);
             let e = self
                 .bereiche

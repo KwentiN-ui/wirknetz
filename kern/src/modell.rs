@@ -1013,6 +1013,60 @@ impl Spalteninhalt {
     }
 }
 
+/// Ein Skizzenplatz im Kopf einer Variantentabelle (`variants Form: sketch Profil "…"`): Die
+/// Zelle jeder Zeile nennt eine Skizze, der Platz meint in Formeln die Skizze der gewählten
+/// Zeile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skizzenplatz<E: Ebene = Modellebene> {
+    auswahl: AuswahlId<E>,
+    name: String,
+    beschreibung: String,
+    /// Die Stelle des Platzes im Kopf, ab 0, unter allen Spalten.
+    stelle: usize,
+    /// Je Zeile der Tabelle der Name der Skizze, wie er in der Zelle steht.
+    skizzen: Vec<String>,
+    /// Die Blöcke, die der Platz in Fälle je Zeile aufgelöst hat.
+    bloecke: Vec<BlockId<E>>,
+}
+
+impl<E: Ebene> Skizzenplatz<E> {
+    /// Die Tabelle, in deren Kopf der Platz steht.
+    #[must_use]
+    pub fn auswahl(&self) -> AuswahlId<E> {
+        self.auswahl
+    }
+
+    /// Der Name des Platzes.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Die Beschreibung des Platzes, leer ohne.
+    #[must_use]
+    pub fn beschreibung(&self) -> &str {
+        &self.beschreibung
+    }
+
+    /// Die Stelle des Platzes im Kopf, ab 0, unter allen Spalten.
+    #[must_use]
+    pub fn stelle(&self) -> usize {
+        self.stelle
+    }
+
+    /// Je Zeile der Tabelle die Skizze.
+    #[must_use]
+    pub fn skizzen(&self) -> &[String] {
+        &self.skizzen
+    }
+
+    /// Die Blöcke, die der Platz in Fälle je Zeile aufgelöst hat.
+    #[must_use]
+    pub fn bloecke(&self) -> &[BlockId<E>] {
+        &self.bloecke
+    }
+}
+
 /// Eine Tabelle als Spalte einer anderen: Die Zeile der äußeren Tabelle legt die Zeile der
 /// inneren fest (`variants Ausführung: Form, Werkstoff` mit Zellen `Rohr, S355`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2490,6 +2544,22 @@ impl ModellBauer {
                 });
             }
         }
+        for platz in &netz.skizzenplaetze {
+            if let Some(&auswahl) = wahl.get(platz.auswahl.nummer()) {
+                self.modell.skizzenplaetze.push(Skizzenplatz {
+                    auswahl,
+                    name: pfadname(praefix, &platz.name),
+                    beschreibung: platz.beschreibung.clone(),
+                    stelle: platz.stelle,
+                    skizzen: platz.skizzen.iter().map(|k| pfadname(praefix, k)).collect(),
+                    bloecke: platz
+                        .bloecke
+                        .iter()
+                        .filter_map(|b| bloecke.get(b.nummer()).copied())
+                        .collect(),
+                });
+            }
+        }
         // Anschlüsse mit Art und Knoten der Vorlage.
         self.uebernimm_buendel(
             netz,
@@ -3038,6 +3108,46 @@ impl ModellBauer {
         Ok(())
     }
 
+    /// Die Skizzenplätze, die bisher gelesen sind.
+    pub(crate) fn plaetze(&self) -> &[Skizzenplatz] {
+        &self.modell.skizzenplaetze
+    }
+
+    /// Legt einen Skizzenplatz im Kopf der Tabelle `auswahl` an: `skizzen` nennt je Zeile die
+    /// Skizze.
+    pub fn skizzenplatz(
+        &mut self,
+        auswahl: AuswahlId,
+        name: &str,
+        beschreibung: &str,
+        stelle: usize,
+        skizzen: Vec<String>,
+    ) {
+        self.modell.skizzenplaetze.push(Skizzenplatz {
+            auswahl,
+            name: name.to_owned(),
+            beschreibung: beschreibung.to_owned(),
+            stelle,
+            skizzen,
+            bloecke: Vec::new(),
+        });
+    }
+
+    /// Merkt, dass der Block `block` für den Skizzenplatz `platz` in Fälle je Zeile
+    /// aufgelöst ist.
+    pub fn platzblock(&mut self, auswahl: AuswahlId, block: BlockId) {
+        for p in self
+            .modell
+            .skizzenplaetze
+            .iter_mut()
+            .filter(|p| p.auswahl == auswahl)
+        {
+            if !p.bloecke.contains(&block) {
+                p.bloecke.push(block);
+            }
+        }
+    }
+
     /// Macht die Tabelle `innen` zur Spalte der Tabelle `aussen` an der Stelle `stelle`
     /// ihres Kopfs: `zeilen` nennt je Zeile von `aussen` die Zeile von `innen`.
     ///
@@ -3493,6 +3603,8 @@ pub struct Modell<E: Ebene = Modellebene> {
     kataloge: Vec<Katalog<E>>,
     /// Tabellen als Spalten anderer Tabellen.
     ketten: Vec<Kette<E>>,
+    /// Skizzenplätze im Kopf von Tabellen.
+    skizzenplaetze: Vec<Skizzenplatz<E>>,
     fundorte: Fundorte,
     /// Die gespeicherten Fragen der gelesenen Datei; leer in der Beschreibung eines
     /// Bausteins.
@@ -3986,6 +4098,12 @@ impl<E: Ebene> Modell<E> {
         &self.ketten
     }
 
+    /// Die Skizzenplätze im Kopf der Tabellen.
+    #[must_use]
+    pub fn skizzenplaetze(&self) -> &[Skizzenplatz<E>] {
+        &self.skizzenplaetze
+    }
+
     /// Die Tabelle, deren Zeile die Zeile dieser Tabelle festlegt (sie ist dort Spalte);
     /// `None` für eine freie Tabelle.
     #[must_use]
@@ -4064,9 +4182,30 @@ impl<E: Ebene> Modell<E> {
         }
     }
 
+    /// Die Tabelle, deren Skizzenplatz die Formel der Größe in Fälle je Zeile aufgelöst hat
+    /// (`quantity A = area(Profil)`): Die Größe ist dann wie eine Formelspalte der Tabelle.
+    #[must_use]
+    pub fn platz_tabelle(&self, groesse: GroesseId<E>) -> Option<AuswahlId<E>> {
+        self.skizzenplaetze.iter().find_map(|p| {
+            p.bloecke
+                .iter()
+                .filter_map(|b| match self.block(*b)?.inhalt() {
+                    Inhalt::Faelle(f) => Some(f),
+                    _ => None,
+                })
+                .any(|f| {
+                    f.faelle()
+                        .iter()
+                        .any(|fall| fall.links().groessen() == [groesse])
+                })
+                .then_some(p.auswahl)
+        })
+    }
+
     /// Zu welcher Variantentabelle eine Größe als Spalte gehört, und ob die Spalte nur Zahlen
     /// hat oder mindestens eine Formel. `None` für eine Größe, die keine Spalte ist. Gilt auch
-    /// für Größen in Teilen (`s1.E` gehört `s1.Werkstoff`).
+    /// für Größen in Teilen (`s1.E` gehört `s1.Werkstoff`). Eine Größe, deren Formel einen
+    /// Skizzenplatz nennt, ist keine Spalte: der Tabelle gehört nur, was ihr Kopf erklärt.
     #[must_use]
     pub fn spalte_von(&self, groesse: GroesseId<E>) -> Option<(AuswahlId<E>, Zellenart)> {
         let katalog = self
@@ -4135,11 +4274,19 @@ impl<E: Ebene> Modell<E> {
             return Vec::new();
         };
         let mut je_zeile = vec![std::collections::BTreeSet::new(); auswahl.zeilen.len()];
-        let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == tabelle) else {
-            return vec![Vec::new(); auswahl.zeilen.len()];
-        };
-        for (_, block) in &katalog.spalten {
-            let Some(Inhalt::Faelle(faelle)) = self.block(*block).map(Block::inhalt) else {
+        let bloecke = self
+            .kataloge
+            .iter()
+            .filter(|k| k.auswahl == tabelle)
+            .flat_map(|k| k.spalten.iter().map(|(_, b)| *b))
+            .chain(
+                self.skizzenplaetze
+                    .iter()
+                    .filter(|p| p.auswahl == tabelle)
+                    .flat_map(|p| p.bloecke.iter().copied()),
+            );
+        for block in bloecke {
+            let Some(Inhalt::Faelle(faelle)) = self.block(block).map(Block::inhalt) else {
                 continue;
             };
             for fall in faelle.faelle() {

@@ -108,6 +108,8 @@ pub enum Ersetzungsart {
     GliedEntfernen,
     /// Statt des Werts einer Spaltengröße die Zeile der Tabelle wählen: `Werkstoff = S235`.
     ZeileWaehlen,
+    /// Statt des Namens in der Zelle eines Skizzenplatzes eine Skizze der Datei nennen.
+    SkizzeWaehlen,
     /// Statt einer Spaltengröße des Bausteins seine Tabelle binden: `Werkstoff = Werkstoff`.
     TabelleBinden,
     /// Die fehlenden Namen hinter dem Pfad einer `import`-Zeile: `: *` oder `: Baustein`.
@@ -660,6 +662,9 @@ impl Verzeichnis {
             }
             LeseUrsache::Baustein(BausteinFehler::SpaltengroesseGebunden { tabelle, .. }) => {
                 liste.extend(self.tabelle_binden(s, tabelle));
+            }
+            LeseUrsache::ZelleOhneSkizze { .. } => {
+                liste.extend(self.skizze_waehlen(s));
             }
             LeseUrsache::SpaltengroesseImPunkt { .. } => {
                 liste.extend(self.glied_entfernen(s, false));

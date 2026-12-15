@@ -30,6 +30,9 @@ pub enum Spaltenart {
     Groesse,
     /// Eine andere Tabelle: Die Zelle ist einer ihrer Zeilennamen.
     Tabelle(Vec<String>),
+    /// Ein Skizzenplatz (`sketch Profil`): Die Zelle ist der Name einer Skizze; hier die
+    /// Skizzen der Ebene zur Wahl.
+    Skizze(Vec<String>),
     /// Weder Größe noch Tabelle der Ebene (ein Lesefehler).
     Unbekannt,
 }

@@ -256,6 +256,31 @@ pub enum LeseUrsache {
         /// Die Tabelle, deren Spalte sie ist.
         tabelle: String,
     },
+    /// Der Name eines Skizzenplatzes im Kopf einer Tabelle ist schon der einer Größe oder
+    /// Skizze.
+    SkizzenplatzNameBelegt {
+        /// Der Name des Platzes.
+        platz: String,
+    },
+    /// Die Zelle eines Skizzenplatzes nennt keine Skizze.
+    ZelleOhneSkizze {
+        /// Was in der Zelle steht.
+        zelle: String,
+        /// Der Skizzenplatz.
+        platz: String,
+        /// Die Tabelle.
+        tabelle: String,
+    },
+    /// Eine Formel über einen Skizzenplatz nennt eine Größe der Skizze (einen Punkt), die die
+    /// Skizze einer Zeile der Tabelle nicht hat.
+    SkizzenpunktFehlt {
+        /// Die Skizze, in der sie fehlt.
+        skizze: String,
+        /// Die Größe, wie die Formel sie nennt, ohne den Namen der Skizze.
+        groesse: String,
+        /// Der Skizzenplatz.
+        platz: String,
+    },
     /// Nach `=` in einer `quantity`-Zeile steht keine Formel.
     FormelFehlt,
     /// Am Ende der Zeile steht noch Text, der nicht passt.
@@ -541,6 +566,9 @@ impl LeseUrsache {
             | Self::WertInGroesse { .. }
             | Self::GroesseImKopf { .. }
             | Self::SpaltengroesseImPunkt { .. }
+            | Self::SkizzenplatzNameBelegt { .. }
+            | Self::ZelleOhneSkizze { .. }
+            | Self::SkizzenpunktFehlt { .. }
             | Self::FormelFehlt
             | Self::UnerwarteterText { .. }
             | Self::DoppelpunktFehlt
@@ -706,6 +734,37 @@ impl fmt::Display for LeseUrsache {
                  die Zeile (`{tabelle} = Zeile`), den Wert nennt er nicht",
                 "\"{name}\" is a column of the variant table \"{tabelle}\": the point picks \
                  the row (`{tabelle} = row`) and does not name the value"
+            ),
+            Self::SkizzenplatzNameBelegt { platz } => schreibe!(
+                f,
+                "der Skizzenplatz \"{platz}\" heißt wie eine Größe oder Skizze; der Platz braucht \
+                 einen eigenen Namen",
+                "the sketch slot \"{platz}\" has the name of a quantity or sketch; the slot needs \
+                 a name of its own"
+            ),
+            Self::ZelleOhneSkizze {
+                zelle,
+                platz,
+                tabelle,
+            } => schreibe!(
+                f,
+                "\"{zelle}\" ist keine Skizze: die Zelle des Skizzenplatzes \"{platz}\" in \
+                 \"{tabelle}\" nennt eine Skizze dieser Datei",
+                "\"{zelle}\" is not a sketch: the cell of the sketch slot \"{platz}\" in \
+                 \"{tabelle}\" names a sketch of this file"
+            ),
+            Self::SkizzenpunktFehlt {
+                skizze,
+                groesse,
+                platz,
+            } => schreibe!(
+                f,
+                "die Skizze \"{skizze}\" hat kein \"{groesse}\", das die Formel über den \
+                 Skizzenplatz \"{platz}\" braucht; jede Skizze der Spalte braucht es unter \
+                 demselben Namen",
+                "the sketch \"{skizze}\" has no \"{groesse}\" that the formula over the \
+                 sketch slot \"{platz}\" needs; every sketch of the column needs it under the \
+                 same name"
             ),
             Self::FormelFehlt => schreibe!(
                 f,
@@ -903,6 +962,9 @@ impl Error for LeseFehler {
             | LeseUrsache::WertInGroesse { .. }
             | LeseUrsache::GroesseImKopf { .. }
             | LeseUrsache::SpaltengroesseImPunkt { .. }
+            | LeseUrsache::SkizzenplatzNameBelegt { .. }
+            | LeseUrsache::ZelleOhneSkizze { .. }
+            | LeseUrsache::SkizzenpunktFehlt { .. }
             | LeseUrsache::FormelFehlt
             | LeseUrsache::UnerwarteterText { .. }
             | LeseUrsache::DoppelpunktFehlt
@@ -1783,6 +1845,147 @@ struct Groessenformel<'a> {
     formel: &'a str,
 }
 
+/// Die Skizzenplätze einer Tabelle: Name und je Zeile die Skizze.
+type Platzliste = Vec<(String, Vec<String>)>;
+
+/// Liest die Gleichung einer Zeile (mit eingesetzter Skizze) aus dem Text.
+type Zeilenleser<'f> =
+    dyn Fn(usize, &ModellBauer) -> Result<(Ausdruck, Ausdruck), LeseUrsache> + 'f;
+
+/// Die Wörter eines Texts (Bezeichner), gefaltet.
+fn bezeichner(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .map(|w| gefaltet(w).into_owned())
+}
+
+/// Die Tabelle, deren Skizzenplatz in `text` als Wort steht, mit allen Plätzen dieser
+/// Tabelle (Name und je Zeile die Skizze).
+fn plaetze_in(bauer: &ModellBauer, text: &str) -> Option<(AuswahlId, Platzliste)> {
+    if bauer.plaetze().is_empty() {
+        return None;
+    }
+    let woerter: HashSet<String> = bezeichner(text).collect();
+    let erster = bauer
+        .plaetze()
+        .iter()
+        .find(|p| woerter.contains(gefaltet(p.name()).as_ref()))?;
+    let auswahl = erster.auswahl();
+    let alle = bauer
+        .plaetze()
+        .iter()
+        .filter(|p| p.auswahl() == auswahl)
+        .map(|p| (p.name().to_owned(), p.skizzen().to_vec()))
+        .collect();
+    Some((auswahl, alle))
+}
+
+/// Setzt in `text` für jeden Platz seine Skizze ein (ganze Wörter, ohne Rücksicht auf
+/// Groß- und Kleinschreibung).
+fn skizze_einsetzen(text: &str, plaetze: &[(String, Vec<String>)], zeile: usize) -> String {
+    let mut aus = String::with_capacity(text.len());
+    let mut wort = String::new();
+    let ende = |wort: &mut String, aus: &mut String| {
+        if let Some((_, skizzen)) = plaetze
+            .iter()
+            .find(|(n, _)| gefaltet(n) == gefaltet(wort.as_str()))
+        {
+            aus.push_str(skizzen.get(zeile).map_or(wort.as_str(), String::as_str));
+        } else {
+            aus.push_str(wort);
+        }
+        wort.clear();
+    };
+    for c in text.chars() {
+        if c.is_alphanumeric() || c == '_' {
+            wort.push(c);
+        } else {
+            ende(&mut wort, &mut aus);
+            aus.push(c);
+        }
+    }
+    ende(&mut wort, &mut aus);
+    aus
+}
+
+/// Macht aus einer unbekannten Größe `Skizze.Punkt…` einer Zeile den Fehler, dass der Skizze
+/// dieser Zeile der Punkt fehlt.
+fn skizzenpunkt_fehlt(
+    ursache: &LeseUrsache,
+    plaetze: &[(String, Vec<String>)],
+    zeile: usize,
+) -> Option<LeseUrsache> {
+    let LeseUrsache::Formel {
+        fehler: FormelFehler::UnbekannteGroesse { name, .. },
+        ..
+    } = ursache
+    else {
+        return None;
+    };
+    plaetze.iter().find_map(|(platz, skizzen)| {
+        let skizze = skizzen.get(zeile)?;
+        let rest = name.strip_prefix(skizze.as_str())?.strip_prefix('.')?;
+        Some(LeseUrsache::SkizzenpunktFehlt {
+            skizze: skizze.clone(),
+            groesse: rest.to_owned(),
+            platz: platz.clone(),
+        })
+    })
+}
+
+/// Legt den Block mit Fällen je Zeile der Tabelle an: Der Platz ist in jedem Fall durch die
+/// Skizze der Zeile ersetzt. `je_zeile` liest die Gleichung zu einer Zeile aus dem Text
+/// (mit eingesetzter Skizze); ihr Fehler trifft `stueck`.
+fn platzblock<'a>(
+    bauer: &mut ModellBauer,
+    name: &str,
+    tabelle: AuswahlId,
+    plaetze: &[(String, Vec<String>)],
+    stueck: &'a str,
+    je_zeile: &Zeilenleser<'_>,
+) -> Result<BlockId, Roh<'a>> {
+    let zeilen: Vec<String> = bauer
+        .auswahl_von(tabelle)
+        .map(|a| a.zeilen().to_vec())
+        .unwrap_or_default();
+    let mut faelle = Vec::with_capacity(zeilen.len());
+    for (nr, zeile) in zeilen.iter().enumerate() {
+        let (links, rechts) = je_zeile(nr, bauer)
+            .map_err(|u| roh(stueck, skizzenpunkt_fehlt(&u, plaetze, nr).unwrap_or(u)))?;
+        faelle.push(Fall::neu(
+            format!(
+                "if {} is {}",
+                bauer.auswahl_von(tabelle).map_or("", |a| a.name()),
+                zeilenname::geschrieben(zeile)
+            ),
+            Bedingung::Wenn {
+                vergleiche: Vec::new(),
+                ist: vec![Zeilenwahl {
+                    auswahl: tabelle,
+                    zeile: nr,
+                }],
+            },
+            links,
+            rechts,
+        ));
+    }
+    let faelle = Faelle::neu(faelle).map_err(|_| {
+        roh(
+            stueck,
+            ModellFehler::AuswahlOhneZeile {
+                name: bauer
+                    .auswahl_von(tabelle)
+                    .map_or_else(String::new, |a| a.name().to_owned()),
+            },
+        )
+    })?;
+    let id = bauer
+        .block(name, Inhalt::Faelle(faelle))
+        .map_err(|f| roh(stueck, f))?;
+    bauer.platzblock(tabelle, id);
+    Ok(id)
+}
+
 /// Legt den Block einer Größe mit Formel an: `A = Formel` unter dem Namen der Größe. Er
 /// ist ein gewöhnlicher ungerichteter Block; das Modell merkt sich nur, zu welcher Größe
 /// er gehört.
@@ -1790,6 +1993,25 @@ fn lies_groessenformel<'a>(
     eintrag: &Groessenformel<'a>,
     bauer: &mut ModellBauer,
 ) -> Result<BlockId, Roh<'a>> {
+    // Eine Formel über einen Skizzenplatz gilt je Zeile der Tabelle mit deren Skizze.
+    if let Some((tabelle, plaetze)) = plaetze_in(bauer, eintrag.formel) {
+        let id = platzblock(
+            bauer,
+            eintrag.name,
+            tabelle,
+            &plaetze,
+            eintrag.formel,
+            &|zeile, bauer| {
+                let finde = |name: &str| bauer.groesse_id(name);
+                let text = skizze_einsetzen(eintrag.formel, &plaetze, zeile);
+                let links = formel(&finde, eintrag.name, Seite::Links).map_err(|r| r.ursache)?;
+                let rechts = formel(&finde, &text, Seite::Rechts).map_err(|r| r.ursache)?;
+                Ok((links, rechts))
+            },
+        )?;
+        bauer.formelblock(id, eintrag.groesse, eintrag.formel);
+        return Ok(id);
+    }
     let finde = |name: &str| bauer.groesse_id(name);
     let links = formel(&finde, eintrag.name, Seite::Links)?;
     let rechts = formel(&finde, eintrag.formel, Seite::Rechts)?;
@@ -1818,6 +2040,9 @@ fn kopfspalten(zeilen: &[Zeile<'_>]) -> HashMap<String, bool> {
     let mut aus = HashMap::new();
     for zeile in zeilen.iter().filter(|z| z.wort == VARIANTEN) {
         for eintrag in kopfeintraege(tabellenkopf(zeile.rest).1.unwrap_or_default()) {
+            if skizzenplatz(eintrag).is_some() {
+                continue;
+            }
             let (name, einheit) = tabellenspalte(eintrag);
             let name = gefaltet(name);
             if name.contains('.') || tabellen.contains(name.as_ref()) {
@@ -1844,7 +2069,10 @@ fn lege_kopfgroessen_an<'a>(
     let mut gesehen = HashSet::new();
     for eintrag in kopfeintraege(kopf) {
         let (spaltenname, einheit) = tabellenspalte(eintrag);
-        if einheit.is_none() || !gesehen.insert(gefaltet(spaltenname).into_owned()) {
+        if skizzenplatz(eintrag).is_some()
+            || einheit.is_none()
+            || !gesehen.insert(gefaltet(spaltenname).into_owned())
+        {
             continue;
         }
         let ergebnis = lies_groesse_teile(eintrag).and_then(|(groesse, teile)| {
@@ -2086,7 +2314,11 @@ fn lies_bereich(
     }
     // Tabellen als Spalten: Jetzt sind alle Tabellen der Datei angelegt.
     for (aussen, kette) in &offene_ketten {
-        if let Err(fehler) = verkette(*aussen, kette, bauer) {
+        let ergebnis = match kette.platz {
+            Some(beschreibung) => lege_skizzenplatz_an(*aussen, kette, beschreibung, bauer),
+            None => verkette(*aussen, kette, bauer),
+        };
+        if let Err(fehler) = ergebnis {
             sammler.melde(fehler)?;
         }
     }
@@ -2362,11 +2594,28 @@ pub(crate) fn tabellenkopf(rest: &str) -> (&str, Option<&str>) {
     }
 }
 
+/// Ein Skizzenplatz im Kopf einer Tabelle (`sketch Profil "Beschreibung"`): sein Name und
+/// der Rest (die Beschreibung mit Anführungszeichen).
+pub(crate) fn skizzenplatz(eintrag: &str) -> Option<(&str, &str)> {
+    let rest = eintrag.trim().strip_prefix("sketch")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let ende = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let (name, nach) = rest.split_at(ende);
+    (!name.is_empty()).then_some((name, nach.trim()))
+}
+
 /// Eine Spalte im Kopf einer Tabelle: der Name der Größe und, wenn dahinter eine steht,
 /// die Einheit in eckigen Klammern (`Re [MPa]`), beide ohne Leerraum am Rand. Was dahinter
 /// steht (Bereich, Beschreibung), gehört zur Größe ([`lies_groesse_teile`]).
 pub(crate) fn tabellenspalte(eintrag: &str) -> (&str, Option<&str>) {
     let eintrag = eintrag.trim();
+    // Ein Skizzenplatz heißt nach seinem Namen, ohne das Wort `sketch`.
+    if let Some((platz, _)) = skizzenplatz(eintrag) {
+        return (platz, None);
+    }
     let ende = eintrag
         .find(|c: char| c.is_whitespace() || c == '[')
         .unwrap_or(eintrag.len());
@@ -2564,10 +2813,55 @@ type GelesenerKatalog<'a> = (GebauteTabelle<'a>, Vec<OffeneKette<'a>>);
 struct OffeneKette<'a> {
     /// Die Stelle der Spalte im Kopf, ab 0, unter allen Spalten.
     stelle: usize,
-    /// Der Name der inneren Tabelle, wie er im Kopf steht.
+    /// Der Name der inneren Tabelle, wie er im Kopf steht; bei einem Skizzenplatz dessen Name.
     innen: &'a str,
+    /// Bei einem Skizzenplatz (`sketch Profil "…"`) der Rest des Eintrags (die Beschreibung);
+    /// ihre Zellen nennen dann Skizzen statt Zeilen.
+    platz: Option<&'a str>,
     /// Je gute Zeile der äußeren Tabelle die Zelle dieser Spalte.
     zellen: Vec<&'a str>,
+}
+
+/// Legt einen Skizzenplatz an: Jede Zelle nennt eine Skizze der Datei; der Name des Platzes
+/// darf nicht der einer Skizze oder Größe sein.
+fn lege_skizzenplatz_an<'a>(
+    auswahl: AuswahlId,
+    platz: &OffeneKette<'a>,
+    beschreibung: &str,
+    bauer: &mut ModellBauer,
+) -> Result<(), Roh<'a>> {
+    let tabelle = bauer
+        .auswahl_von(auswahl)
+        .map(|a| a.name().to_owned())
+        .unwrap_or_default();
+    if bauer.groesse_id(platz.innen).is_some()
+        || bauer.groesse_id(&format!("{}.area", platz.innen)).is_some()
+    {
+        return Err(roh(
+            platz.innen,
+            LeseUrsache::SkizzenplatzNameBelegt {
+                platz: platz.innen.to_owned(),
+            },
+        ));
+    }
+    let mut skizzen = Vec::with_capacity(platz.zellen.len());
+    for zelle in &platz.zellen {
+        let skizze = zelle.trim();
+        if bauer.groesse_id(&format!("{skizze}.area")).is_none() {
+            return Err(roh(
+                zelle,
+                LeseUrsache::ZelleOhneSkizze {
+                    zelle: skizze.to_owned(),
+                    platz: platz.innen.to_owned(),
+                    tabelle,
+                },
+            ));
+        }
+        skizzen.push(skizze.to_owned());
+    }
+    let beschreibung = beschreibung.trim().trim_matches('"');
+    bauer.skizzenplatz(auswahl, platz.innen, beschreibung, platz.stelle, skizzen);
+    Ok(())
 }
 
 /// Macht eine gelesene Tabellenspalte zur Kette: Jede Zelle muss eine Zeile der inneren
@@ -2707,6 +3001,10 @@ fn spalten_mit_formeln<'a>(
 /// genau einem Fehler nach `zeilenfehler` und zählt nicht; die Tabelle besteht aus den
 /// übrigen. `Ok(None)`, wenn so keine Zeile bleibt: Dann fehlt die Tabelle, ohne weiteren
 /// Fehler.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Kopf, Zeilen und Fehler einer Tabelle in einem Gang"
+)]
 fn lies_katalog<'a>(
     kopf: &'a str,
     reihen: &[Zeile<'a>],
@@ -2720,13 +3018,18 @@ fn lies_katalog<'a>(
     let mut spalten: Vec<Option<Kopfspalte<'a>>> = Vec::new();
     let mut tabellenspalten = Vec::new();
     for (stelle, eintrag) in kopfeintraege(text).into_iter().enumerate() {
+        if let Some((platz, beschreibung)) = skizzenplatz(eintrag) {
+            spalten.push(None);
+            tabellenspalten.push((stelle, platz, Some(beschreibung)));
+            continue;
+        }
         let (groesse, einheit) = tabellenspalte(eintrag);
         if einheit.is_none()
             && bauer.groesse_id(groesse).is_none()
             && tabellen.contains(gefaltet(groesse).as_ref())
         {
             spalten.push(None);
-            tabellenspalten.push((stelle, groesse));
+            tabellenspalten.push((stelle, groesse, None));
             continue;
         }
         let id = bauer.groesse_id(groesse).ok_or_else(|| {
@@ -2821,13 +3124,14 @@ fn lies_katalog<'a>(
 /// Tabelle) gehen in ihre Ketten; der Rest jeder Zeile baut die Tabelle.
 fn trenne_ketten<'a>(
     eintraege_: Vec<(String, Vec<Zellwert<'a>>)>,
-    tabellenspalten: &[(usize, &'a str)],
+    tabellenspalten: &[(usize, &'a str, Option<&'a str>)],
 ) -> (Vec<(String, Vec<Zellwert<'a>>)>, Vec<OffeneKette<'a>>) {
     let mut ketten: Vec<OffeneKette<'a>> = tabellenspalten
         .iter()
-        .map(|&(stelle, innen)| OffeneKette {
+        .map(|&(stelle, innen, platz)| OffeneKette {
             stelle,
             innen,
+            platz,
             zellen: Vec::with_capacity(eintraege_.len()),
         })
         .collect();
@@ -4020,6 +4324,19 @@ fn lies_block<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(BlockId, &'
                 kopf: rest.to_owned(),
             },
         ));
+    }
+    if let Some((tabelle, plaetze)) = plaetze_in(bauer, text) {
+        let id = platzblock(bauer, name, tabelle, &plaetze, text, &|zeile, bauer| {
+            let finde = |n: &str| bauer.groesse_id(n);
+            let ersetzt = skizze_einsetzen(text, &plaetze, zeile);
+            match lies_vergleich(&ersetzt, &finde).map_err(|r| r.ursache)? {
+                Some(Inhalt::Gleichung { links, rechts }) => Ok((links, rechts)),
+                _ => Err(LeseUrsache::UnbekannterInhalt {
+                    text: text.to_owned(),
+                }),
+            }
+        })?;
+        return Ok((id, name));
     }
     let inhalt = lies_blockinhalt(text, bauer)?;
     let id = bauer

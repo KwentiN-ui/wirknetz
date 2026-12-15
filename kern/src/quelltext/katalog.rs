@@ -1159,15 +1159,18 @@ impl Quelltext {
         // Der Name der neuen Spalte: Mit `[Einheit]` erklärt der Kopf eine neue Größe.
         let (name, einheit) = crate::lesen::tabellenspalte(groesse);
         let neu_erklaert = einheit.is_some();
+        // Ein Skizzenplatz (`sketch Profil`) ist keine Größe und keine Tabelle.
+        let ist_platz = crate::lesen::skizzenplatz(groesse).is_some();
         // Eine Spalte ist eine neue Größe, eine Größe der Ebene (ihre Zeile wandert in den
         // Kopf) oder eine andere Tabelle der Ebene.
         let ebene_ = gefunden.ebene.as_deref();
         let ist_tabelle = !neu_erklaert
+            && !ist_platz
             && gefaltet(name) != gefaltet(&tabelle.name)
             && [Elementart::Auswahl, Elementart::Katalog]
                 .into_iter()
                 .any(|art| self.finde(art, name, ebene_).is_some());
-        let alte_zeile = (!neu_erklaert && !ist_tabelle)
+        let alte_zeile = (!neu_erklaert && !ist_tabelle && !ist_platz)
             .then(|| self.finde(Elementart::Groesse, name, ebene_))
             .flatten();
         if tabelle.im_kopf(text, &gefaltet(name)).is_some()
@@ -1178,7 +1181,7 @@ impl Quelltext {
                 groesse: name.to_owned(),
             });
         }
-        if !neu_erklaert && !ist_tabelle && alte_zeile.is_none() {
+        if !neu_erklaert && !ist_tabelle && !ist_platz && alte_zeile.is_none() {
             return Err(Aenderungsfehler::UnbekannterName {
                 name: name.to_owned(),
             });

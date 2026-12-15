@@ -454,6 +454,30 @@ variants Gewinde: d [mm], A_s [mm^2]
 
 Eine Frage wählt eine Zeile mit `known Werkstoff = S355`, ein Punkt mit `Werkstoff = S355`.
 
+**Skizze als Spalte.** `sketch Name "Beschreibung"` im Kopf erklärt einen Skizzenplatz; die
+Zelle jeder Zeile nennt eine Skizze der Ebene. Der Platz darf in Formeln stehen, wo ein
+Skizzenname stehen darf, und meint die Skizze der gewählten Zeile:
+
+```text
+quantity A [mm^2] 0.. = area(Profil)       "Fläche"
+quantity I [mm^4] 0.. = inertia_x(Profil)  "Flächenmoment"
+
+variants Form: sketch Profil "Skizze des Trägers", k "Beiwert"
+    Rechteck: Rechteck, 1.5
+    Rohr:     Rohr,     1.2
+    Kreis:    Kreis,    1.0
+```
+
+- Gerechnet wird wie bei einer Formelspalte: ein Fall je Zeile mit der Skizze der Zeile, die
+  Frage braucht nur die Maße der gewählten Skizze (`known Form = Kreis` braucht nur `d`).
+  Unter `range Form` rechnet die Tabelle über alle Skizzen. `A` und `I` sind dann wie
+  Formelspalten der Tabelle (siehe unten).
+- Lesefehler mit Korrektur: eine Zelle nennt keine Skizze (die Korrektur bietet die Skizzen
+  der Datei an), der Platz heißt wie eine Größe oder Skizze, und eine Skizze der Spalte hat
+  den Punkt nicht, den die Formel über den Platz nennt (etwa den Bezugspunkt in
+  `inertia_x(Profil, P)`); die Meldung nennt die Skizze.
+- Skizze und Platz lassen sich umbenennen; Zellen und Formeln folgen.
+
 **Spaltengrößen gehören der Tabelle.** Nur die Zeile wird von außen gewählt; die Werte der
 Spalten folgen aus ihr und sind nicht einzeln setzbar:
 

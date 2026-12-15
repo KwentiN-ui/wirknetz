@@ -439,3 +439,59 @@ fn zeile_abwandeln_kopiert_die_zeile_direkt_darunter() {
     let z = &l.tabellen[0].zeilen[1];
     assert_eq!(z.zellen[1].text, "235");
 }
+
+/// Ein Skizzenplatz erscheint als Spalte mit den Skizzen der Ebene zur Wahl; seine Zellen
+/// lassen sich setzen, und eine Spalte `sketch …` lässt sich anlegen.
+#[test]
+fn skizzenplatz_ist_eine_spalte_mit_skizzenwahl() {
+    let sk = |n: &str| {
+        format!(
+            "sketch {n} [mm] \"s\"\n    point A 0, 0\n    point B 10, 0\n    point C 10, 10\n    point D 0, 10\n    line A B\n    line B C\n    line C D\n    line D A\n    horizontal A B\n    vertical B C\n    horizontal C D\n    vertical D A\n    distance A B = b\n    distance B C = b\nend\n\n"
+        )
+    };
+    let text = format!(
+        "quantity b [mm] 0..\nquantity A [mm^2] 0.. = area(Profil)\n\n{}{}variants Form: sketch Profil \"Form\"\n    Eins: S1\n    Zwei: S2\n",
+        sk("S1"),
+        sk("S2")
+    );
+    let speicher = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text))],
+        Box::new(speicher.clone()),
+    );
+    let l = tabellen(&ord);
+    let t = &l.tabellen[0];
+    assert_eq!(t.spalten[0].name, "Profil");
+    assert_eq!(
+        t.spalten[0].art,
+        protokoll::Spaltenart::Skizze(vec!["S1".to_owned(), "S2".to_owned()])
+    );
+    assert_eq!(t.zeilen[1].zellen[0].text, "S2");
+    let r = aendere(
+        &ord,
+        Katalogaenderung::Zelle {
+            katalog: "Form".to_owned(),
+            zeile: "Eins".to_owned(),
+            spalte: "Profil".to_owned(),
+            wert: "S2".to_owned(),
+        },
+    );
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    let neu = speicher.0.lock().unwrap().get(&p("m.wn")).cloned().unwrap();
+    assert!(neu.contains("Eins: S2"), "{neu}");
+    // Ein weiterer Platz lässt sich als Spalte anlegen.
+    let r = aendere(
+        &ord,
+        Katalogaenderung::SpalteAnlegen {
+            katalog: "Form".to_owned(),
+            groesse: "sketch Zweit \"zweite Skizze\"".to_owned(),
+            werte: vec!["S1".to_owned(), "S1".to_owned()],
+        },
+    );
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    let neu = speicher.0.lock().unwrap().get(&p("m.wn")).cloned().unwrap();
+    assert!(
+        neu.contains("variants Form: sketch Profil \"Form\", sketch Zweit \"zweite Skizze\""),
+        "{neu}"
+    );
+}

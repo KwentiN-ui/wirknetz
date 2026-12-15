@@ -440,6 +440,7 @@ fn vorschlagsart(art: Vorschlagsart) -> &'static str {
 }
 
 /// Knopftext einer Ersetzung von `alt` durch `neu`.
+#[expect(clippy::too_many_lines, reason = "ein Zweig je Ersetzungsart")]
 fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
     match art {
         Ersetzungsart::AehnlicherName
@@ -531,6 +532,10 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
         Ersetzungsart::ZeileWaehlen => t!(
             format!("Stattdessen die Zeile wählen: „{neu}“"),
             format!("Pick the row instead: “{neu}”")
+        ),
+        Ersetzungsart::SkizzeWaehlen => t!(
+            format!("Die Skizze „{neu}“ nehmen"),
+            format!("Use the sketch “{neu}”")
         ),
         Ersetzungsart::TabelleBinden => t!(
             format!("Die Tabelle binden: „{neu}“"),

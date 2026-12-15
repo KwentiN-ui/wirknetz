@@ -24,6 +24,8 @@ pub struct Kopfspalte {
     /// Der ganze Eintrag, wie er dasteht: `E [GPa] 0.. "Elastizitätsmodul"`. Hinter Name
     /// und Einheit stehen Bereich und Beschreibung der Größe.
     pub eintrag: String,
+    /// Ob die Spalte ein Skizzenplatz ist (`sketch Profil "…"`): Ihre Zellen nennen Skizzen.
+    pub skizzenplatz: bool,
 }
 
 /// Eine Zelle einer Variantentabelle, wie sie dasteht.
@@ -61,6 +63,9 @@ pub struct Variantentext {
     pub zeilen: Vec<Zeilentext>,
     /// Ob sich der Text als Tabelle zerlegen ließ (jede Zeile hat einen Eintrag je Spalte).
     pub lesbar: bool,
+    /// Die Skizzen der Ebene (für die Zellen eines Skizzenplatzes), in der Reihenfolge des
+    /// Texts.
+    pub skizzen: Vec<String>,
 }
 
 /// Die Zeilenanfänge eines Texts (Bytes), um Stellen ohne erneutes Zählen zu finden.
@@ -111,6 +116,13 @@ impl Quelltext {
         ebene: Option<&str>,
     ) -> Result<Vec<Variantentext>, Aenderungsfehler> {
         let ebene = self.ebene(ebene)?.map(|(baustein, _)| baustein);
+        let skizzen: Vec<String> = self
+            .stuecke
+            .iter()
+            .filter_map(|s| s.schluessel())
+            .filter(|k| k.art == Elementart::Werkzeug && k.baustein == ebene)
+            .map(|k| k.name.clone())
+            .collect();
         let mut zeile = 1;
         let mut liste = Vec::new();
         for (platz, stueck) in self.stuecke.iter().enumerate() {
@@ -137,6 +149,7 @@ impl Quelltext {
                     spalten: Vec::new(),
                     zeilen: Vec::new(),
                     lesbar: false,
+                    skizzen: skizzen.clone(),
                 });
                 continue;
             };
@@ -152,6 +165,7 @@ impl Quelltext {
                         einheit: einheit.map(ToOwned::to_owned),
                         stelle: orte.stelle(b),
                         eintrag: eintrag.to_owned(),
+                        skizzenplatz: crate::lesen::skizzenplatz(eintrag).is_some(),
                     }
                 })
                 .collect();
@@ -179,6 +193,7 @@ impl Quelltext {
                 spalten,
                 zeilen,
                 lesbar: true,
+                skizzen: skizzen.clone(),
             });
         }
         Ok(liste)
