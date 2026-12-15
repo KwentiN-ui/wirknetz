@@ -289,7 +289,7 @@ fn linie_vom_platz(
                 "A place is connected to a quantity, to another part's place or, released on free ground, to a new quantity."
             )),
         },
-        Treffer::Grund | Treffer::Kante(_) => {
+        Treffer::Grund | Treffer::Kante(_) | Treffer::Nadel(_) => {
             // Nahe am eigenen Teil losgelassen: ein Versehen, nichts tun.
             if super::geometrie::enthaelt(kt, p, 8.0) {
                 return Ergebnis::Nichts;
