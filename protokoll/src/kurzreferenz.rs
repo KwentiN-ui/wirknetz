@@ -524,6 +524,14 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 ),
                 text: "# Annahme: ",
             },
+            Eintrag {
+                titel: zwei!("Platz und Metadaten", "Position and metadata"),
+                satz: zwei!(
+                    "Am Zeilenende: @ x, y setzt den Platz im Bild (sonst ordnet die Automatik an), {Schlüssel: Wert} hängt Metadaten an, etwa rotate: 90.",
+                    "At the end of a line: @ x, y sets the place in the picture (otherwise the layout is automatic), {key: value} attaches metadata, e.g. rotate: 90."
+                ),
+                text: "block Spannung: sig = F/A  @ 200, 480 {rotate: 90}",
+            },
         ],
     ),
 ];

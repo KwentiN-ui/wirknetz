@@ -917,6 +917,20 @@ fn Lagebild(
                 rsx! { line { class: "gummi", x1: a.x, y1: a.y, x2: bis.x, y2: bis.y } }
             })
         }
+        Some(Geste::Verschieben { knoten, start, bis }) => {
+            let (dx, dy) = bearbeiten::ziehversatz(&b.lage, knoten, *start, *bis);
+            Some(rsx! {
+                for n in knoten.iter().filter_map(|n| b.lage.knoten.get(*n)) {
+                    rect {
+                        class: "geist",
+                        x: n.kasten.x + dx,
+                        y: n.kasten.y + dy,
+                        width: n.kasten.breite,
+                        height: n.kasten.hoehe,
+                    }
+                }
+            })
+        }
         Some(Geste::Rahmen { start, bis }) => Some(rsx! {
             rect {
                 class: "rahmen",
@@ -953,6 +967,7 @@ fn Lagebild(
     };
     let drueck = {
         let treffer_bei = treffer_bei.clone();
+        let lage = lage.clone();
         move |e: PointerEvent| {
             use dioxus::html::input_data::MouseButton;
             if ebene.peek().menue.is_some() {
@@ -994,8 +1009,13 @@ fn Lagebild(
                     },
                     bis: lp,
                 }),
-                // Die Anordnung folgt allein aus den Beziehungen: Ein Knoten lässt sich
-                // nicht verschieben. Links ziehen spannt überall sonst einen Rahmen auf.
+                // Ein Knoten lässt sich ziehen (die gewählten gemeinsam); ohne Ziehen
+                // bleibt es ein Klick. Links ziehen spannt sonst einen Rahmen auf.
+                Treffer::Knoten(n) if bearbeiten => Some(Geste::Verschieben {
+                    knoten: bearbeiten::ziehknoten(&lage.0.gewaehlte(&auswahl.peek()), *n),
+                    start: lp,
+                    bis: lp,
+                }),
                 _ => Some(Geste::Rahmen { start: lp, bis: lp }),
             };
             if ueber.peek().is_some() {
@@ -1021,6 +1041,11 @@ fn Lagebild(
                 let geste = match d.geste.clone() {
                     Some(Geste::Linie { von, .. }) => Some(Geste::Linie { von, bis: lp }),
                     Some(Geste::Rahmen { start, .. }) => Some(Geste::Rahmen { start, bis: lp }),
+                    Some(Geste::Verschieben { knoten, start, .. }) => Some(Geste::Verschieben {
+                        knoten,
+                        start,
+                        bis: lp,
+                    }),
                     None => {
                         if d.schwenkt && z.ist_gezogen() {
                             kamera.set(d.kamera.geschwenkt(p.x - z.ab.x, p.y - z.ab.y));
@@ -1080,10 +1105,9 @@ fn Lagebild(
                     Treffer::Kante(nr) => lage.0.kante(nr).map(Gewaehlt::Kante),
                     t => t.knoten().and_then(|n| lage.0.namen.get(n).cloned()),
                 };
-                let Some(was) = was else {
-                    return;
-                };
-                if !auswahl.peek().enthaelt(&was) {
+                if let Some(was) = &was
+                    && !auswahl.peek().enthaelt(was)
+                {
                     auswahl.set(Auswahl::nur(was.clone()));
                 }
                 ebene.with_mut(|s| {
@@ -1120,6 +1144,17 @@ fn Lagebild(
                             Ergebnis::Hinweis(text) => aendern.with_mut(|a| a.melde(text, false)),
                             Ergebnis::Nichts => {}
                         }
+                    }
+                    Geste::Verschieben { knoten, start, bis } => {
+                        let versatz = bearbeiten::ziehversatz(&b.lage, &knoten, start, bis);
+                        let plaetze = bearbeiten::neue_plaetze(&b.lage, &knoten, versatz);
+                        // Der angefasste Knoten ist danach gewählt, auch wenn er es vorher
+                        // nicht war.
+                        let erster = knoten.first().and_then(|n| b.namen.get(*n)).cloned();
+                        if let Some(g) = erster.filter(|g| !auswahl.peek().enthaelt(g)) {
+                            auswahl.set(Auswahl::nur(g));
+                        }
+                        aktion::platz_setzen(fenster, b, &plaetze);
                     }
                     Geste::Rahmen { start, bis } => {
                         let stand = ebene.peek();

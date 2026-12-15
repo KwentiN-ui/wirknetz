@@ -135,7 +135,19 @@ pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
         m.y.min(hoehe - 140.0).max(0.0),
     );
     let stil = format!("left: {x:.0}px; top: {y:.0}px;");
-    let inhalt = if let Gewaehlt::Kante(k) = &m.was {
+    let da = aktion::PLATZ_BEFEHLE_DA;
+    let noch_nicht = t!("Kommt mit dem nächsten Teil.", "Comes with the next part.");
+    let inhalt = if m.was.is_none() {
+        rsx! {
+            button { r#type: "button", disabled: !da, title: noch_nicht,
+                span { {t!("Alle festhalten", "Pin all")} }
+            }
+            button { r#type: "button", disabled: !da, title: noch_nicht,
+                span { {t!("Automatisch ausrichten", "Align automatically")} }
+                kbd { "A" }
+            }
+        }
+    } else if let Some(Gewaehlt::Kante(k)) = &m.was {
         let titel = super::kante::titel(k);
         let bedeutung = super::kante::bedeutung(k);
         match super::kante::loesen(k) {
@@ -158,6 +170,19 @@ pub fn Kontextmenue(breite: f64, hoehe: f64) -> Element {
         let n = fenster.auswahl.read().elemente().len();
         let groessen = aktion::gewaehlte_groessen(&fenster).len();
         rsx! {
+            button { r#type: "button", disabled: !da, title: noch_nicht,
+                span { {t!("Platz festhalten", "Pin place")} }
+            }
+            button { r#type: "button", disabled: !da, title: noch_nicht,
+                span { {t!("Platz freigeben", "Release place")} }
+            }
+            button { r#type: "button", disabled: !da, title: noch_nicht,
+                span { {t!("Drehen", "Rotate")} }
+                kbd { {t!("Strg+R", "Ctrl+R")} }
+            }
+            button { r#type: "button", disabled: !da, title: noch_nicht,
+                span { {t!("Spiegeln", "Mirror")} }
+            }
             button { r#type: "button",
                 onclick: move |_| { zu(); let _ = aktion::loeschen(fenster); },
                 span { {if n > 1 { t!(format!("{n} entfernen"), format!("Remove {n}")) } else { t!("Entfernen", "Remove").to_owned() }} }

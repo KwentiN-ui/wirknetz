@@ -64,3 +64,7 @@ input.wn-umbenennen { font-family: var(--mono); font-size: 13px; padding: 0.1rem
 .app.dunkel .editor .cm-panels { background: var(--flaeche); color: var(--text); border-color: var(--linie); }
 .app.dunkel .editor .cm-panels input, .app.dunkel .editor .cm-panels button { background: var(--grund); color: var(--text); border-color: var(--linie); }
 .app.dunkel .editor .cm-lintRange-error, .app.dunkel .editor .cm-diagnostic-error { border-left-color: var(--fehler); }
+
+/* Platz und Metadaten am Zeilenende: grau, eingeklappt als Marke. */
+.editor .cm-meta, .editor .cm-meta span { color: var(--code-meta); font-weight: normal; }
+.editor .cm-meta-zu { border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0 0.25em; }

@@ -73,6 +73,7 @@
   /* Codeansicht */
   --code-schluessel: #7a3e9d;
   --code-kommentar: #6a737d;
+  --code-meta: #8a8f98;
   --code-zahl: #005cc5;
   --code-text: #22863a;
   /* Maße: ein Raster von 4 px, Bedienelemente 28 px hoch */
@@ -155,6 +156,7 @@
   --logo-punkt: #1f9e86;
   --code-schluessel: #d2a8ff;
   --code-kommentar: #8b949e;
+  --code-meta: #7d8590;
   --code-zahl: #79c0ff;
   --code-text: #7ee787;
   --schatten: 0 1px 2px rgba(0,0,0,0.4), 0 4px 12px rgba(0,0,0,0.4);
