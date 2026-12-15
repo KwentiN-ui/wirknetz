@@ -24,8 +24,10 @@ pub const KNAPP: f64 = 0.9;
 pub struct Marken {
     /// Die festen Größen der Frage (`fixed`).
     pub konstant: HashSet<GroesseName>,
-    /// Die Größen, die der Vorschlag verändert.
+    /// Die optimierten Größen und die, die der Vorschlag verändert.
     pub variiert: HashSet<GroesseName>,
+    /// Die Zielgröße der Suche nach dem Besten.
+    pub ziel: HashSet<GroesseName>,
     /// Die Nachweise, die ihn begrenzen.
     pub bindend: HashSet<Blockkennung>,
 }
@@ -298,6 +300,7 @@ pub fn knotenwerte(
                 let mut kw = groesse(w, &g.einheit);
                 let n = GroesseName::neu(voll(ort, g.name.als_str()));
                 kw.marken.variiert = marken.variiert.contains(&n);
+                kw.marken.ziel = marken.ziel.contains(&n);
                 kw.marken.konstant =
                     matches!(kw.rolle, Some(Rolle::Bekannt(_))) && marken.konstant.contains(&n);
                 Some(kw)

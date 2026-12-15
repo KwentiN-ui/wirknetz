@@ -1035,6 +1035,34 @@ mod tests {
     }
 
     #[test]
+    fn gespeicherte_frage_mit_optimierung_bleibt_gleich() {
+        let mut s = stand();
+        s.nimm_auf(g("h"), Rolle::Bekannt("1".into()));
+        s.nimm_auf(g("m"), Rolle::Gesucht);
+        s.setze_stetige_rolle(&g("h"), Rollenwahl::Optimieren, None);
+        s.setze_suchbereich(
+            &g("h"),
+            Some(protokoll::Bereich {
+                unten: 0.8,
+                oben: 1.5,
+            }),
+        );
+        s.setze_ziel(Some(g("m")));
+        s.setze_richtung(Zielrichtung::Groesstes);
+        s.nimm_auslegungsfall(Auslegungsfall::aus_wert("Sturm:Q=16000").expect("Fall"));
+        // Speichern und wieder laden (Abschnitt `question`): dieselben Angaben.
+        let geladen = Fragestand::aus_paaren(s.frage.modell.clone(), &s.paare(), None);
+        assert_eq!(geladen.vorgabe, s.vorgabe);
+        assert_eq!(geladen.frage, s.frage);
+        assert_eq!(geladen.wahl(&g("h")), Some(Rollenwahl::Optimieren));
+        assert_eq!(geladen.vorgabe.auslegungsfaelle.len(), 1);
+        assert_eq!(
+            geladen.vorgabe.ziel,
+            Some((g("m"), Zielrichtung::Groesstes))
+        );
+    }
+
+    #[test]
     fn rolle_wechseln_behaelt_wert_nur_als_bekannt() {
         let mut s = stand();
         s.nimm_auf(g("S"), Rolle::Bekannt("50e3".into()));

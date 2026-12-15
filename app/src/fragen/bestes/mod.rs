@@ -7,6 +7,7 @@
 
 pub mod saetze;
 pub mod vorgabe;
+pub mod zeile;
 
 use dioxus::prelude::*;
 use protokoll::{
@@ -77,6 +78,22 @@ fn gezeigt(lage: &Fragelage) -> Option<(BestesAnfrage, Result<BestesAntwort, Bes
 /// Die Marken des gezeigten Vorschlags im Ebenenbild: was er verändert, was ihn begrenzt.
 pub fn marken(lage: &Fragelage) -> super::bild::werte::Marken {
     let mut m = super::bild::werte::Marken::default();
+    if let Some(s) = lage.stand() {
+        m.variiert = s
+            .vorgabe
+            .optimiert
+            .iter()
+            .map(|o| o.groesse.clone())
+            .chain(
+                s.frage
+                    .achsen
+                    .iter()
+                    .filter(|a| a.suche)
+                    .map(|a| GroesseName::neu(a.name())),
+            )
+            .collect();
+        m.ziel = s.vorgabe.ziel.iter().map(|(g, _)| g.clone()).collect();
+    }
     let Some((_, Ok(a))) = gezeigt(lage) else {
         return m;
     };
@@ -84,13 +101,13 @@ pub fn marken(lage: &Fragelage) -> super::bild::werte::Marken {
         BestesErgebnis::Gefunden { bindend, .. } => bindend,
         _ => &[],
     };
-    m.variiert = a
-        .ergebnis
-        .vorschlag()
-        .frei
-        .iter()
-        .map(|f| f.groesse.clone())
-        .collect();
+    m.variiert.extend(
+        a.ergebnis
+            .vorschlag()
+            .frei
+            .iter()
+            .map(|f| f.groesse.clone()),
+    );
     m.bindend = bindend
         .iter()
         .filter_map(|b| match b {
@@ -330,10 +347,12 @@ pub fn Auslegungsfaelle(stand: Fragestand, punkte: Liste<PunktInfo>) -> Element 
 }
 
 /// Ob irgendetwas die Rolle „optimieren“ hat oder ein Ziel gesetzt ist: dann steht über der
-/// Antwort die Suchleiste.
+/// Antwort die Suchleiste (mit dem, was noch fehlt).
 #[must_use]
 pub fn sucht_bestes(s: &Fragestand) -> bool {
-    !s.vorgabe.optimiert.is_empty() || s.frage.achsen.iter().any(|a| a.suche)
+    !s.vorgabe.optimiert.is_empty()
+        || s.vorgabe.ziel.is_some()
+        || s.frage.achsen.iter().any(|a| a.suche)
 }
 
 /// Die Leiste über der Antwort: der Knopf „Bestes suchen“ mit dem, was kommt, und dem, was
@@ -394,7 +413,12 @@ pub fn VorschlagOben() -> Element {
     let Some((datei, auftrag)) = (b.auftrag)() else {
         return rsx! {};
     };
-    if datei != o.datei {
+    // Mit einer Achse unter `optimize` ist die Variantentabelle die Antwort.
+    if datei != o.datei
+        || lage
+            .stand()
+            .is_none_or(|s| s.frage.achsen.iter().any(|a| a.suche))
+    {
         return rsx! {};
     }
     let laeuft = (b.rechnung.rechnet)();
@@ -453,7 +477,7 @@ fn Vorschlag(antwort: BestesAntwort) -> Element {
     let a = &antwort;
     let v = a.ergebnis.vorschlag();
     let (zustand, hinweis) = saetze::zustand(a);
-    let mit_vorher = v.frei.iter().any(|f| f.vorher.is_some());
+    let tabelle = zeile::als_varianten(a);
     let (bindend, verletzt): (Vec<Bindend>, Vec<protokoll::Verletzt>) = match &a.ergebnis {
         BestesErgebnis::Gefunden { bindend, .. } => (bindend.clone(), Vec::new()),
         BestesErgebnis::NichtErfuellbar { verletzt, .. } => (Vec::new(), verletzt.clone()),
@@ -461,27 +485,6 @@ fn Vorschlag(antwort: BestesAntwort) -> Element {
             (Vec::new(), Vec::new())
         }
     };
-    let bindende: Vec<&protokoll::Blockkennung> = bindend
-        .iter()
-        .filter_map(|b| match b {
-            Bindend::Nachweis { block, .. } => Some(block),
-            _ => None,
-        })
-        .chain(verletzt.iter().map(|x| &x.block))
-        .collect();
-    let weitere: Vec<String> = v
-        .nachweise
-        .iter()
-        .filter(|n| !bindende.contains(&&n.block))
-        .map(|n| {
-            format!(
-                "{}{}: {}",
-                n.block,
-                saetze::im_auslegungsfall(a, &n.auslegungsfall),
-                saetze::nachweiswert(n.wert)
-            )
-        })
-        .collect();
     let werte: Vec<(GroesseName, f64)> = v
         .frei
         .iter()
@@ -489,6 +492,22 @@ fn Vorschlag(antwort: BestesAntwort) -> Element {
         .collect();
     let besser = !saetze::keine_verbesserung(v);
     let mut auftrag = lage.zustand().bestes.auftrag;
+    // Ein Klick auf die Zeile der Tabelle übernimmt den Vorschlag wie der Knopf.
+    let mut gewaehlt = lage.zustand().varianten.gewaehlt;
+    {
+        let werte = werte.clone();
+        use_effect(use_reactive!(|werte| {
+            let Some((datei, wahl)) = gewaehlt() else {
+                return;
+            };
+            if !wahl.is_empty() || lage.offen().is_none_or(|o| o.datei != datei) {
+                return;
+            }
+            gewaehlt.set(None);
+            lage.aendere(move |s| s.uebernimm_vorschlag(&werte));
+            auftrag.set(None);
+        }));
+    }
     let klasse = match a.ergebnis {
         BestesErgebnis::Gefunden { .. } => "vorschlag",
         BestesErgebnis::NichtErfuellbar { .. } => "vorschlag unzulaessig",
@@ -496,79 +515,28 @@ fn Vorschlag(antwort: BestesAntwort) -> Element {
             "vorschlag offen"
         }
     };
+    let start = if v.zulaessig {
+        saetze::start_satz(a, v)
+    } else {
+        None
+    };
+    let starts = saetze::starts_saetze(a, v);
+    let woran_leer = bindend.is_empty()
+        && verletzt.is_empty()
+        && start.is_none()
+        && starts.is_empty()
+        && hinweis.is_none();
     rsx! {
         div { class: "{klasse}",
             if let Some(z) = zustand { p { class: "vorschlag-zustand", "{z}" } }
-            if v.zulaessig {
-                if let Some(s) = saetze::start_satz(a, v) { p { class: "leise", "{s}" } }
-            }
             p { class: "vorschlag-kopf", {saetze::kopf(a, v)} }
-            for (i, s) in saetze::starts_saetze(a, v).into_iter().enumerate() {
-                p { key: "{i}", class: "leise", "{s}" }
-            }
-            if let Some(h) = hinweis { p { class: "leise", "{h}" } }
-            table { class: "frei",
-                thead {
-                    tr {
-                        th { {t!("optimierte Größe", "optimised quantity")} }
-                        if mit_vorher { th { {t!("vorher", "before")} } }
-                        th { {t!("nachher", "after")} }
-                        if mit_vorher { th { {t!("Änderung", "change")} } }
-                        th { "" }
-                    }
-                }
-                tbody {
-                    for f in v.frei.iter() {
-                        tr { key: "{f.groesse}", class: if f.am_rand.is_some() { "am-rand" },
-                            td { {saetze::benannt(a, &f.groesse)} }
-                            if mit_vorher {
-                                td { class: "zahl", {f.vorher.map(|x| format::mit_einheit(x, saetze::einheit_von(a, &f.groesse), 4)).unwrap_or_default()} }
-                            }
-                            td { class: "zahl", {format::mit_einheit(f.nachher, saetze::einheit_von(a, &f.groesse), 4)} }
-                            if mit_vorher {
-                                td { class: "zahl", {f.vorher.map(|x| saetze::aenderung(x, f.nachher)).unwrap_or_default()} }
-                            }
-                            td { class: "leise", {f.am_rand.map(|r| saetze::rand_text(r.rand, r.herkunft)).unwrap_or_default()} }
-                        }
-                    }
-                }
-            }
-            if !bindend.is_empty() {
-                h4 { {t!("Was das Ergebnis festhält", "What holds the result")} }
-                ul { class: "bindend",
-                    for (i, b) in bindend.iter().enumerate() { li { key: "{i}", {saetze::bindend_satz(a, b)} } }
-                }
-            }
-            if !verletzt.is_empty() {
-                h4 { {t!("Verletzte Nachweise", "Failing checks")} }
-                ul { class: "verletzt",
-                    for (i, x) in verletzt.iter().enumerate() {
-                        li { key: "{i}",
-                            {t!(
-                                format!("{} verletzt{}: {}", x.block, saetze::im_auslegungsfall(a, &x.auslegungsfall), saetze::nachweiswert(x.wert)),
-                                format!("{} fails{}: {}", x.block, saetze::im_auslegungsfall(a, &x.auslegungsfall), saetze::nachweiswert(x.wert))
-                            )}
-                        }
-                    }
-                }
-            }
-            if !weitere.is_empty() {
-                h4 {
-                    if a.auslegungsfaelle.len() > 1 {
-                        {t!("Weitere Nachweise am Vorschlag (je der maßgebende Auslegungsfall)", "Further checks at the proposal (governing design case each)")}
-                    } else {
-                        {t!("Weitere Nachweise am Vorschlag", "Further checks at the proposal")}
-                    }
-                }
-                ul { class: "weitere",
-                    for (i, w) in weitere.into_iter().enumerate() { li { key: "{i}", "{w}" } }
-                }
-            }
+            super::varianten::Tabelle { antwort: tabelle, ziel: Some(a.ziel.to_string()) }
             div { class: "zeile knoepfe",
                 if besser {
                     button {
                         r#type: "button",
                         class: "primaer",
+                        title: t!("Antwort, Einfluss und Verlauf zeigen weiter den Arbeitspunkt, bis du den Vorschlag übernimmst (Knopf oder Klick auf die Zeile).", "Answer, influence and curve keep showing the working point until you apply the proposal (button or click on the row)."),
                         onclick: move |_| {
                             let werte = werte.clone();
                             lage.aendere(move |s| s.uebernimm_vorschlag(&werte));
@@ -579,8 +547,24 @@ fn Vorschlag(antwort: BestesAntwort) -> Element {
                 }
                 button { r#type: "button", onclick: move |_| auftrag.set(None), {t!("verwerfen", "discard")} }
             }
-            p { class: "leise klein-text",
-                {t!("Antwort, Einfluss und Verlauf zeigen weiter den Arbeitspunkt, bis du den Vorschlag übernimmst.", "Answer, influence and curve keep showing the working point until you apply the proposal.")}
+            if !woran_leer {
+                div { class: "woran",
+                    span { class: "woran-titel", {t!("Woran es hängt", "What it hinges on")} }
+                    ul {
+                        for (i, b) in bindend.iter().enumerate() { li { key: "b{i}", {saetze::bindend_satz(a, b)} } }
+                        for x in verletzt.iter() {
+                            li { key: "v{x.block}",
+                                {t!(
+                                    format!("{} verletzt{}: {}", x.block, saetze::im_auslegungsfall(a, &x.auslegungsfall), saetze::nachweiswert(x.wert)),
+                                    format!("{} fails{}: {}", x.block, saetze::im_auslegungsfall(a, &x.auslegungsfall), saetze::nachweiswert(x.wert))
+                                )}
+                            }
+                        }
+                        if let Some(s) = start { li { "{s}" } }
+                        for (i, s) in starts.into_iter().enumerate() { li { key: "s{i}", "{s}" } }
+                        if let Some(h) = hinweis { li { "{h}" } }
+                    }
+                }
             }
         }
     }
