@@ -180,9 +180,24 @@ pub fn Groessen(
     };
     let leer = stand.frage.groessen.is_empty();
 
+    // Größen einer Variantentabelle (Spalten) stehen in der Karte ihrer Tabelle, Größen, die
+    // die gewählte Zeile nicht braucht, sind ausgeblendet.
+    let bestimmt = super::tabellenkarten::use_bestimmt();
+    let verborgen = match (&*bestimmt.read(), angaben.as_ref()) {
+        (crate::arbeit::Abfrage::Da(Some(Ok(durch))), Some(a)) => {
+            let start = super::tabellenkarten::start_wahlen(&stand, a.punkte.eintraege());
+            super::tabellenkarten::nicht_noetig(durch, &stand, &start)
+        }
+        _ => HashSet::new(),
+    };
     let info = |g: &GroesseName| angaben.as_ref().and_then(|a| a.groesse(g)).cloned();
     // Was die Liste zeigt: Sicht und Filter, in Gruppen je Teil.
     let gezeigt = |e: &protokoll::Eintrag| {
+        if verborgen.contains(e.groesse.als_str())
+            || info(&e.groesse).is_some_and(|i| i.spalte.is_some())
+        {
+            return false;
+        }
         let wahl = stand
             .wahl(&e.groesse)
             .unwrap_or_else(|| Rollenwahl::von(&e.rolle));
@@ -419,7 +434,10 @@ fn Modelltreffer(text: Signal<String>) -> Element {
                                 (Rollenwahl::Gesucht, t!("gesucht", "sought"), t!("das will ich wissen", "I want to know this")),
                                 (Rollenwahl::Bekannt, t!("bekannt", "known"), t!("bekannt, mit Schieber zum Spielen", "known, with a slider to play with")),
                                 (Rollenwahl::Konstant, t!("konstant", "fixed"), t!("fester Wert, ohne Schieber", "fixed value, no slider")),
-                            ] {
+                            ]
+                            .into_iter()
+                            // Spalten einer Variantentabelle liest man; stellen kann man nur die Zeile.
+                            .filter(|(w, _, _)| *w == Rollenwahl::Gesucht || g.spalte.as_ref().is_none_or(|sp| sp.formel)) {
                                 button {
                                     r#type: "button",
                                     class: "klein",

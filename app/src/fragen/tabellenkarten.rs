@@ -179,6 +179,8 @@ pub struct Tabellentext {
     spalten: Vec<Kartenspalte>,
     /// Je Zeilenname die Zellen, wie sie im Text stehen.
     zeilen: HashMap<String, Vec<String>>,
+    /// Je Zeilenname die Größen, die nur diese Zeile verlangt (ohne was alle brauchen).
+    braucht: HashMap<String, Vec<String>>,
 }
 
 /// Eine Spalte, wie die Karte sie braucht.
@@ -195,11 +197,11 @@ struct Kartenspalte {
 }
 
 /// Je Tabelle ihr Text.
-type Bestimmt = Arc<HashMap<String, Tabellentext>>;
+pub(super) type Bestimmt = Arc<HashMap<String, Tabellentext>>;
 
 /// Die Tabellen der obersten Ebene, wie sie im Text stehen (liest neu nur, wenn sich das
 /// Modell ändert, nicht mit jeder Wahl).
-fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>> {
+pub(super) fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>> {
     let fenster = use_context::<Fensterzustand>();
     use_abfrage(
         move || {
@@ -227,7 +229,13 @@ fn use_bestimmt() -> Signal<Abfrage<Option<Result<Bestimmt, String>>>> {
                             l.tabellen
                                 .into_iter()
                                 .map(|t| {
+                                    let braucht = t
+                                        .zeilen
+                                        .iter()
+                                        .map(|z| (z.name.clone(), z.braucht.clone()))
+                                        .collect();
                                     let text = Tabellentext {
+                                        braucht,
                                         bestimmt_von: t.bestimmt_von,
                                         spalten: t
                                             .spalten
@@ -327,6 +335,54 @@ fn use_zellenwerte(
     )
 }
 
+/// Die Zeilen, die der Startpunkt der Frage wählt.
+pub(super) fn start_wahlen(stand: &Fragestand, punkte: &[PunktInfo]) -> Vec<Wahl> {
+    stand
+        .frage
+        .start
+        .as_ref()
+        .and_then(|s| punkte.iter().find(|p| &p.name == s))
+        .map(|p| p.wahlen.clone())
+        .unwrap_or_default()
+}
+
+/// Größen, die nur manche Zeilen einer Tabelle brauchen und die die gewählte Zeile nicht
+/// braucht (Konzept 2b/Auftrag B7): Die Größenliste blendet sie aus, die Karte nennt sie unter
+/// „nur für <Zeile>“. Steht die Tabelle unter Bereich oder optimieren, sind alle da.
+pub(super) fn nicht_noetig(
+    durch: &Bestimmt,
+    stand: &Fragestand,
+    start: &[Wahl],
+) -> std::collections::HashSet<String> {
+    let mut verlangt: HashMap<&str, bool> = HashMap::new();
+    for (tabelle, t) in durch.iter() {
+        let alle: std::collections::HashSet<&str> =
+            t.braucht.values().flatten().map(String::as_str).collect();
+        if alle.is_empty() {
+            continue;
+        }
+        let achse = stand.frage.achse(tabelle).is_some();
+        let zeile = gewaehlte_zeile(stand, start, tabelle);
+        for g in alle {
+            let noetig = achse
+                || match &zeile {
+                    None => true,
+                    Some(z) => t
+                        .braucht
+                        .get(z.trim_matches('"'))
+                        .is_none_or(|b| b.iter().any(|x| x == g)),
+                };
+            let e = verlangt.entry(g).or_insert(false);
+            *e |= noetig;
+        }
+    }
+    verlangt
+        .into_iter()
+        .filter(|(_, noetig)| !noetig)
+        .map(|(g, _)| g.to_owned())
+        .collect()
+}
+
 /// Die Kennung der Karte einer Tabelle im Dokument.
 fn karte_id(tabelle: &str) -> String {
     let sauber: String = tabelle
@@ -374,13 +430,7 @@ pub fn Tabellenkarten(
             .is_some_and(|t| t.bestimmt_von.is_some())
     });
     // Die Zeilen, die der Startpunkt der Frage wählt.
-    let start: Vec<Wahl> = stand
-        .frage
-        .start
-        .as_ref()
-        .and_then(|s| punkte.iter().find(|p| &p.name == s))
-        .map(|p| p.wahlen.clone())
-        .unwrap_or_default();
+    let start: Vec<Wahl> = start_wahlen(&stand, &punkte);
     let punktname = stand.frage.start.as_ref().map(ToString::to_string);
     // Welche Tabellen auf Gesuchtes wirken (im Ausschnitt der letzten Antwort); ohne
     // Antwort zählen alle als wirkend.
@@ -530,7 +580,7 @@ fn Tabellenkarte(
             }
             match rolle {
                 Tabellenrolle::Bekannt => rsx! {
-                    Zeilenwahl { a: a.clone(), text: text.clone(), gerechnet: Arc::clone(&gerechnet), gewaehlt }
+                    Zeilenwahl { a: a.clone(), text: text.clone(), gerechnet: Arc::clone(&gerechnet), gewaehlt, stand: stand.clone() }
                     if let Some((p, _)) = &punkt {
                         p { class: "leise klein", {t!(format!("aus Punkt {p}"), format!("from point {p}"))} }
                     }
@@ -545,7 +595,7 @@ fn Tabellenkarte(
                 },
                 Tabellenrolle::Offen => rsx! {
                     p { class: "meldung hinweis", {t!("Zeile wählen: Die Tabelle wirkt auf Gesuchtes, aber die Frage nennt keine Zeile.", "Pick a row: the table affects something sought, but the question names no row.")} }
-                    Zeilenwahl { a: a.clone(), text: text.clone(), gerechnet: Arc::clone(&gerechnet), gewaehlt: None }
+                    Zeilenwahl { a: a.clone(), text: text.clone(), gerechnet: Arc::clone(&gerechnet), gewaehlt: None, stand: stand.clone() }
                 },
             }
         }
@@ -676,8 +726,10 @@ fn Zeilenwahl(
     text: Tabellentext,
     gerechnet: Gerechnet,
     gewaehlt: Option<ZeilenName>,
+    stand: Fragestand,
 ) -> Element {
     let lage = Fragelage::hole();
+    let mut bearbeite = use_signal(|| None::<String>);
     let zeilen: Vec<ZeilenName> = a.zeilen.eintraege().to_vec();
     let rest = a.zeilen.weggelassen();
     let im_feld = gewaehlt.as_ref().is_none_or(|z| zeilen.contains(z));
@@ -704,6 +756,80 @@ fn Zeilenwahl(
         })
         .unwrap_or_default();
     let name = a.name.clone();
+    // Die Größen der Spalten, die „gesucht“ sein können, und welche es sind.
+    let groessen: Vec<String> = text
+        .spalten
+        .iter()
+        .filter(|s| s.groesse)
+        .map(|s| s.name.clone())
+        .collect();
+    let gesucht: Vec<String> = stand
+        .frage
+        .groessen
+        .iter()
+        .filter(|e| matches!(e.rolle, protokoll::Rolle::Gesucht))
+        .map(|e| e.groesse.to_string())
+        .collect();
+    // Größen, die nur diese Zeile verlangt.
+    let nur_fuer: Vec<String> = gewaehlt
+        .as_ref()
+        .and_then(|z| text.braucht.get(z.als_str().trim_matches('"')).cloned())
+        .unwrap_or_default();
+    let in_frage: Vec<String> = stand
+        .frage
+        .groessen
+        .iter()
+        .map(|e| e.groesse.to_string())
+        .collect();
+    let bearbeitet = gewaehlt
+        .as_ref()
+        .zip(bearbeite())
+        .is_some_and(|(z, b)| z.als_str() == b);
+    let roh: Vec<(String, String)> = gewaehlt
+        .as_ref()
+        .and_then(|z| text.zeilen.get(z.als_str().trim_matches('"')))
+        .map(|z| {
+            text.spalten
+                .iter()
+                .zip(z)
+                .map(|(s, c)| (s.name.clone(), c.trim().to_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let abwandeln = {
+        let (name, gewaehlt, zeilen) = (a.name.clone(), gewaehlt.clone(), zeilen.clone());
+        move |_| {
+            let Some(z) = gewaehlt.clone() else { return };
+            // Freier Name: <Zeile>_2, _3 …
+            let mut n = 2;
+            let neu = loop {
+                let k = format!("{}_{n}", z.als_str().trim_matches('"'));
+                if !zeilen.iter().any(|x| x.als_str().trim_matches('"') == k) {
+                    break k;
+                }
+                n += 1;
+            };
+            let (katalog, kopie) = (name.clone(), neu.clone());
+            lage.befehl(
+                protokoll::Befehl::Katalog(protokoll::Katalogaenderung::ZeileAbwandeln {
+                    katalog: katalog.to_string(),
+                    zeile: z.to_string(),
+                    name: neu.clone(),
+                }),
+                t!(
+                    format!("Zeile {neu} angelegt: ihre Zellen lassen sich in der Karte ändern (Strg+Z holt sie zurück)"),
+                    format!("Row {neu} created: edit its cells in the card (Ctrl+Z brings it back)")
+                )
+                .to_owned(),
+                move || {
+                    bearbeite.set(Some(kopie.clone()));
+                    let w = Wahl { auswahl: katalog.clone(), zeile: ZeilenName::neu(kopie.clone()) };
+                    lage.aendere(move |s| s.waehle(w));
+                },
+            );
+        }
+    };
+    let name_zelle = a.name.to_string();
     rsx! {
         div { class: "tabellenkarte-teil",
             select {
@@ -735,7 +861,91 @@ fn Zeilenwahl(
                     )}
                 }
             }
-            Wertetabelle { werte }
+            if bearbeitet {
+                Zellenfelder { katalog: name_zelle.clone(), zeile: gewaehlt.as_ref().map(ToString::to_string).unwrap_or_default(), roh }
+                button { r#type: "button", class: "klein", onclick: move |_| bearbeite.set(None), {t!("fertig", "done")} }
+            } else {
+                Wertetabelle { werte, gesucht_faehig: groessen, gesucht }
+                if gewaehlt.is_some() {
+                    div { class: "tabellenkarte-aktionen",
+                        button { r#type: "button", class: "klein",
+                            title: t!("Legt eine Kopie der Zeile an, wählt sie und öffnet ihre Zellen zum Ändern: Die Abweichung bekommt einen Namen und bleibt vergleichbar.", "Creates a copy of the row, picks it and opens its cells for editing: the deviation gets a name and stays comparable."),
+                            onclick: abwandeln,
+                            {t!("Zeile abwandeln", "Vary row")}
+                        }
+                    }
+                }
+            }
+            if !nur_fuer.is_empty() {
+                div { class: "tabellenkarte-nurfuer",
+                    span { class: "leise klein",
+                        {t!(
+                            format!("nur für {}:", gewaehlt.as_ref().map(ToString::to_string).unwrap_or_default()),
+                            format!("only for {}:", gewaehlt.as_ref().map(ToString::to_string).unwrap_or_default())
+                        )}
+                    }
+                    for g in nur_fuer {
+                        if in_frage.contains(&g) {
+                            span { key: "{g}", class: "mono klein", " {g}" }
+                        } else {
+                            button { key: "{g}", r#type: "button", class: "klein",
+                                title: t!("in die Frage als bekannt aufnehmen; dann einen Wert eintragen", "add to the question as known, then enter a value"),
+                                onclick: {
+                                    let g = g.clone();
+                                    move |_| {
+                                        let g = protokoll::GroesseName::neu(&g);
+                                        lage.aendere(move |s| s.nimm_auf(g, protokoll::Rolle::Bekannt(String::new())));
+                                    }
+                                },
+                                {t!(format!("{g} bekannt machen"), format!("make {g} known"))}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Die Zellen einer Zeile zum Ändern (Zeile abwandeln): je Spalte ein Textfeld mit der Zelle
+/// wie im Text; Enter oder Verlassen schreibt sie in die Tabelle.
+#[component]
+fn Zellenfelder(katalog: String, zeile: String, roh: Vec<(String, String)>) -> Element {
+    rsx! {
+        table { class: "tabellenkarte-werte bearbeiten",
+            for (s, c) in roh {
+                tr { key: "{s}",
+                    td { class: "mono", "{s}" }
+                    td { Zellenfeld { katalog: katalog.clone(), zeile: zeile.clone(), spalte: s.clone(), roh: c } }
+                }
+            }
+        }
+    }
+}
+
+/// Eine Zelle zum Ändern.
+#[component]
+fn Zellenfeld(katalog: String, zeile: String, spalte: String, roh: String) -> Element {
+    let lage = Fragelage::hole();
+    let wert = use_signal(|| roh.clone());
+    rsx! {
+        crate::feld::Eingabefeld { wert, class: "zelle-feld",
+            onchange: move |()| {
+                let neu = wert.peek().trim().to_owned();
+                if neu == roh || neu.is_empty() {
+                    return;
+                }
+                lage.befehl(
+                    protokoll::Befehl::Katalog(protokoll::Katalogaenderung::Zelle {
+                        katalog: katalog.clone(),
+                        zeile: zeile.clone(),
+                        spalte: spalte.clone(),
+                        wert: neu,
+                    }),
+                    t!("Zelle gesetzt (Strg+Z holt es zurück)", "Cell set (Ctrl+Z brings it back)").to_owned(),
+                    || {},
+                );
+            },
         }
     }
 }
@@ -792,7 +1002,12 @@ fn zahl_mit_einheit(zelle: &str, einheit: &str) -> Option<String> {
 
 /// Die Werte einer Zeile als kleine Tabelle.
 #[component]
-fn Wertetabelle(werte: Vec<(String, String, String)>) -> Element {
+fn Wertetabelle(
+    werte: Vec<(String, String, String)>,
+    #[props(default)] gesucht_faehig: Vec<String>,
+    #[props(default)] gesucht: Vec<String>,
+) -> Element {
+    let lage = Fragelage::hole();
     if werte.is_empty() {
         return rsx! {};
     }
@@ -802,6 +1017,27 @@ fn Wertetabelle(werte: Vec<(String, String, String)>) -> Element {
                 tr { key: "{s}",
                     td { class: "mono", "{s}" }
                     td { class: "zahl", title: "{titel}", "{w}" }
+                    if gesucht_faehig.contains(s) {
+                        td {
+                            label { class: "kreuz",
+                                title: t!("gesucht: die Antwort nennt diese Größe der Zeile (auch als Verlauf und Nachweis wählbar)", "sought: the answer lists this quantity of the row (also selectable as course and check)"),
+                                input { r#type: "checkbox", checked: gesucht.contains(s),
+                                    onchange: {
+                                        let g = protokoll::GroesseName::neu(s);
+                                        move |e: FormEvent| {
+                                            let g = g.clone();
+                                            if e.checked() {
+                                                lage.aendere(move |st| st.nimm_auf(g, protokoll::Rolle::Gesucht));
+                                            } else {
+                                                lage.aendere(move |st| st.entferne(&g));
+                                            }
+                                        }
+                                    },
+                                }
+                                {t!("gesucht", "sought")}
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -874,5 +1110,30 @@ mod tests {
         assert_eq!(teilmenge(&f, &form), [n("Rohr"), n("Kreis")]);
         ohne_achse(&mut f, &form);
         assert_eq!(f.achsen.len(), 1);
+    }
+
+    /// Größen, die nur manche Zeilen brauchen, sind ausgeblendet, solange die gewählte Zeile
+    /// sie nicht braucht; unter einer Achse sind alle da.
+    #[test]
+    fn nur_fuer_zeile_ausgeblendet() {
+        let mut t = Tabellentext::default();
+        t.braucht.insert("Kreis".to_owned(), vec!["d".to_owned()]);
+        t.braucht
+            .insert("Rechteck".to_owned(), vec!["b".to_owned(), "h".to_owned()]);
+        let durch: Bestimmt = Arc::new(HashMap::from([("Form".to_owned(), t)]));
+        let mut stand = Fragestand::leer(protokoll::ModellName::neu("m"));
+        let weg = |stand: &Fragestand| {
+            let mut v: Vec<String> = nicht_noetig(&durch, stand, &[]).into_iter().collect();
+            v.sort();
+            v
+        };
+        assert!(weg(&stand).is_empty(), "ohne Wahl ist alles nötig");
+        stand.frage.waehle(Wahl {
+            auswahl: AuswahlName::neu("Form"),
+            zeile: n("Kreis"),
+        });
+        assert_eq!(weg(&stand), ["b", "h"]);
+        mit_achse(&mut stand.frage, &AuswahlName::neu("Form"), false, None);
+        assert!(weg(&stand).is_empty(), "unter einer Achse sind alle da");
     }
 }

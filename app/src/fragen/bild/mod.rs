@@ -314,6 +314,22 @@ fn Schnellwahl() -> Element {
                     });
                 }
             };
+            // Eine Spaltengröße einer Variantentabelle ist keine Stellgröße: Sie liest man
+            // (gesucht), die Zeile stellt man.
+            let ist_spalte = fenster
+                .ebene
+                .read()
+                .gezeigt
+                .as_ref()
+                .and_then(|l| {
+                    l.0.namen
+                        .iter()
+                        .position(|n| *n == Gewaehlt::Groesse(g.clone()))
+                        .and_then(|i| l.0.lage.knoten.get(i))
+                })
+                .is_some_and(|k| {
+                    matches!(&k.element, protokoll::Ebenenelement::Groesse(i) if i.spalte.as_ref().is_some_and(|sp| !sp.formel))
+                });
             let gesucht = wahl == Some(Rollenwahl::Gesucht);
             let bekannt = matches!(
                 wahl,
@@ -338,9 +354,11 @@ fn Schnellwahl() -> Element {
                     button { r#type: "button", class: klasse(gesucht), aria_pressed: gesucht,
                         title: Rollenwahl::Gesucht.erklaerung(),
                         onclick: setze(Some(Rolle::Gesucht)), {t!("? gesucht", "? sought")} }
-                    button { r#type: "button", class: klasse(bekannt), aria_pressed: bekannt,
-                        title: wahl.filter(|_| bekannt).unwrap_or(Rollenwahl::Bekannt).erklaerung(),
-                        onclick: setze(Some(Rolle::Bekannt(zwischen.unwrap_or_default()))), "{bekannt_text}" }
+                    if !ist_spalte {
+                        button { r#type: "button", class: klasse(bekannt), aria_pressed: bekannt,
+                            title: wahl.filter(|_| bekannt).unwrap_or(Rollenwahl::Bekannt).erklaerung(),
+                            onclick: setze(Some(Rolle::Bekannt(zwischen.unwrap_or_default()))), "{bekannt_text}" }
+                    }
                     if wahl == Some(Rollenwahl::Frei) {
                         button { r#type: "button", class: "klein aktiv", aria_pressed: true, title: Rollenwahl::Frei.erklaerung(), {Rollenwahl::Frei.name()} }
                     }
