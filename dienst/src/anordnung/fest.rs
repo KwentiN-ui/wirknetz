@@ -34,9 +34,13 @@ pub(super) fn wende_an(knoten: &[Knoten], kanten: &[Kante], mut a: Anordnung) ->
     let fest = setze_fest(knoten, &mut a);
     weiche_aus(&fest, &mut a);
     let bewegt: Vec<bool> = (0..knoten.len())
-        .map(|i| a.kaesten.get(i) != vorher.get(i) || a.plaetze.get(i) != plaetze_vorher.get(i))
+        .map(|i| {
+            a.kaesten.get(i) != vorher.get(i)
+                || a.plaetze.get(i) != plaetze_vorher.get(i)
+                || knoten.get(i).is_some_and(seiten_drehen)
+        })
         .collect();
-    lege_linien(kanten, &bewegt, &vorher, &mut a);
+    lege_linien(knoten, kanten, &bewegt, &vorher, &mut a);
     for k in &a.kaesten {
         a.breite = a.breite.max(k.x + k.breite + RAND);
         a.hoehe = a.hoehe.max(k.y + k.hoehe + RAND);
@@ -125,7 +129,17 @@ fn weiche_aus(fest: &[bool], a: &mut Anordnung) {
 /// Linien (Schritt 4): Jede Linie, deren Ende sich bewegt hat, wird frei im Raster verlegt
 /// ([`super::frei`]): nicht durch Kästen, wenige Knicke, gemeinsame Stämme je Netz mit
 /// Knotenpunkten. Unveränderte Linien und ihre Knotenpunkte bleiben.
-fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Anordnung) {
+#[expect(
+    clippy::too_many_lines,
+    reason = "Aufträge sammeln, legen und Knotenpunkte ablesen in einem Durchgang"
+)]
+fn lege_linien(
+    knoten: &[Knoten],
+    kanten: &[Kante],
+    bewegt: &[bool],
+    vorher: &[Kasten],
+    a: &mut Anordnung,
+) {
     let ende = |a: &Anordnung, e: Ende, alt: Wegpunkt| {
         let (Some(k), Some(vk)) = (a.kaesten.get(e.knoten), vorher.get(e.knoten)) else {
             return alt;
@@ -133,9 +147,16 @@ fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Ano
         if let Some(p) = e.platz.and_then(|p| a.plaetze.get(e.knoten)?.get(p)) {
             return Wegpunkt { x: p.x, y: p.y };
         }
-        Wegpunkt {
+        let p = Wegpunkt {
             x: alt.x + k.x - vk.x,
             y: alt.y + k.y - vk.y,
+        };
+        match knoten
+            .get(e.knoten)
+            .and_then(|n| n.drehung.filter(|_| seiten_drehen(n)))
+        {
+            Some(d) => drehe_stift(k, p, d),
+            None => p,
         }
     };
     let ist_bewegt = |i: usize| bewegt.get(i).copied().unwrap_or(false);
@@ -226,6 +247,34 @@ fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Ano
     for (netz, ort) in gitter.abzweige(&linien) {
         let uebergabe = gelegt.iter().any(|(n, u, _)| *n == netz && *u);
         a.abzweige.push(Knotenpunkt { ort, uebergabe });
+    }
+}
+
+/// Ob die Seiten, an denen die Linien ansetzen, mit der Drehung aus dem Text wandern: bei
+/// jedem Knoten außer einem Teil mit Symbol (dessen Plätze liegen nach der Drehung).
+fn seiten_drehen(k: &Knoten) -> bool {
+    let symbol = matches!(&k.form, Form::Teil(t) if t.symbol);
+    !symbol && k.drehung.is_some_and(|d| !d.ist_keine())
+}
+
+/// Der Stift `p` am Rand des Kastens `k`, nach `d` gedreht: Er wandert mit der Drehung auf
+/// die neue Seite, ein Stift in der Mitte einer Seite bleibt in der Mitte.
+fn drehe_stift(k: &Kasten, p: Wegpunkt, d: Drehung) -> Wegpunkt {
+    let (hx, hy) = (k.breite / 2.0, k.hoehe / 2.0);
+    let (cx, cy) = (k.x + hx, k.y + hy);
+    // Auf die Einheitsseite bezogen, damit ein Viertel Dreh Breite und Höhe tauscht.
+    let (ux, uy) = ((p.x - cx) / hx.max(1.0), (p.y - cy) / hy.max(1.0));
+    let (rx, ry) = d.wende((ux, uy));
+    if rx.abs() >= ry.abs() {
+        Wegpunkt {
+            x: cx + hx * rx.signum(),
+            y: cy + hy * ry.clamp(-0.8, 0.8),
+        }
+    } else {
+        Wegpunkt {
+            x: cx + hx * rx.clamp(-0.8, 0.8),
+            y: cy + hy * ry.signum(),
+        }
     }
 }
 

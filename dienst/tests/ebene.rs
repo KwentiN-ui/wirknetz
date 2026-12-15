@@ -1311,9 +1311,14 @@ fn ebene_mit_300_knoten_ist_schnell_gelegt() {
             writeln!(text, "block b{i}: x{i} = 2*x{}", i - 1).unwrap();
         }
     }
-    let namen: Vec<(String, i64, i64)> = (0..150_i64)
-        .map(|i| (format!("x{i}"), (i % 15) * 200, (i / 15) * 100))
-        .collect();
+    // Größen und Blöcke je Zeile eines Gitters; gemischt: jede zweite Stelle fest.
+    let mut namen: Vec<(String, i64, i64)> = Vec::new();
+    for i in 0..150_i64 {
+        namen.push((format!("x{i}"), (i % 15) * 200, (i / 15) * 160));
+        if i > 0 {
+            namen.push((format!("b{i}"), (i % 15) * 200 + 100, (i / 15) * 160 + 80));
+        }
+    }
     let mut halb: Vec<(&str, i64, i64)> = Vec::new();
     let mut ganz: Vec<(&str, i64, i64)> = Vec::new();
     for (i, (n, x, y)) in namen.iter().enumerate() {
@@ -1333,5 +1338,84 @@ fn ebene_mit_300_knoten_ist_schnell_gelegt() {
         eprintln!("300 Knoten, {art}: {dauer:?}");
         assert!(l.knoten.len() >= 299);
         assert!(dauer < Duration::from_secs(2), "{art}: {dauer:?}");
+    }
+}
+
+/// Teil 2: Dreht eine Größe, wandern die Seiten, an denen ihre Linien ansetzen: Bei 90°
+/// enden sie oben oder unten statt links oder rechts; rechtwinklig, keine durch einen Kasten.
+#[test]
+fn drehung_einer_groesse_dreht_die_leitungsseiten() {
+    let text = KRAN.replace(
+        "quantity Q      [kg] 0..       \"Nutzlast\"",
+        "quantity Q      [kg] 0..       \"Nutzlast\"  {rotate: 90}",
+    );
+    let l = oberste(&text);
+    rechtwinklig(&l);
+    keine_linie_durch_kasten(&l);
+    let q = knoten_namens(&l, "Q");
+    let qnr = l
+        .knoten
+        .iter()
+        .position(|k| k.element == q.element)
+        .unwrap();
+    let k = q.kasten;
+    let mut gefunden = 0;
+    for v in &l.verbindungen {
+        let weg = if v.a.stelle() == qnr {
+            v.weg.first()
+        } else if v.b.stelle() == qnr {
+            v.weg.last()
+        } else {
+            None
+        };
+        if let Some(p) = weg {
+            gefunden += 1;
+            let oben_unten = (p.y - k.y).abs() < 0.5 || (p.y - (k.y + k.hoehe)).abs() < 0.5;
+            assert!(oben_unten, "Linie endet nicht oben oder unten: {p:?} {k:?}");
+        }
+    }
+    assert!(gefunden > 0);
+}
+
+/// Alle Knoten auf ihrem automatischen, aufs 10er-Raster gerundeten Platz festgehalten (was
+/// „Alle festhalten“ schreibt): Kein Kasten überdeckt dann einen anderen, und keiner
+/// bewegt sich um mehr als 5 Einheiten je Achse.
+#[test]
+fn alle_festhalten_aufs_raster_gerundet_ueberdeckt_nichts() {
+    let auto = oberste(KRAN);
+    let mut plaetze: Vec<(String, i64, i64)> = Vec::new();
+    for k in &auto.knoten {
+        let name = match &k.element {
+            Ebenenelement::Groesse(g) => g.name.als_str().to_owned(),
+            Ebenenelement::Block(b) => b.name.name().als_str().to_owned(),
+            _ => continue,
+        };
+        let (x, y) = mitte(k);
+        #[expect(clippy::cast_possible_truncation, reason = "Test mit kleinen Zahlen")]
+        plaetze.push((
+            name,
+            (x / 10.0).round() as i64 * 10,
+            (y / 10.0).round() as i64 * 10,
+        ));
+    }
+    let refs: Vec<(&str, i64, i64)> = plaetze
+        .iter()
+        .map(|(n, x, y)| (n.as_str(), *x, *y))
+        .collect();
+    let gehalten = oberste(&mit_plaetzen(KRAN, &refs));
+    ohne_ueberdeckung(&gehalten);
+    for k in &auto.knoten {
+        let n = gehalten
+            .knoten
+            .iter()
+            .find(|n| n.element == k.element)
+            .unwrap();
+        assert!(
+            (n.kasten.x - k.kasten.x).abs() <= 5.0 && (n.kasten.y - k.kasten.y).abs() <= 5.0,
+            "{:?}: {:?} -> {:?}",
+            k.element,
+            k.kasten,
+            n.kasten
+        );
     }
 }

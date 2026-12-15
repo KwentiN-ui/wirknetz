@@ -8,7 +8,7 @@
 //! derselbe Text gibt dasselbe Bild.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap};
 
 use protokoll::{Kasten, Wegpunkt};
 
@@ -21,11 +21,13 @@ const RAND_ZELLEN: i64 = 8;
 /// Kosten eines Schritts, eines Schritts auf dem Stamm des eigenen Netzes, eines Knicks und
 /// eines Schritts auf dem Stamm eines anderen Netzes (zusätzlich).
 const SCHRITT: u32 = 10;
-const STAMM: u32 = 7;
+const STAMM: u32 = 9;
 const KNICK: u32 = 15;
 const FREMD: u32 = 8;
 /// Wie viele Zustände eine Suche höchstens abarbeitet.
-const ZUSTAENDE_HOECHSTENS: usize = 60_000;
+const ZUSTAENDE_HOECHSTENS: usize = 5_000;
+/// Wie weit (in Zellen) eine Suche über das Rechteck um Start und Ziel hinausgeht.
+const FENSTER: i64 = 8;
 
 /// Von welcher Seite ein Ende eines Wegs den Kasten verlässt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +71,13 @@ pub(super) struct Gitter {
     hoehe: i64,
     gesperrt: Vec<bool>,
     /// Je Zelle das Netz, das sie zuerst belegt hat.
-    belegt: HashMap<usize, usize>,
+    /// Je Zelle das Netz plus 1 (0: unbelegt).
+    belegt: Vec<u32>,
+    /// Puffer der Suche (Kosten, Vorgänger, Lauf, in dem der Eintrag gilt).
+    kosten: Vec<u32>,
+    vorher: Vec<u32>,
+    stempel: Vec<u32>,
+    lauf: u32,
 }
 
 impl Gitter {
@@ -102,7 +110,11 @@ impl Gitter {
             breite,
             hoehe,
             gesperrt: vec![false; usize::try_from(breite * hoehe).unwrap_or(0)],
-            belegt: HashMap::new(),
+            belegt: vec![0; usize::try_from(breite * hoehe).unwrap_or(0)],
+            kosten: Vec::new(),
+            vorher: Vec::new(),
+            stempel: Vec::new(),
+            lauf: 0,
         };
         for k in kaesten {
             g.sperre(k);
@@ -205,8 +217,11 @@ impl Gitter {
         let zellen = self.suche(start, ziel, a.netz);
         let zellen = zellen?;
         for &(cx, cy) in &zellen {
-            if let Some(i) = self.index(cx, cy) {
-                self.belegt.entry(i).or_insert(a.netz);
+            if let Some(i) = self.index(cx, cy)
+                && let Some(b) = self.belegt.get_mut(i)
+                && *b == 0
+            {
+                *b = u32::try_from(a.netz + 1).unwrap_or(u32::MAX);
             }
         }
         let mut punkte = vec![a.von.0];
@@ -254,41 +269,67 @@ impl Gitter {
 
     /// A* von `start` nach `ziel` (Zellen). Start und Ziel gelten als frei. Zustand ist die
     /// Zelle mit der Richtung, in der sie betreten wurde (4 = Start).
-    fn suche(&self, start: (i64, i64), ziel: (i64, i64), netz: usize) -> Option<Vec<(i64, i64)>> {
+    #[expect(clippy::too_many_lines, reason = "eine Suche in einem Durchgang")]
+    fn suche(
+        &mut self,
+        start: (i64, i64),
+        ziel: (i64, i64),
+        netz: usize,
+    ) -> Option<Vec<(i64, i64)>> {
         const RICHTUNGEN: [(i64, i64); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-        let h = |c: (i64, i64)| -> u32 {
+        let rest = |c: (i64, i64)| -> u32 {
             let d = (c.0 - ziel.0).unsigned_abs() + (c.1 - ziel.1).unsigned_abs();
             u32::try_from(d)
                 .unwrap_or(u32::MAX / 16)
-                .saturating_mul(STAMM)
+                .saturating_mul(SCHRITT)
         };
-        let zustand = |i: usize, d: usize| i * 5 + d;
-        let mut kosten: HashMap<usize, u32> = HashMap::with_capacity(4096);
-        let mut vorher: HashMap<usize, usize> = HashMap::with_capacity(4096);
+        let zahl = usize::try_from(self.breite * self.hoehe).ok()? * 5;
+        // Die Puffer bleiben zwischen Suchen liegen; `stempel` sagt, welche Einträge gelten.
+        if self.kosten.len() != zahl {
+            self.kosten = vec![u32::MAX; zahl];
+            self.vorher = vec![u32::MAX; zahl];
+            self.stempel = vec![0; zahl];
+            self.lauf = 0;
+        }
+        self.lauf += 1;
+        let lauf = self.lauf;
         let mut halde: BinaryHeap<Reverse<(u32, Reverse<u32>, usize)>> = BinaryHeap::new();
-        let s0 = zustand(self.index(start.0, start.1)?, 4);
-        kosten.insert(s0, 0);
-        halde.push(Reverse((h(start), Reverse(0), s0)));
+        let s0 = self.index(start.0, start.1)? * 5 + 4;
+        if let (Some(k), Some(st), Some(v)) = (
+            self.kosten.get_mut(s0),
+            self.stempel.get_mut(s0),
+            self.vorher.get_mut(s0),
+        ) {
+            *k = 0;
+            *st = lauf;
+            *v = u32::MAX;
+        }
+        halde.push(Reverse((rest(start), Reverse(0), s0)));
+        let (fx0, fx1) = (start.0.min(ziel.0) - FENSTER, start.0.max(ziel.0) + FENSTER);
+        let (fy0, fy1) = (start.1.min(ziel.1) - FENSTER, start.1.max(ziel.1) + FENSTER);
         let mut abgearbeitet = 0_usize;
         while let Some(Reverse((_, Reverse(g), z))) = halde.pop() {
-            if kosten.get(&z).is_some_and(|&k| k < g) {
+            if self.kosten.get(z).is_some_and(|&k| k < g) && self.stempel.get(z) == Some(&lauf) {
                 continue;
             }
-            let (i, d) = (z / 5, z % 5);
+            let (zelle_nr, d) = (z / 5, z % 5);
             let (cx, cy) = (
-                i64::try_from(i).ok()? % self.breite,
-                i64::try_from(i).ok()? / self.breite,
+                i64::try_from(zelle_nr).ok()? % self.breite,
+                i64::try_from(zelle_nr).ok()? / self.breite,
             );
             if (cx, cy) == ziel {
                 let mut weg = vec![(cx, cy)];
                 let mut z = z;
-                while let Some(&v) = vorher.get(&z) {
-                    let vi = v / 5;
+                while let Some(&v) = self.vorher.get(z) {
+                    if v == u32::MAX {
+                        break;
+                    }
+                    let vi = usize::try_from(v).ok()? / 5;
                     weg.push((
                         i64::try_from(vi).ok()? % self.breite,
                         i64::try_from(vi).ok()? / self.breite,
                     ));
-                    z = v;
+                    z = usize::try_from(v).ok()?;
                 }
                 weg.reverse();
                 return Some(weg);
@@ -298,26 +339,41 @@ impl Gitter {
                 return None;
             }
             for (nd, &(dx, dy)) in RICHTUNGEN.iter().enumerate() {
-                let n = (cx + dx, cy + dy);
-                let Some(ni) = self.index(n.0, n.1) else {
-                    continue;
-                };
-                if n != ziel && n != start && !self.frei(n.0, n.1) {
+                let nz = (cx + dx, cy + dy);
+                if nz.0 < fx0 || nz.0 > fx1 || nz.1 < fy0 || nz.1 > fy1 {
                     continue;
                 }
-                let mut k = g + match self.belegt.get(&ni) {
-                    Some(&b) if b == netz => STAMM,
-                    Some(_) => SCHRITT + FREMD,
-                    None => SCHRITT,
+                let Some(ni) = self.index(nz.0, nz.1) else {
+                    continue;
+                };
+                if nz != ziel && nz != start && !self.frei(nz.0, nz.1) {
+                    continue;
+                }
+                let mut k = g + match self.belegt.get(ni).copied().unwrap_or(0) {
+                    0 => SCHRITT,
+                    b if usize::try_from(b).is_ok_and(|b| b == netz + 1) => STAMM,
+                    _ => SCHRITT + FREMD,
                 };
                 if d != 4 && d != nd {
                     k += KNICK;
                 }
-                let zn = zustand(ni, nd);
-                if kosten.get(&zn).is_none_or(|&alt| k < alt) {
-                    kosten.insert(zn, k);
-                    vorher.insert(zn, z);
-                    halde.push(Reverse((k + h(n), Reverse(k), zn)));
+                let zn = ni * 5 + nd;
+                let alt = if self.stempel.get(zn) == Some(&lauf) {
+                    self.kosten.get(zn).copied().unwrap_or(0)
+                } else {
+                    u32::MAX
+                };
+                if k < alt {
+                    if let (Some(a), Some(b), Some(c)) = (
+                        self.kosten.get_mut(zn),
+                        self.vorher.get_mut(zn),
+                        self.stempel.get_mut(zn),
+                    ) {
+                        *a = k;
+                        *b = u32::try_from(z).unwrap_or(u32::MAX);
+                        *c = lauf;
+                    }
+                    halde.push(Reverse((k + rest(nz), Reverse(k), zn)));
                 }
             }
         }
@@ -327,7 +383,8 @@ impl Gitter {
     /// Knotenpunkte: Zellen, in denen sich der Stamm eines Netzes verzweigt (mindestens drei
     /// Nachbarn in den Linien dieses Netzes).
     pub(super) fn abzweige(&self, linien: &[(usize, &Gelegt)]) -> Vec<(usize, Wegpunkt)> {
-        let mut nachbarn: BTreeMap<(usize, (i64, i64)), Vec<(i64, i64)>> = BTreeMap::new();
+        type Zelle = (i64, i64);
+        let mut nachbarn: BTreeMap<(usize, Zelle), Vec<Zelle>> = BTreeMap::new();
         for (netz, l) in linien {
             for paar in l.zellen.windows(2) {
                 let [a, b] = paar else { continue };
