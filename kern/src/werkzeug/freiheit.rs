@@ -47,28 +47,40 @@ impl Werkzeugeintrag {
         let wert = |id: GroesseId| -> Option<f64> {
             Some(modell.groesse(id).and_then(Groesse::start).unwrap_or(1.0))
         };
-        let zeilen: Vec<(BlockId, Vec<f64>)> = self
-            .bloecke
-            .iter()
-            .filter_map(|&b| {
-                let Inhalt::Gleichung { links, rechts } = modell.block(b)?.inhalt() else {
-                    return None;
-                };
-                let rest = Ausdruck::Sub(Box::new(links.clone()), Box::new(rechts.clone()));
-                let zeile = self
-                    .groessen
-                    .iter()
-                    .map(|&g| {
-                        rest.ableitung(g)
-                            .wert(&wert)
-                            .filter(|x| x.is_finite())
-                            .unwrap_or(0.0)
-                    })
-                    .collect();
-                Some((b, zeile))
-            })
-            .collect();
-        let (pivots, abhaengige) = gauss_jordan(zeilen, self.groessen.len());
+        // Eine Bedingung, die an eine Größe des Modells gebunden ist (`distance A B = h`),
+        // gibt keinen Wert vor: Die Größe lässt sich aus den übrigen berechnen. Sie zählt
+        // deshalb nie als überbestimmt; feste Werte werden zuerst gezählt.
+        let mut gebunden: Vec<BlockId> = Vec::new();
+        let mut zeilen: Vec<(BlockId, Vec<f64>)> = Vec::new();
+        let mut spaeter: Vec<(BlockId, Vec<f64>)> = Vec::new();
+        for &b in &self.bloecke {
+            let Some(Inhalt::Gleichung { links, rechts }) =
+                modell.block(b).map(crate::modell::Block::inhalt)
+            else {
+                continue;
+            };
+            let rest = Ausdruck::Sub(Box::new(links.clone()), Box::new(rechts.clone()));
+            let ist_gebunden = rest.groessen().iter().any(|g| !self.groessen.contains(g));
+            let zeile: Vec<f64> = self
+                .groessen
+                .iter()
+                .map(|&g| {
+                    rest.ableitung(g)
+                        .wert(&wert)
+                        .filter(|x| x.is_finite())
+                        .unwrap_or(0.0)
+                })
+                .collect();
+            if ist_gebunden {
+                gebunden.push(b);
+                spaeter.push((b, zeile));
+            } else {
+                zeilen.push((b, zeile));
+            }
+        }
+        zeilen.extend(spaeter);
+        let (pivots, mut abhaengige) = gauss_jordan(zeilen, self.groessen.len());
+        abhaengige.retain(|b| !gebunden.contains(b));
         let ist_pivot = |s: usize| pivots.iter().any(|(p, _)| *p == s);
         let freie_spalten: Vec<usize> = (0..self.groessen.len())
             .filter(|&s| !ist_pivot(s))

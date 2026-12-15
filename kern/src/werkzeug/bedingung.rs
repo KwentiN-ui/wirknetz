@@ -16,6 +16,7 @@
 //! | `tangent A B, M R` / `tangent M R, N S` | Abstand Mitte–Gerade = Radius / Kreise berühren sich (außen oder innen wie gezeichnet) |
 //! | `equal A B, C D` / `equal M R, N S` | gleiche Länge / gleicher Radius |
 //! | `symmetric P Q, A B` | `P` und `Q` spiegelbildlich zur Geraden `A B` |
+//! | `midpoint P, A B` | `P` liegt in der Mitte der Strecke `A B` |
 //! | `distance P Q = e` | Abstand Punkt–Punkt |
 //! | `distance P, A B = e` | Abstand Punkt–Gerade (Seite wie gezeichnet) |
 //! | `distance A B, C D = e` | `C D` parallel zu `A B` im Abstand `e` |
@@ -56,6 +57,8 @@ pub enum Bedingungsart {
     Gleich,
     /// `symmetric`.
     Symmetrisch,
+    /// `midpoint`.
+    Mitte,
     /// `distance`.
     Abstand,
     /// `distance_x`.
@@ -72,7 +75,7 @@ pub enum Bedingungsart {
 
 impl Bedingungsart {
     /// Alle in der Reihenfolge der Doku.
-    pub const ALLE: [Self; 16] = [
+    pub const ALLE: [Self; 17] = [
         Self::Fest,
         Self::Deckend,
         Self::Auf,
@@ -83,6 +86,7 @@ impl Bedingungsart {
         Self::Tangential,
         Self::Gleich,
         Self::Symmetrisch,
+        Self::Mitte,
         Self::Abstand,
         Self::AbstandY,
         Self::AbstandZ,
@@ -105,6 +109,7 @@ impl Bedingungsart {
             Self::Tangential => "tangent",
             Self::Gleich => "equal",
             Self::Symmetrisch => "symmetric",
+            Self::Mitte => "midpoint",
             Self::Abstand => "distance",
             Self::AbstandY => "distance_x",
             Self::AbstandZ => "distance_y",
@@ -139,7 +144,8 @@ impl Bedingungsart {
             | Self::Rechtwinklig
             | Self::Tangential
             | Self::Gleich
-            | Self::Symmetrisch => 0,
+            | Self::Symmetrisch
+            | Self::Mitte => 0,
         }
     }
 
@@ -156,6 +162,7 @@ impl Bedingungsart {
             | Self::Tangential
             | Self::Gleich
             | Self::Symmetrisch
+            | Self::Mitte
             | Self::Abstand
             | Self::Winkel
             | Self::Radius
@@ -298,6 +305,10 @@ fn erwartet(art: Bedingungsart) -> (&'static str, &'static str) {
         Bedingungsart::Symmetrisch => (
             "zwei Punkte und eine Gerade: symmetric P Q, A B",
             "two points and a line: symmetric P Q, A B",
+        ),
+        Bedingungsart::Mitte => (
+            "Punkt und Gerade: midpoint P, A B",
+            "a point and a line: midpoint P, A B",
         ),
         Bedingungsart::Abstand => ("P Q, P, A B oder A B, C D", "P Q, P, A B or A B, C D"),
         Bedingungsart::AbstandY | Bedingungsart::AbstandZ => {
@@ -481,6 +492,13 @@ pub(crate) fn lies_bedingung<'a>(
             },
             [(p, _), (q, _), g] => match (p.as_slice(), q.as_slice()) {
                 (&[a], &[b]) => vec![Bezug::Punkt(a), Bezug::Punkt(b), gerade(g)?],
+                _ => return Err(fehlt()),
+            },
+            _ => return Err(fehlt()),
+        },
+        Bedingungsart::Mitte => match punkte.as_slice() {
+            [(p, _), g] => match p.as_slice() {
+                &[a] => vec![Bezug::Punkt(a), gerade(g)?],
                 _ => return Err(fehlt()),
             },
             _ => return Err(fehlt()),
@@ -714,6 +732,16 @@ pub(crate) fn gleichungen(
                 (Geo::kreuz(g.d(a, e)?, [halb(X)?, halb(Y)?]), null()),
                 (Geo::punkt(g.d(a, e)?, g.d(p, q)?), null()),
             ]
+        }
+        (A::Mitte, &[B::Punkt(p), B::Gerade(a, e)]) => {
+            // 2 P = A + E, je Achse.
+            let achse = |ax| -> Option<(Ausdruck, Ausdruck)> {
+                Some((
+                    mul(Ausdruck::Zahl(2.0), g.k(p, ax)?),
+                    add(g.k(a, ax)?, g.k(e, ax)?),
+                ))
+            };
+            vec![achse(X)?, achse(Y)?]
         }
         (A::Abstand, &[B::Punkt(p), B::Punkt(q)]) => {
             vec![(wurzel(Geo::quadrat(g.d(p, q)?)), naechster()?)]

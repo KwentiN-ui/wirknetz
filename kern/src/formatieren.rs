@@ -28,7 +28,7 @@
 //! Formeln bis auf den Leerraum. Ein Stück mit eigenem Lesefehler bleibt zeichengenau
 //! stehen. Das gelesene Modell ist vor und nach dem Formatieren dasselbe.
 
-mod anhang;
+pub(crate) mod anhang;
 
 use crate::ausdruck::ist_kombinierend;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort, zielrichtung};

@@ -198,19 +198,25 @@ pub fn Suchbereich(info: GroesseInfo, wert: Option<f64>, optimiert: Optimiert) -
     let modell = info
         .bereich
         .map(|b| super::lesen::bereich_text(Some(b), &info.einheit));
+    let grenztext = |x: Option<f64>, wort: &str| match x {
+        Some(x) => vorgabe::feldtext(x),
+        None => wort.to_owned(),
+    };
+    let (von_text, bis_text) = (
+        grenztext(info.bereich.and_then(|b| b.unten), t!("von", "from")),
+        grenztext(info.bereich.and_then(|b| b.oben), t!("bis", "to")),
+    );
     rsx! {
         div { class: if suchfehler.is_some() { "optimierzeile fehler" } else { "optimierzeile" },
             div { class: "zeile suchbereich",
+                title: modell.as_ref().map(|m| t!(format!("Suchbereich; leer gilt der Modellbereich {m}"), format!("Search range; empty means the model range {m}"))).unwrap_or_default(),
                 span { class: "leise", {t!("suche", "search")} }
-                Grenzfeld { wert: wirksam.map(|b| b.unten), einheit: einheit.clone(), platzhalter: t!("von", "from").to_owned(), setze: setze(false) }
+                Grenzfeld { wert: wirksam.map(|b| b.unten), einheit: einheit.clone(), platzhalter: von_text, setze: setze(false) }
                 span { "…" }
-                Grenzfeld { wert: wirksam.map(|b| b.oben), einheit: einheit.clone(), platzhalter: t!("bis", "to").to_owned(), setze: setze(true) }
+                Grenzfeld { wert: wirksam.map(|b| b.oben), einheit: einheit.clone(), platzhalter: bis_text, setze: setze(true) }
                 if wirksam.is_none_or(|b| super::lesen::handlich(&vorgabe::feldtext(b.unten), &einheit).is_none()) {
                     span { class: "leise", "{format::einheit_schoen(&einheit)}" }
                 }
-            }
-            if let Some(m) = &modell {
-                p { class: "leise klein-text", {t!(format!("Modellbereich {m}"), format!("model range {m}"))} }
             }
             match geprueft {
                 Err(m) => rsx! {
@@ -429,8 +435,8 @@ pub fn VorschlagOben() -> Element {
         .is_some_and(|a| a != auftrag);
     let mut auftrag_s = b.auftrag;
     rsx! {
-        section { class: "vorschlag-oben",
-            div { class: "zeile",
+        section { class: "antwortvarianten bestes",
+            div { class: "antwortvarianten-kopf",
                 h3 { {t!("Bestes", "Best")} }
                 if laeuft { span { class: "rechnet", {t!("Suche läuft …", "Searching …")} } }
                 if veraltet && !laeuft {

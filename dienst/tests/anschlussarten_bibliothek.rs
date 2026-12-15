@@ -77,6 +77,7 @@ fn bibliothek_zeigt_anschlussarten() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let flange = bild

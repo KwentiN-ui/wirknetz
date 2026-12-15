@@ -162,9 +162,19 @@ pub struct Ebenenstand {
     /// Zeile der Schreibmarke im Code beim Wechsel zurück zur Ebene: Das Element dieser
     /// Zeile wird gewählt, sobald das Bild da ist; danach wieder `None`.
     pub aus_code: Option<usize>,
+    /// Blöcke mit mehreren Zeilen (Namen der Gruppen), die das Bild eingeklappt zeigt; die
+    /// Sitzung merkt es je Knoten.
+    pub eingeklappt: std::collections::BTreeSet<String>,
 }
 
 impl Ebenenstand {
+    /// Klappt die Gruppe `name` ein oder aus.
+    pub fn klappe(&mut self, name: &str) {
+        if !self.eingeklappt.remove(name) {
+            self.eingeklappt.insert(name.to_owned());
+        }
+    }
+
     /// Wechsel zur Ebene `ort`: Die Kamera der alten Ebene wird gemerkt, die der neuen
     /// zurückgeholt (oder eingepasst, wenn sie neu ist). Gibt die Kamera für die neue
     /// Ebene, wenn es eine gemerkte gibt.

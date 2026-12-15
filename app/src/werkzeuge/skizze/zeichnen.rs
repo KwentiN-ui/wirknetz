@@ -345,6 +345,8 @@ pub enum Bedingungswahl {
     Gleich,
     /// Symmetrisch (`symmetric`).
     Symmetrisch,
+    /// Mittelpunkt (`midpoint`).
+    Mitte,
     /// Festhalten (`fix`).
     Fest,
     /// Deckungsgleich (`coincident`).
@@ -527,6 +529,21 @@ pub fn bedingung(
                         + t!(
                             "zwei Punkte und die Linie, zu der sie spiegeln.",
                             "two points and the line they mirror about."
+                        )));
+                }
+            }
+            Bedingungswahl::Mitte => {
+                if nur(1, 1, 0) {
+                    Some(vec![format!(
+                        "midpoint {}, {}",
+                        name(pu(0)?)?,
+                        gtext(ge(0)?)?
+                    )])
+                } else {
+                    return Some(Err(fehlt()
+                        + t!(
+                            "einen Punkt und die Linie, auf deren Mitte er liegt.",
+                            "a point and the line whose midpoint it takes."
                         )));
                 }
             }

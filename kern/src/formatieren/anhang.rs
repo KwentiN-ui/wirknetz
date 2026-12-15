@@ -21,13 +21,110 @@ pub(super) const SPALTE_BIS: usize = 100;
 
 /// Ein geschriebener Anhang: erste Zeile und Folgezeilen.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Geschrieben {
+pub(crate) struct Geschrieben {
     /// Der Anhang bis zum Ende der ersten Zeile (`@ 10, 20 {rotate: 90}` oder `@ 10, 20 {`).
-    pub(super) erste: String,
+    pub(crate) erste: String,
     /// Die Folgezeilen: Ebenen unter der des Stücks (`None`: Zeile, wie sie war) und Text.
-    pub(super) folge: Vec<(Option<usize>, String)>,
+    pub(crate) folge: Vec<(Option<usize>, String)>,
     /// Der Kommentar hinter dem Anhang.
     pub(super) kommentar: String,
+}
+
+/// Ein bearbeitbarer Anhang: Platz, Block und die Kommentare darin.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Bearbeitbar {
+    anhang: Anhang,
+    kommentare: Vec<Kommentare>,
+    schwanz: Vec<String>,
+}
+
+impl Bearbeitbar {
+    /// Liest `text`, wenn er sich ohne Verlust neu schreiben lässt.
+    pub(crate) fn lies(text: &str) -> Option<Self> {
+        let anhang = lies_anhang_genau(text)?;
+        let (kommentare, schwanz) = kommentare(text, &anhang.block);
+        let gezaehlt: usize = kommentare
+            .iter()
+            .map(|k| k.davor.len() + usize::from(!k.dahinter.is_empty()))
+            .sum::<usize>()
+            + schwanz.len();
+        (gezaehlt == kommentarzeilen(text)).then_some(Self {
+            anhang,
+            kommentare,
+            schwanz,
+        })
+    }
+
+    /// Setzt oder entfernt den Platz.
+    pub(crate) fn setze_platz(&mut self, platz: Option<crate::metadaten::Platz>) {
+        self.anhang.platz = platz;
+    }
+
+    /// Entfernt ein Paar samt seinen Kommentaren.
+    pub(crate) fn entferne(&mut self, schluessel: &str) {
+        if let Some(i) = self
+            .anhang
+            .block
+            .paare
+            .iter()
+            .position(|p| p.schluessel == schluessel)
+        {
+            self.anhang.block.paare.remove(i);
+            if i < self.kommentare.len() {
+                self.kommentare.remove(i);
+            }
+        }
+    }
+
+    /// Setzt den Wert eines Schlüssels; ein neuer Schlüssel kommt ans Ende.
+    pub(crate) fn setze(&mut self, schluessel: &str, wert: Wert) {
+        if let Some(p) = self
+            .anhang
+            .block
+            .paare
+            .iter_mut()
+            .find(|p| p.schluessel == schluessel)
+        {
+            p.wert = wert;
+        } else {
+            self.anhang.block.paare.push(Paar {
+                schluessel: schluessel.to_owned(),
+                wert,
+                spanne: crate::metadaten::Spanne { von: 0, bis: 0 },
+            });
+            self.kommentare.push(Kommentare {
+                davor: Vec::new(),
+                dahinter: String::new(),
+            });
+        }
+    }
+
+    /// Ob weder Platz noch Paar übrig sind (nach Abzug der Vorgaben).
+    pub(crate) fn schreibe(&self) -> Geschrieben {
+        let mit_kommentar = self
+            .kommentare
+            .iter()
+            .any(|k| !k.davor.is_empty() || !k.dahinter.is_empty())
+            || !self.schwanz.is_empty();
+        schreibe_gelesen(
+            &self.anhang,
+            &self.kommentare,
+            &self.schwanz,
+            "",
+            mit_kommentar,
+        )
+    }
+}
+
+/// Der geschriebene Anhang als Text über mehrere Zeilen, die Folgezeilen für ein Stück der
+/// Tiefe `tiefe` eingerückt; ohne Zeilenende am Schluss.
+pub(crate) fn als_text(anhang: &Geschrieben, tiefe: usize, zeilenende: &str) -> String {
+    let mut aus = anhang.erste.clone();
+    for z in folgezeilen(anhang, tiefe) {
+        aus.push_str(zeilenende);
+        aus.push_str(&z);
+    }
+    aus
 }
 
 /// Ein Stück ohne Anhang an seiner ersten Zeile und der Anhang für sich.
@@ -142,14 +239,15 @@ fn sortiert(b: &Block) -> Vec<&Paar> {
 }
 
 /// Kommentare im Block, je Paar: eigene Zeilen davor und der Rest der Zeile dahinter.
-struct Kommentare {
-    davor: Vec<String>,
-    dahinter: String,
+#[derive(Debug, Clone)]
+pub(crate) struct Kommentare {
+    pub(crate) davor: Vec<String>,
+    pub(crate) dahinter: String,
 }
 
 /// Die Kommentare im Text des Anhangs `anhang`, in der Reihenfolge der Paare von `block`
 /// (Textreihenfolge), und die auf eigenen Zeilen vor der schließenden Klammer.
-fn kommentare(anhang: &str, block: &Block) -> (Vec<Kommentare>, Vec<String>) {
+pub(crate) fn kommentare(anhang: &str, block: &Block) -> (Vec<Kommentare>, Vec<String>) {
     let mut aus = Vec::new();
     let mut ab = 0_usize;
     for p in &block.paare {
@@ -189,7 +287,7 @@ fn kommentare(anhang: &str, block: &Block) -> (Vec<Kommentare>, Vec<String>) {
 }
 
 /// Anzahl der Zeilen mit Kommentar in `text`.
-fn kommentarzeilen(text: &str) -> usize {
+pub(crate) fn kommentarzeilen(text: &str) -> usize {
     text.lines()
         .filter(|z| ohne_kommentar(z).len() != z.len())
         .count()
@@ -224,7 +322,7 @@ fn schreibe(anhang: &str, kommentar: &str) -> Geschrieben {
     schreibe_gelesen(&gelesen, &kommentare, &schwanz, kommentar, mit_kommentar)
 }
 
-fn schreibe_gelesen(
+pub(crate) fn schreibe_gelesen(
     gelesen: &Anhang,
     kommentare: &[Kommentare],
     schwanz: &[String],
@@ -365,7 +463,7 @@ pub(super) fn haenge_an(
 }
 
 /// Die Folgezeilen eines Anhangs, eingerückt für ein Stück der Tiefe `tiefe`.
-fn folgezeilen(anhang: &Geschrieben, tiefe: usize) -> Vec<String> {
+pub(crate) fn folgezeilen(anhang: &Geschrieben, tiefe: usize) -> Vec<String> {
     anhang
         .folge
         .iter()

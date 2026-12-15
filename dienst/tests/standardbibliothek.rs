@@ -111,6 +111,7 @@ fn standardbibliothek_im_bestand_und_einsetzbar() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let wahl = bild

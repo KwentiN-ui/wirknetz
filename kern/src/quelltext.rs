@@ -77,6 +77,7 @@ mod entwurf;
 mod formel;
 mod frage;
 mod katalog;
+mod metadaten;
 mod punkte;
 mod symbol;
 mod teile;
@@ -251,6 +252,13 @@ pub enum Aenderungsfehler {
     },
     /// Der neue Text ist ein `component` oder `end`; Bausteine werden zeilenweise gebaut.
     Bausteinzeile,
+    /// Platz und Metadaten dieses Elements lassen sich nicht ändern, ohne etwas zu verlieren
+    /// (doppelter Schlüssel, offene Klammer, Kommentar in einem mehrzeiligen Wert); erst
+    /// von Hand in Ordnung bringen.
+    AnhangUnlesbar {
+        /// Der Platz des Elements.
+        platz: Platz,
+    },
     /// Kein Element an diesem Platz.
     KeinPlatz {
         /// Der Platz.
@@ -517,6 +525,12 @@ impl fmt::Display for Aenderungsfehler {
                 f,
                 "`component` und `end` gehen nur als eigene Zeilen",
                 "`component` and `end` only work as lines of their own"
+            ),
+            Self::AnhangUnlesbar { platz } => schreibe!(
+                f,
+                "Platz und Metadaten des Elements an Platz {} sind nicht lesbar; erst von Hand ordnen",
+                "place and metadata of the element at place {} are not readable; fix them by hand first",
+                platz.0
             ),
             Self::KeinPlatz { platz } => schreibe!(
                 f,
@@ -1630,7 +1644,16 @@ impl Quelltext {
         let mut text = String::with_capacity(self.stuecke.iter().map(|s| s.text.len()).sum());
         for stueck in &self.stuecke {
             match stueck.schluessel() {
-                Some(k) => benenne_im_stueck(&stueck.text, k, &ziel, neu, &teile, &mut text),
+                Some(k) => {
+                    // Der Anhang `@ …  {…}` gehört der Zeile, aber kein Name darin ist ein Verweis.
+                    let (maske, anhang) = crate::metadaten::maskiere_anhang(&stueck.text);
+                    let mut umgeschrieben = String::new();
+                    benenne_im_stueck(&maske, k, &ziel, neu, &teile, &mut umgeschrieben);
+                    text.push_str(&crate::metadaten::stelle_anhang_wieder(
+                        umgeschrieben,
+                        anhang,
+                    ));
+                }
                 None => text.push_str(&stueck.text),
             }
         }
