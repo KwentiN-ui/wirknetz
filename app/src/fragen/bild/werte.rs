@@ -366,6 +366,14 @@ pub fn knotenwerte(
                     ..kw
                 }
             }),
+            // Eine Skizze, die an einem Skizzenplatz steht und keine gewählte Zeile wählt.
+            Ebenenelement::Werkzeug(w) if w.abgeblendet => Some(Knotenwert {
+                marken: Fragemarken {
+                    nicht: true,
+                    ..Fragemarken::default()
+                },
+                ..Knotenwert::default()
+            }),
             Ebenenelement::Auswahl(_) | Ebenenelement::Werkzeug(_) => None,
         };
         if let Some(kw) = kw {
