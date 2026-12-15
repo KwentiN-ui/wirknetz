@@ -295,6 +295,27 @@ pub fn gezoomt(lx: Achse, rechts: f64, px: f64, faktor: f64) -> (f64, f64) {
     )
 }
 
+/// Ausschnitt einer y-Achse nach Zoomen um `faktor` (> 1 hinein) um die Pixelzeile `py`:
+/// Der Wert dort bleibt stehen. Aufsteigend (kleinster Wert zuerst).
+#[must_use]
+pub fn y_gezoomt(ly: Achse, py: f64, faktor: f64) -> (f64, f64) {
+    let (a, b) = ly.strecke();
+    let (u, o) = (
+        ly.wert(py + (a - py) / faktor),
+        ly.wert(py + (b - py) / faktor),
+    );
+    (u.min(o), u.max(o))
+}
+
+/// Ausschnitt einer y-Achse nach Verschieben um `dy` Pixel nach unten (die Kurve folgt dem
+/// Zeiger). Aufsteigend.
+#[must_use]
+pub fn y_verschoben(ly: Achse, dy: f64) -> (f64, f64) {
+    let (a, b) = ly.strecke();
+    let (u, o) = (ly.wert(a - dy), ly.wert(b - dy));
+    (u.min(o), u.max(o))
+}
+
 /// Ein Ausschnitt in den Bereich der Größe geschoben (`unten`, `oben`, offen: `None`); ist
 /// er breiter als der Bereich, füllt er ihn. Auf logarithmischem Maß bleibt er positiv.
 #[must_use]
@@ -338,6 +359,9 @@ pub struct Beiwerk<'a> {
     /// Fester Ausschnitt der x-Achse (von, bis), gezogen oder gezoomt; sonst passt sich die
     /// Achse den Punkten an.
     pub sicht: Option<(f64, f64)>,
+    /// Fester Ausschnitt der y-Achse (von, bis), gezogen oder gezoomt; sonst folgt die Achse
+    /// den Daten.
+    pub sicht_y: Option<(f64, f64)>,
 }
 
 /// Ein Streifen: alles, was gezeichnet wird, in Pixeln.
@@ -411,6 +435,32 @@ pub fn titel_in(v: &Verzeichnis, name: &GroesseName, breite: f64) -> Groessentit
     )
 }
 
+/// Punkte am Rand leerer Seiten, damit die x-Achse so weit reicht wie die andere Seite.
+fn weitere_x(
+    v: &VerlaufAntwort,
+    (mx, x0, y0): (Mass, f64, f64),
+    werte: &[(f64, f64)],
+    beiwerk: &Beiwerk<'_>,
+) -> Vec<(f64, f64)> {
+    leere_seiten(v, mx, x0, werte)
+        .into_iter()
+        .filter(|_| beiwerk.sicht.is_none() && !ueber_menge(v))
+        .map(|x| (x, y0))
+        .collect()
+}
+
+/// Die blasse Kurve derselben Größe vor dem Verstellen, falls es sie gibt.
+fn blasse_kurve(
+    v: &VerlaufAntwort,
+    gesucht: &GroesseName,
+    (mx, my): (Mass, Mass),
+    beiwerk: &Beiwerk<'_>,
+) -> Option<Vec<(f64, f64)>> {
+    let b = beiwerk.blass.filter(|b| b.ueber == v.ueber && *b != v)?;
+    let j = b.gesucht.iter().position(|h| h == gesucht)?;
+    Some(kurve(b, j, mx, my))
+}
+
 /// Das Bild der k-ten Gesuchten. `None`, wenn die Werte nicht auf die Achsen passen (etwa
 /// nicht positiv bei logarithmischen Achsen); dann zeigt die Ansicht nur die Zahlen.
 #[must_use]
@@ -430,11 +480,7 @@ pub fn streifenbild(
         (mx0, my0)
     };
     let werte = kurve(v, k, mx, my);
-    let blass = beiwerk
-        .blass
-        .filter(|b| b.ueber == v.ueber && *b != v)
-        .and_then(|b| b.gesucht.iter().position(|h| h == gesucht))
-        .and_then(|j| beiwerk.blass.map(|b| kurve(b, j, mx, my)));
+    let blass = blasse_kurve(v, gesucht, (mx, my), beiwerk);
     let alle = || werte.iter().chain(blass.iter().flatten());
     let (x0, y0) = v
         .punkte
@@ -443,15 +489,17 @@ pub fn streifenbild(
         .filter(|(x, y)| mx.gilt(*x) && my.gilt(*y))?;
     // Endet eine Seite vorzeitig, reicht die x-Achse ohne gewählten Ausschnitt so weit wie
     // die andere Seite: Die leere Fläche zeigt, dass dort keine Lösung ist, und warum.
-    let weiter: Vec<(f64, f64)> = leere_seiten(v, mx, x0, &werte)
-        .into_iter()
-        .filter(|_| beiwerk.sicht.is_none() && !ueber_menge(v))
-        .map(|x| (x, y0))
-        .collect();
+    let weiter = weitere_x(v, (mx, x0, y0), &werte, beiwerk);
     let sicht = beiwerk
         .sicht
         .or_else(|| nachweis_sicht(v, mx, x0, alle().chain(weiter.iter()).map(|w| w.0)));
-    let (lx, ly) = achsen(sicht, (mx, my), || alle().chain(weiter.iter()), r)?;
+    let (lx, ly) = achsen(
+        sicht,
+        beiwerk.sicht_y,
+        (mx, my),
+        || alle().chain(weiter.iter()),
+        r,
+    )?;
     let innen = |px: f64| (LINKS - 0.5..=r.rechts() + 0.5).contains(&px);
     let menge = ueber_menge(v);
     let px = |(x, y): (f64, f64)| (lx.px(x), ly.px(y));
@@ -668,6 +716,7 @@ fn nachweis_sicht(
 /// Punkte im Ausschnitt (ohne Punkt dort: um alle).
 fn achsen<'a, I: Iterator<Item = &'a (f64, f64)>>(
     sicht: Option<(f64, f64)>,
+    sicht_y: Option<(f64, f64)>,
     (mx, my): (Mass, Mass),
     alle: impl Fn() -> I,
     r: Rahmen,
@@ -678,7 +727,10 @@ fn achsen<'a, I: Iterator<Item = &'a (f64, f64)>>(
         None => Achse::neu(mx, alle().map(|w| w.0), false, LINKS, r.rechts())?,
     };
     let drin = |w: &&(f64, f64)| fest.is_none_or(|l| (l.unten()..=l.oben()).contains(&w.0));
-    let ly = if alle().any(|w| drin(&w)) {
+    let fest_y = sicht_y.and_then(|(a, b)| Achse::fest(my, a.min(b), a.max(b), r.unten(), OBEN));
+    let ly = if let Some(ly) = fest_y {
+        ly
+    } else if alle().any(|w| drin(&w)) {
         Achse::neu(my, alle().filter(drin).map(|w| w.1), true, r.unten(), OBEN)?
     } else {
         Achse::neu(my, alle().map(|w| w.1), true, r.unten(), OBEN)?
@@ -1000,6 +1052,36 @@ pub(in crate::fragen) mod tests {
         let (lo, hi) = nachweis_sicht(&v, Mass::Log, 2.0, xs().into_iter()).expect("Ausschnitt");
         assert!((lo - 1.0).abs() < 1e-9, "{lo}");
         assert!(hi > 2.4 && hi < 2.6, "{hi}");
+    }
+
+    /// Ein fester y-Ausschnitt gilt für die y-Achse, und Zoomen hält den Wert unter dem
+    /// Zeiger fest.
+    #[test]
+    fn y_ausschnitt_fest_und_zoom() {
+        let v = beispiel();
+        let b = streifenbild(
+            &v,
+            0,
+            Rahmen {
+                breite: 400.0,
+                hoehe: 200.0,
+                x_beschriftet: true,
+            },
+            true,
+            &Beiwerk {
+                sicht_y: Some((5.0, 7.0)),
+                ..Beiwerk::default()
+            },
+        )
+        .expect("Bild");
+        assert!((b.lage.ly.unten() - 5.0).abs() < 1e-9);
+        assert!((b.lage.ly.oben() - 7.0).abs() < 1e-9);
+        let py = b.lage.ly.px(6.0);
+        let (u, o) = y_gezoomt(b.lage.ly, py, 2.0);
+        assert!((u - 5.5).abs() < 1e-9 && (o - 6.5).abs() < 1e-9, "{u} {o}");
+        let (u, o) = y_verschoben(b.lage.ly, 10.0);
+        // Die Kurve folgt dem Zeiger nach unten: Der Ausschnitt wandert zu größeren Werten.
+        assert!(u > 5.0 && o > 7.0);
     }
 
     /// Endet die obere Seite, weil y (Bereich `0..`) null würde, reicht die x-Achse so weit
