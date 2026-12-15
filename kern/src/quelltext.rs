@@ -67,7 +67,6 @@ use crate::lesen::{
     ist_katalogzeile, ist_schluesselwort, ist_stuetzpunkt, lies_groesse_teile,
     lies_modell_alles_gehalten, lies_modell_alles_in, ohne_kommentar,
 };
-use crate::metadaten::{Anhangsart, Anhangsgang};
 use crate::modell::{pruefe_groessenname, pruefe_wertemenge};
 use crate::symbol::platzhalter_der_zeile;
 use crate::textstelle::{Datei, Stelle};
@@ -122,9 +121,6 @@ pub enum Elementart {
     Baustein,
     /// `end` eines Bausteins.
     Ende,
-    /// Der Abschnitt `symbol` eines Bausteins von `symbol` bis zu seinem `end`, ohne
-    /// Namen ([`crate::symbol`]).
-    Symbol,
     /// Der Abschnitt `question` von der Kopfzeile bis zu seinem `end`, mit dem Namen der
     /// Frage ([`crate::frage`]); nur in der obersten Ebene.
     Frage,
@@ -840,17 +836,14 @@ pub struct Quelltext {
 /// Eine Zeile mit ihrem Zeilenende.
 struct Rohzeile<'a> {
     ganz: &'a str,
-    /// Ohne Kommentar und ohne Anhang `@ x, y {…}`.
     inhalt: &'a str,
-    art: Anhangsart,
 }
 
 fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
-    let mut gang = Anhangsgang::default();
     text.split_inclusive('\n')
-        .map(|ganz| {
-            let (art, inhalt) = gang.zeile(ganz);
-            Rohzeile { ganz, inhalt, art }
+        .map(|ganz| Rohzeile {
+            ganz,
+            inhalt: ohne_kommentar(ganz.trim_end_matches(['\n', '\r'])).trim(),
         })
         .collect()
 }
@@ -905,9 +898,7 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
             wort.split_once('(').map_or(wort, |(name, _)| name)
         }
         Elementart::Baustein | Elementart::Frage | Elementart::Werkzeug => erstes_wort(rest).0,
-        Elementart::Ende | Elementart::Symbol | Elementart::Unbekannt => {
-            rest.get(..0).unwrap_or_default()
-        }
+        Elementart::Ende | Elementart::Unbekannt => rest.get(..0).unwrap_or_default(),
         Elementart::Nutze => crate::bibliothek::zerlege_import(rest)
             .map_or(rest.get(..0).unwrap_or_default(), |z| z.pfad),
         Elementart::Auswahl | Elementart::Katalog => crate::lesen::tabellenkopf(rest).0,
@@ -929,32 +920,12 @@ fn gehoert_zu(kopf: &str, wort: &str) -> bool {
 }
 
 /// Teilt Zeilen in Stücke. `component` ist der Baustein, in dem die erste Zeile steht.
-#[expect(clippy::too_many_lines, reason = "ein Zweig je Stückart")]
+#[expect(clippy::too_many_lines, reason = "eine Schleife über die Zeilenarten")]
 fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck> {
     let mut stuecke = Vec::with_capacity(zeilen.len());
     let mut i = 0;
     while let Some(zeile) = zeilen.get(i) {
         i += 1;
-        if zeile.art != Anhangsart::Kopf {
-            // Der Block eines Behälters `{ … }` bis zu seiner schließenden Klammer; eine
-            // Folgezeile ohne Anfang bleibt, wie sie ist.
-            let mut text = zeile.ganz.to_owned();
-            while let Some(folge) = zeilen.get(i).filter(|z| z.art == Anhangsart::Folge) {
-                text.push_str(folge.ganz);
-                i += 1;
-            }
-            let art = if zeile.art == Anhangsart::Block {
-                Stueckart::Element(Schluessel {
-                    art: Elementart::Symbol,
-                    name: String::new(),
-                    baustein: baustein.clone(),
-                })
-            } else {
-                Stueckart::Kommentar
-            };
-            stuecke.push(Stueck { art, text });
-            continue;
-        }
         if zeile.inhalt.is_empty() {
             let art = if zeile.ganz.trim().is_empty() {
                 Stueckart::Leerzeile
@@ -1018,11 +989,6 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
                 text.push_str(dazu.ganz);
             }
             i = bis;
-        }
-        // Die Folgezeilen eines abgesetzten Anhangs an der Kopfzeile.
-        while let Some(folge) = zeilen.get(i).filter(|z| z.art == Anhangsart::Folge) {
-            text.push_str(folge.ganz);
-            i += 1;
         }
         // Zeilen, die zum Element gehören, auch über Kommentare und Leerzeilen hinweg.
         let mut j = i;
@@ -1201,12 +1167,11 @@ impl Quelltext {
         if !passt {
             return Err(Aenderungsfehler::KeinElement { stuecke: elemente });
         }
-        if stuecke.iter().filter_map(Stueck::schluessel).any(|s| {
-            matches!(
-                s.art,
-                Elementart::Baustein | Elementart::Ende | Elementart::Symbol
-            )
-        }) {
+        if stuecke
+            .iter()
+            .filter_map(Stueck::schluessel)
+            .any(|s| matches!(s.art, Elementart::Baustein | Elementart::Ende))
+        {
             return Err(Aenderungsfehler::Bausteinzeile);
         }
         Ok(stuecke)
@@ -1297,12 +1262,7 @@ impl Quelltext {
             .stuecke
             .get(platz.0)
             .and_then(Stueck::schluessel)
-            .filter(|s| {
-                !matches!(
-                    s.art,
-                    Elementart::Baustein | Elementart::Ende | Elementart::Symbol
-                )
-            })
+            .filter(|s| !matches!(s.art, Elementart::Baustein | Elementart::Ende))
             .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
         let neu = self.neues_element(text, alt.baustein.as_ref())?;
         self.setze(platz.0, platz.0 + 1, neu, quelle).map(|_| ())
@@ -1400,19 +1360,19 @@ impl Quelltext {
         if anschluss && stueck.schluessel().is_some_and(|k| k.baustein.is_none()) {
             return Err(Aenderungsfehler::AnschlussAusserhalb);
         }
-        let wort = erstes_wort(stueck.text.trim_start()).0;
+        let wort = erstes_wort(stueck.text.trim_start()).0.to_owned();
         if (wort == "port") == anschluss {
             return Ok(());
         }
-        let von = stueck.text.len() - stueck.text.trim_start().len();
-        let neu = if anschluss { "port" } else { "quantity" };
-        stueck.text.replace_range(von..von + wort.len(), neu);
-        let schluessel = stueck.schluessel().cloned();
-        if !anschluss && let Some(stueck) = self.stuecke.get_mut(platz.0) {
+        if !anschluss {
             // Ein Platz im Symbol gehört nur zu einem Anschluss.
-            stueck.text = symbol::ohne_pin(&stueck.text);
+            self.entferne_schluessel(platz, crate::symbol::PIN)?;
         }
-        let _ = schluessel;
+        if let Some(stueck) = self.stuecke.get_mut(platz.0) {
+            let von = stueck.text.len() - stueck.text.trim_start().len();
+            let neu = if anschluss { "port" } else { "quantity" };
+            stueck.text.replace_range(von..von + wort.len(), neu);
+        }
         Ok(())
     }
 
@@ -1606,6 +1566,10 @@ impl Quelltext {
         let mut text = String::with_capacity(self.stuecke.iter().map(|s| s.text.len()).sum());
         for stueck in &self.stuecke {
             match stueck.schluessel() {
+                Some(k) if k.art == Elementart::Metadaten => {
+                    // Der Block `{ … }`: die Platzhalter der Texte nennen Größen.
+                    benenne_im_stueck(&stueck.text, k, &ziel, neu, &teile, &mut text);
+                }
                 Some(k) => {
                     // Der Anhang `@ …  {…}` gehört der Zeile, aber kein Name darin ist ein Verweis.
                     let (maske, anhang) = crate::metadaten::maskiere_anhang(&stueck.text);
@@ -1889,16 +1853,8 @@ fn benenne_im_stueck(
     aus: &mut String,
 ) {
     let mut kopf: Option<&str> = None;
-    let mut gang = Anhangsgang::default();
     for zeile in text.split_inclusive('\n') {
-        // Ein Anhang `@ x, y {…}` nennt keine Namen; ein Block eines Bausteins schon.
-        let (art, ohne_anhang) = gang.zeile(zeile);
-        let inhalt = match art {
-            Anhangsart::Kopf => ohne_anhang,
-            Anhangsart::Block | Anhangsart::Folge => {
-                ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim()
-            }
-        };
+        let inhalt = ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim();
         if inhalt.is_empty() {
             aus.push_str(zeile);
             continue;

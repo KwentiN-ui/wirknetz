@@ -11,13 +11,14 @@
 //! in der Länge des Texts. Zahlen außerhalb des Felds lassen sich nicht übergeben:
 //! [`crate::symbol::Feldwert`] und [`crate::symbol::Feldmass`] gibt es nur im Feld.
 
+use super::metadaten::lies_wert;
 use super::{Aenderungsfehler, Elementart, Platz, Quelltext, Schluessel, Stueck, Stueckart};
 use crate::ausdruck::gefaltet;
 use crate::formatieren::EINRUECKUNG;
-use crate::lesen::{erstes_wort, ohne_kommentar};
-use crate::metadaten::{Wert, erster_anhang};
+use crate::formatieren::anhang::{Bearbeitbar, Geschrieben, als_text};
+use crate::lesen::erstes_wort;
+use crate::metadaten::{Wert, erster_anhang, teile};
 use crate::symbol::{ANSCHLUSS, Feldpunkt, Form, PIN, SYMBOL, lies_form};
-use std::fmt::Write as _;
 
 /// Wohin eine Form in der Zeichenfolge rückt. Gezeichnet wird in der Reihenfolge des
 /// Texts: Die letzte Form liegt vorn.
@@ -33,272 +34,70 @@ pub enum Reihung {
     GanzNachHinten,
 }
 
-/// Ein Eintrag der Auflistung oder ein Kommentar zwischen den Einträgen.
-#[derive(Debug, Clone)]
-struct Zeile {
-    /// Die Form, wenn der Eintrag lesbar ist.
-    form: Option<Form>,
-    /// Der Eintrag, wie er dasteht (ohne Einzug), oder die Kommentarzeile.
-    text: String,
-    /// Der Kommentar hinter dem Eintrag.
-    kommentar: String,
-}
-
-impl Zeile {
-    fn form(form: &Form) -> Self {
-        Self {
-            form: Some(form.clone()),
-            text: form.to_string(),
-            kommentar: String::new(),
-        }
-    }
-}
-
-/// Der Block eines Bausteins, zerlegt.
+/// Der Block eines Bausteins, bereit zum Ändern: die Formen der Auflistung `symbol` und der
+/// übrige Block samt seinen Kommentaren ([`Bearbeitbar`], wie bei den Metadaten der Knoten).
 struct Zerlegt {
-    /// Die Einrückung der Klammer `{`.
-    einzug: String,
-    /// Die Einträge der Auflistung und Kommentare dazwischen.
-    zeilen: Vec<Zeile>,
-    /// Die anderen Paare des Blocks, wie sie dastehen.
-    uebrige: Vec<String>,
-}
-
-fn einzug(zeile: &str) -> &str {
-    let inhalt = zeile.trim_start_matches([' ', '\t']);
-    zeile.get(..zeile.len() - inhalt.len()).unwrap_or_default()
-}
-
-/// Kommentare und Leerzeilen im Stück `luecke` zwischen zwei Einträgen: der Rest der Zeile
-/// des vorigen Eintrags (sein Kommentar) und die Kommentarzeilen danach.
-fn rest(z: &str) -> Option<&str> {
-    z.find('#')
-        .map(|i| z.get(i..).unwrap_or_default().trim_end())
-}
-
-fn kommentare(luecke: &str, hat_vorigen: bool) -> (String, Vec<String>) {
-    let mut zeilen = luecke.split('\n');
-    let erste = zeilen.next().unwrap_or_default();
-    let mut eigene: Vec<String> = Vec::new();
-    let mut hinten = String::new();
-    match rest(erste) {
-        Some(k) if hat_vorigen => k.clone_into(&mut hinten),
-        Some(k) => eigene.push(k.to_owned()),
-        None => {}
-    }
-    for z in zeilen {
-        if let Some(k) = rest(z.trim_start()).filter(|_| z.trim_start().starts_with('#')) {
-            eigene.push(k.to_owned());
-        }
-    }
-    (hinten, eigene)
+    bearbeitbar: Bearbeitbar,
+    formen: Vec<Form>,
 }
 
 impl Zerlegt {
-    fn leer(einzug: &str) -> Self {
+    fn leer() -> Self {
         Self {
-            einzug: einzug.to_owned(),
-            zeilen: Vec::new(),
-            uebrige: Vec::new(),
+            bearbeitbar: Bearbeitbar::default(),
+            formen: Vec::new(),
         }
     }
 
-    /// Zerlegt den Text eines Blocks (von `{` bis `}`).
-    fn aus(text: &str) -> Self {
-        let mut zerlegt = Self::leer(einzug(text));
-        let Some(ort) = erster_anhang(text) else {
-            return zerlegt;
-        };
-        for paar in &ort.anhang.block.paare {
-            let eigen = text
-                .get(paar.spanne.von..paar.spanne.bis)
-                .unwrap_or_default();
-            let Wert::Liste(objekte) = &paar.wert else {
-                if paar.schluessel != SYMBOL {
-                    zerlegt.uebrige.push(eigen.trim().to_owned());
-                }
-                continue;
-            };
-            if paar.schluessel != SYMBOL {
-                zerlegt.uebrige.push(eigen.trim().to_owned());
-                continue;
-            }
-            let mut ab = eigen
-                .find('[')
-                .map_or(paar.spanne.von, |i| paar.spanne.von + i + 1);
-            for objekt in objekte {
-                let luecke = text.get(ab..objekt.spanne.von).unwrap_or_default();
-                let (hinten, eigene) = kommentare(luecke, !zerlegt.zeilen.is_empty());
-                if !hinten.is_empty()
-                    && let Some(letzte) = zerlegt.zeilen.last_mut()
-                    && letzte.kommentar.is_empty()
-                {
-                    letzte.kommentar = hinten;
-                }
-                for k in eigene {
-                    zerlegt.zeilen.push(Zeile {
-                        form: None,
-                        text: k,
-                        kommentar: String::new(),
-                    });
-                }
-                let objekt_text = text
-                    .get(objekt.spanne.von..objekt.spanne.bis)
-                    .unwrap_or_default();
-                zerlegt.zeilen.push(Zeile {
-                    form: lies_form(objekt, objekt_text).ok(),
-                    text: objekt_text.to_owned(),
-                    kommentar: String::new(),
-                });
-                ab = objekt.spanne.bis;
-            }
-            let luecke = text.get(ab..paar.spanne.bis).unwrap_or_default();
-            let (hinten, eigene) = kommentare(luecke, !zerlegt.zeilen.is_empty());
-            if !hinten.is_empty()
-                && let Some(letzte) = zerlegt.zeilen.last_mut()
-                && letzte.kommentar.is_empty()
-            {
-                letzte.kommentar = hinten;
-            }
-            for k in eigene {
-                zerlegt.zeilen.push(Zeile {
-                    form: None,
-                    text: k,
-                    kommentar: String::new(),
-                });
-            }
-        }
-        zerlegt
-    }
-
-    /// Ob der Block nichts mehr trägt.
-    fn ist_leer(&self) -> bool {
-        self.zeilen.is_empty() && self.uebrige.is_empty()
-    }
-
-    /// Platz (in `zeilen`) der Form mit dieser Nummer.
-    fn form(&self, nummer: usize) -> Result<usize, Aenderungsfehler> {
-        self.zeilen
+    /// Zerlegt den Text eines Blocks; `None`, wenn er sich nicht ohne Verlust neu schreiben
+    /// lässt (etwa ein Kommentar in der Auflistung) oder eine Form nicht lesbar ist.
+    fn aus(text: &str) -> Option<Self> {
+        let anhang = teile(text).into_iter().next()?.anhang?;
+        let bearbeitbar = Bearbeitbar::lies(anhang)?;
+        let ort = erster_anhang(text)?;
+        let mut formen = Vec::new();
+        for paar in ort
+            .anhang
+            .block
+            .paare
             .iter()
-            .enumerate()
-            .filter(|(_, z)| z.form.is_some())
-            .nth(nummer)
-            .map(|(i, _)| i)
-            .ok_or(Aenderungsfehler::KeineForm { nummer })
-    }
-
-    /// Der Block als Text, mit Zeilenende am Schluss.
-    fn text(&self, zeilenende: &str) -> String {
-        let tiefe = format!("{}{EINRUECKUNG}", self.einzug);
-        let mut aus = format!("{}{{{zeilenende}", self.einzug);
-        let abgesetzt = self.zeilen.len() > 1
-            || self
-                .zeilen
-                .iter()
-                .any(|z| z.form.is_none() || !z.kommentar.is_empty());
-        if !self.zeilen.is_empty() {
-            if abgesetzt {
-                let _ = write!(aus, "{tiefe}{SYMBOL}: [{zeilenende}");
-                for zeile in &self.zeilen {
-                    aus.push_str(&tiefe);
-                    aus.push_str(EINRUECKUNG);
-                    aus.push_str(&zeile.text);
-                    if !zeile.kommentar.is_empty() {
-                        aus.push_str("  ");
-                        aus.push_str(&zeile.kommentar);
-                    }
-                    aus.push_str(zeilenende);
-                }
-                let _ = write!(aus, "{tiefe}]{zeilenende}");
-            } else if let Some(zeile) = self.zeilen.first() {
-                let _ = write!(aus, "{tiefe}{SYMBOL}: [{}]{zeilenende}", zeile.text);
+            .filter(|p| p.schluessel == SYMBOL)
+        {
+            let Wert::Liste(objekte) = &paar.wert else {
+                return None;
+            };
+            for objekt in objekte {
+                let eigen = text.get(objekt.spanne.von..objekt.spanne.bis)?;
+                formen.push(lies_form(objekt, eigen).ok()?);
             }
         }
-        for uebriges in &self.uebrige {
-            let _ = write!(aus, "{tiefe}{uebriges}{zeilenende}");
-        }
-        let _ = write!(aus, "{}}}{zeilenende}", self.einzug);
-        aus
+        Some(Self {
+            bearbeitbar,
+            formen,
+        })
     }
-}
 
-/// Der Text einer `port`-Zeile mit `pin` (oder ohne, bei `None`).
-fn mit_pin(alt: &str, ort: Option<Feldpunkt>) -> String {
-    let paar = ort.map(|o| format!("{PIN}: {o}"));
-    let Some(gefunden) = erster_anhang(alt) else {
-        let Some(paar) = paar else {
-            return alt.to_owned();
-        };
-        // Hinter den Kopf, vor den Kommentar.
-        let zeile_ende = alt.find('\n').unwrap_or(alt.len());
-        let erste = alt.get(..zeile_ende).unwrap_or_default();
-        let kopf_bis = ohne_kommentar(erste.trim_end_matches('\r'))
-            .trim_end()
-            .len();
-        return format!(
-            "{}  {{{paar}}}{}",
-            alt.get(..kopf_bis).unwrap_or_default(),
-            alt.get(kopf_bis..).unwrap_or_default()
-        );
-    };
-    let block_von = alt
-        .get(gefunden.von..gefunden.bis)
-        .and_then(|a| a.find('{'))
-        .map(|i| gefunden.von + i);
-    let vorhanden = gefunden
-        .anhang
-        .block
-        .paare
-        .iter()
-        .find(|p| p.schluessel == PIN);
-    match (paar, vorhanden, block_von) {
-        (Some(paar), Some(p), _) => format!(
-            "{}{paar}{}",
-            alt.get(..p.spanne.von).unwrap_or_default(),
-            alt.get(p.spanne.bis..).unwrap_or_default()
-        ),
-        (Some(paar), None, Some(von)) => {
-            // Vor die schließende Klammer, hinter die anderen Paare.
-            let schliesst = gefunden.bis.saturating_sub(1);
-            let innen = alt.get(von + 1..schliesst).unwrap_or_default();
-            let trenner = if innen.trim().is_empty() { "" } else { "; " };
-            let davor = alt.get(..schliesst).unwrap_or_default().trim_end();
-            format!(
-                "{davor}{trenner}{paar}{}",
-                alt.get(schliesst..).unwrap_or_default()
-            )
+    /// Prüft die Nummer einer Form.
+    fn form(&self, nummer: usize) -> Result<usize, Aenderungsfehler> {
+        if nummer < self.formen.len() {
+            Ok(nummer)
+        } else {
+            Err(Aenderungsfehler::KeineForm { nummer })
         }
-        (Some(paar), None, None) => format!(
-            "{} {{{paar}}}{}",
-            alt.get(..gefunden.bis).unwrap_or_default(),
-            alt.get(gefunden.bis..).unwrap_or_default()
-        ),
-        (None, Some(p), Some(von)) => {
-            let allein = gefunden.anhang.block.paare.len() == 1;
-            if allein {
-                // Der ganze Block geht, samt Leerraum davor.
-                let davor = alt.get(..von).unwrap_or_default().trim_end();
-                format!("{davor}{}", alt.get(gefunden.bis..).unwrap_or_default())
-            } else {
-                let vor = alt.get(..p.spanne.von).unwrap_or_default();
-                let nach = alt.get(p.spanne.bis..).unwrap_or_default();
-                let nach = nach.trim_start_matches([' ', '\t']);
-                if let Some(rest) = nach.strip_prefix(';') {
-                    format!("{vor}{}", rest.trim_start_matches([' ', '\t']))
-                } else {
-                    let vor = vor.trim_end_matches([' ', '\t']);
-                    let vor = vor.strip_suffix(';').unwrap_or(vor).trim_end();
-                    format!("{vor}{nach}")
-                }
-            }
-        }
-        (None, _, _) => alt.to_owned(),
     }
-}
 
-/// Der Text einer Zeile ohne `pin`: für eine Größe, die kein Anschluss mehr ist.
-pub(super) fn ohne_pin(alt: &str) -> String {
-    mit_pin(alt, None)
+    /// Schreibt die Formen in den Block; gibt ihn als Geschriebenes, leer, wenn nichts bleibt.
+    fn geschrieben(&mut self, platz: Platz) -> Result<Geschrieben, Aenderungsfehler> {
+        if self.formen.is_empty() {
+            self.bearbeitbar.entferne(SYMBOL);
+        } else {
+            let liste: Vec<String> = self.formen.iter().map(ToString::to_string).collect();
+            let wert = lies_wert(SYMBOL, &format!("[{}]", liste.join(", ")))
+                .ok_or(Aenderungsfehler::AnhangUnlesbar { platz })?;
+            self.bearbeitbar.setze(SYMBOL, wert);
+        }
+        Ok(self.bearbeitbar.schreibe())
+    }
 }
 
 impl Quelltext {
@@ -307,7 +106,7 @@ impl Quelltext {
     pub(super) fn symbolplatz(&self, baustein: &str) -> Option<usize> {
         self.stuecke.iter().position(|s| {
             s.schluessel().is_some_and(|k| {
-                k.art == Elementart::Symbol && k.baustein.as_deref() == Some(baustein)
+                k.art == Elementart::Metadaten && k.baustein.as_deref() == Some(baustein)
             })
         })
     }
@@ -332,11 +131,12 @@ impl Quelltext {
         })
     }
 
-    /// Setzt `pin` der `port`-Zeile an `platz` (`None` entfernt ihn).
-    fn setze_pin(&mut self, platz: usize, ort: Option<Feldpunkt>) {
-        if let Some(stueck) = self.stuecke.get_mut(platz) {
-            let neu = mit_pin(&stueck.text, ort);
-            stueck.text = neu;
+    /// Setzt `pin` der `port`-Zeile an `platz` (`None` entfernt ihn); über die Schreibwege der
+    /// Metadaten ([`Quelltext::setze_schluessel`]).
+    fn setze_pin(&mut self, platz: usize, ort: Option<Feldpunkt>) -> Result<(), Aenderungsfehler> {
+        match ort {
+            Some(ort) => self.setze_schluessel(Platz(platz), PIN, &ort.to_string()),
+            None => self.entferne_schluessel(Platz(platz), PIN),
         }
     }
 
@@ -351,11 +151,17 @@ impl Quelltext {
         let (name, kopf) = self.symbolbaustein(baustein)?;
         let zeilenende = self.zeilenende;
         let platz = self.symbolplatz(&name);
-        let mut zerlegt = platz
-            .and_then(|p| self.stuecke.get(p))
-            .map_or_else(|| Zerlegt::leer(EINRUECKUNG), |s| Zerlegt::aus(&s.text));
+        let mut zerlegt = match platz {
+            Some(p) => self
+                .stuecke
+                .get(p)
+                .and_then(|s| Zerlegt::aus(&s.text))
+                .ok_or(Aenderungsfehler::AnhangUnlesbar { platz: Platz(p) })?,
+            None => Zerlegt::leer(),
+        };
         let ergebnis = aendere(&mut zerlegt)?;
-        let leer = zerlegt.ist_leer();
+        let geschrieben = zerlegt.geschrieben(Platz(platz.unwrap_or(0)))?;
+        let leer = geschrieben.erste.is_empty();
         match (platz, leer) {
             (Some(p), true) => {
                 self.stuecke.remove(p);
@@ -376,8 +182,19 @@ impl Quelltext {
                 }
             }
             (Some(p), false) => {
-                if let Some(stueck) = self.stuecke.get_mut(p) {
-                    stueck.text = zerlegt.text(zeilenende);
+                if let Some(stueck) = self.stuecke.get_mut(p)
+                    && let Some(teil) = teile(&stueck.text).into_iter().next()
+                    && let Some(anhang) = teil.anhang
+                {
+                    let einzug = stueck.text.get(..teil.anhang_von).unwrap_or_default();
+                    let tiefe = einzug.len() / EINRUECKUNG.len();
+                    let ende = teil.anhang_von + anhang.len();
+                    let neu = format!(
+                        "{einzug}{}{}",
+                        als_text(&geschrieben, tiefe, zeilenende),
+                        stueck.text.get(ende..).unwrap_or_default()
+                    );
+                    stueck.text = neu;
                 }
             }
             (None, true) => {}
@@ -413,11 +230,14 @@ impl Quelltext {
                     stelle,
                     Stueck {
                         art: Stueckart::Element(Schluessel {
-                            art: Elementart::Symbol,
+                            art: Elementart::Metadaten,
                             name: String::new(),
                             baustein: Some(name),
                         }),
-                        text: zerlegt.text(zeilenende),
+                        text: format!(
+                            "{EINRUECKUNG}{}{zeilenende}",
+                            als_text(&geschrieben, 1, zeilenende)
+                        ),
                     },
                 );
             }
@@ -458,11 +278,12 @@ impl Quelltext {
                 None => gesetzt.push((gefalteter, *ort)),
             }
         }
-        self.aendere_symbol(baustein, |zerlegt| {
-            zerlegt.zeilen = formen.iter().map(Zeile::form).collect();
+        let mut kopie = self.clone();
+        kopie.aendere_symbol(baustein, |zerlegt| {
+            zerlegt.formen = formen.to_vec();
             Ok(())
         })?;
-        let ports: Vec<(usize, String)> = self
+        let ports: Vec<(usize, String)> = kopie
             .stuecke
             .iter()
             .enumerate()
@@ -476,8 +297,9 @@ impl Quelltext {
             .collect();
         for (platz, port) in ports {
             let ort = gesetzt.iter().find(|(g, _)| *g == port).map(|(_, o)| *o);
-            self.setze_pin(platz, ort);
+            kopie.setze_pin(platz, ort)?;
         }
+        *self = kopie;
         Ok(())
     }
 
@@ -492,14 +314,9 @@ impl Quelltext {
         form: &Form,
     ) -> Result<usize, Aenderungsfehler> {
         self.aendere_symbol(baustein, |zerlegt| {
-            let formen = zerlegt.zeilen.iter().filter(|z| z.form.is_some()).count();
-            let stelle = zerlegt
-                .zeilen
-                .iter()
-                .rposition(|z| z.form.is_some())
-                .map_or(zerlegt.zeilen.len(), |i| i + 1);
-            zerlegt.zeilen.insert(stelle, Zeile::form(form));
-            Ok(formen)
+            let nummer = zerlegt.formen.len();
+            zerlegt.formen.push(form.clone());
+            Ok(nummer)
         })
     }
 
@@ -517,9 +334,8 @@ impl Quelltext {
     ) -> Result<(), Aenderungsfehler> {
         self.aendere_symbol(baustein, |zerlegt| {
             let platz = zerlegt.form(nummer)?;
-            if let Some(zeile) = zerlegt.zeilen.get_mut(platz) {
-                zeile.form = Some(form.clone());
-                zeile.text = form.to_string();
+            if let Some(alt) = zerlegt.formen.get_mut(platz) {
+                *alt = form.clone();
             }
             Ok(())
         })
@@ -532,7 +348,7 @@ impl Quelltext {
     pub fn entferne_form(&mut self, baustein: &str, nummer: usize) -> Result<(), Aenderungsfehler> {
         self.aendere_symbol(baustein, |zerlegt| {
             let platz = zerlegt.form(nummer)?;
-            zerlegt.zeilen.remove(platz);
+            zerlegt.formen.remove(platz);
             Ok(())
         })
     }
@@ -551,27 +367,18 @@ impl Quelltext {
     ) -> Result<usize, Aenderungsfehler> {
         self.aendere_symbol(baustein, |zerlegt| {
             zerlegt.form(nummer)?;
-            let plaetze: Vec<usize> = zerlegt
-                .zeilen
-                .iter()
-                .enumerate()
-                .filter(|(_, z)| z.form.is_some())
-                .map(|(i, _)| i)
-                .collect();
-            let letzte = plaetze.len().saturating_sub(1);
+            let letzte = zerlegt.formen.len().saturating_sub(1);
             let ziel = match wohin {
                 Reihung::NachVorn => (nummer + 1).min(letzte),
                 Reihung::NachHinten => nummer.saturating_sub(1),
                 Reihung::GanzNachVorn => letzte,
                 Reihung::GanzNachHinten => 0,
             };
-            // Die Form wandert Schritt für Schritt: Jeder Schritt tauscht zwei Einträge.
+            // Die Form wandert Schritt für Schritt: Jeder Schritt tauscht zwei Formen.
             let mut hier = nummer;
             while hier != ziel {
                 let naechste = if hier < ziel { hier + 1 } else { hier - 1 };
-                if let (Some(a), Some(b)) = (plaetze.get(hier), plaetze.get(naechste)) {
-                    zerlegt.zeilen.swap(*a, *b);
-                }
+                zerlegt.formen.swap(hier, naechste);
                 hier = naechste;
             }
             Ok(ziel)
@@ -592,29 +399,22 @@ impl Quelltext {
         dy: i32,
     ) -> Result<(), Aenderungsfehler> {
         self.aendere_symbol(baustein, |zerlegt| {
-            let mut plaetze = nummern
-                .iter()
-                .map(|n| zerlegt.form(*n).map(|p| (*n, p)))
-                .collect::<Result<Vec<_>, _>>()?;
-            plaetze.sort_unstable();
-            plaetze.dedup();
-            let mut neue = Vec::with_capacity(plaetze.len());
-            for (nummer, platz) in plaetze {
-                let Some(Zeile {
-                    form: Some(form), ..
-                }) = zerlegt.zeilen.get(platz)
-                else {
-                    return Err(Aenderungsfehler::KeineForm { nummer });
-                };
-                let form = form
-                    .verschoben(dx, dy)
+            let mut nummern: Vec<usize> = nummern.to_vec();
+            nummern.sort_unstable();
+            nummern.dedup();
+            let mut neue = Vec::with_capacity(nummern.len());
+            for nummer in nummern {
+                let platz = zerlegt.form(nummer)?;
+                let form = zerlegt
+                    .formen
+                    .get(platz)
+                    .and_then(|f| f.verschoben(dx, dy))
                     .ok_or(Aenderungsfehler::AusserhalbFeld { nummer })?;
                 neue.push((platz, form));
             }
             for (platz, form) in neue {
-                if let Some(zeile) = zerlegt.zeilen.get_mut(platz) {
-                    zeile.text = form.to_string();
-                    zeile.form = Some(form);
+                if let Some(alt) = zerlegt.formen.get_mut(platz) {
+                    *alt = form;
                 }
             }
             Ok(())
@@ -637,7 +437,7 @@ impl Quelltext {
         let (name, _) = self.symbolbaustein(baustein)?;
         let gefalteter = gefaltet(anschluss.trim()).into_owned();
         match (self.anschlusszeile(&name, &gefalteter), ort) {
-            (Some(platz), ort) => self.setze_pin(platz, ort),
+            (Some(platz), ort) => self.setze_pin(platz, ort)?,
             (None, Some(_)) => {
                 return Err(Aenderungsfehler::KeinAnschluss {
                     name: anschluss.to_owned(),

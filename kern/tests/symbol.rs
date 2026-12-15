@@ -490,11 +490,8 @@ fn symbol_setzen_und_einzelne_formen_aendern() {
     assert_eq!(stufe.symbol().plaetze().len(), 2);
     assert_eq!(q.schreibe(), mit_symbol(KETTE, SYMBOL));
 
-    // Ersetzen ändert genau einen Eintrag; eine Datei mit `\r\n` bleibt sonst
-    // zeichengenau, ein Kommentar am Ende des Eintrags bleibt.
-    let dos = mit_symbol(KETTE, SYMBOL)
-        .replace("ellipse(-30, 0, 40, 40)", "ellipse(-30, 0, 40, 40)  # Rad")
-        .replace('\n', "\r\n");
+    // Ersetzen ändert genau einen Eintrag; eine Datei mit `\r\n` bleibt sonst zeichengenau.
+    let dos = mit_symbol(KETTE, SYMBOL).replace('\n', "\r\n");
     let mut q = Quelltext::lies(&dos);
     let neu = Form::Ellipse {
         mitte: p(-20, 5),
@@ -505,11 +502,19 @@ fn symbol_setzen_und_einzelne_formen_aendern() {
     q.ersetze_form("Stufe", 1, &neu).unwrap();
     assert_eq!(
         q.schreibe(),
-        dos.replace(
-            "ellipse(-30, 0, 40, 40)  # Rad",
-            "ellipse(-20, 5, 50, 30, filled)  # Rad"
-        )
+        dos.replace("ellipse(-30, 0, 40, 40)", "ellipse(-20, 5, 50, 30, filled)")
     );
+    // Ein Kommentar in der Auflistung lässt sich nicht ohne Verlust neu schreiben: Der
+    // Befehl lehnt ab und lässt den Text, wie er ist (wie bei den Metadaten der Knoten).
+    let mit_kommentar = mit_symbol(KETTE, SYMBOL)
+        .replace("ellipse(-30, 0, 40, 40)", "ellipse(-30, 0, 40, 40)  # Rad");
+    let mut q = Quelltext::lies(&mit_kommentar);
+    assert!(matches!(
+        q.ersetze_form("Stufe", 1, &neu),
+        Err(Aenderungsfehler::AnhangUnlesbar { .. })
+    ));
+    assert_eq!(q.schreibe(), mit_kommentar);
+    let mut q = Quelltext::lies(&dos);
     assert_eq!(
         q.ersetze_form("Stufe", 6, &neu),
         Err(Aenderungsfehler::KeineForm { nummer: 6 })
@@ -684,16 +689,23 @@ fn umbenennen_entfernen_und_anschluss_fuehren_das_symbol_mit() {
 
 #[test]
 fn formatieren_gliederung_und_vorschlaege() {
-    // Unformatiert: der Block vor den Größen, ohne Spalten, mit Kommentar.
-    let wirr = "component B\n  {\n   symbol:[\n   text(0,0 , 10,   \"a  {a}\")  # Titel\n   # Rahmen\n   rect(-100,-60,100,60 , filled)\n  ]\n  }\n    port a [1] {pin:0,0}\n    port lang [1]   { pin : 10 ,10 }\nend\n";
+    // Unformatiert: der Block vor den Größen, ohne Spalten.
+    let wirr = "component B\n  {\n   symbol:[\n   text(0,0 , 10,   \"a  {a}\")\n   rect(-100,-60,100,60 , filled)\n  ]\n  }\n    port a [1] {pin:0,0}\n    port lang [1]   { pin : 10 ,10 }\nend\n";
     let q = Quelltext::lies(wirr);
     let einmal = q.formatiert().text;
     assert_eq!(
         einmal,
-        "component B\n    port a     [1]  {pin: 0, 0}\n    port lang  [1]  {pin: 10, 10}\n    {\n        symbol: [\n            text(0, 0, 10, \"a  {a}\")  # Titel\n            # Rahmen\n            rect(-100, -60, 100, 60, filled)\n        ]\n    }\nend\n"
+        "component B\n    port a     [1]  {pin: 0, 0}\n    port lang  [1]  {pin: 10, 10}\n\n    {\n        symbol: [\n            text(0, 0, 10, \"a  {a}\")\n            rect(-100, -60, 100, 60, filled)\n        ]\n    }\nend\n"
     );
     assert_eq!(Quelltext::lies(&einmal).formatiert().text, einmal);
     heil(&einmal);
+    // Ein Block mit Kommentar in der Liste bleibt, wie er ist (der Formatierer schreibt
+    // nur um, was er verlustfrei umschreiben kann).
+    let mit_kommentar = "component B\n    port a  [1]\n\n    {\n        symbol: [\n            text(0, 0, 10, \"a\")  # Titel\n            rect(-100, -60, 100, 60)\n        ]\n    }\nend\n";
+    assert_eq!(
+        Quelltext::lies(mit_kommentar).formatiert().text,
+        mit_kommentar
+    );
 
     // Gliederung: der Block als eigener Eintrag ohne Namen im Baustein.
     let text = mit_symbol(KETTE, SYMBOL);
@@ -707,7 +719,7 @@ fn formatieren_gliederung_und_vorschlaege() {
     let eintrag = stufe
         .kinder
         .iter()
-        .find(|e| e.art == Eintragsart::Element(Elementart::Symbol))
+        .find(|e| e.art == Eintragsart::Element(Elementart::Metadaten))
         .unwrap();
     assert!(eintrag.name.is_none());
     assert_eq!(
@@ -865,16 +877,13 @@ fn zeit_lesen_und_form_ersetzen() {
 
 #[test]
 fn zwei_bloecke_bleiben_wo_sie_sind() {
-    // Der zweite Block ist ein Hinweis; der Formatierer verschiebt keinen Inhalt.
+    // Der zweite Block ist ein Hinweis.
     let text = "component B\n    port a  [1]\n\n    {\n        symbol: [rect(-100, -60, 100, 60)]\n    }\n\n    {\n        symbol: [ellipse(0, 0, 5, 5)]\n    }\nend\n";
-    let q = Quelltext::lies(text);
-    assert_eq!(q.formatiert().text, text);
-
     // Die Befehle treffen den ersten Block, den auch der Leser nimmt.
     let mut q = Quelltext::lies(text);
     assert_eq!(
         q.symbol_von("B"),
-        q.finde(Elementart::Symbol, "", Some("B"))
+        q.finde(Elementart::Metadaten, "", Some("B"))
     );
     let linie = Form::Linie {
         punkte: Punkte::neu([p(0, 0), p(1, 1)], Vec::new()),
@@ -890,11 +899,11 @@ fn zwei_bloecke_bleiben_wo_sie_sind() {
     q.setze_symbol("B", &[linie], &[]).unwrap();
     assert_eq!(
         q.schreibe(),
-        "component B\n    port a  [1]\n\n    {\n        symbol: [line(0, 0, 1, 1)]\n    }\n\n    {\n        symbol: [ellipse(0, 0, 5, 5)]\n    }\nend\n"
+        "component B\n    port a  [1]\n\n    {symbol: [line(0, 0, 1, 1)]}\n\n    {\n        symbol: [ellipse(0, 0, 5, 5)]\n    }\nend\n"
     );
 
     // `filled` wird gelesen, und der Formatierer lässt es stehen.
-    let text = "component B\n    {\n        symbol: [rect(0, 0, 1, 1, filled)]\n    }\nend\n";
+    let text = "component B\n\n    {symbol: [rect(0, 0, 1, 1, filled)]}\nend\n";
     heil(text);
     assert_eq!(Quelltext::lies(text).formatiert().text, text);
 }

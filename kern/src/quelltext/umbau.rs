@@ -1420,7 +1420,7 @@ impl Quelltext {
         let mut uebersprungen: HashSet<usize> = HashSet::new();
         for (i, stueck) in stuecke_b.iter().enumerate() {
             let fallen = stueck.schluessel().is_some_and(|k| {
-                k.art == Elementart::Symbol
+                k.art == Elementart::Metadaten
                     || (matches!(
                         k.art,
                         Elementart::Groesse | Elementart::Auswahl | Elementart::Katalog
