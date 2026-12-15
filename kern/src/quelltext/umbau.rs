@@ -1043,7 +1043,11 @@ impl Quelltext {
             format!(" ({})", paare.join(", "))
         };
         let einzug = if name.is_some() { EINRUECKUNG } else { "" };
-        let teilzeile = format!("{einzug}part {teil}: {baustein}{klammer}{zeilenende}");
+        // Das neue Teil steht in der Mitte der Auswahl, wenn alle einen Platz hatten.
+        let platz = self
+            .mitte_der_auswahl(&gewaehlt)
+            .map_or_else(String::new, |p| format!("  @ {}, {}", p.x, p.y));
+        let teilzeile = format!("{einzug}part {teil}: {baustein}{klammer}{platz}{zeilenende}");
 
         // Wohin der Baustein kommt: vor die Ebene, aber hinter die Bausteine dieser Datei,
         // die Teile der Menge verwenden.
