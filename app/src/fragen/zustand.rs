@@ -30,18 +30,34 @@ pub enum Rollenwahl {
     /// Bekannt, streut aber von … bis … (`uncertain`): Die Antwort zeigt, wie weit sie sich
     /// dadurch bewegt (Unschärfe-Band); gerechnet wird am Wert.
     Streut,
+    /// Nur Größen mit Wertemenge (`integer`, `from …`): Der beste Wert wird gesucht
+    /// (`optimize`, Achse der Variantentabelle). „Bereich“ macht sie bei ihnen ebenfalls zur
+    /// Achse (`range`), statt stetig zu laufen.
+    Optimieren,
 }
 
 impl Rollenwahl {
     /// Alle in der Reihenfolge der Auswahl.
-    pub const ALLE: [Self; 6] = [
+    pub const ALLE: [Self; 7] = [
         Self::Bekannt,
         Self::Konstant,
         Self::Streut,
         Self::Bereich,
+        Self::Optimieren,
         Self::Gesucht,
         Self::Frei,
     ];
+
+    /// Ob die Wahl einer Größe mit dieser Wertemenge offensteht: „optimieren“ nur mit
+    /// Wertemenge (stetig optimiert man unter „Bestes“), „streut“ nur stetig.
+    #[must_use]
+    pub fn passt_zu(self, diskret: bool) -> bool {
+        match self {
+            Self::Optimieren => diskret,
+            Self::Streut => !diskret,
+            _ => true,
+        }
+    }
 
     /// Die Wahl zu einer Rolle (ohne Bereich, Streuung und Konstante; die kennt nur die Frage, siehe
     /// [`Fragestand::wahl`]).
@@ -59,7 +75,7 @@ impl Rollenwahl {
     pub const fn mit_wert(self) -> bool {
         matches!(
             self,
-            Self::Bekannt | Self::Konstant | Self::Bereich | Self::Streut
+            Self::Bekannt | Self::Konstant | Self::Bereich | Self::Streut | Self::Optimieren
         )
     }
 
@@ -79,6 +95,7 @@ impl Rollenwahl {
             Self::Frei => t!("frei", "free"),
             Self::Bereich => t!("Bereich", "range"),
             Self::Streut => t!("streut", "scatters"),
+            Self::Optimieren => t!("optimieren", "optimize"),
         }
     }
 
@@ -110,6 +127,10 @@ impl Rollenwahl {
                 "Frei: Weder vorgegeben noch gesucht. Der Löser bestimmt sie, wenn er sie braucht, zeigt sie aber nicht als Ergebnis.",
                 "Free: neither given nor sought. The solver determines it if needed but does not show it as a result."
             ),
+            Self::Optimieren => t!(
+                "Optimieren: Jeder erlaubte Wert wird probiert, die Variantentabelle in der Mitte zeigt den besten (mit dem Ziel aus „Bestes“, ohne Ziel den ersten passenden).",
+                "Optimize: every allowed value is tried; the variant table in the middle shows the best (with the goal from “Best”, without a goal the first fitting one)."
+            ),
         }
     }
 
@@ -123,6 +144,7 @@ impl Rollenwahl {
             Self::Frei => "frei",
             Self::Bereich => "bereich",
             Self::Streut => "streut",
+            Self::Optimieren => "optimieren",
         }
     }
 
@@ -268,6 +290,13 @@ impl Fragestand {
     #[must_use]
     pub fn wahl(&self, g: &GroesseName) -> Option<Rollenwahl> {
         let e = self.eintrag(g)?;
+        if let Some(a) = self.frage.achse(g.als_str()) {
+            return Some(if a.suche {
+                Rollenwahl::Optimieren
+            } else {
+                Rollenwahl::Bereich
+            });
+        }
         let bereich = self.frage.bereiche.iter().any(|b| &b.groesse == g);
         let streut = self.frage.streuung(g).is_some();
         Some(match Rollenwahl::von(&e.rolle) {
@@ -349,14 +378,16 @@ impl Fragestand {
                 Rollenwahl::Bekannt
                 | Rollenwahl::Konstant
                 | Rollenwahl::Bereich
-                | Rollenwahl::Streut,
+                | Rollenwahl::Streut
+                | Rollenwahl::Optimieren,
                 Rolle::Bekannt(w),
             ) => Rolle::Bekannt(w.clone()),
             (
                 Rollenwahl::Bekannt
                 | Rollenwahl::Konstant
                 | Rollenwahl::Bereich
-                | Rollenwahl::Streut,
+                | Rollenwahl::Streut
+                | Rollenwahl::Optimieren,
                 Rolle::Gesucht | Rolle::Frei,
             ) => Rolle::Bekannt(vorschlag.unwrap_or_default()),
             (Rollenwahl::Gesucht, _) => Rolle::Gesucht,
@@ -367,6 +398,7 @@ impl Fragestand {
         self.frage.bereiche.retain(|b| &b.groesse != g);
         self.frage.streuungen.retain(|b| &b.groesse != g);
         self.frage.konstanten.retain(|k| k != g);
+        self.frage.achsen.retain(|a| a.name() != g.als_str());
         let spanne = || {
             alt.clone().unwrap_or_else(|| Bereichsangabe {
                 groesse: g.clone(),
@@ -378,7 +410,80 @@ impl Fragestand {
             Rollenwahl::Bereich => self.frage.bereiche.push(spanne()),
             Rollenwahl::Streut => self.frage.streuungen.push(spanne()),
             Rollenwahl::Konstant => self.frage.konstanten.push(g.clone()),
+            Rollenwahl::Optimieren => self.setze_achse(g, true),
             Rollenwahl::Bekannt | Rollenwahl::Gesucht | Rollenwahl::Frei => {}
+        }
+    }
+
+    /// Die Rolle einer Größe mit Wertemenge (`integer`, `from …`): „Bereich“ und
+    /// „optimieren“ machen sie zur Achse der Variantentabelle (über ihre ganze Menge im
+    /// Bereich des Modells, enger mit von … bis …); die übrigen Rollen wie
+    /// [`Fragestand::setze_rolle`].
+    pub fn setze_diskrete_rolle(
+        &mut self,
+        g: &GroesseName,
+        wahl: Rollenwahl,
+        vorschlag: Option<String>,
+    ) {
+        // Die Grenzen der Achse bleiben beim Wechsel zwischen Bereich und optimieren stehen.
+        let alt = self.achsengrenzen(g);
+        match wahl {
+            Rollenwahl::Bereich => {
+                self.setze_rolle(g, Rollenwahl::Bekannt, vorschlag);
+                self.setze_achse(g, false);
+            }
+            w => self.setze_rolle(g, w, vorschlag),
+        }
+        if let (Some((von, bis)), Rollenwahl::Bereich | Rollenwahl::Optimieren) = (alt, wahl) {
+            self.setze_achsengrenze(g, false, von);
+            self.setze_achsengrenze(g, true, bis);
+        }
+    }
+
+    /// Macht die Größe `g` zur Achse (`suche`: `optimize`); die anderen Achsen folgen der
+    /// Art, denn der Kern mischt `range` und `optimize` nicht.
+    fn setze_achse(&mut self, g: &GroesseName, suche: bool) {
+        for a in &mut self.frage.achsen {
+            a.suche = suche;
+        }
+        if self.frage.achse(g.als_str()).is_none() {
+            self.frage.achsen.push(protokoll::Frageachse {
+                angabe: protokoll::Achsenangabe::Groesse {
+                    groesse: g.clone(),
+                    von: String::new(),
+                    bis: String::new(),
+                },
+                suche,
+            });
+        }
+    }
+
+    /// Die Grenzen der Achse `g` (von, bis; leer: die ganze Menge), falls `g` eine
+    /// Größenachse ist.
+    #[must_use]
+    pub fn achsengrenzen(&self, g: &GroesseName) -> Option<(String, String)> {
+        match &self.frage.achse(g.als_str())?.angabe {
+            protokoll::Achsenangabe::Groesse { von, bis, .. } => Some((von.clone(), bis.clone())),
+            protokoll::Achsenangabe::Tabelle { .. } => None,
+        }
+    }
+
+    /// Setzt eine Grenze der Größenachse `g` (Text wie eingegeben).
+    pub fn setze_achsengrenze(&mut self, g: &GroesseName, oben: bool, text: String) {
+        if let Some(protokoll::Frageachse {
+            angabe: protokoll::Achsenangabe::Groesse { von, bis, .. },
+            ..
+        }) = self
+            .frage
+            .achsen
+            .iter_mut()
+            .find(|a| a.name() == g.als_str())
+        {
+            if oben {
+                *bis = text;
+            } else {
+                *von = text;
+            }
         }
     }
 
@@ -837,6 +942,33 @@ mod tests {
 
     fn stand() -> Fragestand {
         Fragestand::leer(ModellName::neu("m"))
+    }
+
+    #[test]
+    fn groesse_mit_wertemenge_als_achse() {
+        let mut s = stand();
+        s.nimm_auf(g("n"), Rolle::Bekannt("2".into()));
+        s.setze_diskrete_rolle(&g("n"), Rollenwahl::Bereich, None);
+        assert_eq!(s.wahl(&g("n")), Some(Rollenwahl::Bereich));
+        assert!(s.frage.bereiche.is_empty(), "keine stetige Spanne");
+        assert_eq!(
+            s.achsengrenzen(&g("n")),
+            Some((String::new(), String::new()))
+        );
+        s.setze_achsengrenze(&g("n"), true, "4".into());
+        assert_eq!(s.achsengrenzen(&g("n")), Some((String::new(), "4".into())));
+        s.setze_diskrete_rolle(&g("n"), Rollenwahl::Optimieren, None);
+        assert_eq!(s.wahl(&g("n")), Some(Rollenwahl::Optimieren));
+        assert_eq!(s.frage.achsen.len(), 1);
+        assert_eq!(s.achsengrenzen(&g("n")), Some((String::new(), "4".into())));
+        // Zurück auf bekannt: keine Achse mehr, der Wert bleibt.
+        s.setze_diskrete_rolle(&g("n"), Rollenwahl::Bekannt, None);
+        assert!(s.frage.achsen.is_empty());
+        assert_eq!(
+            s.eintrag(&g("n")).map(|e| &e.rolle),
+            Some(&Rolle::Bekannt("2".into()))
+        );
+        assert!(Rollenwahl::Optimieren.passt_zu(true) && !Rollenwahl::Optimieren.passt_zu(false));
     }
 
     #[test]

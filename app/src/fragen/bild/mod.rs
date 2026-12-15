@@ -321,6 +321,7 @@ fn Schnellwahl() -> Element {
                         | Rollenwahl::Konstant
                         | Rollenwahl::Bereich
                         | Rollenwahl::Streut
+                        | Rollenwahl::Optimieren
                 )
             );
             // Konstant, Bereich und streuend sind Arten von bekannt: Der Knopf nennt die Art.
