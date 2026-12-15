@@ -1743,7 +1743,7 @@ impl<'m> GepruefteFrage<'m> {
     /// [`StrukturFehler`], wenn die Frage mit der Zeile nicht bestimmt ist, etwa weil eine
     /// Skizze, die nur diese Zeile braucht, Maße ohne Wert hat.
     pub fn mit_wahl(&self, auswahl: AuswahlId, zeile: usize) -> Result<Self, StrukturFehler> {
-        self.mit_wahlen_in(None, &[(auswahl, zeile)])
+        self.mit_wahlen_in(None, &[(auswahl, zeile)], &[])
     }
 
     /// Dieselbe Frage mit diesen festen Zeilen (sie ersetzen die Wahl derselben Auswahl),
@@ -1753,6 +1753,7 @@ impl<'m> GepruefteFrage<'m> {
         &self,
         struktur: Option<&Struktur<'m>>,
         wahlen: &[(AuswahlId, usize)],
+        ohne_bekannte: &[GroesseId],
     ) -> Result<Self, StrukturFehler> {
         let mut feste_wahlen = self.feste_wahlen.clone();
         for &(auswahl, zeile) in wahlen {
@@ -1762,14 +1763,19 @@ impl<'m> GepruefteFrage<'m> {
             }
         }
         let mut feste_wahlen = self.modell.mit_abgeleiteten(&feste_wahlen);
-        if wahlen.iter().all(|&(a, z)| self.gilt_mit_wahl(a, z)) {
+        if ohne_bekannte.is_empty() && wahlen.iter().all(|&(a, z)| self.gilt_mit_wahl(a, z)) {
             let mut kopie = self.clone();
             feste_wahlen.sort_unstable();
             kopie.feste_wahlen = feste_wahlen;
             return Ok(kopie);
         }
         let frage = Frage {
-            bekannt: self.bekannt.clone(),
+            bekannt: self
+                .bekannt
+                .iter()
+                .filter(|g| !ohne_bekannte.contains(g))
+                .copied()
+                .collect(),
             gesucht: self.gesucht.clone(),
             nachweise: self.nachweise.clone(),
             zusatz: self.zusatz.clone(),

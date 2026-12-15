@@ -4390,6 +4390,34 @@ impl<E: Ebene> Modell<E> {
         }
     }
 
+    /// Ob irgendeine Zelle der Spalte `groesse` die Größe frei lässt.
+    #[must_use]
+    pub fn spalte_hat_freie_zellen(&self, groesse: GroesseId<E>) -> bool {
+        self.kataloge
+            .iter()
+            .find_map(|k| {
+                let spalte = k.spalten.iter().position(|(g, _)| *g == groesse)?;
+                Some(
+                    k.freigaben
+                        .get(spalte)
+                        .is_some_and(|f| f.iter().any(Option::is_some)),
+                )
+            })
+            .unwrap_or(false)
+    }
+
+    /// Die freie Zelle der Spalte `groesse` in Zeile `zeile`, wie sie im Text steht (`-`,
+    /// `12..40`, `from (1, 2)`), in der Einheit des Kopfs; `None` für eine setzende Zelle.
+    #[must_use]
+    pub fn schreibe_zelle(&self, groesse: GroesseId<E>, zeile: usize) -> Option<String> {
+        let katalog = self
+            .kataloge
+            .iter()
+            .find(|k| k.spalten.iter().any(|(g, _)| *g == groesse))?;
+        let spalte = katalog.spalten.iter().position(|(g, _)| *g == groesse)?;
+        self.katalogzelle(katalog, spalte, zeile)
+    }
+
     /// Was die Zelle der Spalte `groesse` in der Zeile `zeile` der Größe lässt, wenn sie sie
     /// frei lässt (`-`, Grenzen, Reihe); `None`, wenn die Zelle die Größe setzt oder die
     /// Größe keine Spalte ist.

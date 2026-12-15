@@ -482,6 +482,18 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
+    /// Ein Wert oder eine Spanne einer Größe liegt außerhalb dessen, was die gewählte Zeile
+    /// einer Tabelle ihr lässt (`12..40`, `from (1, 2)`).
+    ZelleAusserhalb {
+        /// Der Name, wie er dasteht.
+        name: String,
+        /// Die Tabelle.
+        tabelle: String,
+        /// Die gewählte Zeile.
+        zeile: String,
+        /// Was die Zelle lässt, wie sie dasteht (`12..40`).
+        zelle: String,
+    },
     /// Die Spanne unter `range` reicht über den Bereich der Größe im Modell hinaus.
     BereichAusserhalb {
         /// Der Name, wie er dasteht.
@@ -693,6 +705,18 @@ impl fmt::Display for Fragehindernis {
                  `{name} = von..bis`",
                 "\"{name}\" has no range with both limits in the model; the line needs \
                  `{name} = from..to`"
+            ),
+            Self::ZelleAusserhalb {
+                name,
+                tabelle,
+                zeile,
+                zelle,
+            } => schreibe!(
+                f,
+                "\"{name}\" liegt außerhalb dessen, was die Zeile \"{zeile}\" von \"{tabelle}\" \
+                 der Größe lässt: {zelle}",
+                "\"{name}\" is outside of what the row \"{zeile}\" of \"{tabelle}\" leaves to \
+                 the quantity: {zelle}"
             ),
             Self::BereichAusserhalb { name } => schreibe!(
                 f,
@@ -1434,6 +1458,19 @@ struct Bau<'s, 'k, 'a, 'm> {
     /// Die Zusatzblöcke mit mehreren Zeilen: gefalteter Name der Gruppe und die Plätze ihrer
     /// Zeilen in `bloecke`.
     zusatzgruppen: Vec<(String, Vec<usize>)>,
+    /// Größen freier Zellen unter `known`, `range`, `uncertain`, `optimize`: Ob die Zeile sie
+    /// frei lässt, entscheidet erst die gewählte Zeile ([`Bau::freie_zellen_pruefen`]).
+    freie: Vec<FreieZelle>,
+}
+
+/// Eine Angabe zu einer Größe, deren Tabelle die Größe in manchen Zeilen frei lässt.
+struct FreieZelle {
+    name: String,
+    stelle: Stelle,
+    groesse: GroesseId,
+    wort: Fragewort,
+    /// Der Wert (`known`) oder die Spanne (`range`, `uncertain`) der Angabe.
+    spanne: Option<(f64, f64)>,
 }
 
 impl Bau<'_, '_, '_, '_> {
@@ -1450,10 +1487,24 @@ impl Bau<'_, '_, '_, '_> {
         groesse: GroesseId,
         wort: Fragewort,
         gesetzt: Option<f64>,
+        spanne: Option<(f64, f64)>,
     ) -> bool {
         let Some((tabelle, art)) = self.modell.spalte_von(groesse) else {
             return false;
         };
+        // Lässt eine Zeile der Tabelle die Größe frei, ist sie dort eine gewöhnliche Größe:
+        // Ob die Angabe gilt, sagt die gewählte Zeile.
+        if self.modell.spalte_hat_freie_zellen(groesse) {
+            let stelle = self.stelle(name);
+            self.freie.push(FreieZelle {
+                name: name.to_owned(),
+                stelle,
+                groesse,
+                wort,
+                spanne: spanne.or(gesetzt.map(|w| (w, w))),
+            });
+            return false;
+        }
         let formel = art == crate::Zellenart::Formel;
         if formel && wort == Fragewort::Bekannt {
             return false;
@@ -1487,6 +1538,10 @@ impl Bau<'_, '_, '_, '_> {
 
     fn hindert(&mut self, stueck: &str, hindernis: Fragehindernis) {
         let stelle = self.stelle(stueck);
+        self.hindert_an(stelle, hindernis);
+    }
+
+    fn hindert_an(&mut self, stelle: Stelle, hindernis: Fragehindernis) {
         self.hindernisse.push(Hinweis {
             stelle,
             ursache: Hinweisursache::Frage {
@@ -1985,7 +2040,8 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     let Some((groesse, wert)) = self.wertpaar(&paar)? else {
                         continue;
                     };
-                    if self.spaltengroesse(paar.name, groesse, Fragewort::Bekannt, Some(wert)) {
+                    if self.spaltengroesse(paar.name, groesse, Fragewort::Bekannt, Some(wert), None)
+                    {
                         continue;
                     }
                     if a.bekannt.iter().any(|(g, _)| *g == groesse) {
@@ -2207,7 +2263,13 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     };
-                    if self.spaltengroesse(frei.name, groesse, Fragewort::Bereich, None) {
+                    if self.spaltengroesse(
+                        frei.name,
+                        groesse,
+                        Fragewort::Bereich,
+                        None,
+                        Some((von, bis)),
+                    ) {
                         continue;
                     }
                     a.bereiche.push((kastengroesse, frei.name));
@@ -2287,7 +2349,13 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     };
-                    if self.spaltengroesse(paar.name, groesse, Fragewort::Streuung, None) {
+                    if self.spaltengroesse(
+                        paar.name,
+                        groesse,
+                        Fragewort::Streuung,
+                        None,
+                        Some((von, bis)),
+                    ) {
                         continue;
                     }
                     if a.streuung.iter().any(|(k, _)| k.groesse() == groesse) {
@@ -2391,7 +2459,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
                             }
                         },
                     };
-                    if self.spaltengroesse(frei.name, groesse, Fragewort::Optimiere, None) {
+                    if self.spaltengroesse(frei.name, groesse, Fragewort::Optimiere, None, None) {
                         continue;
                     }
                     if a.variiert.iter().any(|(v, _)| v.groesse == groesse) {
@@ -2477,6 +2545,89 @@ impl<'a> Bau<'_, '_, '_, '_> {
             }
         }
         Ok(())
+    }
+
+    /// Prüft die Angaben zu Größen, die eine Tabelle in manchen Zeilen frei lässt. Wählt die
+    /// Frage eine Zeile fest und lässt sie die Größe frei, gilt die Angabe, wenn ihr Wert in
+    /// den Grenzen der Zelle liegt (sonst [`Fragehindernis::ZelleAusserhalb`]). Setzt die
+    /// Zeile die Größe, ist die Angabe doppelt ([`Fragehindernis::Spaltengroesse`]). Über
+    /// eine Tabelle unter `range` oder `optimize` gilt die Angabe für die Zeilen, die frei
+    /// lassen; ohne gewählte Zeile und ohne solche Achse ist es ebenfalls
+    /// [`Fragehindernis::Spaltengroesse`].
+    fn freie_zellen_pruefen(&mut self, a: &Angaben<'a>) {
+        let freie = std::mem::take(&mut self.freie);
+        for frei in &freie {
+            let Some((tabelle, art)) = self.modell.spalte_von(frei.groesse) else {
+                continue;
+            };
+            let wahl = a
+                .wahlen
+                .iter()
+                .find(|(t, _)| *t == tabelle)
+                .map(|(_, z)| *z);
+            let ueber_achse = a
+                .bereichsachsen
+                .iter()
+                .chain(&a.suchachsen)
+                .any(|(achse, _)| achse.art() == Achsenart::Tabelle(tabelle));
+            let zeilenname = |zeile: usize| {
+                self.modell
+                    .auswahl(tabelle)
+                    .and_then(|x| x.zeilen().get(zeile).cloned())
+                    .unwrap_or_default()
+            };
+            match wahl.map(|z| (z, self.modell.zelle_frei(frei.groesse, z).cloned())) {
+                Some((nummer, Some(zelle))) => {
+                    // Eine Spanne unter `range` liegt innen, wenn beide Enden in der Zelle
+                    // liegen; für eine Reihe zählt jeder Wert.
+                    let ausserhalb = frei
+                        .spanne
+                        .is_some_and(|(von, bis)| !(zelle.laesst(von) && zelle.laesst(bis)));
+                    if ausserhalb {
+                        let zelle_text = self
+                            .modell
+                            .schreibe_zelle(frei.groesse, nummer)
+                            .unwrap_or_default();
+                        self.hindert_an(
+                            frei.stelle,
+                            Fragehindernis::ZelleAusserhalb {
+                                name: frei.name.clone(),
+                                tabelle: self.modell.auswahlname_oder_kennung(tabelle),
+                                zeile: zeilenname(nummer),
+                                zelle: zelle_text,
+                            },
+                        );
+                    }
+                }
+                None if ueber_achse => {}
+                _ => {
+                    let formel = art == crate::Zellenart::Formel;
+                    if formel && frei.wort == Fragewort::Bekannt {
+                        continue;
+                    }
+                    let zeilen = match (frei.wort, frei.spanne) {
+                        (Fragewort::Bekannt, Some((w, _))) => self
+                            .modell
+                            .zeilen_mit_wert(frei.groesse, w)
+                            .into_iter()
+                            .map(zeilenname)
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    let tabellenname = self.modell.auswahlname_oder_kennung(tabelle);
+                    self.hindert_an(
+                        frei.stelle,
+                        Fragehindernis::Spaltengroesse {
+                            name: frei.name.clone(),
+                            tabelle: tabellenname,
+                            wort: frei.wort,
+                            formel,
+                            zeilen,
+                        },
+                    );
+                }
+            }
+        }
     }
 
     /// Was die diskreten Achsen den übrigen Angaben widersprechen.
@@ -2724,6 +2875,7 @@ fn lies_frage(
         hindernisse: Vec::new(),
         bloecke: Vec::new(),
         zusatzgruppen: Vec::new(),
+        freie: Vec::new(),
     };
     // Erst die Zusatzblöcke, dann der Rest: Die Reihenfolge der Zeilen ist frei.
     for (zeile, gelesen, darunter) in &zeilen {
@@ -2753,6 +2905,10 @@ fn lies_frage(
         bau.angabe(zeile, gelesen, &mut angaben)?;
     }
     bau.widersprueche(&angaben);
+    bau.freie_zellen_pruefen(&angaben);
+    for (variiert, _) in &mut angaben.variiert {
+        *variiert = in_zeilengrenzen(modell, &angaben.wahlen, *variiert);
+    }
     let Bau {
         sammler,
         mut eintraege,
@@ -2877,6 +3033,50 @@ fn lies_frage(
             suchachsen: angaben.suchachsen.into_iter().map(|(a, _)| a).collect(),
         },
     }))
+}
+
+/// Der Suchbereich einer optimierten Größe in der gewählten Zeile ihrer Tabelle: Lässt die
+/// Zelle der Zeile die Größe frei mit Grenzen (`12..40`), sucht die Frage nur dort, eingeengt
+/// um einen Suchbereich der Frage. Ohne gewählte freie Zeile bleibt `variiert`, wie es ist.
+pub(crate) fn in_zeilengrenzen(
+    modell: &Modell,
+    wahlen: &[(AuswahlId, usize)],
+    variiert: Variiert,
+) -> Variiert {
+    let Some((tabelle, _)) = modell.spalte_von(variiert.groesse) else {
+        return variiert;
+    };
+    let Some(zelle) = wahlen
+        .iter()
+        .find(|(t, _)| *t == tabelle)
+        .and_then(|(_, z)| modell.zelle_frei(variiert.groesse, *z))
+    else {
+        return variiert;
+    };
+    let bereich = modell.groesse(variiert.groesse).and_then(Groesse::bereich);
+    let schon = variiert.suchbereich;
+    let untere = [
+        zelle.von,
+        schon.map(|s| s.untere()),
+        zelle.von.and(bereich.and_then(|b| b.untere())),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(f64::max)
+    .or_else(|| bereich.and_then(|b| b.untere()));
+    let obere = [zelle.bis, schon.map(|s| s.obere())]
+        .into_iter()
+        .flatten()
+        .reduce(f64::min)
+        .or_else(|| bereich.and_then(|b| b.obere()));
+    let suchbereich = match (untere, obere) {
+        (Some(u), Some(o)) => Suchbereich::neu(u, o).ok().or(schon),
+        _ => schon,
+    };
+    Variiert {
+        groesse: variiert.groesse,
+        suchbereich,
+    }
 }
 
 /// Der Wert, den die Belegung einer Größe mit Bereich gibt: der Wert des Startpunkts, wenn

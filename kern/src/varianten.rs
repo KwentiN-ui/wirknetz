@@ -27,7 +27,7 @@ use crate::bestes::{
 };
 use crate::fall::Fallwahl;
 use crate::id::{AuswahlId, GroesseId};
-use crate::modell::{Auswahl, Modell, Wertemenge};
+use crate::modell::{Modell, Wertemenge};
 use crate::rechnen::{Belegung, Loesung, Ort, RechenFehler};
 use crate::struktur::{GepruefteFrage, Struktur, StrukturFehler};
 use crate::verlauf::{Nachweiswert, nachweis_mit_verletzung};
@@ -841,6 +841,8 @@ pub struct Variantensuche<'m> {
     /// Die zuletzt geprüfte Fassung der Frage; gilt für Kombinationen, deren Zeilen keine
     /// Fälle anders ausschließen.
     aktuell: GepruefteFrage<'m>,
+    /// Die Größen, die `aktuell` nicht als bekannt führt, weil die Zeilen sie selbst setzen.
+    gestrichen: Vec<GroesseId>,
     struktur: Option<Struktur<'m>>,
     arbeitspunkt: Belegung,
     achsen: Vec<DiskreteAchse>,
@@ -913,6 +915,7 @@ impl<'m> Variantensuche<'m> {
         Ok(Self {
             basis: frage.clone(),
             aktuell: frage.clone(),
+            gestrichen: Vec::new(),
             struktur: None,
             arbeitspunkt: arbeitspunkt.clone(),
             achsen,
@@ -1019,47 +1022,76 @@ impl<'m> Variantensuche<'m> {
 
     /// Die Fassung der Frage für diese Zeilen: die aktuelle, wenn keine Zeile Fälle anders
     /// ausschließt, sonst neu geprüft.
-    fn frage_fuer(&mut self, tabellen: &[(AuswahlId, usize)]) -> Result<(), StrukturFehler> {
-        if tabellen
-            .iter()
-            .all(|&(a, z)| self.aktuell.gilt_mit_wahl(a, z))
+    fn frage_fuer(
+        &mut self,
+        tabellen: &[(AuswahlId, usize)],
+        gestrichen: &[GroesseId],
+    ) -> Result<(), StrukturFehler> {
+        if self.gestrichen == gestrichen
+            && tabellen
+                .iter()
+                .all(|&(a, z)| self.aktuell.gilt_mit_wahl(a, z))
         {
             return Ok(());
         }
         let struktur = self
             .struktur
             .get_or_insert_with(|| Struktur::neu(self.basis.modell()));
-        self.aktuell = self.basis.mit_wahlen_in(Some(struktur), tabellen)?;
+        self.aktuell = self
+            .basis
+            .mit_wahlen_in(Some(struktur), tabellen, gestrichen)?;
+        self.gestrichen = gestrichen.to_vec();
         Ok(())
     }
 
-    /// Eine bekannte Größe einer Spalte, deren Zelle in der gewählten Zeile eine Zahl ist,
-    /// überbestimmt die Kombination.
-    fn pruefe_ueberbestimmt(&self, tabellen: &[(AuswahlId, usize)]) -> Result<(), Variantengrund> {
+    /// Eine bekannte Größe einer Spalte mit Formelzelle (rückwärts rechnen), deren Zelle in
+    /// der gewählten Zeile eine Zahl ist, überbestimmt die Kombination. In einer Spalte ohne
+    /// Formelzelle gilt die Angabe nur für die Zeilen, die die Größe frei lassen; die anderen
+    /// rechnen mit ihrem Wert: ihre Größen stehen dann in der zweiten Liste.
+    fn pruefe_ueberbestimmt(
+        &self,
+        tabellen: &[(AuswahlId, usize)],
+        angegeben: &[GroesseId],
+    ) -> Result<Vec<GroesseId>, Variantengrund> {
         let modell = self.basis.modell();
+        let mut gestrichen = Vec::new();
         for &(t, zeile) in tabellen {
             let Some(katalog) = modell.kataloge().iter().find(|k| k.auswahl() == t) else {
                 continue;
             };
+            let Some(auswahl) = modell.auswahl(t) else {
+                continue;
+            };
             for &(g, _) in katalog.spalten() {
-                if self.basis.bekannt().contains(&g)
-                    && modell.zelle_ist_konstant(g, zeile) == Some(true)
-                {
-                    let name = |n: Option<&str>| n.unwrap_or_default().to_owned();
-                    return Err(Variantengrund::Ueberbestimmt {
-                        groesse: name(modell.name(g)),
-                        tabelle: name(modell.auswahl(t).map(Auswahl::name)),
-                        zeile: name(
-                            modell
-                                .auswahl(t)
-                                .and_then(|a| a.zeilen().get(zeile))
-                                .map(String::as_str),
-                        ),
-                    });
+                if !angegeben.contains(&g) || modell.zelle_ist_konstant(g, zeile) != Some(true) {
+                    continue;
                 }
+                let formel = (0..auswahl.zeilen().len())
+                    .any(|z| modell.zelle_ist_konstant(g, z) == Some(false));
+                if !formel {
+                    gestrichen.push(g);
+                    continue;
+                }
+                let name = |n: Option<&str>| n.unwrap_or_default().to_owned();
+                return Err(Variantengrund::Ueberbestimmt {
+                    groesse: name(modell.name(g)),
+                    tabelle: name(Some(auswahl.name())),
+                    zeile: name(auswahl.zeilen().get(zeile).map(String::as_str)),
+                });
             }
         }
-        Ok(())
+        gestrichen.sort_unstable();
+        gestrichen.dedup();
+        Ok(gestrichen)
+    }
+
+    /// Die Größen, zu denen die Frage etwas angibt: bekannt oder optimiert.
+    fn angegeben(&self) -> Vec<GroesseId> {
+        let mut alle = self.basis.bekannt().to_vec();
+        if let Variantenauftrag::Suche { frei, .. } = &self.auftrag {
+            alle.extend(frei.iter().map(|v| v.groesse));
+        }
+        alle
     }
 
     /// Rechnet eine Kombination.
@@ -1073,8 +1105,9 @@ impl<'m> Variantensuche<'m> {
                 _ => None,
             })
             .collect();
-        self.pruefe_ueberbestimmt(&tabellen)?;
-        self.frage_fuer(&tabellen)
+        let angegeben = self.angegeben();
+        let gestrichen = self.pruefe_ueberbestimmt(&tabellen, &angegeben)?;
+        self.frage_fuer(&tabellen, &gestrichen)
             .map_err(Variantengrund::Struktur)?;
         let mut start = self.arbeitspunkt.clone();
         for (a, &w) in self.achsen.iter().zip(wahl) {
@@ -1088,6 +1121,14 @@ impl<'m> Variantensuche<'m> {
                 auslegungsfaelle,
             } => match ziel {
                 Some(ziel) if !frei.is_empty() => {
+                    let frei: Vec<Variiert> = frei
+                        .into_iter()
+                        .filter(|v| !gestrichen.contains(&v.groesse))
+                        .map(|v| crate::frage::in_zeilengrenzen(self.basis.modell(), &tabellen, v))
+                        .collect();
+                    if frei.is_empty() {
+                        return self.loese_faelle(&start, wahl, &auslegungsfaelle, Some(ziel));
+                    }
                     self.suche(&start, ziel, &frei, &auslegungsfaelle)
                 }
                 _ => self.loese_faelle(&start, wahl, &auslegungsfaelle, ziel),

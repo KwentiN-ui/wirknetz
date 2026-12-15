@@ -759,6 +759,14 @@ fn stetig(
         .kataloge()
         .iter()
         .find(|k| k.spalten().iter().any(|&(s, _)| s == g))
+        // Eine Zelle, die die Größe in der fest gewählten Zeile frei lässt, macht sie dort zur
+        // gewöhnlichen Größe.
+        .filter(|k| {
+            !frage
+                .feste_wahlen()
+                .iter()
+                .any(|&(a, z)| a == k.auswahl() && modell.zelle_frei(g, z).is_some())
+        })
     {
         return Err(BestesFehler::FreieIstAchse {
             name: name(),

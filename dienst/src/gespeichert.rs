@@ -307,6 +307,7 @@ fn hindernisname(h: &wirknetz_kern::Fragehindernis) -> Option<String> {
         | H::StreuungWiderspruch { name, .. }
         | H::AchseZweimal { name, .. }
         | H::Spaltengroesse { name, .. }
+        | H::ZelleAusserhalb { name, .. }
         | H::BereichGemischt { name } => Some(name.clone()),
         H::UnbekannteZeile { auswahl, .. } | H::NeueAchseNachTeilmenge { auswahl, .. } => {
             Some(auswahl.clone())

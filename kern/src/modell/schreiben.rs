@@ -537,7 +537,12 @@ impl<E: Ebene> Modell<E> {
 
     /// Die Zelle der Größenspalte `k` eines Katalogs in Zeile `nummer`, in der Einheit des
     /// Kopfs.
-    fn katalogzelle(&self, katalog: &Katalog<E>, spalte: usize, nummer: usize) -> Option<String> {
+    pub(crate) fn katalogzelle(
+        &self,
+        katalog: &Katalog<E>,
+        spalte: usize,
+        nummer: usize,
+    ) -> Option<String> {
         let (groesse, block) = katalog.spalten.get(spalte)?;
         let kopfeinheit = katalog.spalteneinheit(spalte);
         let umrechnung = kopfeinheit.and_then(|e| {

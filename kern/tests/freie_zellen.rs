@@ -133,3 +133,191 @@ fn kopf_nimmt_integer_und_reihe_in_klammern() {
     assert!(matches!(menge("z"), Wertemenge::Ganz));
     assert!(matches!(menge("m"), Wertemenge::Liste(l) if *l == [1.0, 1.5, 2.0]));
 }
+
+/// Das Modell der Rollen mit den Fragen A bis E.
+fn rollen() -> Modell {
+    let fragen = "\
+question A \"frei und bekannt\"\n    known Radsatz = klein, z = 20\n    find y\nend\n\
+question B \"außerhalb\"\n    known Radsatz = klein, z = 50\n    find y\nend\n\
+question C \"setzt\"\n    known Radsatz = gross, z = 17\n    find y\nend\n\
+question D \"suchen\"\n    known Radsatz = klein\n    goal y max\n    optimize z\n    find y\nend\n\
+question E \"Bereich außerhalb\"\n    known Radsatz = klein\n    range z = 10..20\n    find y\nend\n\
+question F \"Bereich in der Zelle\"\n    known Radsatz = klein\n    range z = 15..20\n    find y\nend\n";
+    lies_modell(&format!("{TEXT}{fragen}")).unwrap()
+}
+
+fn hindernisse(m: &Modell, frage: &str) -> Vec<wirknetz_kern::Fragehindernis> {
+    use wirknetz_kern::bild::Hinweisursache;
+    m.fragen()
+        .iter()
+        .find(|f| f.name() == frage)
+        .unwrap()
+        .hindernisse()
+        .iter()
+        .filter_map(|h| match &h.ursache {
+            Hinweisursache::Frage { hindernis, .. } => Some(hindernis.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn rollen_der_freien_groesse_in_der_frage() {
+    use wirknetz_kern::Fragehindernis as H;
+    let m = rollen();
+    // Frei in `klein`: `known z` gilt, in den Grenzen der Zelle.
+    assert!(
+        hindernisse(&m, "A").is_empty(),
+        "{:?}",
+        hindernisse(&m, "A")
+    );
+    // Außerhalb von 12..40: gemeldet, mit der Zelle im Text.
+    let b = hindernisse(&m, "B");
+    assert!(
+        matches!(b.as_slice(), [H::ZelleAusserhalb { zelle, zeile, .. }] if zelle == "12..40" && zeile == "klein"),
+        "{b:?}"
+    );
+    assert!(format!("{}", b[0]).contains("12..40"));
+    // `gross` setzt z = 17: ein Wert dafür ist doppelt.
+    // Die Spalte hat Formeln: Das Lesen lässt `known` zu, die Prüfung der Struktur nicht.
+    let c = m.fragen().iter().find(|f| f.name() == "C").unwrap();
+    assert!(c.hindernisse().is_empty(), "{:?}", c.hindernisse());
+    assert!(matches!(
+        Struktur::neu(&m).pruefe(c.stellung().unwrap().frage()),
+        Err(StrukturFehler::Ueberzaehlig { .. })
+    ));
+    // Eine Spanne über den Rand hinaus ist außerhalb, eine darin nicht.
+    assert!(matches!(
+        hindernisse(&m, "E").as_slice(),
+        [H::ZelleAusserhalb { .. }]
+    ));
+    assert!(
+        hindernisse(&m, "F").is_empty(),
+        "{:?}",
+        hindernisse(&m, "F")
+    );
+}
+
+#[test]
+fn optimize_sucht_nur_in_den_grenzen_der_zeile() {
+    let m = rollen();
+    let f = m.fragen().iter().find(|f| f.name() == "D").unwrap();
+    assert!(f.ist_stellbar(), "{:?}", f.hindernisse());
+    let stellung = f.stellung().unwrap();
+    let geprueft = Struktur::neu(&m).pruefe(stellung.frage()).unwrap();
+    let best = wirknetz_kern::Mehrstart::neu(&stellung.bestes(&geprueft).unwrap().unwrap())
+        .unwrap()
+        .loese()
+        .unwrap();
+    // y = z*D wird mit z = 40 am größten (die Zelle `12..40`), nicht mit dem Bereich 0..100.
+    assert!(
+        (best.bestes.ort().ziel() - 8000.0).abs() < 1.0,
+        "{}",
+        best.bestes.ort().ziel()
+    );
+}
+
+#[test]
+fn punkt_nennt_die_freie_groesse_in_den_grenzen_der_zeile() {
+    let melde = |punkt: &str| {
+        lies_modell_alles(&format!("{TEXT}{punkt}\n"))
+            .fehler
+            .into_iter()
+            .map(|f| f.ursache)
+            .collect::<Vec<_>>()
+    };
+    // Frei in `klein`: gewöhnlicher Wert, in 12..40.
+    assert!(melde("point P: Radsatz = klein, z = 20").is_empty());
+    let aussen = melde("point P: Radsatz = klein, z = 50");
+    assert!(
+        matches!(aussen.as_slice(), [LeseUrsache::PunktAusserhalbDerZelle { zelle, .. }] if zelle == "12..40"),
+        "{aussen:?}"
+    );
+    assert!(format!("{}", aussen[0]).contains("12..40"));
+    // `gross` setzt z: der Punkt wählt die Zeile, der Wert gehört der Tabelle.
+    let setzt = melde("point P: Radsatz = gross, z = 17");
+    assert!(
+        matches!(
+            setzt.as_slice(),
+            [LeseUrsache::SpaltengroesseImPunkt { .. }]
+        ),
+        "{setzt:?}"
+    );
+}
+
+#[test]
+fn integer_ohne_bereich_im_kopf_nimmt_die_grenzen_der_zeilen() {
+    use wirknetz_kern::Wertemenge;
+    let text = "variants R: z [1] integer \"Zähne\"\n  a: 12..40\n  b: 17..80\n  c: 25\n";
+    let m = lies_modell(text).unwrap();
+    let z = m.groesse(m.groesse_id("z").unwrap()).unwrap();
+    assert!(matches!(z.wertemenge(), Wertemenge::Ganz));
+    let b = z.bereich().unwrap();
+    assert_eq!((b.untere(), b.obere()), (Some(12.0), Some(80.0)));
+    // Eine offene Zelle lässt den Kopf ohne Bereich: der bisherige Fehler.
+    let offen = lies_modell_alles("variants R: z [1] integer\n  a: 12..\n  b: 17..80\n");
+    assert!(
+        offen.fehler.iter().any(|f| matches!(
+            f.ursache,
+            LeseUrsache::Modell(wirknetz_kern::ModellFehler::GanzOhneBereich { .. })
+        )),
+        "{:?}",
+        offen.fehler
+    );
+}
+
+/// Die Angabe zu einer Spalte ohne Formelzelle gilt für die Zeilen, die sie frei lassen; Zeilen,
+/// die die Größe setzen, bleiben in der Liste und rechnen mit ihrem Wert.
+#[test]
+fn range_ueber_die_tabelle_setzende_zeilen_rechnen_mit_ihrem_wert() {
+    let text = format!(
+        "{TEXT}question R \"alle\"\n    known z = 20\n    range Radsatz\n    find y\nend\n"
+    );
+    let m = lies_modell(&text).unwrap();
+    let f = m.fragen().iter().find(|f| f.name() == "R").unwrap();
+    assert!(f.ist_stellbar(), "{:?}", f.hindernisse());
+    let s = f.stellung().unwrap();
+    let geprueft = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+    let liste = s.varianten(&geprueft).unwrap().unwrap().loese();
+    let y = m.groesse_id("y").unwrap();
+    let werte: Vec<Option<f64>> = liste
+        .varianten()
+        .iter()
+        .map(|v| v.ergebnis().ok().and_then(|st| st.wert(y)))
+        .collect();
+    // klein (frei, 12..40): z = 20, y = 20*200; gross setzt z = 17: y = 17*400;
+    // mittel (frei, ..30): z = 20, y = 20*300.
+    let erwartet = [4000.0, 6800.0, 6000.0];
+    for (w, e) in werte.iter().zip(erwartet) {
+        assert!(w.is_some_and(|w| (w - e).abs() < 1e-6), "{werte:?}");
+    }
+}
+
+/// `optimize z` über die Tabelle: freie Zeilen suchen in ihren Grenzen, die setzende Zeile
+/// rechnet mit 17.
+#[test]
+fn optimize_ueber_die_tabelle_sucht_nur_in_den_freien_zeilen() {
+    // Eine Suche braucht eine positive untere Grenze: `mittel` bekommt `5..30`.
+    let text = format!(
+        "{}question O \"alle\"\n    goal y max\n    optimize Radsatz\n    optimize z\n    find y\nend\n",
+        TEXT.replace(": ..30", ": 5..30")
+    );
+    let m = lies_modell(&text).unwrap();
+    let f = m.fragen().iter().find(|f| f.name() == "O").unwrap();
+    assert!(f.ist_stellbar(), "{:?}", f.hindernisse());
+    let s = f.stellung().unwrap();
+    let geprueft = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+    let liste = s.varianten(&geprueft).unwrap().unwrap().loese();
+    let y = m.groesse_id("y").unwrap();
+    let werte: Vec<Option<f64>> = liste
+        .varianten()
+        .iter()
+        .map(|v| v.ergebnis().ok().and_then(|st| st.wert(y)))
+        .collect();
+    // Die Liste ist nach dem Ziel geordnet: mittel (z bis 30, y = 9000), klein (z bis 40,
+    // y = 8000), gross (setzt z = 17: 17*400).
+    let erwartet = [9000.0, 8000.0, 6800.0];
+    for (w, e) in werte.iter().zip(erwartet) {
+        assert!(w.is_some_and(|w| (w - e).abs() < 1.0), "{werte:?}");
+    }
+}
