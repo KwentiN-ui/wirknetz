@@ -70,7 +70,7 @@ pub use antwort::{
 };
 pub use befehl::{
     Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Folgevorschlag,
-    Groessenangaben, Nachsatz,
+    Groessenangaben, Nachsatz, Platzauswahl,
 };
 pub use bestes::{
     ARBEITSPUNKT, AUSLEGUNGSFALL_SCHLUESSEL, Auslegungsfall, BestesAnfrage, BestesAntwort,

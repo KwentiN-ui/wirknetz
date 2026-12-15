@@ -1248,7 +1248,7 @@ fn uebergabe_am_teil<E: Ebene>(roh: &[Roh<E>], a: usize, b: usize, innen: &str) 
 }
 
 /// Ein Element in der Schreibweise der Adresse (`element=`): `art:name`.
-fn adresswert(e: &Ebenenelement) -> String {
+pub(crate) fn adresswert(e: &Ebenenelement) -> String {
     match e {
         Ebenenelement::Groesse(g) => format!("groesse:{}", g.name),
         Ebenenelement::Block(b) => format!("block:{}", b.name),

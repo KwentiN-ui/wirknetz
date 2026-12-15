@@ -29,6 +29,8 @@ use wirknetz_kern::{Bereich, Groesse};
 use crate::bestand::Bestand;
 use crate::lesen::Ordnerquelle;
 
+mod platz;
+
 /// Was ein Befehl ergibt, bevor es gespeichert ist: neue Texte je Datei und was danach
 /// gewählt sein soll.
 pub(crate) struct Ausgefuehrt {
@@ -735,6 +737,7 @@ fn eins(
     // dann über Unterordner hinweg, ein Kreis wird erkannt.
     let wurzel = Ordnerquelle { ordner: "", texte };
     let mut q = Quelltext::lies_in(datei.als_str(), text, &wurzel);
+    let ebene_wahl = ebene;
     let ebene: Option<&str> = match ebene {
         Ebenenwahl::Oberste => None,
         Ebenenwahl::Baustein(b) => Some(b.als_str()),
@@ -1216,6 +1219,14 @@ fn eins(
             let name = crate::werkzeug::lege_an(&mut q, *art, name).map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("werkzeug:{name}"))))
         }
+        Befehl::PlatzSetzen(_)
+        | Befehl::Drehen(_)
+        | Befehl::Spiegeln(_)
+        | Befehl::PlatzFreigeben(_)
+        | Befehl::PlatzFesthalten(_) => {
+            let waehle = platz::fuehre_aus(&mut q, texte, datei, ebene_wahl, befehl)?;
+            Ok(einzeln(q, waehle))
+        }
         Befehl::Entfernen(liste) => {
             // Eine Größe, die ein Block benutzt, der bleibt: sagen, welche Blöcke es sind.
             let mut nutzer: Vec<String> = Vec::new();
@@ -1447,6 +1458,7 @@ fn eins(
             gleichnamige,
             datei: bausteindatei,
             beispiel_in,
+            platz: ablage,
         } => {
             if ebene == Some(baustein.as_str()) {
                 return Err(abgelehnt(t!(
@@ -1526,6 +1538,16 @@ fn eins(
             let eingesetzt = q
                 .fuege_teil_ein(ebene, &entwurf, ziel.als_str(), &wurzel)
                 .map_err(|f| aus_kern(&f))?;
+            if let Some((x, y)) = ablage
+                && let Some(teil) = q.finde(Elementart::Teil, &name, ebene)
+            {
+                let ort = wirknetz_kern::metadaten::Platz {
+                    x: i64::from(*x),
+                    y: i64::from(*y),
+                }
+                .gerastert();
+                q.setze_bildplatz(teil, ort).map_err(|f| aus_kern(&f))?;
+            }
             let beispiel = match (beispiel_in.as_deref(), beispiel) {
                 (Some(punkt), Some(mut beispiel)) if ebene.is_none() => {
                     // Übergebene Größen hängen an der Ebene: Ihr Wert gehört nicht dem Teil.
