@@ -401,6 +401,20 @@ pub(super) fn pruefe_systeme(
     Ok(())
 }
 
+/// Der Block mit Randwert, den die Zuordnung einer unbekannten Zahl des Verlaufssystems
+/// gegeben hat, falls es einer ist (`v0 = v(0)`, nicht `I = b*h^3/12`).
+fn randwert_der_zahl<'m>(
+    modell: &'m Modell,
+    komponente: &Komponente,
+    zu: Option<usize>,
+) -> Option<(BlockId, &'m Block)> {
+    let Blockkennung::Modell(b) = *komponente.bloecke.get(zu?)? else {
+        return None;
+    };
+    let block = modell.block(b)?;
+    feld::liest_stellen(block.inhalt()).then_some((b, block))
+}
+
 /// Aus einer unterbestimmten Lage die Auskunft über die Bedingungen eines Verlaufs, wenn
 /// freie Werte unbestimmt sind; sonst `None`.
 pub(super) fn unbestimmt(
@@ -458,8 +472,18 @@ pub(super) fn unbestimmt(
                 }
                 genannt.extend(block.ports());
             }
-        } else if zu.is_none() && laufsystem.skalare().contains(&g) {
-            offene_skalare.push(name(g));
+        } else if laufsystem.skalare().contains(&g) {
+            // Eine unbekannte Zahl des Verlaufssystems (`a` in `x'' = a`) braucht selbst eine
+            // Bedingung. Hat die Zuordnung ihr einen Randwert zugeteilt (`v0 = v(0)`), ist
+            // der gegeben und deckt sie ab; eine Gleichung für die Zahl allein
+            // (`I = b*h^3/12`) deckt sie ohne Bedingung ab.
+            if let Some((b, block)) = randwert_der_zahl(modell, komponente, zu) {
+                offene_skalare.push(name(g));
+                gegeben.push(Blockname::Modell(modell.blockname_oder_kennung(b)));
+                genannt.extend(block.ports());
+            } else if zu.is_none() {
+                offene_skalare.push(name(g));
+            }
         }
     }
     // Auch Bedingungen, die einer anderen Größe zugeordnet sind, nennen Verläufe.
