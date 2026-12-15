@@ -88,7 +88,7 @@ festhalten“ und „Automatisch ausrichten“. Der Knopf **Automatisch ausricht
 gibt Plätze und Drehungen an die Automatik zurück: mit Auswahl die der gewählten Knoten, ohne
 Auswahl die der ganzen Ebene; er ist blass, wenn nichts fest ist.
 In der **Codeansicht** stehen Platz (`@ x, y`) und Metadaten (`{…}`) am Zeilenende grau;
-„Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung.
+„Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung. In `{…}` bietet die Vervollständigung nach `{`, `;` und `:` die Schlüssel und Werte an (`rotate`, `mirror`, …).
 
 Rechts zeigt **Eigenschaften** das gewählte Element: Name, Einheit, Art, Bereich, Formel. Ohne
 Wahl steht dort eine Bilanz der Ebene (wie viele Größen, Gleichungen und Nachweise, wie viele
