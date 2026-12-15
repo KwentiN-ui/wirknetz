@@ -490,12 +490,9 @@ fn Zeile(
     let achse = stand.achsengrenzen(&g).is_some();
     let falsch = !nur_spanne
         && !achse
-        && lage
-            .fehler()
-            .as_ref()
-            .is_some_and(|f| {
-                f.betrifft_groesse(&g) && !super::antwort::fehlt_nur_achswert(&stand.frage, f)
-            });
+        && lage.fehler().as_ref().is_some_and(|f| {
+            f.betrifft_groesse(&g) && !super::antwort::fehlt_nur_achswert(&stand.frage, f)
+        });
     let antwortwert = lage
         .gute()
         .and_then(|a| a.mit_zahl().find(|e| e.gesucht == g).map(|e| e.wert));
