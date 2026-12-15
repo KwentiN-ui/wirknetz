@@ -265,3 +265,28 @@ fn integer_ohne_bereich_im_kopf_nimmt_die_grenzen_der_zeilen() {
         offen.fehler
     );
 }
+
+#[test]
+fn range_ueber_die_tabelle_nennt_zeilen_die_setzen_ueberbestimmt() {
+    use wirknetz_kern::Variantengrund;
+    let text = format!(
+        "{TEXT}question R \"alle\"\n    known z = 20\n    range Radsatz\n    find y\nend\n"
+    );
+    let m = lies_modell(&text).unwrap();
+    let f = m.fragen().iter().find(|f| f.name() == "R").unwrap();
+    assert!(f.ist_stellbar(), "{:?}", f.hindernisse());
+    let s = f.stellung().unwrap();
+    let geprueft = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+    let liste = s.varianten(&geprueft).unwrap().unwrap().loese();
+    let gruende: Vec<_> = liste
+        .varianten()
+        .iter()
+        .map(|v| v.ergebnis().is_ok())
+        .collect();
+    // klein (frei, 12..40): y = 20*200; gross (setzt z = 17): überbestimmt; mittel (..30): y = 20*300.
+    assert_eq!(gruende, [true, false, true]);
+    assert!(matches!(
+        liste.varianten()[1].ergebnis(),
+        Err(Variantengrund::Ueberbestimmt { .. })
+    ));
+}
