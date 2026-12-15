@@ -542,6 +542,6 @@ fn spaltengroessen_sind_keine_zeilen_und_eingaben_je_zeile_grau() {
             .nicht_gebraucht
             .clone()
     };
-    assert_eq!(grau("d"), vec![false, true]);
-    assert_eq!(grau("b"), vec![true, false]);
+    assert_eq!(grau("d"), vec!["", "Form = Quadrat"]);
+    assert_eq!(grau("b"), vec!["Form = Kreis", ""]);
 }

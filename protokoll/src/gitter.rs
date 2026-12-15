@@ -85,11 +85,11 @@ pub struct Gitterzeile {
     /// Größe ergibt. Leer für Auswahlen.
     #[serde(default)]
     pub verbunden: Vec<usize>,
-    /// Je Punkt: Die Zeile, die der Punkt in einer Variantentabelle wählt, braucht diese
-    /// Größe nicht (sie steht nur für andere Zeilen da, etwa `d` für den Kreis, wenn der Punkt
+    /// Je Punkt: leer, oder `Tabelle = Zeile` der Variantentabelle, deren vom Punkt gewählte
+    /// Zeile diese Größe nicht braucht (sie steht nur für andere Zeilen da, etwa `d` für den Kreis, wenn der Punkt
     /// das Rechteck wählt). Das Gitter zeigt die Zelle grau. Leer, wenn kein Punkt so wählt.
     #[serde(default)]
-    pub nicht_gebraucht: Vec<bool>,
+    pub nicht_gebraucht: Vec<String>,
 }
 
 /// Das Gitter der Punkte einer Datei.
@@ -125,6 +125,10 @@ pub struct Gitterkatalog {
     /// Zeilen; leer, wenn sie nicht bekannt sind.
     #[serde(default)]
     pub stellen: Vec<Katalogzeilenort>,
+    /// Die Zellen, wie sie im Text stehen: je Zeile (Reihenfolge der Zeilen) je Spalte der
+    /// Text, bei einer Formelspalte die Formel. Leer, wenn der Text nicht bekannt ist.
+    #[serde(default)]
+    pub zellentexte: Vec<Vec<String>>,
     /// Ob er sich im Gitter bearbeiten lässt (er steht auf der obersten Ebene der Datei).
     #[serde(default)]
     pub bearbeitbar: bool,
