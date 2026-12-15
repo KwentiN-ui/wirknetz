@@ -272,6 +272,56 @@ fn anlegen() {
     assert!(text(&ord).contains("sketch Profil2 [mm]\nend"));
 }
 
+/// Eine Skizze kopieren: Die Kopie steht direkt hinter dem Original unter dem nächsten
+/// freien Namen, ihre Punkte und Bedingungen sind dieselben; der Name kommt zurück.
+#[test]
+fn kopieren() {
+    let ord = ordner();
+    let erg = ord
+        .befehl(&BefehlAnfrage {
+            datei: p("rohr.wn"),
+            ebene: Ebenenwahl::Oberste,
+            stand: ord.stand(),
+            befehl: Befehl::WerkzeugKopieren {
+                werkzeug: "Profil".to_owned(),
+            },
+            nur_vorschau: false,
+        })
+        .unwrap();
+    let Befehlsergebnis::Gespeichert { waehle, .. } = erg else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(waehle.as_deref(), Some("werkzeug:Profil2"));
+    let t = text(&ord);
+    let original = t.find("sketch Profil [").unwrap();
+    let kopie = t.find("sketch Profil2 [").unwrap();
+    assert!(original < kopie, "{t}");
+    let abschnitt = |von: usize| {
+        let rest = &t[von..];
+        let ende = rest.find("\nend").unwrap();
+        rest[rest.find('\n').unwrap()..ende].to_owned()
+    };
+    assert_eq!(abschnitt(original), abschnitt(kopie));
+    // Ein Werkzeug, das es nicht gibt, ändert nichts.
+    let vorher = text(&ord);
+    let erg = ord
+        .befehl(&BefehlAnfrage {
+            datei: p("rohr.wn"),
+            ebene: Ebenenwahl::Oberste,
+            stand: ord.stand(),
+            befehl: Befehl::WerkzeugKopieren {
+                werkzeug: "Gibtsnicht".to_owned(),
+            },
+            nur_vorschau: false,
+        })
+        .unwrap();
+    assert!(
+        !matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    assert_eq!(text(&ord), vorher);
+}
+
 /// Im Bild der Ebene ist die Skizze ein Knoten mit Umriss: Ihre inneren Größen und Blöcke
 /// stehen nicht einzeln da, Kanten führen zu den gebundenen Größen und zu den Blöcken, die
 /// ihre Ergebnisse nutzen. Die Bilanz nennt den Anteil der Skizze.

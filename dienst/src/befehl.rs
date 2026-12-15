@@ -1309,6 +1309,10 @@ fn eins(
             let name = crate::werkzeug::lege_an(&mut q, *art, name).map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("werkzeug:{name}"))))
         }
+        Befehl::WerkzeugKopieren { werkzeug } => {
+            let name = q.kopiere_werkzeug(werkzeug).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("werkzeug:{name}"))))
+        }
         Befehl::PlatzSetzen(_)
         | Befehl::Drehen(_)
         | Befehl::Spiegeln(_)

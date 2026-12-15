@@ -296,6 +296,13 @@ pub enum Befehl {
         /// Wunschname.
         name: String,
     },
+    /// Ein Werkzeug (eine Skizze) kopieren: die Kopie steht direkt hinter dem Original unter
+    /// dem nächsten freien Namen (`Profil2`); der Name kommt in der Antwort als
+    /// `werkzeug:<Name>` zurück (`waehle`), wie bei [`Befehl::WerkzeugAnlegen`].
+    WerkzeugKopieren {
+        /// Das Werkzeug, das kopiert wird.
+        werkzeug: String,
+    },
     /// Größen eines Bausteins zu Anschlüssen machen (`port` statt `quantity`) oder
     /// zurück. Nur in der Ebene eines Bausteins.
     Anschluss {
