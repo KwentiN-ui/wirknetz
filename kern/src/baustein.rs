@@ -1320,7 +1320,11 @@ pub(crate) fn lies_teil<'a>(
                 },
             )
         })?;
-        if let Some((tabelle, _)) = netz.spalte_von(innen_id) {
+        // Ein Anschluss des Bausteins darf Spalte sein: Er ist dessen Schnittstelle nach außen.
+        if let Some((tabelle, _)) = netz
+            .spalte_von(innen_id)
+            .filter(|_| netz.groesse(innen_id).is_some_and(|g| !g.ist_anschluss()))
+        {
             return Err(roh(
                 paar,
                 BausteinFehler::SpaltengroesseGebunden {
