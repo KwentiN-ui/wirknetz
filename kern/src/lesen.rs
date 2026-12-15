@@ -248,6 +248,14 @@ pub enum LeseUrsache {
         /// Name der Größe.
         name: String,
     },
+    /// Ein Punkt nennt den Wert einer Größe, die Spalte einer Variantentabelle ist: Der Punkt
+    /// wählt die Zeile der Tabelle, ihre Spalten gehören der Tabelle.
+    SpaltengroesseImPunkt {
+        /// Name der Größe, wie er im Punkt steht.
+        name: String,
+        /// Die Tabelle, deren Spalte sie ist.
+        tabelle: String,
+    },
     /// Nach `=` in einer `quantity`-Zeile steht keine Formel.
     FormelFehlt,
     /// Am Ende der Zeile steht noch Text, der nicht passt.
@@ -532,6 +540,7 @@ impl LeseUrsache {
             | Self::BeschreibungOffen
             | Self::WertInGroesse { .. }
             | Self::GroesseImKopf { .. }
+            | Self::SpaltengroesseImPunkt { .. }
             | Self::FormelFehlt
             | Self::UnerwarteterText { .. }
             | Self::DoppelpunktFehlt
@@ -690,6 +699,13 @@ impl fmt::Display for LeseUrsache {
                  erklärt (Einheit, Beschreibung, Bereich), eine eigene `quantity`-Zeile entfällt",
                 "the quantity \"{name}\" is a column of a variant table; the table head \
                  declares it (unit, description, range), a `quantity` line of its own is not allowed"
+            ),
+            Self::SpaltengroesseImPunkt { name, tabelle } => schreibe!(
+                f,
+                "\"{name}\" ist eine Spalte der Variantentabelle \"{tabelle}\": der Punkt wählt \
+                 die Zeile (`{tabelle} = Zeile`), den Wert nennt er nicht",
+                "\"{name}\" is a column of the variant table \"{tabelle}\": the point picks \
+                 the row (`{tabelle} = row`) and does not name the value"
             ),
             Self::FormelFehlt => schreibe!(
                 f,
@@ -886,6 +902,7 @@ impl Error for LeseFehler {
             | LeseUrsache::BeschreibungOffen
             | LeseUrsache::WertInGroesse { .. }
             | LeseUrsache::GroesseImKopf { .. }
+            | LeseUrsache::SpaltengroesseImPunkt { .. }
             | LeseUrsache::FormelFehlt
             | LeseUrsache::UnerwarteterText { .. }
             | LeseUrsache::DoppelpunktFehlt
@@ -1698,6 +1715,10 @@ fn lies_mit(
     modell.setze_anschlussarten(vorlagen.arten());
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
     modell.setze_bausteine(vorlagen.in_bausteine());
+    // Die Spalten einer Tabelle gehören ihr: Ein Punkt wählt die Zeile, nicht den Wert.
+    if ganz {
+        spalten_im_punkt(&modell, sammler)?;
+    }
     let ganz = ganz && sammler.anzahl() == vorher;
     if ganz {
         for hinweis in modell.hinweise_an_punktwerten() {
@@ -1722,6 +1743,29 @@ fn lies_mit(
         }
     }
     Ok(modell)
+}
+
+/// Meldet jeden Wert im Punkt, der eine Spalte einer Variantentabelle setzt.
+fn spalten_im_punkt(modell: &Modell, sammler: &mut Sammler<'_, '_>) -> Result<(), Abbruch> {
+    for nummer in 0..modell.punkte().len() {
+        for paar in modell.punktpaare(nummer) {
+            let Punkteintrag::Wert(g) = paar.eintrag else {
+                continue;
+            };
+            let Some((tabelle, _)) = modell.spalte_von(g) else {
+                continue;
+            };
+            sammler.melde_an(
+                paar.name,
+                LeseUrsache::SpaltengroesseImPunkt {
+                    name: modell.name(g).unwrap_or_default().to_owned(),
+                    tabelle: modell.auswahlname_oder_kennung(tabelle),
+                },
+                Fehlerart::Eigen,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Ein gelesener Katalog vor dem Anlegen: Kopfzeile und seine Zeilen.

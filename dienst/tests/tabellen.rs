@@ -265,3 +265,60 @@ fn tabelle_als_spalte_nimmt_den_punkten_ihre_eigene_wahl() {
     assert!(!punkt.contains("Schmierung"), "{punkt}");
     assert!(punkt.contains("Werkstoff = S355"), "{punkt}");
 }
+
+/// Mit der Einheit im Kopf wandern auch die Bereichsgrenzen im Kopf in die neue Einheit
+/// (sonst blieben sie still falsch).
+#[test]
+fn einheit_im_kopf_rechnet_den_bereich_mit() {
+    let text = "variants W: Re [MPa] 100..500 \"Streckgrenze\", m [kg]\n    S235: 235, 1\n    S355: 355, 2.5\n";
+    let speicher = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(speicher.clone()),
+    );
+    let r = aendere(
+        &ord,
+        Katalogaenderung::Spalteneinheit {
+            katalog: "W".to_owned(),
+            spalte: "Re".to_owned(),
+            einheit: "GPa".to_owned(),
+        },
+    );
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    let neu = speicher.0.lock().unwrap().get(&p("m.wn")).cloned().unwrap();
+    assert!(
+        neu.contains("Re [GPa] 0.1..0.5 \"Streckgrenze\", m [kg]\n"),
+        "{neu}"
+    );
+    assert!(neu.contains("S235: 0.235, 1"), "{neu}");
+}
+
+/// Die Auskunft zu einer Größe sagt, ob sie Spalte einer Variantentabelle ist und welcher
+/// (die App zeigt sie dann nicht als eigenen Punktwert).
+#[test]
+fn groesse_im_bild_nennt_ihre_tabelle() {
+    use protokoll::{EbenenAnfrage, Ebenenelement, Ebeneninhalt, Ebenenwahl};
+    let b = dienst::Bestand::aus_dateien([(p("m.wn"), Quelle::Text(MODELL.to_owned()))]);
+    let bild = b
+        .ebene(&EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+            punkt: None,
+            eingeklappt: Vec::new(),
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(l) = bild.inhalt else {
+        panic!("keine Lage");
+    };
+    let spalte = |n: &str| {
+        l.knoten.iter().find_map(|k| match &k.element {
+            Ebenenelement::Groesse(g) if g.name.als_str() == n => Some(g.spalte.clone()),
+            _ => None,
+        })
+    };
+    let e = spalte("E").unwrap().unwrap();
+    assert_eq!((e.tabelle.as_str(), e.formel), ("Werkstoff", false));
+}

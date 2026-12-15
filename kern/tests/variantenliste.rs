@@ -487,7 +487,7 @@ fn zeit_2000_kombinationen_am_kran() {
         writeln!(rad, "    r{k}: {}", 0.3 + 0.005 * f64::from(k)).unwrap();
     }
     let text = kran_mit("optimize   Werkstoff, n_R = 1..8, Rad", true)
-        .replace(", D_R = 0.4[m]\n", "\n")
+        .replace(", D_R = 0.4[m]", "")
         .replace("quantity D_R ", "# D_R ")
         .replace("# Beispielkran aus", &format!("{rad}\n# Beispielkran aus"));
     let m = lies_modell(&text).unwrap();
@@ -513,7 +513,7 @@ fn suche_ueber_der_grenze() {
         writeln!(rad, "    r{k}: {}", 0.3 + 0.005 * f64::from(k)).unwrap();
     }
     let text = kran_mit("optimize   Werkstoff, n_R = 1..8, Rad", true)
-        .replace(", D_R = 0.4[m]\n", "\n")
+        .replace(", D_R = 0.4[m]", "")
         .replace("quantity D_R ", "# D_R ")
         .replace("# Beispielkran aus", &format!("{rad}\n# Beispielkran aus"));
     let m = lies_modell(&text).unwrap();

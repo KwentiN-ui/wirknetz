@@ -1186,6 +1186,7 @@ mod tests {
             formel: None,
             randbedingung_fuer: Vec::new(),
             glied_von: None,
+            spalte: None,
         };
         let punkt = PunktInfo {
             name: PunktName::neu("Bezug"),

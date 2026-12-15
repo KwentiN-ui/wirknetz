@@ -10,6 +10,9 @@ use crate::lesen::{LeseUrsache, ohne_kommentar};
 use crate::textstelle::{Datei, Stelle};
 use crate::verzeichnis::Verzeichnis;
 
+/// Anfang und Ende eines Glieds in einer Zeile (Zeichenpositionen).
+type Spanne = (usize, usize);
+
 /// Alte deutsche Schlüsselwörter am Anfang einer Zeile und ihr englisches Gegenstück
 /// (wie `werkzeuge/auf_englisch.py`).
 const ALTE_WOERTER: [(&str, &str); 38] = [
@@ -278,6 +281,100 @@ impl Verzeichnis {
             art: Ersetzungsart::Zusammensetzen,
             stelle: stelle(nummer, von, bis - von),
             text,
+        })
+    }
+
+    /// Die Glieder einer Zeile wie `known F = 1, E = 2[GPa]` oder `point P: a = 1, b = 2`:
+    /// je Glied Anfang und Ende (Zeichen, ohne Leerraum am Rand), getrennt an Kommas
+    /// außerhalb von Klammern und Anführungszeichen, hinter dem ersten Wort (hinter dem
+    /// Doppelpunkt bei `point`, `symbol` und ähnlichen Zeilen mit Namen).
+    fn zeilenglieder(&self, nummer: usize) -> Option<Vec<(usize, usize)>> {
+        let zeile = self.zeile(nummer)?;
+        let inhalt: Vec<char> = ohne_kommentar(zeile).trim_end().chars().collect();
+        let erstes = inhalt.iter().position(|c| !c.is_whitespace())?;
+        let wort_ende = inhalt
+            .iter()
+            .skip(erstes)
+            .position(|c| c.is_whitespace())
+            .map_or(inhalt.len(), |i| i + erstes);
+        let wort: String = inhalt.get(erstes..wort_ende)?.iter().collect();
+        let mut anfang = if wort == "point" {
+            inhalt.iter().position(|c| *c == ':')? + 1
+        } else {
+            wort_ende
+        };
+        while inhalt.get(anfang).is_some_and(|c| c.is_whitespace()) {
+            anfang += 1;
+        }
+        let mut aus = Vec::new();
+        let (mut tiefe, mut in_text, mut von) = (0_usize, false, anfang);
+        for i in anfang..=inhalt.len() {
+            let z = inhalt.get(i).copied();
+            match z {
+                Some('"') => in_text = !in_text,
+                Some('(' | '[') if !in_text => tiefe += 1,
+                Some(')' | ']') if !in_text => tiefe = tiefe.saturating_sub(1),
+                Some(',') if !in_text && tiefe == 0 => {}
+                Some(_) => continue,
+                None => {}
+            }
+            if z.is_none() || (z == Some(',') && !in_text && tiefe == 0) {
+                let mut bis = i;
+                while bis > von && inhalt.get(bis - 1).is_some_and(|c| c.is_whitespace()) {
+                    bis -= 1;
+                }
+                if bis > von {
+                    aus.push((von, bis));
+                }
+                von = i + 1;
+                while inhalt.get(von).is_some_and(|c| c.is_whitespace()) {
+                    von += 1;
+                }
+            }
+        }
+        Some(aus)
+    }
+
+    /// Das Glied der Zeile, in dem die Stelle liegt: sein Anfang und Ende und alle Glieder.
+    fn glied_an(&self, s: Stelle) -> Option<(Spanne, Vec<Spanne>)> {
+        let glieder = self.zeilenglieder(s.zeile)?;
+        let pos = s.spalte.checked_sub(1)?;
+        let glied = *glieder
+            .iter()
+            .find(|(von, bis)| (*von..*bis).contains(&pos))?;
+        Some((glied, glieder))
+    }
+
+    /// Das Glied an der Stelle samt seinem Komma entfernen: Steht es allein in einer Zeile
+    /// einer Frage, die ganze Zeile (`ganze_zeile`).
+    pub(super) fn glied_entfernen(&self, s: Stelle, ganze_zeile: bool) -> Option<Korrektur> {
+        let ((von, bis), glieder) = self.glied_an(s)?;
+        if glieder.len() == 1 && ganze_zeile {
+            return Some(Korrektur::ZeileEntfernen { zeile: s.zeile });
+        }
+        let nummer = glieder.iter().position(|g| *g == (von, bis))?;
+        let (anfang, ende) = match (nummer.checked_sub(1), glieder.get(nummer + 1)) {
+            // Das erste von mehreren: bis zum Anfang des nächsten.
+            (None, Some(&(naechste, _))) => (von, naechste),
+            // Sonst vom Ende des Glieds davor (mit dem Komma).
+            (Some(davor), _) => (glieder.get(davor)?.1, bis),
+            // Das einzige (Punkt): nur das Glied.
+            (None, None) => (von, bis),
+        };
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::GliedEntfernen,
+            stelle: stelle(s.zeile, anfang, ende - anfang),
+            text: String::new(),
+        })
+    }
+
+    /// Das Glied an der Stelle durch `neu` ersetzen.
+    pub(super) fn glied_ersetzen(&self, s: Stelle, neu: String) -> Option<Korrektur> {
+        let ((von, bis), _) = self.glied_an(s)?;
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::ZeileWaehlen,
+            stelle: stelle(s.zeile, von, bis - von),
+            text: neu,
         })
     }
 

@@ -1226,6 +1226,9 @@ impl Quelltext {
             && let Some(platz) = self.finde(Elementart::Groesse, name, ebene_)
         {
             self.entferne(platz)?;
+            if ebene_.is_none() {
+                self.werte_aus_punkten(name);
+            }
         }
         Ok(self
             .finde(Elementart::Katalog, katalog, ebene_)

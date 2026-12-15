@@ -3201,15 +3201,11 @@ fn parametersatz(
         }
     }
     if let Some((p, _)) = &paare {
-        let mut aenderungen: Vec<wirknetz_kern::quelltext::Punktaenderung<'_>> = groessen
-            .iter()
-            .filter(|g| wert(g).is_some())
-            .map(|g| wirknetz_kern::quelltext::Punktaenderung::OhneWert { groesse: g })
-            .collect();
-        aenderungen.push(wirknetz_kern::quelltext::Punktaenderung::Wahl {
+        // Die Werte nimmt schon das Anlegen der Spalten aus den Punkten.
+        let aenderungen = [wirknetz_kern::quelltext::Punktaenderung::Wahl {
             auswahl: &name,
             zeile: &zeile,
-        });
+        }];
         q.setze_punktwerte(p, &aenderungen)
             .map_err(|f| aus_kern(&f))?;
     }
@@ -3328,6 +3324,17 @@ fn spalteneinheit_setzen(
     }
     q.setze_spalteneinheit(ebene, katalog, spalte, (!neu.is_empty()).then_some(neu))
         .map_err(|f| aus_kern(&f))?;
+    // Der Bereich und die Werteliste im Kopf stehen in der Einheit der Größe: mitumrechnen.
+    if let Some(text) = q.groessentext(spalte, ebene)
+        && let Some(eintrag) = text
+            .lines()
+            .next()
+            .and_then(|z| z.trim().strip_prefix("quantity "))
+        && let Some(neu_eintrag) = kopfgrenzen_umrechnen(eintrag, |x| umrechnung.wert(x))
+    {
+        q.ersetze_kopfgroesse(ebene, spalte, &neu_eintrag)
+            .map_err(|f| aus_kern(&f))?;
+    }
     Ok(if uebrig.is_empty() {
         String::new()
     } else {
@@ -3342,6 +3349,64 @@ fn spalteneinheit_setzen(
             )
         )
     })
+}
+
+/// Ein Kopfeintrag (`Re [MPa] 0.1..500 "Streckgrenze"`) mit umgerechneten Zahlen im Bereich
+/// (`von..bis`) und in der Werteliste (`from 1, 2`); `None`, wenn sich nichts ändert.
+fn kopfgrenzen_umrechnen(eintrag: &str, um: impl Fn(f64) -> f64) -> Option<String> {
+    let zahl = |x: f64| -> String {
+        let w: f64 = format!("{x:.11e}").parse().unwrap_or(x);
+        format!("{w}")
+    };
+    let nach = eintrag.find(']')? + 1;
+    let (vorn, hinten) = eintrag.split_at(nach);
+    let (mitte, beschreibung) = hinten.split_at(hinten.find(['"', '#']).unwrap_or(hinten.len()));
+    let mut aus = Vec::new();
+    let mut in_liste = false;
+    for wort in mitte.split_whitespace() {
+        if let Some((von, bis)) = wort.split_once("..") {
+            let teil = |t: &str| match t.parse::<f64>() {
+                Ok(x) => zahl(um(x)),
+                Err(_) => t.to_owned(),
+            };
+            aus.push(format!("{}..{}", teil(von), teil(bis)));
+            continue;
+        }
+        if wort == "from" {
+            in_liste = true;
+            aus.push(wort.to_owned());
+            continue;
+        }
+        if in_liste {
+            // Zahlen der Liste, mit Klammer vorn, Komma oder Klammer hinten.
+            let vorn = wort.len() - wort.trim_start_matches('(').len();
+            let hinten = wort.len() - wort.trim_end_matches([',', ')']).len();
+            let kern = wort.get(vorn..wort.len() - hinten).unwrap_or(wort);
+            match kern.parse::<f64>() {
+                Ok(x) => aus.push(format!(
+                    "{}{}{}",
+                    wort.get(..vorn).unwrap_or_default(),
+                    zahl(um(x)),
+                    wort.get(wort.len() - hinten..).unwrap_or_default()
+                )),
+                Err(_) => aus.push(wort.to_owned()),
+            }
+            continue;
+        }
+        aus.push(wort.to_owned());
+    }
+    let mitte_neu = if aus.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", aus.join(" "))
+    };
+    let beschr = if beschreibung.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", beschreibung.trim_end())
+    };
+    let neu = format!("{vorn}{mitte_neu}{beschr}");
+    (neu != eintrag.trim_end()).then_some(neu)
 }
 
 /// Legt am Ende der Tabelle eine Zeile mit dem Namen `wunsch` an, wenn er frei und

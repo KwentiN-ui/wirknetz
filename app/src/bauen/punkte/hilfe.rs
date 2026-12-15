@@ -335,6 +335,7 @@ mod tests {
                 formel: None,
                 randbedingung_fuer: Vec::new(),
                 glied_von: None,
+                spalte: None,
             }),
             zellen: texte
                 .iter()

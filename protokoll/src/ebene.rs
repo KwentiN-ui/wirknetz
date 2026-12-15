@@ -1155,6 +1155,7 @@ mod tests {
                 formel: None,
                 randbedingung_fuer: Vec::new(),
                 glied_von: None,
+                spalte: None,
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -1390,6 +1391,7 @@ mod tests {
                 formel: None,
                 randbedingung_fuer: Vec::new(),
                 glied_von: None,
+                spalte: None,
             }],
         });
     }

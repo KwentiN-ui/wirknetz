@@ -600,6 +600,7 @@ fn zeichne<E: Ebene>(
                     formel,
                     randbedingung_fuer: crate::text::randbedingung_der_formel(netz, g),
                     glied_von: glied_von(netz, g),
+                    spalte: crate::text::spaltenauskunft(netz, g),
                     ..groesse_angaben(groesse, Herkunft::direkt(groesse.name()))
                 }),
                 zeilen: z,

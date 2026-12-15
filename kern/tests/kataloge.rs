@@ -391,19 +391,19 @@ fn zeile_in_einer_bedingung_bleibt() {
 #[test]
 fn zeile_entfernen_nimmt_den_kommentar_darueber_mit() {
     let text =
-        "\nvariants K: a [1] 0..\n  x: 1\n  # die zweite\n  y: 2\n\n  z: 3\n\npoint P: a = 1\n";
+        "\nvariants K: a [1] 0..\n  x: 1\n  # die zweite\n  y: 2\n\n  z: 3\n\npoint P: K = x\n";
     let mut q = Quelltext::lies(text);
     q.entferne_katalogzeile(None, "K", "y").unwrap();
     assert_eq!(
         q.schreibe(),
-        "\nvariants K: a [1] 0..\n  x: 1\n\n  z: 3\n\npoint P: a = 1\n"
+        "\nvariants K: a [1] 0..\n  x: 1\n\n  z: 3\n\npoint P: K = x\n"
     );
     rund(&q);
     // Die letzte Zeile des Stücks: Die Leerzeile davor steht danach hinter dem Katalog.
     q.entferne_katalogzeile(None, "K", "z").unwrap();
     assert_eq!(
         q.schreibe(),
-        "\nvariants K: a [1] 0..\n  x: 1\n\n\npoint P: a = 1\n"
+        "\nvariants K: a [1] 0..\n  x: 1\n\n\npoint P: K = x\n"
     );
     modell(&q);
     assert_eq!(
@@ -774,12 +774,20 @@ fn katalog_und_auswahl_als_entwurf() {
         ]
     );
     // Der Kopf erklärt die beiden Größen; ihre Zeilen `quantity` sind weg.
+    // Ihre Werte nimmt der Kopf mit: Der Punkt nennt sie nicht mehr.
+    let alt = geaendert(KRAN, &neu).0;
     assert_eq!(
-        geaendert(KRAN, &neu).0,
+        alt[..2],
         [
             "quantity R_zul  [N] 0..        \"Zulässige Radlast\"",
             "quantity D_R    [m] 0..                 \"Raddurchmesser\"",
         ]
+    );
+    assert_eq!(alt.len(), 3, "{alt:?}");
+    assert!(alt[2].starts_with("point Beispielkran"), "{}", alt[2]);
+    assert!(
+        !neu.lines()
+            .any(|z| z.starts_with("point") && z.contains("D_R"))
     );
     modell(&q);
     let platz = q

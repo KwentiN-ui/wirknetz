@@ -70,7 +70,20 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
         formel: None,
         randbedingung_fuer: Vec::new(),
         glied_von: None,
+        spalte: None,
     }
+}
+
+/// Die Variantentabelle, zu der die Größe als Spalte gehört.
+pub(crate) fn spaltenauskunft<E: Ebene>(
+    modell: &Modell<E>,
+    g: GroesseId<E>,
+) -> Option<protokoll::Spaltenauskunft> {
+    let (tabelle, art) = modell.spalte_von(g)?;
+    Some(protokoll::Spaltenauskunft {
+        tabelle: modell.auswahl(tabelle)?.name().to_owned(),
+        formel: art == wirknetz_kern::Zellenart::Formel,
+    })
 }
 
 /// Die Formel der Kurzform `quantity A [m^2] = Formel` einer Größe (rechte Seite), wie

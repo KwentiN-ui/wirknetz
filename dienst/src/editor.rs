@@ -524,6 +524,14 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
             "Declare the quantity in the table head, remove the `quantity` line"
         )
         .to_owned(),
+        Ersetzungsart::GliedEntfernen => t!(
+            format!("„{}“ entfernen", alt.trim().trim_matches(',').trim()),
+            format!("Remove “{}”", alt.trim().trim_matches(',').trim())
+        ),
+        Ersetzungsart::ZeileWaehlen => t!(
+            format!("Stattdessen die Zeile wählen: „{neu}“"),
+            format!("Pick the row instead: “{neu}”")
+        ),
         Ersetzungsart::GrenzenTauschen => t!(
             format!("Grenzen tauschen: „{neu}“"),
             format!("Swap the limits: “{neu}”")

@@ -971,6 +971,15 @@ impl<E: Ebene> Katalog<E> {
     }
 }
 
+/// Wie eine Größe Spalte einer Variantentabelle ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zellenart {
+    /// Alle Zellen sind Zahlen: Die gewählte Zeile legt die Größe fest.
+    Zahl,
+    /// Mindestens eine Zelle ist eine Formel: Die gewählte Zeile gibt eine Gleichung.
+    Formel,
+}
+
 /// Name des Blocks einer Katalogspalte: `Katalog (spalte)`. Kein gültiger Größenname und
 /// ohne Punkt, also nicht mit einem Pfad zu verwechseln.
 #[must_use]
@@ -4029,6 +4038,51 @@ impl<E: Ebene> Modell<E> {
             }
         }
         alle
+    }
+
+    /// Zu welcher Variantentabelle eine Größe als Spalte gehört, und ob die Spalte nur Zahlen
+    /// hat oder mindestens eine Formel. `None` für eine Größe, die keine Spalte ist. Gilt auch
+    /// für Größen in Teilen (`s1.E` gehört `s1.Werkstoff`).
+    #[must_use]
+    pub fn spalte_von(&self, groesse: GroesseId<E>) -> Option<(AuswahlId<E>, Zellenart)> {
+        let katalog = self
+            .kataloge
+            .iter()
+            .find(|k| k.spalten.iter().any(|(g, _)| *g == groesse))?;
+        let (_, block) = katalog.spalten.iter().find(|(g, _)| *g == groesse)?;
+        let art = match self.block(*block)?.inhalt() {
+            Inhalt::Katalogspalte { .. } => Zellenart::Zahl,
+            _ => Zellenart::Formel,
+        };
+        Some((katalog.auswahl, art))
+    }
+
+    /// Die Zeilen einer Zahlspalte, deren Zelle `wert` ist (in der Einheit der Größe, mit
+    /// der Toleranz von Rundungsfehlern). Leer für eine Größe, die keine Zahlspalte ist.
+    #[must_use]
+    pub fn zeilen_mit_wert(&self, groesse: GroesseId<E>, wert: f64) -> Vec<usize> {
+        let Some(katalog) = self
+            .kataloge
+            .iter()
+            .find(|k| k.spalten.iter().any(|(g, _)| *g == groesse))
+        else {
+            return Vec::new();
+        };
+        let Some((_, block)) = katalog.spalten.iter().find(|(g, _)| *g == groesse) else {
+            return Vec::new();
+        };
+        let Some(Inhalt::Katalogspalte { werte, .. }) = self.block(*block).map(Block::inhalt)
+        else {
+            return Vec::new();
+        };
+        werte
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| {
+                (**w - wert).abs() <= 1e-9 * wert.abs().max(w.abs()).max(f64::MIN_POSITIVE)
+            })
+            .map(|(i, _)| i)
+            .collect()
     }
 
     /// Der Katalog, zu dem ein Block als Spalte gehört.

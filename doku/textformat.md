@@ -454,6 +454,20 @@ variants Gewinde: d [mm], A_s [mm^2]
 
 Eine Frage wählt eine Zeile mit `known Werkstoff = S355`, ein Punkt mit `Werkstoff = S355`.
 
+**Spaltengrößen gehören der Tabelle.** Nur die Zeile wird von außen gewählt; die Werte der
+Spalten folgen aus ihr und sind nicht einzeln setzbar:
+
+- Ein Punkt, der eine Spaltengröße nennt (`point P: E = 200`), ist ein Lesefehler; die
+  Korrektur streicht das Glied. Ein Punktwert, der beim Verschieben einer Größe in einen Kopf
+  schon da war, wird dabei entfernt.
+- In einer Frage sind `range`, `optimize` und `uncertain` einer Spaltengröße nicht erlaubt.
+  `known E = 210` ist es bei einer Zahlspalte auch nicht: die Meldung nennt die Zeile, die
+  passt, und die Korrektur setzt `known Werkstoff = S235`. Eine Spalte mit Formelzellen darf
+  `known` sein; die gewählte Zeile wird dann rückwärts gelöst.
+- `find` und `goal` auf einer Spaltengröße sowie ihre Prüfungen bleiben erlaubt.
+- Die Auskunft zu einer Größe (`GroesseInfo.spalte`) nennt ihre Tabelle und ob die Spalte
+  Formeln enthält.
+
 Eine Zelle darf auch eine **Formel** über Größen des Modells sein, mit Funktionen von
 Skizzen und Verläufen. Dann gilt die Gleichung `Spalte = Zelle` der gewählten Zeile. Wählt
 die Frage die Zeile fest (`known` oder Punkt), gehört nur ihre Zelle zur Frage, ebenso

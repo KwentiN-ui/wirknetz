@@ -6,11 +6,9 @@ quantity B              [m] 0..                                      "Breite"
 quantity H              [m] 0..                                      "Höhe"
 quantity L              [m] 0..                                      "Länge"
 quantity I              [mm^4] 0..                                   "Flächenträgheitsmoment Querschnitt"
-
 quantity t_s            [mm] 0..                                     "Wandstärke"
 quantity Profil_Breite  [mm] 0..                                     "Profilbreite"
 quantity A              [m^2] 0.. = Querschnitt.area                 "Querschnittsfläche"
-
 quantity V_i            [m^3] 0..                                    "Innenvolumen"
 quantity Profil_Höhe    [mm] 0..                                     "Profilhöhe"
 block geschätzte_Steifigkeit:   c = 2*E*I/L^3
