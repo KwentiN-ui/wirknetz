@@ -90,6 +90,7 @@ fn bild_ohne_frage_traegt_kurzstatus_am_punkt() {
             frage: None,
             um: None,
             punkt: Some(PunktName::neu("AP2_Stufe1")),
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     assert!(bild.werte.is_none());
@@ -141,6 +142,7 @@ point A: k.c = 2[N/mm], k.x = 3[mm]
             frage: None,
             um: None,
             punkt: Some(PunktName::neu("")),
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let status = bild.am_punkt.unwrap();

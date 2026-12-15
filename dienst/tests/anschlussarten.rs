@@ -57,6 +57,7 @@ fn lage(wahl: Ebenenwahl) -> Ebenenlage {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     match bild.inhalt {

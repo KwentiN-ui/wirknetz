@@ -66,6 +66,9 @@ ul.vorschlagsliste { margin: 0; padding: 2px 0; list-style: none; }
 ul.vorschlagsliste li { padding: 0.15rem 0.45rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 ul.vorschlagsliste li.an { background: var(--akzent-leise); }
 .eigenschaft-feld.formel { grid-template-columns: 1fr; gap: 0.2rem; }
+.eigenschaft-feld.formel .formel-zeile { flex-wrap: wrap; }
+.eigenschaft-feld.formel .formel-zeile > .name { flex: none; max-width: 100%; overflow-wrap: anywhere; }
+.eigenschaft-feld.formel .formel-zeile > .formelfeld, .eigenschaft-feld.formel .formel-zeile > input { flex: 1 1 12rem; }
 
 /* Meldungen unten */
 ul.meldungen { list-style: none; margin: 0; padding: 0; }
@@ -214,3 +217,5 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .varianten.ziehen, .varianten.ziehen * { cursor: grabbing !important; user-select: none; }
 .variante-tabelle th.katalog-name { user-select: none; }
 .varianten-hilfe { margin-left: auto; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 1px solid var(--linie); color: var(--leise); font-size: 12px; cursor: help; }
+
+.eigenschaft-feld.formel > button.als-block { justify-self: start; }

@@ -214,26 +214,28 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
             e.prevent_default();
             let p = e.client_coordinates();
             let start = if feld == Feld::Unten { p.y } else { p.x };
-            zug.set(Some(Zug {
+            let z = Zug {
                 feld,
                 start,
                 groesse: f64::from(felder.peek().groesse(feld)),
-            }));
+            };
+            zug.set(Some(z));
+            crate::zug::folge(
+                move |x, y| {
+                    let jetzt = if z.feld == Feld::Unten { y } else { x };
+                    let neu = felder.peek().mit_groesse(z.feld, z.groesse(jetzt));
+                    if neu != *felder.peek() {
+                        felder.set(neu);
+                    }
+                },
+                move || zug.set(None),
+            );
         }
     };
     let ziehe = move |e: Event<PointerData>| {
         if let Some(f) = fenster {
             let p = e.client_coordinates();
             crate::bauen::bibliothek::bewegt(f, p.x, p.y);
-        }
-        let Some(z) = *zug.peek() else {
-            return;
-        };
-        let p = e.client_coordinates();
-        let jetzt = if z.feld == Feld::Unten { p.y } else { p.x };
-        let neu = felder.peek().mit_groesse(z.feld, z.groesse(jetzt));
-        if neu != *felder.peek() {
-            felder.set(neu);
         }
     };
     let klasse_flaeche = if zug().is_some() {
@@ -251,7 +253,6 @@ pub fn Werkbank(props: WerkbankProps) -> Element {
                 }
             },
             onpointerleave: move |_| {
-                zug.set(None);
                 if let Some(f) = fenster {
                     crate::bauen::bibliothek::ende(f);
                 }

@@ -76,6 +76,7 @@ mod ebene;
 mod entwurf;
 mod formel;
 mod frage;
+mod gruppe;
 mod katalog;
 mod metadaten;
 mod punkte;
@@ -418,6 +419,23 @@ pub enum Aenderungsfehler {
         /// Die Zeile.
         zeile: String,
     },
+    /// Das Element an diesem Platz ist kein Block mit mehreren Zeilen
+    /// ([`crate::gruppe`]), oder er hat keine Zeile mit dieser Nummer.
+    KeineGruppenzeile {
+        /// Name der Gruppe; leer, wenn dort keine Gruppe steht.
+        gruppe: String,
+        /// Die Nummer der Zeile, ab 0.
+        nummer: usize,
+    },
+    /// Der Inhalt einer Zeile eines Blocks ist leer.
+    LeereGruppenzeile,
+    /// Dieses Element lässt sich nicht in einen Block mit mehreren Zeilen zusammenfassen:
+    /// `cases`, `steps`, `curve`, die Kurzform `quantity A = Formel` und alles, was kein
+    /// einzelner Block ist.
+    NichtZusammenfassbar {
+        /// Name des Elements.
+        name: String,
+    },
     /// Größe oder Block lassen sich nicht zwischen der Kurzform `quantity A [m^2] =
     /// Formel` und dem Block `block A: A = Formel` umwandeln.
     NichtUmwandelbar {
@@ -709,6 +727,26 @@ impl fmt::Display for Aenderungsfehler {
                     "\"{auswahl}\" has no row \"{zeile}\""
                 )
             }
+            Self::KeineGruppenzeile { gruppe, nummer } if gruppe.is_empty() => schreibe!(
+                f,
+                "hier steht kein Block mit mehreren Zeilen (Zeile {nummer})",
+                "there is no block with several lines here (line {nummer})"
+            ),
+            Self::KeineGruppenzeile { gruppe, nummer } => schreibe!(
+                f,
+                "der Block \"{gruppe}\" hat keine Zeile {nummer}",
+                "the block \"{gruppe}\" has no line {nummer}"
+            ),
+            Self::LeereGruppenzeile => schreibe!(
+                f,
+                "der Inhalt der Zeile ist leer",
+                "the content of the line is empty"
+            ),
+            Self::NichtZusammenfassbar { name } => schreibe!(
+                f,
+                "\"{name}\" lässt sich nicht in einen Block mit mehreren Zeilen fassen",
+                "\"{name}\" cannot be put into a block with several lines"
+            ),
             Self::NichtUmwandelbar { name } => {
                 schreibe!(
                     f,
@@ -919,6 +957,47 @@ fn gehoert_zu(kopf: &str, wort: &str) -> bool {
     }
 }
 
+/// Die Zeile ohne Kommentar und ohne Anhang (`@ x, y {…}`) hinter dem Kopf.
+fn kopf_ohne_anhang(zeile: &str) -> &str {
+    crate::metadaten::teile(zeile)
+        .into_iter()
+        .next()
+        .map_or("", |t| t.kopf)
+}
+
+/// Die Zahl der Zeichen Leerraum am Anfang einer Zeile.
+fn einzug_von(zeile: &str) -> usize {
+    zeile.len() - zeile.trim_start().len()
+}
+
+/// Ob `rest` hinter `block` der Kopf eines Blocks mit mehreren Zeilen sein kann: ein Name
+/// und ein Doppelpunkt, sonst nichts.
+pub(crate) fn ist_gruppenkopf(rest: &str) -> bool {
+    let rest = rest.trim();
+    rest.strip_suffix(':').is_some_and(|n| !n.trim().is_empty())
+}
+
+/// Bis wohin (ausschließlich) die Zeilen unter dem Kopf `zeilen[kopf]` zur Gruppe gehören:
+/// die tiefer eingerückten, auch über Kommentare und Leerzeilen hinweg, aber nicht über die
+/// letzte hinaus. `kopf + 1` ohne Folgezeile.
+fn ende_der_gruppe(zeilen: &[Rohzeile<'_>], naechste: usize) -> usize {
+    let einzug = naechste
+        .checked_sub(1)
+        .and_then(|k| zeilen.get(k))
+        .map_or(0, |z| einzug_von(z.ganz));
+    let mut bis = naechste;
+    for (k, z) in zeilen.iter().enumerate().skip(naechste) {
+        if z.inhalt.is_empty() {
+            continue;
+        }
+        if einzug_von(z.ganz) <= einzug {
+            break;
+        }
+        bis = k + 1;
+    }
+    bis
+}
+
 /// Teilt Zeilen in Stücke. `component` ist der Baustein, in dem die erste Zeile steht.
 #[expect(clippy::too_many_lines, reason = "eine Schleife über die Zeilenarten")]
 fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck> {
@@ -985,6 +1064,15 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
                     break;
                 }
             }
+            for dazu in zeilen.get(i..bis).unwrap_or_default() {
+                text.push_str(dazu.ganz);
+            }
+            i = bis;
+        }
+        // `block Name:` ohne Inhalt nimmt die tiefer eingerückten Zeilen darunter mit, auch
+        // über Kommentare und Leerzeilen hinweg, aber nicht über die letzte hinaus.
+        if wort == "block" && ist_gruppenkopf(erstes_wort(kopf_ohne_anhang(zeile.ganz)).1) {
+            let bis = ende_der_gruppe(zeilen, i);
             for dazu in zeilen.get(i..bis).unwrap_or_default() {
                 text.push_str(dazu.ganz);
             }

@@ -3,16 +3,17 @@
 //! steht, rechnet das Bild. Ereignisse hängen nicht an den Formen: Treffer prüft
 //! [`super::treffer`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
 use protokoll::{
-    AuswahlInfo, BlockForm, BlockInfo, Ebenenelement, Elementwert, GroesseInfo, Kasten, Laufrolle,
-    Symbolbild, Symbolform, Symboltextstueck, Teilanschluss, Teilnachweise, Verwendungswerte,
-    WerkzeugInfo, Zustand, zeichen_in,
+    AuswahlInfo, BlockForm, BlockInfo, Blockzeile, Ebenenelement, Elementwert, GroesseInfo, Kasten,
+    Laufrolle, Symbolbild, Symbolform, Symboltextstueck, Teilanschluss, Teilnachweise,
+    Verwendungswerte, WerkzeugInfo, Zustand, zeichen_in,
 };
+use protokoll::{GRUPPE_KOPF, GRUPPE_ZEILE};
 
 use super::Bildlage;
 use super::geometrie::{kurz_auf, mitte, punkt};
@@ -22,6 +23,17 @@ use crate::zeiger::Lagepunkt;
 const KATALOG_ZEILE: f64 = 15.0;
 /// Längste Beschriftung eines Katalogs in Zeichen.
 const BESCHRIFTUNG: usize = 18;
+
+/// Wie die Zeilen eines Blocks mit mehreren Zeilen gerade dastehen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Zeilenzustand {
+    /// Zeilen, die die gewählte oder überfahrene Größe nennt: betont.
+    pub betont: BTreeSet<usize>,
+    /// Gewählte Zeilen.
+    pub gewaehlt: BTreeSet<usize>,
+    /// Eingeklappt: nur der Kopf mit der Zahl der Gleichungen.
+    pub zu: bool,
+}
 
 /// Ein geteilter Wert, gleich, wenn es derselbe ist (für Eigenschaften von Bauteilen, die
 /// sonst bei jedem Zeichnen tief verglichen würden).
@@ -350,6 +362,7 @@ pub fn teilmarke(nachweise: usize, am_punkt: Option<&Teilnachweise>) -> Option<(
 fn artklasse(element: &Ebenenelement) -> &'static str {
     match element {
         Ebenenelement::Groesse(_) => "groesse",
+        Ebenenelement::Block(b) if b.ist_gruppe() => "block gruppe",
         Ebenenelement::Block(b) if b.form == BlockForm::Ungleichung => "block nachweis",
         Ebenenelement::Block(_) => "block",
         Ebenenelement::Auswahl(_) => "auswahl",
@@ -365,6 +378,9 @@ pub fn Knotenbild(
     nr: usize,
     zustand: Knotenzustand,
     #[props(default)] wert: Option<Knotenwert>,
+    /// Bei einem Block mit mehreren Zeilen: welche Zeilen betont und gewählt sind.
+    #[props(default)]
+    zeilen: Zeilenzustand,
     /// Wählt eine Größe in einem Teil (Klick auf ihre Rolle unter dem Teil).
     #[props(default)]
     wahl: Option<Callback<protokoll::GroesseName>>,
@@ -413,6 +429,7 @@ pub fn Knotenbild(
     }
     let form = match &knoten.element {
         Ebenenelement::Groesse(g) => groesse(g, k, zustand.bearbeitbar),
+        Ebenenelement::Block(b) if b.ist_gruppe() => gruppe(b, k, &zeilen),
         Ebenenelement::Block(b) => block(b, k),
         Ebenenelement::Auswahl(a) => auswahl(a, k),
         Ebenenelement::Werkzeug(w) => werkzeug(w, k),
@@ -690,6 +707,105 @@ fn block(b: &BlockInfo, k: Kasten) -> Element {
         {blockform(b.form, m, h, halbe_hoehe(&k))}
         text { x: m.x, y: m.y + 4.0, text_anchor: "middle", {kurz_auf(&name, zeichen_in(2.0 * h))} }
     }
+}
+
+/// Ein Block mit mehreren Zeilen: Kopf mit Dreieck und Name, darunter je Zeile der Name klein
+/// und die Formel; eingeklappt nur „n Gleichungen“. Die Zeilen tragen ihre Formel und die
+/// Beschreibungen ihrer Größen als Hinweis.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Geometrie: Kasten, Zustand, Zeile, Höhe"
+)]
+fn gruppe(b: &BlockInfo, k: Kasten, z: &Zeilenzustand) -> Element {
+    let name = b.name.to_string();
+    let zeichen = zeichen_in(k.breite - 12.0);
+    let dreieck = if z.zu {
+        format!(
+            "{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
+            k.x + 8.0,
+            k.y + 8.0,
+            k.x + 8.0,
+            k.y + 18.0,
+            k.x + 15.0,
+            k.y + 13.0
+        )
+    } else {
+        format!(
+            "{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
+            k.x + 7.0,
+            k.y + 9.0,
+            k.x + 17.0,
+            k.y + 9.0,
+            k.x + 12.0,
+            k.y + 16.0
+        )
+    };
+    let n = b.zeilen.len();
+    let zeilen: Vec<Element> = if z.zu {
+        vec![rsx! {
+            text { class: "zeilenzahl", x: k.x + 10.0, y: k.y + GRUPPE_KOPF + 12.0,
+                {t!(format!("{n} Gleichungen"), format!("{n} equations"))}
+            }
+        }]
+    } else {
+        b.zeilen
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let y = k.y + GRUPPE_KOPF + GRUPPE_ZEILE * f64::from(u32::try_from(i).unwrap_or(0));
+                let mut klasse = String::from("zeilenhg");
+                if z.betont.contains(&i) {
+                    klasse.push_str(" betont");
+                }
+                if z.gewaehlt.contains(&i) {
+                    klasse.push_str(" gewaehlt");
+                }
+                let vorn = r.name.as_ref().map(|n| format!("{n}: ")).unwrap_or_default();
+                let text = kurz_auf(&format!("{vorn}{}", r.formel), zeichen);
+                let hinweis = zeilenhinweis(r);
+                rsx! {
+                    g { class: "zeile",
+                        rect { class: klasse, x: k.x + 3.0, y: y, width: k.breite - 6.0, height: GRUPPE_ZEILE }
+                        if r.name.is_some() {
+                            text { class: "zeilenname", x: k.x + 10.0, y: y + 12.0,
+                                title { "{hinweis}" }
+                                tspan { class: "zeilenname", "{vorn}" }
+                                tspan { {kurz_auf(&r.formel, zeichen.saturating_sub(vorn.chars().count()))} }
+                            }
+                        } else {
+                            text { x: k.x + 10.0, y: y + 12.0,
+                                title { "{hinweis}" }
+                                "{text}"
+                            }
+                        }
+                    }
+                }
+            })
+            .collect()
+    };
+    rsx! {
+        rect { class: "gruppenrahmen", x: k.x, y: k.y, width: k.breite, height: k.hoehe, rx: 3 }
+        line { class: "gruppenkopf", x1: k.x, y1: k.y + GRUPPE_KOPF, x2: k.x + k.breite, y2: k.y + GRUPPE_KOPF }
+        polygon { class: "gruppendreieck", points: dreieck }
+        text { class: "gruppenname", x: k.x + 24.0, y: k.y + 17.0,
+            {kurz_auf(&name, zeichen.saturating_sub(3))}
+        }
+        {zeilen.into_iter()}
+    }
+}
+
+/// Hinweis zu einer Zeile: ihre Formel und zu jedem Formelzeichen die Beschreibung der Größe.
+fn zeilenhinweis(r: &Blockzeile) -> String {
+    let mut s = r.formel.clone();
+    for g in &r.groessen {
+        s.push('\n');
+        s.push_str(g.name.als_str());
+        if !g.beschreibung.is_empty() {
+            s.push_str(": ");
+            s.push_str(&g.beschreibung);
+        }
+    }
+    s
 }
 
 /// Halbe Höhe der Form eines Blocks im Kasten `k`: mindestens 14, mit vielen Linien (der
