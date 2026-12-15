@@ -86,6 +86,11 @@ pub enum Vorschlagsort {
     Punkte,
     /// Im Abschnitt `question` hinter `goal` und der Größe: `min`, `max`.
     Richtung,
+    /// In einem Block `{ … }` am Ende einer Kopfzeile ([`crate::metadaten`]) an der Stelle
+    /// eines Schlüssels: die bekannten Schlüssel.
+    MetadatenSchluessel,
+    /// In einem Block `{ … }` hinter `schluessel:`: die Werte, die der Schlüssel annimmt.
+    MetadatenWerte,
 }
 
 /// Was ein Vorschlag ist.
@@ -924,6 +929,55 @@ impl Verzeichnis {
             .collect()
     }
 
+    /// Ob der Ort in einem Block `{ … }` am Ende einer Kopfzeile liegt, genau eine Ebene
+    /// tief; gibt den Teil der Zeile vor dem Ort seit dem letzten `{` oder `;`. `vor` ist
+    /// die Zeile `nummer` bis zum Ort.
+    fn im_anhang(&self, nummer: usize, vor: &str) -> Option<String> {
+        use crate::metadaten::{anhangsanfang, tiefe_nach};
+        let mut tiefe = 0_usize;
+        let mut kopf = None;
+        // Zurück zur Kopfzeile des Anhangs, nicht über eine Leerzeile.
+        for l in (nummer.saturating_sub(100).max(1)..=nummer).rev() {
+            let text = if l == nummer { vor } else { self.zeile(l)? };
+            if l != nummer && text.trim().is_empty() {
+                return None;
+            }
+            if anhangsanfang(ohne_kommentar(text)).is_some() {
+                kopf = Some(l);
+                break;
+            }
+        }
+        let kopf = kopf?;
+        for l in kopf..=nummer {
+            let text = if l == nummer { vor } else { self.zeile(l)? };
+            let inhalt = ohne_kommentar(text);
+            let ab = if l == kopf {
+                anhangsanfang(inhalt).unwrap_or(0)
+            } else {
+                0
+            };
+            tiefe = tiefe_nach(inhalt.get(ab..).unwrap_or_default(), tiefe);
+        }
+        if tiefe != 1 {
+            return None;
+        }
+        // Der Teil seit dem letzten `{` oder `;` außerhalb von Anführungszeichen.
+        let mut in_text = false;
+        let mut start = 0;
+        for (i, z) in vor.char_indices() {
+            match z {
+                '"' => in_text = !in_text,
+                '{' | ';' if !in_text => start = i + 1,
+                _ => {}
+            }
+        }
+        // Ohne `{` in dieser Zeile gilt nur eine Fortsetzungszeile.
+        if kopf == nummer && !vor.contains('{') {
+            return None;
+        }
+        Some(vor.get(start..).unwrap_or_default().to_owned())
+    }
+
     /// Die Vorschläge an einem Ort der gelesenen Datei, siehe [`crate::vorschlag`].
     /// `quelle` nennt die Dateien für `import`.
     #[must_use]
@@ -956,6 +1010,45 @@ impl Verzeichnis {
             return nichts;
         }
         let in_text = vor.matches('"').count() % 2 == 1;
+        if let Some(segment) = self.im_anhang(ort.zeile, vor) {
+            let anfang_glied = vor
+                .char_indices()
+                .rev()
+                .take_while(|(_, z)| ist_wortzeichen(*z))
+                .last()
+                .map_or(vor.len(), |(i, _)| i);
+            let laenge = vor.get(anfang_glied..).map_or(0, |g| g.chars().count());
+            let ersetzt = stelle(ort.spalte - laenge, laenge);
+            if in_text {
+                return nichts;
+            }
+            let (ort_art, liste) = match segment.split_once(':') {
+                Some((schluessel, _)) => (
+                    Vorschlagsort::MetadatenWerte,
+                    crate::metadaten::BEKANNTE
+                        .iter()
+                        .find(|(k, _)| *k == schluessel.trim())
+                        .map(|(_, werte)| *werte)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w))
+                        .collect(),
+                ),
+                None => (
+                    Vorschlagsort::MetadatenSchluessel,
+                    crate::metadaten::BEKANNTE
+                        .iter()
+                        .map(|(k, _)| Vorschlag::wort(Vorschlagsart::Wort, k))
+                        .collect(),
+                ),
+            };
+            return Vorschlaege {
+                ort: ort_art,
+                ersetzt,
+                liste,
+                signatur: None,
+            };
+        }
         // Das angefangene Wort: bei einem Pfad die Glieder davor und das letzte Glied.
         let anfang = vor
             .char_indices()
