@@ -928,3 +928,5 @@ ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
 .tabellenkarte-werte td.spaltenname { max-width: 8.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabellenkarte-werte td label.kreuz { font-size: 11px; }
 .tabellenkarte-formel { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.35rem; }
+.tabellenkarte-formel label.kreuz { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 12px; }
+.tabellenkarte-werte td label.kreuz .gesucht-zeichen { font-weight: 700; color: var(--warnung); }

@@ -941,6 +941,23 @@ fn Zeilenwahl(
     }
 }
 
+/// Schaltet die Rolle „bekannt“ einer Formelspalte in der Frage: an nimmt sie ohne Wert auf
+/// (`known A = …`, Wert folgt im Feld), aus nimmt sie wieder heraus.
+fn formel_bekannt_schalten(s: &mut Fragestand, g: &protokoll::GroesseName, an: bool) {
+    if an {
+        s.nimm_auf(g.clone(), protokoll::Rolle::Bekannt(String::new()));
+    } else {
+        s.entferne(g);
+    }
+}
+
+/// Setzt den Wert einer bekannten Formelspalte.
+fn formel_wert_setzen(s: &mut Fragestand, g: &protokoll::GroesseName, wert: &str) {
+    if let Some(e) = s.frage.groessen.iter_mut().find(|e| &e.groesse == g) {
+        e.rolle = protokoll::Rolle::Bekannt(wert.to_owned());
+    }
+}
+
 /// Rolle „bekannt“ einer Formelspalte der gewählten Zeile: Die Formel ist eine Beziehung,
 /// ihr Wert darf bekannt sein (dann wird rückwärts gerechnet, was sie braucht).
 #[component]
@@ -958,11 +975,8 @@ fn Formelbekannt(g: String, wert: Option<String>, eingaben: Vec<String>) -> Elem
                         let name = name.clone();
                         move |e: FormEvent| {
                             let n = name.clone();
-                            if e.checked() {
-                                lage.aendere(move |s| s.nimm_auf(n, protokoll::Rolle::Bekannt(String::new())));
-                            } else {
-                                lage.aendere(move |s| s.entferne(&n));
-                            }
+                            let an = e.checked();
+                            lage.aendere(move |s| formel_bekannt_schalten(s, &n, an));
                         }
                     },
                 }
@@ -976,11 +990,7 @@ fn Formelbekannt(g: String, wert: Option<String>, eingaben: Vec<String>) -> Elem
                         move |()| {
                             let neu = text.peek().trim().to_owned();
                             let n = name.clone();
-                            lage.aendere(move |s| {
-                                if let Some(e) = s.frage.groessen.iter_mut().find(|e| e.groesse == n) {
-                                    e.rolle = protokoll::Rolle::Bekannt(neu);
-                                }
-                            });
+                            lage.aendere(move |s| formel_wert_setzen(s, &n, &neu));
                         }
                     },
                 }
@@ -1127,7 +1137,7 @@ fn Wertetabelle(
                                         }
                                     },
                                 }
-                                {t!("gesucht", "sought")}
+                                span { class: "gesucht-zeichen", "?" }
                             }
                         }
                     }
@@ -1228,5 +1238,24 @@ mod tests {
         assert_eq!(weg(&stand), ["b", "h"]);
         mit_achse(&mut stand.frage, &AuswahlName::neu("Form"), false, None);
         assert!(weg(&stand).is_empty(), "unter einer Achse sind alle da");
+    }
+
+    /// Eine Formelspalte „bekannt“ steht als `known A = …` in der Frage und geht beim
+    /// Zurückschalten wieder heraus; der Wert bleibt beim Setzen.
+    #[test]
+    fn formelspalte_bekannt_schreibt_in_die_frage_und_geht_zurueck() {
+        let mut stand = Fragestand::leer(protokoll::ModellName::neu("m"));
+        let a = protokoll::GroesseName::neu("A");
+        formel_bekannt_schalten(&mut stand, &a, true);
+        formel_wert_setzen(&mut stand, &a, "500e-6");
+        assert_eq!(
+            stand.frage.groessen,
+            [protokoll::Eintrag {
+                groesse: a.clone(),
+                rolle: protokoll::Rolle::Bekannt("500e-6".to_owned())
+            }]
+        );
+        formel_bekannt_schalten(&mut stand, &a, false);
+        assert!(stand.frage.groessen.is_empty());
     }
 }

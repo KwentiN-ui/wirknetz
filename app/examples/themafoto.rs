@@ -28,9 +28,13 @@ fn main() {
         std::process::exit(2);
     };
     let start = Startziel::aus_argument(datei, true);
+    let hoehe: f64 = std::env::var("THEMAFOTO_HOEHE")
+        .ok()
+        .and_then(|h| h.parse().ok())
+        .unwrap_or(1000.0);
     let fenster = WindowBuilder::new()
         .with_title("wirknetz Themafoto")
-        .with_inner_size(LogicalSize::new(1600.0, 1000.0));
+        .with_inner_size(LogicalSize::new(1600.0, hoehe));
     dioxus::LaunchBuilder::desktop()
         .with_cfg(Config::new().with_window(fenster).with_menu(None))
         .with_context(Start(Some(start)))

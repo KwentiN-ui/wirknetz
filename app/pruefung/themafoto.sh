@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Bildschirmfotos der Hauptansichten hell und dunkel, für Kontrast- und Vorher/Nachher-
 # Vergleiche. Braucht Xvfb und ImageMagick. Aufruf aus dem Arbeitsbereich:
+#   (THEMAFOTO_HOEHE=1500 macht das Fenster höher)
 #   THEMAFOTO_SKIZZE=Rohr THEMAFOTO_VERLAUF=L app/pruefung/themafoto.sh modelle/kragarm_formen.wn <ordner>
 # schreibt <ordner>/<thema>_<ansicht>.png (ebene, code, skizze, fragen, verlauf).
 set -u
@@ -9,7 +10,7 @@ mkdir -p "$ziel"
 cargo build -q --release -p app --example themafoto || exit 2
 bin=target/release/examples/themafoto
 anzeige=:96
-Xvfb $anzeige -screen 0 1600x1000x24 >/dev/null 2>&1 &
+Xvfb $anzeige -screen 0 1600x${THEMAFOTO_HOEHE:-1000}x24 >/dev/null 2>&1 &
 xvfb=$!
 trap 'kill $xvfb 2>/dev/null' EXIT
 export DISPLAY=$anzeige WEBKIT_DISABLE_COMPOSITING_MODE=1
