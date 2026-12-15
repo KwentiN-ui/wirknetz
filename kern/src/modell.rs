@@ -947,9 +947,47 @@ pub struct Katalog<E: Ebene = Modellebene> {
     spalten: Vec<(GroesseId<E>, BlockId<E>)>,
     /// Je Spalte die Einheit im Kopf (`Re [MPa]`), wie sie dasteht; `None` ohne.
     einheiten: Vec<Option<Arc<str>>>,
+    /// Je Spalte die Streuung ihrer Zellen (`210±5`), eine je Zeile; leer ohne Streuung.
+    streuungen: Vec<Vec<Option<Streuart>>>,
+}
+
+/// Die Streuung einer Zelle einer Zahlspalte: `210±5` oder `210±2%`. Die Abweichung steht
+/// in der Einheit der Spaltengröße.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Streuart {
+    /// Eine feste Abweichung nach oben und unten.
+    Absolut(f64),
+    /// Eine Abweichung in Prozent vom Wert der Zelle.
+    Prozent(f64),
+}
+
+impl Streuart {
+    /// Die Abweichung zum Wert `wert` (immer nicht negativ).
+    #[must_use]
+    pub fn abweichung(self, wert: f64) -> f64 {
+        match self {
+            Self::Absolut(d) => d,
+            Self::Prozent(p) => (wert * p / 100.0).abs(),
+        }
+    }
 }
 
 impl<E: Ebene> Katalog<E> {
+    /// Die Streuung der Zelle der Spalte `spalte` in Zeile `zeile`; `None` ohne.
+    #[must_use]
+    pub fn streuung(&self, spalte: usize, zeile: usize) -> Option<Streuart> {
+        self.streuungen.get(spalte)?.get(zeile).copied().flatten()
+    }
+
+    /// Die Spanne `wert ± Abweichung` der Zelle in Zeile `zeile` der Spalte der Größe
+    /// `groesse` bei dem Nennwert `wert`; `None` ohne Streuung.
+    #[must_use]
+    pub fn spanne(&self, groesse: GroesseId<E>, zeile: usize, wert: f64) -> Option<(f64, f64)> {
+        let spalte = self.spalten.iter().position(|(g, _)| *g == groesse)?;
+        let d = self.streuung(spalte, zeile)?.abweichung(wert);
+        Some((wert - d, wert + d))
+    }
+
     /// Die Auswahl des Katalogs; ihr Name ist der Name des Katalogs.
     #[must_use]
     pub fn auswahl(&self) -> AuswahlId<E> {
@@ -2528,6 +2566,7 @@ impl ModellBauer {
                     auswahl,
                     spalten,
                     einheiten: katalog.einheiten.clone(),
+                    streuungen: katalog.streuungen.clone(),
                 });
             }
         }
@@ -3104,7 +3143,66 @@ impl ModellBauer {
             auswahl,
             spalten: eintraege,
             einheiten,
+            streuungen: Vec::new(),
         });
+        Ok(())
+    }
+
+    /// Setzt die Streuung der Zellen der Spalte `groesse` der Tabelle `auswahl`, eine
+    /// Angabe je Zeile. Nur eine Spalte aus Zahlen kann streuen.
+    ///
+    /// # Errors
+    /// [`ModellFehler`] für eine fremde Auswahl oder Größe, eine Spalte mit Formeln, eine
+    /// falsche Zeilenzahl oder eine Abweichung, die nicht endlich und nicht negativ ist.
+    pub fn katalog_streuung(
+        &mut self,
+        auswahl: AuswahlId,
+        groesse: GroesseId,
+        streuung: Vec<Option<Streuart>>,
+    ) -> Result<(), ModellFehler> {
+        let nummer = self
+            .modell
+            .kataloge
+            .iter()
+            .position(|k| k.auswahl == auswahl)
+            .ok_or(ModellFehler::FremdeAuswahl { auswahl })?;
+        let zeilen = self
+            .modell
+            .auswahlen
+            .get(auswahl)
+            .map_or(0, |a| a.zeilen.len());
+        let ok = |a: &Option<Streuart>| match a {
+            None => true,
+            Some(Streuart::Absolut(d) | Streuart::Prozent(d)) => d.is_finite() && *d >= 0.0,
+        };
+        let eintrag = self
+            .modell
+            .kataloge
+            .get(nummer)
+            .ok_or(ModellFehler::FremdeAuswahl { auswahl })?;
+        let spalte = eintrag
+            .spalten
+            .iter()
+            .position(|(g, _)| *g == groesse)
+            .ok_or(ModellFehler::FremdeKennung { groesse })?;
+        let zahlen = eintrag.spalten.get(spalte).is_some_and(|(_, block)| {
+            matches!(
+                self.modell.block(*block).map(Block::inhalt),
+                Some(Inhalt::Katalogspalte { .. })
+            )
+        });
+        if !zahlen || streuung.len() != zeilen || !streuung.iter().all(ok) {
+            return Err(ModellFehler::NichtEndlich);
+        }
+        let katalog = self
+            .modell
+            .kataloge
+            .get_mut(nummer)
+            .ok_or(ModellFehler::FremdeAuswahl { auswahl })?;
+        katalog.streuungen.resize(katalog.spalten.len(), Vec::new());
+        if let Some(platz) = katalog.streuungen.get_mut(spalte) {
+            *platz = streuung;
+        }
         Ok(())
     }
 

@@ -183,8 +183,8 @@ use crate::frage::{FragenFehler, RohFrage, lies_fragen};
 use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId};
 use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
-    Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Wertemenge,
-    Zeilenwahl, Zelle,
+    Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Streuart,
+    Wertemenge, Zeilenwahl, Zelle,
 };
 use crate::symbol::{Fundstelle, SymbolFehler, lies_symbol};
 use crate::textstelle::{
@@ -280,6 +280,23 @@ pub enum LeseUrsache {
         groesse: String,
         /// Der Skizzenplatz.
         platz: String,
+    },
+    /// Die Abweichung einer streuenden Zelle (`210±5`) ist negativ.
+    StreuungNegativ {
+        /// Die Zelle.
+        zelle: String,
+    },
+    /// Hinter einer Formel steht `±`: Nur eine Zahl kann streuen.
+    StreuungInFormelzelle {
+        /// Die Zelle.
+        zelle: String,
+    },
+    /// Eine Spalte, in der eine andere Zelle eine Formel ist, hat eine streuende Zelle.
+    StreuungInFormelspalte {
+        /// Die Zelle.
+        zelle: String,
+        /// Die Spaltengröße.
+        groesse: String,
     },
     /// Nach `=` in einer `quantity`-Zeile steht keine Formel.
     FormelFehlt,
@@ -569,6 +586,9 @@ impl LeseUrsache {
             | Self::SkizzenplatzNameBelegt { .. }
             | Self::ZelleOhneSkizze { .. }
             | Self::SkizzenpunktFehlt { .. }
+            | Self::StreuungNegativ { .. }
+            | Self::StreuungInFormelzelle { .. }
+            | Self::StreuungInFormelspalte { .. }
             | Self::FormelFehlt
             | Self::UnerwarteterText { .. }
             | Self::DoppelpunktFehlt
@@ -765,6 +785,25 @@ impl fmt::Display for LeseUrsache {
                 "the sketch \"{skizze}\" has no \"{groesse}\" that the formula over the \
                  sketch slot \"{platz}\" needs; every sketch of the column needs it under the \
                  same name"
+            ),
+            Self::StreuungNegativ { zelle } => schreibe!(
+                f,
+                "die Abweichung in \"{zelle}\" ist negativ; hinter `±` steht eine Abweichung \
+                 ohne Vorzeichen, die nach oben und unten gilt",
+                "the deviation in \"{zelle}\" is negative; `±` takes a deviation without a sign \
+                 that applies upwards and downwards"
+            ),
+            Self::StreuungInFormelzelle { zelle } => schreibe!(
+                f,
+                "\"{zelle}\" streut nicht: Nur eine Zahl kann mit `±` streuen, keine Formel",
+                "\"{zelle}\" cannot scatter: only a number can take `±`, not a formula"
+            ),
+            Self::StreuungInFormelspalte { zelle, groesse } => schreibe!(
+                f,
+                "\"{zelle}\" streut, aber die Spalte \"{groesse}\" hat auch Formeln; nur eine \
+                 Spalte aus Zahlen kann streuen",
+                "\"{zelle}\" scatters, but the column \"{groesse}\" also has formulas; only a \
+                 column of numbers can scatter"
             ),
             Self::FormelFehlt => schreibe!(
                 f,
@@ -965,6 +1004,9 @@ impl Error for LeseFehler {
             | LeseUrsache::SkizzenplatzNameBelegt { .. }
             | LeseUrsache::ZelleOhneSkizze { .. }
             | LeseUrsache::SkizzenpunktFehlt { .. }
+            | LeseUrsache::StreuungNegativ { .. }
+            | LeseUrsache::StreuungInFormelzelle { .. }
+            | LeseUrsache::StreuungInFormelspalte { .. }
             | LeseUrsache::FormelFehlt
             | LeseUrsache::UnerwarteterText { .. }
             | LeseUrsache::DoppelpunktFehlt
@@ -2651,6 +2693,9 @@ struct Kopfspalte<'a> {
 enum Zellwert<'a> {
     /// Eine Zahl in der Einheit der Spaltengröße, und wie sie dasteht.
     Zahl(f64, &'a str),
+    /// Eine streuende Zahl `210±5` oder `210±2%`: der Wert in der Einheit der Spaltengröße,
+    /// seine Streuung und der Teil vor dem `±`, wie er dasteht.
+    Streuend(f64, Streuart, &'a str),
     /// Eine Formel über Größen des Modells, wie sie dasteht; sie wird gelesen, wenn alle
     /// Größen (auch die der Teile) angelegt sind.
     Formel(&'a str),
@@ -2694,6 +2739,9 @@ fn lies_zelle<'a>(
             },
         )
     };
+    if let Some((links, rechts, plusminus)) = trenne_streuung(text) {
+        return lies_streuzelle(text, (links, rechts), plusminus, spalte, bauer);
+    }
     let (zahl, einheit) = crate::wertangabe::teile(text);
     let x = match stuetzwert(zahl, Seite::Rechts) {
         Ok(x) => x,
@@ -2706,6 +2754,97 @@ fn lies_zelle<'a>(
             .map_err(wertfehler),
         None => Ok(Zellwert::Zahl(x, text)),
     }
+}
+
+/// Teilt eine Zelle `210±5` (tippbar `210+-5`) in den Wert vor und die Abweichung nach dem
+/// Zeichen; dazu, ob es das Zeichen `±` war (nur dann kann es nichts anderes sein als eine
+/// Streuung; `+-` kann auch eine Formel wie `a+-b` sein).
+fn trenne_streuung(text: &str) -> Option<(&str, &str, bool)> {
+    if let Some(i) = text.find('±') {
+        return Some((text[..i].trim(), text[i + '±'.len_utf8()..].trim(), true));
+    }
+    let i = text.find("+-")?;
+    Some((text[..i].trim(), text[i + 2..].trim(), false))
+}
+
+/// Liest eine Zelle `Wert±Abweichung` oder `Wert±Prozent%` einer Zahlspalte: Die Abweichung
+/// steht in der Einheit des Werts (sonst der des Kopfs) und ist nicht negativ.
+fn lies_streuzelle<'a>(
+    text: &'a str,
+    (links, rechts): (&'a str, &'a str),
+    plusminus: bool,
+    spalte: &Kopfspalte<'_>,
+    bauer: &ModellBauer,
+) -> Result<Zellwert<'a>, Roh<'a>> {
+    let formel = || Ok(Zellwert::Formel(text));
+    let nennt_keine_zahl = |f: &Roh<'_>| nennt_namen(f);
+    let (x, ltext) = match lies_zelle(links, spalte, bauer) {
+        Ok(Zellwert::Zahl(x, ltext)) => (x, ltext),
+        Ok(_) | Err(_) if !plusminus => return formel(),
+        Ok(_) => {
+            return Err(roh(
+                text,
+                LeseUrsache::StreuungInFormelzelle {
+                    zelle: text.to_owned(),
+                },
+            ));
+        }
+        Err(fehler) => return Err(fehler),
+    };
+    let abweichung = rechts.strip_suffix('%').map(str::trim);
+    let (zahl, einheit) = match abweichung {
+        Some(p) => (p, None),
+        None => crate::wertangabe::teile(rechts),
+    };
+    let d = match stuetzwert(zahl, Seite::Rechts) {
+        Ok(d) => d,
+        Err(fehler) if nennt_keine_zahl(&fehler) && !plusminus => return formel(),
+        Err(fehler) if nennt_keine_zahl(&fehler) => {
+            return Err(roh(
+                text,
+                LeseUrsache::StreuungInFormelzelle {
+                    zelle: text.to_owned(),
+                },
+            ));
+        }
+        Err(fehler) => return Err(fehler),
+    };
+    if d < 0.0 {
+        return Err(roh(
+            text,
+            LeseUrsache::StreuungNegativ {
+                zelle: text.to_owned(),
+            },
+        ));
+    }
+    let art = if abweichung.is_some() {
+        Streuart::Prozent(d)
+    } else {
+        // In der Einheit des Werts (eigene oder die des Kopfs), umgerechnet in die der Größe.
+        let eigene = crate::wertangabe::teile(links).1;
+        let groesse = bauer.groesse_von(spalte.groesse).ok_or_else(|| {
+            roh(
+                text,
+                LeseUrsache::KatalogzeileUnlesbar {
+                    text: text.to_owned(),
+                },
+            )
+        })?;
+        let d = match einheit.or(eigene).or(spalte.einheit) {
+            Some(einheit) => crate::wertangabe::umgerechnet(d, einheit, groesse).map_err(|f| {
+                roh(
+                    text,
+                    LeseUrsache::Wert {
+                        groesse: groesse.name().to_owned(),
+                        fehler: Box::new(f),
+                    },
+                )
+            })?,
+            None => d,
+        };
+        Streuart::Absolut(d)
+    };
+    Ok(Zellwert::Streuend(x, art, ltext))
 }
 
 /// Eine Zeile einer Tabelle: ihr Name und ihre Zellen, oder warum sie nicht zählt.
@@ -2934,20 +3073,32 @@ fn spalten_mit_formeln<'a>(
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<(), Abbruch> {
     let mut inhalte = Vec::with_capacity(offen.spalten.len());
+    let mut streuungen: Vec<(GroesseId, Vec<Option<Streuart>>)> = Vec::new();
     let mut lesbar = true;
     for (k, (groesse, kopfeinheit)) in offen.spalten.iter().enumerate() {
         let zellen = offen.zellen.iter().filter_map(|z| z.get(k));
         if offen
             .zellen
             .iter()
-            .all(|z| matches!(z.get(k), Some(Zellwert::Zahl(..))))
+            .all(|z| matches!(z.get(k), Some(Zellwert::Zahl(..) | Zellwert::Streuend(..))))
         {
+            let mut streuung = Vec::new();
             let werte = zellen
                 .map(|z| match z {
-                    Zellwert::Zahl(x, _) => *x,
+                    Zellwert::Zahl(x, _) => {
+                        streuung.push(None);
+                        *x
+                    }
+                    Zellwert::Streuend(x, art, _) => {
+                        streuung.push(Some(*art));
+                        *x
+                    }
                     Zellwert::Formel(_) | Zellwert::Zeile(_) => f64::NAN,
                 })
                 .collect();
+            if streuung.iter().any(Option::is_some) {
+                streuungen.push((*groesse, streuung));
+            }
             inhalte.push((*groesse, crate::modell::Spalteninhalt::Werte(werte)));
             continue;
         }
@@ -2957,6 +3108,20 @@ fn spalten_mit_formeln<'a>(
             // Kopfs, ohne beide gilt sie gegenüber der Spaltengröße in deren Einheit.
             let gelesen = match zelle {
                 Zellwert::Zahl(x, text) => Ok(zahl_der_zelle(*x, text, *kopfeinheit)),
+                Zellwert::Streuend(x, _, text) => {
+                    lesbar = false;
+                    sammler.melde(roh(
+                        text,
+                        LeseUrsache::StreuungInFormelspalte {
+                            zelle: (*text).to_owned(),
+                            groesse: bauer
+                                .groesse_von(*groesse)
+                                .map(|g| g.name().to_owned())
+                                .unwrap_or_default(),
+                        },
+                    ))?;
+                    Ok(Ausdruck::Zahl(*x))
+                }
                 Zellwert::Formel(text) | Zellwert::Zeile(text) => {
                     formel(&|n| bauer.groesse_id(n), text, Seite::Rechts)
                 }
@@ -2981,6 +3146,11 @@ fn spalten_mit_formeln<'a>(
         .collect();
     match bauer.spalten_zu_auswahl(id, inhalte, einheiten) {
         Ok(()) => {
+            for (groesse, streuung) in streuungen {
+                if let Err(fehler) = bauer.katalog_streuung(id, groesse, streuung) {
+                    return sammler.melde(roh(name, fehler));
+                }
+            }
             let bloecke: Vec<BlockId> = bauer
                 .katalog_spalten(id)
                 .map(|s| s.iter().map(|(_, b)| *b).collect())
@@ -3181,20 +3351,34 @@ fn baue_tabelle<'a>(
         .iter()
         .map(|s| s.einheit.map(std::sync::Arc::from))
         .collect();
+    let mut streuungen: Vec<Vec<Option<Streuart>>> = vec![Vec::new(); ids.len()];
     let zeilen: Vec<(String, Vec<f64>)> = eintraege_
         .into_iter()
         .map(|(n, z)| {
             let werte = z
                 .into_iter()
-                .map(|z| match z {
-                    Zellwert::Zahl(x, _) => x,
-                    Zellwert::Formel(_) | Zellwert::Zeile(_) => f64::NAN,
+                .enumerate()
+                .map(|(k, z)| {
+                    let (x, art) = match z {
+                        Zellwert::Zahl(x, _) => (x, None),
+                        Zellwert::Streuend(x, art, _) => (x, Some(art)),
+                        Zellwert::Formel(_) | Zellwert::Zeile(_) => (f64::NAN, None),
+                    };
+                    if let Some(spalte) = streuungen.get_mut(k) {
+                        spalte.push(art);
+                    }
+                    x
                 })
                 .collect();
             (n, werte)
         })
         .collect();
     let id = bauer.katalog_mit_einheiten(name, &ids, einheiten, &zeilen)?;
+    for (g, streuung) in ids.iter().zip(streuungen) {
+        if streuung.iter().any(Option::is_some) {
+            bauer.katalog_streuung(id, *g, streuung)?;
+        }
+    }
     Ok((id, name, gute, None))
 }
 

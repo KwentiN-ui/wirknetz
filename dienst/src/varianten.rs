@@ -312,6 +312,7 @@ impl Bestand {
                                 auslegungsfall: n.auslegungsfall,
                                 verletzung: n.verletzung,
                                 haelt: n.haelt(),
+                                sicher: n.sicher,
                             })
                             .collect(),
                         ziel: s.ziel(),

@@ -82,8 +82,47 @@ impl Unsichere {
                 _ => unsichere.kasten.push(spanne),
             }
         }
+        unsichere.kasten.extend(zellstreuung(frage, belegung, ohne));
         unsichere
     }
+}
+
+/// Die Spannen der streuenden Zellen (`210±5`) der gewählten Zeilen: je Spaltengröße einer
+/// Tabelle, deren Zeile in der Belegung gewählt ist und in der Zelle streut, den Wert der
+/// Zelle mit seiner Abweichung. Eine Tabelle unter `fixed`, eine Größe unter `uncertain`
+/// in der Frage und die Größe `ohne` (die Achse eines Verlaufs) laufen nicht.
+fn zellstreuung(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    ohne: Option<GroesseId>,
+) -> Vec<Kastengroesse> {
+    let mut spannen = Vec::new();
+    for katalog in frage.modell().kataloge() {
+        let auswahl = katalog.auswahl();
+        if frage.feste_tabellen().contains(&auswahl) {
+            continue;
+        }
+        let Some(zeile) = belegung.wahl(auswahl) else {
+            continue;
+        };
+        for &(g, _) in katalog.spalten() {
+            if ohne == Some(g)
+                || frage.streuung().iter().any(|k| k.groesse() == g)
+                || frage.bekannt().contains(&g)
+            {
+                continue;
+            }
+            let Some(wert) = spaltenwert(frage, belegung, g) else {
+                continue;
+            };
+            if let Some((von, bis)) = katalog.spanne(g, zeile, wert)
+                && let Ok(spanne) = Kastengroesse::neu(g, von, bis)
+            {
+                spannen.push(spanne);
+            }
+        }
+    }
+    spannen
 }
 
 /// Die Unschärfe einer Antwort.

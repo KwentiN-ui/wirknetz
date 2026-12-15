@@ -83,6 +83,11 @@ pub struct Variantennachweis {
     pub verletzung: Option<f64>,
     /// Ob der Nachweis hält.
     pub haelt: bool,
+    /// Ob er auch über dem Band der unsicheren Größen der Kombination hält (`uncertain`,
+    /// streuende Zellen `210±5`): `Some(false)` heißt, er hält nur am Nennwert oder gar
+    /// nicht; `None` ohne unsichere Größen.
+    #[serde(default)]
+    pub sicher: Option<bool>,
 }
 
 /// Was eine Kombination ergab.

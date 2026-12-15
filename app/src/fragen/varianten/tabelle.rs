@@ -648,6 +648,7 @@ mod tests {
                 auslegungsfall: 0,
                 verletzung: Some(auslastung.ln()),
                 haelt: auslastung <= 1.0,
+                sicher: None,
             }],
             ziel: Some(ziel),
             zulaessig,

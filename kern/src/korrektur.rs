@@ -110,6 +110,10 @@ pub enum Ersetzungsart {
     ZeileWaehlen,
     /// Statt des Namens in der Zelle eines Skizzenplatzes eine Skizze der Datei nennen.
     SkizzeWaehlen,
+    /// Die Streuung einer Zelle weglassen: `210±5` wird `210`.
+    StreuungWeglassen,
+    /// Die Abweichung einer streuenden Zelle ohne Vorzeichen: `210±-5` wird `210±5`.
+    StreuungOhneVorzeichen,
     /// Statt einer Spaltengröße des Bausteins seine Tabelle binden: `Werkstoff = Werkstoff`.
     TabelleBinden,
     /// Die fehlenden Namen hinter dem Pfad einer `import`-Zeile: `: *` oder `: Baustein`.
@@ -665,6 +669,14 @@ impl Verzeichnis {
             }
             LeseUrsache::ZelleOhneSkizze { .. } => {
                 liste.extend(self.skizze_waehlen(s));
+            }
+            LeseUrsache::StreuungNegativ { .. } => {
+                liste.extend(self.streuung_ohne_vorzeichen(s));
+                liste.extend(self.streuung_weglassen(s));
+            }
+            LeseUrsache::StreuungInFormelzelle { .. }
+            | LeseUrsache::StreuungInFormelspalte { .. } => {
+                liste.extend(self.streuung_weglassen(s));
             }
             LeseUrsache::SpaltengroesseImPunkt { .. } => {
                 liste.extend(self.glied_entfernen(s, false));

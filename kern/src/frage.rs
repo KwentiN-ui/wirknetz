@@ -812,6 +812,8 @@ pub enum Frageinhalt {
     Streuung(Kastengroesse),
     /// Eine bekannte Größe, die in dieser Frage fest bleibt.
     Konstant(GroesseId),
+    /// Eine Tabelle, deren Zellen in dieser Frage nicht streuen (`fixed Werkstoff`).
+    KonstanteTabelle(AuswahlId),
     /// Eine gesuchte Größe.
     Gesucht(GroesseId),
     /// Eine Ungleichung, die als Nachweis ausgewertet wird.
@@ -1732,6 +1734,7 @@ struct Angaben<'a> {
     spanne: Option<crate::Zeitspanne>,
     streuung: Vec<(Kastengroesse, &'a str)>,
     konstanten: Vec<(GroesseId, &'a str)>,
+    feste_tabellen: Vec<(AuswahlId, &'a str)>,
     /// Diskrete Achsen unter `range` und unter `optimize`, je mit ihrem Namen.
     bereichsachsen: Vec<(DiskreteAchse, &'a str)>,
     suchachsen: Vec<(DiskreteAchse, &'a str)>,
@@ -2307,6 +2310,22 @@ impl<'a> Bau<'_, '_, '_, '_> {
             }
             Fragezeile::Konstant(namen) => {
                 for name in namen {
+                    if self.modell.groesse_id(name).is_none()
+                        && let Some(tabelle) = self.modell.auswahl_id(name)
+                    {
+                        if a.feste_tabellen.iter().any(|(t, _)| *t == tabelle) {
+                            self.hindert(
+                                name,
+                                Fragehindernis::Doppelt {
+                                    name: name.to_owned(),
+                                },
+                            );
+                        } else {
+                            a.feste_tabellen.push((tabelle, name));
+                            self.eintrag(Frageinhalt::KonstanteTabelle(tabelle), name, name, None);
+                        }
+                        continue;
+                    }
                     let Some(groesse) = self.groesse(name) else {
                         continue;
                     };
@@ -2778,7 +2797,8 @@ fn lies_frage(
     };
     let mut frage = frage
         .mit_nachweisen(angaben.nachweise)
-        .mit_streuung(angaben.streuung.iter().map(|(k, _)| *k));
+        .mit_streuung(angaben.streuung.iter().map(|(k, _)| *k))
+        .mit_festen_tabellen(angaben.feste_tabellen.iter().map(|(t, _)| *t));
     let start = angaben.start.and_then(|platz| modell.punkte().get(platz));
     let mut belegung = start.map_or_else(Belegung::neu, Belegung::aus_punkt);
     if let Some(punkt) = start {
