@@ -322,3 +322,107 @@ fn groesse_im_bild_nennt_ihre_tabelle() {
     let e = spalte("E").unwrap().unwrap();
     assert_eq!((e.tabelle.as_str(), e.formel), ("Werkstoff", false));
 }
+
+/// Parametersatz aus allen Punkten: je verschiedenem Wertesatz eine Zeile, jeder Punkt wählt
+/// seine; ein Punkt, der nicht alle Größen nennt, wählt nichts.
+#[test]
+fn parametersatz_nimmt_alle_punkte() {
+    let text = "quantity F [N] 0.. \"F\"\nquantity L [m] 0.. \"L\"\n\npoint P1: F = 100[N], L = 2[m]\npoint P2: F = 200[N], L = 2[m]\npoint P3: F = 100[N], L = 2[m]\npoint P4: F = 300[N]\n";
+    let speicher = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(speicher.clone()),
+    );
+    let r = aendere(
+        &ord,
+        Katalogaenderung::Parametersatz {
+            name: "Last".to_owned(),
+            groessen: vec!["F".to_owned(), "L".to_owned()],
+            punkt: None,
+        },
+    );
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    let neu = speicher.0.lock().unwrap().get(&p("m.wn")).cloned().unwrap();
+    let l = tabellen(&ord);
+    let namen: Vec<&str> = l.tabellen[0]
+        .zeilen
+        .iter()
+        .map(|z| z.name.as_str())
+        .collect();
+    assert_eq!(namen, ["P1", "P2"], "{neu}");
+    let zeile = |n: &str| {
+        neu.lines()
+            .find(|z| z.starts_with(&format!("point {n}:")))
+            .unwrap()
+            .to_owned()
+    };
+    assert!(
+        zeile("P1").contains("Last = P1") && !zeile("P1").contains("F ="),
+        "{neu}"
+    );
+    assert!(zeile("P2").contains("Last = P2"), "{neu}");
+    assert!(zeile("P3").contains("Last = P1"), "{neu}");
+    assert!(!zeile("P4").contains("Last"), "{neu}");
+}
+
+/// Spalte herauslösen: die Größe ist wieder eine `quantity`-Zeile, jeder Punkt mit Wahl
+/// bekommt den Wert seiner Zeile (ein Formelzelle lässt ihn leer).
+#[test]
+fn spalte_herausloesen_stellt_die_punktwerte_wieder_her() {
+    let text = "quantity b [mm] 0.. \"b\"\n\nvariants Last: F [N] 0.. \"Kraft\", L [m]\n    P1: 100, 2\n    P2: 200, 2\n    P3: 2*b, 2\n\npoint A: Last = P1, b = 5[mm]\npoint B: Last = P2\npoint C: Last = P3\n";
+    let speicher = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(speicher.clone()),
+    );
+    let r = aendere(
+        &ord,
+        Katalogaenderung::SpalteHerausloesen {
+            katalog: "Last".to_owned(),
+            groesse: "F".to_owned(),
+        },
+    );
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    let neu = speicher.0.lock().unwrap().get(&p("m.wn")).cloned().unwrap();
+    assert!(neu.contains("quantity F [N] 0.. \"Kraft\""), "{neu}");
+    let zeile = |n: &str| {
+        neu.lines()
+            .find(|z| z.starts_with(&format!("point {n}:")))
+            .unwrap()
+            .to_owned()
+    };
+    assert!(
+        zeile("A").contains("F = 100[N]") && zeile("A").contains("Last = P1"),
+        "{neu}"
+    );
+    assert!(zeile("B").contains("F = 200[N]"), "{neu}");
+    assert!(!zeile("C").contains("F ="), "{neu}");
+}
+
+/// Zeile abwandeln: Kopie unter freiem Namen direkt darunter.
+#[test]
+fn zeile_abwandeln_kopiert_die_zeile_direkt_darunter() {
+    let speicher = Speicher::default();
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(MODELL.to_owned()))],
+        Box::new(speicher.clone()),
+    );
+    let r = aendere(
+        &ord,
+        Katalogaenderung::ZeileAbwandeln {
+            katalog: "Werkstoff".to_owned(),
+            zeile: "S235".to_owned(),
+            name: String::new(),
+        },
+    );
+    assert!(matches!(r, Befehlsergebnis::Gespeichert { .. }), "{r:?}");
+    let l = tabellen(&ord);
+    let namen: Vec<&str> = l.tabellen[0]
+        .zeilen
+        .iter()
+        .map(|z| z.name.as_str())
+        .collect();
+    assert_eq!(namen, ["S235", "S235_2", "S355"]);
+    let z = &l.tabellen[0].zeilen[1];
+    assert_eq!(z.zellen[1].text, "235");
+}

@@ -197,6 +197,24 @@ pub enum Katalogaenderung {
         /// Die Größe der Spalte.
         groesse: String,
     },
+    /// Eine Spalte aus der Tabelle lösen: die Größe wird wieder eine eigene `quantity`-Zeile,
+    /// und jeder Punkt, der eine Zeile der Tabelle wählt, bekommt den Zahlwert dieser Zeile
+    /// (bei Formelzellen bleibt der Punkt leer; die Wahl bleibt stehen).
+    SpalteHerausloesen {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Größe der Spalte.
+        groesse: String,
+    },
+    /// Eine Zeile abwandeln: Kopie der Zeile unter neuem, freiem Namen direkt darunter.
+    ZeileAbwandeln {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Zeile, die kopiert wird.
+        zeile: String,
+        /// Name der Kopie; leer: der Dienst wählt einen freien (`S235_2`).
+        name: String,
+    },
     /// Die Einheit im Kopf einer Spalte setzen (`Re [MPa]`); leer nimmt sie weg. Blanke
     /// Zahlen der Spalte werden umgerechnet, damit ihre Werte bleiben.
     Spalteneinheit {
@@ -243,14 +261,15 @@ pub enum Katalogaenderung {
         spalten: Vec<String>,
     },
     /// Einen Parametersatz aus Größen machen: eine Variantentabelle mit diesen Größen als
-    /// Spalten und einer ersten Zeile aus den Werten des Punkts; der Punkt wählt dann
-    /// diese Zeile statt die Werte einzeln zu nennen.
+    /// Spalten und einer Zeile je verschiedenem Wertesatz über alle Punkte; jeder Punkt, der
+    /// alle Größen nennt, wählt seine Zeile statt die Werte einzeln zu nennen (Punkte, die
+    /// nicht alle nennen, wählen nichts).
     Parametersatz {
         /// Wunschname; leer: der Dienst wählt einen.
         name: String,
         /// Die Größen der Spalten.
         groessen: Vec<String>,
-        /// Der Punkt, dessen Werte die erste Zeile füllen; ohne: der erste Punkt.
+        /// Der Punkt, dessen Zeile zuerst steht; ohne: der erste Punkt.
         punkt: Option<String>,
     },
 }

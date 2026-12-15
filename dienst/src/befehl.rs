@@ -2827,6 +2827,163 @@ fn verlust_satz(v: &wirknetz_kern::quelltext::Zeilenverlust) -> String {
     saetze.join(" ")
 }
 
+/// Der Name einer Zeile ohne Anführungszeichen.
+fn ohne_anfuehrung(name: &str) -> &str {
+    let n = name.trim();
+    n.strip_prefix('"')
+        .and_then(|r| r.strip_suffix('"'))
+        .unwrap_or(n)
+}
+
+/// Die Änderung, die eine Zeile mit allen Zellen der alten unter neuem Namen direkt
+/// dahinter anlegt (Zeile abwandeln).
+fn zeile_abwandeln(
+    q: &Quelltext,
+    ebene: Option<&str>,
+    katalog: &str,
+    zeile: &str,
+    name: &str,
+) -> Result<protokoll::Katalogaenderung, Abgewiesen> {
+    let tabelle = q
+        .variantentexte(ebene)
+        .map_err(|f| aus_kern(&f))?
+        .into_iter()
+        .find(|t| t.name.eq_ignore_ascii_case(katalog.trim()))
+        .ok_or_else(|| {
+            abgelehnt(t!(
+                format!("Die Tabelle „{katalog}“ finde ich nicht"),
+                format!("I cannot find the table “{katalog}”")
+            ))
+        })?;
+    let alt = ohne_anfuehrung(zeile);
+    let vorlage = tabelle
+        .zeilen
+        .iter()
+        .find(|z| z.name.eq_ignore_ascii_case(alt))
+        .ok_or_else(|| {
+            abgelehnt(t!(
+                format!("Die Zeile „{alt}“ finde ich nicht"),
+                format!("I cannot find the row “{alt}”")
+            ))
+        })?;
+    let belegt = |n: &str| {
+        tabelle
+            .zeilen
+            .iter()
+            .any(|z| z.name.eq_ignore_ascii_case(n))
+    };
+    let neu = if name.trim().is_empty() {
+        (2..10_000)
+            .map(|i| format!("{}_{i}", vorlage.name))
+            .find(|n| !belegt(n))
+            .ok_or_else(|| abgelehnt(t!("Kein freier Zeilenname", "No free row name")))?
+    } else {
+        name.trim().to_owned()
+    };
+    Ok(protokoll::Katalogaenderung::ZeileAnlegen {
+        katalog: katalog.to_owned(),
+        name: neu,
+        werte: vorlage.zellen.iter().map(|z| z.text.clone()).collect(),
+        nach: Some(zeile.to_owned()),
+    })
+}
+
+/// Löst die Spalte `groesse` aus der Tabelle: Die Größe wird wieder eine eigene Zeile
+/// `quantity`; jeder Punkt, der eine Zeile der Tabelle wählt, bekommt den Zahlwert ihrer
+/// Zelle (eine Formelzelle lässt den Punkt leer). Gibt einen Hinweis, wenn Punkte leer
+/// blieben.
+fn spalte_herausloesen(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    katalog: &str,
+    groesse: &str,
+) -> Result<String, Abgewiesen> {
+    let tabelle = q
+        .variantentexte(ebene)
+        .map_err(|f| aus_kern(&f))?
+        .into_iter()
+        .find(|t| t.name.eq_ignore_ascii_case(katalog.trim()))
+        .ok_or_else(|| {
+            abgelehnt(t!(
+                format!("Die Tabelle „{katalog}“ finde ich nicht"),
+                format!("I cannot find the table “{katalog}”")
+            ))
+        })?;
+    let nr = tabelle
+        .spalten
+        .iter()
+        .position(|s| s.name.eq_ignore_ascii_case(groesse.trim()))
+        .ok_or_else(|| {
+            abgelehnt(t!(
+                format!("Die Spalte „{groesse}“ finde ich nicht"),
+                format!("I cannot find the column “{groesse}”")
+            ))
+        })?;
+    let einheit = tabelle.spalten.get(nr).and_then(|s| s.einheit.clone());
+    // Je Punkt, der eine Zeile wählt: der Wert ihrer Zahlzelle (sonst keiner).
+    let mut werte: Vec<(String, Option<String>)> = Vec::new();
+    if ebene.is_none() {
+        for p in q.punktnamen() {
+            let Some((_, paare)) = q.punktpaare(Some(&p)) else {
+                continue;
+            };
+            let Some((_, gewaehlt)) = paare
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(&tabelle.name))
+            else {
+                continue;
+            };
+            let zelle = tabelle
+                .zeilen
+                .iter()
+                .find(|z| z.name.eq_ignore_ascii_case(ohne_anfuehrung(gewaehlt)))
+                .and_then(|z| z.zellen.get(nr))
+                .map(|z| z.text.trim().to_owned());
+            let wert = zelle.and_then(|z| {
+                let (zahl, eigene) = wirknetz_kern::wertangabe::teile(&z);
+                let zahl = zahl.trim().replace(',', ".");
+                zahl.parse::<f64>().ok()?;
+                Some(match (eigene, &einheit) {
+                    (Some(e), _) if !e.is_empty() => format!("{zahl}[{e}]"),
+                    (_, Some(e)) if !e.is_empty() => format!("{zahl}[{e}]"),
+                    _ => zahl,
+                })
+            });
+            werte.push((p, wert));
+        }
+    }
+    q.entferne_katalogspalte(ebene, katalog, groesse)
+        .map_err(|f| aus_kern(&f))?;
+    let mut leer = Vec::new();
+    for (p, wert) in &werte {
+        match wert {
+            Some(w) => {
+                q.setze_punktwerte(
+                    p,
+                    &[wirknetz_kern::quelltext::Punktaenderung::Wert { groesse, wert: w }],
+                )
+                .map_err(|f| aus_kern(&f))?;
+            }
+            None => leer.push(p.clone()),
+        }
+    }
+    Ok(if leer.is_empty() {
+        String::new()
+    } else {
+        t!(
+            format!(
+                "{groesse} ist wieder eine eigene Größe; {} bekommt{} keinen Wert (Formelzelle).",
+                leer.join(", "),
+                if leer.len() == 1 { "" } else { "n" }
+            ),
+            format!(
+                "{groesse} is a quantity of its own again; {} get no value (formula cell).",
+                leer.join(", ")
+            )
+        )
+    })
+}
+
 /// Ein Katalog oder eine Auswahl bearbeiten (Scheibe 5, Teil B).
 #[expect(clippy::too_many_lines, reason = "ein Abschnitt je Änderung")]
 fn katalog_aendern(
@@ -2839,10 +2996,22 @@ fn katalog_aendern(
 ) -> Result<Ausgefuehrt, Abgewiesen> {
     use protokoll::Katalogaenderung as K;
     use wirknetz_kern::quelltext::Zeilenort;
-    let komma = |w: &str| w.trim().replace(',', ".");
     let mut hinweis = String::new();
     let mut waehle = None;
+    if let K::ZeileAbwandeln {
+        katalog,
+        zeile,
+        name,
+    } = a
+    {
+        let anlegen = zeile_abwandeln(q, ebene, katalog, zeile, name)?;
+        return katalog_aendern(q, texte, datei, text, ebene, &anlegen);
+    }
     match a {
+        K::SpalteHerausloesen { katalog, groesse } => {
+            hinweis = spalte_herausloesen(q, ebene, katalog, groesse)?;
+        }
+        K::ZeileAbwandeln { .. } => {}
         K::Zelle {
             katalog,
             zeile,
@@ -2858,7 +3027,7 @@ fn katalog_aendern(
             werte,
             nach,
         } => {
-            let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
+            let werte: Vec<String> = werte.iter().map(|w| zelle_getippt(w)).collect();
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
             let ort = nach.as_deref().map_or(Zeilenort::AmEnde, Zeilenort::Nach);
             let wunsch = name.trim();
@@ -2960,7 +3129,7 @@ fn katalog_aendern(
             groesse,
             werte,
         } => {
-            let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
+            let werte: Vec<String> = werte.iter().map(|w| zelle_getippt(w)).collect();
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
             // K4: Setzen Punkte die Größe schon, sagt es der Hinweis.
             let punkte = punkte_mit_wert(q, groesse);
@@ -3133,9 +3302,9 @@ fn katalog_aendern(
 }
 
 /// Eine Zelle wie getippt: Dezimalkomma in einer Zahl wird zum Punkt, sonst bleibt alles.
-/// Legt aus `groessen` eine Variantentabelle mit einer Zeile aus den Werten des Punkts an
-/// (auf der obersten Ebene; sonst Einsen) und lässt den Punkt diese Zeile wählen statt
-/// die Werte zu nennen. Gibt den Namen der Tabelle.
+/// Legt aus `groessen` eine Variantentabelle an, mit einer Zeile je verschiedenem Wertesatz
+/// über alle Punkte der obersten Ebene (sonst eine Zeile aus Einsen); jeder Punkt, der alle
+/// Größen nennt, wählt seine Zeile statt die Werte zu nennen. Gibt den Namen der Tabelle.
 fn parametersatz(
     q: &mut Quelltext,
     ebene: Option<&str>,
@@ -3162,35 +3331,84 @@ fn parametersatz(
                 format!("“{wunsch}” is not a valid name")
             ))
         })?;
-    let paare = if ebene.is_none() {
-        q.punktpaare(punkt)
+    // Je verschiedenem Wertesatz über alle Punkte der obersten Ebene eine Zeile; Punkte, die
+    // nicht alle Größen nennen, bekommen keine Wahl. Der gezeigte Punkt steht zuerst.
+    let mut punkte: Vec<String> = if ebene.is_none() {
+        q.punktnamen()
     } else {
-        None
+        Vec::new()
     };
-    let wert = |g: &str| {
-        paare
-            .as_ref()
-            .and_then(|(_, p)| p.iter().find(|(n, _)| n.eq_ignore_ascii_case(g)))
-            .map(|(_, w)| w.clone())
-    };
-    // Die Einheit eines Werts wandert in den Kopf der Spalte, die Zelle trägt die Zahl.
-    let (werte, einheiten): (Vec<String>, Vec<Option<String>>) = groessen
-        .iter()
-        .map(|g| {
-            let w = wert(g).unwrap_or_else(|| "1".to_owned());
-            match wirknetz_kern::wertangabe::teile(&w) {
-                (zahl, Some(e)) if !e.is_empty() => (zahl.to_owned(), Some(e.to_owned())),
-                _ => (w.trim().to_owned(), None),
+    if let Some(i) =
+        punkt.and_then(|p| punkte.iter().position(|n| n.eq_ignore_ascii_case(p.trim())))
+    {
+        let gezeigt = punkte.remove(i);
+        punkte.insert(0, gezeigt);
+    }
+    let mut saetze: Vec<(String, Vec<String>)> = Vec::new();
+    let mut waehlt: Vec<(String, String)> = Vec::new();
+    for p in &punkte {
+        let Some((_, paare)) = q.punktpaare(Some(p)) else {
+            continue;
+        };
+        let werte: Option<Vec<String>> = groessen
+            .iter()
+            .map(|g| {
+                paare
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(g))
+                    .map(|(_, w)| w.trim().to_owned())
+            })
+            .collect();
+        let Some(werte) = werte else {
+            continue;
+        };
+        let zeile = match saetze.iter().find(|(_, w)| *w == werte) {
+            Some((z, _)) => z.clone(),
+            None => {
+                saetze.push((p.clone(), werte));
+                p.clone()
             }
+        };
+        waehlt.push((p.clone(), zeile));
+    }
+    if saetze.is_empty() {
+        saetze.push(("Z1".to_owned(), vec!["1".to_owned(); groessen.len()]));
+    }
+    // Die Einheit des ersten Satzes wandert in den Kopf der Spalte, die Zellen tragen die
+    // Zahl; ein Satz mit anderer Einheit behält sie an der Zelle.
+    let einheiten: Vec<Option<String>> = groessen
+        .iter()
+        .enumerate()
+        .map(|(i, _)| {
+            saetze
+                .first()
+                .and_then(|(_, w)| match wirknetz_kern::wertangabe::teile(w.get(i)?) {
+                    (_, Some(e)) if !e.is_empty() => Some(e.to_owned()),
+                    _ => None,
+                })
         })
-        .unzip();
-    let zeile = paare
-        .as_ref()
-        .map_or_else(|| "Z1".to_owned(), |(p, _)| p.clone());
+        .collect();
+    let zeilen: Vec<(String, Vec<String>)> = saetze
+        .iter()
+        .map(|(z, werte)| {
+            let zellen = werte
+                .iter()
+                .zip(&einheiten)
+                .map(
+                    |(w, kopf)| match (wirknetz_kern::wertangabe::teile(w), kopf) {
+                        ((zahl, Some(e)), Some(k)) if e == k => zahl.to_owned(),
+                        ((zahl, None), _) => zahl.to_owned(),
+                        _ => w.clone(),
+                    },
+                )
+                .collect();
+            (z.clone(), zellen)
+        })
+        .collect();
     let entwurf = Entwurf::Katalog {
         name: name.clone(),
         spalten: groessen.to_vec(),
-        zeilen: vec![(zeile.clone(), werte)],
+        zeilen,
     };
     q.fuege_entwurf_ein(ebene, &entwurf)
         .map_err(|f| aus_kern(&f))?;
@@ -3200,11 +3418,12 @@ fn parametersatz(
                 .map_err(|f| aus_kern(&f))?;
         }
     }
-    if let Some((p, _)) = &paare {
-        // Die Werte nimmt schon das Anlegen der Spalten aus den Punkten.
+    // Die Werte nahm schon das Anlegen der Spalten aus den Punkten; jeder Punkt mit
+    // vollständigem Satz wählt jetzt seine Zeile.
+    for (p, zeile) in &waehlt {
         let aenderungen = [wirknetz_kern::quelltext::Punktaenderung::Wahl {
             auswahl: &name,
-            zeile: &zeile,
+            zeile,
         }];
         q.setze_punktwerte(p, &aenderungen)
             .map_err(|f| aus_kern(&f))?;
