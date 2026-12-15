@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use wirknetz_kern::bild::Bildelement;
 use wirknetz_kern::korrektur::{Ersetzungsart, Korrektur};
 use wirknetz_kern::mehrsprachig::Sprache;
+use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::verzeichnis::Verzeichnis;
 use wirknetz_kern::{
     Belegung, Frage, Frageentwurf, Frageinhalt, Inhalt, LeseUrsache, Modell, Ort, Struktur,
@@ -473,4 +474,104 @@ fn anhang_gehoert_der_kopfzeile_und_nicht_den_zeilen() {
         f.first().map(|f| &f.ursache),
         Some(LeseUrsache::AnhangOhneKnoten { .. })
     ));
+}
+
+#[test]
+fn frage_mit_mehrzeiligem_zusatzblock_kommt_als_entwurf_zeichengleich_zurueck() {
+    let abschnitt = "question Q\n    known  F = 1[kN]\n    find   sig\n    checks Spannung\n    block  Extra:\n        A = pi*d^2/4\n        Spannung: sig = F/A\nend\n";
+    let entwurf = Frageentwurf::aus_text(abschnitt).unwrap();
+    assert_eq!(
+        entwurf.zusatzbloecke,
+        ["Extra:\nA = pi*d^2/4\nSpannung: sig = F/A"]
+    );
+    assert_eq!(entwurf.text("\n"), abschnitt);
+}
+
+fn gruppenhinweise(blocke: &str) -> Vec<wirknetz_kern::Hinweisursache> {
+    lies_modell_alles(&format!("{GROESSEN}{blocke}"))
+        .hinweise
+        .into_iter()
+        .map(|h| h.ursache)
+        .filter(|u| matches!(u, wirknetz_kern::Hinweisursache::GruppeUeberbestimmt { .. }))
+        .collect()
+}
+
+#[test]
+fn ueberbestimmte_gruppe_gibt_den_hinweis_und_eine_heile_keinen() {
+    // Drei Gleichungen, drei Größen (A, d, sig): kein Hinweis; die Ungleichung zählt nicht.
+    let heil = "block G:\n    A = pi*d^2/4\n    sig = F/A\n    sig <= sig_zul\n";
+    assert!(gruppenhinweise(heil).is_empty());
+    // Zwei Gleichungen in nur einer Größe.
+    let zu_viel = "block G:\n    A = 2\n    A = 3\n";
+    let h = gruppenhinweise(zu_viel);
+    assert!(
+        matches!(
+            h.as_slice(),
+            [wirknetz_kern::Hinweisursache::GruppeUeberbestimmt {
+                gleichungen: 2,
+                groessen: 1,
+                ..
+            }]
+        ),
+        "{h:?}"
+    );
+}
+
+#[test]
+fn randbedingungen_eines_verlaufs_sind_nicht_ueberbestimmt() {
+    let text = "domain x [m] 0..L\nquantity L [m] 0..\nquantity w(x) [m]\nblock Rand:\n    w(0) = 0\n    w(L) = 0\n    der(w)(0) = 0\n";
+    let gelesen = lies_modell_alles(text);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    assert!(
+        !gelesen.hinweise.iter().any(|h| matches!(
+            h.ursache,
+            wirknetz_kern::Hinweisursache::GruppeUeberbestimmt { .. }
+        )),
+        "{:?}",
+        gelesen.hinweise
+    );
+}
+
+#[test]
+fn balken_liest_ohne_gruppenhinweise() {
+    let gelesen = lies_modell_alles(BALKEN);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    assert!(
+        !gelesen.hinweise.iter().any(|h| matches!(
+            h.ursache,
+            wirknetz_kern::Hinweisursache::GruppeUeberbestimmt { .. }
+        )),
+        "{:?}",
+        gelesen.hinweise
+    );
+}
+
+/// Die Nachweise der ersten gespeicherten Frage; der Text muss ohne Fehler lesen.
+fn nachweise_aus(text: &str) -> Vec<wirknetz_kern::Blockkennung> {
+    let gelesen = lies_modell_alles(text);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let m = gelesen.modell.unwrap();
+    let frage = m
+        .fragen()
+        .first()
+        .unwrap()
+        .stellung()
+        .unwrap()
+        .frage()
+        .clone();
+    assert!(!frage.nachweise().is_empty());
+    frage.nachweise().to_vec()
+}
+
+#[test]
+fn zeilen_ohne_namen_gelten_ohne_leerraum_und_ueberstehen_das_formatieren() {
+    let kopf = "quantity sig [MPa]\nquantity sig_zul [MPa]\nblock N:\n    sig<=sig_zul\n    sig_zul = 200[MPa]\n";
+    for schreibweise in ["sig <= sig_zul", "sig<=sig_zul", "sig  <=sig_zul"] {
+        let text = format!(
+            "{kopf}question Q\n    known sig_zul = 200[MPa]\n    find sig\n    checks N: {schreibweise}\nend\n"
+        );
+        let vorher = nachweise_aus(&text);
+        let formatiert = Quelltext::lies(&text).formatiert().text;
+        assert_eq!(nachweise_aus(&formatiert), vorher, "{formatiert}");
+    }
 }
