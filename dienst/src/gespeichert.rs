@@ -53,32 +53,7 @@ pub(crate) fn abfrage_aus(
     for (g, w) in &e.bekannt {
         paare.push(("bekannt".to_owned(), format!("{g}:{w}")));
     }
-    // Diskrete Achsen (V4): erst die unter `range`, dann die unter `optimize`.
-    let mut achsen = Vec::new();
-    for (liste, zeilen, suche) in [
-        (&e.bereiche, &e.bereichszeilen, false),
-        (&e.optimiert, &e.suchzeilen, true),
-    ] {
-        for (g, spanne) in liste {
-            let angabe = match achse(g) {
-                Some(true) => protokoll::Achsenangabe::Tabelle {
-                    tabelle: protokoll::AuswahlName::neu(g),
-                    zeilen: zeilen
-                        .iter()
-                        .find(|(t, _)| t == g)
-                        .map(|(_, z)| z.iter().map(protokoll::ZeilenName::neu).collect())
-                        .unwrap_or_default(),
-                },
-                Some(false) => protokoll::Achsenangabe::Groesse {
-                    groesse: protokoll::GroesseName::neu(g),
-                    von: spanne.as_ref().map(|s| s.0.clone()).unwrap_or_default(),
-                    bis: spanne.as_ref().map(|s| s.1.clone()).unwrap_or_default(),
-                },
-                None => continue,
-            };
-            achsen.push(protokoll::Frageachse { angabe, suche });
-        }
-    }
+    let achsen = achsen_aus(e, achse);
     let ist_achse = |g: &str| achse(g).is_some();
     for (g, _) in e.bereiche.iter().filter(|(g, _)| !ist_achse(g)) {
         if let Some(x) = arbeitswert(g) {
@@ -168,6 +143,40 @@ pub(crate) fn abfrage_aus(
         .chain(vorgabe.als_abfrage())
         .map(|(k, w)| (k.to_owned(), w))
         .collect()
+}
+
+/// Die diskreten Achsen eines Entwurfs (V4): erst die unter `range`, dann die unter
+/// `optimize`; `achse` wie bei [`abfrage_aus`].
+fn achsen_aus(
+    e: &Frageentwurf,
+    achse: &dyn Fn(&str) -> Option<bool>,
+) -> Vec<protokoll::Frageachse> {
+    let mut achsen = Vec::new();
+    for (liste, zeilen, suche) in [
+        (&e.bereiche, &e.bereichszeilen, false),
+        (&e.optimiert, &e.suchzeilen, true),
+    ] {
+        for (g, spanne) in liste {
+            let angabe = match achse(g) {
+                Some(true) => protokoll::Achsenangabe::Tabelle {
+                    tabelle: protokoll::AuswahlName::neu(g),
+                    zeilen: zeilen
+                        .iter()
+                        .find(|(t, _)| t == g)
+                        .map(|(_, z)| z.iter().map(protokoll::ZeilenName::neu).collect())
+                        .unwrap_or_default(),
+                },
+                Some(false) => protokoll::Achsenangabe::Groesse {
+                    groesse: protokoll::GroesseName::neu(g),
+                    von: spanne.as_ref().map(|s| s.0.clone()).unwrap_or_default(),
+                    bis: spanne.as_ref().map(|s| s.1.clone()).unwrap_or_default(),
+                },
+                None => continue,
+            };
+            achsen.push(protokoll::Frageachse { angabe, suche });
+        }
+    }
+    achsen
 }
 
 /// Der Entwurf aus den Paaren der Adresse. Freie Größen gehören nicht zur Frage; Zahlen

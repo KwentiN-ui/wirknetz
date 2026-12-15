@@ -153,7 +153,7 @@ pub use rechengang::{
 pub use teilform::{Teilauswahl, Teilfeld, Teilform, TeilformAnfrage, Teilnachweis};
 pub use varianten::{
     Achsenangabe, Achsenwert, VariantenAnfrage, Variantenachse, Variantenantwort,
-    Variantenergebnis, Variantennachweis, Variantenzeile,
+    Variantenergebnis, Variantennachweis, Variantenumfang, Variantenzeile,
 };
 pub use verlauf::{
     AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,

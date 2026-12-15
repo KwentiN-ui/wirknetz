@@ -20,6 +20,36 @@ use crate::frage::{Uebersetzer, Vorbereitet, rechen_fehler, struktur_fehler};
 pub const FRIST_VARIANTEN: Duration = Duration::from_secs(20);
 
 impl Bestand {
+    /// Wie viele Kombinationen die Anfrage hat, ohne zu rechnen (Hinweis vor dem Rechnen).
+    ///
+    /// # Errors
+    /// Unbekanntes Modell, eine Achse, die sich nicht bilden lässt.
+    pub fn variantenumfang(
+        &self,
+        anfrage: &VariantenAnfrage,
+    ) -> Result<protokoll::Variantenumfang, FrageFehler> {
+        let geladen = self.geladen(&anfrage.frage.modell)?;
+        let modell = geladen.modell();
+        let achsen = anfrage
+            .achsen
+            .iter()
+            .map(|a| achse(modell, a).map(|a| (a.name().to_owned(), a.len())))
+            .collect::<Result<Vec<_>, _>>()?;
+        let kombinationen = achsen
+            .iter()
+            .fold(1_usize, |p, (_, n)| p.saturating_mul(*n));
+        let grenze = if anfrage.suche.is_some() {
+            wirknetz_kern::GRENZE_AUFZAEHLEN
+        } else {
+            wirknetz_kern::GRENZE_VARIANTEN
+        };
+        Ok(protokoll::Variantenumfang {
+            achsen,
+            kombinationen,
+            grenze,
+        })
+    }
+
     /// Die Frage über die Achsen der Anfrage, höchstens [`FRIST_VARIANTEN`] lang.
     ///
     /// # Errors

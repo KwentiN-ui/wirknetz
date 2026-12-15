@@ -46,3 +46,4 @@ pub use bestand::{Bestand, Quelle};
 pub use bestes::FRIST;
 pub use editor::editor_schluessel;
 pub use ordner::{Ablage, KeineAblage, Ordner};
+pub use varianten::FRIST_VARIANTEN;

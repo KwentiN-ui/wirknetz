@@ -150,3 +150,24 @@ pub struct Variantenantwort {
     /// Einheiten und Beschreibungen der genannten Größen.
     pub verzeichnis: Verzeichnis,
 }
+
+/// Wie viele Kombinationen eine Frage über diskrete Achsen hat, ohne zu rechnen: je Achse
+/// ihr Name und die Zahl ihrer Werte, das Produkt und die Grenze des Kerns (für den
+/// Hinweis vor dem Rechnen).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Variantenumfang {
+    /// Je Achse Name und Zahl der Werte, in der Reihenfolge der Anfrage.
+    pub achsen: Vec<(String, usize)>,
+    /// Das Produkt (gesättigt).
+    pub kombinationen: usize,
+    /// Höchstens so viele rechnet der Kern (über einen Bereich mehr als bei der Suche).
+    pub grenze: usize,
+}
+
+impl Variantenumfang {
+    /// Ob der Kern die Frage rechnen kann.
+    #[must_use]
+    pub const fn passt(&self) -> bool {
+        self.kombinationen <= self.grenze
+    }
+}

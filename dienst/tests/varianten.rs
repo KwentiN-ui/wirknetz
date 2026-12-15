@@ -253,3 +253,33 @@ fn kran_bindend_und_als_frage() {
     assert!((k - ziel).abs() <= 1e-9 * ziel, "{k} != {ziel}");
     assert!(b.variante_als_frage(&anfrage, 12).is_err());
 }
+
+/// V4: Die Zahl der Kombinationen vor dem Rechnen, mit der Grenze des Kerns.
+#[test]
+fn umfang_vor_dem_rechnen() {
+    let b = Bestand::aus_quellen([(ModellName::neu("formen"), Quelle::Text(FORMEN.into()))]);
+    let anfrage = VariantenAnfrage {
+        frage: frage(),
+        achsen: vec![
+            Achsenangabe::Tabelle {
+                tabelle: AuswahlName::neu("Form"),
+                zeilen: Vec::new(),
+            },
+            Achsenangabe::Tabelle {
+                tabelle: AuswahlName::neu("Werkstoff"),
+                zeilen: vec![ZeilenName::neu("Stahl")],
+            },
+        ],
+        suche: None,
+    };
+    let u = b
+        .variantenumfang(&anfrage)
+        .unwrap_or_else(|f| panic!("{f:?}"));
+    assert_eq!(
+        u.achsen,
+        [("Form".to_owned(), 3), ("Werkstoff".to_owned(), 1)]
+    );
+    assert_eq!(u.kombinationen, 3);
+    assert!(u.passt());
+    assert_eq!(u.grenze, wirknetz_kern::GRENZE_VARIANTEN);
+}

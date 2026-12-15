@@ -207,7 +207,8 @@ impl Frage {
     }
 
     /// Die Frage ohne die Werte der Achsen am Arbeitspunkt: keine Wahl einer Tabellenachse,
-    /// keine Zahl einer Größenachse und keiner der `optimiert` genannten Größen. So
+    /// keine Größenachse und keine der `optimiert` genannten Größen (ihr Wert ist der der
+    /// gezeigten Variante; ohne ihn sucht der Kern vom Raster aus). So
     /// gespeichert oder verglichen, hängt sie nicht davon ab, welche Variante gerade der
     /// Arbeitspunkt ist; die Variantentabelle rechnet mit ihr.
     #[must_use]
@@ -223,15 +224,11 @@ impl Frage {
                 .any(|a| a.ist_tabelle() && a.name() == w.auswahl.als_str())
         });
         f.groessen.retain(|e| {
-            !achsen
-                .iter()
-                .any(|a| !a.ist_tabelle() && a.name() == e.groesse.als_str())
+            !optimiert.contains(&e.groesse)
+                && !achsen
+                    .iter()
+                    .any(|a| !a.ist_tabelle() && a.name() == e.groesse.als_str())
         });
-        for e in &mut f.groessen {
-            if optimiert.contains(&e.groesse) {
-                e.rolle = Rolle::Bekannt(String::new());
-            }
-        }
         f
     }
 
@@ -336,6 +333,54 @@ impl Frage {
         paare
     }
 
+    /// Nimmt ein Paar der Adresse zu einer Achse auf (`bereichstabelle`, `suchgroesse`,
+    /// `achsenzeile` …); jede Achse höchstens einmal.
+    fn nimm_achsenpaar(&mut self, schluessel: &str, wert: &str) {
+        let frage = self;
+        match schluessel {
+            BEREICHSTABELLE | SUCHTABELLE => {
+                let name = wert.trim();
+                if !name.is_empty() && frage.achse(name).is_none() {
+                    frage.achsen.push(Frageachse {
+                        angabe: crate::Achsenangabe::Tabelle {
+                            tabelle: crate::AuswahlName::neu(name),
+                            zeilen: Vec::new(),
+                        },
+                        suche: schluessel == SUCHTABELLE,
+                    });
+                }
+            }
+            BEREICHSGROESSE | SUCHGROESSE => {
+                let b = Bereichsangabe::aus_wert(wert);
+                if !b.groesse.als_str().is_empty() && frage.achse(b.groesse.als_str()).is_none() {
+                    frage.achsen.push(Frageachse {
+                        angabe: crate::Achsenangabe::Groesse {
+                            groesse: b.groesse,
+                            von: b.von,
+                            bis: b.bis,
+                        },
+                        suche: schluessel == SUCHGROESSE,
+                    });
+                }
+            }
+            ACHSENZEILE => {
+                if let Some((tabelle, zeile)) = wert.split_once(':') {
+                    let zeile = crate::ZeilenName::neu(zeile.trim());
+                    if let Some(Frageachse {
+                        angabe: crate::Achsenangabe::Tabelle { tabelle: t, zeilen },
+                        ..
+                    }) = frage.achsen.iter_mut().find(|a| a.name() == tabelle.trim())
+                        && *t == crate::AuswahlName::neu(tabelle.trim())
+                        && !zeilen.contains(&zeile)
+                    {
+                        zeilen.push(zeile);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Liest die Frage aus den Paaren des Abfrageteils. Unbekannte Schlüssel werden
     /// übergangen; ob die Namen im Modell stehen, prüft der Dienst.
     #[must_use]
@@ -394,45 +439,8 @@ impl Frage {
                         frage.bereiche.push(b);
                     }
                 }
-                BEREICHSTABELLE | SUCHTABELLE => {
-                    let name = wert.trim();
-                    if !name.is_empty() && frage.achse(name).is_none() {
-                        frage.achsen.push(Frageachse {
-                            angabe: crate::Achsenangabe::Tabelle {
-                                tabelle: crate::AuswahlName::neu(name),
-                                zeilen: Vec::new(),
-                            },
-                            suche: schluessel == SUCHTABELLE,
-                        });
-                    }
-                }
-                BEREICHSGROESSE | SUCHGROESSE => {
-                    let b = Bereichsangabe::aus_wert(wert);
-                    if !b.groesse.als_str().is_empty() && frage.achse(b.groesse.als_str()).is_none()
-                    {
-                        frage.achsen.push(Frageachse {
-                            angabe: crate::Achsenangabe::Groesse {
-                                groesse: b.groesse,
-                                von: b.von,
-                                bis: b.bis,
-                            },
-                            suche: schluessel == SUCHGROESSE,
-                        });
-                    }
-                }
-                ACHSENZEILE => {
-                    if let Some((tabelle, zeile)) = wert.split_once(':') {
-                        let zeile = crate::ZeilenName::neu(zeile.trim());
-                        if let Some(Frageachse {
-                            angabe: crate::Achsenangabe::Tabelle { tabelle: t, zeilen },
-                            ..
-                        }) = frage.achsen.iter_mut().find(|a| a.name() == tabelle.trim())
-                            && *t == crate::AuswahlName::neu(tabelle.trim())
-                            && !zeilen.contains(&zeile)
-                        {
-                            zeilen.push(zeile);
-                        }
-                    }
+                BEREICHSTABELLE | SUCHTABELLE | BEREICHSGROESSE | SUCHGROESSE | ACHSENZEILE => {
+                    frage.nimm_achsenpaar(schluessel, wert);
                 }
                 _ => {}
             }
