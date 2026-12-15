@@ -334,6 +334,8 @@ struct Roh<E: Ebene> {
     bezug: Bezug<E>,
     /// Breite und Höhe.
     groesse: (f64, f64),
+    /// Platz und Drehung aus dem Text.
+    vorgabe: crate::anordnung::Vorgabe,
 }
 
 /// Die Ebene mit Elementen in der Reihenfolge des Texts und den Verbindungen.
@@ -565,6 +567,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Groesse(g),
                 groesse: masse,
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -593,6 +596,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Auswahl(a),
                 groesse: (AUSWAHL_BREITE, hoehe),
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -612,6 +616,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Block(b),
                 groesse: nach_text(BLOCK, block.name().chars().count(), EINZUG_BLOCK),
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -656,6 +661,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Teil(t),
                 groesse: masse,
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -669,6 +675,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Werkzeug(w.id),
                 groesse: (protokoll::SYMBOL_KASTEN, protokoll::SYMBOL_KASTEN),
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -1023,6 +1030,8 @@ fn lege_ebene<E: Ebene>(
                 breite: r.groesse.0,
                 hoehe: r.groesse.1,
                 form,
+                platz: r.vorgabe.platz,
+                drehung: r.vorgabe.drehung,
             }
         })
         .collect();
@@ -1206,6 +1215,8 @@ fn inhalt<E: Ebene>(
             zeilen: r.zeilen,
             plaetze: gelegt.plaetze.get(i).cloned().unwrap_or_default(),
             drehung: gelegt.drehungen.get(i).copied().unwrap_or_default(),
+            platz_fest: r.vorgabe.platz.is_some(),
+            drehung_fest: r.vorgabe.drehung.is_some(),
         });
     }
     let nummer = |i: usize| nr.get(i).copied().flatten();
@@ -1264,6 +1275,10 @@ fn inhalt<E: Ebene>(
 
 /// Inhalt der Ebene `netz` mit den Elementen `el`: ohne Lage, wenn sie mehr als
 /// [`GRENZE_EBENE`] Elemente hat, sonst mit der gemerkten oder neu gerechneten Lage.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "ein Aufruf je Ebene; die Teile gehören zusammen"
+)]
 fn zeichne_ebene<E: Ebene>(
     netz: &Modell<E>,
     el: &Elemente<E>,
@@ -1272,6 +1287,7 @@ fn zeichne_ebene<E: Ebene>(
     anfrage: &EbenenAnfrage,
     lagen: &Lagen,
     grenze: usize,
+    metadaten: Option<&wirknetz_kern::metadaten::Metadaten>,
 ) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
     let elemente = el.groessen.len()
         + el.bloecke.len()
@@ -1287,14 +1303,40 @@ fn zeichne_ebene<E: Ebene>(
             Vec::new(),
         );
     }
+    let mut gezeichnet = zeichne(netz, el, modell, ersatz);
+    if let Some(md) = metadaten {
+        for r in &mut gezeichnet.roh {
+            if let Some(k) = md.an_zeile(r.zeilen.erste) {
+                r.vorgabe = vorgabe_aus(&k.anhang);
+            }
+        }
+    }
     inhalt(
-        zeichne(netz, el, modell, ersatz),
+        gezeichnet,
         anfrage.fenster.as_ref(),
         anfrage.um.as_deref(),
         lagen,
         &anfrage.ebene,
         grenze,
     )
+}
+
+/// Platz und Drehung aus dem Anhang einer Zeile. `rotate` oder `mirror` allein gelten; was
+/// fehlt, ist 0 Grad und nicht gespiegelt.
+fn vorgabe_aus(a: &wirknetz_kern::metadaten::Anhang) -> crate::anordnung::Vorgabe {
+    use wirknetz_kern::metadaten::Spiegelung;
+    let dreh = a.drehung();
+    let spiegel = a.spiegelung();
+    let drehung = (dreh.is_some() || spiegel.is_some()).then(|| {
+        let viertel = dreh.map_or(0, |d| u8::try_from(d.grad() / 90).unwrap_or(0));
+        protokoll::Drehung::neu(viertel, spiegel == Some(Spiegelung::Ja))
+    });
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "Plätze sind kleine ganze Zahlen"
+    )]
+    let platz = a.platz.map(|p| (p.x as f64, p.y as f64));
+    crate::anordnung::Vorgabe { platz, drehung }
 }
 
 /// Rolle und Wert eines Elements mit Namen im Modell, aus Frage und Antwort.
@@ -1709,8 +1751,16 @@ impl Bestand {
                     letzte: datei.text().map_or(1, |t| t.lines().count().max(1)),
                 };
                 let el = Elemente::oberste(modell).mit_zeilen(datei.text().map(AsRef::as_ref));
-                let (inhalt, bezuege) =
-                    zeichne_ebene(modell, &el, modell, ersatz, anfrage, &geladen.lagen, grenze);
+                let (inhalt, bezuege) = zeichne_ebene(
+                    modell,
+                    &el,
+                    modell,
+                    ersatz,
+                    anfrage,
+                    &geladen.lagen,
+                    grenze,
+                    Some(&geladen.metadaten),
+                );
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
                         let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
@@ -1782,6 +1832,10 @@ impl Bestand {
                     anfrage,
                     &geladen.lagen,
                     grenze,
+                    // Plätze stehen in der Datei, die gelesen wurde; ein Baustein aus einer
+                    // anderen Datei zeigt ihre Zeilen nicht.
+                    (baustein.datei() == wirknetz_kern::textstelle::Datei::HAUPT)
+                        .then_some(&geladen.metadaten),
                 );
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {

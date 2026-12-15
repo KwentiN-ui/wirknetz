@@ -466,10 +466,18 @@ pub struct Ebenenknoten {
     /// (Schaltpläne). Plätze und Formen drehen mit, Texte bleiben aufrecht.
     #[serde(default)]
     pub drehung: Drehung,
+    /// Der Platz steht im Text (`@ x, y`): Der Kasten sitzt genau dort, mit der Mitte auf dem
+    /// Platz.
+    #[serde(default)]
+    pub platz_fest: bool,
+    /// `rotate` oder `mirror` stehen im Text: Die Anordnung wählt die Drehung nicht selbst.
+    #[serde(default)]
+    pub drehung_fest: bool,
 }
 
-/// Drehung eines Symbols im Bild: erst gespiegelt (links und rechts getauscht), dann
-/// `viertel` Vierteldrehungen im Uhrzeigersinn. Allein Sache der Anordnung, nicht des Texts.
+/// Drehung eines Knotens im Bild: erst gespiegelt (links und rechts getauscht), dann
+/// `viertel` Vierteldrehungen im Uhrzeigersinn. Steht sie im Text (`rotate`, `mirror`), gilt
+/// sie; sonst wählt sie die Anordnung (Schaltpläne).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Drehung {
     /// Vierteldrehungen im Uhrzeigersinn (0..4).
@@ -1200,6 +1208,8 @@ mod tests {
                     zeilen,
                     plaetze: Vec::new(),
                     drehung: Drehung::default(),
+                    platz_fest: false,
+                    drehung_fest: false,
                 })
                 .collect(),
             verbindungen: [
