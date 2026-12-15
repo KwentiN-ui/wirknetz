@@ -54,7 +54,8 @@ impl Werkzeugeintrag {
         let mut zeilen: Vec<(BlockId, Vec<f64>)> = Vec::new();
         let mut spaeter: Vec<(BlockId, Vec<f64>)> = Vec::new();
         for &b in &self.bloecke {
-            let Some(Inhalt::Gleichung { links, rechts }) = modell.block(b).map(|x| x.inhalt())
+            let Some(Inhalt::Gleichung { links, rechts }) =
+                modell.block(b).map(crate::modell::Block::inhalt)
             else {
                 continue;
             };
