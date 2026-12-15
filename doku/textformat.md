@@ -785,6 +785,12 @@ Wie feste und automatische Knoten zusammenleben (`dienst/src/anordnung/fest.rs`)
 6. Bei Größe und Block wandern die Seiten, an denen die Linien ansetzen, mit `rotate` und
    `mirror` (Schrift bleibt aufrecht).
 
+Die App schreibt diese Angaben über Befehle (`dienst/src/befehl/platz.rs`), jeder mit
+Rückweg im Text: `PlatzSetzen` (rundet aufs 10er Raster, mehrere Elemente in einem Zug),
+`Drehen`/`Spiegeln` (ausgehend von der im Bild gezeigten Lage), `PlatzFreigeben` (nimmt
+`@`, `rotate`, `mirror` zurück) und `PlatzFesthalten` (schreibt die gerade gezeigten
+Plätze) für eine Auswahl oder die ganze Ebene. `TeilAnlegen` nimmt optional einen Platz mit.
+
 Ein Werkzeug wie eine Skizze ist im Bild ein Knoten, verbunden mit den Größen, die seine
 Bedingungen nennen, und den Blöcken, die seine Ergebnisse (`area(Profil)`) oder Koordinaten
 (`Profil.C.y`) nutzen. Seine inneren Größen und Blöcke erscheinen nicht einzeln.
