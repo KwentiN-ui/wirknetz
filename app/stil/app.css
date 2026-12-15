@@ -777,3 +777,20 @@ th.spaltenkopf .kopf-beschreibung { font-weight: normal; font-size: 11px; color:
 .funkenkurve { fill: none; stroke: var(--steigt); stroke-width: 1.2; }
 .bib-uhr, .uhrzeichen { color: var(--leise); }
 svg .uhrzeichen { fill: var(--leise); font-size: 15px; }
+/* Variantentabellen in der Frage (V2 Teil B) */
+.tabellenkarten { display: flex; flex-direction: column; gap: 0.45rem; }
+.tabellenkarte { border: 1px solid var(--linie); border-radius: var(--r-klein); padding: 0.35rem 0.45rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.tabellenkarte.bestimmt { background: var(--flaeche); }
+.tabellenkarte-kopf { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.tabellenkarte p { margin: 0; }
+.tabellenkarte-name { font-family: var(--mono); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tabellenkarte-zeilen { font-size: 11px; flex: 1; white-space: nowrap; }
+.tabellenkarte-rollen { display: inline-flex; border: 1px solid var(--linie); border-radius: var(--r-klein); overflow: hidden; }
+.tabellenkarte-rollen button { border: 0; border-radius: 0; padding: 0.1rem 0.45rem; font-size: 11px; background: transparent; }
+.tabellenkarte-rollen button.an { background: var(--akzent-leise); color: var(--akzent-dunkel); font-weight: 600; }
+.tabellenkarte-teil { display: flex; flex-direction: column; gap: 0.25rem; }
+.tabellenkarte-teil select { width: 100%; }
+.tabellenkarte-werte { font-size: 12px; border-collapse: collapse; }
+.tabellenkarte-werte td { padding: 0 0.5rem 0 0; }
+.tabellenkarte-werte td.zahl { text-align: right; font-family: var(--mono); }
+.tabellenkarte-zeile { font-size: 12px; font-weight: 600; color: var(--akzent-dunkel); }

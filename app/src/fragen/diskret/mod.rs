@@ -1,5 +1,5 @@
-//! Diskrete Größen und Auswahlen in der Frage: je Auswahl eine Wahl in der Spalte, die
-//! nächsten erlaubten Werte bei einem Wert außerhalb der Menge, „Was die Nachbarwahl
+//! Diskrete Größen und Variantentabellen in der Frage (die Karten je Tabelle stehen in
+//! `fragen::tabellenkarten`): die nächsten erlaubten Werte bei einem Wert außerhalb der Menge, „Was die Nachbarwahl
 //! ändert“ im Einfluss und unten der Verlauf über alle Zeilen einer Auswahl.
 //!
 //! Grundsatz: Eine Wahl stellt man ein wie einen Wert, und man sieht ohne zu probieren, was
@@ -11,11 +11,10 @@ pub use wahlbild::gerastet;
 
 use dioxus::prelude::*;
 use protokoll::{
-    Antwort, AuswahlInfo, AuswahlName, FrageFehler, GroesseName, Nachbarwahl as Nachbar, Wahl,
-    WahlverlaufAntwort, Wertart, WirkungAntwort, Wirkungsquelle, ZeilenName, Zustand,
+    Antwort, AuswahlName, FrageFehler, GroesseName, Nachbarwahl as Nachbar, Wahl,
+    WahlverlaufAntwort, Wertart, WirkungAntwort, Wirkungsquelle, Zustand,
 };
 
-use super::zustand::Fragestand;
 use super::{Fragelage, daten};
 use crate::arbeit::{Abfrage, Fortschritt, Rechnung, use_abfrage, use_rechnung_in};
 use crate::format::knapp;
@@ -37,80 +36,6 @@ impl Wahlzustand {
         Self {
             wahlverlauf: Rechnung::neu(),
             breite: Signal::new(700.0),
-        }
-    }
-}
-
-/// Je Auswahl des Modells eine Wahl der Frage: Auswahlfeld mit den Zeilennamen, beim
-/// Katalog die Werte der Spalten daneben. Ein Wechsel fragt sofort neu.
-#[component]
-pub fn WahlZeilen(stand: Fragestand, auswahlen: Vec<AuswahlInfo>) -> Element {
-    if auswahlen.is_empty() {
-        return rsx! {};
-    }
-    let lage = Fragelage::hole();
-    rsx! {
-        crate::fragen::abschnitt::Abschnitt {
-            art: crate::fragen::abschnitt::Art::Wahlen,
-            titel: t!("Diskrete Wahlen", "Discrete picks").to_owned(),
-            anzahl: Some(auswahlen.len()),
-            div { class: "wahlen",
-                for a in auswahlen.iter() {
-                    {
-                        let gewaehlt: Option<ZeilenName> = stand.frage.wahlen.iter().find(|w| w.auswahl == a.name).map(|w| w.zeile.clone());
-                        let im_feld = gewaehlt.as_ref().is_none_or(|z| a.zeilen.eintraege().contains(z));
-                        let werte = gewaehlt.as_ref().and_then(|z| {
-                            let zeile = a.katalogzeile(z)?;
-                            let tabelle = a.katalog.as_ref()?;
-                            Some(tabelle.spalten.iter().zip(&zeile.werte)
-                                .map(|(s, w)| format!("{s} = {}", dezimal(&knapp(*w))))
-                                .collect::<Vec<_>>().join(", "))
-                        });
-                        let rest = a.zeilen.weggelassen();
-                        // Bei gekürzter Liste steht die gewählte Zeile womöglich nur nicht im Feld.
-                        let vorhanden = im_feld || rest > 0;
-                        let ausserhalb = (!im_feld && rest > 0).then(|| gewaehlt.clone()).flatten();
-                        let art = t!("Variantentabelle", "Variant table");
-                        let name = a.name.clone();
-                        let zeilen: Vec<ZeilenName> = a.zeilen.eintraege().to_vec();
-                        rsx! {
-                            div { key: "{a.name}", class: "wahl-zeile",
-                                label {
-                                    span { class: "name", title: art, "{a.name}" }
-                                    select {
-                                        aria_label: t!(format!("Wahl von {}", a.name), format!("Pick of {}", a.name)),
-                                        onchange: {
-                                            let name = name.clone();
-                                            move |e: Event<FormData>| {
-                                                let text = e.value();
-                                                if text.is_empty() { return; }
-                                                let w = Wahl { auswahl: name.clone(), zeile: ZeilenName::neu(text) };
-                                                lage.aendere(move |s| s.waehle(w));
-                                            }
-                                        },
-                                        option { value: "", disabled: true, selected: gewaehlt.is_none(), {t!("– wählen –", "– pick –")} }
-                                        for z in zeilen.iter() {
-                                            option { key: "{z}", value: "{z}", selected: gewaehlt.as_ref() == Some(z), "{z}" }
-                                        }
-                                        if let Some(z) = ausserhalb {
-                                            option { key: "{z}", value: "{z}", selected: true, "{z}" }
-                                        }
-                                    }
-                                }
-                                if let Some(w) = werte { span { class: "leise katalog-werte", "{w}" } }
-                                if rest > 0 {
-                                    span { class: "leise", {t!(format!(" ({rest} weitere Zeilen nicht im Feld)"), format!(" ({rest} more rows not in the field)"))} }
-                                }
-                                if !vorhanden {
-                                    p { class: "meldung hinweis",
-                                        {t!(format!("Die Zeile „{}“ gibt es in {name} nicht.", gewaehlt.clone().unwrap_or_else(|| ZeilenName::neu(""))), format!("There is no row “{}” in {name}.", gewaehlt.clone().unwrap_or_else(|| ZeilenName::neu(""))))}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

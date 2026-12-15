@@ -24,6 +24,7 @@ mod lesen;
 mod rechengang;
 mod schieber;
 mod spalte;
+mod tabellenkarten;
 mod verlauf;
 mod werkzeuge;
 mod zahlfeld;
