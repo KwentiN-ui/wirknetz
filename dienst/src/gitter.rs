@@ -134,7 +134,6 @@ impl Bestand {
         let texte = wirknetz_kern::quelltext::Quelltext::lies(text)
             .variantentexte(None)
             .unwrap_or_default();
-        let spalten = spaltengroessen(&texte);
         let alle = m.groessen().len() + m.auswahlen().len();
         let klein = alle <= GITTER_ALLE_BIS;
         let mut liste: Vec<Gitterzeile> = Vec::new();
@@ -150,7 +149,7 @@ impl Bestand {
             // R2: Die Größe einer Spalte gehört ihrer Tabelle; ein Punkt wählt die Zeile. Nur
             // wenn ein Punkt sie dennoch nennt (der Kern meldet es), bleibt die Zeile, damit
             // man den Wert sieht und streichen kann.
-            if zellen.is_none() && spalten.contains(&info.name.als_str().to_ascii_lowercase()) {
+            if zellen.is_none() && info.spalte.is_some() {
                 continue;
             }
             liste.push(Gitterzeile {
@@ -261,21 +260,6 @@ impl Bestand {
             kataloge,
         })
     }
-}
-
-/// Die Namen (klein geschrieben) der Größen, die Spalte einer Variantentabelle der obersten
-/// Ebene sind; Tabellen als Spalte zählen nicht.
-fn spaltengroessen(
-    texte: &[wirknetz_kern::quelltext::Variantentext],
-) -> std::collections::HashSet<String> {
-    let tabellen: std::collections::HashSet<String> =
-        texte.iter().map(|t| t.name.to_ascii_lowercase()).collect();
-    texte
-        .iter()
-        .flat_map(|t| t.spalten.iter())
-        .map(|s| s.name.to_ascii_lowercase())
-        .filter(|n| !tabellen.contains(n))
-        .collect()
 }
 
 /// Markiert je Größen-Zeile die Punkte, deren gewählte Zeile in einer Variantentabelle die
