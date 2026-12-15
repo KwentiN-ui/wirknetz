@@ -259,6 +259,23 @@ impl Bestand {
                         .into_iter()
                         .map(|w| wert(w, a.art()))
                         .collect::<Result<_, FrageFehler>>()?,
+                    eingaben: match a.art() {
+                        Achsenart::Tabelle(tab) => {
+                            let je_zeile = modell.zeilen_eingaben(tab);
+                            a.werte()
+                                .into_iter()
+                                .map(|w| match w {
+                                    Achswert::Zeile(z) => {
+                                        je_zeile.get(z).map_or(Ok(Vec::new()), |gs| {
+                                            gs.iter().map(|g| t.g(*g)).collect()
+                                        })
+                                    }
+                                    Achswert::Wert(_) => Ok(Vec::new()),
+                                })
+                                .collect::<Result<_, FrageFehler>>()?
+                        }
+                        Achsenart::Groesse(_) => Vec::new(),
+                    },
                 })
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;

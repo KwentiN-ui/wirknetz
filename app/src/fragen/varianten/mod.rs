@@ -462,7 +462,13 @@ enum Eintrag {
     Zeile(usize, Klasse, bool),
     /// Überschrift einer Gruppe mit ihrer Zahl.
     Trenner(Gruppe, usize),
+    /// Was mehrere Zeilen ohne Lösung an Eingaben brauchen (Platz in den Bedarfen), einmal
+    /// über ihnen.
+    Bedarf(usize),
 }
+
+/// Was Zeilen ohne Lösung brauchen: Werte der Tabellenachsen, fehlende Größen, Zeilen.
+type Bedarf = (Vec<String>, Vec<GroesseName>, Vec<usize>);
 
 /// Eine Gruppe der Tabelle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -474,10 +480,10 @@ enum Gruppe {
 }
 
 impl Eintrag {
-    /// Höhe in Pixeln: Zeilen ohne Lösung haben Platz für ihren Grund in zwei Zeilen.
+    /// Höhe in Pixeln (Bedarfe mit ihren Knöpfen etwas höher).
     fn hoehe(self) -> f64 {
         match self {
-            Self::Zeile(_, Klasse::OhneLoesung, _) => 2.0 * ZEILE_PX,
+            Self::Bedarf(_) => ZEILE_PX + 6.0,
             Self::Zeile(..) | Self::Trenner(..) => ZEILE_PX,
         }
     }
@@ -576,12 +582,89 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
         ok.iter()
             .map(|&i| Eintrag::Zeile(i, Klasse::Zulaessig, false)),
     );
-    for (k, g) in [(Klasse::Unzulaessig, &nein), (Klasse::OhneLoesung, &ohne)] {
-        if !g.is_empty() {
-            eintraege.push(Eintrag::Trenner(Gruppe::Klasse(k), g.len()));
-            eintraege.extend(g.iter().map(|&i| Eintrag::Zeile(i, k, false)));
+    if !nein.is_empty() {
+        eintraege.push(Eintrag::Trenner(
+            Gruppe::Klasse(Klasse::Unzulaessig),
+            nein.len(),
+        ));
+        eintraege.extend(
+            nein.iter()
+                .map(|&i| Eintrag::Zeile(i, Klasse::Unzulaessig, false)),
+        );
+    }
+    // Ohne Lösung: gleiche Bedarfe einmal über ihren Zeilen, dann die übrigen.
+    let bekannte: Vec<GroesseName> = lage
+        .stand()
+        .map(|s| {
+            s.frage
+                .groessen
+                .iter()
+                .filter(
+                    |e| matches!(&e.rolle, protokoll::Rolle::Bekannt(w) if !w.trim().is_empty()),
+                )
+                .map(|e| e.groesse.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut bedarfe: Vec<Bedarf> = Vec::new();
+    let mut uebrige: Vec<usize> = Vec::new();
+    for &i in &ohne {
+        let bedarf = a
+            .varianten
+            .get(i)
+            .and_then(|z| tabelle::zeilenbedarf(a, z, &|g| bekannte.contains(g)));
+        match bedarf {
+            Some((werte, fehlt)) => {
+                match bedarfe.iter_mut().find(|b| b.0 == werte && b.1 == fehlt) {
+                    Some(b) => b.2.push(i),
+                    None => bedarfe.push((werte, fehlt, vec![i])),
+                }
+            }
+            None => uebrige.push(i),
         }
     }
+    if !ohne.is_empty() {
+        eintraege.push(Eintrag::Trenner(
+            Gruppe::Klasse(Klasse::OhneLoesung),
+            ohne.len(),
+        ));
+        for (b, (_, _, zeilen)) in bedarfe.iter().enumerate() {
+            eintraege.push(Eintrag::Bedarf(b));
+            eintraege.extend(
+                zeilen
+                    .iter()
+                    .map(|&i| Eintrag::Zeile(i, Klasse::OhneLoesung, false)),
+            );
+        }
+        eintraege.extend(
+            uebrige
+                .iter()
+                .map(|&i| Eintrag::Zeile(i, Klasse::OhneLoesung, false)),
+        );
+    }
+    let verz_b = lage.gute().map(|g| g.verzeichnis);
+    let beschreibung = move |g: &GroesseName| -> String {
+        a.verzeichnis
+            .groesse(g)
+            .or_else(|| verz_b.as_ref().and_then(|v| v.groesse(g)))
+            .map(|i| i.beschreibung.clone())
+            .unwrap_or_default()
+    };
+    // Der Grund einer Zeile ohne Lösung in der Zeile: kurz, wenn ihr Bedarf darüber steht.
+    let grund_von = |i: usize| -> String {
+        if let Some((_, fehlt, _)) = bedarfe.iter().find(|b| b.2.contains(&i)) {
+            let namen = fehlt
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            return t!(format!("braucht {namen}"), format!("needs {namen}"));
+        }
+        match a.varianten.get(i).map(|z| &z.ergebnis) {
+            Some(Err(f)) => f.to_string(),
+            _ => String::new(),
+        }
+    };
     // Nur die sichtbaren Zeilen zeichnen (bis 20 000 Kombinationen).
     let (erste, letzte, vorher_px, nachher_px) = sichtbare(&eintraege, oben(), sichtbar());
     let woran = tabelle::woran_es_haengt(a, ziel.is_some());
@@ -713,6 +796,33 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
                                 }}
                             }
                         },
+                        Eintrag::Bedarf(b) => {
+                            let Some((werte, fehlt, zeilen)) = bedarfe.get(b).cloned() else {
+                                return rsx! {};
+                            };
+                            let satz = tabelle::bedarfsatz(&werte, &fehlt, zeilen.len(), &beschreibung);
+                            rsx! {
+                                div { key: "b{b}", class: "vt-bedarf",
+                                    span { class: "bedarf-text", title: "{satz}", "{satz}" }
+                                    for g in fehlt {
+                                        button {
+                                            key: "{g}",
+                                            r#type: "button",
+                                            class: "klein",
+                                            title: t!("in die Frage als bekannt aufnehmen; dann einen Wert eintragen", "add to the question as known, then enter a value"),
+                                            onclick: {
+                                                let g = g.clone();
+                                                move |_| {
+                                                    let g = g.clone();
+                                                    lage.aendere(move |s| s.nimm_auf(g, protokoll::Rolle::Bekannt(String::new())));
+                                                }
+                                            },
+                                            {t!(format!("{g} bekannt machen"), format!("make {g} known"))}
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Eintrag::Zeile(i, k, oben_g) => {
                             let Some(z) = a.varianten.get(i).cloned() else {
                                 return rsx! {};
@@ -727,6 +837,7 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
                                 Zeile {
                                     key: "{schluessel}",
                                     geheftet: ist_geheftet,
+                                    grund: grund_von(i),
                                     hefte: move |()| {
                                         if let Some(d) = lage.offen().map(|o| o.datei) {
                                             v.hefte(d, wahl_h.clone());
@@ -830,10 +941,10 @@ fn Zeile(
     beste: bool,
     bestes_ziel: Option<f64>,
     geheftet: bool,
+    grund: String,
     waehle: EventHandler<()>,
     hefte: EventHandler<()>,
 ) -> Element {
-    let lage = Fragelage::hole();
     let a = &antwort;
     let z = &zeile;
     let mut klassen = vec!["vt-zeile"];
@@ -850,7 +961,7 @@ fn Zeile(
             format!("verletzt: {}", tabelle::verletzt(a, e)),
             format!("violated: {}", tabelle::verletzt(a, e))
         ),
-        Err(f) => tabelle::grund(f),
+        Err(_) => grund.clone(),
         Ok(_) => t!(
             "Klick: diese Variante als Arbeitspunkt",
             "Click: this variant as working point"
@@ -882,38 +993,14 @@ fn Zeile(
                 if beste { span { title: t!("die beste", "the best"), "★" } }
             }
             match &z.ergebnis {
-                Err(f) => {
-                    let (text, knoepfe) = tabelle::fehlt(f).unwrap_or_else(|| (f.to_string(), Vec::new()));
-                    rsx! {
-                        for s in spalten.iter().copied().filter(|s| matches!(s, Spalte::Achse(_))) {
-                            Zelle { key: "{s.schluessel(a)}", antwort: antwort.clone(), zeile: zeile.clone(), spalte: s, bestes_ziel }
-                        }
-                        if rest > 0 {
-                            span { class: "vt-zelle grund", style: "grid-column: span {rest}",
-                                span { class: "grund-text", "{text}" }
-                                span { class: "grund-knoepfe",
-                                for g in knoepfe {
-                                    button {
-                                        key: "{g}",
-                                        r#type: "button",
-                                        class: "klein",
-                                        title: t!("in der Frage bekannt machen; dann einen Wert eintragen", "make it known in the question, then enter a value"),
-                                        onclick: {
-                                            let g = g.clone();
-                                            move |e: MouseEvent| {
-                                                e.stop_propagation();
-                                                let g = g.clone();
-                                                lage.aendere(move |s| s.nimm_auf(g, protokoll::Rolle::Bekannt(String::new())));
-                                            }
-                                        },
-                                        {t!(format!("{g} bekannt machen"), format!("make {g} known"))}
-                                    }
-                                }
-                                }
-                            }
-                        }
+                Err(_) => rsx! {
+                    for s in spalten.iter().copied().filter(|s| matches!(s, Spalte::Achse(_))) {
+                        Zelle { key: "{s.schluessel(a)}", antwort: antwort.clone(), zeile: zeile.clone(), spalte: s, bestes_ziel }
                     }
-                }
+                    if rest > 0 {
+                        span { class: "vt-zelle grund", style: "grid-column: span {rest}", "{grund}" }
+                    }
+                },
                 Ok(_) => rsx! {
                     for s in spalten.iter().copied() {
                         Zelle { key: "{s.schluessel(a)}", antwort: antwort.clone(), zeile: zeile.clone(), spalte: s, bestes_ziel }

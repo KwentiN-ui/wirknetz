@@ -74,6 +74,17 @@ fn formen_mal_werkstoffe() {
     for v in &a.varianten[3..] {
         assert!(v.ergebnis.is_err(), "{v:?}");
     }
+    // Was jede Zeile zusätzlich braucht, je Wert der Achse: Kreis braucht d.
+    let namen = |i: usize| -> Vec<String> {
+        a.achsen[0].eingaben[i]
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(a.achsen[0].eingaben.len(), 2);
+    assert_eq!(namen(1), ["d"]);
+    assert!(!namen(0).contains(&"d".to_owned()), "{:?}", namen(0));
+    assert_eq!(a.achsen[1].eingaben.len(), 3);
 }
 
 const LAGER: &str = "\
