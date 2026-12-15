@@ -15,7 +15,9 @@ use std::sync::Arc;
 
 use crate::ausdruck::gefaltet;
 
-use crate::id::{AuswahlId, BlockId, DatenreiheId, Ebene, GroesseId, Kennung, Modellebene, TeilId};
+use crate::id::{
+    AuswahlId, BlockId, DatenreiheId, Ebene, GroesseId, GruppenId, Kennung, Modellebene, TeilId,
+};
 
 /// Eine Datei, die ein Modell liest: die gelesene Datei selbst ([`Datei::HAUPT`]) oder eine
 /// über `import` genutzte. Ihren Pfad nennen [`crate::Gelesen::dateien`] und
@@ -194,6 +196,7 @@ pub(crate) struct Fundorte {
     datenreihen: Vec<Option<Fundort>>,
     auswahlen: Vec<Option<Fundort>>,
     teile: Vec<Option<Fundort>>,
+    gruppen: Vec<Option<Fundort>>,
     /// Je Teil (nach Nummer) die Übergaben seiner Zeile: gefalteter Name innen und die
     /// Stelle des Paars `innen = außen`.
     uebergaben: Vec<Vec<(Arc<str>, Stelle)>>,
@@ -266,6 +269,7 @@ impl Fundorte {
             Element::Datenreihe(id) => (&mut self.datenreihen, id.nummer()),
             Element::Auswahl(id) => (&mut self.auswahlen, id.nummer()),
             Element::Teil(id) => (&mut self.teile, id.nummer()),
+            Element::Gruppe(id) => (&mut self.gruppen, id.nummer()),
             Element::Baustein(name) => {
                 self.bausteine
                     .insert(gefaltet(name.trim()).into_owned(), fundort);
@@ -289,6 +293,7 @@ impl Fundorte {
             Element::Datenreihe(id) => (&self.datenreihen, id.nummer()),
             Element::Auswahl(id) => (&self.auswahlen, id.nummer()),
             Element::Teil(id) => (&self.teile, id.nummer()),
+            Element::Gruppe(id) => (&self.gruppen, id.nummer()),
             Element::Baustein(name) => return self.bausteine.get(gefaltet(name.trim()).as_ref()),
         };
         liste.get(nummer).and_then(Option::as_ref)
@@ -314,6 +319,8 @@ pub enum Element<'a, E: Ebene = Modellebene> {
     Teil(TeilId<E>),
     /// Ein Baustein nach Namen, von `component` bis `end`.
     Baustein(&'a str),
+    /// Ein Block mit mehreren Zeilen: Kopf und Folgezeilen ([`crate::gruppe`]).
+    Gruppe(GruppenId<E>),
 }
 
 /// Zeilenanfänge eines Texts: macht aus einem Stück des Texts eine [`Stelle`].

@@ -139,12 +139,6 @@ pub enum Umbauhindernis {
         /// Die Stelle des Pfads.
         stelle: Stelle,
     },
-    /// Etwas außerhalb der Menge, das kein Punkt ist, nennt eine Größe eines Teils der
-    /// Menge; der Zugriff ginge an den Anschlüssen des neuen Bausteins vorbei.
-    VerweisInTeil {
-        /// Die Stelle des Pfads.
-        stelle: Stelle,
-    },
     /// Eine Übergabe des Teils nennt innen einen Pfad; das löst der Kern nicht auf.
     UebergabeMitPfad {
         /// Der Pfad.
@@ -202,11 +196,6 @@ impl fmt::Display for Umbauhindernis {
                 f,
                 "{stelle}: der Pfad führt über ein Teil außerhalb der Menge zu keiner Größe",
                 "{stelle}: the path leads through a part outside the set to no quantity"
-            ),
-            Self::VerweisInTeil { stelle } => schreibe!(
-                f,
-                "{stelle}: der Pfad führt von außen in ein Teil der Menge, an den Anschlüssen vorbei",
-                "{stelle}: the path leads from outside into a part of the set, bypassing the ports"
             ),
             Self::UebergabeMitPfad { name } => {
                 schreibe!(
@@ -650,12 +639,8 @@ impl Quelltext {
     ///   Teil genannt (`a = gruppe.f2_b`). Das neue Teil steht dann, wo das erste Teil der
     ///   Menge stand. Übergibt das Teil der Menge diesen Anschluss schon selbst, bleibt es
     ///   ein Hindernis wie unten.
-    /// - Punkte, die in ein Teil der Menge zeigen (`s1.T`), führen danach durch das neue Teil
-    ///   (`gruppe.s1.T`). Nennt ein Block oder eine Übergabe außerhalb eine Größe eines Teils
-    ///   der Menge, ist das ein Hindernis: Der Zugriff
-    ///   ginge an den Anschlüssen vorbei ([`crate::lesen::LeseUrsache::KeinAnschluss`]), und
-    ///   ein Umbau erzeugt keine Lesefehler. Dann gehört der Block mit in die Menge
-    ///   oder das Teil nicht.
+    /// - Pfade, die von außen in ein Teil der Menge zeigen (`s1.T`), aus Punkten, Blöcken
+    ///   oder Übergaben, führen danach durch das neue Teil (`gruppe.s1.T`).
     /// - Der Baustein steht vor der Ebene: auf der obersten Ebene vor ihrem ersten Element
     ///   (aber hinter den Bausteinen, die Teile der Menge verwenden), für eine Ebene in einem
     ///   Baustein vor diesem. Das Teil steht hinter der letzten Teilzeile der Ebene, ohne eine hinter
@@ -759,8 +744,6 @@ impl Quelltext {
         let mut durch: BTreeMap<String, Durchreichen> = BTreeMap::new();
         // Pfade von anderen Ebenen dieser Datei auf etwas in der Menge.
         let mut fremd: Vec<(usize, Stelle)> = Vec::new();
-        // Verweise von außen (nicht aus Punkten) in Teile der Menge.
-        let mut in_teile: Vec<Stelle> = Vec::new();
         for (nummer, vorkommen) in v.vorkommen.iter().enumerate() {
             if vorkommen.festlegung {
                 continue;
@@ -804,6 +787,7 @@ impl Quelltext {
                     _,
                     Info::Wert { .. }
                     | Info::Block { .. }
+                    | Info::Zeile { .. }
                     | Info::Baustein { .. }
                     | Info::Punkt
                     | Info::Datenreihe
@@ -846,9 +830,6 @@ impl Quelltext {
                 ((false, true), Info::Teil { .. }) => {
                     ersetzungen.setze(vorkommen.stelle, 0, format!("{teil}."));
                     umgeschrieben.push(vorkommen.stelle);
-                    if !lage.weich(quelle) {
-                        in_teile.push(vorkommen.stelle);
-                    }
                 }
                 ((true, false), Info::Teil { .. }) => {
                     let glieder = lage.weitere_glieder(nummer);
@@ -1050,14 +1031,6 @@ impl Quelltext {
                 gewandert.push((art, geschrieben));
             }
         }
-        if !uebergaben.is_empty() && !in_teile.is_empty() {
-            return Err(Umbaufehler::Verhindert(
-                in_teile
-                    .into_iter()
-                    .map(|stelle| Umbauhindernis::VerweisInTeil { stelle })
-                    .collect(),
-            ));
-        }
         let block = format!(
             "component {baustein}{zeilenende}{kopfzeilen}{rumpf}end{zeilenende}{zeilenende}"
         );
@@ -1071,7 +1044,11 @@ impl Quelltext {
             format!(" ({})", paare.join(", "))
         };
         let einzug = if name.is_some() { EINRUECKUNG } else { "" };
-        let teilzeile = format!("{einzug}part {teil}: {baustein}{klammer}{zeilenende}");
+        // Das neue Teil steht in der Mitte der Auswahl, wenn alle einen Platz hatten.
+        let platz = self
+            .mitte_der_auswahl(&gewaehlt)
+            .map_or_else(String::new, |p| format!("  @ {}, {}", p.x, p.y));
+        let teilzeile = format!("{einzug}part {teil}: {baustein}{klammer}{platz}{zeilenende}");
 
         // Wohin der Baustein kommt: vor die Ebene, aber hinter die Bausteine dieser Datei,
         // die Teile der Menge verwenden.

@@ -56,7 +56,7 @@ fn balken_liefert_laufbild() {
             ("sig_zul", "160e6"),
         ],
         &["f", "w", "M", "V"],
-        &["Nachweis Durchbiegung", "Nachweis Spannung"],
+        &["Nachweise: Durchbiegung", "Nachweise: Spannung"],
     );
     let a = b.frage(&f).unwrap();
     assert!(a.einfluss_offen.is_none());
@@ -122,7 +122,7 @@ fn balken_liefert_laufbild() {
     let n = bild
         .nachweise
         .iter()
-        .find(|n| n.block.name().als_str() == "Nachweis Spannung")
+        .find(|n| n.block.name().als_str() == "Nachweise: Spannung")
         .unwrap();
     assert_eq!(n.bewertung, Laufbewertung::Auslastung);
     let groesste = n
@@ -173,7 +173,7 @@ fn balken_zeigt_nur_gesuchte_verlaeufe() {
     let a = b.frage(&frage(&bekannt, &["f"], &[])).unwrap();
     assert!(a.laeufe.is_empty(), "{:?}", a.laeufe);
     let a = b
-        .frage(&frage(&bekannt, &["f"], &["Nachweis Spannung"]))
+        .frage(&frage(&bekannt, &["f"], &["Nachweise: Spannung"]))
         .unwrap();
     let [bild] = a.laeufe.as_slice() else {
         panic!("ein Laufbild erwartet: {:?}", a.laeufe.len());
@@ -212,7 +212,7 @@ fn balken_liefert_geisterkurven() {
             ("sig_zul", "160e6"),
         ],
         &["f", "w", "M"],
-        &["Nachweis Spannung"],
+        &["Nachweise: Spannung"],
     );
     let a = b.frage(&f).unwrap();
     let bild = a.laeufe.first().unwrap();
@@ -270,7 +270,7 @@ fn balken_liefert_band_ueber_bereich() {
             ("sig_zul", "160e6"),
         ],
         &["w", "M"],
-        &["Nachweis Spannung", "Nachweis Durchbiegung"],
+        &["Nachweise: Spannung", "Nachweise: Durchbiegung"],
     );
     let leer = b.band(&BandAnfrage { frage: f.clone() }).unwrap();
     assert!(leer.kasten.is_empty());
@@ -306,7 +306,7 @@ fn balken_liefert_band_ueber_bereich() {
     // Kennzahl f nicht.
     assert_eq!(laeufe[0].nachweise.len(), 1);
     let n = &laeufe[0].nachweise[0];
-    assert_eq!(n.block.name().als_str(), "Nachweis Spannung");
+    assert_eq!(n.block.name().als_str(), "Nachweise: Spannung");
     for (u, o) in n.unten.iter().zip(&n.oben) {
         assert!((o - 3.0 * u).abs() < 1e-6 * o.abs().max(1e-3), "{u} {o}");
     }

@@ -56,12 +56,12 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-svg .knoten.teil .teil-nachweise.verletzt { fill: var(--senkt); }
 .ebene-svg .knoten.teil .platz .platz-marke { fill: var(--akzent); stroke: var(--grund); stroke-width: 1; }
 .ebene-svg .knoten.teil .platz.offen .platz-marke { fill: var(--grund); stroke: var(--akzent); stroke-width: 1.5; }
-.ebene-svg .knoten.teil .platz.gestrichelt .platz-marke { fill: var(--grund); stroke: var(--fehler); stroke-width: 1.2; stroke-dasharray: 2 1.5; }
+.ebene-svg .knoten.teil .platz.gestrichelt .platz-marke { fill: var(--grund); stroke: var(--linie-stark); stroke-width: 1.2; stroke-dasharray: 2 1.5; }
 .ebene-svg .knoten.teil .platz.gestrichelt.offen .platz-marke { fill: var(--grund); }
 .ebene-svg .knoten.teil .platz.mit-art .platz-marke { fill: var(--art); stroke: var(--grund); stroke-width: 1; }
 .ebene-svg .knoten.teil .platz.mit-art.offen .platz-marke { fill: var(--grund); stroke: var(--art); stroke-width: 2; }
 .ebene-svg .knoten.teil .platz .platz-name { font-size: 10px; fill: var(--text); }
-.ebene-svg .knoten.teil .platz.gestrichelt .platz-name { fill: var(--fehler); font-style: italic; }
+.ebene-svg .knoten.teil .platz.gestrichelt .platz-name { fill: var(--leise); }
 .ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche { fill: transparent; stroke: transparent; }
 .ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche.mit-freien { stroke: var(--linie-stark); stroke-dasharray: 3 3; stroke-width: 1; }
 /* Frage: Rollen der Größen in einem Teil (Kasten ohne Symbol: Umriss fasst zusammen; Zeilen darunter wählen). */
@@ -94,7 +94,7 @@ button.pfad-glied:hover { background: var(--akzent-leise); }
 .ebene-hinweis p { margin: 0.1rem 0; }
 .ebene-hinweis .kaertchen-angaben { color: var(--leise); font-size: 0.8rem; }
 .ebene-hinweis .kaertchen-liste { margin: 0.2rem 0; padding-left: 1rem; font-size: 0.85rem; }
-.kaertchen-liste li.gestrichelt { color: var(--fehler); font-style: italic; }
+.kaertchen-liste li.gestrichelt { color: var(--leise); }
 .ebene-karte { position: absolute; right: 8px; bottom: 8px; opacity: 0.45; transition: opacity 0.12s; background: var(--grund-glas); border: 1px solid var(--linie); border-radius: 3px; cursor: crosshair; box-shadow: var(--schatten); }
 .ebene-karte:hover { opacity: 1; }
 .ebene-karte svg { display: block; pointer-events: none; }
@@ -143,6 +143,7 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .bauleiste button.zeichen { width: 28px; padding: 0; font-size: 15px; }
 .bauleiste .trenner { width: 1px; height: 18px; background: var(--linie); margin: 0 0.2rem; }
 .ebene-svg .gummi { stroke: var(--akzent); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.ebene-svg .geist { fill: var(--akzent-hauch); stroke: var(--akzent); stroke-width: 1.5; pointer-events: none; }
 .ebene-svg .rahmen { fill: var(--akzent-hauch); stroke: var(--akzent); stroke-dasharray: 4 3; }
 .ebene-svg .knoten.bearbeitbar { cursor: move; }
 .bild-ueber { position: absolute; left: 0.5rem; bottom: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; max-width: 30rem; z-index: 5; pointer-events: none; }
@@ -179,6 +180,7 @@ li.baum-eintrag { font-size: 13px; padding: 0 0.4rem; }
 .ebene-svg .knoten.groesse.frage-nicht text { fill: var(--leise); }
 .ebene-svg .knoten.groesse.frage-mitgerechnet > rect { fill: var(--flaeche); }
 .ebene-svg .knoten.variiert > rect { stroke: var(--akzent); stroke-width: 2.5; }
+.ebene-svg .knoten.frage-ziel > rect { stroke: var(--akzent); stroke-width: 2.5; stroke-dasharray: 6 3; }
 .ebene-svg .knoten.bindend rect, .ebene-svg .knoten.bindend polygon, .ebene-svg .knoten.bindend ellipse { stroke: var(--bindend); stroke-width: 3; }
 
 /* Symbol-Werkstatt (über dem Bild einer Bausteinebene) */
@@ -301,3 +303,14 @@ button.bib-hinzufuegen:hover { color: inherit; background: var(--flaeche); }
 .kontextmenue button { display: flex; width: 100%; justify-content: space-between; gap: 1rem; border: none; background: none; text-align: left; padding: 0.3rem 0.7rem; border-radius: 0; cursor: pointer; }
 .kontextmenue button:hover { background: var(--akzent-leise); }
 .kontextmenue kbd { color: var(--leise); font-family: var(--mono); font-size: 0.78rem; }
+
+/* Block mit mehreren Zeilen */
+.ebene-svg .knoten.gruppe rect.gruppenrahmen { fill: var(--grund); stroke: var(--text); }
+.ebene-svg .knoten.gruppe line.gruppenkopf { stroke: var(--linie); stroke-width: 1; }
+.ebene-svg .knoten.gruppe polygon.gruppendreieck { fill: var(--text); stroke: none; }
+.ebene-svg .knoten.gruppe text.gruppenname { font-weight: 600; }
+.ebene-svg .knoten.gruppe text, .ebene-svg .knoten.gruppe tspan { text-anchor: start; }
+.ebene-svg .knoten.gruppe .zeilenname, .ebene-svg .knoten.gruppe .zeilenzahl { fill: var(--leise); font-size: 0.85em; }
+.ebene-svg .knoten rect.zeilenhg { fill: transparent; stroke: none; }
+.ebene-svg .knoten rect.zeilenhg.betont { fill: var(--akzent-leise); }
+.ebene-svg .knoten rect.zeilenhg.gewaehlt { fill: var(--akzent-leise); stroke: var(--orange); stroke-width: 1.5; }

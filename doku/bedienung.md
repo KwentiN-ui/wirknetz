@@ -32,7 +32,7 @@ Skizzen) und gespeicherte Fragen. In der Mitte stehen vier Ansichten derselben D
   - Den Platz eines Anschlusses am Teil auf eine Größe ziehen übergibt sie an das Teil.
     Rot gestrichelte Plätze sind Fehler: Größen ohne `port`, die trotzdem von außen
     benutzt werden. „… Größen zu Anschlüssen machen“ in den Eigenschaften des Teils behebt das.
-  - Die App ordnet das Bild immer selbst an. Ziehen mit der linken Taste spannt einen Rahmen
+  - Die App ordnet das Bild selbst an, außer Knoten mit `@ x, y` im Text: Sie stehen genau dort (Mitte). Ziehen mit der linken Taste spannt einen Rahmen
     auf und wählt, was darin liegt (mit Umschalt kommt es zur Auswahl dazu); Ziehen mit der
     mittleren oder rechten Taste verschiebt die Ansicht, das Rad zoomt. Mehrere gewählte
     Elemente lassen sich zu einem Baustein zusammenfassen.
@@ -76,6 +76,16 @@ Eine **Skizze** (Abschnitt `sketch`) öffnet sich mit Doppelklick in ihrem eigen
 Punkte, Linien, Bögen und Kreise zeichnen, Bedingungen setzen, Maße an Größen binden. Ihre
 Ergebnisse (Fläche, Flächenmomente …) sind im Modell Größen wie alle anderen.
 
+**Plätze im Bild.** Ein Knoten lässt sich mit der linken Taste ziehen (Raster 10, die gewählten
+gemeinsam, ein leichter Umriss zeigt das Ziel); Ziehen auf freiem Grund spannt wie bisher einen
+Rahmen auf, mittlere oder rechte Taste schwenkt die Ansicht. In schreibgeschützten Dateien
+(`@std/…`) ist nichts ziehbar. Das Menü der rechten Taste am Knoten hat „Platz festhalten“,
+„Platz freigeben“, „Drehen“ (Strg+R) und „Spiegeln“, auf freiem Grund „Alle festhalten“ und
+„Automatisch ausrichten“ (Taste `A`). *Stand: Das Ziehen zeigt die Vorschau; die Befehle, die
+den Platz in die Datei schreiben, sind noch nicht angeschlossen (Menüeinträge blass).*
+In der **Codeansicht** stehen Platz (`@ x, y`) und Metadaten (`{…}`) am Zeilenende grau;
+„Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung.
+
 Rechts zeigt **Eigenschaften** das gewählte Element: Name, Einheit, Art, Bereich, Formel. Ohne
 Wahl steht dort eine Bilanz der Ebene (wie viele Größen, Gleichungen und Nachweise, wie viele
 Werte vorzugeben sind). Unten nennen die **Meldungen** Fehler und Hinweise vom Bauen, jeweils
@@ -108,7 +118,7 @@ und schlägt vor, welche Größe man noch bekannt geben könnte.
 
 Oben stehen die gesuchten Werte und die **Nachweise** mit ihrer Auslastung, darunter das Bild
 der Ebene mit den Rollen und Werten der Frage. Rechts unter **Werkzeuge** gibt es vier
-Reiter (mit Variantentabelle fünf), links neben „Frage“ den Reiter **Bestes**:
+Reiter (mit Variantentabelle fünf):
 
 | Reiter | Inhalt |
 | --- | --- |
@@ -118,9 +128,17 @@ Reiter (mit Variantentabelle fünf), links neben „Frage“ den Reiter **Bestes
 | **Rechnung** | Was gerechnet wurde: Ausschnitt des Modells, Startwerte, gewählte Fälle, Hinweise. |
 | **Varianten** | Nur bei einer Variantentabelle: angeheftete Zeilen im Vergleich und Säulen je Achse (siehe unten). |
 
-**Bestes** schlägt einen Arbeitspunkt vor: Ziel und optimierte Größen mit Suchbereich
-wählen, alle Nachweise werden eingehalten, auch über mehrere Auslegungsfälle. „als
-Arbeitspunkt übernehmen“ setzt die Werte in die Frage.
+**Bestes** ist keine eigene Ansicht, sondern Teil der Frage: Eine Größe bekommt in der Liste die
+Rolle **optimieren** (mit „suche von … bis …“ in der Zeile, leer: der Bereich im Modell), oben in
+der Spalte steht die Zeile **Ziel** (eine gesuchte Größe, kleinstes oder größtes; auch
+Rechtsklick auf eine gesuchte Größe, „als Ziel“), und die **Auslegungsfälle** klappen darunter
+auf. „Bestes suchen“ über der Antwort schlägt einen Arbeitspunkt vor, bei dem alle Nachweise in
+allen Fällen halten. Das Ergebnis ist **eine Tabelle**, auch ohne diskrete Achse: dann mit genau
+einer Zeile, dem Vorschlag (Spalten: optimierte Größen, Ziel, Nachweise mit Auslastung).
+„als Arbeitspunkt übernehmen“ oder ein Klick auf die Zeile setzt die Werte in die Frage; was
+den Vorschlag begrenzt und welches Verfahren lief, steht darunter bei „Woran es hängt“.
+Über der Antwort sagt die Suchleiste, was fehlt („Ziel“, „mindestens eine optimierte Größe“,
+„Suchbereich für …“). Der Erklärtext steht als Tooltip an der Rolle.
 
 ![Bestes](bilder/05_bestes.png)
 
@@ -158,7 +176,7 @@ dieselben zwei Rollen, mit „Werte von … bis“ (leer: der Bereich im Modell)
 einer Frage haben dieselbe Rolle:
 
 - **Bereich**: Jede Kombination wird gerechnet, die Antwort zeigt das Ergebnis je Zeile.
-- **optimieren**: Je Kombination sucht wirknetz das Beste aus „Bestes“ (Ziel, optimierte
+- **optimieren**: Je Kombination sucht wirknetz das Beste (Ziel, optimierte
   Größen, Auslegungsfälle) und ordnet die Liste nach dem Ziel; ohne Ziel ist die erste
   Zeile gesucht, die alle Nachweise erfüllt (★).
 

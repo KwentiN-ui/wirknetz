@@ -6,7 +6,7 @@
 //! ersten Element im Text, Kästen auf der Höhe ihrer Anschlüsse, rechtwinklige Linien in
 //! Kanälen zwischen den Spalten.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use protokoll::{
@@ -21,7 +21,7 @@ use protokoll::{
 use wirknetz_kern::entwurf::Laufangabe;
 use wirknetz_kern::textstelle::{Element, Fundort};
 use wirknetz_kern::{
-    AuswahlId, Baustein, BlockId, Ebene, GroesseId, Inhalt, Modell, Modellebene, TeilId,
+    AuswahlId, Baustein, BlockId, Ebene, GroesseId, GruppenId, Inhalt, Modell, Modellebene, TeilId,
 };
 
 use crate::Bestand;
@@ -45,6 +45,8 @@ const KATALOG_ZEILE: f64 = 15.0;
 /// steht im Hinweis).
 const GROESSTE_BREITE: f64 = 280.0;
 /// Was eine Form links und rechts innerhalb ihres Kastens frei lässt: Größe, Block.
+/// Rand unter den Zeilen eines Knotens mit mehreren Zeilen.
+const GRUPPE_RAND: f64 = 6.0;
 const EINZUG_GROESSE: f64 = 8.0;
 const EINZUG_BLOCK: f64 = 10.0;
 
@@ -322,6 +324,7 @@ pub(crate) fn symbolbild(baustein: &wirknetz_kern::Baustein) -> Option<protokoll
 enum Bezug<E: Ebene> {
     Groesse(GroesseId<E>),
     Block(BlockId<E>),
+    Gruppe(GruppenId<E>),
     Auswahl(AuswahlId<E>),
     Teil(TeilId<E>),
     Werkzeug(wirknetz_kern::id::WerkzeugId<E>),
@@ -334,18 +337,25 @@ struct Roh<E: Ebene> {
     bezug: Bezug<E>,
     /// Breite und Höhe.
     groesse: (f64, f64),
+    /// Platz und Drehung aus dem Text.
+    vorgabe: crate::anordnung::Vorgabe,
 }
 
 /// Die Ebene mit Elementen in der Reihenfolge des Texts und den Verbindungen.
 struct Gezeichnet<E: Ebene> {
     roh: Vec<Roh<E>>,
-    verbindungen: BTreeSet<(usize, usize, Verbindungsart)>,
+    verbindungen: BTreeSet<Kantenschluessel>,
+    /// Zu den Verbindungen eines Blocks mit mehreren Zeilen: die Zeilen, die sie nennen.
+    kantenzeilen: Kantenzeilen,
 }
 
 /// Was zur Ebene gehört, in Kennungen ihrer Beschreibung.
 struct Elemente<E: Ebene> {
     groessen: Vec<GroesseId<E>>,
     bloecke: Vec<BlockId<E>>,
+    /// Blöcke mit mehreren Zeilen: je einer ein Knoten; ihre Zeilenblöcke stehen nicht in
+    /// `bloecke`.
+    gruppen: Vec<GruppenId<E>>,
     auswahlen: Vec<AuswahlId<E>>,
     teile: Vec<TeilId<E>>,
     /// Werkzeuge als je ein Knoten (nur auf der obersten Ebene).
@@ -385,8 +395,20 @@ impl Elemente<Modellebene> {
                         && m.block_herkunft(*id).is_some_and(|h| h.pfad().is_empty())
                         && !m.ist_innenblock(*id)
                         && m.groesse_der_formel(*id).is_none()
+                        && m.gruppe_von_block(*id).is_none()
                 })
                 .map(|(id, _)| id)
+                .collect(),
+            gruppen: m
+                .gruppen()
+                .iter()
+                .filter_map(|g| {
+                    let id = m.gruppe_id(g.name())?;
+                    let erste = g.zeilen().first()?.block;
+                    m.block_herkunft(erste)
+                        .is_some_and(|h| h.pfad().is_empty())
+                        .then_some(id)
+                })
                 .collect(),
             formeln: m
                 .bloecke()
@@ -445,9 +467,16 @@ impl Elemente<wirknetz_kern::Bausteinebene> {
             bloecke: b
                 .bloecke()
                 .filter(|(id, _)| {
-                    netz.katalog_von(*id).is_none() && netz.groesse_der_formel(*id).is_none()
+                    netz.katalog_von(*id).is_none()
+                        && netz.groesse_der_formel(*id).is_none()
+                        && netz.gruppe_von_block(*id).is_none()
                 })
                 .map(|(id, _)| id)
+                .collect(),
+            gruppen: netz
+                .gruppen()
+                .iter()
+                .filter_map(|g| netz.gruppe_id(g.name()))
                 .collect(),
             formeln: b
                 .bloecke()
@@ -539,6 +568,7 @@ fn zeichne<E: Ebene>(
     el: &Elemente<E>,
     modell: &Modell,
     ersatz: Zeilen,
+    eingeklappt: &[String],
 ) -> Gezeichnet<E> {
     let verwendungen = |id| modell.baustein(id).map_or(0, |b| b.verwendungen().len());
     let mut roh: Vec<(usize, u8, Roh<E>)> = Vec::new();
@@ -565,6 +595,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Groesse(g),
                 groesse: masse,
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -593,6 +624,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Auswahl(a),
                 groesse: (AUSWAHL_BREITE, hoehe),
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -612,6 +644,45 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Block(b),
                 groesse: nach_text(BLOCK, block.name().chars().count(), EINZUG_BLOCK),
+                vorgabe: crate::anordnung::Vorgabe::default(),
+            },
+        ));
+    }
+    for &g in &el.gruppen {
+        let Some(gruppe) = netz.gruppe(g) else {
+            continue;
+        };
+        let Some(info) = crate::text::gruppe_angaben(netz, g, &Herkunft::direkt(gruppe.name()))
+        else {
+            continue;
+        };
+        let z = netz.stelle(Element::Gruppe(g)).map_or(ersatz, zeilen);
+        let zu = eingeklappt.iter().any(|n| n == gruppe.name());
+        let breit = info
+            .zeilen
+            .iter()
+            .map(|r| {
+                r.name.as_ref().map_or(0, |n| n.chars().count() + 2) + r.formel.chars().count()
+            })
+            .chain([gruppe.name().chars().count() + 4])
+            .max()
+            .unwrap_or(0);
+        let hoehe = protokoll::GRUPPE_KOPF
+            + GRUPPE_RAND
+            + if zu {
+                protokoll::GRUPPE_ZEILE
+            } else {
+                protokoll::GRUPPE_ZEILE * to_f64(info.zeilen.len())
+            };
+        roh.push((
+            z.erste,
+            2,
+            Roh {
+                element: Ebenenelement::Block(info),
+                zeilen: z,
+                bezug: Bezug::Gruppe(g),
+                groesse: (nach_text(BLOCK, breit, EINZUG_BLOCK).0, hoehe),
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -656,6 +727,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Teil(t),
                 groesse: masse,
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -669,6 +741,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Werkzeug(w.id),
                 groesse: (protokoll::SYMBOL_KASTEN, protokoll::SYMBOL_KASTEN),
+                vorgabe: crate::anordnung::Vorgabe::default(),
             },
         ));
     }
@@ -676,8 +749,12 @@ fn zeichne<E: Ebene>(
     // stabil.
     roh.sort_by_key(|(zeile, art, _)| (*zeile, *art));
     let roh: Vec<Roh<E>> = roh.into_iter().map(|(_, _, r)| r).collect();
-    let verbindungen = verbindungen(netz, &roh, &el.werkzeuge, &el.formeln);
-    Gezeichnet { roh, verbindungen }
+    let (verbindungen, kantenzeilen) = verbindungen(netz, &roh, &el.werkzeuge, &el.formeln);
+    Gezeichnet {
+        roh,
+        verbindungen,
+        kantenzeilen,
+    }
 }
 
 /// Nachweise (Ungleichungen) im Baustein `id`, auch in seinen Teilen: Die Blöcke der
@@ -698,7 +775,18 @@ fn aussen_benutzt<E: Ebene>(
     el: &Elemente<E>,
 ) -> HashMap<TeilId<E>, BTreeSet<String>> {
     let mut benutzt: HashMap<TeilId<E>, BTreeSet<String>> = HashMap::new();
-    for &b in el.bloecke.iter().chain(el.formeln.iter().map(|(b, _)| b)) {
+    let zeilenbloecke = el
+        .gruppen
+        .iter()
+        .filter_map(|g| netz.gruppe(*g))
+        .flat_map(wirknetz_kern::gruppe::Gruppe::bloecke);
+    for b in el
+        .bloecke
+        .iter()
+        .copied()
+        .chain(el.formeln.iter().map(|(b, _)| *b))
+        .chain(zeilenbloecke)
+    {
         let Some(block) = netz.block(b) else {
             continue;
         };
@@ -713,6 +801,11 @@ fn aussen_benutzt<E: Ebene>(
     benutzt
 }
 
+/// Eine Verbindung als zwei Knotennummern und ihre Art.
+type Kantenschluessel = (usize, usize, Verbindungsart);
+/// Je Verbindung die Zeilen eines Blocks mit mehreren Zeilen am ersten Ende, die sie nennen.
+type Kantenzeilen = BTreeMap<Kantenschluessel, BTreeSet<usize>>;
+
 /// Die Verbindungen zwischen den Elementen `roh` der Ebene `netz`, als Nummern in `roh`.
 #[expect(
     clippy::too_many_lines,
@@ -723,14 +816,24 @@ fn verbindungen<E: Ebene>(
     roh: &[Roh<E>],
     werkzeuge: &[Werkzeugknoten<E>],
     formeln: &[(BlockId<E>, GroesseId<E>)],
-) -> BTreeSet<(usize, usize, Verbindungsart)> {
+) -> (BTreeSet<Kantenschluessel>, Kantenzeilen) {
     let mut werkzeug_nr: HashMap<wirknetz_kern::id::WerkzeugId<E>, usize> = HashMap::new();
     let mut groesse_nr: HashMap<GroesseId<E>, usize> = HashMap::new();
     let mut block_nr: HashMap<BlockId<E>, usize> = HashMap::new();
     let mut auswahl_nr: HashMap<AuswahlId<E>, usize> = HashMap::new();
     let mut teil_nr: HashMap<TeilId<E>, usize> = HashMap::new();
+    // Die Zeile eines Blocks mit mehreren Zeilen: Nummer unter den Zeilen ihres Knotens.
+    let mut zeile_nr: HashMap<BlockId<E>, usize> = HashMap::new();
     for (i, r) in roh.iter().enumerate() {
         match r.bezug {
+            Bezug::Gruppe(g) => {
+                if let Some(gruppe) = netz.gruppe(g) {
+                    for (nr, b) in gruppe.bloecke().enumerate() {
+                        block_nr.insert(b, i);
+                        zeile_nr.insert(b, nr);
+                    }
+                }
+            }
             Bezug::Groesse(g) => {
                 groesse_nr.insert(g, i);
             }
@@ -757,6 +860,7 @@ fn verbindungen<E: Ebene>(
         })
     };
     let mut verbindungen = BTreeSet::new();
+    let mut zeilen_je_kante: Kantenzeilen = BTreeMap::new();
     // Die Blöcke mit eigenem Knoten und die Formeln von Größen: deren Linien gehen von der
     // Größe aus, ohne die zu ihr selbst.
     let quellen = block_nr.iter().map(|(&b, &i)| (b, i, None)).chain(
@@ -803,11 +907,19 @@ fn verbindungen<E: Ebene>(
             let Some(j) = ziel(g) else {
                 continue;
             };
-            verbindungen.insert((i, j, art_zu(g, j)));
+            let kante = (i, j, art_zu(g, j));
+            if let Some(&z) = zeile_nr.get(&b) {
+                zeilen_je_kante.entry(kante.clone()).or_default().insert(z);
+            }
+            verbindungen.insert(kante);
         }
         for a in block.inhalt().auswahlen() {
             if let Some(&j) = auswahl_nr.get(&a) {
-                verbindungen.insert((i, j, Verbindungsart::Wahl));
+                let kante = (i, j, Verbindungsart::Wahl);
+                if let Some(&z) = zeile_nr.get(&b) {
+                    zeilen_je_kante.entry(kante.clone()).or_default().insert(z);
+                }
+                verbindungen.insert(kante);
             }
         }
     }
@@ -929,11 +1041,17 @@ fn verbindungen<E: Ebene>(
                 groesse_nr.get(g).copied()
             });
             if let Some(j) = knoten {
+                if let Some(&z) = zeile_nr.get(b) {
+                    zeilen_je_kante
+                        .entry((j, i, Verbindungsart::Port))
+                        .or_default()
+                        .insert(z);
+                }
                 verbindungen.insert((j, i, Verbindungsart::Port));
             }
         }
     }
-    verbindungen
+    (verbindungen, zeilen_je_kante)
 }
 
 fn schneidet(a: &Kasten, b: &Kasten) -> bool {
@@ -957,17 +1075,26 @@ pub(crate) struct Gelegt {
 
 /// Die gemerkten Lagen der Ebenen eines Modells.
 #[derive(Default)]
-pub(crate) struct Lagen(Mutex<HashMap<Ebenenwahl, Arc<Gelegt>>>);
+pub(crate) struct Lagen(Mutex<HashMap<Lagenschluessel, Arc<Gelegt>>>);
+
+/// Die Ebene und welche Blöcke mit mehreren Zeilen eingeklappt sind: Beides bestimmt die Lage.
+type Lagenschluessel = (Ebenenwahl, Vec<String>);
 
 impl Lagen {
     /// Die Lage der Ebene, gemerkt oder mit `rechne` gerechnet und gemerkt. Gerechnet wird
     /// ohne Sperre; rechnen zwei Anfragen zugleich, gilt die zuerst gemerkte.
-    fn hole(&self, ebene: &Ebenenwahl, rechne: impl FnOnce() -> Gelegt) -> Arc<Gelegt> {
+    fn hole(
+        &self,
+        ebene: &Ebenenwahl,
+        eingeklappt: &[String],
+        rechne: impl FnOnce() -> Gelegt,
+    ) -> Arc<Gelegt> {
+        let schluessel = (ebene.clone(), eingeklappt.to_vec());
         let gemerkt = self
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(ebene)
+            .get(&schluessel)
             .cloned();
         if let Some(g) = gemerkt {
             return g;
@@ -977,7 +1104,7 @@ impl Lagen {
             self.0
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .entry(ebene.clone())
+                .entry(schluessel)
                 .or_insert(neu),
         )
     }
@@ -1023,6 +1150,8 @@ fn lege_ebene<E: Ebene>(
                 breite: r.groesse.0,
                 hoehe: r.groesse.1,
                 form,
+                platz: r.vorgabe.platz,
+                drehung: r.vorgabe.drehung,
             }
         })
         .collect();
@@ -1119,7 +1248,7 @@ fn uebergabe_am_teil<E: Ebene>(roh: &[Roh<E>], a: usize, b: usize, innen: &str) 
 }
 
 /// Ein Element in der Schreibweise der Adresse (`element=`): `art:name`.
-fn adresswert(e: &Ebenenelement) -> String {
+pub(crate) fn adresswert(e: &Ebenenelement) -> String {
     match e {
         Ebenenelement::Groesse(g) => format!("groesse:{}", g.name),
         Ebenenelement::Block(b) => format!("block:{}", b.name),
@@ -1141,10 +1270,15 @@ fn inhalt<E: Ebene>(
     um: Option<&str>,
     lagen: &Lagen,
     ebene: &Ebenenwahl,
+    eingeklappt: &[String],
     grenze: usize,
 ) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
-    let Gezeichnet { roh, verbindungen } = gezeichnet;
-    let gelegt = lagen.hole(ebene, || lege_ebene(&roh, &verbindungen));
+    let Gezeichnet {
+        roh,
+        verbindungen,
+        kantenzeilen,
+    } = gezeichnet;
+    let gelegt = lagen.hole(ebene, eingeklappt, || lege_ebene(&roh, &verbindungen));
     // Fenster um ein Element: dieselbe Größe, mittig um seinen Kasten, in der Lage.
     let gelegt_fenster = fenster.map(|f| {
         let ziel = um.and_then(|u| {
@@ -1206,16 +1340,23 @@ fn inhalt<E: Ebene>(
             zeilen: r.zeilen,
             plaetze: gelegt.plaetze.get(i).cloned().unwrap_or_default(),
             drehung: gelegt.drehungen.get(i).copied().unwrap_or_default(),
+            platz_fest: r.vorgabe.platz.is_some(),
+            drehung_fest: r.vorgabe.drehung.is_some(),
         });
     }
     let nummer = |i: usize| nr.get(i).copied().flatten();
     let mut innen = Vec::new();
     let mut stummel = Vec::new();
     for (i, (a, b, art)) in verbindungen.into_iter().enumerate() {
+        let schluessel = Some((a, b, art.clone()));
         match (nummer(a), nummer(b)) {
             (Some(a), Some(b)) => innen.push(Verbindung {
                 a,
                 b,
+                zeilen: schluessel
+                    .and_then(|k| kantenzeilen.get(&k))
+                    .map(|z| z.iter().copied().collect())
+                    .unwrap_or_default(),
                 art,
                 weg: gelegt.wege.get(i).cloned().unwrap_or_default(),
             }),
@@ -1264,6 +1405,10 @@ fn inhalt<E: Ebene>(
 
 /// Inhalt der Ebene `netz` mit den Elementen `el`: ohne Lage, wenn sie mehr als
 /// [`GRENZE_EBENE`] Elemente hat, sonst mit der gemerkten oder neu gerechneten Lage.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "ein Aufruf je Ebene; die Teile gehören zusammen"
+)]
 fn zeichne_ebene<E: Ebene>(
     netz: &Modell<E>,
     el: &Elemente<E>,
@@ -1272,9 +1417,11 @@ fn zeichne_ebene<E: Ebene>(
     anfrage: &EbenenAnfrage,
     lagen: &Lagen,
     grenze: usize,
+    metadaten: Option<&wirknetz_kern::metadaten::Metadaten>,
 ) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
     let elemente = el.groessen.len()
         + el.bloecke.len()
+        + el.gruppen.len()
         + el.auswahlen.len()
         + el.teile.len()
         + el.werkzeuge.len();
@@ -1287,14 +1434,44 @@ fn zeichne_ebene<E: Ebene>(
             Vec::new(),
         );
     }
+    let mut eingeklappt = anfrage.eingeklappt.clone();
+    eingeklappt.sort();
+    eingeklappt.dedup();
+    let mut gezeichnet = zeichne(netz, el, modell, ersatz, &eingeklappt);
+    if let Some(md) = metadaten {
+        for r in &mut gezeichnet.roh {
+            if let Some(k) = md.an_zeile(r.zeilen.erste) {
+                r.vorgabe = vorgabe_aus(&k.anhang);
+            }
+        }
+    }
     inhalt(
-        zeichne(netz, el, modell, ersatz),
+        gezeichnet,
         anfrage.fenster.as_ref(),
         anfrage.um.as_deref(),
         lagen,
         &anfrage.ebene,
+        &eingeklappt,
         grenze,
     )
+}
+
+/// Platz und Drehung aus dem Anhang einer Zeile. `rotate` oder `mirror` allein gelten; was
+/// fehlt, ist 0 Grad und nicht gespiegelt.
+fn vorgabe_aus(a: &wirknetz_kern::metadaten::Anhang) -> crate::anordnung::Vorgabe {
+    use wirknetz_kern::metadaten::Spiegelung;
+    let dreh = a.drehung();
+    let spiegel = a.spiegelung();
+    let drehung = (dreh.is_some() || spiegel.is_some()).then(|| {
+        let viertel = dreh.map_or(0, |d| u8::try_from(d.grad() / 90).unwrap_or(0));
+        protokoll::Drehung::neu(viertel, spiegel == Some(Spiegelung::Ja))
+    });
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "Plätze sind kleine ganze Zahlen"
+    )]
+    let platz = a.platz.map(|p| (p.x as f64, p.y as f64));
+    crate::anordnung::Vorgabe { platz, drehung }
 }
 
 /// Rolle und Wert eines Elements mit Namen im Modell, aus Frage und Antwort.
@@ -1440,7 +1617,7 @@ fn verwendungswerte<E: Ebene>(
             let wert = match *bezug {
                 Bezug::Groesse(g) => werte.groesse(modell.name(groesse(g)?)?),
                 Bezug::Block(b) => werte.block(modell.block(block(b)?)?.name()),
-                Bezug::Auswahl(_) | Bezug::Teil(_) | Bezug::Werkzeug(_) => None,
+                Bezug::Gruppe(_) | Bezug::Auswahl(_) | Bezug::Teil(_) | Bezug::Werkzeug(_) => None,
             }?;
             Some((*nr, wert))
         })
@@ -1709,8 +1886,16 @@ impl Bestand {
                     letzte: datei.text().map_or(1, |t| t.lines().count().max(1)),
                 };
                 let el = Elemente::oberste(modell).mit_zeilen(datei.text().map(AsRef::as_ref));
-                let (inhalt, bezuege) =
-                    zeichne_ebene(modell, &el, modell, ersatz, anfrage, &geladen.lagen, grenze);
+                let (inhalt, bezuege) = zeichne_ebene(
+                    modell,
+                    &el,
+                    modell,
+                    ersatz,
+                    anfrage,
+                    &geladen.lagen,
+                    grenze,
+                    Some(&geladen.metadaten),
+                );
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
                         let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
@@ -1782,6 +1967,10 @@ impl Bestand {
                     anfrage,
                     &geladen.lagen,
                     grenze,
+                    // Plätze stehen in der Datei, die gelesen wurde; ein Baustein aus einer
+                    // anderen Datei zeigt ihre Zeilen nicht.
+                    (baustein.datei() == wirknetz_kern::textstelle::Datei::HAUPT)
+                        .then_some(&geladen.metadaten),
                 );
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
@@ -2397,11 +2586,12 @@ fn findliste(modell: &Modell) -> Vec<Findzeile> {
         erste: 1,
         letzte: 1,
     };
-    let mut liste: Vec<Findzeile> = zeichne(modell, &Elemente::oberste(modell), modell, ersatz)
-        .roh
-        .into_iter()
-        .map(|r| element(None, (r.element, r.zeilen), vec![None]))
-        .collect();
+    let mut liste: Vec<Findzeile> =
+        zeichne(modell, &Elemente::oberste(modell), modell, ersatz, &[])
+            .roh
+            .into_iter()
+            .map(|r| element(None, (r.element, r.zeilen), vec![None]))
+            .collect();
     for (_, b) in modell.bausteine().iter().filter(|(_, b)| b.sichtbar()) {
         let name = BausteinName::neu(b.name());
         liste.push(Findzeile {
@@ -2427,6 +2617,7 @@ fn findliste(modell: &Modell) -> Vec<Findzeile> {
             &Elemente::baustein(b),
             modell,
             zeilen(b.stelle()),
+            &[],
         );
         for r in innen.roh {
             liste.push(element(
@@ -2470,7 +2661,7 @@ impl Bestand {
             erste: 1,
             letzte: 1,
         };
-        let oben = zeichne(modell, &Elemente::oberste(modell), modell, ersatz);
+        let oben = zeichne(modell, &Elemente::oberste(modell), modell, ersatz, &[]);
         let element = |name: &str| {
             oben.roh.iter().find(|r| match &r.element {
                 Ebenenelement::Groesse(g) => g.name.als_str() == name,

@@ -276,20 +276,6 @@ pub enum LeseUrsache {
         /// Der Name.
         name: String,
     },
-    /// Eine Übergabe oder ein Pfad in einem Block oder Nachweis greift von außen auf eine
-    /// Größe eines Teils zu, die kein Anschluss (`port`) seines Bausteins ist. Die Stelle
-    /// ist das Element, das zugreift; das Element bleibt im Modell. Punkte und Fragen
-    /// dürfen jede Größe nennen.
-    KeinAnschluss {
-        /// Der Baustein.
-        baustein: Box<str>,
-        /// Das Teil, in das zugegriffen wird (Pfad, etwa `s1.lager`).
-        teil: Box<str>,
-        /// Die Größe im Baustein, die kein Anschluss ist.
-        groesse: Box<str>,
-        /// Die Datei und die Zeile, in der die Größe im Baustein angelegt ist.
-        angelegt: Option<(Datei, usize)>,
-    },
     /// Ein Punkt nennt eine Größe, die nicht angelegt ist.
     UnbekannteGroesseImPunkt {
         /// Der Name.
@@ -357,6 +343,24 @@ pub enum LeseUrsache {
     FallOhneGleichung {
         /// Der gelesene Text.
         text: String,
+    },
+    /// `block Name:` ohne Inhalt und ohne eingerückte Folgezeile ([`crate::gruppe`]).
+    LeereGruppe {
+        /// Der Kopf ohne das Wort `block`, wie er dasteht (`Name:`).
+        kopf: String,
+    },
+    /// Eine Zeile unter `block Name:` hat einen Doppelpunkt, aber keinen Namen davor oder
+    /// keinen Inhalt dahinter.
+    GruppenzeileLeer {
+        /// Die Zeile, wie sie dasteht.
+        text: String,
+    },
+    /// Eine Zeile unter `block Name:` beginnt mit einem Schlüsselwort: Nur Gleichungen,
+    /// Ungleichungen, `depends`, `balance` und `scaling` stehen in einem Block mit
+    /// mehreren Zeilen.
+    ZeileNichtImBlock {
+        /// Das erste Wort der Zeile.
+        wort: String,
     },
     /// Eine Zeile mit `if`, `else` oder `upto` steht nicht unter einem passenden
     /// `cases` oder `steps`.
@@ -536,7 +540,6 @@ impl LeseUrsache {
             | Self::UnbekannterInhalt { .. }
             | Self::WaageOhneTrenner
             | Self::StaerkeUnlesbar { .. }
-            | Self::KeinAnschluss { .. }
             | Self::UnbekannteGroesseImPunkt { .. }
             | Self::PunktwertUnlesbar { .. }
             | Self::Wert { .. }
@@ -549,6 +552,9 @@ impl LeseUrsache {
             | Self::BedingungUnlesbar { .. }
             | Self::FallOhneGleichung { .. }
             | Self::FallzeileOhneBlock { .. }
+            | Self::LeereGruppe { .. }
+            | Self::GruppenzeileLeer { .. }
+            | Self::ZeileNichtImBlock { .. }
             | Self::StufenKopfUnlesbar { .. }
             | Self::ListeUnlesbar { .. }
             | Self::AnhangOhneKnoten { .. }
@@ -603,6 +609,21 @@ impl fmt::Display for LeseUrsache {
                     "\"{text}\" is not an equation a = b"
                 )
             }
+            Self::LeereGruppe { kopf } => schreibe!(
+                f,
+                "\"block {kopf}\" hat keinen Inhalt und keine eingerückte Zeile darunter; `depends` dahinter schreiben oder Zeilen darunter",
+                "\"block {kopf}\" has no content and no indented line below it; write `depends` after it or add lines below"
+            ),
+            Self::GruppenzeileLeer { text } => schreibe!(
+                f,
+                "\"{text}\": Zeile in einem Block braucht vor dem Doppelpunkt einen Namen und dahinter einen Inhalt",
+                "\"{text}\": a line in a block needs a name before the colon and content after it"
+            ),
+            Self::ZeileNichtImBlock { wort } => schreibe!(
+                f,
+                "\"{wort}\" steht nicht in einem Block: Unter `block Name:` stehen nur Gleichungen, Ungleichungen, `depends`, `balance` und `scaling`",
+                "\"{wort}\" is not allowed in a block: below `block Name:` only equations, inequalities, `depends`, `balance` and `scaling` may stand"
+            ),
             Self::FallzeileOhneBlock { wort } => schreibe!(
                 f,
                 "\"{wort}\" steht nicht unter `cases` (if, else) oder `steps` (per, upto, else)",
@@ -709,16 +730,6 @@ impl fmt::Display for LeseUrsache {
                 "Größe \"{name}\" ist nicht angelegt; {}",
                 "quantity \"{name}\" is not defined; {}",
                 crate::ausdruck::anlegen_hinweis(name)
-            ),
-            Self::KeinAnschluss {
-                baustein,
-                teil,
-                groesse,
-                ..
-            } => schreibe!(
-                f,
-                "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\"; von außen geht es nur über Anschlüsse (`port` statt `quantity`)",
-                "\"{teil}.{groesse}\" is not a port of the component \"{baustein}\"; from outside only ports are reachable (`port` instead of `quantity`)"
             ),
             Self::UnbekannteGroesseImPunkt { name } => {
                 schreibe!(
@@ -883,7 +894,6 @@ impl Error for LeseFehler {
             | LeseUrsache::UnbekannterInhalt { .. }
             | LeseUrsache::WaageOhneTrenner
             | LeseUrsache::StaerkeUnlesbar { .. }
-            | LeseUrsache::KeinAnschluss { .. }
             | LeseUrsache::UnbekannteGroesse { .. }
             | LeseUrsache::UnbekannteGroesseImPunkt { .. }
             | LeseUrsache::PunktwertUnlesbar { .. }
@@ -897,6 +907,9 @@ impl Error for LeseFehler {
             | LeseUrsache::BedingungUnlesbar { .. }
             | LeseUrsache::FallOhneGleichung { .. }
             | LeseUrsache::FallzeileOhneBlock { .. }
+            | LeseUrsache::LeereGruppe { .. }
+            | LeseUrsache::GruppenzeileLeer { .. }
+            | LeseUrsache::ZeileNichtImBlock { .. }
             | LeseUrsache::StufenKopfUnlesbar { .. }
             | LeseUrsache::ListeUnlesbar { .. }
             | LeseUrsache::AnhangOhneKnoten { .. }
@@ -936,47 +949,122 @@ pub(crate) struct Zeile<'a> {
     pub(crate) rest: &'a str,
     /// Die ganze Zeile ohne Kommentar und ohne Leerraum am Rand.
     pub(crate) ganz: &'a str,
+    /// Zeichen Leerraum vor der Zeile.
+    pub(crate) einzug: usize,
+    /// Die eingerückten Folgezeilen eines Blocks mit mehreren Zeilen (`block Name:` ohne
+    /// Inhalt), vom Anfang der ersten bis zum Ende der letzten, mit den Kommentaren und
+    /// Leerzeilen dazwischen; leer sonst. Die Folgezeilen stehen nicht in der Liste der
+    /// Zeilen, nur hier ([`Zeile::folgezeilen`]).
+    folge: &'a str,
+    /// Nummer der ersten Zeile von `folge`.
+    folge_ab: usize,
 }
 
-/// Die Zeilen eines Texts ohne Kommentare und Leerzeilen. Der Kopf einer Tabelle
-/// (`variants`) darf nach einem Komma umbrechen: Die Zeilen, die er sich nimmt, gehen in
-/// eine ein, deren Rest ein zusammenhängendes Stück des Texts ist (mit den Zeilenenden
-/// und Kommentaren dazwischen; [`kopfeintraege`] überliest sie).
-pub(crate) fn zerlege(text: &str, datei: Datei) -> Vec<Zeile<'_>> {
-    // Ohne den Anhang `@ x, y {…}`: Alle Leser sehen nur den Rest der Kopfzeile.
-    let teile: Vec<_> = crate::metadaten::teile(text)
-        .into_iter()
-        .filter(|teil| !teil.kopf.is_empty())
-        .collect();
-    let versatz = |stueck: &str| stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr());
-    let mut zeilen = Vec::with_capacity(teile.len());
-    let mut folgende = teile.into_iter().peekable();
-    while let Some(teil) = folgende.next() {
-        let (wort, rest) = erstes_wort(teil.kopf);
-        let mut ganz = teil.kopf;
-        let mut rest = rest;
-        if wort == VARIANTEN {
-            let mut letzte = teil;
-            while letzte.kopf.ends_with(',')
-                && let Some(naechste) = folgende.next()
-            {
-                letzte = naechste;
-            }
-            let bis = versatz(letzte.kopf) + letzte.kopf.len();
-            let von = versatz(ganz);
-            ganz = text.get(von..bis).unwrap_or(ganz);
-            let rest_von = versatz(rest).min(bis);
-            rest = text.get(rest_von..bis).unwrap_or(rest);
+impl<'a> Zeile<'a> {
+    /// Die Folgezeilen eines Blocks mit mehreren Zeilen, ohne Kommentare und Leerzeilen.
+    pub(crate) fn folgezeilen(&self) -> Vec<Zeile<'a>> {
+        zerlege_flach(self.folge, self.datei, self.folge_ab)
+    }
+
+    /// Ob dies der Kopf eines Blocks mit mehreren Zeilen ist: `block Name:` ohne Inhalt, mit
+    /// mindestens einer Folgezeile.
+    pub(crate) fn ist_gruppenkopf(&self) -> bool {
+        !self.folge.is_empty()
+    }
+
+    /// Letzte Zeile des Kopfs mit seinen Folgezeilen.
+    pub(crate) fn letzte_nummer(&self) -> usize {
+        if self.folge.is_empty() {
+            self.nummer
+        } else {
+            self.folge_ab + self.folge.matches('\n').count()
         }
-        zeilen.push(Zeile {
-            datei,
-            nummer: teil.nummer,
-            wort,
-            rest,
-            ganz,
-        });
+    }
+}
+
+/// Die Zeilen eines Texts ohne Kommentare und Leerzeilen. Die eingerückten Zeilen unter
+/// `block Name:` ohne Inhalt gehören zu diesem Kopf und stehen nicht einzeln darin.
+pub(crate) fn zerlege(text: &str, datei: Datei) -> Vec<Zeile<'_>> {
+    let flach = zerlege_flach(text, datei, 1);
+    let mut zeilen: Vec<Zeile<'_>> = Vec::with_capacity(flach.len());
+    let mut es = flach.into_iter().peekable();
+    while let Some(mut kopf) = es.next() {
+        if kopf.wort == VARIANTEN {
+            // Der Kopf einer Tabelle darf nach einem Komma umbrechen: Die Zeilen, die er sich
+            // nimmt, gehen in eine ein, deren Rest ein zusammenhängendes Stück des Texts ist
+            // (mit den Zeilenenden und Kommentaren dazwischen; [`kopfeintraege`] überliest sie).
+            let versatz =
+                |stueck: &str| stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+            let mut bis = versatz(kopf.ganz) + kopf.ganz.len();
+            while text.get(..bis).is_some_and(|t| t.ends_with(','))
+                && let Some(weiter) = es.next()
+            {
+                bis = versatz(weiter.ganz) + weiter.ganz.len();
+                let von = versatz(kopf.ganz);
+                kopf.ganz = text.get(von..bis).unwrap_or(kopf.ganz);
+                let rest_von = versatz(kopf.rest).min(bis);
+                kopf.rest = text.get(rest_von..bis).unwrap_or(kopf.rest);
+            }
+        }
+        if kopf.wort == "block"
+            && name_und_rest(kopf.rest).is_ok_and(|(n, r)| !n.is_empty() && r.is_empty())
+        {
+            let mut erste: Option<&str> = None;
+            let mut letzte: &str = "";
+            let mut ab = 0;
+            while let Some(z) = es.next_if(|z| z.einzug > kopf.einzug) {
+                if erste.is_none() {
+                    erste = Some(z.ganz);
+                    ab = z.nummer;
+                }
+                letzte = z.ganz;
+            }
+            if let Some(erste) = erste {
+                let von = erste.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+                let bis =
+                    (letzte.as_ptr().addr() + letzte.len()).saturating_sub(text.as_ptr().addr());
+                kopf.folge = text.get(von..bis).unwrap_or_default();
+                kopf.folge_ab = ab;
+            }
+        }
+        zeilen.push(kopf);
     }
     zeilen
+}
+
+/// Die Zeilen eines Texts ohne Kommentare, Leerzeilen und Anhang `@ x, y {…}`, jede für sich;
+/// die erste Zeile des Texts hat die Nummer `erste`.
+fn zerlege_flach(text: &str, datei: Datei, erste: usize) -> Vec<Zeile<'_>> {
+    // Ohne den Anhang: Alle Leser sehen nur den Rest der Kopfzeile.
+    crate::metadaten::teile(text)
+        .into_iter()
+        .filter(|teil| !teil.kopf.is_empty())
+        .map(|teil| {
+            let (wort, rest) = erstes_wort(teil.kopf);
+            let anfang = teil
+                .kopf
+                .as_ptr()
+                .addr()
+                .saturating_sub(text.as_ptr().addr());
+            let zeilenanfang = text
+                .get(..anfang)
+                .and_then(|davor| davor.rfind('\n'))
+                .map_or(0, |i| i + 1);
+            let einzug = text
+                .get(zeilenanfang..anfang)
+                .map_or(0, |vor| vor.chars().count());
+            Zeile {
+                datei,
+                nummer: teil.nummer + erste - 1,
+                wort,
+                rest,
+                ganz: teil.kopf,
+                einzug,
+                folge: "",
+                folge_ab: 0,
+            }
+        })
+        .collect()
 }
 
 /// Die Einträge im Kopf einer Tabelle (`E [GPa] "Elastizitätsmodul", Re [MPa]`): getrennt
@@ -1591,10 +1679,6 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     modell.setze_anschlussarten(vorlagen.arten());
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
     modell.setze_bausteine(vorlagen.in_bausteine());
-    // Zugriffe an Anschlüssen vorbei: Fehler, aber das Modell bleibt, wie es ist.
-    for (stelle, ursache) in modell.zugriffe_ohne_anschluss() {
-        sammler.melde_an(stelle, ursache, Fehlerart::Eigen)?;
-    }
     let ganz = ganz && sammler.anzahl() == vorher;
     if ganz {
         for hinweis in modell.hinweise_an_punktwerten() {
@@ -2072,6 +2156,7 @@ fn lies_bereich(
             sammler.fundort(name, zeile.nummer, zeile.nummer)
         };
         match zeile.wort {
+            "block" if zeile.ist_gruppenkopf() => lies_gruppe(zeile, bauer, sammler)?,
             "block" => {
                 if let Some((id, name)) = sammler.element(zeile, lies_block(rest, bauer))? {
                     bauer.fundort(Element::Block(id), einzeln(sammler, name));
@@ -3866,25 +3951,173 @@ pub(crate) fn lies_inhalt<'a>(
 
 fn lies_block<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(BlockId, &'a str), Roh<'a>> {
     let (name, text) = name_und_rest(rest).an(rest)?;
+    if text.is_empty() {
+        return Err(roh(
+            rest,
+            LeseUrsache::LeereGruppe {
+                kopf: rest.to_owned(),
+            },
+        ));
+    }
+    let inhalt = lies_blockinhalt(text, bauer)?;
+    let id = bauer
+        .block(name, inhalt)
+        .map_err(|f| blockfehler(f, text, name))?;
+    Ok((id, name))
+}
+
+/// Liest den Inhalt hinter `block Name:` oder in einer Zeile eines Blocks mit mehreren
+/// Zeilen.
+fn lies_blockinhalt<'a>(text: &'a str, bauer: &ModellBauer) -> Result<Inhalt, Roh<'a>> {
     let finde = |name: &str| bauer.groesse_id(name);
-    let inhalt = lies_inhalt(text, &finde)?.ok_or_else(|| {
+    lies_inhalt(text, &finde)?.ok_or_else(|| {
         roh(
             text,
             LeseUrsache::UnbekannterInhalt {
                 text: text.to_owned(),
             },
         )
-    })?;
-    let id = bauer.block(name, inhalt).map_err(|f| {
-        let stueck = match &f {
-            ModellFehler::DoppelterPort { groesse, .. } => wort_in(text, groesse, 1),
-            ModellFehler::StaerkeMitVorzeichen { groesse, .. } => wort_in(text, groesse, 0),
-            ModellFehler::LeererBlock { .. } => Some(text),
-            _ => None,
+    })
+}
+
+/// Der Fehler beim Anlegen eines Blocks mit dem Stück, das er trifft.
+fn blockfehler<'a>(f: ModellFehler, text: &'a str, name: &'a str) -> Roh<'a> {
+    let stueck = match &f {
+        ModellFehler::DoppelterPort { groesse, .. } => wort_in(text, groesse, 1),
+        ModellFehler::StaerkeMitVorzeichen { groesse, .. } => wort_in(text, groesse, 0),
+        ModellFehler::LeererBlock { .. } => Some(text),
+        _ => None,
+    };
+    roh(stueck.unwrap_or(name), f)
+}
+
+/// Ob ein Wort eine Zeile eigener Art beginnt, die in einem Block nichts zu suchen hat.
+fn ist_elementwort(wort: &str) -> bool {
+    matches!(
+        wort,
+        "quantity"
+            | "port"
+            | "domain"
+            | "variants"
+            | "block"
+            | "part"
+            | "point"
+            | "data"
+            | "uncertainty"
+            | "row"
+            | "cases"
+            | "steps"
+            | "curve"
+            | "component"
+            | "connector"
+            | "flow"
+            | "symbol"
+            | "question"
+            | "end"
+            | "import"
+    ) || Fallzeile::von(wort).is_some()
+        || crate::werkzeug::Werkzeugart::von(wort).is_some()
+}
+
+/// Eine Zeile eines Blocks mit mehreren Zeilen, in ihre Stücke zerlegt.
+pub(crate) struct Gruppenzeile<'a> {
+    /// Der Zeilenname, wenn die Zeile einen trägt.
+    pub(crate) zeilenname: Option<&'a str>,
+    /// Der Inhalt: das, was einzeilig hinter `block Name:` stehen darf.
+    pub(crate) text: &'a str,
+    /// Das Stück, das Fehler der Zeile als Ganzes treffen: der Zeilenname, sonst der Inhalt.
+    pub(crate) stueck: &'a str,
+    /// Der Teil des Blocknamens hinter `Gruppe: `: der Zeilenname oder der Inhalt, mit
+    /// einfachem Leerraum.
+    pub(crate) anzeige: String,
+}
+
+/// Zerlegt eine Folgezeile von `block Name:`.
+pub(crate) fn zerlege_gruppenzeile<'a>(zeile: &Zeile<'a>) -> Result<Gruppenzeile<'a>, Roh<'a>> {
+    if ist_elementwort(zeile.wort) {
+        return Err(roh(
+            zeile.wort,
+            LeseUrsache::ZeileNichtImBlock {
+                wort: zeile.wort.to_owned(),
+            },
+        ));
+    }
+    let (zeilenname, text) = match teile_einmal(zeile.ganz, ':') {
+        Some((n, t)) => (Some(n.trim()), t.trim()),
+        None => (None, zeile.ganz),
+    };
+    if text.is_empty() || zeilenname.is_some_and(str::is_empty) {
+        return Err(roh(
+            zeile.ganz,
+            LeseUrsache::GruppenzeileLeer {
+                text: zeile.ganz.to_owned(),
+            },
+        ));
+    }
+    let stueck = zeilenname.unwrap_or(text);
+    let anzeige = stueck.split_whitespace().collect::<Vec<_>>().join(" ");
+    Ok(Gruppenzeile {
+        zeilenname,
+        text,
+        stueck,
+        anzeige,
+    })
+}
+
+/// Liest einen Block mit mehreren Zeilen: Jede Zeile wird ein Block `Gruppe: Zeile`
+/// ([`crate::gruppe`]).
+fn lies_gruppe(
+    kopf: &Zeile<'_>,
+    bauer: &mut ModellBauer,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<(), Abbruch> {
+    let angelegt = name_und_rest(kopf.rest)
+        .an(kopf.rest)
+        .and_then(|(name, _)| {
+            bauer
+                .gruppe(name)
+                .map(|id| (id, name))
+                .map_err(|f| roh(name, f))
+        });
+    let Some((gruppe, name)) = sammler.element(kopf, angelegt)? else {
+        return Ok(());
+    };
+    let mut gesehen = HashSet::new();
+    for zeile in kopf.folgezeilen() {
+        let z = match zerlege_gruppenzeile(&zeile) {
+            Ok(z) => z,
+            Err(fehler) => {
+                sammler.melde(fehler)?;
+                continue;
+            }
         };
-        roh(stueck.unwrap_or(name), f)
-    })?;
-    Ok((id, name))
+        if !gesehen.insert(gefaltet(&z.anzeige).into_owned()) {
+            sammler.melde(roh(
+                z.stueck,
+                ModellFehler::DoppelterBlock {
+                    name: format!("{name}: {}", z.anzeige),
+                },
+            ))?;
+            continue;
+        }
+        let ergebnis = lies_blockinhalt(z.text, bauer).and_then(|inhalt| {
+            bauer
+                .gruppenblock(
+                    gruppe,
+                    z.zeilenname.map(|_| z.anzeige.clone()),
+                    &z.anzeige,
+                    inhalt,
+                )
+                .map_err(|f| blockfehler(f, z.text, z.stueck))
+        });
+        if let Some(id) = sammler.element(&zeile, ergebnis)? {
+            let fundort = sammler.fundort(z.stueck, zeile.nummer, zeile.nummer);
+            bauer.fundort(Element::Block(id), fundort);
+        }
+    }
+    let fundort = sammler.fundort(name, kopf.nummer, kopf.letzte_nummer());
+    bauer.fundort(Element::Gruppe(gruppe), fundort);
+    Ok(())
 }
 
 /// Ein Paar eines Punkts beim Lesen: was es setzt und seine Stücke (Paar, Name, Wert).

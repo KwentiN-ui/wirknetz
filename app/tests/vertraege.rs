@@ -141,6 +141,7 @@ fn projekt_oeffnen_zeigt_ebene_und_einstieg() {
         o.0.stand(),
         Ebenenort::Oberste,
         app::ebene::kurzstatus_punkt(true, &Ebenenort::Oberste, None),
+        Vec::new(),
     ));
     let Bildantwort::Lage(lage) = bild else {
         panic!("{bild:?}");
@@ -182,6 +183,7 @@ fn grosses_modell_bleibt_begrenzt() {
         o.0.stand(),
         Ebenenort::Oberste,
         None,
+        Vec::new(),
     ));
     match bild {
         Bildantwort::ZuGross { elemente, grenze } => assert!(elemente > grenze),

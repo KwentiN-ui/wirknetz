@@ -27,6 +27,58 @@ pub fn ohne_nullen(text: &str) -> String {
     }
 }
 
+/// Wie eine Zeile zur gewählten Größe gehört (für einen Punkt).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Eingang {
+    /// Hängt an der gewählten Größe und hat im Punkt schon einen Wert (Ende des Verfolgens).
+    Gegeben,
+    /// Hängt an der gewählten Größe und hat im Punkt noch keinen Wert: hier fehlt eine Eingabe.
+    Fehlt,
+}
+
+/// Die Zeilen, aus denen sich die gewählte Zeile im Punkt `spalte` ergibt: Vom Netz her
+/// (Zeilen in einem Block) wird weiterverfolgt, solange eine Zeile im Punkt ohne Wert ist; eine
+/// Zeile mit Wert (oder mit einem aus den Eingängen folgenden) endet den Weg. Je Zeile der
+/// Eingang, `None` für unbeteiligte. Hat die gewählte Zeile selbst einen Wert, ist nichts
+/// zu markieren.
+#[must_use]
+pub fn eingaenge(zeilen: &[Gitterzeile], gewaehlt: usize, spalte: usize) -> Vec<Option<Eingang>> {
+    let bekannt = |i: usize| {
+        zeilen.get(i).is_some_and(|z| {
+            z.zellen.get(spalte).is_some_and(Option::is_some)
+                || z.folgt.get(spalte).copied().flatten().is_some()
+        })
+    };
+    let mut aus = vec![None; zeilen.len()];
+    if bekannt(gewaehlt) {
+        return aus;
+    }
+    let mut gesehen = vec![false; zeilen.len()];
+    if let Some(g) = gesehen.get_mut(gewaehlt) {
+        *g = true;
+    }
+    let mut offen = vec![gewaehlt];
+    while let Some(i) = offen.pop() {
+        let Some(zeile) = zeilen.get(i) else { continue };
+        for &n in &zeile.verbunden {
+            let (Some(g), Some(a)) = (gesehen.get_mut(n), aus.get_mut(n)) else {
+                continue;
+            };
+            if *g {
+                continue;
+            }
+            *g = true;
+            if bekannt(n) {
+                *a = Some(Eingang::Gegeben);
+            } else {
+                *a = Some(Eingang::Fehlt);
+                offen.push(n);
+            }
+        }
+    }
+    aus
+}
+
 /// Der letzte Teil eines Pfads (`s1.n` → `n`).
 #[must_use]
 pub fn kurz(name: &str) -> &str {
@@ -298,7 +350,23 @@ mod tests {
                 })
                 .collect(),
             folgt: Vec::new(),
+            verbunden: Vec::new(),
         }
+    }
+
+    #[test]
+    fn eingaenge_enden_bei_werten() {
+        // a -- b -- c, a gewählt ohne Wert: b fehlt, c hat einen Wert.
+        let mut z = vec![zeile(&[None]), zeile(&[None]), zeile(&[Some("1")])];
+        z[0].verbunden = vec![1];
+        z[1].verbunden = vec![0, 2];
+        z[2].verbunden = vec![1];
+        assert_eq!(
+            eingaenge(&z, 0, 0),
+            vec![None, Some(Eingang::Fehlt), Some(Eingang::Gegeben)]
+        );
+        // Die gewählte Größe hat selbst einen Wert: nichts zu markieren.
+        assert_eq!(eingaenge(&z, 2, 0), vec![None; 3]);
     }
 
     #[test]

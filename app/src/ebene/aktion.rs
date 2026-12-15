@@ -68,8 +68,27 @@ pub struct Kontextmenue {
     pub x: f64,
     /// Oben.
     pub y: f64,
-    /// Das Element oder die Linie unter dem Zeiger.
-    pub was: Gewaehlt,
+    /// Das Element oder die Linie unter dem Zeiger; `None` auf freiem Grund.
+    pub was: Option<Gewaehlt>,
+}
+
+/// Ob die Befehle für Plätze und Drehung (M3 Teil 3) schon angeschlossen sind; bis dahin
+/// zeigt das Menü seine Einträge blass.
+pub const PLATZ_BEFEHLE_DA: bool = false;
+
+/// Die Plätze der verschobenen Knoten (Nummer, Mitte x, Mitte y; Raster) an den Dienst.
+/// Der Befehl „Platz setzen“ kommt mit M3 Teil 3; bis dahin bleibt das Bild stehen und sagt es.
+pub fn platz_setzen(fenster: Fensterzustand, _b: &Bildlage, _plaetze: &[(usize, i64, i64)]) {
+    let mut aendern = fenster.aendern;
+    aendern.with_mut(|a| {
+        a.melde(
+            t!(
+                "Plätze im Bild festlegen ist noch nicht angeschlossen.",
+                "Setting places in the picture is not connected yet."
+            ),
+            false,
+        );
+    });
 }
 
 /// Wohin Befehle an dieses Bild gehen.
@@ -447,6 +466,7 @@ pub fn teil_anlegen(fenster: Fensterzustand, wahl: &Bausteinwahl, gleichnamige: 
             gleichnamige,
             datei: wahl.aus.clone(),
             beispiel_in: None,
+            platz: None,
         },
         t!(
             "Teil eingesetzt: Plätze am Rand mit Größen verbinden; Doppelklick öffnet es",

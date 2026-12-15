@@ -288,6 +288,7 @@ fn knoten_in_der_ebene() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {

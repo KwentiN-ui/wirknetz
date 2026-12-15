@@ -184,7 +184,7 @@ impl Karte {
     #[must_use]
     pub fn knoten(&self, g: &Gewaehlt) -> Option<&Ebenenknoten> {
         let b = self.b();
-        let i = b.namen.iter().position(|n| n == g)?;
+        let (i, _) = b.knoten_von(g)?;
         b.lage.knoten.get(i)
     }
 
@@ -420,6 +420,9 @@ fn Einzeln(karte: Karte, gewaehlt: Gewaehlt) -> Element {
                 super::groesse::GroesseBearbeiten { karte: karte.clone(), g: g.clone() }
             }
         },
+        Ebenenelement::Block(b) if b.ist_gruppe() => rsx! {
+            super::gruppe::GruppeBearbeiten { karte: karte.clone(), blk: b.clone() }
+        },
         Ebenenelement::Block(b) => rsx! {
             super::block::BlockBearbeiten { karte: karte.clone(), blk: b.clone(), zeilen: k.zeilen }
         },
@@ -629,8 +632,8 @@ fn Platzzeile(karte: Karte, teil: String, a: protokoll::Teilanschluss) -> Elemen
         t!("Anschluss", "Port")
     } else {
         t!(
-            "Fehler: kein Anschluss, aber von außen benutzt",
-            "Error: no port, but used from outside"
+            "Von außen benutzte Größe (kein Anschluss)",
+            "Quantity used from outside (not a port)"
         )
     };
     let innen = a.name.clone();

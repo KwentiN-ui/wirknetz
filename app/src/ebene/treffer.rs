@@ -58,6 +58,42 @@ pub fn anfasser(lage: &Ebenenlage, nr: usize) -> Option<Lagepunkt> {
     })
 }
 
+/// Der Teil eines Knotens mit mehreren Zeilen, auf den ein Klick fällt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gruppenteil {
+    /// Das Dreieck am Kopf: ein- oder ausklappen.
+    Dreieck,
+    /// Der Kopf: die Gruppe.
+    Kopf,
+    /// Die Zeile mit dieser Nummer.
+    Zeile(usize),
+}
+
+/// Der Teil eines Knotens mit `zeilen` Zeilen im Kasten `k`, auf den der Lagepunkt `p` fällt;
+/// eingeklappt (`zu`) gibt es keine Zeilen.
+#[must_use]
+pub fn gruppenteil(k: &protokoll::Kasten, p: Lagepunkt, zu: bool, zeilen: usize) -> Gruppenteil {
+    let y = p.y - k.y;
+    if y < protokoll::GRUPPE_KOPF {
+        return if p.x - k.x < 20.0 {
+            Gruppenteil::Dreieck
+        } else {
+            Gruppenteil::Kopf
+        };
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "abgerundete, nicht negative Zeilennummer"
+    )]
+    let nr = ((y - protokoll::GRUPPE_KOPF) / protokoll::GRUPPE_ZEILE).floor() as usize;
+    if zu || nr >= zeilen {
+        Gruppenteil::Kopf
+    } else {
+        Gruppenteil::Zeile(nr)
+    }
+}
+
 /// Was im Lagepunkt `p` (Lage) liegt, beim Maßstab `massstab` (Bildschirm je Lage). `mit_griffen`:
 /// Plätze und Anfasser zählen (nur beim Bearbeiten). `sichtbar` sagt, welche Knoten
 /// gezeichnet sind (ausgeblendete trifft man nicht).
@@ -140,6 +176,7 @@ mod tests {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         };
         match bestand.ebene_ganz(&anfrage).unwrap().inhalt {
             protokoll::Ebeneninhalt::Lage(l) => l,

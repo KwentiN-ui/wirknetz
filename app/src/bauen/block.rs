@@ -306,6 +306,9 @@ pub fn BlockBearbeiten(karte: Karte, blk: BlockInfo, zeilen: Zeilen) -> Element 
             if blk.form != BlockForm::Katalog {
                 Blocktext { karte: karte.clone(), name: name.clone(), zeilen, groessen: groessen.clone(), tabelle, auswahl: false }
             }
+            if !matches!(blk.inhalt, protokoll::Blockinhalt::Katalogspalte { .. }) {
+                super::gruppe::ZeileNeu { karte: karte.clone(), block: name.clone(), an: 1 }
+            }
             button { r#type: "button", class: "entfernen", onclick: entfernen, {t!("Block entfernen", "Remove block")} }
         }
     }

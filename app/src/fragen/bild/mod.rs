@@ -37,6 +37,7 @@ fn hole((ordner, datei, _, ort, frage): Schluessel) -> Option<Ebenenbild> {
             frage: Some(frage),
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .ok()
 }
@@ -122,16 +123,6 @@ pub fn FragenMitte(antwort: Element) -> Element {
     rsx! {
         div { class: klasse, style: stil,
             onmounted: move |e| mitte_el.set(Some(e.data())),
-            onpointermove: move |e: Event<PointerData>| {
-                let Some(zg) = *zug.peek() else { return; };
-                let y = e.client_coordinates().y;
-                let neu = gezogen(zg.start_hoehe, zg.start_y, y, zg.gesamt);
-                if hoehe.peek().is_none_or(|h| (h - neu).abs() > 0.5) {
-                    hoehe.set(Some(neu));
-                }
-            },
-            onpointerup: move |_| zug.set(None),
-            onpointerleave: move |_| zug.set(None),
             div { class: "fragen-antwort", {antwort} }
             if an {
                 div {
@@ -146,11 +137,21 @@ pub fn FragenMitte(antwort: Element) -> Element {
                             let (Ok(m), Ok(b)) = (m.get_client_rect().await, b.get_client_rect().await) else {
                                 return;
                             };
-                            zug.set(Some(Zug {
+                            let zg = Zug {
                                 start_y,
                                 start_hoehe: b.height(),
                                 gesamt: m.height(),
-                            }));
+                            };
+                            zug.set(Some(zg));
+                            crate::zug::folge(
+                                move |_, y| {
+                                    let neu = gezogen(zg.start_hoehe, zg.start_y, y, zg.gesamt);
+                                    if hoehe.peek().is_none_or(|h| (h - neu).abs() > 0.5) {
+                                        hoehe.set(Some(neu));
+                                    }
+                                },
+                                move || zug.set(None),
+                            );
                         });
                     },
                     ondoubleclick: move |_| hoehe.set(None),
@@ -254,7 +255,7 @@ fn Rollenzahlen(werte: Memo<Knotenwerte>, betont: Signal<Option<werte::Rollengru
         (R::Nachweise, z.nachweise, "rollenzahl nachweis", t!(format!("{} Nachweise", z.nachweise), format!("{} checks", z.nachweise)), t!("Nachweise der Frage mit Ampel", "Checks of the question with traffic light")),
         (R::Mitgerechnet, z.mitgerechnet, "rollenzahl mitgerechnet", t!(format!("{} mitgerechnet", z.mitgerechnet), format!("{} computed along", z.mitgerechnet)), t!("Liegen auf dem Weg zur Antwort und bekommen dabei einen Wert, ohne dass die Frage sie nennt", "Lie on the way to the answer and get a value there without the question naming them")),
         (R::Nicht, z.nicht, "rollenzahl nicht", t!(format!("{} nicht in der Frage", z.nicht), format!("{} not in the question", z.nicht)), t!("Gestrichelt: anklicken, dann hier aufnehmen", "Dashed: click one, then add it here")),
-        (R::Variiert, z.variiert, "rollenzahl variiert", t!(format!("{} vom Vorschlag verändert", z.variiert), format!("{} changed by the proposal", z.variiert)), t!("Die Suche nach dem Besten verändert diese Größen", "The search for the best changes these quantities")),
+        (R::Variiert, z.variiert, "rollenzahl variiert", t!(format!("{} optimiert", z.variiert), format!("{} optimised", z.variiert)), t!("Die Suche nach dem Besten verändert diese Größen (Rolle „optimieren“)", "The search for the best changes these quantities (role “optimize”)")),
         (R::Bindend, z.bindend, "rollenzahl bindend", t!(format!("{} bindend", z.bindend), format!("{} binding", z.bindend)), t!("Diese Nachweise begrenzen den Vorschlag", "These checks limit the proposal")),
     ]
     .into_iter()

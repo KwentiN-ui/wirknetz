@@ -76,7 +76,9 @@ mod ebene;
 mod entwurf;
 mod formel;
 mod frage;
+mod gruppe;
 mod katalog;
+mod metadaten;
 mod punkte;
 mod symbol;
 mod teile;
@@ -131,6 +133,9 @@ pub enum Elementart {
     Werkzeug,
     /// `import` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
+    /// Der eigene Block `{ … }` eines Bausteins, einer Anschlussart oder der Datei, ohne
+    /// Namen ([`crate::metadaten`]).
+    Metadaten,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
     Unbekannt,
 }
@@ -248,6 +253,13 @@ pub enum Aenderungsfehler {
     },
     /// Der neue Text ist ein `component` oder `end`; Bausteine werden zeilenweise gebaut.
     Bausteinzeile,
+    /// Platz und Metadaten dieses Elements lassen sich nicht ändern, ohne etwas zu verlieren
+    /// (doppelter Schlüssel, offene Klammer, Kommentar in einem mehrzeiligen Wert); erst
+    /// von Hand in Ordnung bringen.
+    AnhangUnlesbar {
+        /// Der Platz des Elements.
+        platz: Platz,
+    },
     /// Kein Element an diesem Platz.
     KeinPlatz {
         /// Der Platz.
@@ -410,6 +422,23 @@ pub enum Aenderungsfehler {
         /// Die Zeile.
         zeile: String,
     },
+    /// Das Element an diesem Platz ist kein Block mit mehreren Zeilen
+    /// ([`crate::gruppe`]), oder er hat keine Zeile mit dieser Nummer.
+    KeineGruppenzeile {
+        /// Name der Gruppe; leer, wenn dort keine Gruppe steht.
+        gruppe: String,
+        /// Die Nummer der Zeile, ab 0.
+        nummer: usize,
+    },
+    /// Der Inhalt einer Zeile eines Blocks ist leer.
+    LeereGruppenzeile,
+    /// Dieses Element lässt sich nicht in einen Block mit mehreren Zeilen zusammenfassen:
+    /// `cases`, `steps`, `curve`, die Kurzform `quantity A = Formel` und alles, was kein
+    /// einzelner Block ist.
+    NichtZusammenfassbar {
+        /// Name des Elements.
+        name: String,
+    },
     /// Größe oder Block lassen sich nicht zwischen der Kurzform `quantity A [m^2] =
     /// Formel` und dem Block `block A: A = Formel` umwandeln.
     NichtUmwandelbar {
@@ -514,6 +543,12 @@ impl fmt::Display for Aenderungsfehler {
                 f,
                 "`component` und `end` gehen nur als eigene Zeilen",
                 "`component` and `end` only work as lines of their own"
+            ),
+            Self::AnhangUnlesbar { platz } => schreibe!(
+                f,
+                "Platz und Metadaten des Elements an Platz {} sind nicht lesbar; erst von Hand ordnen",
+                "place and metadata of the element at place {} are not readable; fix them by hand first",
+                platz.0
             ),
             Self::KeinPlatz { platz } => schreibe!(
                 f,
@@ -695,6 +730,26 @@ impl fmt::Display for Aenderungsfehler {
                     "\"{auswahl}\" has no row \"{zeile}\""
                 )
             }
+            Self::KeineGruppenzeile { gruppe, nummer } if gruppe.is_empty() => schreibe!(
+                f,
+                "hier steht kein Block mit mehreren Zeilen (Zeile {nummer})",
+                "there is no block with several lines here (line {nummer})"
+            ),
+            Self::KeineGruppenzeile { gruppe, nummer } => schreibe!(
+                f,
+                "der Block \"{gruppe}\" hat keine Zeile {nummer}",
+                "the block \"{gruppe}\" has no line {nummer}"
+            ),
+            Self::LeereGruppenzeile => schreibe!(
+                f,
+                "der Inhalt der Zeile ist leer",
+                "the content of the line is empty"
+            ),
+            Self::NichtZusammenfassbar { name } => schreibe!(
+                f,
+                "\"{name}\" lässt sich nicht in einen Block mit mehreren Zeilen fassen",
+                "\"{name}\" cannot be put into a block with several lines"
+            ),
             Self::NichtUmwandelbar { name } => {
                 schreibe!(
                     f,
@@ -908,7 +963,49 @@ fn gehoert_zu(kopf: &str, wort: &str) -> bool {
     }
 }
 
+/// Die Zeile ohne Kommentar und ohne Anhang (`@ x, y {…}`) hinter dem Kopf.
+fn kopf_ohne_anhang(zeile: &str) -> &str {
+    crate::metadaten::teile(zeile)
+        .into_iter()
+        .next()
+        .map_or("", |t| t.kopf)
+}
+
+/// Die Zahl der Zeichen Leerraum am Anfang einer Zeile.
+fn einzug_von(zeile: &str) -> usize {
+    zeile.len() - zeile.trim_start().len()
+}
+
+/// Ob `rest` hinter `block` der Kopf eines Blocks mit mehreren Zeilen sein kann: ein Name
+/// und ein Doppelpunkt, sonst nichts.
+pub(crate) fn ist_gruppenkopf(rest: &str) -> bool {
+    let rest = rest.trim();
+    rest.strip_suffix(':').is_some_and(|n| !n.trim().is_empty())
+}
+
+/// Bis wohin (ausschließlich) die Zeilen unter dem Kopf `zeilen[kopf]` zur Gruppe gehören:
+/// die tiefer eingerückten, auch über Kommentare und Leerzeilen hinweg, aber nicht über die
+/// letzte hinaus. `kopf + 1` ohne Folgezeile.
+fn ende_der_gruppe(zeilen: &[Rohzeile<'_>], naechste: usize) -> usize {
+    let einzug = naechste
+        .checked_sub(1)
+        .and_then(|k| zeilen.get(k))
+        .map_or(0, |z| einzug_von(z.ganz));
+    let mut bis = naechste;
+    for (k, z) in zeilen.iter().enumerate().skip(naechste) {
+        if z.inhalt.is_empty() {
+            continue;
+        }
+        if einzug_von(z.ganz) <= einzug {
+            break;
+        }
+        bis = k + 1;
+    }
+    bis
+}
+
 /// Teilt Zeilen in Stücke. `component` ist der Baustein, in dem die erste Zeile steht.
+#[expect(clippy::too_many_lines, reason = "eine Schleife über die Zeilenarten")]
 fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck> {
     let mut stuecke = Vec::with_capacity(zeilen.len());
     let mut i = 0;
@@ -928,6 +1025,27 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         }
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
+        // Ein abgesetzter Block `{ … }` am Kopf geht über mehrere Zeilen.
+        let mut tiefe = crate::metadaten::anhangs_tiefe(zeile.inhalt);
+        while tiefe > 0 {
+            let Some(folge) = zeilen.get(i).filter(|z| !z.ganz.trim().is_empty()) else {
+                break;
+            };
+            text.push_str(folge.ganz);
+            tiefe = crate::metadaten::tiefe_nach(folge.inhalt, tiefe);
+            i += 1;
+        }
+        if zeile.inhalt.starts_with('{') {
+            stuecke.push(Stueck {
+                art: Stueckart::Element(Schluessel {
+                    art: Elementart::Metadaten,
+                    name: String::new(),
+                    baustein: baustein.clone(),
+                }),
+                text,
+            });
+            continue;
+        }
         let abschnitt = wort;
         if matches!(abschnitt, SYMBOL | FRAGE) || Werkzeugart::von(abschnitt).is_some() {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
@@ -952,6 +1070,15 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
                     break;
                 }
             }
+            for dazu in zeilen.get(i..bis).unwrap_or_default() {
+                text.push_str(dazu.ganz);
+            }
+            i = bis;
+        }
+        // `block Name:` ohne Inhalt nimmt die tiefer eingerückten Zeilen darunter mit, auch
+        // über Kommentare und Leerzeilen hinweg, aber nicht über die letzte hinaus.
+        if wort == "block" && ist_gruppenkopf(erstes_wort(kopf_ohne_anhang(zeile.ganz)).1) {
+            let bis = ende_der_gruppe(zeilen, i);
             for dazu in zeilen.get(i..bis).unwrap_or_default() {
                 text.push_str(dazu.ganz);
             }
@@ -1555,7 +1682,16 @@ impl Quelltext {
         let mut text = String::with_capacity(self.stuecke.iter().map(|s| s.text.len()).sum());
         for stueck in &self.stuecke {
             match stueck.schluessel() {
-                Some(k) => benenne_im_stueck(&stueck.text, k, &ziel, neu, &teile, &mut text),
+                Some(k) => {
+                    // Der Anhang `@ …  {…}` gehört der Zeile, aber kein Name darin ist ein Verweis.
+                    let (maske, anhang) = crate::metadaten::maskiere_anhang(&stueck.text);
+                    let mut umgeschrieben = String::new();
+                    benenne_im_stueck(&maske, k, &ziel, neu, &teile, &mut umgeschrieben);
+                    text.push_str(&crate::metadaten::stelle_anhang_wieder(
+                        umgeschrieben,
+                        anhang,
+                    ));
+                }
                 None => text.push_str(&stueck.text),
             }
         }

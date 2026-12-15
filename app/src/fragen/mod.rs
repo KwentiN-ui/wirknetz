@@ -30,6 +30,7 @@ mod verlauf;
 mod werkzeuge;
 mod zahlfeld;
 mod zeit;
+mod ziel;
 mod zusatz;
 mod zustand;
 
@@ -74,6 +75,8 @@ pub struct Fragenzustand {
     pub faelle: faelle::Fallzustand,
     /// Die Suche nach dem Besten.
     pub bestes: bestes::Bestesstand,
+    /// Angaben zu den Größen der Frage (aus der Spalte links), für Prüfungen der Suchleiste.
+    pub infos: Signal<Vec<protokoll::GroesseInfo>>,
     /// Die Variantentabelle (Frage über diskrete Achsen).
     pub varianten: varianten::Variantenstand,
     /// Reiter und Abschnitte der linken Spalte.
@@ -103,6 +106,7 @@ impl Fragenzustand {
             diskret: diskret::Wahlzustand::neu(),
             faelle: faelle::Fallzustand::neu(),
             bestes: bestes::Bestesstand::neu(),
+            infos: Signal::new(Vec::new()),
             varianten: varianten::Variantenstand::neu(),
             spalte: Signal::new(abschnitt::Spaltenzustand::default()),
             geleert: Signal::new(None),

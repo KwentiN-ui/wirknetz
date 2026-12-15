@@ -56,7 +56,8 @@ pub struct Achse {
 
 impl Achse {
     /// Bereich der Werte mit 5 % Rand auf die Strecke `von`..`bis` (Pixel; für eine
-    /// y-Achse `von` unten). Eine lineare Achse mit `mit_null` schließt die Null ein.
+    /// y-Achse `von` unten). Eine lineare Achse mit `mit_null` schließt die Null ein, wenn die Werte sie überdecken
+    /// oder nah daran liegen.
     /// `None`, wenn kein Wert auf einer Achse dieses Maßes liegen kann.
     #[must_use]
     pub fn neu(
@@ -75,9 +76,18 @@ impl Achse {
         if !lo.is_finite() || !hi.is_finite() {
             return None;
         }
+        // Null nur, wenn die Daten sie überdecken oder nah daran liegen (Abstand höchstens
+        // die halbe Spannweite); sonst würde eine schmale Kurve flach aussehen.
         if mit_null && mass == Mass::Linear {
-            lo = lo.min(0.0);
-            hi = hi.max(0.0);
+            let abstand = if lo <= 0.0 && hi >= 0.0 {
+                0.0
+            } else {
+                lo.abs().min(hi.abs())
+            };
+            if abstand <= 0.5 * (hi - lo) || hi <= lo && lo == 0.0 {
+                lo = lo.min(0.0);
+                hi = hi.max(0.0);
+            }
         }
         let rand = if hi > lo {
             (hi - lo) * 0.05
@@ -348,11 +358,17 @@ mod tests {
         // 10 liegt im log-Maß in der Mitte.
         assert!((a.px(10.0) - 100.0).abs() < 1e-9);
         assert!(Achse::neu(Mass::Log, [-1.0, 0.0].into_iter(), false, 0.0, 1.0).is_none());
-        let Some(l) = Achse::neu(Mass::Linear, [2.0, 4.0].into_iter(), true, 100.0, 0.0) else {
+        let Some(l) = Achse::neu(Mass::Linear, [1.0, 4.0].into_iter(), true, 100.0, 0.0) else {
             panic!("Achse");
         };
         assert!(l.unten() < 0.0 && l.px(0.0) < 100.0);
         assert_eq!(l.strecke(), (0.0, 100.0));
+        // Schmale Kurve fern der Null: Achse folgt den Daten.
+        let Some(n) = Achse::neu(Mass::Linear, [3.2e-4, 3.9e-4].into_iter(), true, 100.0, 0.0)
+        else {
+            panic!("Achse");
+        };
+        assert!(n.unten() > 3.0e-4);
     }
 
     #[test]

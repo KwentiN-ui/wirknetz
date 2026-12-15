@@ -15,6 +15,15 @@ use crate::{DateiPfad, Ebenenwahl, Meldung, Neugelesen, Ordnerstand};
 /// `auswahl:Werkstoff`, `teil:s1`.
 pub type Elementwahl = String;
 
+/// Für welche Knoten ein Befehl zu Plätzen gilt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Platzauswahl {
+    /// Diese Elemente.
+    Elemente(Vec<Elementwahl>),
+    /// Alle Knoten der gezeigten Ebene.
+    GanzeEbene,
+}
+
 /// Was eine neue oder geänderte Größe angibt. Leere Felder bleiben weg.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Groessenangaben {
@@ -137,6 +146,48 @@ pub enum Befehl {
         /// Der neue Text, erste Zeile ohne Einrückung.
         text: String,
     },
+    /// Eine Zeile in einen Block einfügen: in einen Block mit mehreren Zeilen vor die Zeile
+    /// Nr. `an` (ab 0; die Zahl der Zeilen hängt an), in einen einzeiligen Block nach seiner
+    /// Zeile (er wird dabei zum Block mit mehreren Zeilen). Gewählt ist danach der Block.
+    ZeileEinfuegen {
+        /// Der Block (Name der Gruppe, bei einem einzeiligen Block sein Name).
+        block: String,
+        /// Vor welche Zeile (ab 0).
+        an: usize,
+        /// Zeilenname, wenn die Zeile einen trägt.
+        name: Option<String>,
+        /// Inhalt der Zeile wie hinter `block X:`.
+        inhalt: String,
+    },
+    /// Name und Inhalt der Zeile Nr. `nummer` (ab 0) eines Blocks mit mehreren Zeilen setzen;
+    /// nur diese Zeile der Datei ändert sich.
+    ZeileAendern {
+        /// Der Block (Name der Gruppe).
+        block: String,
+        /// Nummer der Zeile (ab 0).
+        nummer: usize,
+        /// Zeilenname, wenn die Zeile einen trägt.
+        name: Option<String>,
+        /// Neuer Inhalt.
+        inhalt: String,
+    },
+    /// Die Zeile Nr. `nummer` (ab 0) aus einem Block mit mehreren Zeilen löschen; die letzte
+    /// Zeile bleibt (dafür gibt es das Entfernen des Blocks).
+    ZeileEntfernen {
+        /// Der Block (Name der Gruppe).
+        block: String,
+        /// Nummer der Zeile (ab 0).
+        nummer: usize,
+    },
+    /// Die Zeile Nr. `von` so verschieben, dass sie danach Nr. `nach` ist (beide ab 0).
+    ZeileVerschieben {
+        /// Der Block (Name der Gruppe).
+        block: String,
+        /// Bisherige Nummer.
+        von: usize,
+        /// Neue Nummer.
+        nach: usize,
+    },
     /// Den ganzen Text einer Auswahl oder eines Katalogs ersetzen, Kopf und Zeilen, wie in
     /// der Datei (`choice …` oder `catalog …`). Die Einrückung der Ebene setzt der Dienst
     /// davor. Gewählt ist danach die Auswahl mit dem Namen aus dem neuen Kopf.
@@ -193,6 +244,21 @@ pub enum Befehl {
     },
     /// Elemente entfernen.
     Entfernen(Vec<Elementwahl>),
+    /// Die Mitte von Knoten im Bild setzen (`@ x, y` an ihrer Zeile): je Element der neue
+    /// Platz. Der Dienst rundet aufs 10er-Raster; mehrere Elemente sind ein Zug (gemeinsames
+    /// Ziehen).
+    PlatzSetzen(Vec<(Elementwahl, i32, i32)>),
+    /// Knoten um 90° im Uhrzeigersinn weiterdrehen, jeden um seine eigene Drehung (auch
+    /// eine, die die Anordnung gewählt hat); schreibt `rotate`.
+    Drehen(Vec<Elementwahl>),
+    /// Knoten spiegeln (links und rechts tauschen), jeden für sich; schreibt `mirror`.
+    Spiegeln(Vec<Elementwahl>),
+    /// Plätze und Drehungen an die Automatik zurückgeben: entfernt `@`, `rotate` und
+    /// `mirror`, andere Metadaten bleiben.
+    PlatzFreigeben(Platzauswahl),
+    /// Die Plätze, die die Automatik gerade gewählt hat (aufs 10er-Raster gerundet), und
+    /// ihre Drehungen in den Text schreiben; Knoten mit Platz bleiben, wie sie sind.
+    PlatzFesthalten(Platzauswahl),
     /// Ein Befehl an ein Werkzeug (Skizze …) der Datei; Rückgängig wie bei jedem Befehl.
     Werkzeug {
         /// Der Name des Werkzeugs.
@@ -249,6 +315,10 @@ pub enum Befehl {
         /// Beispielwerte.
         #[serde(default)]
         beispiel_in: Option<String>,
+        /// Die Mitte des Teils im Bild (`@ x, y`, vom Dienst aufs 10er-Raster gerundet), etwa
+        /// die Ablagestelle beim Ziehen aus der Bibliothek. `None`: automatisch angeordnet.
+        #[serde(default)]
+        platz: Option<(i32, i32)>,
     },
     /// Eine Größe eines Teils mit einer Größe der Ebene gleichsetzen (Übergabe); was dort
     /// übergeben war, wird ersetzt.

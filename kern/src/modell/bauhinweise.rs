@@ -27,8 +27,9 @@
 
 use super::{Baustein, Inhalt, Modell, TypVec, Wissensform};
 use crate::bild::{Hinweis, Hinweisursache};
-use crate::id::{BausteinId, Bausteinebene, Ebene, Kennung, Modellebene, TeilId};
+use crate::id::{BausteinId, Bausteinebene, Ebene, GruppenId, Kennung, Modellebene, TeilId};
 use crate::textstelle::{Datei, Element};
+use std::collections::BTreeSet;
 
 /// Die Zahl der Gleichungen nach Wissensform. Ein Nachweis ist keine Gleichung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -186,6 +187,46 @@ impl<E: Ebene> Modell<E> {
             }
         }
         bilanz
+    }
+
+    /// Die Hinweise an den Gruppen dieser Ebene: überbestimmt, wenn mehr Gleichungen als
+    /// verschiedene Größen in ihnen stehen. Zeilen, die einen Verlauf oder eine Laufgröße
+    /// nennen (`w(0) = 0`, `der(w)(0) = 0`), zählen nicht: Eine Randbedingung bestimmt eine
+    /// Konstante des Verlaufs, keine Größe.
+    fn hinweise_an_gruppen(&self, hinweise: &mut Vec<Hinweis>) {
+        for (nummer, gruppe) in self.gruppen.iter().enumerate() {
+            let Some(fundort) = GruppenId::<E>::aus_nummer(nummer)
+                .and_then(|id| self.fundorte.von(Element::Gruppe(id)))
+            else {
+                continue;
+            };
+            let mut gleichungen = 0_usize;
+            let mut groessen = BTreeSet::new();
+            for block in gruppe.bloecke().filter_map(|b| self.block(b)) {
+                if !matches!(
+                    block.inhalt,
+                    Inhalt::Gleichung { .. } | Inhalt::Faelle(_) | Inhalt::Kennlinie(_)
+                ) {
+                    continue;
+                }
+                let ports = block.inhalt.alle_ports();
+                if ports.iter().any(|g| self.laeufe.rolle(*g).is_some()) {
+                    continue;
+                }
+                gleichungen += 1;
+                groessen.extend(ports.iter().map(|g| g.nummer()));
+            }
+            if gleichungen > groessen.len() {
+                hinweise.push(Hinweis {
+                    stelle: fundort.name,
+                    ursache: Hinweisursache::GruppeUeberbestimmt {
+                        gruppe: gruppe.name().to_owned(),
+                        gleichungen,
+                        groessen: groessen.len(),
+                    },
+                });
+            }
+        }
     }
 
     /// Die Hinweise an den Größen, die diese Ebene selbst anlegt: ohne Verwendung, in nur
@@ -395,6 +436,7 @@ impl Modell {
     pub(crate) fn hinweise_beim_bauen(&self) -> Vec<Hinweis> {
         let mut hinweise = Vec::new();
         self.hinweise_an_groessen(None, &mut hinweise);
+        self.hinweise_an_gruppen(&mut hinweise);
         // Eine Datei, die nur Bausteine trägt, ist eine Bibliothek.
         let bibliothek = self.groessen.is_empty()
             && self.bloecke.is_empty()
@@ -409,6 +451,7 @@ impl Modell {
             baustein
                 .beschreibung()
                 .hinweise_an_groessen(Some(baustein.name()), &mut hinweise);
+            baustein.beschreibung().hinweise_an_gruppen(&mut hinweise);
             if !bibliothek
                 && baustein.verwendungen().is_empty()
                 && baustein.eingesetzt_in().is_empty()

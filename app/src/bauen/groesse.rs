@@ -336,16 +336,16 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
             if let Some(h) = hinweis { p { class: "rest", "{h}" } }
             if verlauf { super::rand::Randbedingungen { karte: karte.clone(), g: g.clone() } }
             if !ist_lauf {
-                div { class: "eigenschaft-feld",
+                div { class: "eigenschaft-feld formel",
                     title: t!("Kurz für einen gleichnamigen Block: quantity A [m^2] = Formel. Leer: keine Formel.", "Short for a block of the same name: quantity A [m^2] = formula. Empty: no formula."),
                     span { {t!("Formel", "Formula")} }
                     span { class: "formel-zeile",
                         span { class: "name", "{name}" } " = "
                         Formelfeld { wert: formel, stelle, los: formel_setzen, beim_verlassen: true, platzhalter: t!("z. B. pi*d^2/4", "e.g. pi*d^2/4").to_owned() }
-                        if hat_formel {
-                            button { r#type: "button", title: t!("Schreibt die Formel als eigenen Block block A: A = …; für Fälle, Stufen oder mehr", "Writes the formula as a block of its own block A: A = …; for cases, steps or more"),
-                                onclick: als_block, {t!("als Block", "as block")}
-                            }
+                    }
+                    if hat_formel {
+                        button { r#type: "button", class: "als-block", title: t!("Schreibt die Formel als eigenen Block block A: A = …; für Fälle, Stufen oder mehr", "Writes the formula as a block of its own block A: A = …; for cases, steps or more"),
+                            onclick: als_block, {t!("als Block", "as block")}
                         }
                     }
                 }
@@ -376,14 +376,14 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
             }
             if karte.im_baustein() {
                 label { class: "eigenschaft-feld kreuz",
-                    title: t!("Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils. Von außen (Übergaben, Formeln) sind nur Anschlüsse erreichbar; Punkte und Fragen dürfen jede Größe nennen.", "A port is a quantity the component shows to the outside: a place at the edge of every part. From outside (passings, formulas) only ports are reachable; points and questions may name any quantity."),
+                    title: t!("Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils. Von außen ist jede Größe erreichbar; ein Anschluss ist nur hervorgehoben und steht zuerst in der Vervollständigung.", "A port is a quantity the component shows to the outside: a place at the edge of every part. From outside every quantity is reachable; a port is only emphasised and listed first in completion."),
                     span { {t!("Anschluss", "Port")} }
                     input { r#type: "checkbox", checked: anschluss, onchange: anschluss_um }
                     span { class: "rest", {t!("am Rand jedes Teils zeigen", "show at the edge of every part")} }
                 }
             }
             if !ist_lauf { GroesseImKatalog { karte: karte.clone(), name: name.clone() } }
-            div { class: "eigenschaft-feld nachweis-neu",
+            div { class: "eigenschaft-feld formel nachweis-neu",
                 span { {t!("Nachweis", "Check")} }
                 span { class: "formel-zeile",
                     span { class: "name", "{name}" } " ≤ "

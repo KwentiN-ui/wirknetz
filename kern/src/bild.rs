@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, Modellebene, TeilId, WerkzeugId};
+use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, GruppenId, Modellebene, TeilId, WerkzeugId};
 use crate::lesen::Zeile;
 use crate::quelltext::Elementart;
 use crate::textstelle::{Datei, Spanne, Stelle};
@@ -28,6 +28,8 @@ pub enum Bildart {
     Katalog,
     /// Ein Werkzeug mit seinem Wort (`sketch`).
     Werkzeug(Werkzeugart),
+    /// `block` mit mehreren Zeilen ([`crate::gruppe`]); steht nicht in [`Bildart::ALLE`].
+    Gruppe,
 }
 
 impl Bildart {
@@ -46,7 +48,7 @@ impl Bildart {
     pub fn wort(self) -> &'static str {
         match self {
             Self::Groesse => "quantity",
-            Self::Block => "block",
+            Self::Block | Self::Gruppe => "block",
             Self::Teil => "part",
             Self::Auswahl | Self::Katalog => crate::lesen::VARIANTEN,
             Self::Werkzeug(art) => art.wort(),
@@ -69,7 +71,7 @@ impl Bildart {
     pub fn elementart(self) -> Elementart {
         match self {
             Self::Groesse => Elementart::Groesse,
-            Self::Block => Elementart::Block,
+            Self::Block | Self::Gruppe => Elementart::Block,
             Self::Teil => Elementart::Teil,
             Self::Auswahl => Elementart::Auswahl,
             Self::Katalog => Elementart::Katalog,
@@ -109,6 +111,9 @@ pub enum Bildelement<E: Ebene = Modellebene> {
     Auswahl(AuswahlId<E>),
     /// Ein Werkzeug der Ebene (`sketch`); seine inneren Größen und Blöcke liegen in ihm.
     Werkzeug(WerkzeugId<E>),
+    /// Ein Block mit mehreren Zeilen: Seine Blöcke liegen nicht einzeln im Bild, seine Kanten
+    /// sind die Kanten seiner Zeilen ([`crate::gruppe`]).
+    Gruppe(GruppenId<E>),
 }
 
 /// Wo ein Abschnitt (etwa `symbol`) im Text steht.
@@ -216,6 +221,17 @@ pub enum Hinweisursache {
         block: String,
         /// Der Baustein, in dem sie steht; `None` auf der obersten Ebene.
         baustein: Option<String>,
+    },
+    /// Eine Gruppe (`block Name:` mit mehreren Zeilen) hat mehr Gleichungen (ohne
+    /// Ungleichungen, frühe Formen und Zeilen, die einen Verlauf oder eine Laufgröße
+    /// nennen) als verschiedene Größen in diesen Zeilen. Die Stelle ist der Name der Gruppe.
+    GruppeUeberbestimmt {
+        /// Name der Gruppe.
+        gruppe: String,
+        /// Zahl der Gleichungen.
+        gleichungen: usize,
+        /// Zahl der verschiedenen Größen in ihnen.
+        groessen: usize,
     },
     /// Ein Baustein der gelesenen Datei, den weder ein Teil des Modells noch ein anderer
     /// Baustein einsetzt. Eine Datei, die nur Bausteine trägt, bekommt den Hinweis nicht;
@@ -429,6 +445,15 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "\"{groesse}\" steht nur im Block \"{block}\" und hat keine Gegenwirkung (Eingang oder Ergebnis)",
                 "\"{groesse}\" is only in the block \"{block}\" and has no counter-effect (input or result)"
+            ),
+            Self::GruppeUeberbestimmt {
+                gruppe,
+                gleichungen,
+                groessen,
+            } => schreibe!(
+                f,
+                "die Gruppe \"{gruppe}\" hat {gleichungen} Gleichungen, aber nur {groessen} verschiedene Größen darin: Sie ist überbestimmt",
+                "the group \"{gruppe}\" has {gleichungen} equations but only {groessen} distinct quantities in them: it is overdetermined"
             ),
             Self::BausteinOhneVerwendung { baustein } => {
                 schreibe!(

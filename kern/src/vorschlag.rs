@@ -86,6 +86,11 @@ pub enum Vorschlagsort {
     Punkte,
     /// Im Abschnitt `question` hinter `goal` und der Größe: `min`, `max`.
     Richtung,
+    /// In einem Block `{ … }` am Ende einer Kopfzeile ([`crate::metadaten`]) an der Stelle
+    /// eines Schlüssels: die bekannten Schlüssel.
+    MetadatenSchluessel,
+    /// In einem Block `{ … }` hinter `schluessel:`: die Werte, die der Schlüssel annimmt.
+    MetadatenWerte,
 }
 
 /// Was ein Vorschlag ist.
@@ -186,8 +191,9 @@ enum InFrage {
 struct Namen {
     auswahlen: bool,
     teile: bool,
-    /// Hinter einem Pfad und in den Klammern eines Teils nur die Anschlüsse des Bausteins
-    /// (und keine Teile in ihm): Formeln und Übergaben greifen nur über sie hinein.
+    /// Hinter einem Pfad und in den Klammern eines Teils die Anschlüsse des Bausteins zuerst
+    /// (Formeln und Übergaben): Von außen ist jede Größe erreichbar, Anschlüsse sind nur
+    /// hervorgehoben.
     anschluesse: bool,
 }
 
@@ -326,6 +332,32 @@ impl Verzeichnis {
         None
     }
 
+    /// Ob die Zeile eine Folgezeile eines Blocks mit mehreren Zeilen ist: Die nächste Zeile
+    /// darüber, die weniger weit eingerückt ist als `einzug` Zeichen, ist `block Name:`
+    /// ohne Inhalt.
+    fn ist_gruppenzeile(&self, zeile: usize, einzug: usize) -> bool {
+        if einzug == 0 {
+            return false;
+        }
+        for nummer in (1..zeile).rev() {
+            let Some(roh) = self.zeile(nummer) else {
+                return false;
+            };
+            let z = Zeile::neu(nummer, roh);
+            if z.inhalt.is_empty() {
+                continue;
+            }
+            if roh.chars().take_while(|c| c.is_whitespace()).count() >= einzug {
+                continue;
+            }
+            return z.wort == "block"
+                && z.rest
+                    .split_once(':')
+                    .is_some_and(|(n, r)| !n.trim().is_empty() && r.trim().is_empty());
+        }
+        false
+    }
+
     /// Ob die Größe des Eintrags ein Anschluss ist (`port` am Anfang ihrer Zeile).
     fn ist_anschluss(&self, eintrag: &Eintrag) -> bool {
         self.zeile_des_eintrags(eintrag)
@@ -385,17 +417,9 @@ impl Verzeichnis {
             Some(pfad) => {
                 let glieder = self.glieder(bereich, pfad);
                 let ganz = glieder.len() == pfad.split('.').count();
-                // Formeln und Übergaben greifen nur über Anschlüsse hinein: hinter dem
-                // ersten Glied (einem Teil) nur noch Anschlüsse mit Art (`r.n.`).
-                let streng = was.anschluesse
-                    && glieder.iter().skip(1).any(|(_, e)| {
-                        self.eintraege
-                            .get(*e)
-                            .is_none_or(|e| !matches!(e.info, Info::Groesse))
-                    });
                 glieder
                     .last()
-                    .filter(|_| ganz && was.teile && !streng)
+                    .filter(|_| ganz && was.teile)
                     .and_then(|(_, e)| self.eintraege.get(*e))
                     .and_then(|e| self.bereich_hinter(e))
             }
@@ -413,12 +437,22 @@ impl Verzeichnis {
                 .filter(|e| !ohne.iter().any(|o| *o == gefaltet(&e.name)))
         };
         let herkunft = Some(b.sicht.clone());
-        // Hinter einem Pfad oder in den Klammern eines Teils (innen) nur Anschlüsse.
-        let nur_anschluesse = was.anschluesse && !art && (pfad.is_some() || !was.teile);
+        // Hinter einem Pfad oder in den Klammern eines Teils (innen) die Anschlüsse zuerst.
+        let anschluesse_zuerst = was.anschluesse && !art && (pfad.is_some() || !was.teile);
         let mut liste = Vec::with_capacity(b.folge.len());
+        if anschluesse_zuerst {
+            let anschluesse =
+                eintraege().filter(|e| matches!(e.info, Info::Groesse) && self.ist_anschluss(e));
+            for e in anschluesse {
+                liste.push(Vorschlag {
+                    herkunft: herkunft.clone(),
+                    ..self.groessenvorschlag(e)
+                });
+            }
+        }
         for e in eintraege() {
             match &e.info {
-                Info::Groesse if nur_anschluesse && !self.ist_anschluss(e) => {}
+                Info::Groesse if anschluesse_zuerst && self.ist_anschluss(e) => {}
                 Info::Groesse => liste.push(Vorschlag {
                     herkunft: herkunft.clone(),
                     ..self.groessenvorschlag(e)
@@ -437,7 +471,7 @@ impl Verzeichnis {
                 _ => {}
             }
         }
-        if was.teile && !nur_anschluesse {
+        if was.teile {
             for e in eintraege() {
                 if let Info::Teil { geschrieben, .. } = &e.info {
                     liste.push(Vorschlag {
@@ -686,6 +720,7 @@ impl Verzeichnis {
                 | Reihenart::Kennlinie
                 | Reihenart::Symbol
                 | Reihenart::Frage
+                | Reihenart::Gruppe
                 | Reihenart::Werkzeug(_),
             )
             | None => &[],
@@ -881,14 +916,28 @@ impl Verzeichnis {
                     .bloecke
                     .values()
                     .filter_map(|e| self.eintraege.get(*e))
-                    .filter(|e| matches!(e.info, Info::Block { nachweis: true }))
+                    .filter(|e| {
+                        matches!(
+                            e.info,
+                            Info::Block { nachweis: true } | Info::Zeile { nachweis: true, .. }
+                        )
+                    })
                     .collect();
+                // Eine Gruppe mit Nachweisen vor ihren Zeilen: Der Kopf steht zuerst.
                 eigene.sort_by_key(|e| (e.stelle.zeile, e.stelle.spalte));
                 for eintrag in eigene {
                     if liste.len() >= GRENZE_NACHWEISE {
                         return liste;
                     }
-                    liste.push(format!("{vor}{}", eintrag.name));
+                    let name = match eintrag.info {
+                        Info::Zeile { gruppe, .. } => format!(
+                            "{}: {}",
+                            self.eintraege.get(gruppe).map_or("", |g| g.name.as_str()),
+                            eintrag.name
+                        ),
+                        _ => eintrag.name.clone(),
+                    };
+                    liste.push(format!("{vor}{name}"));
                 }
                 for eintrag in b.folge.iter().filter_map(|e| self.eintraege.get(*e)) {
                     if naechste.len() < GRENZE_NACHWEISE
@@ -919,6 +968,55 @@ impl Verzeichnis {
             })
             .filter(|n| !n.is_empty())
             .collect()
+    }
+
+    /// Ob der Ort in einem Block `{ … }` am Ende einer Kopfzeile liegt, genau eine Ebene
+    /// tief; gibt den Teil der Zeile vor dem Ort seit dem letzten `{` oder `;`. `vor` ist
+    /// die Zeile `nummer` bis zum Ort.
+    fn im_anhang(&self, nummer: usize, vor: &str) -> Option<String> {
+        use crate::metadaten::{anhangsanfang, tiefe_nach};
+        let mut tiefe = 0_usize;
+        let mut kopf = None;
+        // Zurück zur Kopfzeile des Anhangs, nicht über eine Leerzeile.
+        for l in (nummer.saturating_sub(100).max(1)..=nummer).rev() {
+            let text = if l == nummer { vor } else { self.zeile(l)? };
+            if l != nummer && text.trim().is_empty() {
+                return None;
+            }
+            if anhangsanfang(ohne_kommentar(text)).is_some() {
+                kopf = Some(l);
+                break;
+            }
+        }
+        let kopf = kopf?;
+        for l in kopf..=nummer {
+            let text = if l == nummer { vor } else { self.zeile(l)? };
+            let inhalt = ohne_kommentar(text);
+            let ab = if l == kopf {
+                anhangsanfang(inhalt).unwrap_or(0)
+            } else {
+                0
+            };
+            tiefe = tiefe_nach(inhalt.get(ab..).unwrap_or_default(), tiefe);
+        }
+        if tiefe != 1 {
+            return None;
+        }
+        // Der Teil seit dem letzten `{` oder `;` außerhalb von Anführungszeichen.
+        let mut in_text = false;
+        let mut start = 0;
+        for (i, z) in vor.char_indices() {
+            match z {
+                '"' => in_text = !in_text,
+                '{' | ';' if !in_text => start = i + 1,
+                _ => {}
+            }
+        }
+        // Ohne `{` in dieser Zeile gilt nur eine Fortsetzungszeile.
+        if kopf == nummer && !vor.contains('{') {
+            return None;
+        }
+        Some(vor.get(start..).unwrap_or_default().to_owned())
     }
 
     /// Die Vorschläge an einem Ort der gelesenen Datei, siehe [`crate::vorschlag`].
@@ -953,6 +1051,45 @@ impl Verzeichnis {
             return nichts;
         }
         let in_text = vor.matches('"').count() % 2 == 1;
+        if let Some(segment) = self.im_anhang(ort.zeile, vor) {
+            let anfang_glied = vor
+                .char_indices()
+                .rev()
+                .take_while(|(_, z)| ist_wortzeichen(*z))
+                .last()
+                .map_or(vor.len(), |(i, _)| i);
+            let laenge = vor.get(anfang_glied..).map_or(0, |g| g.chars().count());
+            let ersetzt = stelle(ort.spalte - laenge, laenge);
+            if in_text {
+                return nichts;
+            }
+            let (ort_art, liste) = match segment.split_once(':') {
+                Some((schluessel, _)) => (
+                    Vorschlagsort::MetadatenWerte,
+                    crate::metadaten::BEKANNTE
+                        .iter()
+                        .find(|(k, _)| *k == schluessel.trim())
+                        .map(|(_, werte)| *werte)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w))
+                        .collect(),
+                ),
+                None => (
+                    Vorschlagsort::MetadatenSchluessel,
+                    crate::metadaten::BEKANNTE
+                        .iter()
+                        .map(|(k, _)| Vorschlag::wort(Vorschlagsart::Wort, k))
+                        .collect(),
+                ),
+            };
+            return Vorschlaege {
+                ort: ort_art,
+                ersetzt,
+                liste,
+                signatur: None,
+            };
+        }
         // Das angefangene Wort: bei einem Pfad die Glieder davor und das letzte Glied.
         let anfang = vor
             .char_indices()
@@ -1089,7 +1226,12 @@ impl Verzeichnis {
                 };
             }
         }
-        if davor.trim().is_empty() {
+        // Die Zeile eines Blocks mit mehreren Zeilen: `Name: Inhalt` oder nur der Inhalt.
+        let gruppenzeile = self.ist_gruppenzeile(
+            ort.zeile,
+            vor.chars().take_while(|c| c.is_whitespace()).count(),
+        );
+        if davor.trim().is_empty() && !gruppenzeile {
             if pfad.is_some() || in_text {
                 return nichts;
             }
@@ -1148,6 +1290,18 @@ impl Verzeichnis {
             }
             mit(liste)
         };
+        if gruppenzeile && !in_text {
+            let nach = crate::zeilenname::teile_einmal(davor, ':').map_or(davor, |(_, n)| n);
+            let mut v = formel(Vorschlagsort::Formel);
+            if nach.trim().is_empty() && pfad.is_none() {
+                v.liste.extend(
+                    ["depends", "balance", "scaling"]
+                        .iter()
+                        .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w)),
+                );
+            }
+            return v;
+        }
         // Eine Zeile unter einem Kopf.
         if let Some((art, kopfzeile)) = kopf
             && art.nimmt(wort)

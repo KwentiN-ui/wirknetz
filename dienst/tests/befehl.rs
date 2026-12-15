@@ -540,6 +540,7 @@ fn symbol_setzen_und_am_teil_sehen() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
@@ -662,6 +663,7 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
@@ -730,6 +732,7 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
@@ -970,6 +973,7 @@ fn groesse_mit_formel() {
                 frage: None,
                 um: None,
                 punkt: None,
+                eingeklappt: Vec::new(),
             })
             .unwrap();
         let Ebeneninhalt::Lage(l) = e.inhalt else {
@@ -1151,6 +1155,7 @@ fn baustein_aus_einem_modell_einsetzen() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     // Auch Bausteine aus Modellen sind einsetzbar.
@@ -1171,6 +1176,7 @@ fn baustein_aus_einem_modell_einsetzen() {
             gleichnamige: false,
             datei: welle.aus.clone(),
             beispiel_in: None,
+            platz: None,
         },
     );
     assert!(

@@ -1,4 +1,4 @@
-//! Aufklappbare Abschnitte der linken Spalte und ihr Reiter. Ob ein Abschnitt offen ist,
+//! Aufklappbare Abschnitte der linken Spalte. Ob ein Abschnitt offen ist,
 //! steht im Fensterzustand ([`Spaltenzustand`]), damit es Sprach- und Vorwahlwechsel
 //! überlebt; ohne Wahl der Nutzerin gilt der Standard des Abschnitts.
 
@@ -19,23 +19,13 @@ pub enum Art {
     Nachweise,
     /// Zusatzblöcke.
     Zusaetze,
+    /// Die Auslegungsfälle der Suche nach dem Besten.
+    Auslegungsfaelle,
 }
 
-/// Der Reiter der linken Spalte.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Reiter {
-    /// Die Frage: Größen, Punkte, Nachweise, Zusätze.
-    #[default]
-    Frage,
-    /// Die Vorgabe der Suche nach dem Besten.
-    Bestes,
-}
-
-/// Reiter und Auf/Zu der Abschnitte.
+/// Auf/Zu der Abschnitte.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Spaltenzustand {
-    /// Der offene Reiter.
-    pub reiter: Reiter,
     /// Welche Größen die Liste zeigt.
     pub sicht: super::groessenliste::Sicht,
     /// Gezogene Höhe der Größenliste in Pixeln; ohne Zug die Vorgabe im Stil.

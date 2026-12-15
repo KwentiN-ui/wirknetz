@@ -412,6 +412,7 @@ impl Modell {
             datenreihen: TypVec::neu(),
             groesse_namen: auf_karte(self.groesse_namen),
             block_namen: auf_karte(self.block_namen),
+            block_kompakt: auf_karte(self.block_kompakt),
             datenreihe_namen: std::collections::HashMap::new(),
             groesse_ursprung: self.groesse_ursprung.into_iter().map(ursprung).collect(),
             block_ursprung: self.block_ursprung.into_iter().map(ursprung).collect(),
@@ -493,6 +494,17 @@ impl Modell {
                 .map(|(b, nr)| (BlockId::auf(b), nr))
                 .collect(),
             abgesenkt: self.abgesenkt.into_iter().map(BlockId::auf).collect(),
+            gruppen: self
+                .gruppen
+                .into_iter()
+                .map(crate::gruppe::Gruppe::auf)
+                .collect(),
+            gruppe_je_block: self
+                .gruppe_je_block
+                .into_iter()
+                .map(|(b, nr)| (BlockId::auf(b), nr))
+                .collect(),
+            gruppen_namen: self.gruppen_namen,
             formelbloecke: self
                 .formelbloecke
                 .into_iter()

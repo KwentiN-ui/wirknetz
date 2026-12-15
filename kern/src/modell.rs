@@ -17,6 +17,8 @@ use std::sync::Arc;
 use crate::ausdruck::Ausdruck;
 use crate::einheit::{self, Einheit, EinheitFehler, Unstimmigkeit};
 use crate::fall::{Bedingung, Faelle};
+use crate::gruppe::{Gruppe, Gruppenzeile};
+use crate::id::GruppenId;
 use crate::id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Kennung, LaufId,
     Modellebene, TeilId, TypVec,
@@ -2648,6 +2650,9 @@ impl ModellBauer {
         pruefe_staerke(&name, &inhalt, &|g| self.modell.groessen.get(g))?;
         let id =
             BlockId::aus_nummer(self.modell.bloecke.len()).ok_or(ModellFehler::ZuVieleEintraege)?;
+        if self.modell.gruppen_namen.contains_key(&name) {
+            return Err(ModellFehler::DoppelterBlock { name });
+        }
         match self.modell.block_namen.entry(name.clone()) {
             Entry::Occupied(_) => return Err(ModellFehler::DoppelterBlock { name }),
             Entry::Vacant(platz) => platz.insert(id),
@@ -2701,6 +2706,61 @@ impl ModellBauer {
         self.modell
             .formelbloecke
             .insert(block, (groesse, formel.to_owned()));
+    }
+
+    /// Legt eine Gruppe ohne Zeilen an. Ihr Name teilt den Namensraum der Blöcke.
+    pub(crate) fn gruppe(&mut self, name: &str) -> Result<GruppenId, ModellFehler> {
+        let name = pruefe_blockname(name)?;
+        if self.modell.block_namen.contains_key(&name)
+            || self.modell.gruppen_namen.contains_key(&name)
+        {
+            return Err(ModellFehler::DoppelterBlock { name });
+        }
+        let id = GruppenId::aus_nummer(self.modell.gruppen.len())
+            .ok_or(ModellFehler::ZuVieleEintraege)?;
+        self.modell
+            .gruppen_namen
+            .insert(name.clone(), self.modell.gruppen.len());
+        self.modell.gruppen.push(Gruppe {
+            name,
+            zeilen: Vec::new(),
+        });
+        Ok(id)
+    }
+
+    /// Legt die Zeile einer Gruppe als Block `Gruppe: Zeile` an. `zeilenname` ist der Name
+    /// der Zeile, wenn sie einen trägt, `anzeige` der Teil des Blocknamens hinter dem
+    /// Doppelpunkt.
+    pub(crate) fn gruppenblock(
+        &mut self,
+        gruppe: GruppenId,
+        zeilenname: Option<String>,
+        anzeige: &str,
+        inhalt: Inhalt,
+    ) -> Result<BlockId, ModellFehler> {
+        let platz = gruppe.nummer();
+        let Some(g) = self.modell.gruppen.get(platz) else {
+            return Err(ModellFehler::ZuVieleEintraege);
+        };
+        let name = format!("{}: {}", g.name, gefaltet(anzeige.trim()));
+        let kompakt = zeilenname.is_none().then(|| ohne_leerraum(&name));
+        if let Some(kompakt) = &kompakt
+            && self.modell.block_kompakt.contains_key(kompakt)
+        {
+            return Err(ModellFehler::DoppelterBlock { name });
+        }
+        let id = self.block_geprueft(name, inhalt)?;
+        if let Some(kompakt) = kompakt {
+            self.modell.block_kompakt.insert(kompakt, id);
+        }
+        if let Some(g) = self.modell.gruppen.get_mut(platz) {
+            g.zeilen.push(Gruppenzeile {
+                block: id,
+                name: zeilenname,
+            });
+        }
+        self.modell.gruppe_je_block.insert(id, platz);
+        Ok(id)
     }
 
     /// Vermerkt ein abgesenktes Werkzeug.
@@ -3409,6 +3469,10 @@ pub struct Modell<E: Ebene = Modellebene> {
     datenreihen: TypVec<DatenreiheId, Datenreihe<E>>,
     groesse_namen: HashMap<String, GroesseId<E>>,
     block_namen: HashMap<String, BlockId<E>>,
+    /// Die Blöcke der Gruppenzeilen ohne Zeilennamen unter ihrem Namen ohne jeden Leerraum:
+    /// Ein Name steht für sie so, wie er geschrieben ist oder nach dem Formatieren
+    /// ([`Modell::block_id`]).
+    block_kompakt: HashMap<String, BlockId<E>>,
     datenreihe_namen: HashMap<String, DatenreiheId>,
     /// Je Größe ihr Ursprung in einem Teil, in der Reihenfolge der Kennungen.
     groesse_ursprung: Vec<Option<Ursprung<E>>>,
@@ -3455,6 +3519,12 @@ pub struct Modell<E: Ebene = Modellebene> {
     werkzeug_je_block: HashMap<BlockId<E>, usize>,
     /// Innere Blöcke abgesenkter Kennzahlen und laufender Integrale (`absenken`).
     abgesenkt: std::collections::HashSet<BlockId<E>>,
+    /// Die Blöcke mit mehreren Zeilen ([`crate::gruppe`]) in der Reihenfolge des Texts.
+    gruppen: Vec<Gruppe<E>>,
+    /// Zu jedem Block einer Gruppe deren Platz in `gruppen`.
+    gruppe_je_block: HashMap<BlockId<E>, usize>,
+    /// Die gefalteten Namen der Gruppen mit ihrem Platz in `gruppen`.
+    gruppen_namen: HashMap<String, usize>,
     /// Die Blöcke der Kurzform `quantity A [m^2] = Formel` mit ihrer Größe und der Formel,
     /// wie sie im Text steht.
     formelbloecke: HashMap<BlockId<E>, (GroesseId<E>, String)>,
@@ -3780,6 +3850,15 @@ impl Modell {
         }
         hinweise
     }
+}
+
+/// Der Name gefaltet und ohne jeden Leerraum, für den Vergleich der Namen von Zeilen ohne
+/// Zeilennamen.
+fn ohne_leerraum(name: &str) -> String {
+    gefaltet(name)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect()
 }
 
 impl<E: Ebene> Modell<E> {
@@ -4110,6 +4189,32 @@ impl<E: Ebene> Modell<E> {
         self.datenreihe_namen.get(gefaltet(name).as_ref()).copied()
     }
 
+    /// Die Blöcke mit mehreren Zeilen dieser Ebene in der Reihenfolge des Texts
+    /// ([`crate::gruppe`]); der Platz ist die Nummer der [`GruppenId`].
+    #[must_use]
+    pub fn gruppen(&self) -> &[Gruppe<E>] {
+        &self.gruppen
+    }
+
+    /// Die Gruppe zur Kennung, `None` bei fremder Kennung.
+    #[must_use]
+    pub fn gruppe(&self, id: GruppenId<E>) -> Option<&Gruppe<E>> {
+        self.gruppen.get(id.nummer())
+    }
+
+    /// Kennung der Gruppe mit diesem Namen.
+    #[must_use]
+    pub fn gruppe_id(&self, name: &str) -> Option<GruppenId<E>> {
+        let platz = *self.gruppen_namen.get(gefaltet(name.trim()).as_ref())?;
+        GruppenId::aus_nummer(platz)
+    }
+
+    /// Die Gruppe, zu deren Zeilen der Block gehört; `None` für einen einzeiligen Block.
+    #[must_use]
+    pub fn gruppe_von_block(&self, block: BlockId<E>) -> Option<GruppenId<E>> {
+        GruppenId::aus_nummer(*self.gruppe_je_block.get(&block)?)
+    }
+
     /// Block zur Kennung, `None` bei fremder Kennung.
     #[must_use]
     pub fn block(&self, id: BlockId<E>) -> Option<&Block<E>> {
@@ -4125,7 +4230,10 @@ impl<E: Ebene> Modell<E> {
     /// Kennung des Blocks mit diesem Namen.
     #[must_use]
     pub fn block_id(&self, name: &str) -> Option<BlockId<E>> {
-        self.block_namen.get(gefaltet(name).as_ref()).copied()
+        self.block_namen
+            .get(gefaltet(name).as_ref())
+            .or_else(|| self.block_kompakt.get(&ohne_leerraum(name)))
+            .copied()
     }
 
     /// Name einer Größe für Meldungen; bei fremder Kennung deren Kurzform.

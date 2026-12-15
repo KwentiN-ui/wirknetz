@@ -148,6 +148,7 @@ impl Bestand {
                 art: Gitterart::Groesse(info),
                 zellen: zellen.unwrap_or_else(|| vec![None; n]),
                 folgt: Vec::new(),
+                verbunden: Vec::new(),
             });
         }
         for (id, _) in m.auswahlen().iter() {
@@ -163,6 +164,7 @@ impl Bestand {
                 art: Gitterart::Auswahl(info),
                 zellen: zellen.unwrap_or_else(|| vec![None; n]),
                 folgt: Vec::new(),
+                verbunden: Vec::new(),
             });
         }
         // Gruppen in der Reihenfolge ihres ersten Auftretens, die oberste Ebene zuerst; in
@@ -180,6 +182,7 @@ impl Bestand {
             .collect();
         liste.sort_by_key(|z| rang.get(z.gruppe.as_str()).copied().unwrap_or(0));
         self.folgende(&anfrage.datei.modell(), m, geladen.struktur(), &mut liste);
+        verbinde(m, &mut liste);
         let gezeigt = liste.len();
         let kataloge = m
             .auswahlen()
@@ -233,6 +236,33 @@ impl Bestand {
             weitere: alle.saturating_sub(gezeigt),
             kataloge,
         })
+    }
+}
+
+/// Trägt je Größen-Zeile ein, welche anderen Zeilen mit ihr in einem Block stehen.
+fn verbinde(m: &wirknetz_kern::Modell, liste: &mut [Gitterzeile]) {
+    let index: HashMap<String, usize> = liste
+        .iter()
+        .enumerate()
+        .filter(|(_, z)| matches!(z.art, Gitterart::Groesse(_)))
+        .map(|(i, z)| (z.art.name().to_owned(), i))
+        .collect();
+    let mut nachbarn: Vec<std::collections::BTreeSet<usize>> =
+        vec![std::collections::BTreeSet::default(); liste.len()];
+    for (_, block) in m.bloecke().iter() {
+        let zeilen: Vec<usize> = block
+            .ports()
+            .into_iter()
+            .filter_map(|g| m.name(g).and_then(|n| index.get(n).copied()))
+            .collect();
+        for &a in &zeilen {
+            if let Some(n) = nachbarn.get_mut(a) {
+                n.extend(zeilen.iter().copied().filter(|&b| b != a));
+            }
+        }
+    }
+    for (z, n) in liste.iter_mut().zip(nachbarn) {
+        z.verbunden = n.into_iter().collect();
     }
 }
 

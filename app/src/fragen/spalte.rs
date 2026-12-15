@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use protokoll::{Befehl, GespeicherteFrage, Liste, PunktInfo, Rolle};
 
-use super::abschnitt::Reiter;
+use super::abschnitt::{Abschnitt, Art};
 use super::daten::{self, Angaben};
 use super::{Fragelage, Fragestand};
 use crate::arbeit::{Abfrage, use_abfrage};
@@ -40,6 +40,17 @@ fn FrageInhalt() -> Element {
         },
         |k| k.map(daten::angaben),
     );
+    // Die Angaben der Größen teilt die Suchleiste über der Antwort.
+    use_effect(move || {
+        let infos = match &*angaben.read() {
+            Abfrage::Da(Some(Ok(a))) => a.groessen.clone(),
+            _ => Vec::new(),
+        };
+        let mut ziel = lage.zustand().infos;
+        if *ziel.peek() != infos {
+            ziel.set(infos);
+        }
+    });
     let Some(stand) = lage.stand() else {
         return rsx! { p { class: "leer", {t!("Oben eine Datei wählen (Strg+O).", "Choose a file above (Ctrl+O).")} } };
     };
@@ -50,61 +61,33 @@ fn FrageInhalt() -> Element {
         }
         Abfrage::Da(None) | Abfrage::Laeuft | Abfrage::Ausgefallen => None,
     };
-    let mut spalte = lage.zustand().spalte;
-    let reiter = spalte.read().reiter;
-    let sucht = stand.vorgabe.ziel.is_some();
     // Zug am Griff der Größenliste: die ganze Spalte folgt dem Zeiger.
-    let mut zug = use_signal(|| None::<super::groessenliste::Listenzug>);
+    let zug = use_signal(|| None::<super::groessenliste::Listenzug>);
+    let faelle = stand.vorgabe.auslegungsfaelle.len();
     rsx! {
         div { class: if zug().is_some() { "frage zieht" } else { "frage" },
-            onpointermove: move |e: Event<PointerData>| {
-                let Some(z) = *zug.peek() else { return; };
-                let neu = z.hoehe(e.client_coordinates().y);
-                spalte.with_mut(|s| s.liste_hoehe = Some(neu));
-            },
-            onpointerup: move |_| zug.set(None),
-            onpointerleave: move |_| zug.set(None),
-            div { class: "spalten-reiter", role: "tablist",
-                for (r, name, titel) in [
-                    (Reiter::Frage, t!("Frage", "Question"), t!("Größen, Punkte, Nachweise und Zusätze der Frage", "Quantities, points, checks and extras of the question")),
-                    (Reiter::Bestes, t!("Bestes", "Best"), t!("Werte suchen, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise gelten", "Search values at which a goal becomes smallest or largest and all checks hold")),
-                ] {
-                    button {
-                        r#type: "button",
-                        role: "tab",
-                        class: if r == reiter { "aktiv" } else { "" },
-                        "aria-selected": r == reiter,
-                        title: titel,
-                        onclick: move |_| spalte.with_mut(|s| s.reiter = r),
-                        {name}
-                        if r == Reiter::Bestes && sucht {
-                            span { class: "reiter-marke", title: t!("Ein Ziel ist gesetzt", "A goal is set"), " •" }
-                        }
-                    }
+            Gespeicherte {}
+            if let Some(z) = angaben.as_ref().and_then(|a| a.zeit.clone()) {
+                super::zeit::Zeitzeile { stand: stand.clone(), zeit: z }
+            }
+            super::ziel::Zielzeile { stand: stand.clone(), angaben: angaben.clone() }
+            super::groessenliste::Groessen { stand: stand.clone(), angaben: angaben.clone(), zug }
+            if let Some(a) = &angaben {
+                Punkte { stand: stand.clone(), punkte: a.punkte.clone() }
+                super::tabellenkarten::Tabellenkarten { stand: stand.clone(), auswahlen: a.auswahlen.clone(), punkte: a.punkte.eintraege().to_vec() }
+            }
+            Nachweise { stand: stand.clone(), angaben: angaben.clone() }
+            Abschnitt {
+                art: Art::Auslegungsfaelle,
+                titel: t!("Auslegungsfälle", "Design cases").to_owned(),
+                anzahl: Some(faelle),
+                standard: false,
+                hinweis: t!("Weitere Auslegungsfälle für „Bestes suchen“: Die Nachweise gelten in allen.", "Further design cases for “Search best”: the checks hold in all of them.").to_owned(),
+                if let Some(a) = &angaben {
+                    super::bestes::Auslegungsfaelle { stand: stand.clone(), punkte: a.punkte.clone() }
                 }
             }
-            match reiter {
-                Reiter::Frage => rsx! {
-                    Gespeicherte {}
-                    if let Some(z) = angaben.as_ref().and_then(|a| a.zeit.clone()) {
-                        super::zeit::Zeitzeile { stand: stand.clone(), zeit: z }
-                    }
-                    super::groessenliste::Groessen { stand: stand.clone(), angaben: angaben.clone(), zug }
-                    if let Some(a) = &angaben {
-                        Punkte { stand: stand.clone(), punkte: a.punkte.clone() }
-                        super::tabellenkarten::Tabellenkarten { stand: stand.clone(), auswahlen: a.auswahlen.clone(), punkte: a.punkte.eintraege().to_vec() }
-                    }
-                    Nachweise { stand: stand.clone(), angaben: angaben.clone() }
-                    super::zusatz::Zusaetze { stand: stand.clone() }
-                },
-                Reiter::Bestes => rsx! {
-                    if let Some(a) = &angaben {
-                        super::bestes::BestesEingabe { stand: stand.clone(), groessen: a.groessen.clone(), punkte: a.punkte.clone() }
-                    } else {
-                        p { class: "leer", {t!("Lese die Frage …", "Reading the question …")} }
-                    }
-                },
-            }
+            super::zusatz::Zusaetze { stand: stand.clone() }
         }
     }
 }

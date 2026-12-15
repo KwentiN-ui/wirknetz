@@ -44,6 +44,10 @@ pub struct EbenenAnfrage {
     /// Teile zeigt (größte Auslastung ihrer Nachweise, Werte der Kennwerte im Symbol).
     #[serde(default)]
     pub punkt: Option<crate::PunktName>,
+    /// Blöcke mit mehreren Zeilen (Namen der Gruppen), die das Bild eingeklappt zeigt: Ihr
+    /// Knoten ist nur so hoch wie sein Kopf mit der Zahl der Gleichungen.
+    #[serde(default)]
+    pub eingeklappt: Vec<String>,
 }
 
 /// Erste und letzte Zeile eines Elements in seiner Datei, ab 1.
@@ -466,10 +470,18 @@ pub struct Ebenenknoten {
     /// (Schaltpläne). Plätze und Formen drehen mit, Texte bleiben aufrecht.
     #[serde(default)]
     pub drehung: Drehung,
+    /// Der Platz steht im Text (`@ x, y`): Der Kasten sitzt genau dort, mit der Mitte auf dem
+    /// Platz.
+    #[serde(default)]
+    pub platz_fest: bool,
+    /// `rotate` oder `mirror` stehen im Text: Die Anordnung wählt die Drehung nicht selbst.
+    #[serde(default)]
+    pub drehung_fest: bool,
 }
 
-/// Drehung eines Symbols im Bild: erst gespiegelt (links und rechts getauscht), dann
-/// `viertel` Vierteldrehungen im Uhrzeigersinn. Allein Sache der Anordnung, nicht des Texts.
+/// Drehung eines Knotens im Bild: erst gespiegelt (links und rechts getauscht), dann
+/// `viertel` Vierteldrehungen im Uhrzeigersinn. Steht sie im Text (`rotate`, `mirror`), gilt
+/// sie; sonst wählt sie die Anordnung (Schaltpläne).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Drehung {
     /// Vierteldrehungen im Uhrzeigersinn (0..4).
@@ -641,6 +653,10 @@ pub struct Verbindung {
     pub b: KnotenNr,
     /// Art.
     pub art: Verbindungsart,
+    /// Bei einem Block mit mehreren Zeilen an einem Ende: die Zeilen (Nummern in
+    /// [`BlockInfo::zeilen`]), die diese Verbindung nennen; sonst leer.
+    #[serde(default)]
+    pub zeilen: Vec<usize>,
     /// Der ganze Linienzug vom Rand von `a` (oder seinem Platz) zum Rand von `b`, nur
     /// waagrechte und senkrechte Stücke. Leer: gerade Linie von Mitte zu Mitte (nur, wenn
     /// der Dienst keinen Weg legen konnte).
@@ -1114,6 +1130,7 @@ mod tests {
                 frage: None,
                 um: None,
                 punkt: None,
+                eingeklappt: Vec::new(),
             });
         }
         let zeilen = Zeilen {
@@ -1142,6 +1159,7 @@ mod tests {
                 inhalt: Blockinhalt::Formel,
                 herkunft: Herkunft::direkt("B"),
                 randbedingung_fuer: Vec::new(),
+                zeilen: Vec::new(),
             }),
             Ebenenelement::Auswahl(AuswahlInfo {
                 name: crate::AuswahlName::neu("W"),
@@ -1200,6 +1218,8 @@ mod tests {
                     zeilen,
                     plaetze: Vec::new(),
                     drehung: Drehung::default(),
+                    platz_fest: false,
+                    drehung_fest: false,
                 })
                 .collect(),
             verbindungen: [
@@ -1213,6 +1233,7 @@ mod tests {
                 a: nr(0),
                 b: nr(1),
                 art,
+                zeilen: Vec::new(),
                 weg: vec![Wegpunkt { x: 1.0, y: 2.0 }],
             })
             .collect(),

@@ -419,6 +419,7 @@ fn bauzustand_im_ebenenbild() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     assert_eq!(bild.bau.ohne_verwendung, vec!["x".to_owned()]);

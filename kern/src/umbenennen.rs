@@ -188,6 +188,7 @@ fn name_und_reichweite(ziel: &Ziel) -> (&str, Option<&str>) {
         | Ziel::Auswahl { bereich, name }
         | Ziel::Wert { bereich, name, .. }
         | Ziel::Block { bereich, name }
+        | Ziel::Zeile { bereich, name, .. }
         | Ziel::Teil { bereich, name }
         | Ziel::Werkzeug { bereich, name } => (
             name,
@@ -205,7 +206,9 @@ fn name_und_reichweite(ziel: &Ziel) -> (&str, Option<&str>) {
 fn gueltig(ziel: &Ziel, neu: &str) -> bool {
     match ziel {
         Ziel::Datei { .. } => loese_auf(&[], neu).is_ok_and(|p| p == neu),
-        Ziel::Block { .. } => !neu.is_empty() && !neu.contains([':', '#', '"']),
+        Ziel::Block { .. } | Ziel::Zeile { .. } => {
+            !neu.is_empty() && !neu.contains([':', '#', '"'])
+        }
         Ziel::Wert { .. } => ist_zeilenname(neu),
         _ => {
             pruefe_groessenname(neu).is_ok()
@@ -224,6 +227,16 @@ fn vergeben(v: &Verzeichnis, nummer: usize, eintrag: &Eintrag, neu: &str) -> Opt
             bereich.namen.get(neu).copied()
         }
         Info::Block { .. } => bereich.bloecke.get(neu).copied(),
+        // Eine Zeile heißt als Block `Gruppe: Zeile`.
+        Info::Zeile { gruppe, .. } => v
+            .eintraege
+            .get(*gruppe)
+            .and_then(|g| {
+                bereich
+                    .bloecke
+                    .get(&format!("{}: {neu}", gefaltet(&g.name)))
+            })
+            .copied(),
         Info::Wert { auswahl } => v.wert_von(*auswahl, neu),
         // Vergeben in der gelesenen Datei oder in der des Bausteins.
         Info::Baustein { .. } => v

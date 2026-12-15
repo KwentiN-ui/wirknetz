@@ -1385,6 +1385,9 @@ struct Bau<'s, 'k, 'a, 'm> {
     eintraege: Vec<Frageeintrag>,
     hindernisse: Vec<Hinweis>,
     bloecke: Vec<Zusatzblock>,
+    /// Die Zusatzblöcke mit mehreren Zeilen: gefalteter Name der Gruppe und die Plätze ihrer
+    /// Zeilen in `bloecke`.
+    zusatzgruppen: Vec<(String, Vec<usize>)>,
 }
 
 impl Bau<'_, '_, '_, '_> {
@@ -1491,6 +1494,93 @@ impl Bau<'_, '_, '_, '_> {
                 Ok(None)
             }
         }
+    }
+
+    /// Liest einen Zusatzblock mit mehreren Zeilen: Jede Zeile wird ein Zusatzblock
+    /// `Gruppe: Zeile` ([`crate::gruppe`]).
+    fn zusatzgruppe(&mut self, kopf: &Zeile<'_>, name: &str) -> Result<(), Abbruch> {
+        let gruppe = gefaltet(name.trim()).into_owned();
+        if self.modell.block_id(&gruppe).is_some()
+            || self.modell.gruppe_id(&gruppe).is_some()
+            || self.zusatzgruppen.iter().any(|(g, _)| *g == gruppe)
+            || self.bloecke.iter().any(|b| b.name() == gruppe)
+        {
+            let fehler = ZusatzFehler::Doppelt {
+                name: gruppe.clone(),
+            };
+            return self
+                .sammler
+                .melde(roh(name, FragenFehler::Zusatz(Box::new(fehler))));
+        }
+        let mut plaetze = Vec::new();
+        for zeile in kopf.folgezeilen() {
+            let z = match crate::lesen::zerlege_gruppenzeile(&zeile) {
+                Ok(z) => z,
+                Err(fehler) => {
+                    self.sammler.melde(fehler)?;
+                    continue;
+                }
+            };
+            let voll = format!("{gruppe}: {}", z.anzeige);
+            match Zusatzblock::lies_gruppenzeile(self.modell, &voll, z.stueck, z.text) {
+                Ok(block) => {
+                    if self.bloecke.iter().any(|b| b.name() == block.name()) {
+                        let fehler = ZusatzFehler::Doppelt {
+                            name: block.name().to_owned(),
+                        };
+                        self.sammler
+                            .melde(roh(z.stueck, FragenFehler::Zusatz(Box::new(fehler))))?;
+                        continue;
+                    }
+                    if let Some(id) = ZusatzId::aus_nummer(self.bloecke.len()) {
+                        self.eintrag(Frageinhalt::Zusatzblock(id), zeile.ganz, z.stueck, None);
+                    }
+                    plaetze.push(self.bloecke.len());
+                    self.bloecke.push(block);
+                }
+                Err((fehler, stueck)) => {
+                    let stueck = stueck.filter(|s| !s.is_empty()).unwrap_or(z.stueck);
+                    match ordne(fehler) {
+                        Ok(hindernis) => self.hindert(stueck, hindernis),
+                        Err(ursache) => self.sammler.melde(roh(stueck, ursache))?,
+                    }
+                }
+            }
+        }
+        self.zusatzgruppen.push((gruppe, plaetze));
+        Ok(())
+    }
+
+    /// Die Nachweise, die `checks` mit diesem Namen meint, wenn er eine Gruppe nennt (des
+    /// Modells oder der Frage): ihre Ungleichungen in der Reihenfolge des Texts. `None`,
+    /// wenn der Name keine Gruppe nennt.
+    fn nachweise_der_gruppe(&self, name: &str) -> Option<Vec<Blockkennung>> {
+        let gemeint = gefaltet(name.trim());
+        if let Some((_, plaetze)) = self
+            .zusatzgruppen
+            .iter()
+            .find(|(g, _)| g.as_str() == gemeint.as_ref())
+        {
+            return Some(
+                plaetze
+                    .iter()
+                    .filter(|p| self.bloecke.get(**p).is_some_and(|b| !b.ist_gleichung()))
+                    .filter_map(|p| ZusatzId::aus_nummer(*p).map(Blockkennung::Zusatz))
+                    .collect(),
+            );
+        }
+        let gruppe = self.modell.gruppe(self.modell.gruppe_id(name)?)?;
+        Some(
+            gruppe
+                .bloecke()
+                .filter(|b| {
+                    self.modell
+                        .block(*b)
+                        .is_some_and(|b| matches!(b.inhalt(), Inhalt::Ungleichung { .. }))
+                })
+                .map(Blockkennung::Modell)
+                .collect(),
+        )
     }
 
     /// Liest einen Zusatzblock aus `text` (eine Zeile `Name: Formel` oder ein Kopf mit
@@ -1847,6 +1937,23 @@ impl<'a> Bau<'_, '_, '_, '_> {
             }
             Fragezeile::Nachweise(namen) => {
                 for name in namen {
+                    if let Some(kennungen) = self.nachweise_der_gruppe(name) {
+                        if kennungen.is_empty() {
+                            self.hindert(
+                                name,
+                                Fragehindernis::KeinNachweis {
+                                    name: name.to_owned(),
+                                },
+                            );
+                        }
+                        for kennung in kennungen {
+                            if !a.nachweise.contains(&kennung) {
+                                a.nachweise.push(kennung);
+                                self.eintrag(Frageinhalt::Nachweis(kennung), name, name, None);
+                            }
+                        }
+                        continue;
+                    }
                     let gemeint = gefaltet(name);
                     let eigener = self
                         .bloecke
@@ -2497,6 +2604,7 @@ fn lies_frage(
         eintraege: Vec::new(),
         hindernisse: Vec::new(),
         bloecke: Vec::new(),
+        zusatzgruppen: Vec::new(),
     };
     // Erst die Zusatzblöcke, dann der Rest: Die Reihenfolge der Zeilen ist frei.
     for (zeile, gelesen, darunter) in &zeilen {
@@ -2506,6 +2614,9 @@ fn lies_frage(
             .map_or(zeile.rest, |(n, _)| n)
             .trim();
         match gelesen {
+            Fragezeile::Block(_) if zeile.ist_gruppenkopf() => {
+                bau.zusatzgruppe(zeile, name_im_kopf)?;
+            }
             Fragezeile::Block(text) => bau.zusatzblock(text, zeile, name_im_kopf)?,
             Fragezeile::Tabelle(_) => {
                 let mut text = zeile.ganz.to_owned();
@@ -2844,6 +2955,49 @@ fn achsenglied(
 }
 
 impl Frageentwurf {
+    /// Fasst die Nachweise, die alle Ungleichungen einer Gruppe des Modells nennen
+    /// ([`crate::gruppe`]), zu einem Eintrag mit dem Namen der Gruppe zusammen, an der
+    /// Stelle des ersten; die übrigen bleiben einzeln (`Gruppe: Zeile`).
+    pub fn nachweise_buendeln(&mut self, modell: &Modell) {
+        for gruppe in modell.gruppen() {
+            let ungleichungen: Vec<String> = gruppe
+                .bloecke()
+                .filter_map(|b| modell.block(b))
+                .filter(|b| matches!(b.inhalt(), Inhalt::Ungleichung { .. }))
+                .map(|b| gefaltet(b.name()).into_owned())
+                .collect();
+            if ungleichungen.is_empty() {
+                continue;
+            }
+            let gewaehlt = |n: &String| ungleichungen.contains(&gefaltet(n.trim()).into_owned());
+            let alle = ungleichungen.iter().all(|u| {
+                self.nachweise
+                    .iter()
+                    .any(|n| gefaltet(n.trim()).as_ref() == u)
+            });
+            if !alle {
+                continue;
+            }
+            let Some(erste) = self.nachweise.iter().position(gewaehlt) else {
+                continue;
+            };
+            let mut platz = 0;
+            self.nachweise.retain(|n| {
+                let weg = gewaehlt(n);
+                if weg && platz == erste {
+                    // Der erste bleibt als Gruppe stehen.
+                    platz += 1;
+                    return true;
+                }
+                platz += 1;
+                !weg
+            });
+            if let Some(n) = self.nachweise.get_mut(erste) {
+                gruppe.name().clone_into(n);
+            }
+        }
+    }
+
     /// Derselbe Entwurf mit jedem Wert als bloße Zahl in der Einheit seiner Größe
     /// ([`crate::wertangabe`]): `20[kN]` bei `S [N]` wird `20000`. Für die Oberfläche, die
     /// Werte in der Einheit der Größe zeigt. Ein Wert, der sich nicht lesen lässt (oder
@@ -3026,13 +3180,14 @@ impl Frageentwurf {
             zeilen.push((Fragewort::Start, start.trim().to_owned(), Vec::new()));
         }
         for block in &self.zusatzbloecke {
-            match tabellenwort(block) {
-                Some(wort) => {
-                    let mut teile = block.lines().map(str::trim).filter(|z| !z.is_empty());
-                    let kopf = teile.next().map(|k| erstes_wort(k).1).unwrap_or_default();
-                    zeilen.push((wort, kopf.to_owned(), teile.map(str::to_owned).collect()));
-                }
-                None => zeilen.push((Fragewort::Block, block.trim().to_owned(), Vec::new())),
+            if let Some(wort) = tabellenwort(block) {
+                let mut teile = block.lines().map(str::trim).filter(|z| !z.is_empty());
+                let kopf = teile.next().map(|k| erstes_wort(k).1).unwrap_or_default();
+                zeilen.push((wort, kopf.to_owned(), teile.map(str::to_owned).collect()));
+            } else {
+                let mut teile = block.lines().map(str::trim).filter(|z| !z.is_empty());
+                let kopf = teile.next().unwrap_or_default().to_owned();
+                zeilen.push((Fragewort::Block, kopf, teile.map(str::to_owned).collect()));
             }
         }
         if let Some((groesse, richtung)) = &self.ziel {
@@ -3102,10 +3257,11 @@ impl Frageentwurf {
     pub fn aus_text(text: &str) -> Option<Self> {
         let mut zeilen = text
             .lines()
-            .map(|z| crate::lesen::ohne_kommentar(z).trim())
-            .filter(|z| !z.is_empty())
+            .map(crate::lesen::ohne_kommentar)
+            .map(|z| (z.len() - z.trim_start().len(), z.trim()))
+            .filter(|(_, z)| !z.is_empty())
             .peekable();
-        let (wort, rest) = erstes_wort(zeilen.next()?);
+        let (wort, rest) = erstes_wort(zeilen.next()?.1);
         if wort != FRAGE {
             return None;
         }
@@ -3121,7 +3277,7 @@ impl Frageentwurf {
                 .map(|p| (p.name.to_owned(), p.wert.to_owned()))
                 .collect()
         };
-        while let Some(zeile) = zeilen.next() {
+        while let Some((einzug, zeile)) = zeilen.next() {
             let (wort, rest) = erstes_wort(zeile);
             if wort == "end" {
                 break;
@@ -3174,10 +3330,22 @@ impl Frageentwurf {
                         .extend(namen.into_iter().map(str::to_owned));
                 }
                 Fragezeile::Start(name) => entwurf.start = Some(name.to_owned()),
-                Fragezeile::Block(rest) => entwurf.zusatzbloecke.push(rest.to_owned()),
+                Fragezeile::Block(rest) => {
+                    // Ein Gruppenkopf (`block Name:`) nimmt die tiefer eingerückten Zeilen mit.
+                    let mut block = rest.to_owned();
+                    if rest.trim_end().ends_with(':') {
+                        while let Some((_, darunter)) = zeilen.next_if(|(e, _)| *e > einzug) {
+                            block.push('\n');
+                            block.push_str(darunter);
+                        }
+                    }
+                    entwurf.zusatzbloecke.push(block);
+                }
                 Fragezeile::Tabelle(wort) => {
                     let mut block = format!("{} {rest}", wort.wort());
-                    while let Some(darunter) = zeilen.next_if(|z| wort.nimmt(erstes_wort(z).0)) {
+                    while let Some((_, darunter)) =
+                        zeilen.next_if(|(_, z)| wort.nimmt(erstes_wort(z).0))
+                    {
                         block.push('\n');
                         block.push_str(darunter);
                     }

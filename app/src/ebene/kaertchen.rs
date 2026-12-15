@@ -76,6 +76,25 @@ pub(crate) fn kaertchen(element: &Ebenenelement) -> Element {
                 }
             }
         }
+        Ebenenelement::Block(b) if b.ist_gruppe() => rsx! {
+            p { class: "kaertchen-titel",
+                strong { "{b.name}" }
+                " "
+                span { class: "rest",
+                    {t!(format!("{} Gleichungen in einem Block", b.zeilen.len()), format!("{} equations in one block", b.zeilen.len()))}
+                }
+            }
+            ul { class: "kaertchen-liste",
+                for z in b.zeilen.iter() {
+                    li {
+                        if let Some(n) = &z.name {
+                            span { class: "rest", "{n}: " }
+                        }
+                        code { "{z.formel}" }
+                    }
+                }
+            }
+        },
         Ebenenelement::Block(b) => rsx! {
             p { class: "kaertchen-titel",
                 strong { "{b.name}" }
@@ -115,7 +134,7 @@ pub(crate) fn kaertchen(element: &Ebenenelement) -> Element {
                     }
                 }
                 if !anschluesse.is_empty() {
-                    p { class: "rest", {t!("Anschlüsse:", "Ports:")} }
+                    p { class: "rest", {t!("Anschlüsse und von außen benutzte Größen:", "Ports and quantities used from outside:")} }
                     ul { class: "kaertchen-liste",
                         for a in anschluesse.iter() {
                             li { class: if a.anschluss { "" } else { "gestrichelt" },

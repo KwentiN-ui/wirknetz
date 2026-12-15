@@ -304,6 +304,7 @@ impl Quelltext {
             | Elementart::Ende
             | Elementart::Symbol
             | Elementart::Nutze
+            | Elementart::Metadaten
             | Elementart::Unbekannt => return None,
         };
         let gueltig = match art {

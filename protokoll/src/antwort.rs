@@ -263,6 +263,56 @@ pub struct BlockInfo {
     /// `jump(V, a)`): Für sie ist er eine Rand- oder Übergangsbedingung.
     #[serde(default)]
     pub randbedingung_fuer: Vec<GroesseName>,
+    /// Die Zeilen des Blocks (`block Name:` mit Folgezeilen). Ein einzeiliger Block hat genau
+    /// eine Zeile ohne Namen; leer nur bei Angaben, die der Dienst nicht für ein Bild baut
+    /// (Zusatzblöcke, Auswahl in Fragen).
+    #[serde(default)]
+    pub zeilen: Vec<Blockzeile>,
+}
+
+/// Höhe des Kopfs eines Knotens mit mehreren Zeilen im Bild der Ebene.
+pub const GRUPPE_KOPF: f64 = 26.0;
+/// Höhe einer Zeile in einem Knoten mit mehreren Zeilen (eingeklappt: die eine Zeile mit der
+/// Zahl der Gleichungen).
+pub const GRUPPE_ZEILE: f64 = 17.0;
+
+impl BlockInfo {
+    /// Ob der Block mehrere Zeilen hat (`block Name:` mit Folgezeilen): Sein Name ist dann
+    /// der der Gruppe, nicht der eines Blocks des Modells.
+    #[must_use]
+    pub fn ist_gruppe(&self) -> bool {
+        self.zeilen
+            .first()
+            .is_some_and(|z| z.block.als_str() != self.name.name().als_str())
+    }
+}
+
+/// Eine Zeile eines Blocks mit mehreren Zeilen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Blockzeile {
+    /// Der Block der Zeile im Modell (`Gruppe: Zeile`); bei einem einzeiligen Block sein
+    /// eigener Name. Die Auswahl der Zeile ist dieser Block.
+    pub block: BlockName,
+    /// Der Zeilenname, wenn die Zeile einen trägt.
+    pub name: Option<String>,
+    /// Wissensform der Zeile (Gleichung, Nachweis, frühe Form).
+    pub form: BlockForm,
+    /// Inhalt der Zeile als Text in einer Zeile.
+    pub formel: String,
+    /// Die Größen der Zeile mit ihrer Beschreibung.
+    pub groessen: Vec<Zeilengroesse>,
+    /// Zeile der Datei (ab 1), in der die Zeile steht; 0, wenn unbekannt.
+    #[serde(default)]
+    pub zeile: usize,
+}
+
+/// Eine Größe in einer [`Blockzeile`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Zeilengroesse {
+    /// Name in der Ebene.
+    pub name: GroesseName,
+    /// Beschreibung der Größe; leer, wenn keine da ist.
+    pub beschreibung: String,
 }
 
 impl Antwort {

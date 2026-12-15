@@ -1,0 +1,55 @@
+quantity schnitt_breite  [mm]
+quantity schnitt_breite_2  [mm]
+quantity dms_position      [mm]  "Abstand DMS zur Mitte"
+quantity a                 [mm]  "Spannweite"
+quantity z_dms             [mm]  "Abstand Kraft DMS"
+quantity F_S_max [N] "maximale Seilkraft"
+quantity Mb_max_dms        [N*m] = F_SW_max*z_dms  "maximales Biegemoment DMS"
+quantity sigma_dms_max [MPa] = Mb_max_dms/I_dms * schnitt_breite/2 "max Biegespannung DMS"
+quantity I_dms [mm^4] = b*schnitt_breite^3/12 "FTM am DMS"
+quantity b                 [mm]                     "Querschnittsbreite"
+quantity I_2               [mm^4] = b*schnitt_breite_2^3/12                           "FTM 2"
+quantity sigma_2 [MPa] = Mb_2/I_2 *schnitt_breite_2 /2 "max Biegespannung Schnitt 2"
+quantity z_2               [mm]                               "Abstand Kraft Punkt 2"
+quantity F_S [N] "Seilkraft"
+quantity F_SW              [N] = 2*F_S*sin(alpha_ziel)                                "eingeleitete Kraft"
+quantity alpha_ziel [deg] 0..5 "Auslenkungswinkel"
+quantity Mb_2              [N*m] = z_2 * F_SW_max/2                                    "max Biegemoment Schnitt 2"
+quantity F_SW_max [N] = 2*F_S_max*sin(alpha_ziel) "max eingeleitete Kraft"
+quantity eps_dms           [mm/m] = sigma_dms / E                                             "Dehnung im DMS"
+quantity E                 [GPa]                                              "E-Modul"
+quantity sigma_dms [MPa] = Mb_dms/I_dms * schnitt_breite / 2 "Spannung DMS"
+quantity Mb_dms           [N*m] = z_dms * F_SW                                              "Biegemoment DMS"
+sketch Skizze [mm]
+    point A 40, 31.42454
+    point B 90, 23.771423
+    point O 0, 0
+    point C 103.348455, 0
+    point D 25, 31.42454
+    point E 0, 31.42454
+    point I 18.296173, 0
+    point J 116.478641, 0
+    line A B
+    line O C
+    construction line D E
+    construction line A D
+    fix O = 0[mm], 0[mm]
+    horizontal O C
+    vertical C B
+    distance O C = 90[mm]
+    distance A, O C = schnitt_breite
+    distance B C = schnitt_breite_2
+    horizontal D E
+    horizontal A D
+    distance A D = 15[mm]
+    distance D E = 25[mm]
+    vertical E O
+    on I, O C
+    distance I O = dms_position
+    distance J O = a/2
+    horizontal J O
+    distance I J = z_dms
+    distance J C = z_2
+end
+point Punkt: F_S_max = 20000[N], a = 245[mm], alpha_ziel = 5, b = 77.27[mm], dms_position = 25[mm], sigma_dms_max = 150[MPa], F_S = 1[N], E = 210[GPa]
+block Spannungs-GG: sigma_dms_max = sigma_2

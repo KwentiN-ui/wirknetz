@@ -15,7 +15,7 @@ use std::fmt::Write;
 use super::{Groesse, Inhalt, Katalog, Kette, Modell, Wertemenge};
 use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
-use crate::id::{AuswahlId, Ebene, GroesseId, Kennung};
+use crate::id::{AuswahlId, Ebene, GroesseId, GruppenId, Kennung};
 use crate::textstelle::Element;
 use crate::zeilenname::geschrieben;
 
@@ -231,8 +231,29 @@ impl<E: Ebene> Modell<E> {
                 };
                 Some(format!("part {}: {}{klammer}", teil.name, teil.baustein))
             }
+            Element::Gruppe(id) => self.schreibe_gruppe(id),
             Element::Baustein(_) => None,
         }
+    }
+
+    /// Ein Block mit mehreren Zeilen: der Kopf und je Zeile ihr Name und ihr Inhalt.
+    fn schreibe_gruppe(&self, id: GruppenId<E>) -> Option<String> {
+        let gruppe = self.gruppe(id)?;
+        let mut text = format!("block {}:", gruppe.name());
+        for zeile in gruppe.zeilen() {
+            let block = self.bloecke.get(zeile.block)?;
+            let voll = self.schreibe_block(&block.name, &block.inhalt)?;
+            let inhalt = voll.strip_prefix(&format!("block {}: ", block.name))?;
+            match &zeile.name {
+                Some(name) => {
+                    let _ = write!(text, "\n    {name}: {inhalt}");
+                }
+                None => {
+                    let _ = write!(text, "\n    {inhalt}");
+                }
+            }
+        }
+        Some(text)
     }
 
     /// Ob ein Block eine eigene Zeile hat: nicht aus einem Teil, kein Block eines
@@ -244,6 +265,7 @@ impl<E: Ebene> Modell<E> {
             && !self.werkzeug_je_block.contains_key(&id)
             && !self.abgesenkt.contains(&id)
             && !self.formelbloecke.contains_key(&id)
+            && !self.gruppe_je_block.contains_key(&id)
     }
 
     fn schreibe_groesse(&self, id: GroesseId<E>) -> Option<String> {

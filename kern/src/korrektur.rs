@@ -90,6 +90,8 @@ pub enum Ersetzungsart {
     Schliessen,
     /// Der fehlende Doppelpunkt nach dem Namen eines Blocks, Punkts oder Eintrags.
     Doppelpunkt,
+    /// Einen leeren Block `block Name:` zu `block Name: depends` machen.
+    ZuAbhaengigkeit,
     /// Überzähliges entfernen: eine zweite Art, unerwarteten Text.
     Entfernen,
     /// Eine Schreibweise, die der Kern nicht liest, in eine, die er liest: Formelzeichen
@@ -968,27 +970,6 @@ impl Verzeichnis {
         })
     }
 
-    /// `port` statt `quantity` am Anfang der Zeile `nummer`, in der die Größe angelegt ist;
-    /// `None` in einer genutzten Datei oder wenn die Zeile nicht mit `quantity` beginnt.
-    fn zum_anschluss(&self, (datei, nummer): (Datei, usize)) -> Option<Korrektur> {
-        if datei != Datei::HAUPT {
-            return None;
-        }
-        let zeile = self.zeile(nummer)?;
-        let einzug = zeile.chars().take_while(|c| c.is_whitespace()).count();
-        let (wort, _) = erstes_wort(zeile.trim_start());
-        (wort == "quantity").then(|| Korrektur::Ersetze {
-            art: Ersetzungsart::Zeilenanfang,
-            stelle: Stelle {
-                datei: Datei::HAUPT,
-                zeile: nummer,
-                spalte: einzug + 1,
-                laenge: wort.chars().count(),
-            },
-            text: "port".to_owned(),
-        })
-    }
-
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe
     /// [`crate::korrektur`]: erst die Ersetzungen, die ähnlichste zuerst, dann das
     /// Anlegen. Leer, wenn der Kern nichts vorschlagen kann oder der Fehler in einer
@@ -1022,13 +1003,6 @@ impl Verzeichnis {
                 text: "quantity".to_owned(),
             });
         }
-        if let LeseUrsache::KeinAnschluss {
-            angelegt: Some(angelegt),
-            ..
-        } = &fehler.ursache
-        {
-            liste.extend(self.zum_anschluss(*angelegt));
-        }
         if let LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { name }) =
             &fehler.ursache
             && ist_zeilenname(name)
@@ -1038,6 +1012,13 @@ impl Verzeichnis {
                 art: Ersetzungsart::Anfuehrungszeichen,
                 stelle: fehler.stelle,
                 text: format!("\"{name}\""),
+            });
+        }
+        if let LeseUrsache::LeereGruppe { kopf } = &fehler.ursache {
+            liste.push(Korrektur::Ersetze {
+                art: Ersetzungsart::ZuAbhaengigkeit,
+                stelle: fehler.stelle,
+                text: format!("{kopf} depends"),
             });
         }
         if let LeseUrsache::EinheitenFehlen { ersatz, .. } = &fehler.ursache {

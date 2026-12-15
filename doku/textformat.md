@@ -186,6 +186,44 @@ Formeln kennen `+ - * / ^`, Klammern, `sqrt`, `sin`, `cos`, `tan`, `exp`, `ln`, 
 [Verläufe über Ort und Zeit](#verläufe-über-ort-und-zeit)). Eine **Ungleichung** (`<=` oder `>=`) ist ein **Nachweis**: Die
 Antwort zeigt ihre Auslastung, die Optimierung hält sie ein.
 
+### Mehrere Gleichungen in einem Block
+
+Steht hinter dem Doppelpunkt von `block Name:` nichts, gehören die tiefer eingerückten Zeilen
+darunter zum Block. Er fasst Zusammengehöriges unter einem Namen zusammen, etwa die Gleichungen
+eines Balkens, seine Randbedingungen oder seine Nachweise.
+
+```text
+block Balken:
+    Biegelinie: der(w) = phi        # Zeile mit Namen
+    Krümmung:   der(phi) = M/(E*I)
+    der(M) = V                      # Zeile ohne Namen
+    der(V) = -q
+
+block Nachweise:
+    Durchbiegung: f <= L/300
+    Spannung:     abs(M)/W <= sig_zul
+```
+
+- Eine Zeile ist alles, was einzeilig hinter `block Name:` stehen darf: Gleichung, Ungleichung,
+  `depends`, `balance`, `scaling`. Der Name davor (`Krümmung:`) ist wahlweise. Leerzeilen und
+  Kommentarzeilen dazwischen sind erlaubt. `cases`, `steps`, `curve`, `quantity` und alle
+  anderen Elemente stehen nicht in einem Block.
+- **Der Block rechnet nichts Eigenes.** Er ist gleichbedeutend mit seinen Zeilen als einzelnen
+  Blöcken: Der Kern nennt sie `Balken: Biegelinie`, `Balken: der(M) = V` und löst jede für sich.
+  Der Block muss weder quadratisch noch für sich lösbar sein. Meldungen und der Rechenweg nennen
+  die Zeile mit diesem Namen und zeigen auf sie.
+- Der Name des Blocks teilt den Namensraum der Blöcke; zwei Zeilen eines Blocks heißen nie
+  gleich (auch ohne Namen gilt der Text der Zeile als Name).
+- `block Name: depends` ohne Liste bleibt der leere einzeilige Block. `block Name:` ganz ohne
+  Zeilen ist ein Fehler; der Editor bietet an, es zu `depends` zu machen.
+- In einer Frage meint `checks Nachweise` alle Ungleichungen des Blocks, `checks Nachweise:
+  Spannung` eine einzelne. Eine Frage darf ihre Zusatzblöcke ebenso mehrzeilig schreiben.
+- Im Bild liegt der Block als **ein** Element; die Leitungen sind die seiner Zeilen.
+
+**Block oder Baustein?** Ein Block hat keine eigenen Größen, ist nicht wiederverwendbar, hat
+keine Anschlüsse und keine eigene Ebene im Bild. Braucht die Gruppe eigene Hilfsgrößen oder soll
+sie mehrfach vorkommen, ist es ein [Baustein](#bausteine-und-teile); sonst ein Block.
+
 ### Frühe Auslegung, ohne Formel
 
 Solange es noch keine Formel gibt, sagen drei Formen, *dass* und *wie* Größen zusammenhängen.
@@ -487,11 +525,10 @@ Ein **Baustein** ist ein wiederverwendbares Teilnetz mit eigenen Größen und Bl
 anschließt. Ein **Teil** setzt einen Baustein ein. In den Klammern steht, welche Größe innen
 welcher Größe außen gleich ist. Die Größen eines Teils heißen danach `teil.name`, etwa `s1.T_ab`.
 
-Von außen geht es nur über Anschlüsse: Die Klammern eines Teils und Formeln außerhalb des
-Teils (Blöcke, Nachweise) dürfen nur seine Anschlüsse nennen, und nur eine Ebene tief
-(`g.i.x` ist ein Fehler; `g` muss `x` selbst als Anschluss nach außen reichen). Alles andere
-ist ein Fehler mit der Korrektur `port` statt `quantity`. Punkte und gespeicherte Fragen
-dürfen dagegen jede Größe eines Teils nennen, auch tief (`point P: s1.u = 3`).
+Von außen ist jede Größe eines Teils erreichbar, auch tief (`g.i.x`, `point P: s1.u = 3`):
+Die Klammern eines Teils, Formeln und Punkte dürfen sie nennen. Ein Anschluss ist nur
+hervorgehoben: Er ist ein Platz am Rand des Teils im Bild, trägt eine Anschlussart und steht
+in der Vervollständigung vor den übrigen Größen.
 
 ```text
 component Stufe
@@ -714,6 +751,25 @@ component Resistor
 end
 ```
 
+**Der Formatierer** (Speichern) hält Anhänge lesbar: Innerhalb einer Gruppe untereinander
+stehender Zeilen beginnen die Anhänge in einer gemeinsamen Spalte, zwei Leerzeichen hinter
+der längsten Zeile (Zeilen, die dadurch über 100 Zeichen kämen, bleiben aus der Spalte).
+Ein Anhang bis 40 Zeichen steht in der Zeile, ein längerer wird abgesetzt: ein Paar je Zeile,
+eingerückt, `}` allein. Die Reihenfolge ist `rotate`, `mirror`, `pin`, dann der Rest. Vorgaben
+(`rotate: 0`, `mirror: no`) und ein leerer Block verschwinden. Der Block von `component`,
+`connector` oder der Datei wandert ans Ende vor `end` (die Datei: ans Ende), mit Leerzeile
+davor. Ein Anhang, den der Formatierer nicht verlustfrei umschreiben kann (doppelter
+Schlüssel, offene Klammer, kaputter Platz), bleibt zeichengenau.
+
+**Ändern per Befehl** (`Quelltext`): `setze_bildplatz` und `entferne_bildplatz` ändern genau
+die Zeile des Elements, `setze_bildplaetze` mehrere in einem Zug oder gar nicht,
+`setze_schluessel` und `entferne_schluessel` einen Schlüssel, `entferne_bildplaetze` alle
+Plätze, Drehungen und Spiegelungen einer Ebene. Ein unlesbarer Anhang wird nicht angefasst
+(`Aenderungsfehler::AnhangUnlesbar`). Umbenennen und Entfernen eines Elements nehmen den
+Anhang mit, Namen innerhalb des Anhangs werden nicht umbenannt. `Metadaten::anhangsstellen`
+nennt Zeile, Spalte und letzte Zeile jedes Anhangs zum Ausgrauen und Falten. Die
+Vervollständigung bietet nach `{` die Schlüssel und nach `rotate:` oder `mirror:` die Werte.
+
 **Metadaten ändern nie eine Rechnung.** Der Kern liest sie, reicht sie durch
 (`Gelesen::metadaten`) und prüft nur ihre Form.
 
@@ -723,6 +779,30 @@ Ohne `@` ordnet die App das Bild selbst aus den Beziehungen der Elemente an: der
 gibt dasselbe Bild. Einen Abschnitt für eine eigene Anordnung gibt es nicht; ein alter
 Abschnitt `layout` ist ein Lesefehler und wird von Hand entfernt. Ein Knoten mit `@` steht
 an diesem Platz (siehe „Platz und Metadaten“).
+
+Wie feste und automatische Knoten zusammenleben (`dienst/src/anordnung/fest.rs`):
+
+1. Die Ordnung läuft wie ohne `@` über **alle** Knoten; feste nehmen dabei ihren Platz in
+   der Spalte weiter ein. Ein Knoten, der seinen automatischen Platz als `@` bekommt, bewegt
+   nichts; zieht man einen weg, bleibt jeder andere stehen.
+2. `rotate` und `mirror` gelten für jeden Knoten (die App meldet sie am Knoten). Bei einem
+   Teil mit Symbol wählt die Anordnung im Schaltplan nur für Teile ohne Angabe selbst; die
+   Plätze des Symbols liegen nach der Drehung.
+3. Ein Knoten mit `@` sitzt mit der Mitte genau dort, auch bei negativen Zahlen.
+4. Ein automatischer Knoten, der nun unter einem anderen läge, weicht auf den nächsten
+   freien Rasterplatz aus.
+5. Eine Linie, deren Ende sich gegen die freie Anordnung bewegt hat, wird frei rechtwinklig
+   im Raster (10 Einheiten) verlegt (`dienst/src/anordnung/frei.rs`): nicht durch Kästen,
+   wenige Knicke, gemeinsame Stämme je Netz mit Knotenpunkten. Findet die Suche in ihrem
+   Rahmen keinen Weg, läuft die Linie mit einem Knick in der Mitte.
+6. Bei Größe und Block wandern die Seiten, an denen die Linien ansetzen, mit `rotate` und
+   `mirror` (Schrift bleibt aufrecht).
+
+Die App schreibt diese Angaben über Befehle (`dienst/src/befehl/platz.rs`), jeder mit
+Rückweg im Text: `PlatzSetzen` (rundet aufs 10er Raster, mehrere Elemente in einem Zug),
+`Drehen`/`Spiegeln` (ausgehend von der im Bild gezeigten Lage), `PlatzFreigeben` (nimmt
+`@`, `rotate`, `mirror` zurück) und `PlatzFesthalten` (schreibt die gerade gezeigten
+Plätze) für eine Auswahl oder die ganze Ebene. `TeilAnlegen` nimmt optional einen Platz mit.
 
 Ein Werkzeug wie eine Skizze ist im Bild ein Knoten, verbunden mit den Größen, die seine
 Bedingungen nennen, und den Blöcken, die seine Ergebnisse (`area(Profil)`) oder Koordinaten
@@ -749,7 +829,7 @@ end
 | `uncertain` | bekannte Größe, die in einer Spanne streut (Werkstoffkennwert, Reibwert); die Antwort zeigt das Band: `uncertain E = 200e9..215e9[Pa], mu = 0.1..0.2` |
 | `find` | Größen, die die Antwort liefern soll |
 | `range` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `range Q = 1000..5000[kg/h]`; oder diskrete Achsen, deren Kombinationen alle gerechnet werden (siehe unten) |
-| `checks` | Ungleichungen, deren Auslastung die Antwort zeigt |
+| `checks` | Ungleichungen (oder ganze mehrzeilige Blöcke), deren Auslastung die Antwort zeigt |
 | `start` | Punkt mit Startwerten |
 | `block`, `cases`, `steps`, `curve` | Zusatzblöcke, die nur in dieser Frage gelten; Größen legt das Modell an |
 | `goal` | für die Suche nach dem Besten: `goal m min` oder `goal P max` |
@@ -836,6 +916,7 @@ einen Bogen (`M P Q`). Mehrere Bezüge trennt ein Komma.
 | `tangent A B, M R` / `tangent M R, N S` | Gerade berührt Kreis / Kreise berühren sich (außen oder innen wie gezeichnet) |
 | `equal A B, C D` / `equal M R, N S` | gleich lang / gleicher Radius |
 | `symmetric P Q, A B` | `P` und `Q` spiegelbildlich zur Geraden `A B` |
+| `midpoint P, A B` | `P` liegt in der Mitte der Strecke `A B` |
 | `distance P Q = e` | Abstand zweier Punkte |
 | `distance P, A B = e` | Abstand Punkt–Gerade (auf der Seite wie gezeichnet) |
 | `distance A B, C D = e` | `C D` parallel zu `A B` im Abstand `e` |

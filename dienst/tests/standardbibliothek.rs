@@ -89,6 +89,7 @@ fn einsetzen_aus(
             gleichnamige,
             datei: Some(p(datei)),
             beispiel_in: punkt.map(str::to_owned),
+            platz: None,
         },
         nur_vorschau: false,
     })
@@ -111,6 +112,7 @@ fn standardbibliothek_im_bestand_und_einsetzbar() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let wahl = bild
@@ -168,6 +170,7 @@ fn standardbibliothek_ist_schreibgeschuetzt() {
                 gleichnamige: false,
                 datei: None,
                 beispiel_in: None,
+                platz: None,
             }]),
             nur_vorschau: false,
         })

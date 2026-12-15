@@ -9,6 +9,7 @@ use protokoll::{
     Katalogtabelle, Katalogzeile, KennlinieInfo, Liste, SKIZZE_PUNKTE, Stuetzpunkt, StufenInfo,
     Stufenzeile, TeilName, Wahl, ZeilenName,
 };
+use protokoll::{Blockzeile, Zeilengroesse};
 use wirknetz_kern::entwurf::Laufangabe;
 use wirknetz_kern::{
     Ausdruck, AuswahlId, BlockId, Ebene, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell,
@@ -169,6 +170,10 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
 }
 
 /// Angaben zu einem Block jeder Ebene mit gegebener Herkunft, `None` bei fremder Kennung.
+#[expect(
+    clippy::too_many_lines,
+    reason = "ein Zweig je Wissensform, nebeneinander lesbar"
+)]
 pub(crate) fn block_angaben<E: Ebene>(
     modell: &Modell<E>,
     id: BlockId<E>,
@@ -263,6 +268,14 @@ pub(crate) fn block_angaben<E: Ebene>(
         .into_iter()
         .map(|g| GroesseName::neu(name(g)))
         .collect();
+    let zeilen = vec![zeile(
+        modell,
+        block,
+        BlockName::neu(block.name()),
+        None,
+        form,
+        &formel,
+    )];
     Some(BlockInfo {
         name: Blockkennung::Modell(BlockName::neu(block.name())),
         form,
@@ -270,6 +283,80 @@ pub(crate) fn block_angaben<E: Ebene>(
         inhalt,
         herkunft,
         randbedingung_fuer,
+        zeilen,
+    })
+}
+
+/// Die Zeile eines Blocks mit ihren Größen samt Beschreibung.
+fn zeile<E: Ebene>(
+    modell: &Modell<E>,
+    block: &wirknetz_kern::Block<E>,
+    name: BlockName,
+    zeilenname: Option<String>,
+    form: BlockForm,
+    formel: &str,
+) -> Blockzeile {
+    let mut gesehen = Vec::new();
+    let groessen = block
+        .ports()
+        .into_iter()
+        .filter(|g| {
+            let neu = !gesehen.contains(g);
+            gesehen.push(*g);
+            neu
+        })
+        .map(|g| Zeilengroesse {
+            name: GroesseName::neu(modell.name(g).unwrap_or("?")),
+            beschreibung: modell
+                .groesse(g)
+                .and_then(wirknetz_kern::Groesse::beschreibung)
+                .unwrap_or_default()
+                .to_owned(),
+        })
+        .collect();
+    Blockzeile {
+        block: name,
+        name: zeilenname,
+        form,
+        formel: formel.to_owned(),
+        groessen,
+        zeile: 0,
+    }
+}
+
+/// Angaben zu einem Block mit mehreren Zeilen: Name der Gruppe, die Zeilen in der Reihenfolge
+/// des Texts. Wissensform und Formel des Knotens sind die der ersten Zeile; `None` bei
+/// fremder Kennung oder ohne Zeilen.
+pub(crate) fn gruppe_angaben<E: Ebene>(
+    modell: &Modell<E>,
+    id: wirknetz_kern::id::GruppenId<E>,
+    herkunft: &Herkunft,
+) -> Option<BlockInfo> {
+    let gruppe = modell.gruppe(id)?;
+    let mut zeilen = Vec::new();
+    let mut erste_info = None;
+    for z in gruppe.zeilen() {
+        let einzel = block_angaben(modell, z.block, herkunft.clone())?;
+        let block = modell.block(z.block)?;
+        let mut r = zeile(
+            modell,
+            block,
+            BlockName::neu(block.name()),
+            z.name.clone(),
+            einzel.form,
+            &einzel.formel,
+        );
+        r.zeile = modell
+            .stelle(wirknetz_kern::textstelle::Element::Block(z.block))
+            .map_or(0, |f| f.zeilen.erste);
+        zeilen.push(r);
+        erste_info.get_or_insert(einzel);
+    }
+    let erste = erste_info?;
+    Some(BlockInfo {
+        name: Blockkennung::Modell(BlockName::neu(gruppe.name())),
+        zeilen,
+        ..erste
     })
 }
 
@@ -319,6 +406,7 @@ pub(crate) fn zusatz_info(modell: &Modell, block: &Zusatzblock) -> BlockInfo {
         inhalt,
         herkunft: Herkunft::direkt(block.name()),
         randbedingung_fuer: Vec::new(),
+        zeilen: Vec::new(),
     }
 }
 

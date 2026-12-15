@@ -75,7 +75,7 @@ pub fn ziel_des_hinweises(b: &protokoll::Bauhinweis) -> (Ebenenort, Option<Gewae
     (ort, Gewaehlt::aus_wahl(&b.element))
 }
 
-fn hole(
+pub(crate) fn hole(
     (ordner, datei, _): (
         Option<OrdnerZeiger>,
         Option<DateiPfad>,
@@ -206,7 +206,7 @@ pub fn Meldungsfeld() -> Element {
 /// Eine Meldung mit ihren Korrekturen. Ein Klick auf eine Meldung einer anderen Datei öffnet
 /// diese.
 #[component]
-fn Meldungszeile(
+pub(crate) fn Meldungszeile(
     m: Meldung,
     offen: DateiPfad,
     text: String,

@@ -244,6 +244,7 @@ fn speicher_am_teil_und_in_der_bibliothek() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap();
     let Ebeneninhalt::Lage(lage) = &bild.inhalt else {

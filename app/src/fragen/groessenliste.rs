@@ -335,7 +335,15 @@ pub fn Groessen(
                     spawn(async move {
                         let Some(el) = el else { return; };
                         let Ok(r) = el.get_client_rect().await else { return; };
-                        zug.set(Some(Listenzug { start_y, start_hoehe: r.height() }));
+                        let z = Listenzug { start_y, start_hoehe: r.height() };
+                        zug.set(Some(z));
+                        crate::zug::folge(
+                            move |_, y| {
+                                let neu = z.hoehe(y);
+                                spalte.with_mut(|s| s.liste_hoehe = Some(neu));
+                            },
+                            move || zug.set(None),
+                        );
                     });
                 },
                 ondoubleclick: move |_| spalte.with_mut(|z| z.liste_hoehe = None),
@@ -513,6 +521,14 @@ fn Zeile(
         .unwrap_or(zeichen.as_str())
         .to_owned();
     let offen = menue.read().as_ref() == Some(&g);
+    let ist_ziel = stand.vorgabe.ziel.as_ref().is_some_and(|(z, _)| z == &g);
+    let optimiert = (!diskret && wahl == Rollenwahl::Optimieren)
+        .then(|| stand.optimiert(&g).cloned())
+        .flatten();
+    let startwert = match &eintrag.rolle {
+        Rolle::Bekannt(w) => super::schieber::zahl(w),
+        _ => None,
+    };
     let meldung = einheitfehler.read().get(&g).cloned();
     let bereich_text =
         lesen::bereich_text(grenzen, info.as_ref().map_or("", |i| i.einheit.as_str()));
@@ -545,6 +561,15 @@ fn Zeile(
                     {kuerzel(wahl)}
                 }
                 span { class: "gz-name", title: "{ganz}",
+                    oncontextmenu: {
+                        let g = g.clone();
+                        let mut menue = menue;
+                        move |e: Event<MouseData>| {
+                            e.prevent_default();
+                            menue.set(Some(g.clone()));
+                        }
+                    },
+                    if ist_ziel { span { class: "zielmarke", title: t!("Ziel der Suche nach dem Besten", "Goal of the search for the best"), "◎ " } }
                     span { class: "zeichen", "{kurz}" }
                     if !beschreibung.is_empty() { span { class: "beschreibung", "{beschreibung}" } }
                     if nur_spanne { span { class: "leise nur-spanne", {t!("nur mit Zeitspanne", "only with time span")} } }
@@ -582,13 +607,31 @@ fn Zeile(
                                             // Mit Wertemenge: Bereich und optimieren als Achse.
                                             s.setze_diskrete_rolle(&g, r, v);
                                         } else {
-                                            s.setze_rolle(&g, r, v);
+                                            // Stetig: „optimieren“ nimmt sie in die Suche nach dem Besten.
+                                            s.setze_stetige_rolle(&g, r, v);
                                             s.belege_spanne(&g, grenzen);
                                         }
                                     });
                                 }
                             },
                             "{r.name()}"
+                        }
+                    }
+                    if wahl == Rollenwahl::Gesucht {
+                        button {
+                            r#type: "button",
+                            class: if ist_ziel { "klein aktiv" } else { "klein" },
+                            title: t!("Das Ziel der Suche nach dem Besten: diese Größe soll möglichst klein oder groß werden.", "The goal of the search for the best: this quantity should become as small or as large as possible."),
+                            onclick: {
+                                let g = g.clone();
+                                let mut menue = menue;
+                                move |_| {
+                                    let g = g.clone();
+                                    menue.set(None);
+                                    lage.aendere(move |s| s.setze_ziel((!ist_ziel).then_some(g)));
+                                }
+                            },
+                            if ist_ziel { {t!("kein Ziel", "no goal")} } else { {t!("als Ziel", "as goal")} }
                         }
                     }
                     button {
@@ -621,6 +664,9 @@ fn Zeile(
             }
             if let Some((von, bis)) = stand.achsengrenzen(&g) {
                 Spannenfeld { name: g.clone(), von, bis, streut: false, achse: true, info: info.clone(), einheitfehler }
+            }
+            if let (Some(o), Some(i)) = (optimiert, info.clone()) {
+                super::bestes::Suchbereich { info: i, wert: startwert, optimiert: o }
             }
             if let Some(m) = meldung { div { class: "feldmeldung", "{m}" } }
         }

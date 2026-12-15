@@ -154,6 +154,7 @@ pub fn pruefe(sitzung: Sitzung, ordner: &Ordner) -> Option<Wiederherstellung> {
                     frage: None,
                     um: None,
                     punkt: None,
+                    eingeklappt: Vec::new(),
                 })
                 .is_ok();
             if gibt_es { ort } else { Ebenenort::Oberste }

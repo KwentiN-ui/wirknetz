@@ -26,8 +26,8 @@ fn balken_liest_laufgroesse_verlaeufe_und_blockarten() {
     };
     assert_eq!(m.feldrolle(w), Some(Feldrolle::Feld(l)));
     let art = |name: &str| m.feldsystem().blockart(m.block_id(name).unwrap());
-    assert_eq!(art("Biegelinie"), Blockart::Feldblock(l));
-    assert_eq!(art("Lager rechts"), Blockart::Bezug(vec![l]));
+    assert_eq!(art("Balken: Biegelinie"), Blockart::Feldblock(l));
+    assert_eq!(art("Lagerung: Lager rechts"), Blockart::Bezug(vec![l]));
     assert_eq!(art("Größte Durchbiegung"), Blockart::Bezug(vec![l]));
     assert_eq!(art("Flächenmoment"), Blockart::Gewoehnlich);
     let mut netze = m.feldsystem().netze_von_lauf(l);
@@ -77,7 +77,7 @@ fn balken_struktur_zaehlt_bedingungen() {
     // Ohne Gelenk rechts fehlt eine Bedingung, an M oder V oder eine weitere an w, phi.
     let ohne: String = BALKEN
         .lines()
-        .filter(|z| !z.starts_with("block Gelenk rechts"))
+        .filter(|z| !z.trim_start().starts_with("Gelenk rechts"))
         .flat_map(|z| [z, "\n"])
         .collect();
     let m = modell(&ohne);
@@ -163,7 +163,7 @@ fn umbenennen_kennt_verlaeufe() {
         text
     };
     // Der Verlauf: Kopf, Ableitung, Wert an einer Stelle, Kennwert.
-    let text = umbenannt("block Lager rechts", "w(L)", "wb");
+    let text = umbenannt("    Lager rechts", "w(L)", "wb");
     assert!(text.contains("quantity wb(x)"), "{text}");
     assert!(text.contains("der(wb) = phi"), "{text}");
     assert!(text.contains("wb(L) = 0"), "{text}");

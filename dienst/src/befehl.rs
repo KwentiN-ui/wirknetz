@@ -29,6 +29,8 @@ use wirknetz_kern::{Bereich, Groesse};
 use crate::bestand::Bestand;
 use crate::lesen::Ordnerquelle;
 
+mod platz;
+
 /// Was ein Befehl ergibt, bevor es gespeichert ist: neue Texte je Datei und was danach
 /// gewählt sein soll.
 pub(crate) struct Ausgefuehrt {
@@ -211,6 +213,16 @@ fn einzug(q: &Quelltext, platz: Platz) -> String {
         t.get(..t.len() - t.trim_start_matches([' ', '\t']).len())
             .unwrap_or_default()
             .to_owned()
+    })
+}
+
+/// Der Platz des Blocks `block` (einer Gruppe oder eines einzeiligen Blocks) auf der Ebene.
+fn gruppenplatz(q: &Quelltext, block: &str, ebene: Option<&str>) -> Result<Platz, Abgewiesen> {
+    q.finde(Elementart::Block, block, ebene).ok_or_else(|| {
+        abgelehnt(t!(
+            format!("Kein Block „{block}“ auf dieser Ebene"),
+            format!("No block “{block}” on this level")
+        ))
     })
 }
 
@@ -735,6 +747,7 @@ fn eins(
     // dann über Unterordner hinweg, ein Kreis wird erkannt.
     let wurzel = Ordnerquelle { ordner: "", texte };
     let mut q = Quelltext::lies_in(datei.als_str(), text, &wurzel);
+    let ebene_wahl = ebene;
     let ebene: Option<&str> = match ebene {
         Ebenenwahl::Oberste => None,
         Ebenenwahl::Baustein(b) => Some(b.als_str()),
@@ -1046,6 +1059,47 @@ fn eins(
             let name = blockname_im_kopf(&text).unwrap_or(block);
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
+        Befehl::ZeileEinfuegen {
+            block,
+            an,
+            name,
+            inhalt,
+        } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            // Ein einzeiliger Block wird dabei zum Block mit mehreren Zeilen.
+            let (p, an) = if let Ok(zeilen) = q.gruppenzeilen(p) {
+                (p, (*an).min(zeilen.len()))
+            } else {
+                q.block_mehrzeilig(p).map_err(|f| aus_kern(&f))?;
+                (gruppenplatz(&q, block, ebene)?, 1)
+            };
+            q.fuege_gruppenzeile_ein(p, an, name.as_deref(), inhalt)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
+        Befehl::ZeileAendern {
+            block,
+            nummer,
+            name,
+            inhalt,
+        } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            q.setze_gruppenzeile(p, *nummer, name.as_deref(), inhalt)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
+        Befehl::ZeileEntfernen { block, nummer } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            q.entferne_gruppenzeile(p, *nummer)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
+        Befehl::ZeileVerschieben { block, von, nach } => {
+            let p = gruppenplatz(&q, block, ebene)?;
+            q.verschiebe_gruppenzeile(p, *von, *nach)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
         Befehl::Auswahltext { auswahl, text } => {
             let p = platz(&q, Elementart::Auswahl, auswahl, ebene).ok_or_else(|| {
                 abgelehnt(t!(
@@ -1235,6 +1289,14 @@ fn eins(
         Befehl::WerkzeugAnlegen { art, name } => {
             let name = crate::werkzeug::lege_an(&mut q, *art, name).map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("werkzeug:{name}"))))
+        }
+        Befehl::PlatzSetzen(_)
+        | Befehl::Drehen(_)
+        | Befehl::Spiegeln(_)
+        | Befehl::PlatzFreigeben(_)
+        | Befehl::PlatzFesthalten(_) => {
+            let waehle = platz::fuehre_aus(&mut q, texte, datei, ebene_wahl, befehl)?;
+            Ok(einzeln(q, waehle))
         }
         Befehl::Entfernen(liste) => {
             // Eine Größe, die ein Block benutzt, der bleibt: sagen, welche Blöcke es sind.
@@ -1467,6 +1529,7 @@ fn eins(
             gleichnamige,
             datei: bausteindatei,
             beispiel_in,
+            platz: ablage,
         } => {
             if ebene == Some(baustein.as_str()) {
                 return Err(abgelehnt(t!(
@@ -1546,6 +1609,16 @@ fn eins(
             let eingesetzt = q
                 .fuege_teil_ein(ebene, &entwurf, ziel.als_str(), &wurzel)
                 .map_err(|f| aus_kern(&f))?;
+            if let Some((x, y)) = ablage
+                && let Some(teil) = q.finde(Elementart::Teil, &name, ebene)
+            {
+                let ort = wirknetz_kern::metadaten::Platz {
+                    x: i64::from(*x),
+                    y: i64::from(*y),
+                }
+                .gerastert();
+                q.setze_bildplatz(teil, ort).map_err(|f| aus_kern(&f))?;
+            }
             let beispiel = match (beispiel_in.as_deref(), beispiel) {
                 (Some(punkt), Some(mut beispiel)) if ebene.is_none() => {
                     // Übergebene Größen hängen an der Ebene: Ihr Wert gehört nicht dem Teil.

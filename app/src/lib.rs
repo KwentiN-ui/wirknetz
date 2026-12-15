@@ -36,6 +36,7 @@ pub mod thema;
 pub mod werkbank;
 pub mod werkzeuge;
 pub mod zeiger;
+pub mod zug;
 
 use dioxus::desktop::{Config, WindowBuilder};
 

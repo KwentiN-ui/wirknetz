@@ -152,6 +152,7 @@ fn tabellen_im_bild_der_ebene() {
             frage: None,
             um: None,
             punkt: None,
+            eingeklappt: Vec::new(),
         })
         .unwrap_or_else(|e| panic!("{e:?}"));
     let Ebeneninhalt::Lage(l) = bild.inhalt else {
