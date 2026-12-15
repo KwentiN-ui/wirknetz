@@ -412,6 +412,7 @@ impl Modell {
             datenreihen: TypVec::neu(),
             groesse_namen: auf_karte(self.groesse_namen),
             block_namen: auf_karte(self.block_namen),
+            block_kompakt: auf_karte(self.block_kompakt),
             datenreihe_namen: std::collections::HashMap::new(),
             groesse_ursprung: self.groesse_ursprung.into_iter().map(ursprung).collect(),
             block_ursprung: self.block_ursprung.into_iter().map(ursprung).collect(),

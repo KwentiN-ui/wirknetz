@@ -29,7 +29,7 @@ use super::{Baustein, Inhalt, Modell, TypVec, Wissensform};
 use crate::bild::{Hinweis, Hinweisursache};
 use crate::id::{BausteinId, Bausteinebene, Ebene, GruppenId, Kennung, Modellebene, TeilId};
 use crate::textstelle::{Datei, Element};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// Die Zahl der Gleichungen nach Wissensform. Ein Nachweis ist keine Gleichung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -189,8 +189,10 @@ impl<E: Ebene> Modell<E> {
         bilanz
     }
 
-    /// Die Hinweise an den Gruppen dieser Ebene: überbestimmt (mehr Gleichungen als
-    /// Größen in ihnen) und zerfallen (mehr als ein Zusammenhang unter den Zeilen).
+    /// Die Hinweise an den Gruppen dieser Ebene: überbestimmt, wenn mehr Gleichungen als
+    /// verschiedene Größen in ihnen stehen. Zeilen, die einen Verlauf oder eine Laufgröße
+    /// nennen (`w(0) = 0`, `der(w)(0) = 0`), zählen nicht: Eine Randbedingung bestimmt eine
+    /// Konstante des Verlaufs, keine Größe.
     fn hinweise_an_gruppen(&self, hinweise: &mut Vec<Hinweis>) {
         for (nummer, gruppe) in self.gruppen.iter().enumerate() {
             let Some(fundort) = GruppenId::<E>::aus_nummer(nummer)
@@ -200,23 +202,19 @@ impl<E: Ebene> Modell<E> {
             };
             let mut gleichungen = 0_usize;
             let mut groessen = BTreeSet::new();
-            // Je Zeile ihre Größen, für den Zusammenhang.
-            let mut je_zeile: Vec<Vec<usize>> = Vec::new();
             for block in gruppe.bloecke().filter_map(|b| self.block(b)) {
-                let ports: Vec<usize> = block
-                    .inhalt
-                    .alle_ports()
-                    .iter()
-                    .map(|g| g.nummer())
-                    .collect();
-                if matches!(
+                if !matches!(
                     block.inhalt,
                     Inhalt::Gleichung { .. } | Inhalt::Faelle(_) | Inhalt::Kennlinie(_)
                 ) {
-                    gleichungen += 1;
-                    groessen.extend(ports.iter().copied());
+                    continue;
                 }
-                je_zeile.push(ports);
+                let ports = block.inhalt.alle_ports();
+                if ports.iter().any(|g| self.laeufe.rolle(*g).is_some()) {
+                    continue;
+                }
+                gleichungen += 1;
+                groessen.extend(ports.iter().map(|g| g.nummer()));
             }
             if gleichungen > groessen.len() {
                 hinweise.push(Hinweis {
@@ -225,16 +223,6 @@ impl<E: Ebene> Modell<E> {
                         gruppe: gruppe.name().to_owned(),
                         gleichungen,
                         groessen: groessen.len(),
-                    },
-                });
-            }
-            let teile = zusammenhangskomponenten(&je_zeile);
-            if teile > 1 {
-                hinweise.push(Hinweis {
-                    stelle: fundort.name,
-                    ursache: Hinweisursache::GruppeZerfaellt {
-                        gruppe: gruppe.name().to_owned(),
-                        teile,
                     },
                 });
             }
@@ -348,38 +336,6 @@ impl<E: Ebene> Modell<E> {
             }
         }
     }
-}
-
-/// Die Wurzel von `i` in einer Union-Find-Liste.
-fn finde(wurzel: &[usize], mut i: usize) -> usize {
-    while let Some(&p) = wurzel.get(i) {
-        if p == i {
-            break;
-        }
-        i = p;
-    }
-    i
-}
-
-/// Zahl der Zusammenhangskomponenten von Zeilen, die über gemeinsame Größen verbunden sind.
-fn zusammenhangskomponenten(zeilen: &[Vec<usize>]) -> usize {
-    let mut wurzel: Vec<usize> = (0..zeilen.len()).collect();
-    let mut besitzer: BTreeMap<usize, usize> = BTreeMap::new();
-    for (i, ports) in zeilen.iter().enumerate() {
-        for &g in ports {
-            if let Some(&andere) = besitzer.get(&g) {
-                let (a, b) = (finde(&wurzel, i), finde(&wurzel, andere));
-                if let Some(platz) = wurzel.get_mut(a) {
-                    *platz = b;
-                }
-            } else {
-                besitzer.insert(g, i);
-            }
-        }
-    }
-    (0..zeilen.len())
-        .filter(|&i| finde(&wurzel, i) == i)
-        .count()
 }
 
 impl Modell {

@@ -2743,7 +2743,16 @@ impl ModellBauer {
             return Err(ModellFehler::ZuVieleEintraege);
         };
         let name = format!("{}: {}", g.name, gefaltet(anzeige.trim()));
+        let kompakt = zeilenname.is_none().then(|| ohne_leerraum(&name));
+        if let Some(kompakt) = &kompakt
+            && self.modell.block_kompakt.contains_key(kompakt)
+        {
+            return Err(ModellFehler::DoppelterBlock { name });
+        }
         let id = self.block_geprueft(name, inhalt)?;
+        if let Some(kompakt) = kompakt {
+            self.modell.block_kompakt.insert(kompakt, id);
+        }
         if let Some(g) = self.modell.gruppen.get_mut(platz) {
             g.zeilen.push(Gruppenzeile {
                 block: id,
@@ -3460,6 +3469,10 @@ pub struct Modell<E: Ebene = Modellebene> {
     datenreihen: TypVec<DatenreiheId, Datenreihe<E>>,
     groesse_namen: HashMap<String, GroesseId<E>>,
     block_namen: HashMap<String, BlockId<E>>,
+    /// Die Blöcke der Gruppenzeilen ohne Zeilennamen unter ihrem Namen ohne jeden Leerraum:
+    /// Ein Name steht für sie so, wie er geschrieben ist oder nach dem Formatieren
+    /// ([`Modell::block_id`]).
+    block_kompakt: HashMap<String, BlockId<E>>,
     datenreihe_namen: HashMap<String, DatenreiheId>,
     /// Je Größe ihr Ursprung in einem Teil, in der Reihenfolge der Kennungen.
     groesse_ursprung: Vec<Option<Ursprung<E>>>,
@@ -3839,6 +3852,15 @@ impl Modell {
     }
 }
 
+/// Der Name gefaltet und ohne jeden Leerraum, für den Vergleich der Namen von Zeilen ohne
+/// Zeilennamen.
+fn ohne_leerraum(name: &str) -> String {
+    gefaltet(name)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect()
+}
+
 impl<E: Ebene> Modell<E> {
     /// Die Anschlüsse mit Art dieser Ebene: eigene und die aller Teile, auch tiefer, in
     /// der Reihenfolge des Anlegens.
@@ -4208,7 +4230,10 @@ impl<E: Ebene> Modell<E> {
     /// Kennung des Blocks mit diesem Namen.
     #[must_use]
     pub fn block_id(&self, name: &str) -> Option<BlockId<E>> {
-        self.block_namen.get(gefaltet(name).as_ref()).copied()
+        self.block_namen
+            .get(gefaltet(name).as_ref())
+            .or_else(|| self.block_kompakt.get(&ohne_leerraum(name)))
+            .copied()
     }
 
     /// Name einer Größe für Meldungen; bei fremder Kennung deren Kurzform.
