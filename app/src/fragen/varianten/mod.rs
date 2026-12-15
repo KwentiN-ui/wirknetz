@@ -13,6 +13,9 @@ mod vergleich;
 
 pub use self::vergleich::Variantenwerkzeug;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use protokoll::{
     Achsenwert, DateiPfad, Frage, GroesseName, Nachweiswert, Ordnerstand, VariantenAnfrage,
@@ -91,6 +94,16 @@ impl Variantenstand {
             Abfrage::Da(Some(Ok((auftrag, a)))) if *auftrag == jetzt => Some(a.clone()),
             _ => None,
         }
+    }
+}
+
+/// Eine Variantenantwort, die Zeilen und Zellen teilen: gleich heißt dieselbe.
+#[derive(Clone)]
+struct Geteilt(Rc<Variantenantwort>);
+
+impl PartialEq for Geteilt {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -547,6 +560,20 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
     let mut sichtbar = use_signal(|| 360.0_f64);
     let mut spaltenwahl = use_signal(|| false);
     let a = &antwort;
+    // Eine geteilte Kopie für die Zeilen: Rollen zeichnet sie neu, ohne die ganze Antwort
+    // je Zeile und Zelle zu kopieren oder zu vergleichen.
+    let geteilt = {
+        let ablage = use_hook(|| Rc::new(RefCell::new(None::<Geteilt>)));
+        let mut ablage = ablage.borrow_mut();
+        match &*ablage {
+            Some(g) if *g.0 == antwort => g.clone(),
+            _ => {
+                let g = Geteilt(Rc::new(antwort.clone()));
+                *ablage = Some(g.clone());
+                g
+            }
+        }
+    };
     let alle_spalten = tabelle::spalten(a, ziel.as_deref());
     let verborgen_jetzt = verborgen();
     let spalten: Vec<Spalte> = alle_spalten
@@ -843,7 +870,7 @@ fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Element {
                                             v.hefte(d, wahl_h.clone());
                                         }
                                     },
-                                    antwort: antwort.clone(),
+                                    antwort: geteilt.clone(),
                                     zeile: z,
                                     klasse: k,
                                     spalten: spalten.clone(),
@@ -932,7 +959,7 @@ fn kopftext(
 /// Eine Zeile der Tabelle.
 #[component]
 fn Zeile(
-    antwort: Variantenantwort,
+    antwort: Geteilt,
     zeile: Variantenzeile,
     klasse: Klasse,
     spalten: Vec<Spalte>,
@@ -945,7 +972,7 @@ fn Zeile(
     waehle: EventHandler<()>,
     hefte: EventHandler<()>,
 ) -> Element {
-    let a = &antwort;
+    let a: &Variantenantwort = &antwort.0;
     let z = &zeile;
     let mut klassen = vec!["vt-zeile"];
     match klasse {
@@ -1014,12 +1041,12 @@ fn Zeile(
 /// Eine Zelle.
 #[component]
 fn Zelle(
-    antwort: Variantenantwort,
+    antwort: Geteilt,
     zeile: Variantenzeile,
     spalte: Spalte,
     bestes_ziel: Option<f64>,
 ) -> Element {
-    let a = &antwort;
+    let a: &Variantenantwort = &antwort.0;
     let e = zeile.ergebnis.as_ref().ok();
     let groesse = |g: Option<&GroesseName>, x: Option<f64>| -> String {
         match (g, x) {

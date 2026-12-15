@@ -294,3 +294,26 @@ fn umfang_vor_dem_rechnen() {
     assert!(u.passt());
     assert_eq!(u.grenze, wirknetz_kern::GRENZE_VARIANTEN);
 }
+
+/// V4: Eine leere Seite der Spanne einer Größenachse reicht bis zur Grenze im Modell.
+#[test]
+fn groessenachse_mit_einer_seite() {
+    let b = Bestand::aus_quellen([(ModellName::neu("kran"), Quelle::Text(KRAN.into()))]);
+    let zahl = |von: &str, bis: &str| {
+        let anfrage = VariantenAnfrage {
+            frage: Frage::leer(ModellName::neu("kran")),
+            achsen: vec![Achsenangabe::Groesse {
+                groesse: GroesseName::neu("n_R"),
+                von: von.into(),
+                bis: bis.into(),
+            }],
+            suche: None,
+        };
+        b.variantenumfang(&anfrage)
+            .unwrap_or_else(|f| panic!("{f:?}"))
+            .kombinationen
+    };
+    assert_eq!(zahl("", ""), 8);
+    assert_eq!(zahl("", "3"), 3);
+    assert_eq!(zahl("6", ""), 3);
+}

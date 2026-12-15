@@ -512,6 +512,7 @@ fn kaum_bewegt(a: &Variantenantwort) -> Vec<String> {
 /// gerechnet).
 fn fallen_aus(a: &Variantenantwort) -> Vec<String> {
     let mut saetze = Vec::new();
+    let mut gruppen: Vec<(usize, String, Vec<String>)> = Vec::new();
     {
         for (k, achse) in a.achsen.iter().enumerate() {
             for (j, w) in achse.werte.iter().enumerate() {
@@ -571,23 +572,49 @@ fn fallen_aus(a: &Variantenantwort) -> Vec<String> {
                         format!("{} violated", immer.join(", "))
                     )
                 };
-                saetze.push(t!(
-                    format!(
-                        "{} = {} fällt in jeder Kombination aus ({woran}).",
-                        achse.name,
-                        achsentext(w)
-                    ),
-                    format!(
-                        "{} = {} fails in every combination ({woran}).",
-                        achse.name,
-                        achsentext(w)
-                    )
-                ));
+                // Gleiche Gründe derselben Achse kommen in einen Satz.
+                match gruppen.iter_mut().find(|g| g.0 == k && g.1 == woran) {
+                    Some(g) => g.2.push(achsentext(w)),
+                    None => gruppen.push((k, woran, vec![achsentext(w)])),
+                }
             }
         }
     }
+    for (k, woran, werte) in gruppen {
+        let name = a.achsen.get(k).map_or("", |x| x.name.as_str());
+        saetze.push(ausfallsatz(name, &werte, &woran));
+    }
     saetze.truncate(3);
     saetze
+}
+
+/// Ein Satz für die Werte `werte` einer Achse, die aus demselben Grund in jeder Kombination
+/// ausfallen; bei vielen mit Anzahl und den ersten.
+fn ausfallsatz(name: &str, werte: &[String], woran: &str) -> String {
+    const ZEIGEN: usize = 4;
+    match werte {
+        [w] => t!(
+            format!("{name} = {w} fällt in jeder Kombination aus ({woran})."),
+            format!("{name} = {w} fails in every combination ({woran}).")
+        ),
+        _ if werte.len() <= ZEIGEN => {
+            let liste = werte.join(", ");
+            t!(
+                format!("{name} = {liste} fallen in jeder Kombination aus ({woran})."),
+                format!("{name} = {liste} fail in every combination ({woran}).")
+            )
+        }
+        _ => {
+            let n = werte.len();
+            let liste = werte.get(..ZEIGEN).unwrap_or(werte).join(", ");
+            t!(
+                format!(
+                    "{n} Werte von {name} ({liste}, …) fallen in jeder Kombination aus ({woran})."
+                ),
+                format!("{n} values of {name} ({liste}, …) fail in every combination ({woran}).")
+            )
+        }
+    }
 }
 
 #[cfg(test)]
@@ -598,6 +625,19 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn gleiche_ausfaelle_in_einem_satz() {
+        let w = |n: usize| (1..=n).map(|i| format!("62{i:02}")).collect::<Vec<_>>();
+        let grund = "„L“ verletzt";
+        assert!(ausfallsatz("Lager", &w(1), grund).contains("Lager = 6201 fällt"));
+        assert!(ausfallsatz("Lager", &w(2), grund).contains("Lager = 6201, 6202 fallen"));
+        let viele = ausfallsatz("Lager", &w(6), grund);
+        assert!(
+            viele.starts_with("6 Werte von Lager (6201, 6202, 6203, 6204, …)"),
+            "{viele}"
+        );
+    }
 
     fn ergebnis(ziel: f64, zulaessig: bool, auslastung: f64) -> Variantenergebnis {
         Variantenergebnis {

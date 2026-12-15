@@ -482,19 +482,18 @@ fn achse(modell: &Modell, angabe: &Achsenangabe) -> Result<DiskreteAchse, FrageF
                 .groesse_id(groesse.als_str())
                 .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(groesse.clone())))?;
             let g = modell.groesse(id).ok_or_else(intern)?;
+            // Eine leere Seite heißt: bis zur Grenze im Modell (die Achse schneidet mit ihr).
+            let seite = |t: &str, offen: f64| -> Result<f64, FrageFehler> {
+                if t.trim().is_empty() {
+                    return Ok(offen);
+                }
+                let t = protokoll::dezimalpunkt(t.trim());
+                wirknetz_kern::wertangabe::lies_eingabe(&t, g).map_err(|f| rechnen(&f.to_string()))
+            };
             let spanne = if von.trim().is_empty() && bis.trim().is_empty() {
                 None
             } else {
-                let text = format!(
-                    "{}..{}",
-                    protokoll::dezimalpunkt(von.trim()),
-                    protokoll::dezimalpunkt(bis.trim())
-                );
-                Some(
-                    wirknetz_kern::wertangabe::lies_spanne(&text, g)
-                        .ok_or_else(|| rechnen(&text))?
-                        .map_err(|f| rechnen(&f.to_string()))?,
-                )
+                Some((seite(von, f64::NEG_INFINITY)?, seite(bis, f64::INFINITY)?))
             };
             DiskreteAchse::groesse(modell, id, spanne).map_err(|f| rechnen(&f.to_string()))
         }

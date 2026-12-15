@@ -106,7 +106,7 @@ und schlägt vor, welche Größe man noch bekannt geben könnte.
 
 Oben stehen die gesuchten Werte und die **Nachweise** mit ihrer Auslastung, darunter das Bild
 der Ebene mit den Rollen und Werten der Frage. Rechts unter **Werkzeuge** gibt es vier
-Reiter, links neben „Frage“ den Reiter **Bestes**:
+Reiter (mit Variantentabelle fünf), links neben „Frage“ den Reiter **Bestes**:
 
 | Reiter | Inhalt |
 | --- | --- |
@@ -114,6 +114,7 @@ Reiter, links neben „Frage“ den Reiter **Bestes**:
 | **Reichweite** | Wie weit sich jeder Eingang bewegen lässt, bis ein Nachweis kippt. |
 | **Rechengang** | Wie die Zahl entsteht, Block für Block mit eingesetzten Werten und dem Potenzgesetz am Arbeitspunkt. |
 | **Rechnung** | Was gerechnet wurde: Ausschnitt des Modells, Startwerte, gewählte Fälle, Hinweise. |
+| **Varianten** | Nur bei einer Variantentabelle: angeheftete Zeilen im Vergleich und Säulen je Achse (siehe unten). |
 
 **Bestes** schlägt einen Arbeitspunkt vor: Ziel und optimierte Größen mit Suchbereich
 wählen, alle Nachweise werden eingehalten, auch über mehrere Auslegungsfälle. „als
@@ -145,10 +146,36 @@ Bereich“). wirknetz sucht dann die schlechteste Stelle jedes Nachweises im gan
 
 Links unter **Varianten** hat jede Tabelle eine Karte. Mit der Rolle **bekannt** wählt man
 eine Zeile und sieht ihre Werte (Formelzellen mit ihrem gerechneten Wert); eine Tabelle, die
-als Spalte einer anderen steht, ist durch deren Zeile bestimmt und nur zu lesen. Lässt man
-wirknetz die Zeilen durchrechnen, zeigt die Antwort das Ergebnis je Zeile samt der ersten
-Zeile, die alle Nachweise erfüllt. Größen, die nur ganze Werte oder
-Werte einer Reihe annehmen, rechnet die Antwort stetig und nennt die Nachbarn.
+als Spalte einer anderen steht, ist durch deren Zeile bestimmt und nur zu lesen. Eine
+Tabelle, die nichts Gesuchtes beeinflusst, ist eingeklappt.
+
+Die Rollen **Bereich** und **optimieren** machen die Tabelle zur Achse einer
+**Variantentabelle** in der Antwort; die Haken darunter beschränken sie auf einige Zeilen.
+Größen, die nur ganze Werte oder Werte einer Reihe annehmen (`integer`, `from …`), haben
+dieselben zwei Rollen, mit „Werte von … bis“ (leer: der Bereich im Modell). Alle Achsen
+einer Frage haben dieselbe Rolle:
+
+- **Bereich**: Jede Kombination wird gerechnet, die Antwort zeigt das Ergebnis je Zeile.
+- **optimieren**: Je Kombination sucht wirknetz das Beste aus „Bestes“ (Ziel, optimierte
+  Größen, Auslegungsfälle) und ordnet die Liste nach dem Ziel; ohne Ziel ist die erste
+  Zeile gesucht, die alle Nachweise erfüllt (★).
+
+![Variantentabelle](bilder/08_variantentabelle.png)
+
+Die Tabelle steht oben in der Antwort, gruppiert in zulässig, unzulässig (mit dem
+verletzten Nachweis) und ohne Lösung. Zeilen ohne Lösung, denen dieselbe Größe fehlt,
+stehen unter einem Satz wie „Kreis braucht d (Durchmesser)“ mit dem Knopf „d bekannt
+machen“. Ein Klick auf einen Spaltenkopf sortiert, „Spalten“ blendet Spalten aus, ⇤/⇥
+markiert Werte am Rand des Suchbereichs. Ein Klick auf eine Zeile macht sie zum
+Arbeitspunkt: Bild, Werte und Werkzeuge zeigen dann diese Variante. ○ heftet eine Zeile
+oben an; der Werkzeug-Reiter **Varianten** vergleicht die angehefteten nebeneinander
+(„+ Punkt“ speichert eine als Punkt) und zeigt je Achse in Säulen, wie gut jeder Wert
+bestenfalls ist. „Woran es hängt“ unter der Tabelle nennt den knappsten Nachweis und
+Werte, die in jeder Kombination ausfallen.
+
+Ab 20 Kombinationen zeigt die Tabelle den Fortschritt mit „Abbrechen“; abgebrochen bleibt
+die Liste bis dahin stehen. Über 20 000 Kombinationen rechnet wirknetz nicht und sagt,
+welche Achse man am besten einschränkt.
 
 ### Frühe Auslegung
 

@@ -289,7 +289,6 @@ impl Fragestand {
     /// steht.
     #[must_use]
     pub fn wahl(&self, g: &GroesseName) -> Option<Rollenwahl> {
-        let e = self.eintrag(g)?;
         if let Some(a) = self.frage.achse(g.als_str()) {
             return Some(if a.suche {
                 Rollenwahl::Optimieren
@@ -297,6 +296,7 @@ impl Fragestand {
                 Rollenwahl::Bereich
             });
         }
+        let e = self.eintrag(g)?;
         let bereich = self.frage.bereiche.iter().any(|b| &b.groesse == g);
         let streut = self.frage.streuung(g).is_some();
         Some(match Rollenwahl::von(&e.rolle) {
@@ -370,6 +370,13 @@ impl Fragestand {
     /// Wechselt die Rolle von `g`. Beim Wechsel auf bekannt bekommt die Größe `vorschlag` als
     /// Wert (etwa ihren Wert aus der letzten Antwort), sonst bleibt das Feld leer.
     pub fn setze_rolle(&mut self, g: &GroesseName, wahl: Rollenwahl, vorschlag: Option<String>) {
+        // Eine Größenachse ohne Eintrag (noch kein Wert aus der Tabelle) bekommt einen.
+        if self.frage.achse(g.als_str()).is_some() && self.eintrag(g).is_none() {
+            self.frage.groessen.push(Eintrag {
+                groesse: g.clone(),
+                rolle: Rolle::Bekannt(String::new()),
+            });
+        }
         let Some(e) = self.frage.groessen.iter_mut().find(|e| &e.groesse == g) else {
             return;
         };
