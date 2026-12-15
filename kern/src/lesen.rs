@@ -248,6 +248,16 @@ pub enum LeseUrsache {
         /// Name der Größe.
         name: String,
     },
+    /// Ein Punkt nennt für eine Größe, die die gewählte Zeile frei lässt, einen Wert außerhalb
+    /// dessen, was die Zelle ihr lässt.
+    PunktAusserhalbDerZelle {
+        /// Name der Größe.
+        name: String,
+        /// Die Zeile, die der Punkt wählt, als `Tabelle = Zeile`.
+        zeile: String,
+        /// Was die Zelle lässt, wie sie dasteht.
+        zelle: String,
+    },
     /// Ein Punkt nennt den Wert einer Größe, die Spalte einer Variantentabelle ist: Der Punkt
     /// wählt die Zeile der Tabelle, ihre Spalten gehören der Tabelle.
     SpaltengroesseImPunkt {
@@ -593,6 +603,7 @@ impl LeseUrsache {
             | Self::WertInGroesse { .. }
             | Self::GroesseImKopf { .. }
             | Self::SpaltengroesseImPunkt { .. }
+            | Self::PunktAusserhalbDerZelle { .. }
             | Self::SkizzenplatzNameBelegt { .. }
             | Self::ZelleOhneSkizze { .. }
             | Self::SkizzenpunktFehlt { .. }
@@ -759,6 +770,13 @@ impl fmt::Display for LeseUrsache {
                  erklärt (Einheit, Beschreibung, Bereich), eine eigene `quantity`-Zeile entfällt",
                 "the quantity \"{name}\" is a column of a variant table; the table head \
                  declares it (unit, description, range), a `quantity` line of its own is not allowed"
+            ),
+            Self::PunktAusserhalbDerZelle { name, zeile, zelle } => schreibe!(
+                f,
+                "der Wert von \"{name}\" liegt außerhalb dessen, was die Zeile ({zeile}) der \
+                 Größe lässt: {zelle}",
+                "the value of \"{name}\" is outside of what the row ({zeile}) leaves to the \
+                 quantity: {zelle}"
             ),
             Self::SpaltengroesseImPunkt { name, tabelle } => schreibe!(
                 f,
@@ -1028,6 +1046,7 @@ impl Error for LeseFehler {
             | LeseUrsache::WertInGroesse { .. }
             | LeseUrsache::GroesseImKopf { .. }
             | LeseUrsache::SpaltengroesseImPunkt { .. }
+            | LeseUrsache::PunktAusserhalbDerZelle { .. }
             | LeseUrsache::SkizzenplatzNameBelegt { .. }
             | LeseUrsache::ZelleOhneSkizze { .. }
             | LeseUrsache::SkizzenpunktFehlt { .. }
@@ -1888,6 +1907,33 @@ fn spalten_im_punkt(modell: &Modell, sammler: &mut Sammler<'_, '_>) -> Result<()
             let Some((tabelle, _)) = modell.spalte_von(g) else {
                 continue;
             };
+            let punkt = modell.punkte().get(nummer);
+            let zeile = punkt.and_then(|p| p.wahl(tabelle));
+            // Lässt die gewählte Zeile die Größe frei, ist sie im Punkt eine gewöhnliche Größe,
+            // in den Grenzen der Zelle.
+            if let (Some(zeile), Some(zelle)) = (zeile, zeile.and_then(|z| modell.zelle_frei(g, z)))
+            {
+                let wert = punkt.and_then(|p| p.wert(g));
+                if wert.is_some_and(|w| !zelle.laesst(w)) {
+                    sammler.melde_an(
+                        paar.name,
+                        LeseUrsache::PunktAusserhalbDerZelle {
+                            name: modell.name(g).unwrap_or_default().to_owned(),
+                            zeile: format!(
+                                "{} = {}",
+                                modell.auswahlname_oder_kennung(tabelle),
+                                modell
+                                    .auswahl(tabelle)
+                                    .and_then(|a| a.zeilen().get(zeile).cloned())
+                                    .unwrap_or_default()
+                            ),
+                            zelle: modell.schreibe_zelle(g, zeile).unwrap_or_default(),
+                        },
+                        Fehlerart::Eigen,
+                    )?;
+                }
+                continue;
+            }
             sammler.melde_an(
                 paar.name,
                 LeseUrsache::SpaltengroesseImPunkt {
@@ -2129,6 +2175,7 @@ fn kopfspalten(zeilen: &[Zeile<'_>]) -> HashMap<String, bool> {
 /// eine Größe wie die einer `quantity`-Zeile, mit Beschreibung und Bereich.
 fn lege_kopfgroessen_an<'a>(
     zeile: &Zeile<'a>,
+    reihen: &[Zeile<'a>],
     bauer: &mut ModellBauer,
     sammler: &mut Sammler<'_, '_>,
     offen: &mut Vec<feld::Offen<'a>>,
@@ -2138,7 +2185,7 @@ fn lege_kopfgroessen_an<'a>(
     };
     // Eine Größe, die der Kopf zweimal nennt, ist ein Fehler der Tabelle, nicht der Größe.
     let mut gesehen = HashSet::new();
-    for eintrag in kopfeintraege(kopf) {
+    for (nummer, eintrag) in kopfeintraege(kopf).into_iter().enumerate() {
         let (spaltenname, einheit) = tabellenspalte(eintrag);
         if skizzenplatz(eintrag).is_some()
             || einheit.is_none()
@@ -2155,6 +2202,7 @@ fn lege_kopfgroessen_an<'a>(
                     },
                 ));
             }
+            let groesse = ganze_mit_zellengrenzen(groesse, nummer, reihen);
             bauer
                 .groesse(groesse)
                 .map_err(|f| roh(teile.stueck_fuer(&f), f))
@@ -2182,9 +2230,61 @@ fn lege_kopfgroessen_an<'a>(
     Ok(())
 }
 
+/// Eine Spalte `integer` ohne Bereich im Kopf: Begrenzt jede Zeile die Größe (ein Wert, ein
+/// beidseitig geschlossener Bereich `12..40` oder eine Reihe), ist der Bereich ihrer Zeilen
+/// der Bereich der Größe. Sonst bleibt die Größe, wie sie ist (und meldet den fehlenden
+/// Bereich).
+fn ganze_mit_zellengrenzen(groesse: Groesse, spalte: usize, reihen: &[Zeile<'_>]) -> Groesse {
+    if !matches!(groesse.wertemenge(), Wertemenge::Ganz) || groesse.bereich().is_some() {
+        return groesse;
+    }
+    let mut huelle: Option<(f64, f64)> = None;
+    for reihe in reihen {
+        let Some(zellen) = tabellenzeile(reihe.ganz).1 else {
+            return groesse;
+        };
+        let Some(zelle) = zellen_von(zellen).nth(spalte) else {
+            return groesse;
+        };
+        let zahl = |t: &str| t.trim().parse::<f64>().ok().filter(|x| x.is_finite());
+        let grenzen = if let Some((von, bis)) = zelle.split_once("..") {
+            zahl(von).zip(zahl(bis))
+        } else if let Some(liste) = zelle.strip_prefix("from") {
+            let liste = liste.trim();
+            let innen = liste
+                .strip_prefix('(')
+                .and_then(|l| l.strip_suffix(')'))
+                .unwrap_or(liste);
+            innen
+                .split(',')
+                .map(zahl)
+                .collect::<Option<Vec<f64>>>()
+                .and_then(|w| {
+                    let kleinste = w.iter().copied().reduce(f64::min)?;
+                    let hoechste = w.iter().copied().reduce(f64::max)?;
+                    Some((kleinste, hoechste))
+                })
+        } else {
+            zahl(zelle).map(|x| (x, x))
+        };
+        let Some((von, bis)) = grenzen else {
+            return groesse;
+        };
+        huelle = Some(huelle.map_or((von, bis), |(v, b)| (v.min(von), b.max(bis))));
+    }
+    match huelle.and_then(|(von, bis)| Bereich::aus_grenzen(Some(von), Some(bis))) {
+        Some(Ok(bereich)) => groesse.mit_bereich(bereich),
+        _ => groesse,
+    }
+}
+
 /// Erster Durchgang: Größen und Auswahlen, damit Blöcke sie unabhängig von der Reihenfolge
 /// finden. Die Zeilen eines Katalogs folgen direkt auf ihn; gibt je Katalog Kopf und Zeilen
 /// zurück.
+#[expect(
+    clippy::too_many_lines,
+    reason = "die Zeilenarten der ersten Durchgangs in einem Gang"
+)]
 fn lies_groessen_und_auswahlen<'z, 'a>(
     zeilen: &'z [Zeile<'a>],
     im_baustein: bool,
@@ -2281,7 +2381,13 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 {
                     naechste += 1;
                 }
-                lege_kopfgroessen_an(zeile, bauer, sammler, offen)?;
+                lege_kopfgroessen_an(
+                    zeile,
+                    zeilen.get(anfang..naechste).unwrap_or_default(),
+                    bauer,
+                    sammler,
+                    offen,
+                )?;
                 kataloge.push((*zeile, zeilen.get(anfang..naechste).unwrap_or_default()));
             }
             "block" | "part" | "point" | "data" | "uncertainty" | "row" | "cases" | "steps"

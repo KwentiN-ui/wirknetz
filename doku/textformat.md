@@ -493,8 +493,15 @@ Zahlen in der Einheit der Zelle, sonst des Kopfs. In dieser Zeile ist die Größ
 gewöhnliche Größe (bekannt, gesucht, im Punkt mit einem Wert); in den anderen Zeilen setzt die
 Zelle sie, und ein Wert dafür ist doppelt festgelegt. Ein Bereich oder eine Reihe im Kopf
 (`m [mm] from (1, 1.5, 2)`, `z [1] integer 1..100`) gilt für alle Zeilen; ein Komma in einer
-Liste steht dort in Klammern. Was eine Zelle sein darf, nennt die Meldung zu einer Zelle, die
-nichts davon ist.
+Liste steht dort in Klammern; `integer` darf im Kopf ohne Bereich stehen, wenn jede Zeile
+die Größe setzt oder beidseitig begrenzt (der Bereich der Größe ist dann der aller Zeilen).
+Was eine Zelle sein darf, nennt die Meldung zu einer Zelle, die nichts davon ist.
+
+In der Frage gilt für die Zeile, die `known Tabelle = Zeile` wählt und die Größe frei lässt:
+`known z = 20` (in den Grenzen der Zelle, sonst „außerhalb“), `range z = 15..20`, `optimize z`
+(sucht nur in den Grenzen der Zelle, eingeengt um einen Suchbereich der Frage) und
+`find z`. Setzt die gewählte Zeile die Größe, ist ein Wert dafür doppelt festgelegt. Ein Punkt
+darf `z = 20` nennen, wenn seine Zeile `z` frei lässt, in den Grenzen der Zelle.
 
 **Spaltengrößen gehören der Tabelle.** Nur die Zeile wird von außen gewählt; die Werte der
 Spalten folgen aus ihr und sind nicht einzeln setzbar:
