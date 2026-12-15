@@ -621,12 +621,14 @@ fn Spaltenkopf(
     };
     let tabelle = t.name.clone();
     let zahleneinheit = s.zahleneinheit().to_owned();
-    let ist_tabelle = matches!(s.art, Spaltenart::Tabelle(_));
+    let ist_skizze = matches!(s.art, Spaltenart::Skizze(_));
+    // Eine Tabelle oder ein Skizzenplatz als Spalte: kein Zahlenwert mit Einheit.
+    let ist_tabelle = matches!(s.art, Spaltenart::Tabelle(_) | Spaltenart::Skizze(_));
     let unbekannt = matches!(s.art, Spaltenart::Unbekannt);
     let anzahl = t.spalten.len();
     rsx! {
         th { class: if unbekannt { "variante-spalte unbekannt" } else { "variante-spalte" },
-            title: if unbekannt { t!("Weder Größe noch Tabelle dieser Ebene", "Neither a quantity nor a table of this level") } else if ist_tabelle { "" } else { t!("Klick zeigt Beschreibung, Bereich und Einheit der Größe in den Eigenschaften, zum Ändern", "Click shows description, range and unit of the quantity in the properties, to edit them") },
+            title: if unbekannt { t!("Weder Größe noch Tabelle dieser Ebene", "Neither a quantity nor a table of this level") } else if ist_skizze { t!("Skizzenplatz: Jede Zeile wählt eine Skizze dieser Ebene", "Sketch slot: each row picks a sketch of this level") } else if ist_tabelle { "" } else { t!("Klick zeigt Beschreibung, Bereich und Einheit der Größe in den Eigenschaften, zum Ändern", "Click shows description, range and unit of the quantity in the properties, to edit them") },
             onclick: {
                 let name = s.name.clone();
                 move |_| {
@@ -640,7 +642,7 @@ fn Spaltenkopf(
                 if s.beschreibung.is_empty() { "\u{a0}" } else { "{s.beschreibung}" }
             }
             div { class: "spalte-name",
-            if ist_tabelle { "▦ " }
+            if ist_skizze { "⬠ " } else if ist_tabelle { "▦ " }
             if name_aendern() {
                 Umbenennfeld { text: s.name.clone(), class: "variante-umbenennen",
                     onfertig: {
@@ -659,7 +661,7 @@ fn Spaltenkopf(
             } else {
                 code {
                     title: if bearbeitbar { t!("Doppelklick benennt die Größe um, überall", "Double-click renames the quantity everywhere") } else { "" },
-                    ondoubleclick: move |_| { if bearbeitbar { name_aendern.set(true); } },
+                    ondoubleclick: move |_| { if bearbeitbar && !ist_skizze { name_aendern.set(true); } },
                     "{s.name}"
                 }
             }
@@ -898,7 +900,7 @@ fn Zelle(
     };
     let (tabelle, zeilenname, spaltenname) =
         (t.name.clone(), geschrieben(&z.name), art.name.clone());
-    if let Spaltenart::Tabelle(zeilen) = &art.art {
+    if let Spaltenart::Tabelle(zeilen) | Spaltenart::Skizze(zeilen) = &art.art {
         return rsx! {
             td { class: if fehler { "variante-zelle wahl fehler" } else { "variante-zelle wahl" }, title: "{titel}",
                 select { disabled: !bearbeitbar,
