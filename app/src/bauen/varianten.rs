@@ -1023,6 +1023,27 @@ fn spaltenname(feld: &str) -> String {
         .to_owned()
 }
 
+/// Ein neuer Skizzenplatz aus der Eingabe: `⬠ Profil "Skizze des Trägers"` (auch mit
+/// `Skizze` oder `sketch` statt des Zeichens) gibt den Text des Kopfeintrags
+/// `sketch Profil "…"`; `None`, wenn die Eingabe kein Skizzenplatz ist oder ihr der Name fehlt.
+fn skizzenplatz_text(feld: &str) -> Option<String> {
+    let f = feld.trim();
+    let rest = f
+        .strip_prefix('⬠')
+        .or_else(|| f.strip_prefix("Skizze "))
+        .or_else(|| f.strip_prefix("sketch "))?
+        .trim();
+    // „⬠ Skizze …“ (der Vorschlag ohne Namen) zählt nicht.
+    let rest = rest.strip_prefix("Skizze").map_or(rest, str::trim_start);
+    let name = rest.split_whitespace().next().filter(|n| *n != "…")?;
+    let beschreibung = rest[name.len()..].trim();
+    Some(if beschreibung.is_empty() {
+        format!("sketch {name}")
+    } else {
+        format!("sketch {name} {beschreibung}")
+    })
+}
+
 /// Fuß einer Tabelle: „+ Zeile“, „+ Spalte“ mit Suche, Einfügen.
 #[component]
 fn Tabellenfuss(
@@ -1067,7 +1088,13 @@ fn Tabellenfuss(
             .iter()
             .map(|(name, _)| (name.clone(), format!("▦ {name}"))),
     );
-    let vorschlaege: Vec<String> = frei.iter().map(|(_, z)| z.clone()).collect();
+    let mut vorschlaege: Vec<String> = frei.iter().map(|(_, z)| z.clone()).collect();
+    // Ein Skizzenplatz: Der Vorschlag nennt die Form, der Name folgt.
+    let skizzen = liste.0.skizzen.clone();
+    let erste_skizze = skizzen.first().cloned();
+    if erste_skizze.is_some() {
+        vorschlaege.push("⬠ Skizze …".to_owned());
+    }
     let liste_id = format!("{}-spalten", karten_id(&tabelle));
     let anlegen = {
         let (tabelle, ziel) = (tabelle.clone(), ziel.clone());
@@ -1075,6 +1102,29 @@ fn Tabellenfuss(
             let mut neue_spalte = neue_spalte;
             // Der Vorschlag trägt Zeichen und Beschreibung („▦ Form“, „F · Last [N]“); der Name
             // ist das erste Wort.
+            let platz = skizzenplatz_text(&neue_spalte.peek());
+            if let Some(platz) = platz {
+                let Some(erste) = erste_skizze.clone() else {
+                    return;
+                };
+                neue_spalte.set(String::new());
+                let meldung = t!(
+                    format!("Skizzenplatz angelegt, alle Zeilen wählen {erste} (Strg+Z nimmt ihn zurück)"),
+                    format!("Sketch slot added, all rows pick {erste} (Ctrl+Z takes it back)")
+                )
+                .to_owned();
+                aendere(
+                    &fenster,
+                    &ziel,
+                    Katalogaenderung::SpalteAnlegen {
+                        katalog: tabelle.clone(),
+                        groesse: platz,
+                        werte: vec![geschrieben(&erste); n],
+                    },
+                    &meldung,
+                );
+                return;
+            }
             let g = spaltenname(&neue_spalte.peek());
             if g.is_empty() {
                 return;
@@ -1124,7 +1174,7 @@ fn Tabellenfuss(
                 {t!("+ Zeile", "+ Row")}
             }
             Eingabefeld { wert: neue_spalte, class: "katalog-neue-spalte", liste: liste_id.clone(),
-                platzhalter: t!("+ Spalte: Größe oder Tabelle suchen", "+ Column: search quantity or table"),
+                platzhalter: t!("+ Spalte: Größe, Tabelle oder Skizze", "+ Column: quantity, table or sketch"),
                 onkeydown: { let anlegen = anlegen.clone(); move |e: KeyboardEvent| { if e.key() == Key::Enter { anlegen(); } } },
                 // Ein Klick auf einen Vorschlag setzt genau dessen Text ins Feld: gleich anlegen.
                 oneingabe: move |v: String| { if vorschlaege.contains(&v) { anlegen(); } },
@@ -1299,13 +1349,27 @@ pub fn Variantenbaum() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{braucht_kurz, geschrieben, ist_zahl, spaltenname, zerlege};
+    use super::{braucht_kurz, geschrieben, ist_zahl, skizzenplatz_text, spaltenname, zerlege};
 
     #[test]
     fn spaltenname_nimmt_das_erste_wort_ohne_tabellenzeichen() {
         assert_eq!(spaltenname("▦ Form"), "Form");
         assert_eq!(spaltenname("F · Last am Ende [N]"), "F");
         assert_eq!(spaltenname(" rho "), "rho");
+    }
+
+    #[test]
+    fn skizzenplatz_aus_der_eingabe() {
+        assert_eq!(
+            skizzenplatz_text("⬠ Profil").as_deref(),
+            Some("sketch Profil")
+        );
+        assert_eq!(
+            skizzenplatz_text("Skizze Profil \"Träger\"").as_deref(),
+            Some("sketch Profil \"Träger\"")
+        );
+        assert_eq!(skizzenplatz_text("⬠ Skizze …"), None);
+        assert_eq!(skizzenplatz_text("Form"), None);
     }
 
     #[test]
