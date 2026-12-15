@@ -206,6 +206,17 @@ abwandeln** legt eine Kopie der Zeile an und öffnet ihre Zellen: Die Abweichung
 Namen und bleibt vergleichbar. Im Bild der Ebene ist die Tabelle ein Knoten; ihre Spalten
 haben keine eigenen Knoten, Linien zu einer Spaltengröße enden an der Tabelle.
 
+**Streuung und freie Zellen.** Streut eine Zelle (`7850±3%`), zeigt die Karte „7850 kg/m³ ± 3 %“
+und den Haken **Streuung berücksichtigen**; ohne Haken rechnet die Frage am Nennwert (`fixed`).
+Die Antwort zeigt dann das Band („streut 45,69 kg bis 48,51 kg“), im Einfluss steht die streuende
+Spaltengröße als Zeile „Werkstoff: Dichte rho“ mit ihrem Anteil, und ein Nachweis, der nur am
+Nennwert hält, trägt ein ≈. Lässt die gewählte Zeile eine Größe frei (`-`, `400..900`), steht
+sie wie jede Größe in der Liste (alle Rollen) und die Karte nennt die Zelle „frei (400..900)“.
+Im Reiter **Punkte** steht eine solche Spaltengröße direkt unter ihrer Tabelle: In Punkten, deren
+Zeile sie setzt, ist die Zelle schraffiert und nur zu lesen („Werkstoff = Stahl setzt rho“), in
+den anderen ein Eingabefeld. Bei einem Skizzenplatz bietet die Zelle neben den Skizzen
+„＋ neue Skizze“ und „⧉ Kopie der gewählten“ an.
+
 Die Rollen **Bereich** und **optimieren** machen die Tabelle zur Achse einer
 **Variantentabelle** in der Antwort; die Haken darunter beschränken sie auf einige Zeilen.
 Größen, die nur ganze Werte oder Werte einer Reihe annehmen (`integer`, `from …`), haben
