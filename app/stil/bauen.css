@@ -108,7 +108,8 @@ button.korrektur { border-color: var(--akzent); color: var(--akzent-dunkel); }
 .punkte-pfeil { border: 0; background: transparent; padding: 0 0.25rem; min-height: 0; }
 .punkte-spaltenzeile .punkte-groesse { padding-left: 1.4rem; color: var(--leise); }
 .punkte-zelle.punkte-lesen { color: var(--leise); font-variant-numeric: tabular-nums; }
-.punkte-zelle.nicht-gebraucht { background: var(--flaeche); opacity: 0.55; }
+.punkte-zelle.nicht-gebraucht { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--leise) 22%, transparent) 0 2px, transparent 2px 7px); }
+.punkte-zelle.nicht-gebraucht input::placeholder { color: var(--leise); }
 .punkte-zelle.eingang-fehlt { background: var(--warn-grund); box-shadow: inset 0 0 0 2px var(--warnung); }
 .punkte-zelle.eingang-gegeben { background: var(--akzent-leise); }
 .verborgen { display: none; }

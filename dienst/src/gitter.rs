@@ -131,7 +131,10 @@ impl Bestand {
         let (punkte, mut werte, mut wahlen) = zellen_der_punkte(m, geladen.struktur(), text);
         self.modellwerte(&anfrage.datei.modell(), m, &mut werte);
 
-        let spalten = spaltengroessen(text);
+        let texte = wirknetz_kern::quelltext::Quelltext::lies(text)
+            .variantentexte(None)
+            .unwrap_or_default();
+        let spalten = spaltengroessen(&texte);
         let alle = m.groessen().len() + m.auswahlen().len();
         let klein = alle <= GITTER_ALLE_BIS;
         let mut liste: Vec<Gitterzeile> = Vec::new();
@@ -231,7 +234,18 @@ impl Bestand {
                     .unwrap_or_default();
                 let bearbeitbar =
                     !auswahl.name.als_str().contains(protokoll::PFAD_TRENNER) && in_datei;
+                let zellentexte = texte
+                    .iter()
+                    .find(|t| t.name.eq_ignore_ascii_case(auswahl.name.als_str()))
+                    .map(|t| {
+                        t.zeilen
+                            .iter()
+                            .map(|z| z.zellen.iter().map(|c| c.text.clone()).collect())
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 Some(Gitterkatalog {
+                    zellentexte,
                     auswahl,
                     spalten,
                     stellen,
@@ -251,10 +265,9 @@ impl Bestand {
 
 /// Die Namen (klein geschrieben) der Größen, die Spalte einer Variantentabelle der obersten
 /// Ebene sind; Tabellen als Spalte zählen nicht.
-fn spaltengroessen(text: &str) -> std::collections::HashSet<String> {
-    let Ok(texte) = wirknetz_kern::quelltext::Quelltext::lies(text).variantentexte(None) else {
-        return std::collections::HashSet::new();
-    };
+fn spaltengroessen(
+    texte: &[wirknetz_kern::quelltext::Variantentext],
+) -> std::collections::HashSet<String> {
     let tabellen: std::collections::HashSet<String> =
         texte.iter().map(|t| t.name.to_ascii_lowercase()).collect();
     texte
@@ -315,24 +328,34 @@ fn nicht_gebraucht(m: &wirknetz_kern::Modell, liste: &mut [Gitterzeile]) {
         if betroffen.is_empty() {
             continue;
         }
-        let grau: Vec<bool> = (0..n)
+        let grau: Vec<String> = (0..n)
             .map(|p| {
                 // Grau, wenn jede Tabelle, die die Größe verlangt, gewählt ist und sie nicht braucht.
-                betroffen.iter().all(|&t| {
-                    wahl.get(t)
-                        .and_then(|w| w.get(p))
-                        .copied()
-                        .flatten()
-                        .is_some_and(|zeile| {
-                            tabellen
-                                .get(t)
-                                .and_then(|(_, je)| je.get(zeile))
-                                .is_some_and(|z| !z.contains(name))
-                        })
-                })
+                let mut grund = String::new();
+                for &t in &betroffen {
+                    let zeile = wahl.get(t).and_then(|w| w.get(p)).copied().flatten();
+                    let Some((tname, je)) = tabellen.get(t) else {
+                        return String::new();
+                    };
+                    let Some(z) = zeile.and_then(|r| je.get(r).map(|z| (r, z))) else {
+                        return String::new();
+                    };
+                    if z.1.contains(name) {
+                        return String::new();
+                    }
+                    if grund.is_empty() {
+                        let rname = m
+                            .auswahl_id(tname)
+                            .and_then(|id| m.auswahl(id))
+                            .and_then(|a| a.zeilen().get(z.0).cloned())
+                            .unwrap_or_default();
+                        grund = format!("{tname} = {rname}");
+                    }
+                }
+                grund
             })
             .collect();
-        if grau.iter().any(|b| *b) {
+        if grau.iter().any(|b| !b.is_empty()) {
             z.nicht_gebraucht = grau;
         }
     }
