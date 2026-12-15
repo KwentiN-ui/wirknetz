@@ -123,6 +123,9 @@ pub struct Variantenliste {
     pub bearbeitbar: bool,
     /// Die Größen der Ebene (für eine neue Spalte), nach Namen.
     pub groessen: Vec<Spaltenwahl>,
+    /// Die Skizzen der Ebene (für einen neuen Skizzenplatz und die Zellen).
+    #[serde(default)]
+    pub skizzen: Vec<String>,
     /// Die Datei, in der die Ebene steht (für den Sprung in den Code).
     pub datei: DateiPfad,
 }

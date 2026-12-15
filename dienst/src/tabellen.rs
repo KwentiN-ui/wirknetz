@@ -93,6 +93,10 @@ fn braucht<E: Ebene>(m: Option<&Modell<E>>, t: &Variantentext) -> Vec<Vec<String
 }
 
 /// Baut die Tabellen fürs Protokoll.
+#[expect(
+    clippy::too_many_lines,
+    reason = "eine Tabelle mit ihren Spalten in einem Zug"
+)]
 fn tabellen<E: Ebene>(
     texte: &[Variantentext],
     m: Option<&Modell<E>>,
@@ -108,7 +112,18 @@ fn tabellen<E: Ebene>(
                     let andere = texte.iter().find(|o| o.name.eq_ignore_ascii_case(&s.name));
                     let gefunden = groesse(m, &s.name);
                     let bekannt = gefunden.is_some();
-                    let (einheit, beschreibung) = gefunden.unwrap_or_default();
+                    let (einheit, mut beschreibung) = gefunden.unwrap_or_default();
+                    // Ein Skizzenplatz erklärt sich selbst (`sketch Profil "Skizze des Trägers"`).
+                    if s.skizzenplatz
+                        && let Some(m) = m
+                        && let Some(p) = m.skizzenplaetze().iter().find(|p| {
+                            p.name().eq_ignore_ascii_case(&s.name)
+                                && m.auswahl(p.auswahl())
+                                    .is_some_and(|a| a.name().eq_ignore_ascii_case(&t.name))
+                        })
+                    {
+                        p.beschreibung().clone_into(&mut beschreibung);
+                    }
                     let art = match andere {
                         _ if s.skizzenplatz => Spaltenart::Skizze(t.skizzen.clone()),
                         Some(o) => {
@@ -320,10 +335,12 @@ impl Bestand {
                 t.spalten = Vec::new();
             }
         }
+        let skizzen = texte.first().map(|t| t.skizzen.clone()).unwrap_or_default();
         Ok(Variantenliste {
             tabellen,
             bearbeitbar,
             groessen,
+            skizzen,
             datei: ort,
         })
     }

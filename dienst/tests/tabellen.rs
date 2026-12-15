@@ -480,3 +480,19 @@ fn skizzenplatz_ist_eine_spalte_mit_skizzenwahl() {
         "{neu}"
     );
 }
+
+/// Ein Skizzenplatz erklärt sich im Kopf selbst, und die Liste nennt die Skizzen der Ebene
+/// (für einen neuen Platz).
+#[test]
+fn skizzenplatz_hat_beschreibung_und_liste_nennt_skizzen() {
+    let text = include_str!("../../modelle/kragarm_formen.wn");
+    let ord = Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(Speicher::default()),
+    );
+    let liste = tabellen(&ord);
+    let form = liste.tabellen.iter().find(|t| t.name == "Form").unwrap();
+    let profil = form.spalten.iter().find(|s| s.name == "Profil").unwrap();
+    assert_eq!(profil.beschreibung, "Skizze des Trägers");
+    assert_eq!(liste.skizzen, ["Rechteck", "Rohr", "Kreis"]);
+}
