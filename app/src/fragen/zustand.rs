@@ -229,10 +229,12 @@ impl Fragestand {
         }
     }
 
-    /// Frage und Vorgabe als Paare zum Speichern (Abschnitt `question`).
+    /// Frage und Vorgabe als Paare zum Speichern (Abschnitt `question`). Die Wahl am
+    /// Arbeitspunkt einer Achse (die gezeigte Variante) gehört nicht dazu.
     #[must_use]
     pub fn paare(&self) -> Vec<(String, String)> {
         self.frage
+            .ohne_achsenwerte(&[])
             .als_abfrage()
             .into_iter()
             .chain(self.vorgabe.als_abfrage())

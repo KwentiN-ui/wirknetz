@@ -48,6 +48,7 @@ fn frage(bekannt: &[(&str, &str)], form: Option<&str>) -> Frage {
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     }
 }
 
@@ -186,6 +187,7 @@ fn zahl_neben_formeln_gilt_in_der_kopfeinheit() {
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     };
     let a = b.frage(&frage("Fest", vec![])).unwrap();
     assert!(relativ(wert(&a, "A"), 500.0) < 1e-12, "{}", wert(&a, "A"));

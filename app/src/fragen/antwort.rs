@@ -90,6 +90,9 @@ pub fn AntwortMitte() -> Element {
                 }
             }
             super::bestes::VorschlagOben {}
+            if stand.frage.hat_achsen() {
+                super::varianten::Variantentabelle {}
+            }
             if let Some(f) = fehler {
                 Fehleranzeige { fehler: f.clone(), stand: stand.clone() }
             }

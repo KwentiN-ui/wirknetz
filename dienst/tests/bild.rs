@@ -49,6 +49,7 @@ fn frage_a() -> Frage {
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     }
 }
 
@@ -189,6 +190,7 @@ fn kettenfrage(bekannt: usize, gesucht: usize) -> Frage {
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     }
 }
 
