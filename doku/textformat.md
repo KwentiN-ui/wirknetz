@@ -485,7 +485,9 @@ wie unter `uncertain` (Band, Anteil, Nachweise „sicher“ oder „nur am Wert�
 gilt das je Zeile, und die Liste nennt je Nachweis, ob er über dem Band hält. Eine Größe
 unter `uncertain` in der Frage geht vor. `fixed Werkstoff` (der Name der Tabelle) schaltet die
 Streuung der Tabelle ab: Die Frage rechnet mit den Nennwerten. `±` hinter einer Formel und
-eine streuende Zelle in einer Spalte mit Formeln sind Fehler mit Korrektur.
+eine streuende Zelle in einer Spalte mit Formeln sind Fehler mit Korrektur. Streuende,
+gesetzte und freie Zellen dürfen sich in einer Spalte mischen (`640±40`, `240`, `100..300`, `-`):
+Jede Zeile gilt für sich; nur eine Formel- oder Zeilenzelle in derselben Spalte verbietet `±`.
 
 **Freie Zellen.** Eine Zelle darf die Größe in ihrer Zeile frei lassen: `-` (frei, wie der
 Kopf es erklärt), Grenzen `12..40`, `12..`, `..40` oder eine Reihe `from (1, 1.5, 2)`; die
