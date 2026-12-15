@@ -849,13 +849,17 @@ fn entwirf(
                     symbolort(knoten, zw.teil, po)?,
                     symbolort(knoten, zw.teil, pu)?,
                 );
-                let dreh = drehung_fuer(
-                    &[
-                        (oo, achse.im_bild(Abstrakt::ZuS)),
-                        (ou, achse.im_bild(Abstrakt::ZuT)),
-                    ],
-                    achse.senkrecht(),
-                )?;
+                // Eine Drehung aus dem Text gilt vor der eigenen Wahl.
+                let dreh = match knoten.get(zw.teil).and_then(|k| k.drehung) {
+                    Some(d) => d,
+                    None => drehung_fuer(
+                        &[
+                            (oo, achse.im_bild(Abstrakt::ZuS)),
+                            (ou, achse.im_bild(Abstrakt::ZuT)),
+                        ],
+                        achse.senkrecht(),
+                    )?,
+                };
                 teile.push((zw.teil, m, dreh));
                 for (p, ort, netz_nr, dl) in
                     [(po, oo, g.oben.0, g.oben.1), (pu, ou, unten_netz, unten_d)]
@@ -879,7 +883,10 @@ fn entwirf(
                 let ab = netz.abschluesse.get(*j)?;
                 let ort = symbolort(knoten, ab.teil, ab.platz)?;
                 let zu = if g.hoch { Abstrakt::ZuT } else { Abstrakt::ZuS };
-                let dreh = abschluss_drehung(ort, achse.im_bild(zu));
+                let dreh = knoten
+                    .get(ab.teil)
+                    .and_then(|k| k.drehung)
+                    .unwrap_or_else(|| abschluss_drehung(ort, achse.im_bild(zu)));
                 teile.push((ab.teil, m, dreh));
                 let pp = platzpunkt(m, ort, dreh);
                 let schiene_l = rund(g.oben.1 * qd);
