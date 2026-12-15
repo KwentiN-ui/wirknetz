@@ -822,6 +822,7 @@ fn Zeilenwahl(
                 .collect()
         })
         .unwrap_or_default();
+    let eingaben_je_formel = nur_fuer.clone();
     let beschreibungen: Vec<(String, String)> = text
         .spalten
         .iter()
@@ -896,9 +897,13 @@ fn Zeilenwahl(
                 Zellenfelder { katalog: name_zelle.clone(), zeile: gewaehlt.as_ref().map(ToString::to_string).unwrap_or_default(), roh }
                 button { r#type: "button", class: "klein", onclick: move |_| bearbeite.set(None), {t!("fertig", "done")} }
             } else {
-                Wertetabelle { werte, gesucht_faehig: groessen, gesucht, beschreibungen }
+                Wertetabelle { werte, gesucht_faehig: groessen, gesucht, beschreibungen, formel: formel.clone() }
                 for (g, wert) in formel {
-                    Formelbekannt { key: "{g}", g, wert, eingaben: nur_fuer.clone() }
+                    if wert.is_some() && !eingaben_je_formel.is_empty() {
+                        span { key: "{g}", class: "leise klein",
+                            {t!(format!("{g} bekannt, gesucht wird dadurch: {}", eingaben_je_formel.join(", ")), format!("{g} known, sought through it: {}", eingaben_je_formel.join(", ")))}
+                        }
+                    }
                 }
                 if gewaehlt.is_some() {
                     div { class: "tabellenkarte-aktionen",
@@ -958,48 +963,19 @@ fn formel_wert_setzen(s: &mut Fragestand, g: &protokoll::GroesseName, wert: &str
     }
 }
 
-/// Rolle „bekannt“ einer Formelspalte der gewählten Zeile: Die Formel ist eine Beziehung,
-/// ihr Wert darf bekannt sein (dann wird rückwärts gerechnet, was sie braucht).
+/// Der Wert einer Zeile der Karte, wenn die Formelspalte „bekannt“ ist: ein Feld.
 #[component]
-fn Formelbekannt(g: String, wert: Option<String>, eingaben: Vec<String>) -> Element {
+fn Formelwert(g: String, wert: String) -> Element {
     let lage = Fragelage::hole();
-    let text = use_signal(|| wert.clone().unwrap_or_default());
+    let text = use_signal(|| wert.clone());
     let name = protokoll::GroesseName::neu(&g);
-    let bekannt = wert.is_some();
     rsx! {
-        div { class: "tabellenkarte-formel",
-            label { class: "kreuz",
-                title: t!("Der Wert der Formelspalte ist bekannt: Die Frage rechnet rückwärts auf das, was die Formel braucht.", "The value of the formula column is known: the question solves backwards for what the formula needs."),
-                input { r#type: "checkbox", checked: bekannt,
-                    onchange: {
-                        let name = name.clone();
-                        move |e: FormEvent| {
-                            let n = name.clone();
-                            let an = e.checked();
-                            lage.aendere(move |s| formel_bekannt_schalten(s, &n, an));
-                        }
-                    },
-                }
-                span { class: "mono", "{g}" }
-                {t!(" bekannt", " known")}
-            }
-            if bekannt {
-                crate::feld::Eingabefeld { wert: text, class: "zelle-feld", platzhalter: t!("Wert", "value"),
-                    onchange: {
-                        let name = name.clone();
-                        move |()| {
-                            let neu = text.peek().trim().to_owned();
-                            let n = name.clone();
-                            lage.aendere(move |s| formel_wert_setzen(s, &n, &neu));
-                        }
-                    },
-                }
-                if !eingaben.is_empty() {
-                    span { class: "leise klein",
-                        {t!(format!("gesucht wird dadurch: {}", eingaben.join(", ")), format!("sought through it: {}", eingaben.join(", ")))}
-                    }
-                }
-            }
+        crate::feld::Eingabefeld { wert: text, class: "zelle-feld", platzhalter: t!("Wert", "value"),
+            onchange: move |()| {
+                let neu = text.peek().trim().to_owned();
+                let n = name.clone();
+                lage.aendere(move |s| formel_wert_setzen(s, &n, &neu));
+            },
         }
     }
 }
@@ -1104,6 +1080,7 @@ fn Wertetabelle(
     #[props(default)] gesucht_faehig: Vec<String>,
     #[props(default)] gesucht: Vec<String>,
     #[props(default)] beschreibungen: Vec<(String, String)>,
+    #[props(default)] formel: Vec<(String, Option<String>)>,
 ) -> Element {
     let lage = Fragelage::hole();
     if werte.is_empty() {
@@ -1119,7 +1096,31 @@ fn Wertetabelle(
                         }
                         span { class: "mono", "{s}" }
                     }
-                    td { class: "zahl", title: "{titel}", "{w}" }
+                    td { class: "zahl", title: "{titel}",
+                        if let Some(Some(v)) = formel.iter().find(|(n, _)| n == s).map(|(_, b)| b.clone()) {
+                            Formelwert { key: "{s}-wert", g: s.clone(), wert: v }
+                        } else {
+                            "{w}"
+                        }
+                    }
+                    if formel.iter().any(|(n, _)| n == s) {
+                        td {
+                            label { class: "kreuz",
+                                title: t!("bekannt: der Wert der Formelspalte ist bekannt, die Frage rechnet rückwärts auf das, was die Formel braucht", "known: the value of the formula column is known, the question solves backwards for what the formula needs"),
+                                input { r#type: "checkbox", checked: formel.iter().any(|(n, b)| n == s && b.is_some()),
+                                    onchange: {
+                                        let g = protokoll::GroesseName::neu(s);
+                                        move |e: FormEvent| {
+                                            let g = g.clone();
+                                            let an = e.checked();
+                                            lage.aendere(move |st| formel_bekannt_schalten(st, &g, an));
+                                        }
+                                    },
+                                }
+                                span { class: "gesucht-zeichen", "B" }
+                            }
+                        }
+                    }
                     if gesucht_faehig.contains(s) {
                         td {
                             label { class: "kreuz",

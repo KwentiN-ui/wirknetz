@@ -197,6 +197,15 @@ eine Zeile und sieht ihre Werte (Formelzellen mit ihrem gerechneten Wert); eine 
 als Spalte einer anderen steht, ist durch deren Zeile bestimmt und nur zu lesen. Eine
 Tabelle, die nichts Gesuchtes beeinflusst, ist eingeklappt.
 
+Die Spaltengrößen der Tabelle haben keine eigenen Zeilen in der Frage: Sie stehen in der
+Karte, jede Spalte in einer Zeile mit der Marke **?** (gesucht: die Antwort nennt den Wert der
+Zeile). Eine Formelspalte hat dazu die Marke **B**: Ist ihr Wert bekannt, steht an der Stelle
+des Werts ein Feld, und die Frage rechnet rückwärts auf das, was die Formel braucht. Größen,
+die nur eine Zeile verlangt, erscheinen erst mit dieser Zeile („nur für …“). **Zeile
+abwandeln** legt eine Kopie der Zeile an und öffnet ihre Zellen: Die Abweichung hat einen
+Namen und bleibt vergleichbar. Im Bild der Ebene ist die Tabelle ein Knoten; ihre Spalten
+haben keine eigenen Knoten, Linien zu einer Spaltengröße enden an der Tabelle.
+
 Die Rollen **Bereich** und **optimieren** machen die Tabelle zur Achse einer
 **Variantentabelle** in der Antwort; die Haken darunter beschränken sie auf einige Zeilen.
 Größen, die nur ganze Werte oder Werte einer Reihe annehmen (`integer`, `from …`), haben

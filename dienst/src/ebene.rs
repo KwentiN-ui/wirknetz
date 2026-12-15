@@ -587,6 +587,10 @@ fn zeichne<E: Ebene>(
         let Some(groesse) = netz.groesse(g) else {
             continue;
         };
+        // Eine Spaltengröße ist ein Ausgang ihrer Tabelle, kein eigener Knoten.
+        if netz.spalte_von(g).is_some() {
+            continue;
+        }
         let z = stelle(Element::Groesse(g));
         let lauf = crate::text::laufrolle(netz, g);
         let formel = crate::text::groessenformel(netz, g);
@@ -871,6 +875,14 @@ fn verbindungen<E: Ebene>(
         }
     }
 
+    // Die Spaltengrößen einer Tabelle enden an deren Knoten.
+    for k in netz.kataloge() {
+        if let Some(&i) = auswahl_nr.get(&k.auswahl()) {
+            for (g, _) in k.spalten() {
+                groesse_nr.insert(*g, i);
+            }
+        }
+    }
     // Eine Größe der Ebene oder das Teil, in dem sie liegt.
     let ziel = |g: GroesseId<E>| -> Option<usize> {
         groesse_nr.get(&g).copied().or_else(|| {
@@ -959,7 +971,7 @@ fn verbindungen<E: Ebene>(
             continue;
         };
         for (g, _) in k.spalten() {
-            if let Some(j) = ziel(*g) {
+            if let Some(j) = ziel(*g).filter(|j| *j != i) {
                 verbindungen.insert((i, j, Verbindungsart::Spalte));
             }
         }

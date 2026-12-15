@@ -492,6 +492,8 @@ Spalten folgen aus ihr und sind nicht einzeln setzbar:
   ein Ausdruck ohne Größen), ist die Frage überbestimmt: Mit fester Zeile meldet die Prüfung
   einen überzähligen Block, unter `range`/`optimize` über die Tabelle steht die Zeile mit
   dem Grund „überbestimmt“ in der Liste.
+- Im Bild der Ebene gibt es keinen Knoten je Spaltengröße: Die Tabelle ist ein Knoten, Linien
+  zu ihren Spaltengrößen enden an ihr (nur die Tabelle hat eine Stelle `@ x, y`).
 - `find` und `goal` auf einer Spaltengröße sowie ihre Prüfungen bleiben erlaubt.
 - Ein Teil bindet eine Spaltengröße seines Bausteins nicht einzeln (`part s1: Stab (E = Ea)`
   ist ein Lesefehler); zu binden ist die Tabelle (`Werkstoff = Werkstoff`). Gibt es außen
