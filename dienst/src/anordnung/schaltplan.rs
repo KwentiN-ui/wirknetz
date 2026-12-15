@@ -126,6 +126,8 @@ pub(super) fn plane(
                 breite: 0.0,
                 hoehe: 0.0,
                 form: Form::Kasten,
+                platz: None,
+                drehung: None,
             });
             spalte.push(c);
             gruppe_von.push(g);

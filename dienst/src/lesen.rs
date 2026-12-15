@@ -25,6 +25,8 @@ pub(crate) struct Lesung {
     /// Ist der erste eigene Fehler der gelesenen Datei eine Größe, die nicht angelegt ist:
     /// ihr Name (für das Angebot, sie anzulegen; aus der Art des Fehlers, nicht aus dem Satz).
     pub(crate) fehlende_groesse: Option<String>,
+    /// Platz und Metadaten der Elementzeilen der gelesenen Datei.
+    pub(crate) metadaten: wirknetz_kern::metadaten::Metadaten,
 }
 
 impl Lesung {
@@ -164,6 +166,7 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
         nutzt,
         modell,
         fehlende_groesse,
+        metadaten: gelesen.metadaten,
     }
 }
 
