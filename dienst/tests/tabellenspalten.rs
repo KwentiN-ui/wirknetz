@@ -54,6 +54,7 @@ fn frage(wahlen: &[(&str, &str)]) -> Frage {
         streuungen: Vec::new(),
         konstanten: Vec::new(),
         spanne: None,
+        achsen: Vec::new(),
     }
 }
 
