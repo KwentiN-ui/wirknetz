@@ -12,6 +12,8 @@ quantity t [mm] 0..        "Wanddicke"
 quantity d [mm] 0..        "Durchmesser"
 quantity f [mm] 0..        "Durchbiegung am Ende"
 quantity m [kg] 0..        "Masse"
+quantity A [mm^2] 0.. = area(Profil)       "Fläche"
+quantity I [mm^4] 0.. = inertia_x(Profil)  "Flächenmoment"
 
 variants Werkstoff: rho [kg/m^3] 0.. "Dichte"
     Stahl:     7850
@@ -71,11 +73,13 @@ sketch Kreis [mm] "Vollkreis"
     distance M R = d/2
 end
 
-# Je Form eine Zeile: Fläche und Flächenmoment kommen aus ihrer Skizze.
-variants Form: A [mm^2] 0.. "Fläche", I [mm^4] 0.. "Flächenmoment"
-    Rechteck: area(Rechteck), inertia_x(Rechteck)
-    Rohr:     area(Rohr),     inertia_x(Rohr)
-    Kreis:    area(Kreis),    inertia_x(Kreis)
+# Die Tabelle wählt die Skizze: Der Platz Profil meint in jeder Formel die Skizze der
+# gewählten Zeile, so gelten A und I je nach Zeile für Rechteck, Rohr oder Kreis.
+
+variants Form: sketch Profil "Skizze des Trägers"
+    Rechteck: Rechteck
+    Rohr:     Rohr
+    Kreis:    Kreis
 
 block Biegung: f = F*L^3/(3*E*I)
 block Masse:   m = rho*A*L

@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 use std::fmt::Write;
 
-use super::{Groesse, Inhalt, Katalog, Kette, Modell, Wertemenge};
+use super::{Groesse, Inhalt, Katalog, Kette, Modell, Skizzenplatz, Wertemenge};
 use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
 use crate::id::{AuswahlId, Ebene, GroesseId, GruppenId, Kennung};
@@ -441,8 +441,13 @@ impl<E: Ebene> Modell<E> {
         let katalog = self.kataloge.iter().find(|k| k.auswahl == id);
         let mut ketten: Vec<&Kette<E>> = self.ketten.iter().filter(|k| k.aussen == id).collect();
         ketten.sort_by_key(|k| k.stelle);
+        let plaetze: Vec<&Skizzenplatz<E>> = self
+            .skizzenplaetze
+            .iter()
+            .filter(|p| p.auswahl == id)
+            .collect();
         let groessenspalten = katalog.map_or(0, |k| k.spalten.len());
-        if groessenspalten == 0 && ketten.is_empty() {
+        if groessenspalten == 0 && ketten.is_empty() && plaetze.is_empty() {
             let mut text = format!("variants {}", auswahl.name);
             for zeile in auswahl.zeilen.iter() {
                 let _ = write!(text, "\n  {}", geschrieben(zeile));
@@ -450,11 +455,18 @@ impl<E: Ebene> Modell<E> {
             return Some(text);
         }
         // Die Reihenfolge der Spalten: Tabellen an ihrer Stelle, Größen in die Lücken.
-        let anzahl = groessenspalten + ketten.len();
+        let anzahl = groessenspalten + ketten.len() + plaetze.len();
         let mut reihenfolge: Vec<Option<Spaltenart<'_, E>>> = vec![None; anzahl];
         for kette in &ketten {
             if let Some(platz) = reihenfolge.get_mut(kette.stelle) {
                 *platz = Some(Spaltenart::Tabelle(kette));
+            }
+        }
+        for p in &plaetze {
+            if let Some(platz) = reihenfolge.get_mut(p.stelle)
+                && platz.is_none()
+            {
+                *platz = Some(Spaltenart::Platz(p));
             }
         }
         let mut groessen = 0..groessenspalten;
@@ -472,6 +484,14 @@ impl<E: Ebene> Modell<E> {
                 .any(|s| matches!(s, Spaltenart::Tabelle(k) if std::ptr::eq(*k, *kette)))
             {
                 spalten.push(Spaltenart::Tabelle(kette));
+            }
+        }
+        for p in &plaetze {
+            if !spalten
+                .iter()
+                .any(|s| matches!(s, Spaltenart::Platz(q) if std::ptr::eq(*q, *p)))
+            {
+                spalten.push(Spaltenart::Platz(p));
             }
         }
         // Der Kopf mit der Einheit je Spalte, wie sie dastand; die Werte stehen im Modell
@@ -492,6 +512,8 @@ impl<E: Ebene> Modell<E> {
                         .map(|(_, rest)| rest.to_owned())?
                 }
                 Spaltenart::Tabelle(kette) => self.auswahlen.get(kette.innen)?.name.clone(),
+                Spaltenart::Platz(p) if p.beschreibung.is_empty() => format!("sketch {}", p.name),
+                Spaltenart::Platz(p) => format!("sketch {} \"{}\"", p.name, p.beschreibung),
             });
         }
         let mut text = format!("variants {}: {}", auswahl.name, kopf.join(", "));
@@ -505,6 +527,7 @@ impl<E: Ebene> Modell<E> {
                         let z = innen.zeilen.get(*kette.zeilen.get(nummer)?)?;
                         Some(geschrieben(z).into_owned())
                     }
+                    Spaltenart::Platz(p) => p.skizzen.get(nummer).cloned(),
                 })
                 .collect();
             let _ = write!(text, "\n  {}: {}", geschrieben(zeile), werte.join(", "));
@@ -554,4 +577,5 @@ impl<E: Ebene> Modell<E> {
 enum Spaltenart<'a, E: Ebene> {
     Groesse(usize),
     Tabelle(&'a Kette<E>),
+    Platz(&'a Skizzenplatz<E>),
 }

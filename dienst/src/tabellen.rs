@@ -110,6 +110,7 @@ fn tabellen<E: Ebene>(
                     let bekannt = gefunden.is_some();
                     let (einheit, beschreibung) = gefunden.unwrap_or_default();
                     let art = match andere {
+                        _ if s.skizzenplatz => Spaltenart::Skizze(t.skizzen.clone()),
                         Some(o) => {
                             Spaltenart::Tabelle(o.zeilen.iter().map(|z| z.name.clone()).collect())
                         }

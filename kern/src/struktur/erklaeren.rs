@@ -549,13 +549,14 @@ fn aufloesen(modell: &crate::Modell, frage: &Frage, vorschlag: &[GroesseId]) -> 
     let mut groessen = BTreeSet::new();
     let mut waehlen = Vec::new();
     for &g in vorschlag {
-        if let Some(katalog) = modell
+        if let Some(tabelle) = modell
             .kataloge()
             .iter()
             .find(|k| k.spalten().iter().any(|(s, _)| *s == g))
+            .map(crate::Katalog::auswahl)
+            .or_else(|| modell.platz_tabelle(g))
         {
             geaendert = true;
-            let tabelle = katalog.auswahl();
             if let Some(&(_, zeile)) = feste.iter().find(|(a, _)| *a == tabelle) {
                 let start = modell
                     .zeilengroessen(tabelle)

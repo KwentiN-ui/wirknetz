@@ -388,6 +388,24 @@ impl Verzeichnis {
         })
     }
 
+    /// Je Skizze der Datei eine Ersetzung des Stücks an der Stelle durch ihren Namen.
+    pub(super) fn skizze_waehlen(&self, s: Stelle) -> Vec<Korrektur> {
+        self.eintraege
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.info,
+                    crate::verzeichnis::Info::Werkzeug(crate::werkzeug::Werkzeugart::Skizze)
+                )
+            })
+            .map(|e| Korrektur::Ersetze {
+                art: Ersetzungsart::SkizzeWaehlen,
+                stelle: s,
+                text: e.name.clone(),
+            })
+            .collect()
+    }
+
     /// Das Glied an der Stelle durch `neu` ersetzen.
     pub(super) fn glied_ersetzen(&self, s: Stelle, neu: String) -> Option<Korrektur> {
         let ((von, bis), _) = self.glied_an(s)?;
