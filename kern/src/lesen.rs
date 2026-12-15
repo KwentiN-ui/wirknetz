@@ -3373,6 +3373,7 @@ fn spalten_mit_formeln<'a>(
     let mut inhalte = Vec::with_capacity(offen.spalten.len());
     let mut streuungen: Vec<(GroesseId, Vec<Option<Streuart>>)> = Vec::new();
     let mut freigaben: Vec<(GroesseId, Vec<Option<Freigabe>>)> = Vec::new();
+    let mut nennwerte_spalten: Vec<(GroesseId, Vec<Option<f64>>)> = Vec::new();
     let mut lesbar = true;
     for (k, (groesse, kopfeinheit)) in offen.spalten.iter().enumerate() {
         let zellen = offen.zellen.iter().filter_map(|z| z.get(k));
@@ -3403,7 +3404,17 @@ fn spalten_mit_formeln<'a>(
         }
         let mut formeln: Vec<Option<Ausdruck>> = Vec::with_capacity(offen.zellen.len());
         let mut frei: Vec<Option<Freigabe>> = Vec::with_capacity(offen.zellen.len());
+        // Streuende Zellen sind in einer Spalte mit freien Zellen erlaubt, solange keine
+        // Formel dabei ist: Dann ist die Zelle eine Zahl mit Abweichung, wie sonst auch.
+        let mit_formel = offen
+            .zellen
+            .iter()
+            .any(|z| matches!(z.get(k), Some(Zellwert::Formel(_) | Zellwert::Zeile(_))));
+        let mut streuung: Vec<Option<Streuart>> = Vec::with_capacity(offen.zellen.len());
+        let mut nennwerte: Vec<Option<f64>> = Vec::with_capacity(offen.zellen.len());
         for zelle in zellen {
+            streuung.push(None);
+            nennwerte.push(None);
             if let Zellwert::Frei(text) = zelle {
                 formeln.push(None);
                 frei.push(lies_freigabe(text, *groesse, *kopfeinheit, bauer).and_then(Result::ok));
@@ -3414,6 +3425,15 @@ fn spalten_mit_formeln<'a>(
             // Kopfs, ohne beide gilt sie gegenüber der Spaltengröße in deren Einheit.
             let gelesen = match zelle {
                 Zellwert::Zahl(x, text) => Ok(zahl_der_zelle(*x, text, *kopfeinheit)),
+                Zellwert::Streuend(x, art, text) if !mit_formel => {
+                    if let Some(a) = streuung.last_mut() {
+                        *a = Some(*art);
+                    }
+                    if let Some(n) = nennwerte.last_mut() {
+                        *n = Some(*x);
+                    }
+                    Ok(zahl_der_zelle(*x, text, *kopfeinheit))
+                }
                 Zellwert::Streuend(x, _, text) => {
                     lesbar = false;
                     sammler.melde(roh(
@@ -3442,6 +3462,10 @@ fn spalten_mit_formeln<'a>(
             }
         }
         if frei.iter().any(Option::is_some) {
+            if streuung.iter().any(Option::is_some) {
+                streuungen.push((*groesse, streuung));
+                nennwerte_spalten.push((*groesse, nennwerte));
+            }
             freigaben.push((*groesse, frei));
             inhalte.push((*groesse, crate::modell::Spalteninhalt::MitLuecken(formeln)));
         } else {
@@ -3461,6 +3485,11 @@ fn spalten_mit_formeln<'a>(
         Ok(()) => {
             for (groesse, streuung) in streuungen {
                 if let Err(fehler) = bauer.katalog_streuung(id, groesse, streuung) {
+                    return sammler.melde(roh(name, fehler));
+                }
+            }
+            for (groesse, nenn) in nennwerte_spalten {
+                if let Err(fehler) = bauer.katalog_nennwerte(id, groesse, nenn) {
                     return sammler.melde(roh(name, fehler));
                 }
             }

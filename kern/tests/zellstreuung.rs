@@ -177,3 +177,31 @@ fn range_markiert_zeilen_die_nur_am_nennwert_halten() {
     assert_eq!(sicher(""), [(true, Some(false)), (true, Some(true))]);
     assert_eq!(sicher("    fixed Klasse\n"), [(true, None), (true, None)]);
 }
+
+/// Eine Spalte darf streuende, freie und gesetzte Zellen mischen: Die gewählte streuende Zeile
+/// gibt dasselbe Band wie in einer Spalte nur aus Zahlen, die freien Zeilen sind frei.
+#[test]
+fn streuung_und_freie_zellen_teilen_eine_spalte() {
+    let gemischt = format!(
+        "{KOPF}variants Klasse: R_p [MPa] 0.., d [mm] 0..\n  \"8.8\": 640±40, 8\n  \"10.9\": 100..300, 10\n  \"12.9\": -, 12\n  \"4.6\": 240, 6\n"
+    );
+    let lesen = lies_modell_alles(&gemischt);
+    assert!(lesen.fehler.is_empty(), "{:?}", lesen.fehler);
+    let rein = band(&modell(["640±40", "900"]), |f, _| f).unwrap();
+    let mix = band(&gemischt, |f, _| f).unwrap();
+    assert!(
+        nahe(mix.0, rein.0) && nahe(mix.1, rein.1),
+        "{mix:?} {rein:?}"
+    );
+    let m = lies_modell(&gemischt).unwrap();
+    let r = m.groesse_id("R_p").unwrap();
+    assert!(m.zelle_frei(r, 1).is_some() && m.zelle_frei(r, 2).is_some());
+    assert!(m.zelle_frei(r, 0).is_none() && m.zelle_frei(r, 3).is_none());
+    // Der Text kommt unverändert zurück.
+    let neu = Quelltext::lies(&gemischt).formatiert().text;
+    assert!(neu.contains("640±40") && neu.contains("100..300"), "{neu}");
+    // Eine Formelzelle in derselben Spalte lehnt ± weiter ab.
+    let mit_formel =
+        format!("{KOPF}variants Klasse: R_p [MPa] 0.., d [mm] 0..\n  a: 640±40, 8\n  b: 2*d, 10\n");
+    assert!(!lies_modell_alles(&mit_formel).fehler.is_empty());
+}

@@ -454,6 +454,7 @@ impl Modell {
                     einheiten: k.einheiten,
                     streuungen: k.streuungen,
                     freigaben: k.freigaben,
+                    nennwerte: k.nennwerte,
                 })
                 .collect(),
             ketten: self

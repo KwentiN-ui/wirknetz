@@ -952,6 +952,9 @@ pub struct Katalog<E: Ebene = Modellebene> {
     /// Je Spalte, in welchen Zeilen die Zelle die Größe frei lässt (`-`, `12..40`,
     /// `from (1, 2)`) und mit welchen Grenzen; leer ohne freie Zelle.
     freigaben: Vec<Vec<Option<Freigabe>>>,
+    /// Je Spalte mit freien Zellen die Nennwerte ihrer streuenden Zellen (die Zelle selbst
+    /// ist dort ein Fall der Spalte, kein Wert); leer sonst.
+    nennwerte: Vec<Vec<Option<f64>>>,
 }
 
 /// Was eine freie Zelle der Größe in dieser Zeile lässt: Grenzen oder eine Reihe zulässiger
@@ -1006,6 +1009,12 @@ impl Streuart {
 }
 
 impl<E: Ebene> Katalog<E> {
+    /// Der Nennwert einer streuenden Zelle in einer Spalte mit freien Zellen.
+    #[must_use]
+    pub fn nennwert(&self, spalte: usize, zeile: usize) -> Option<f64> {
+        self.nennwerte.get(spalte)?.get(zeile).copied().flatten()
+    }
+
     /// Die Streuung der Zelle der Spalte `spalte` in Zeile `zeile`; `None` ohne.
     #[must_use]
     pub fn streuung(&self, spalte: usize, zeile: usize) -> Option<Streuart> {
@@ -2612,6 +2621,7 @@ impl ModellBauer {
                     einheiten: katalog.einheiten.clone(),
                     streuungen: katalog.streuungen.clone(),
                     freigaben: katalog.freigaben.clone(),
+                    nennwerte: katalog.nennwerte.clone(),
                 });
             }
         }
@@ -3205,6 +3215,7 @@ impl ModellBauer {
             einheiten,
             streuungen: Vec::new(),
             freigaben: Vec::new(),
+            nennwerte: Vec::new(),
         });
         Ok(())
     }
@@ -3295,10 +3306,11 @@ impl ModellBauer {
             .iter()
             .position(|(g, _)| *g == groesse)
             .ok_or(ModellFehler::FremdeKennung { groesse })?;
+        // Zahlen stehen in einer Zahlspalte oder, mit freien Zellen in der Spalte, als Fall.
         let zahlen = eintrag.spalten.get(spalte).is_some_and(|(_, block)| {
             matches!(
                 self.modell.block(*block).map(Block::inhalt),
-                Some(Inhalt::Katalogspalte { .. })
+                Some(Inhalt::Katalogspalte { .. } | Inhalt::Faelle(_))
             )
         });
         if !zahlen || streuung.len() != zeilen || !streuung.iter().all(ok) {
@@ -3312,6 +3324,32 @@ impl ModellBauer {
         katalog.streuungen.resize(katalog.spalten.len(), Vec::new());
         if let Some(platz) = katalog.streuungen.get_mut(spalte) {
             *platz = streuung;
+        }
+        Ok(())
+    }
+
+    /// Setzt die Nennwerte der streuenden Zellen einer Spalte mit freien Zellen (eine je Zeile,
+    /// in der Einheit der Spaltengröße); sie brauchen `Katalog::nennwert`.
+    pub(crate) fn katalog_nennwerte(
+        &mut self,
+        auswahl: AuswahlId,
+        groesse: GroesseId,
+        nennwerte: Vec<Option<f64>>,
+    ) -> Result<(), ModellFehler> {
+        let katalog = self
+            .modell
+            .kataloge
+            .iter_mut()
+            .find(|k| k.auswahl == auswahl)
+            .ok_or(ModellFehler::FremdeAuswahl { auswahl })?;
+        let spalte = katalog
+            .spalten
+            .iter()
+            .position(|(g, _)| *g == groesse)
+            .ok_or(ModellFehler::FremdeKennung { groesse })?;
+        katalog.nennwerte.resize(katalog.spalten.len(), Vec::new());
+        if let Some(platz) = katalog.nennwerte.get_mut(spalte) {
+            *platz = nennwerte;
         }
         Ok(())
     }
