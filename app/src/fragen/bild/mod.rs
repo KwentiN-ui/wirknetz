@@ -123,16 +123,6 @@ pub fn FragenMitte(antwort: Element) -> Element {
     rsx! {
         div { class: klasse, style: stil,
             onmounted: move |e| mitte_el.set(Some(e.data())),
-            onpointermove: move |e: Event<PointerData>| {
-                let Some(zg) = *zug.peek() else { return; };
-                let y = e.client_coordinates().y;
-                let neu = gezogen(zg.start_hoehe, zg.start_y, y, zg.gesamt);
-                if hoehe.peek().is_none_or(|h| (h - neu).abs() > 0.5) {
-                    hoehe.set(Some(neu));
-                }
-            },
-            onpointerup: move |_| zug.set(None),
-            onpointerleave: move |_| zug.set(None),
             div { class: "fragen-antwort", {antwort} }
             if an {
                 div {
@@ -147,11 +137,21 @@ pub fn FragenMitte(antwort: Element) -> Element {
                             let (Ok(m), Ok(b)) = (m.get_client_rect().await, b.get_client_rect().await) else {
                                 return;
                             };
-                            zug.set(Some(Zug {
+                            let zg = Zug {
                                 start_y,
                                 start_hoehe: b.height(),
                                 gesamt: m.height(),
-                            }));
+                            };
+                            zug.set(Some(zg));
+                            crate::zug::folge(
+                                move |_, y| {
+                                    let neu = gezogen(zg.start_hoehe, zg.start_y, y, zg.gesamt);
+                                    if hoehe.peek().is_none_or(|h| (h - neu).abs() > 0.5) {
+                                        hoehe.set(Some(neu));
+                                    }
+                                },
+                                move || zug.set(None),
+                            );
                         });
                     },
                     ondoubleclick: move |_| hoehe.set(None),

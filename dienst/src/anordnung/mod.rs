@@ -26,6 +26,7 @@
 //! Reihenfolge ist je Spalte und je Kanal begrenzt.
 
 mod fest;
+mod frei;
 mod hoehen;
 mod kanal;
 mod netzbild;

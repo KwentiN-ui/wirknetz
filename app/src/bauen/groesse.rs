@@ -338,16 +338,16 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
             if let Some(h) = hinweis { p { class: "rest", "{h}" } }
             if verlauf { super::rand::Randbedingungen { karte: karte.clone(), g: g.clone() } }
             if !ist_lauf {
-                div { class: "eigenschaft-feld",
+                div { class: "eigenschaft-feld formel",
                     title: t!("Kurz für einen gleichnamigen Block: quantity A [m^2] = Formel. Leer: keine Formel.", "Short for a block of the same name: quantity A [m^2] = formula. Empty: no formula."),
                     span { {t!("Formel", "Formula")} }
                     span { class: "formel-zeile",
                         span { class: "name", "{name}" } " = "
                         Formelfeld { wert: formel, stelle, los: formel_setzen, beim_verlassen: true, platzhalter: t!("z. B. pi*d^2/4", "e.g. pi*d^2/4").to_owned() }
-                        if hat_formel {
-                            button { r#type: "button", title: t!("Schreibt die Formel als eigenen Block block A: A = …; für Fälle, Stufen oder mehr", "Writes the formula as a block of its own block A: A = …; for cases, steps or more"),
-                                onclick: als_block, {t!("als Block", "as block")}
-                            }
+                    }
+                    if hat_formel {
+                        button { r#type: "button", class: "als-block", title: t!("Schreibt die Formel als eigenen Block block A: A = …; für Fälle, Stufen oder mehr", "Writes the formula as a block of its own block A: A = …; for cases, steps or more"),
+                            onclick: als_block, {t!("als Block", "as block")}
                         }
                     }
                 }
@@ -385,7 +385,7 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                 }
             }
             if !ist_lauf { GroesseImKatalog { karte: karte.clone(), name: name.clone() } }
-            div { class: "eigenschaft-feld nachweis-neu",
+            div { class: "eigenschaft-feld formel nachweis-neu",
                 span { {t!("Nachweis", "Check")} }
                 span { class: "formel-zeile",
                     span { class: "name", "{name}" } " ≤ "
