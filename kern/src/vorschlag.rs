@@ -332,6 +332,32 @@ impl Verzeichnis {
         None
     }
 
+    /// Ob die Zeile eine Folgezeile eines Blocks mit mehreren Zeilen ist: Die nächste Zeile
+    /// darüber, die weniger weit eingerückt ist als `einzug` Zeichen, ist `block Name:`
+    /// ohne Inhalt.
+    fn ist_gruppenzeile(&self, zeile: usize, einzug: usize) -> bool {
+        if einzug == 0 {
+            return false;
+        }
+        for nummer in (1..zeile).rev() {
+            let Some(roh) = self.zeile(nummer) else {
+                return false;
+            };
+            let z = Zeile::neu(nummer, roh);
+            if z.inhalt.is_empty() {
+                continue;
+            }
+            if roh.chars().take_while(|c| c.is_whitespace()).count() >= einzug {
+                continue;
+            }
+            return z.wort == "block"
+                && z.rest
+                    .split_once(':')
+                    .is_some_and(|(n, r)| !n.trim().is_empty() && r.trim().is_empty());
+        }
+        false
+    }
+
     /// Ob die Größe des Eintrags ein Anschluss ist (`port` am Anfang ihrer Zeile).
     fn ist_anschluss(&self, eintrag: &Eintrag) -> bool {
         self.zeile_des_eintrags(eintrag)
@@ -1200,7 +1226,12 @@ impl Verzeichnis {
                 };
             }
         }
-        if davor.trim().is_empty() {
+        // Die Zeile eines Blocks mit mehreren Zeilen: `Name: Inhalt` oder nur der Inhalt.
+        let gruppenzeile = self.ist_gruppenzeile(
+            ort.zeile,
+            vor.chars().take_while(|c| c.is_whitespace()).count(),
+        );
+        if davor.trim().is_empty() && !gruppenzeile {
             if pfad.is_some() || in_text {
                 return nichts;
             }
@@ -1259,6 +1290,18 @@ impl Verzeichnis {
             }
             mit(liste)
         };
+        if gruppenzeile && !in_text {
+            let nach = crate::zeilenname::teile_einmal(davor, ':').map_or(davor, |(_, n)| n);
+            let mut v = formel(Vorschlagsort::Formel);
+            if nach.trim().is_empty() && pfad.is_none() {
+                v.liste.extend(
+                    ["depends", "balance", "scaling"]
+                        .iter()
+                        .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w)),
+                );
+            }
+            return v;
+        }
         // Eine Zeile unter einem Kopf.
         if let Some((art, kopfzeile)) = kopf
             && art.nimmt(wort)

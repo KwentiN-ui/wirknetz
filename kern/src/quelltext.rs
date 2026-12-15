@@ -76,6 +76,7 @@ mod ebene;
 mod entwurf;
 mod formel;
 mod frage;
+mod gruppe;
 mod katalog;
 mod metadaten;
 mod punkte;
@@ -421,6 +422,23 @@ pub enum Aenderungsfehler {
         /// Die Zeile.
         zeile: String,
     },
+    /// Das Element an diesem Platz ist kein Block mit mehreren Zeilen
+    /// ([`crate::gruppe`]), oder er hat keine Zeile mit dieser Nummer.
+    KeineGruppenzeile {
+        /// Name der Gruppe; leer, wenn dort keine Gruppe steht.
+        gruppe: String,
+        /// Die Nummer der Zeile, ab 0.
+        nummer: usize,
+    },
+    /// Der Inhalt einer Zeile eines Blocks ist leer.
+    LeereGruppenzeile,
+    /// Dieses Element lässt sich nicht in einen Block mit mehreren Zeilen zusammenfassen:
+    /// `cases`, `steps`, `curve`, die Kurzform `quantity A = Formel` und alles, was kein
+    /// einzelner Block ist.
+    NichtZusammenfassbar {
+        /// Name des Elements.
+        name: String,
+    },
     /// Größe oder Block lassen sich nicht zwischen der Kurzform `quantity A [m^2] =
     /// Formel` und dem Block `block A: A = Formel` umwandeln.
     NichtUmwandelbar {
@@ -712,6 +730,26 @@ impl fmt::Display for Aenderungsfehler {
                     "\"{auswahl}\" has no row \"{zeile}\""
                 )
             }
+            Self::KeineGruppenzeile { gruppe, nummer } if gruppe.is_empty() => schreibe!(
+                f,
+                "hier steht kein Block mit mehreren Zeilen (Zeile {nummer})",
+                "there is no block with several lines here (line {nummer})"
+            ),
+            Self::KeineGruppenzeile { gruppe, nummer } => schreibe!(
+                f,
+                "der Block \"{gruppe}\" hat keine Zeile {nummer}",
+                "the block \"{gruppe}\" has no line {nummer}"
+            ),
+            Self::LeereGruppenzeile => schreibe!(
+                f,
+                "der Inhalt der Zeile ist leer",
+                "the content of the line is empty"
+            ),
+            Self::NichtZusammenfassbar { name } => schreibe!(
+                f,
+                "\"{name}\" lässt sich nicht in einen Block mit mehreren Zeilen fassen",
+                "\"{name}\" cannot be put into a block with several lines"
+            ),
             Self::NichtUmwandelbar { name } => {
                 schreibe!(
                     f,

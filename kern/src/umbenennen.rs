@@ -231,7 +231,11 @@ fn vergeben(v: &Verzeichnis, nummer: usize, eintrag: &Eintrag, neu: &str) -> Opt
         Info::Zeile { gruppe, .. } => v
             .eintraege
             .get(*gruppe)
-            .and_then(|g| bereich.bloecke.get(&format!("{}: {neu}", gefaltet(&g.name))))
+            .and_then(|g| {
+                bereich
+                    .bloecke
+                    .get(&format!("{}: {neu}", gefaltet(&g.name)))
+            })
             .copied(),
         Info::Wert { auswahl } => v.wert_von(*auswahl, neu),
         // Vergeben in der gelesenen Datei oder in der des Bausteins.
