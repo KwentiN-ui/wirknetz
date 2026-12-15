@@ -563,7 +563,24 @@ impl<E: Ebene> Modell<E> {
                 let fall = faelle.faelle().iter().find(|f| {
                     matches!(f.bedingung(), Bedingung::Wenn { ist, .. }
                         if ist.iter().any(|w| w.zeile == nummer))
-                })?;
+                });
+                // Ohne Fall lässt die Zelle die Größe frei: `-`, Grenzen oder Reihe.
+                let Some(fall) = fall else {
+                    let f = katalog.freigabe(spalte, nummer)?;
+                    let in_kopf = |w: f64| zahl(umrechnung.map_or(w, |u| u.wert(w)));
+                    return Some(if !f.reihe.is_empty() {
+                        let liste: Vec<String> = f.reihe.iter().map(|w| in_kopf(*w)).collect();
+                        format!("from ({})", liste.join(", "))
+                    } else if f.von.is_none() && f.bis.is_none() {
+                        "-".to_owned()
+                    } else {
+                        format!(
+                            "{}..{}",
+                            f.von.map(in_kopf).unwrap_or_default(),
+                            f.bis.map(in_kopf).unwrap_or_default()
+                        )
+                    });
+                };
                 // Eine Zahl in der Einheit des Kopfs steht ohne sie da.
                 Some(match (fall.rechts(), kopfeinheit) {
                     (

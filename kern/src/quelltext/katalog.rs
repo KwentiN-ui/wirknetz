@@ -304,7 +304,7 @@ fn ist_zelle(wert: &str) -> bool {
     if wert.is_empty() || wert.contains([',', '#', '\n', '\r']) {
         return false;
     }
-    if ist_wert(wert) || ist_streuende_zahl(wert) {
+    if ist_wert(wert) || ist_streuende_zahl(wert) || ist_freie_zelle(wert) {
         return true;
     }
     // Eine Formel: Jeder Name gilt als Größe; Funktionen der Werkzeuge (`area(Rohr)`)
@@ -329,6 +329,27 @@ fn ist_streuende_zahl(wert: &str) -> bool {
     let (rechts, links) = (rechts.trim(), links.trim());
     let zahl = rechts.strip_suffix('%').map_or(rechts, str::trim);
     ist_wert(links) && ist_wert(zahl.trim_start_matches('-'))
+}
+
+/// Eine freie Zelle: `-`, ein Bereich `12..40`, `12..`, `..40` oder eine Reihe `from (1, 2)`.
+fn ist_freie_zelle(wert: &str) -> bool {
+    let w = wert.trim();
+    if w == "-" {
+        return true;
+    }
+    if let Some(liste) = w.strip_prefix("from").map(str::trim) {
+        let innen = liste
+            .strip_prefix('(')
+            .and_then(|l| l.strip_suffix(')'))
+            .unwrap_or(liste);
+        return !innen.is_empty() && innen.split(',').all(|z| ist_wert(z.trim()));
+    }
+    w.split_once("..").is_some_and(|(von, bis)| {
+        let (von, bis) = (von.trim(), bis.trim());
+        (!von.is_empty() || !bis.is_empty())
+            && (von.is_empty() || ist_wert(von))
+            && (bis.is_empty() || ist_wert(bis))
+    })
 }
 
 /// Zahl der Zeichen von `text` zwischen zwei Bytes.

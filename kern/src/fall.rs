@@ -435,12 +435,24 @@ impl<E: Ebene> Stufentabelle<E> {
 /// Fall, `else` höchstens als letzten, und jede Bedingung `if` mit mindestens einem
 /// Vergleich oder einer Wahl.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::struct_field_names, reason = "die Fälle der Fälle")]
 pub struct Faelle<E: Ebene = Modellebene> {
     faelle: Vec<Fall<E>>,
     stufen: Option<Stufentabelle<E>>,
+    /// Eine Spalte einer Variantentabelle mit freien Zellen: Eine Zeile ohne Fall lässt die
+    /// Größe frei, der Block gilt dort nicht (statt `kein Fall trifft zu`).
+    luecken: bool,
 }
 
 impl<E: Ebene> Faelle<E> {
+    /// Dieselben Fälle für eine Spalte mit freien Zellen: Eine Zeile ohne Fall lässt die
+    /// Größe frei.
+    #[must_use]
+    pub(crate) fn mit_luecken(mut self) -> Self {
+        self.luecken = true;
+        self
+    }
+
     /// Prüft die Fälle.
     ///
     /// # Errors
@@ -465,6 +477,7 @@ impl<E: Ebene> Faelle<E> {
         Ok(Self {
             faelle,
             stufen: None,
+            luecken: false,
         })
     }
 
@@ -654,6 +667,10 @@ impl<E: Ebene> Faelle<E> {
                 break;
             }
         }
+        // Eine Zeile ohne Fall lässt bei einer Spalte mit freien Zellen die Größe frei.
+        if moegliche.is_empty() && self.luecken {
+            return Some(moegliche);
+        }
         // Kann kein Fall gelten, bleibt der Block, wie er ist: Das Rechnen sagt dann, dass
         // kein Fall zutrifft.
         (!moegliche.is_empty() && moegliche.len() < self.faelle.len()).then_some(moegliche)
@@ -735,7 +752,11 @@ impl<E: Ebene> Faelle<E> {
             Some(t) => Some(t.umbenannt(neu, wahl)?),
             None => None,
         };
-        Some(Faelle { faelle, stufen })
+        Some(Faelle {
+            faelle,
+            stufen,
+            luecken: self.luecken,
+        })
     }
 }
 

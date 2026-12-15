@@ -487,6 +487,15 @@ unter `uncertain` in der Frage geht vor. `fixed Werkstoff` (der Name der Tabelle
 Streuung der Tabelle ab: Die Frage rechnet mit den Nennwerten. `±` hinter einer Formel und
 eine streuende Zelle in einer Spalte mit Formeln sind Fehler mit Korrektur.
 
+**Freie Zellen.** Eine Zelle darf die Größe in ihrer Zeile frei lassen: `-` (frei, wie der
+Kopf es erklärt), Grenzen `12..40`, `12..`, `..40` oder eine Reihe `from (1, 1.5, 2)`; die
+Zahlen in der Einheit der Zelle, sonst des Kopfs. In dieser Zeile ist die Größe eine
+gewöhnliche Größe (bekannt, gesucht, im Punkt mit einem Wert); in den anderen Zeilen setzt die
+Zelle sie, und ein Wert dafür ist doppelt festgelegt. Ein Bereich oder eine Reihe im Kopf
+(`m [mm] from (1, 1.5, 2)`, `z [1] integer 1..100`) gilt für alle Zeilen; ein Komma in einer
+Liste steht dort in Klammern. Was eine Zelle sein darf, nennt die Meldung zu einer Zelle, die
+nichts davon ist.
+
 **Spaltengrößen gehören der Tabelle.** Nur die Zeile wird von außen gewählt; die Werte der
 Spalten folgen aus ihr und sind nicht einzeln setzbar:
 

@@ -949,6 +949,39 @@ pub struct Katalog<E: Ebene = Modellebene> {
     einheiten: Vec<Option<Arc<str>>>,
     /// Je Spalte die Streuung ihrer Zellen (`210±5`), eine je Zeile; leer ohne Streuung.
     streuungen: Vec<Vec<Option<Streuart>>>,
+    /// Je Spalte, in welchen Zeilen die Zelle die Größe frei lässt (`-`, `12..40`,
+    /// `from (1, 2)`) und mit welchen Grenzen; leer ohne freie Zelle.
+    freigaben: Vec<Vec<Option<Freigabe>>>,
+}
+
+/// Was eine freie Zelle der Größe in dieser Zeile lässt: Grenzen oder eine Reihe zulässiger
+/// Werte, in der Einheit der Spaltengröße. Leer (`-`) heißt: die Größe ist frei, wie ihr Kopf
+/// es erklärt.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Freigabe {
+    /// Untere Grenze, wenn die Zelle eine nennt.
+    pub von: Option<f64>,
+    /// Obere Grenze, wenn die Zelle eine nennt.
+    pub bis: Option<f64>,
+    /// Die zulässigen Werte einer Reihe `from (…)`; leer ohne Reihe.
+    pub reihe: Vec<f64>,
+}
+
+impl Freigabe {
+    /// Ob die Zelle nichts einschränkt (`-`).
+    #[must_use]
+    pub fn ist_leer(&self) -> bool {
+        self.von.is_none() && self.bis.is_none() && self.reihe.is_empty()
+    }
+
+    /// Ob `wert` in den Grenzen und, mit Reihe, in ihr liegt.
+    #[must_use]
+    pub fn laesst(&self, wert: f64) -> bool {
+        let eps = 1e-9 * wert.abs().max(1.0);
+        self.von.is_none_or(|v| wert >= v - eps)
+            && self.bis.is_none_or(|b| wert <= b + eps)
+            && (self.reihe.is_empty() || self.reihe.iter().any(|r| (r - wert).abs() <= eps))
+    }
 }
 
 /// Die Streuung einer Zelle einer Zahlspalte: `210±5` oder `210±2%`. Die Abweichung steht
@@ -977,6 +1010,13 @@ impl<E: Ebene> Katalog<E> {
     #[must_use]
     pub fn streuung(&self, spalte: usize, zeile: usize) -> Option<Streuart> {
         self.streuungen.get(spalte)?.get(zeile).copied().flatten()
+    }
+
+    /// Was die freie Zelle der Spalte `spalte` in Zeile `zeile` der Größe lässt; `None`, wenn
+    /// die Zelle die Größe setzt.
+    #[must_use]
+    pub fn freigabe(&self, spalte: usize, zeile: usize) -> Option<&Freigabe> {
+        self.freigaben.get(spalte)?.get(zeile)?.as_ref()
     }
 
     /// Die Spanne `wert ± Abweichung` der Zelle in Zeile `zeile` der Spalte der Größe
@@ -1032,6 +1072,9 @@ pub enum Spalteninhalt {
     Werte(Vec<f64>),
     /// Formeln über Größen des Modells (eine Zahl ist auch eine Formel).
     Formeln(Vec<Ausdruck>),
+    /// Formeln, Zahlen und freie Zellen: Eine Zeile ohne Formel (`None`) lässt die Größe frei;
+    /// für sie gilt kein Fall, die Größe ist dort eine gewöhnliche Größe.
+    MitLuecken(Vec<Option<Ausdruck>>),
 }
 
 impl Spalteninhalt {
@@ -1041,6 +1084,7 @@ impl Spalteninhalt {
         match self {
             Self::Werte(w) => w.len(),
             Self::Formeln(f) => f.len(),
+            Self::MitLuecken(f) => f.len(),
         }
     }
 
@@ -2567,6 +2611,7 @@ impl ModellBauer {
                     spalten,
                     einheiten: katalog.einheiten.clone(),
                     streuungen: katalog.streuungen.clone(),
+                    freigaben: katalog.freigaben.clone(),
                 });
             }
         }
@@ -3108,12 +3153,22 @@ impl ModellBauer {
                     None,
                     false,
                 )?,
-                Spalteninhalt::Formeln(formeln) => {
+                inhalt @ (Spalteninhalt::Formeln(_) | Spalteninhalt::MitLuecken(_)) => {
+                    let mit_luecken = matches!(&inhalt, Spalteninhalt::MitLuecken(f)
+                        if f.iter().any(Option::is_none));
+                    let formeln: Vec<Option<Ausdruck>> = match inhalt {
+                        Spalteninhalt::Formeln(f) => f.into_iter().map(Some).collect(),
+                        Spalteninhalt::MitLuecken(f) => f,
+                        Spalteninhalt::Werte(_) => Vec::new(),
+                    };
                     let faelle = formeln
                         .into_iter()
                         .zip(zeilen.iter())
                         .enumerate()
-                        .map(|(zeile, (formel, zeilenname))| {
+                        .filter_map(|(zeile, (formel, zeilenname))| {
+                            Some((zeile, formel?, zeilenname))
+                        })
+                        .map(|(zeile, formel, zeilenname)| {
                             crate::fall::Fall::neu(
                                 format!(
                                     "if {katalog} is {}",
@@ -3132,6 +3187,11 @@ impl ModellBauer {
                         Faelle::neu(faelle).map_err(|_| ModellFehler::AuswahlOhneZeile {
                             name: katalog.clone(),
                         })?;
+                    let faelle = if mit_luecken {
+                        faelle.mit_luecken()
+                    } else {
+                        faelle
+                    };
                     self.block_geprueft(name, Inhalt::Faelle(faelle))?
                 }
             };
@@ -3144,7 +3204,57 @@ impl ModellBauer {
             spalten: eintraege,
             einheiten,
             streuungen: Vec::new(),
+            freigaben: Vec::new(),
         });
+        Ok(())
+    }
+
+    /// Setzt, was die freien Zellen der Spalte `groesse` der Tabelle `auswahl` der Größe
+    /// lassen, eine Angabe je Zeile (`None`: die Zelle setzt die Größe).
+    ///
+    /// # Errors
+    /// [`ModellFehler`] für eine fremde Auswahl oder Größe, eine falsche Zeilenzahl, eine
+    /// Grenze, die nicht endlich ist, oder `von > bis`.
+    pub fn katalog_freigaben(
+        &mut self,
+        auswahl: AuswahlId,
+        groesse: GroesseId,
+        freigaben: Vec<Option<Freigabe>>,
+    ) -> Result<(), ModellFehler> {
+        let nummer = self
+            .modell
+            .kataloge
+            .iter()
+            .position(|k| k.auswahl == auswahl)
+            .ok_or(ModellFehler::FremdeAuswahl { auswahl })?;
+        let zeilen = self
+            .modell
+            .auswahlen
+            .get(auswahl)
+            .map_or(0, |a| a.zeilen.len());
+        let endlich = |f: &Freigabe| {
+            f.von.is_none_or(f64::is_finite)
+                && f.bis.is_none_or(f64::is_finite)
+                && f.reihe.iter().all(|r| r.is_finite())
+                && f.von.zip(f.bis).is_none_or(|(v, b)| v <= b)
+        };
+        if freigaben.len() != zeilen || !freigaben.iter().flatten().all(endlich) {
+            return Err(ModellFehler::NichtEndlich);
+        }
+        let katalog = self
+            .modell
+            .kataloge
+            .get_mut(nummer)
+            .ok_or(ModellFehler::FremdeAuswahl { auswahl })?;
+        let spalte = katalog
+            .spalten
+            .iter()
+            .position(|(g, _)| *g == groesse)
+            .ok_or(ModellFehler::FremdeKennung { groesse })?;
+        katalog.freigaben.resize(katalog.spalten.len(), Vec::new());
+        if let Some(platz) = katalog.freigaben.get_mut(spalte) {
+            *platz = freigaben;
+        }
         Ok(())
     }
 
@@ -4278,6 +4388,19 @@ impl<E: Ebene> Modell<E> {
             }
             _ => None,
         }
+    }
+
+    /// Was die Zelle der Spalte `groesse` in der Zeile `zeile` der Größe lässt, wenn sie sie
+    /// frei lässt (`-`, Grenzen, Reihe); `None`, wenn die Zelle die Größe setzt oder die
+    /// Größe keine Spalte ist.
+    #[must_use]
+    pub fn zelle_frei(&self, groesse: GroesseId<E>, zeile: usize) -> Option<&Freigabe> {
+        let katalog = self
+            .kataloge
+            .iter()
+            .find(|k| k.spalten.iter().any(|(g, _)| *g == groesse))?;
+        let spalte = katalog.spalten.iter().position(|(g, _)| *g == groesse)?;
+        katalog.freigabe(spalte, zeile)
     }
 
     /// Die Tabelle, deren Skizzenplatz die Formel der Größe in Fälle je Zeile aufgelöst hat
