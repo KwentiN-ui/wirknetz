@@ -740,7 +740,13 @@ impl Bestand {
             inhalt,
             ergebnisse,
             meldungen,
-            bindungen: bindungen(modell, eintrag, &belegung),
+            // Ohne Wertquelle gibt es keine Werte; was die Zeichnung für freie Größen misst,
+            // ist nur der Startwert des Lösers.
+            bindungen: if anfrage.werte == Wertquelle::Zeichnung {
+                bindungen(modell, eintrag, &Belegung::neu())
+            } else {
+                bindungen(modell, eintrag, &belegung)
+            },
             frei: eintrag.freiheit(modell).frei,
             fragen: modell.fragen().iter().map(|f| f.name().to_owned()).collect(),
             punkte: modell.punkte().iter().map(|p| p.name().to_owned()).collect(),
