@@ -1105,10 +1105,35 @@ fn mitte(k: &protokoll::Ebenenknoten) -> (f64, f64) {
     )
 }
 
+/// Keine Linie läuft durch das Innere eines Kastens (6 Einheiten Toleranz am Rand: Die
+/// Linien eines Blocks enden an seiner Form, 5 Einheiten im Kasten).
+fn keine_linie_durch_kasten(l: &Ebenenlage) {
+    for v in &l.verbindungen {
+        for paar in v.weg.windows(2) {
+            let [a, b] = paar else { continue };
+            let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
+            let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
+            for k in &l.knoten {
+                let k = k.kasten;
+                assert!(
+                    !(x0 < k.x + k.breite - 6.0
+                        && x1 > k.x + 6.0
+                        && y0 < k.y + k.hoehe - 6.0
+                        && y1 > k.y + 6.0),
+                    "Linie {:?} läuft durch Kasten {k:?}",
+                    v.weg
+                );
+            }
+        }
+    }
+}
+
 /// Anforderung 1: Ein Knoten mit `@` steht genau dort, mit der Mitte.
 #[test]
 fn anforderung_1_knoten_mit_at_steht_genau_dort() {
     let l = oberste(&mit_plaetzen(KRAN, &[("Q", 700, 500), ("h", 30, 900)]));
+    rechtwinklig(&l);
+    keine_linie_durch_kasten(&l);
     for (name, x, y) in [("Q", 700.0, 500.0), ("h", 30.0, 900.0)] {
         let k = knoten_namens(&l, name);
         assert!(k.platz_fest);
@@ -1247,6 +1272,7 @@ fn alle_fest_gibt_rechtwinklige_linien() {
         assert!(k.platz_fest, "{:?} ist nicht fest", k.element);
     }
     rechtwinklig(&l);
+    keine_linie_durch_kasten(&l);
 }
 
 /// `rotate` an einem Teil mit Symbol gilt vor der Wahl der Anordnung: Das Symbol hat diese
@@ -1282,12 +1308,17 @@ fn ebene_mit_300_knoten_ist_schnell_gelegt() {
     for i in 0..150 {
         writeln!(text, "quantity x{i} [m] 0..").unwrap();
         if i > 0 {
-            writeln!(text, "block b{i}: x{i} = 2*x{}", i - 1).unwrap();
+            writeln!(text, "block b{i}: x{i} = 2*x{}", (i - 1) / 2).unwrap();
         }
     }
-    let namen: Vec<(String, i64, i64)> = (0..150_i64)
-        .map(|i| (format!("x{i}"), (i % 15) * 200, (i / 15) * 100))
-        .collect();
+    // Größen und Blöcke je Zeile eines Gitters; gemischt: jede zweite Stelle fest.
+    let mut namen: Vec<(String, i64, i64)> = Vec::new();
+    for i in 0..150_i64 {
+        namen.push((format!("x{i}"), (i % 15) * 200, (i / 15) * 160));
+        if i > 0 {
+            namen.push((format!("b{i}"), (i % 15) * 200 + 100, (i / 15) * 160 + 80));
+        }
+    }
     let mut halb: Vec<(&str, i64, i64)> = Vec::new();
     let mut ganz: Vec<(&str, i64, i64)> = Vec::new();
     for (i, (n, x, y)) in namen.iter().enumerate() {
@@ -1306,6 +1337,103 @@ fn ebene_mit_300_knoten_ist_schnell_gelegt() {
         let dauer = start.elapsed();
         eprintln!("300 Knoten, {art}: {dauer:?}");
         assert!(l.knoten.len() >= 299);
+        keine_linie_durch_kasten(&l);
+        rechtwinklig(&l);
         assert!(dauer < Duration::from_secs(2), "{art}: {dauer:?}");
     }
+}
+
+/// Teil 2: Dreht eine Größe, wandern die Seiten, an denen ihre Linien ansetzen: Bei 90°
+/// enden sie oben oder unten statt links oder rechts; rechtwinklig, keine durch einen Kasten.
+#[test]
+fn drehung_einer_groesse_dreht_die_leitungsseiten() {
+    let text = KRAN.replace(
+        "quantity Q      [kg] 0..       \"Nutzlast\"",
+        "quantity Q      [kg] 0..       \"Nutzlast\"  {rotate: 90}",
+    );
+    let l = oberste(&text);
+    rechtwinklig(&l);
+    keine_linie_durch_kasten(&l);
+    let q = knoten_namens(&l, "Q");
+    let qnr = l
+        .knoten
+        .iter()
+        .position(|k| k.element == q.element)
+        .unwrap();
+    let k = q.kasten;
+    let mut gefunden = 0;
+    for v in &l.verbindungen {
+        let weg = if v.a.stelle() == qnr {
+            v.weg.first()
+        } else if v.b.stelle() == qnr {
+            v.weg.last()
+        } else {
+            None
+        };
+        if let Some(p) = weg {
+            gefunden += 1;
+            let oben_unten = (p.y - k.y).abs() < 0.5 || (p.y - (k.y + k.hoehe)).abs() < 0.5;
+            assert!(oben_unten, "Linie endet nicht oben oder unten: {p:?} {k:?}");
+        }
+    }
+    assert!(gefunden > 0);
+}
+
+/// Alle Knoten auf ihrem automatischen, aufs 10er-Raster gerundeten Platz festgehalten (was
+/// „Alle festhalten“ schreibt): Kein Kasten überdeckt dann einen anderen, und keiner
+/// bewegt sich um mehr als 5 Einheiten je Achse.
+#[test]
+fn alle_festhalten_aufs_raster_gerundet_ueberdeckt_nichts() {
+    let auto = oberste(KRAN);
+    let mut plaetze: Vec<(String, i64, i64)> = Vec::new();
+    for k in &auto.knoten {
+        let name = match &k.element {
+            Ebenenelement::Groesse(g) => g.name.als_str().to_owned(),
+            Ebenenelement::Block(b) => b.name.name().als_str().to_owned(),
+            _ => continue,
+        };
+        let (x, y) = mitte(k);
+        #[expect(clippy::cast_possible_truncation, reason = "Test mit kleinen Zahlen")]
+        plaetze.push((
+            name,
+            (x / 10.0).round() as i64 * 10,
+            (y / 10.0).round() as i64 * 10,
+        ));
+    }
+    let refs: Vec<(&str, i64, i64)> = plaetze
+        .iter()
+        .map(|(n, x, y)| (n.as_str(), *x, *y))
+        .collect();
+    let gehalten = oberste(&mit_plaetzen(KRAN, &refs));
+    ohne_ueberdeckung(&gehalten);
+    for k in &auto.knoten {
+        let n = gehalten
+            .knoten
+            .iter()
+            .find(|n| n.element == k.element)
+            .unwrap();
+        assert!(
+            (n.kasten.x - k.kasten.x).abs() <= 5.0 && (n.kasten.y - k.kasten.y).abs() <= 5.0,
+            "{:?}: {:?} -> {:?}",
+            k.element,
+            k.kasten,
+            n.kasten
+        );
+    }
+}
+
+/// Gemischt, mit weit entfernten festen Knoten: keine Linie läuft durch einen Kasten, jede
+/// ist rechtwinklig.
+#[test]
+fn gemischt_mit_weit_entfernten_festen_keine_linie_durch_kasten() {
+    let l = oberste(&mit_plaetzen(
+        KRAN,
+        &[
+            ("Q", 6000, 300),
+            ("h", -2000, 900),
+            ("Kopftraegermasse", 3000, -1500),
+        ],
+    ));
+    rechtwinklig(&l);
+    keine_linie_durch_kasten(&l);
 }

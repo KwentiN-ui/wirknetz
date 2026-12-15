@@ -12,14 +12,17 @@
 //! 4. Jede Linie, deren Ende sich bewegt hat, bekommt einen rechtwinkligen Weg zwischen
 //!    den Plätzen, die sie hat.
 
+use std::collections::BTreeMap;
+
 use protokoll::{Drehung, Kasten, Platzlage, Wegpunkt};
 
-use super::{Anordnung, Ende, Form, Kante, Knoten, RAND};
+use super::frei::{Auftrag, Gitter, RASTER as RASTER_FEIN, Seite, aussenweg, frei_von_kaesten};
+use super::{Anordnung, Ende, Form, Kante, Knoten, Knotenpunkt, RAND};
 
 /// Raster der Ausweichplätze.
 const RASTER: f64 = 10.0;
 /// Abstand, den zwei Kästen mindestens haben.
-const LUFT: f64 = 10.0;
+const LUFT: f64 = 30.0;
 /// Wie viele Ringe (Rasterschritte) das Ausweichen höchstens sucht.
 const RINGE: i32 = 400;
 
@@ -31,9 +34,13 @@ pub(super) fn wende_an(knoten: &[Knoten], kanten: &[Kante], mut a: Anordnung) ->
     let fest = setze_fest(knoten, &mut a);
     weiche_aus(&fest, &mut a);
     let bewegt: Vec<bool> = (0..knoten.len())
-        .map(|i| a.kaesten.get(i) != vorher.get(i) || a.plaetze.get(i) != plaetze_vorher.get(i))
+        .map(|i| {
+            a.kaesten.get(i) != vorher.get(i)
+                || a.plaetze.get(i) != plaetze_vorher.get(i)
+                || knoten.get(i).is_some_and(seiten_drehen)
+        })
         .collect();
-    lege_linien(kanten, &bewegt, &vorher, &mut a);
+    lege_linien(knoten, kanten, &bewegt, &vorher, &mut a);
     for k in &a.kaesten {
         a.breite = a.breite.max(k.x + k.breite + RAND);
         a.hoehe = a.hoehe.max(k.y + k.hoehe + RAND);
@@ -119,9 +126,20 @@ fn weiche_aus(fest: &[bool], a: &mut Anordnung) {
     }
 }
 
-/// Linien (Schritt 4): Jede Linie, deren Ende sich bewegt hat, läuft rechtwinklig zwischen den Plätzen, die
-/// sie hat. Knotenpunkte bleiben nur dort, wo ein unveränderter Weg noch durch sie läuft.
-fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Anordnung) {
+/// Linien (Schritt 4): Jede Linie, deren Ende sich bewegt hat, wird frei im Raster verlegt
+/// ([`super::frei`]): nicht durch Kästen, wenige Knicke, gemeinsame Stämme je Netz mit
+/// Knotenpunkten. Unveränderte Linien und ihre Knotenpunkte bleiben.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Aufträge sammeln, legen und Knotenpunkte ablesen in einem Durchgang"
+)]
+fn lege_linien(
+    knoten: &[Knoten],
+    kanten: &[Kante],
+    bewegt: &[bool],
+    vorher: &[Kasten],
+    a: &mut Anordnung,
+) {
     let ende = |a: &Anordnung, e: Ende, alt: Wegpunkt| {
         let (Some(k), Some(vk)) = (a.kaesten.get(e.knoten), vorher.get(e.knoten)) else {
             return alt;
@@ -129,13 +147,22 @@ fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Ano
         if let Some(p) = e.platz.and_then(|p| a.plaetze.get(e.knoten)?.get(p)) {
             return Wegpunkt { x: p.x, y: p.y };
         }
-        Wegpunkt {
+        let p = Wegpunkt {
             x: alt.x + k.x - vk.x,
             y: alt.y + k.y - vk.y,
+        };
+        match knoten
+            .get(e.knoten)
+            .and_then(|n| n.drehung.filter(|_| seiten_drehen(n)))
+        {
+            Some(d) => drehe_stift(k, p, d),
+            None => p,
         }
     };
     let ist_bewegt = |i: usize| bewegt.get(i).copied().unwrap_or(false);
-    let mut umgelegt = vec![false; kanten.len()];
+    // Aufträge in der Reihenfolge der Verbindungen.
+    let mut auftraege: Vec<(usize, Auftrag)> = Vec::new();
+    let mut netze: BTreeMap<(usize, u8), usize> = BTreeMap::new();
     for (i, k) in kanten.iter().enumerate() {
         if k.a.knoten == k.b.knoten || !(ist_bewegt(k.a.knoten) || ist_bewegt(k.b.knoten)) {
             continue;
@@ -147,13 +174,85 @@ fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Ano
             continue;
         };
         let (p0, p1) = (ende(a, k.a, erster), ende(a, k.b, letzter));
-        if let Some(w) = a.wege.get_mut(i) {
-            *w = rechtwinklig(p0, p1);
+        let seite = |e: Ende, p: Wegpunkt| {
+            a.kaesten
+                .get(e.knoten)
+                .map_or(Seite::Rechts, |kst| Seite::von(kst, p))
+        };
+        let (s0, s1) = (seite(k.a, p0), seite(k.b, p1));
+        // Das Netz: alle Linien an demselben geteilten Stift.
+        let schluessel = if k.a.geteilt {
+            Some((k.a.knoten, s0))
+        } else if k.b.geteilt {
+            Some((k.b.knoten, s1))
+        } else {
+            None
+        };
+        let neu_nr = netze.len();
+        let netz = match schluessel {
+            Some((n, s)) => *netze.entry((n, s as u8)).or_insert(neu_nr),
+            None => *netze.entry((usize::MAX - i, 0)).or_insert(neu_nr),
+        };
+        auftraege.push((
+            i,
+            Auftrag {
+                von: (p0, s0),
+                nach: (p1, s1),
+                netz,
+                uebergabe: k.uebergabe,
+            },
+        ));
+    }
+    let punkte: Vec<Wegpunkt> = auftraege
+        .iter()
+        .flat_map(|(_, t)| [t.von.0, t.nach.0])
+        .collect();
+    let mut gitter = Gitter::neu(&a.kaesten, &punkte, RASTER_FEIN);
+    let mut grob = Gitter::neu(&a.kaesten, &punkte, RASTER_FEIN * 2.0);
+    let mut weit: Option<Gitter> = None;
+    let mut gelegt = Vec::new();
+    let mut umgelegt = vec![false; kanten.len()];
+    for (i, t) in &auftraege {
+        // Erst fein im Fenster, dann grob über das ganze Bild, dann fein über das ganze Bild,
+        // dann außen herum; jeder Weg muss frei von Kästen sein.
+        let fein = gitter
+            .lege(t)
+            .filter(|g| frei_von_kaesten(&g.weg, &a.kaesten));
+        let weg = if let Some(g) = fein {
+            let w = g.weg.clone();
+            gelegt.push((t.netz, t.uebergabe, g));
+            w
+        } else if let Some(w) = grob
+            .lege(t)
+            .map(|g| g.weg)
+            .filter(|w| frei_von_kaesten(w, &a.kaesten))
+        {
+            w
+        } else if let Some(w) = weit
+            .get_or_insert_with(|| {
+                let mut g = Gitter::neu(&a.kaesten, &punkte, RASTER_FEIN);
+                g.weite_suche();
+                g
+            })
+            .lege(t)
+            .map(|g| g.weg)
+            .filter(|w| frei_von_kaesten(w, &a.kaesten))
+        {
+            w
+        } else if let Some(w) = aussenweg(&a.kaesten, t.von, t.nach) {
+            w
+        } else {
+            rechtwinklig(t.von.0, t.nach.0)
+        };
+        if let Some(x) = a.wege.get_mut(*i) {
+            *x = weg;
         }
-        if let Some(u) = umgelegt.get_mut(i) {
+        if let Some(u) = umgelegt.get_mut(*i) {
             *u = true;
         }
     }
+    // Knotenpunkte: neue aus den Verzweigungen, alte nur, wo noch ein unveränderter Weg
+    // durch sie läuft.
     let wege = &a.wege;
     let bleibt: Vec<bool> = a
         .abzweige
@@ -168,6 +267,40 @@ fn lege_linien(kanten: &[Kante], bewegt: &[bool], vorher: &[Kasten], a: &mut Ano
         .collect();
     let mut es = bleibt.iter();
     a.abzweige.retain(|_| es.next().copied().unwrap_or(false));
+    let linien: Vec<(usize, &super::frei::Gelegt)> =
+        gelegt.iter().map(|(n, _, g)| (*n, g)).collect();
+    for (netz, ort) in gitter.abzweige(&linien) {
+        let uebergabe = gelegt.iter().any(|(n, u, _)| *n == netz && *u);
+        a.abzweige.push(Knotenpunkt { ort, uebergabe });
+    }
+}
+
+/// Ob die Seiten, an denen die Linien ansetzen, mit der Drehung aus dem Text wandern: bei
+/// jedem Knoten außer einem Teil mit Symbol (dessen Plätze liegen nach der Drehung).
+fn seiten_drehen(k: &Knoten) -> bool {
+    let symbol = matches!(&k.form, Form::Teil(t) if t.symbol);
+    !symbol && k.drehung.is_some_and(|d| !d.ist_keine())
+}
+
+/// Der Stift `p` am Rand des Kastens `k`, nach `d` gedreht: Er wandert mit der Drehung auf
+/// die neue Seite, ein Stift in der Mitte einer Seite bleibt in der Mitte.
+fn drehe_stift(k: &Kasten, p: Wegpunkt, d: Drehung) -> Wegpunkt {
+    let (hx, hy) = (k.breite / 2.0, k.hoehe / 2.0);
+    let (cx, cy) = (k.x + hx, k.y + hy);
+    // Auf die Einheitsseite bezogen, damit ein Viertel Dreh Breite und Höhe tauscht.
+    let (ux, uy) = ((p.x - cx) / hx.max(1.0), (p.y - cy) / hy.max(1.0));
+    let (rx, ry) = d.wende((ux, uy));
+    if rx.abs() >= ry.abs() {
+        Wegpunkt {
+            x: cx + hx * rx.signum(),
+            y: cy + hy * ry.clamp(-0.8, 0.8),
+        }
+    } else {
+        Wegpunkt {
+            x: cx + hx * rx.clamp(-0.8, 0.8),
+            y: cy + hy * ry.signum(),
+        }
+    }
 }
 
 /// Ein Platz des Symbols im Kasten unter der Drehung `d`.
