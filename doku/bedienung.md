@@ -75,12 +75,18 @@ Punkte, Linien, Bögen und Kreise zeichnen, Bedingungen setzen, Maße an Größe
 Ergebnisse (Fläche, Flächenmomente …) sind im Modell Größen wie alle anderen.
 
 **Plätze im Bild.** Ein Knoten lässt sich mit der linken Taste ziehen (Raster 10, die gewählten
-gemeinsam, ein leichter Umriss zeigt das Ziel); Ziehen auf freiem Grund spannt wie bisher einen
-Rahmen auf, mittlere oder rechte Taste schwenkt die Ansicht. In schreibgeschützten Dateien
-(`@std/…`) ist nichts ziehbar. Das Menü der rechten Taste am Knoten hat „Platz festhalten“,
-„Platz freigeben“, „Drehen“ (Strg+R) und „Spiegeln“, auf freiem Grund „Alle festhalten“ und
-„Automatisch ausrichten“ (Taste `A`). *Stand: Das Ziehen zeigt die Vorschau; die Befehle, die
-den Platz in die Datei schreiben, sind noch nicht angeschlossen (Menüeinträge blass).*
+gemeinsam, ein Umriss zeigt das Ziel). Beim Loslassen steht sein Platz als `@ x, y` in seiner
+Zeile (nur diese Zeile ändert sich); Strg+Z nimmt es zurück. Pfeiltasten schieben die Auswahl
+um einen Rasterschritt. Ziehen auf freiem Grund spannt wie bisher einen Rahmen auf, mittlere
+oder rechte Taste schwenkt die Ansicht. In schreibgeschützten Dateien (`@std/…`) ist nichts
+ziehbar. Ein Baustein, der aus der Bibliothek ins Bild gezogen wird, bekommt seinen Platz an
+der Ablagestelle. **Strg+R** (oder Menü „Drehen“) dreht die gewählten Knoten um 90° im
+Uhrzeigersinn (`rotate`), „Spiegeln“ schreibt `mirror`. Das Menü der rechten Taste am Knoten
+hat außerdem „Platz festhalten“ und „Platz freigeben“; ein fester, gewählter Knoten zeigt an
+seiner Ecke eine Nadel, ein Klick darauf gibt ihn frei. Auf freiem Grund gibt es „Alle
+festhalten“ und „Automatisch ausrichten“. Der Knopf **Automatisch ausrichten** (Taste `A`)
+gibt Plätze und Drehungen an die Automatik zurück: mit Auswahl die der gewählten Knoten, ohne
+Auswahl die der ganzen Ebene; er ist blass, wenn nichts fest ist.
 In der **Codeansicht** stehen Platz (`@ x, y`) und Metadaten (`{…}`) am Zeilenende grau;
 „Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung.
 
