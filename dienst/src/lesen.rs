@@ -378,6 +378,7 @@ fn art(text: &str) -> Dateiart {
             | Elementart::Symbol
             | Elementart::Frage
             | Elementart::Werkzeug
+            | Elementart::Metadaten
             | Elementart::Unbekannt => {
                 if s.baustein.is_none() {
                     return Dateiart::Modell;
