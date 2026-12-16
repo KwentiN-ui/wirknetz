@@ -107,7 +107,7 @@ fn ort(text: &str, stueck: &str, versatz: usize) -> Textort {
     let byte = zeile.find(stueck).unwrap();
     Textort {
         zeile: nummer + 1,
-        spalte: zeile[..byte].chars().count() + 1 + versatz,
+        spalte: zeile.get(..byte).unwrap().chars().count() + 1 + versatz,
     }
 }
 

@@ -90,7 +90,7 @@ fn byte(text: &str, zeile: usize, spalte: usize) -> usize {
         .take(zeile - 1)
         .map(str::len)
         .sum();
-    let rest = &text[anfang..];
+    let rest = text.get(anfang..).unwrap();
     anfang
         + rest
             .char_indices()
@@ -105,11 +105,11 @@ fn angewandt(text: &str, ersetzungen: &[Ersetzung]) -> String {
         let von = byte(text, e.spanne.von.zeile, e.spanne.von.spalte);
         let bis = byte(text, e.spanne.bis.zeile, e.spanne.bis.spalte);
         assert!(bisher <= von && von <= bis, "aufsteigend, ohne Überlappung");
-        neu.push_str(&text[bisher..von]);
+        neu.push_str(text.get(bisher..von).unwrap());
         neu.push_str(&e.text);
         bisher = bis;
     }
-    neu.push_str(&text[bisher..]);
+    neu.push_str(text.get(bisher..).unwrap());
     neu
 }
 

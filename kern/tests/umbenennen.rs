@@ -75,7 +75,7 @@ fn ziel(dateien: &Dateien, pfad: &str, zeile: &str, wort: &str, vorkommen: usize
     let (byte, _) = inhalt.match_indices(wort).nth(vorkommen).unwrap();
     let ort = Textort {
         zeile: nummer + 1,
-        spalte: inhalt[..byte].chars().count() + 1,
+        spalte: inhalt.get(..byte).unwrap().chars().count() + 1,
     };
     match Verzeichnis::neu(pfad, text, dateien).auskunft(ort) {
         Auskunft::Name(n) => n.ziel,

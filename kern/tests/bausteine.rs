@@ -214,8 +214,8 @@ fn fall_3_rueckwaerts_ueber_die_teilgrenze() {
 /// Der Baustein `Stufe` aus der Kette als Text.
 fn stufe_text() -> &'static str {
     let start = KETTE.find("component Stufe").unwrap();
-    let ende = KETTE[start..].find("\nend").unwrap() + start + "\nend\n".len();
-    &KETTE[start..ende]
+    let ende = KETTE.get(start..).unwrap().find("\nend").unwrap() + start + "\nend\n".len();
+    KETTE.get(start..ende).unwrap()
 }
 
 const PAAR: &str = "

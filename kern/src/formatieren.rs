@@ -245,7 +245,28 @@ impl Quelltext {
         }
         // Der eigene Block eines Behälters steht am Ende vor dessen `end`, der der Datei am
         // Ende der Datei, je mit einer Leerzeile davor.
-        let mut verschoben: Vec<(Option<usize>, String)> = Vec::new();
+        // Hat die Datei Lesefehler, ist der Aufbau nicht sicher: Der Block der Datei bleibt.
+        let datei_endet_geschlossen = !kaputt.iter().any(|k| *k)
+            && stuecke
+                .iter()
+                .zip(&kaputt)
+                .rev()
+                .find_map(|(s, kaputt)| match s.art() {
+                    Stueckart::Element(e) => Some((e, s.text(), *kaputt)),
+                    Stueckart::Kommentar | Stueckart::Leerzeile => None,
+                })
+                .is_none_or(|(e, text, kaputt)| {
+                    !kaputt
+                        && match e.art {
+                            Elementart::Ende => true,
+                            Elementart::Baustein => false,
+                            Elementart::Frage | Elementart::Werkzeug => {
+                                text.lines().last().is_some_and(|z| z.trim() == "end")
+                            }
+                            _ => e.baustein.is_none(),
+                        }
+                });
+        let mut verschoben: Vec<(usize, Option<usize>, String)> = Vec::new();
         for (k, stueck) in stuecke.iter().enumerate() {
             let Stueckart::Element(schluessel) = stueck.art() else {
                 continue;
@@ -254,17 +275,26 @@ impl Quelltext {
                 continue;
             }
             let ziel = if schluessel.baustein.is_some() {
-                let ende = (k + 1..stuecke.len()).find(|j| {
-                    matches!(
-                        stuecke.get(*j).map(crate::quelltext::Stueck::art),
-                        Some(Stueckart::Element(e)) if e.art == Elementart::Ende
-                    )
+                // Das erste `end` danach gehört nur dann zu diesem Baustein, wenn kein
+                // neuer Baustein davor beginnt; sonst fehlt das `end` und der Block bleibt
+                // wörtlich stehen (er würde sonst in den nächsten Baustein wandern).
+                let ende = (k + 1..stuecke.len()).find_map(|j| {
+                    match stuecke.get(j).map(crate::quelltext::Stueck::art) {
+                        Some(Stueckart::Element(e)) if e.art == Elementart::Ende => Some(Some(j)),
+                        Some(Stueckart::Element(e)) if e.art == Elementart::Baustein => Some(None),
+                        _ => None,
+                    }
                 });
-                if ende.is_none() {
+                let Some(Some(ende)) = ende else {
+                    continue;
+                };
+                Some(ende)
+            } else {
+                // Der Block der Datei steht am Ende, wenn dort nichts offen ist: Nach einem
+                // Abschnitt ohne `end` oder mit Lesefehler gehörte er sonst zu diesem Abschnitt.
+                if !datei_endet_geschlossen {
                     continue;
                 }
-                ende
-            } else {
                 None
             };
             let tiefe = usize::from(schluessel.baustein.is_some());
@@ -275,7 +305,7 @@ impl Quelltext {
                 t.clear();
                 f.0 = Form::Leer;
             }
-            verschoben.push((ziel, text));
+            verschoben.push((k, ziel, text));
         }
         // Leerzeilen: keine am Anfang, höchstens eine hintereinander, keine am Ende.
         let mut davor_leer = true;
@@ -292,7 +322,21 @@ impl Quelltext {
             }
             text.clear();
         }
-        for (ziel, text) in verschoben {
+        let bereiche: Vec<(usize, Option<usize>)> =
+            verschoben.iter().map(|(k, z, _)| (*k, *z)).collect();
+        // Mehrere Blöcke desselben Bausteins stehen vor dessen `end` in der Reihenfolge, in
+        // der sie standen (sonst vertauschte jedes Formatieren sie).
+        let mut vor_end: Vec<(Option<usize>, String)> = Vec::new();
+        for (_, ziel, text) in verschoben {
+            match vor_end
+                .iter_mut()
+                .find(|(z, _)| ziel.is_some() && *z == ziel)
+            {
+                Some((_, gesammelt)) => gesammelt.push_str(&text),
+                None => vor_end.push((ziel, text)),
+            }
+        }
+        for (ziel, text) in vor_end {
             if text.is_empty() {
                 continue;
             }
@@ -319,9 +363,7 @@ impl Quelltext {
                         zeilenende
                     };
                     if let Some(letztes) = neu.iter_mut().rev().find(|t| !t.is_empty()) {
-                        if !letztes.ends_with('\n') {
-                            letztes.push_str(zeilenende);
-                        }
+                        schliesse(letztes, zeilenende);
                         letztes.push_str(blank);
                         letztes.push_str(&text);
                     } else if let Some(erstes) = neu.first_mut() {
@@ -330,10 +372,46 @@ impl Quelltext {
                 }
             }
         }
-        if let Some(letztes) = neu.iter_mut().rev().find(|t| !t.is_empty())
-            && !letztes.ends_with('\n')
-        {
-            letztes.push_str(zeilenende);
+        if let Some(letztes) = neu.iter_mut().rev().find(|t| !t.is_empty()) {
+            schliesse(letztes, zeilenende);
+        }
+        // Ein Block, der schon an seinem Platz stand, soll keine Ersetzung machen, die den
+        // Text nicht ändert: Ergibt der Bereich vom Block bis zu seinem Ziel zusammen den
+        // alten Text, bleiben alle seine Stücke, wie sie waren.
+        // Bereiche, die sich berühren (mehrere Blöcke), zählen zusammen.
+        let mut spannen: Vec<(usize, usize)> = bereiche
+            .into_iter()
+            .map(|(k, ziel)| match ziel {
+                Some(j) => (k, j),
+                // Ein Block am Ende der Datei hängt am letzten nichtleeren Stück davor.
+                None => (
+                    (0..=k)
+                        .rev()
+                        .find(|i| neu.get(*i).is_some_and(|t| !t.is_empty()))
+                        .unwrap_or(k),
+                    stuecke.len().saturating_sub(1),
+                ),
+            })
+            .collect();
+        spannen.sort_unstable();
+        let mut zusammen: Vec<(usize, usize)> = Vec::new();
+        for (von, bis) in spannen {
+            match zusammen.last_mut() {
+                Some(letzte) if von <= letzte.1 + 1 => letzte.1 = letzte.1.max(bis),
+                _ => zusammen.push((von, bis)),
+            }
+        }
+        for (von, bis) in zusammen {
+            let (Some(alt), Some(jetzt)) = (stuecke.get(von..=bis), neu.get_mut(von..=bis)) else {
+                continue;
+            };
+            let alt_text: String = alt.iter().map(crate::quelltext::Stueck::text).collect();
+            if alt_text == jetzt.iter().map(String::as_str).collect::<String>() {
+                for (n, a) in jetzt.iter_mut().zip(alt) {
+                    n.clear();
+                    n.push_str(a.text());
+                }
+            }
         }
         neu
     }
@@ -359,6 +437,20 @@ impl Quelltext {
         }
         kaputt
     }
+}
+
+/// Schließt die letzte Zeile der Datei mit dem Zeilenende ab, falls sie keines hat. Ein
+/// einzelnes `\r` am Ende zählt dabei als Zeilenende: Sonst entstünde aus ihm und dem
+/// angehängten `\n` ein `\r\n`, das beim nächsten Formatieren die Art der Zeilenenden der
+/// ganzen Datei änderte.
+fn schliesse(text: &mut String, zeilenende: &str) {
+    if text.ends_with('\n') {
+        return;
+    }
+    if zeilenende == "\n" && text.ends_with('\r') {
+        text.pop();
+    }
+    text.push_str(zeilenende);
 }
 
 /// Vermerkt die Ersetzungen, die aus `alt` (ab Zeile `row`) `neu` machen.
@@ -1102,6 +1194,11 @@ fn forme_tabelle<'a>(
     kommentar: &str,
     zeilen: impl Iterator<Item = &'a str>,
 ) -> Option<Form> {
+    // Ein Kopf, der mit einem Komma endet, geht in der nächsten Zeile weiter; was der Leser
+    // dort zuordnet, soll der Formatierer nicht anfassen.
+    if art == crate::lesen::VARIANTEN && nach.trim_end().ends_with(',') {
+        return None;
+    }
     let (nach, umbruch) = match art {
         crate::lesen::VARIANTEN => {
             let eintraege: Vec<String> = crate::lesen::kopfeintraege(nach)
@@ -1165,11 +1262,17 @@ fn forme_tabelle<'a>(
         };
         let kopf = match art {
             "steps" => woerter(vor),
+            // Der Leser nimmt `0 + 2: 3` nicht als Zeile einer Kurve, `0+2: 3` schon.
+            "curve" => vor.trim().to_owned(),
             _ => formel(vor),
         };
+        // Ein Schlüsselwort ohne sein Argument (`upto : 3`) trennt der Leser am Leerraum vor
+        // dem Doppelpunkt; mit `upto:` wäre es eine unbekannte Zeile.
+        let lose =
+            matches!(vor.trim(), "upto" | "if" | "per") && vor.ends_with(char::is_whitespace);
         fertig.push(Zeile {
             tiefe: 1,
-            kopf: format!("{kopf}:"),
+            kopf: format!("{kopf}{}:", if lose { " " } else { "" }),
             zellen: werte,
             kommentar: kommentar.to_owned(),
         });
@@ -1189,7 +1292,19 @@ fn groesse(wort: &str, rest: &str) -> Option<[String; 6]> {
         rest.split_at(crate::mehrsprachig::anfang(rest).unwrap_or(rest.len()));
     // Die Kurzform `= Formel` als eigene Spalte vor der Beschreibung.
     let (mitte, rechts) = match mitte.split_once('=') {
-        Some((mitte, rechts)) => (mitte, format!("= {}", formel(rechts))),
+        Some((mitte, rechts)) => {
+            let neu = formel(rechts);
+            // Endet die Formel in einem Wort aus zwei Buchstaben, läse der Leser es als
+            // Sprachkennung der Beschreibung, sobald Leerraum davor steht (`a - ea "…"`);
+            // dann bleibt die Formel, wie sie ist.
+            let probe = format!("{neu} {beschreibung}");
+            let formel = if crate::mehrsprachig::anfang(&probe) == Some(neu.len() + 1) {
+                neu
+            } else {
+                rechts.trim().to_owned()
+            };
+            (mitte, format!("= {formel}"))
+        }
         None => (mitte, String::new()),
     };
     Some([
@@ -1331,12 +1446,16 @@ fn formel(text: &str) -> String {
             '0'..='9' => (Marke::Wort, zahl_laenge(rest)),
             '.' if danach.is_some_and(|d| d.is_ascii_digit()) => (Marke::Wort, zahl_laenge(rest)),
             _ if z.is_alphabetic() => (Marke::Wort, name_laenge(rest)),
+            // Eine Einheit in `[ … ]` bleibt zeichengenau: Das Modell hält ihren Text fest.
+            '[' => (Marke::Sonst, rest.find(']').map_or(1, |i| i + 1)),
             '(' => (Marke::Auf, 1),
             ')' => (Marke::Zu, 1),
             ',' => (Marke::Komma, 1),
             '|' => (Marke::Strich, 1),
             '<' | '>' if danach == Some('=') => (Marke::Vergleich, 2),
             '<' | '>' | '=' => (Marke::Vergleich, 1),
+            // `210+-5` ist in einer Zelle eine Streuung; mit Leerraum dazwischen eine Summe.
+            '+' if danach == Some('-') => (Marke::Mal, 2),
             '+' | '-' | '\u{2212}' => {
                 let zweistellig = matches!(davor, Some(Marke::Wort | Marke::Zu | Marke::Sonst));
                 let marke = if zweistellig {
@@ -1350,8 +1469,13 @@ fn formel(text: &str) -> String {
             _ => (Marke::Sonst, z.len_utf8()),
         };
         let laenge = laenge.max(z.len_utf8());
+        // Der Leser trennt das Schlüsselwort einer Waage und ähnlicher Zeilen am Leerraum:
+        // `balance ,` darf nicht zu `balance,` und `scaling *A` nicht zu `scaling*A` werden.
+        let nach_schluesselwort = !aus.is_empty()
+            && matches!(davor, Some(Marke::Wort))
+            && matches!(aus.as_str(), "depends" | "balance" | "scaling");
         if let Some(davor) = davor
-            && luecke(davor, marke, leer)
+            && (luecke(davor, marke, leer) || (nach_schluesselwort && leer))
         {
             aus.push(' ');
         }

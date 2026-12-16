@@ -27,11 +27,11 @@ fn mit_formelspalten() -> String {
             "",
         );
     let kopf = ohne.find("variants Form:").unwrap();
-    let ende = ohne[kopf..].find("\n\n").unwrap() + kopf;
+    let ende = ohne.get(kopf..).unwrap().find("\n\n").unwrap() + kopf;
     format!(
         "{}variants Form: A [mm^2] 0.. \"Fläche\", I [mm^4] 0.. \"Flächenmoment\"\n    Rechteck: area(Rechteck), inertia_x(Rechteck)\n    Rohr:     area(Rohr),     inertia_x(Rohr)\n    Kreis:    area(Kreis),    inertia_x(Kreis){}",
-        &ohne[..kopf],
-        &ohne[ende..]
+        ohne.get(..kopf).unwrap(),
+        ohne.get(ende..).unwrap()
     )
 }
 
@@ -193,7 +193,7 @@ fn umbenennen_von_skizze_und_platz_zieht_zellen_und_formeln_nach() {
         let byte = inhalt.rfind(wort).unwrap();
         let ort = Textort {
             zeile: nummer + 1,
-            spalte: inhalt[..byte].chars().count() + 1,
+            spalte: inhalt.get(..byte).unwrap().chars().count() + 1,
         };
         let Auskunft::Name(n) = Verzeichnis::neu("k.wn", &text, &dateien).auskunft(ort) else {
             panic!("kein Name bei {wort}");

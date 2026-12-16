@@ -1046,7 +1046,7 @@ fn werkzeug_umbenennen() {
         let byte = inhalt.find(wort).unwrap();
         let ort = Textort {
             zeile: nummer + 1,
-            spalte: inhalt[..byte].chars().count() + 1,
+            spalte: inhalt.get(..byte).unwrap().chars().count() + 1,
         };
         let Auskunft::Name(n) = Verzeichnis::neu("rohr.wn", &text, &dateien).auskunft(ort) else {
             panic!("kein Name bei {wort}");

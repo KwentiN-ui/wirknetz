@@ -409,11 +409,11 @@ impl Verzeichnis {
     /// Die Zelle an der Stelle ohne ihre Streuung: nur der Teil vor `±` oder `+-`.
     pub(super) fn streuung_weglassen(&self, s: Stelle) -> Option<Korrektur> {
         let (stueck, _) = self.stueck(s)?;
-        let i = stueck.find('±').or_else(|| stueck.find("+-"))?;
+        let (vor, _) = stueck.split_once('±').or_else(|| stueck.split_once("+-"))?;
         Some(Korrektur::Ersetze {
             art: Ersetzungsart::StreuungWeglassen,
             stelle: s,
-            text: stueck[..i].trim().to_owned(),
+            text: vor.trim().to_owned(),
         })
     }
 

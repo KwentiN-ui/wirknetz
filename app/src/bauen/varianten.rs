@@ -1167,7 +1167,7 @@ fn skizzenplatz_text(feld: &str) -> Option<String> {
     // „⬠ Skizze …“ (der Vorschlag ohne Namen) zählt nicht.
     let rest = rest.strip_prefix("Skizze").map_or(rest, str::trim_start);
     let name = rest.split_whitespace().next().filter(|n| *n != "…")?;
-    let beschreibung = rest[name.len()..].trim();
+    let beschreibung = rest.get(name.len()..).unwrap_or_default().trim();
     Some(if beschreibung.is_empty() {
         format!("sketch {name}")
     } else {

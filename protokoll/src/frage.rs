@@ -466,7 +466,9 @@ impl Frage {
 pub fn zusatz_name(eingabe: &str) -> Option<&str> {
     let (name, _) = eingabe.split_once(':')?;
     let name = name.trim();
-    let name = zusatz_fallwort(eingabe).map_or(name, |w| name[w.len()..].trim_start());
+    let name = zusatz_fallwort(eingabe).map_or(name, |w| {
+        name.get(w.len()..).unwrap_or_default().trim_start()
+    });
     (!name.is_empty()).then_some(name)
 }
 
@@ -530,7 +532,7 @@ pub fn dezimalpunkt(text: &str) -> std::borrow::Cow<'_, str> {
         None => (ohne_vorzeichen, ""),
     };
     let exponent_gut = exponent.is_empty() || {
-        let e = &exponent[1..];
+        let e = exponent.get(1..).unwrap_or_default();
         let e = e.strip_prefix(['+', '-']).unwrap_or(e);
         !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit())
     };
