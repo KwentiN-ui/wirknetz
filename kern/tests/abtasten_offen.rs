@@ -89,7 +89,7 @@ fn senkrechtes_stueck_ist_ein_sprung() {
 #[test]
 fn ausserhalb_ist_ein_fehler_in_worten() {
     let f = werte(TRAPEZ, "top(Last, 5[m])").unwrap_err();
-    assert!(!f.is_empty());
+    assert!(f.contains("top") && f.contains("außerhalb"), "{f}");
 }
 
 #[test]
