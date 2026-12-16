@@ -944,6 +944,9 @@ ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
 .lauf-svg .lauf-skizze-flaeche { fill: var(--skizze-flaeche); fill-opacity: 0.75; stroke: none; }
 .lauf-svg .lauf-skizze-tick { stroke: var(--akzent); stroke-width: 1.5; }
 .lauf-svg .lauf-skizze-name { font-size: 11px; fill: var(--akzent); }
+.lauf-svg .lauf-skizze-mitte { fill: var(--text); }
+.lauf-svg .lauf-skizze-strahl { stroke: var(--akzent); stroke-width: 1.5; }
+.lauf-svg .lauf-skizze-treffer { fill: var(--akzent); }
 .lauf-svg .skizze-klick { cursor: pointer; }
 .lauf-svg .lauf-skizze-flaeche, .lauf-svg .lauf-skizze-kontur, .lauf-svg .lauf-skizze-stelle { pointer-events: none; }
 .lauf-flaeche .skizze-klick, .lauf-flaeche .skizze-kopf, .lauf-flaeche .bedingung-marke { pointer-events: auto; }

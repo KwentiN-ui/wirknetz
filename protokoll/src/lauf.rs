@@ -51,6 +51,11 @@ pub struct Laufskizze {
     pub punkte: Vec<(String, f64)>,
     /// Die Funktionen, die über der Laufgröße abtasten.
     pub funktionen: Vec<String>,
+    /// Bei einem Winkel als Laufgröße (`ray(S, P, phi)`): der Punkt, von dem die Strahlen
+    /// ausgehen. Kontur und Punkte stehen dann als `[x, y]` der Skizze in deren Einheit (kein
+    /// `z` ab dem Bezugspunkt); die Antwort zeigt die Skizze unverzerrt mit dem Strahl.
+    #[serde(default)]
+    pub polar: Option<[f64; 2]>,
 }
 
 impl Laufbild {

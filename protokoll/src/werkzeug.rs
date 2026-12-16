@@ -355,6 +355,8 @@ pub enum Skizzenachse {
     X,
     /// Die y-Achse.
     Y,
+    /// Der Winkel um einen Punkt (`ray`): gegen den Uhrzeiger ab der x-Achse, im Bogenmaß.
+    Winkel,
 }
 
 /// Eine Laufgröße, die die Skizze abtastet: für das Lineal im Sketcher.

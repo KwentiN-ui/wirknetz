@@ -290,8 +290,12 @@ impl Bestand {
             f
         };
         let stellbar = |f: &Frage| self.stellbar(f);
-        let mut gesucht: Vec<GroesseInfo> =
-            rollen.folgen().filter_map(|g| groesse_info(m, g)).collect();
+        // Innere Größen (Abtastungen, Ableitungen von Formeln) sind keine Frage wert.
+        let mut gesucht: Vec<GroesseInfo> = rollen
+            .folgen()
+            .filter(|g| !m.groesse(*g).is_some_and(wirknetz_kern::Groesse::ist_innen))
+            .filter_map(|g| groesse_info(m, g))
+            .collect();
         if gesucht.is_empty() {
             // Größen der obersten Ebene, die der Punkt nicht nennt und die keine Spalte eines
             // Katalogs sind; ohne Art zuerst (sie folgen aus dem Modell), darin die zuletzt
