@@ -54,7 +54,7 @@ pub use einfluss::{
     Einflussgrund, KNAPPER_BUCKEL, Knappesextrem, Nachweisableitung, Verlaufsableitung,
 };
 
-use super::{Mass, Ort, Programm, RechenFehler, Treppe};
+use super::{Mass, Ort, Programm, RechenFehler, Start, Treppe};
 use crate::ausdruck::{Ausdruck, Feldknoten, Kennart, Schwelle};
 use crate::fall::Vergleichsart;
 use crate::feld::{Blockart, Feldfreiheit, Feldrolle, Spaeter, Teilnetz, Verlaufsgrund};
@@ -3704,7 +3704,7 @@ impl Ort<'_, '_> {
         let unbekannt: Vec<GroesseId> = teil.map(|t| t.groessen().collect()).unwrap_or_default();
         let unbekannt_menge: HashSet<GroesseId> = unbekannt.iter().copied().collect();
         if let Some(t) = feldteil {
-            self.stimme_zahlen_ab(rechnung, t, &unbekannt);
+            self.stimme_zahlen_ab(rechnung, t, &unbekannt, true);
         }
         if let Some(t) = feldteil {
             let dicht: HashSet<usize> = unbekannt
@@ -4104,6 +4104,7 @@ impl Ort<'_, '_> {
         rechnung: &Feldrechnung,
         teil: &Feldteil,
         unbekannt: &[GroesseId],
+        beim_start: bool,
     ) {
         let spalten: Vec<usize> = unbekannt
             .iter()
@@ -4122,6 +4123,22 @@ impl Ort<'_, '_> {
             .collect();
         if zeilen.is_empty() || spalten.is_empty() {
             return;
+        }
+        // Beim Start geben zuerst nur die Unbekannten nach, deren Startwert nichts bedeutet
+        // (Mitte des Bereichs, eins, ein Anlauf): Die mit einem Wert aus dem Punkt oder der
+        // Zeichnung bleiben stehen, ein Maß geht zur Zeichnung statt die Zeichnung zum Maß.
+        if beim_start {
+            let frei: Vec<usize> = spalten
+                .iter()
+                .copied()
+                .filter(|&i| !matches!(self.herkunft.get(i), Some(Start::Belegung)))
+                .collect();
+            if !frei.is_empty() && frei.len() < spalten.len() {
+                let sicherung = self.werte.clone();
+                if self.zahlen_newton(rechnung, &zeilen, &frei).is_none() {
+                    self.werte = sicherung;
+                }
+            }
         }
         let sicherung = self.werte.clone();
         if self.zahlen_newton(rechnung, &zeilen, &spalten).is_none() {
@@ -4413,7 +4430,7 @@ impl Ort<'_, '_> {
                     && let (Some(f), Some(t)) = (feldteil, teil)
                 {
                     let unbekannt: Vec<GroesseId> = t.groessen().collect();
-                    self.stimme_zahlen_ab(rechnung, f, &unbekannt);
+                    self.stimme_zahlen_ab(rechnung, f, &unbekannt, false);
                 }
                 // Projektion: Gitter und Bedingungen zu den neuen skalaren Werten neu lösen.
                 // Der Schritt der skalaren Unbekannten ist der volle Newton-Schritt (Schur-
