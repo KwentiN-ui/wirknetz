@@ -452,18 +452,35 @@ pub(super) fn schreibe<'a, E: Ebene>(
             skizze,
             stelle,
             bezug,
-        } => {
-            write!(f, "{}({skizze}", art.name())?;
-            if let Some(stelle) = stelle {
-                write!(f, ", ")?;
-                teil(f, stelle)?;
-            }
-            if let Some(bezug) = bezug {
-                write!(f, ", {bezug}")?;
-            }
-            write!(f, ")")
-        }
+        } => schreibe_abtastung(f, (*art, skizze, bezug.as_deref()), stelle.as_ref(), teil),
     }
+}
+
+/// `top(S, x)`, `top(S, x, P)`, `min_x(S)` und `ray(S, P, phi)`.
+fn schreibe_abtastung<'a, E: Ebene>(
+    f: &mut fmt::Formatter<'_>,
+    (art, skizze, bezug): (Abtastart, &str, Option<&str>),
+    stelle: Option<&'a Ausdruck<E>>,
+    teil: &dyn Fn(&mut fmt::Formatter<'_>, &'a Ausdruck<E>) -> fmt::Result,
+) -> fmt::Result {
+    write!(f, "{}({skizze}", art.name())?;
+    // `ray(S, P, phi)`: erst der Punkt, dann der Winkel.
+    let (vor, nach) = if art == Abtastart::Ray {
+        (bezug, None)
+    } else {
+        (None, bezug)
+    };
+    if let Some(bezug) = vor {
+        write!(f, ", {bezug}")?;
+    }
+    if let Some(stelle) = stelle {
+        write!(f, ", ")?;
+        teil(f, stelle)?;
+    }
+    if let Some(bezug) = nach {
+        write!(f, ", {bezug}")?;
+    }
+    write!(f, ")")
 }
 
 /// Der Ausdruck ohne die unsichtbare Umrechnung in SI.
@@ -617,15 +634,35 @@ where
         let mut stelle = None;
         let mut bezug = None;
         let mut tiefe = 1;
-        if self.nimm(b',') {
-            let (s, t) = self.tiefer(Self::summe)?;
-            tiefe = t;
-            stelle = Some(s);
+        if art == Abtastart::Ray {
+            // `ray(S, P, phi)`: erst der Punkt, dann der Winkel.
             if self.nimm(b',') {
                 bezug = Some(self.pfad()?);
+                if self.nimm(b',') {
+                    let (s, t) = self.tiefer(Self::summe)?;
+                    tiefe = t;
+                    stelle = Some(s);
+                }
             }
+            self.klammer_zu()?;
+            if stelle.is_none() || bezug.is_none() {
+                return Err(FormelFehler::AbtastargumenteFalsch {
+                    stelle: start,
+                    funktion: art.name().to_owned(),
+                    mit_stelle: true,
+                });
+            }
+        } else {
+            if self.nimm(b',') {
+                let (s, t) = self.tiefer(Self::summe)?;
+                tiefe = t;
+                stelle = Some(s);
+                if self.nimm(b',') {
+                    bezug = Some(self.pfad()?);
+                }
+            }
+            self.klammer_zu()?;
         }
-        self.klammer_zu()?;
         if stelle.is_some() != art.hat_stelle() {
             return Err(FormelFehler::AbtastargumenteFalsch {
                 stelle: start,

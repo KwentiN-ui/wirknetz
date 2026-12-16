@@ -291,6 +291,16 @@ pub enum RechenFehler {
     /// Die Rechnung scheiterte, vermutlich weil eine Laufgröße über die gezeichnete Skizze
     /// hinausreicht, die `top`/`bottom` über ihr abtasten.
     AbtastungVermutet(Box<AbtastVermutet>),
+    /// `ray(S, P, phi)`: Nach dem Lösen stimmen die Abschnitte um `P` nicht mehr mit der
+    /// Zeichnung überein.
+    AbtastungStrahl {
+        /// Name der Skizze.
+        skizze: String,
+        /// Der Punkt, von dem die Strahlen ausgehen.
+        punkt: String,
+        /// Was nicht mehr stimmt.
+        grund: StrahlGrund,
+    },
     /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
     /// die Größe `x`, über der sie steht, außerhalb ihrer Stellen; oder, wenn ein Teil
     /// allein aus der Kennlinie `x` aus `y` bestimmt, die Größe `y` außerhalb ihrer Werte
@@ -476,6 +486,23 @@ pub struct AbtastAusserhalb {
     pub bis: f64,
     /// Die Größen der Bedingungen mit ihrem Wert an der Stelle.
     pub werte: Vec<(String, f64)>,
+}
+
+/// Warum die Abschnitte von `ray` nach dem Lösen nicht mehr gelten
+/// ([`RechenFehler::AbtastungStrahl`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StrahlGrund {
+    /// Zwei Grenzen (Ecken oder Tangenten) sind in der Reihenfolge der Winkel um den Punkt
+    /// vertauscht.
+    Vertauscht {
+        /// Die Grenze, die gezeichnet davor lag.
+        davor: String,
+        /// Die Grenze, die jetzt davor liegt.
+        danach: String,
+    },
+    /// Der Strahl trifft in einem Abschnitt keine Kante mehr oder rückwärts: Der Punkt liegt
+    /// nicht mehr in der Fläche.
+    AusserhalbDerFlaeche,
 }
 
 /// Inhalt von [`RechenFehler::AbtastungVermutet`].
@@ -710,6 +737,24 @@ impl fmt::Display for RechenFehler {
                 )?;
                 schreibe_werte(f, werte)
             }
+            Self::AbtastungStrahl {
+                skizze,
+                punkt,
+                grund: StrahlGrund::Vertauscht { davor, danach },
+            } => schreibe!(
+                f,
+                "{danach} liegt jetzt vor {davor} im Umlauf um den Punkt {punkt} der Skizze {skizze}; die Abschnitte von ray gelten nur in der gezeichneten Reihenfolge ({davor} zuerst). Das Maß, das beide vertauscht, enger fassen oder die Skizze für diese Lage neu zeichnen",
+                "{danach} now comes before {davor} around the point {punkt} of sketch {skizze}; the sections of ray only hold in the drawn order ({davor} first). Limit the dimension that swaps them or redraw the sketch for this position"
+            ),
+            Self::AbtastungStrahl {
+                skizze,
+                punkt,
+                grund: StrahlGrund::AusserhalbDerFlaeche,
+            } => schreibe!(
+                f,
+                "Punkt {punkt} liegt nicht mehr in der Fläche der Skizze {skizze} (oder ein Strahl trifft keine Kontur); ray misst nur von innen. Das Maß, das ihn hinausschiebt, enger fassen",
+                "point {punkt} no longer lies in the area of sketch {skizze} (or a ray hits no contour); ray measures from inside only. Limit the dimension that pushes it out"
+            ),
             Self::AbtastungVermutet(a) => {
                 let AbtastVermutet {
                     fehler,
@@ -2163,6 +2208,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
         }
         self.pruefe_abtastreihenfolge()?;
+        self.pruefe_strahlen()?;
         Ok(Loesung {
             ort: self,
             empfindlichkeit,
@@ -2172,6 +2218,73 @@ impl<'f, 'm> Ort<'f, 'm> {
             faelle,
             segmente,
         })
+    }
+
+    /// `ray(S, P, phi)`: Die Grenzen der Abschnitte müssen in der gezeichneten Reihenfolge um
+    /// `P` liegen, und in jedem Abschnitt muss der Strahl vorwärts eine Kante treffen.
+    fn pruefe_strahlen(&self) -> Result<(), RechenFehler> {
+        use crate::werkzeug::strahl::strahlwert;
+        for abtastung in self.frage.modell().abtastungen() {
+            let Some(strahl) = abtastung.strahl() else {
+                continue;
+            };
+            let fehler = |grund| RechenFehler::AbtastungStrahl {
+                skizze: abtastung.skizze().to_owned(),
+                punkt: abtastung.bezugspunkt().unwrap_or_default().to_owned(),
+                grund,
+            };
+            let winkel: Vec<f64> = abtastung
+                .grenzen()
+                .iter()
+                .filter_map(|(_, g)| g.and_then(|g| self.wert(g)))
+                .collect();
+            if winkel.len() != strahl.namen.len() {
+                continue;
+            }
+            let Some(&erster) = winkel.first() else {
+                continue;
+            };
+            // Aufsteigend, und die letzte Grenze liegt vor der ersten plus 2π.
+            let folge = winkel.iter().copied().zip(strahl.namen.iter()).chain(
+                strahl
+                    .namen
+                    .first()
+                    .map(|n| (erster + std::f64::consts::TAU, n)),
+            );
+            let mut davor: Option<(f64, &String)> = None;
+            for (w, name) in folge {
+                if let Some((w_davor, name_davor)) = davor
+                    && w < w_davor - 1e-9
+                {
+                    return Err(fehler(StrahlGrund::Vertauscht {
+                        davor: name_davor.clone(),
+                        danach: name.clone(),
+                    }));
+                }
+                davor = Some((w, name));
+            }
+            // In jedem Abschnitt trifft der Strahl in der Mitte vorwärts die Kante.
+            let punkt = |q: crate::werkzeug::PunktNr| -> Option<[f64; 2]> {
+                let [x, y] = (*strahl.punkte.get(q.nummer())?)?;
+                Some([self.wert(x)?, self.wert(y)?])
+            };
+            let rand: Vec<f64> = winkel
+                .iter()
+                .copied()
+                .chain([erster + std::f64::consts::TAU])
+                .collect();
+            for (paar, treffer) in rand.windows(2).zip(&strahl.abschnitte) {
+                let (Some(treffer), [von, bis]) = (treffer, paar) else {
+                    continue;
+                };
+                let mitte = f64::midpoint(*von, *bis);
+                match strahlwert::<f64>(*treffer, &mitte, strahl.zentrum, &punkt) {
+                    Some(t) if t.is_finite() && t > 0.0 => {}
+                    _ => return Err(fehler(StrahlGrund::AusserhalbDerFlaeche)),
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Die Abschnitte einer abgetasteten Skizze gelten nur, solange ihre Eckpunkte in der
@@ -3745,6 +3858,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::AbtastungAusserhalb(_)
         | RechenFehler::AbtastungVertauscht { .. }
         | RechenFehler::AbtastungVermutet(_)
+        | RechenFehler::AbtastungStrahl { .. }
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }

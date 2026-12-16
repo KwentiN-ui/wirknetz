@@ -20,6 +20,7 @@ use crate::fall::{Bedingung, Faelle, Fall, Fallvergleich, Vergleichsart};
 use crate::werkzeug::PunktNr;
 use crate::werkzeug::abtasten::{self, Abtastart, Abtastfehler};
 use crate::werkzeug::flaeche::{Zahlwerk as _, randkoordinate};
+use crate::werkzeug::strahl;
 
 /// Was an einem Knoten abgesenkt wird.
 enum Senke {
@@ -370,7 +371,16 @@ impl ModellBauer {
             };
             Some([koord("x")?, koord("y")?])
         };
-        let wert = if let Some(stelle) = stelle {
+        let mut strahlvermerk = None;
+        let wert = if art == Abtastart::Ray {
+            let (Some(stelle), Some(bezug)) = (stelle, bezug) else {
+                return Err(ModellFehler::ZuVieleEintraege);
+            };
+            let (wert, vermerk) =
+                self.strahlfaelle(&name, skizzenname, stelle, bezug, &eintrag, &punkt)?;
+            strahlvermerk = Some(vermerk);
+            wert
+        } else if let Some(stelle) = stelle {
             let si = self.si_einheit(&name, stelle)?;
             if si != "m" {
                 return Err(fehler(Abtastfehler::StelleKeineLaenge {
@@ -453,9 +463,13 @@ impl ModellBauer {
             lauf_der_stelle,
             bezug.as_deref(),
             mit_stelle,
+            strahlvermerk,
         );
         let block = self.innerer_block(name.clone(), inhalt)?;
-        if mit_stelle && let Some((von, bis)) = abtasten::ausdehnung(skizze, art) {
+        if mit_stelle
+            && art != Abtastart::Ray
+            && let Some((von, bis)) = abtasten::ausdehnung(skizze, art)
+        {
             self.modell.abtastbloecke.insert(
                 block,
                 super::Abtastblock {
@@ -486,10 +500,11 @@ impl ModellBauer {
         lauf: Option<GroesseId>,
         bezug: Option<&str>,
         mit_stelle: bool,
+        strahlvermerk: Option<Strahlvermerk>,
     ) {
         let lage = |p: PunktNr| eintrag.skizze.punkt(p).map(|p| p.lage);
         let achse = art.lauf();
-        let zerlegung = if mit_stelle {
+        let zerlegung = if mit_stelle && art != Abtastart::Ray {
             abtasten::zerlege(&eintrag.skizze, skizzenname, art).ok()
         } else {
             None
@@ -506,6 +521,24 @@ impl ModellBauer {
             }
             crate::werkzeug::flaeche::Randpunkt::Scheitel { .. } => None,
         };
+        let strahlgrenzen: Vec<(f64, Option<GroesseId>)> = strahlvermerk
+            .as_ref()
+            .map(|v| v.grenzen.iter().map(|&(w, g, _)| (w, Some(g))).collect())
+            .unwrap_or_default();
+        let strahl = strahlvermerk.map(|v| super::Strahlpruefung {
+            zentrum: v.zentrum,
+            punkte: eintrag
+                .skizze
+                .punkte()
+                .iter()
+                .map(|p| {
+                    let koord = |achse: &str| eintrag.innen.get(&format!("{}.{achse}", p.name));
+                    Some([*koord("x")?, *koord("y")?])
+                })
+                .collect(),
+            abschnitte: v.abschnitte,
+            namen: v.grenzen.into_iter().map(|(_, _, n)| n).collect(),
+        });
         let grenzpunkte: Vec<(f64, Option<(String, GroesseId)>)> = zerlegung
             .as_ref()
             .map(|z| {
@@ -515,10 +548,14 @@ impl ModellBauer {
                     .collect()
             })
             .unwrap_or_default();
-        let grenzen = grenzpunkte
-            .iter()
-            .map(|(x, k)| (*x, k.as_ref().map(|(_, g)| *g)))
-            .collect();
+        let grenzen = if grenzpunkte.is_empty() {
+            strahlgrenzen
+        } else {
+            grenzpunkte
+                .iter()
+                .map(|(x, k)| (*x, k.as_ref().map(|(_, g)| *g)))
+                .collect()
+        };
         let grenznamen = grenzpunkte
             .into_iter()
             .map(|(_, k)| k.map(|(n, _)| n))
@@ -547,7 +584,7 @@ impl ModellBauer {
             skizze: skizzenname.to_owned(),
             lauf,
             bezugspunkt: bezug.map(str::to_owned),
-            bezug_lage: bezug.and_then(|b| {
+            bezug_lage: bezug.filter(|_| art != Abtastart::Ray).and_then(|b| {
                 let name = b.split_once('.').map_or(b, |(_, p)| p);
                 let nr = eintrag.skizze.punkt_nr(name)?;
                 lage(nr).map(|l| {
@@ -562,6 +599,7 @@ impl ModellBauer {
             grenzen,
             grenznamen,
             zusammenfaelle,
+            strahl,
         });
     }
 }
@@ -600,29 +638,7 @@ impl ModellBauer {
         punkt: &dyn Fn(PunktNr) -> Option<[Ausdruck; 2]>,
     ) -> Result<AbtastWert, ModellFehler> {
         let fehler = |fehler: Abtastfehler| ModellFehler::abtastung(name, fehler);
-        // Die Stelle ist eine Laufgröße allein (dann ein Verlauf über ihr) oder enthält keine
-        // Laufgröße und keinen Verlauf (dann eine Zahl).
-        let lauf = match stelle {
-            Ausdruck::Groesse(g)
-                if matches!(
-                    self.modell.laeufe.rolle(*g),
-                    Some(crate::feld::Feldrolle::Laufgroesse(_))
-                ) =>
-            {
-                Some(*g)
-            }
-            _ => None,
-        };
-        if lauf.is_none()
-            && stelle
-                .groessen()
-                .into_iter()
-                .any(|g| self.modell.laeufe.rolle(g).is_some())
-        {
-            return Err(fehler(Abtastfehler::StelleVerlauf {
-                funktion: art.name(),
-            }));
-        }
+        let lauf = self.abtastlauf(name, art, stelle)?;
         let zerlegung = abtasten::zerlege(&eintrag.skizze, skizzenname, art).map_err(fehler)?;
         let achse = if art == Abtastart::CutX {
             crate::werkzeug::skizze::Achse::Y
@@ -699,4 +715,189 @@ impl ModellBauer {
         }
         Ok(AbtastWert::Faelle(faelle, lauf))
     }
+}
+
+impl ModellBauer {
+    /// Die Laufgröße, wenn die Stelle einer Abtastung eine allein ist (dann ein Verlauf über
+    /// ihr); `None` für eine Zahl. Eine Formel mit Laufgröße oder Verlauf ist ein Fehler.
+    fn abtastlauf(
+        &self,
+        name: &str,
+        art: Abtastart,
+        stelle: &Ausdruck,
+    ) -> Result<Option<GroesseId>, ModellFehler> {
+        let lauf = match stelle {
+            Ausdruck::Groesse(g)
+                if matches!(
+                    self.modell.laeufe.rolle(*g),
+                    Some(crate::feld::Feldrolle::Laufgroesse(_))
+                ) =>
+            {
+                Some(*g)
+            }
+            _ => None,
+        };
+        if lauf.is_none()
+            && stelle
+                .groessen()
+                .into_iter()
+                .any(|g| self.modell.laeufe.rolle(g).is_some())
+        {
+            return Err(ModellFehler::abtastung(
+                name,
+                Abtastfehler::StelleVerlauf {
+                    funktion: art.name(),
+                },
+            ));
+        }
+        Ok(lauf)
+    }
+
+    /// Die Fälle von `ray(S, P, phi)`: je Abschnitt des Umfangs um `P` einer, mit der Formel
+    /// der zuletzt getroffenen Kante. Die Grenzen der Abschnitte sind innere Größen (Winkel in
+    /// der Zeichnung aufsteigend; der letzte Abschnitt läuft bis zur ersten Grenze plus `2π`).
+    /// Eine Zahl als Winkel zählt modulo `2π` (die Fälle stehen vier Umläufe lang); eine
+    /// Laufgröße darf `0..2*pi` überstreichen (zwei Umläufe).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Grenzen, Umläufe und Fälle der Reihe nach"
+    )]
+    fn strahlfaelle(
+        &mut self,
+        name: &str,
+        skizzenname: &str,
+        stelle: &Ausdruck,
+        bezug: &str,
+        eintrag: &super::Abtastskizze,
+        punkt: &dyn Fn(PunktNr) -> Option<[Ausdruck; 2]>,
+    ) -> Result<(AbtastWert, Strahlvermerk), ModellFehler> {
+        let fehler = |fehler: Abtastfehler| ModellFehler::abtastung(name, fehler);
+        let si = self.si_einheit(name, stelle)?;
+        if si != "1" {
+            return Err(fehler(Abtastfehler::WinkelKeinWinkel { einheit: si }));
+        }
+        let lauf = self.abtastlauf(name, Abtastart::Ray, stelle)?;
+        let skizze = &eintrag.skizze;
+        let punkt_name = bezug
+            .split_once('.')
+            .filter(|(vor, _)| {
+                crate::ausdruck::gefaltet(vor) == crate::ausdruck::gefaltet(skizzenname)
+            })
+            .map_or(bezug, |(_, p)| p);
+        let Some(nr) = skizze.punkt_nr(punkt_name) else {
+            return Err(fehler(Abtastfehler::PunktFehlt {
+                skizze: skizzenname.to_owned(),
+                punkt: bezug.to_owned(),
+            }));
+        };
+        let zerlegung = strahl::zerlege_strahl(skizze, skizzenname, nr).map_err(fehler)?;
+        let zwei_pi = Ausdruck::pi().mal_zahl(2.0);
+        // Die Grenzen als innere Größen `Winkel = atan(…)`.
+        let mut grenzen: Vec<GroesseId> = Vec::new();
+        let mut vermerk = Vec::new();
+        for (i, &(ziel, quelle)) in zerlegung.grenzen.iter().enumerate() {
+            let Some(winkel) = strahl::grenzwinkel(quelle, ziel, nr, skizze, punkt) else {
+                return Err(ModellFehler::ZuVieleEintraege);
+            };
+            let grenzname = format!("{name}.{}{i}", t!("Grenze", "boundary"));
+            let id = self.innengroesse(Groesse::neu(grenzname.clone(), "1".to_owned()))?;
+            self.innerer_block(
+                grenzname,
+                Inhalt::Gleichung {
+                    links: Ausdruck::Groesse(id),
+                    rechts: winkel,
+                },
+            )?;
+            grenzen.push(id);
+            let bezeichnung = match quelle {
+                strahl::Winkelquelle::Null => "0".to_owned(),
+                strahl::Winkelquelle::Punkt(q) => {
+                    skizze.punkt(q).map(|p| p.name.clone()).unwrap_or_default()
+                }
+                strahl::Winkelquelle::Tangente { mitte, .. } => {
+                    let m = skizze
+                        .punkt(mitte)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_default();
+                    format!(
+                        "{} {m}",
+                        t!("Tangente an den Kreis um", "tangent to the circle about")
+                    )
+                }
+            };
+            vermerk.push((ziel, id, bezeichnung));
+        }
+        let n = grenzen.len();
+        // Grenze `i` im Umlauf `k`: die Grenzen selbst werden um `2π` verschoben, der Winkel
+        // bleibt, wie er ist; so schließen die Umläufe ohne Rundungslücke aneinander an.
+        let grenze = |i: usize, k: i32| -> Option<Ausdruck> {
+            let g = Ausdruck::Groesse(*grenzen.get(i % n)?);
+            let umlauf = k + i32::try_from(i / n).ok()?;
+            Some(if umlauf == 0 {
+                g
+            } else {
+                g.plus(zwei_pi.clone().mal_zahl(f64::from(umlauf)))
+            })
+        };
+        let umlaeufe: &[i32] = if lauf.is_some() {
+            &[-1, 0]
+        } else {
+            &[-2, -1, 0, 1]
+        };
+        let mut faelle = Vec::new();
+        let anzahl = zerlegung.abschnitte.len();
+        for &k in umlaeufe {
+            for (i, treffer) in zerlegung.abschnitte.iter().enumerate() {
+                let (Some(von), Some(bis), Some(treffer)) =
+                    (grenze(i, k), grenze(i + 1, k), treffer)
+                else {
+                    continue;
+                };
+                let Some(wert) = strahl::strahlwert::<Ausdruck>(*treffer, stelle, nr, punkt) else {
+                    return Err(ModellFehler::ZuVieleEintraege);
+                };
+                let letzter = i + 1 == anzahl && Some(&k) == umlaeufe.last();
+                let obere = if letzter {
+                    Vergleichsart::KleinerGleich
+                } else {
+                    Vergleichsart::Kleiner
+                };
+                let abschnitt = if k == 0 {
+                    format!("{} {}", t!("Abschnitt", "section"), i + 1)
+                } else {
+                    format!("{} {} ({k:+}·2π)", t!("Abschnitt", "section"), i + 1)
+                };
+                faelle.push((
+                    abschnitt,
+                    Bedingung::wenn(vec![
+                        vergleich(stelle, Vergleichsart::GroesserGleich, von),
+                        vergleich(stelle, obere, bis),
+                    ]),
+                    wert,
+                ));
+            }
+        }
+        if faelle.is_empty() {
+            return Err(fehler(Abtastfehler::StrahlTrifftNichts {
+                skizze: skizzenname.to_owned(),
+                punkt: bezug.to_owned(),
+            }));
+        }
+        Ok((
+            AbtastWert::Faelle(faelle, lauf),
+            Strahlvermerk {
+                zentrum: nr,
+                grenzen: vermerk,
+                abschnitte: zerlegung.abschnitte,
+            },
+        ))
+    }
+}
+
+/// Was `ray` über die Fälle hinaus für die Prüfung nach dem Lösen festhält.
+struct Strahlvermerk {
+    zentrum: PunktNr,
+    /// Gezeichneter Winkel, innere Größe und Bezeichnung je Grenze.
+    grenzen: Vec<(f64, GroesseId, String)>,
+    abschnitte: Vec<Option<strahl::Treffer>>,
 }

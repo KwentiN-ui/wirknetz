@@ -27,13 +27,17 @@ pub enum Skizzenachse {
     X,
     /// Die y-Achse der Zeichnung.
     Y,
+    /// Der Winkel um einen Punkt der Skizze (`ray`), gegen den Uhrzeiger ab der x-Achse.
+    Winkel,
 }
 
 impl Abtastart {
     /// Die Laufachse der Skizze für diese Funktion.
     #[must_use]
     pub fn laufachse(self) -> Skizzenachse {
-        if self.lauf() == Achse::X {
+        if self == Self::Ray {
+            Skizzenachse::Winkel
+        } else if self.lauf() == Achse::X {
             Skizzenachse::X
         } else {
             Skizzenachse::Y
@@ -68,11 +72,13 @@ pub enum Abtastart {
     RevolvePolar,
     /// `revolve_volume(S)`: Volumen des ganzen Drehkörpers.
     RevolveVolume,
+    /// `ray(S, P, phi)`: Abstand vom Punkt `P` zur äußersten Kontur unter dem Winkel `phi`.
+    Ray,
 }
 
 impl Abtastart {
     /// Alle Abtastfunktionen.
-    pub const ALLE: [Self; 12] = [
+    pub const ALLE: [Self; 13] = [
         Self::Top,
         Self::Bottom,
         Self::CutY,
@@ -85,6 +91,7 @@ impl Abtastart {
         Self::RevolveInertia,
         Self::RevolvePolar,
         Self::RevolveVolume,
+        Self::Ray,
     ];
 
     /// Der Name, wie er in Formeln steht.
@@ -103,6 +110,7 @@ impl Abtastart {
             Self::RevolveInertia => "revolve_inertia",
             Self::RevolvePolar => "revolve_polar",
             Self::RevolveVolume => "revolve_volume",
+            Self::Ray => "ray",
         }
     }
 
@@ -153,7 +161,7 @@ impl Abtastart {
     /// Ohne Material an der Stelle: Der Wert dort ist null (sonst ein Fehler).
     #[must_use]
     pub fn null_ausserhalb(self) -> bool {
-        !matches!(self, Self::Top | Self::Bottom)
+        !matches!(self, Self::Top | Self::Bottom | Self::Ray)
     }
 }
 
@@ -202,6 +210,19 @@ pub enum Abtastfehler {
         einheit: String,
         /// Die Einheit der Skizze für den Vorschlag.
         skizze_einheit: String,
+    },
+    /// Der Winkel von `ray` hat eine Einheit, die kein Winkel ist.
+    WinkelKeinWinkel {
+        /// Die Einheit des Winkels in SI-Basiseinheiten.
+        einheit: String,
+    },
+    /// Der Strahl von `ray` trifft unter keinem Winkel eine Kontur, oder der Punkt liegt
+    /// außerhalb der Fläche.
+    StrahlTrifftNichts {
+        /// Name der Skizze.
+        skizze: String,
+        /// Der Punkt, wie er dasteht.
+        punkt: String,
     },
     /// Die Stelle ist weder eine Laufgröße noch eine Zahl.
     StelleVerlauf {
@@ -262,6 +283,16 @@ impl fmt::Display for Abtastfehler {
                 f,
                 "die Stelle von {funktion} ist eine Länge, hier hat sie die Einheit {einheit}; eine Zahl braucht die Einheit, z. B. 20[{skizze_einheit}]",
                 "the place of {funktion} is a length, here its unit is {einheit}; a number needs the unit, e.g. 20[{skizze_einheit}]"
+            ),
+            Self::WinkelKeinWinkel { einheit } => schreibe!(
+                f,
+                "der Winkel von ray hat die Einheit {einheit}, ein Winkel hat keine Einheit außer rad oder deg; eine Zahl braucht die Einheit, z. B. 30[deg]",
+                "the angle of ray has the unit {einheit}, an angle has no unit besides rad or deg; a number needs the unit, e.g. 30[deg]"
+            ),
+            Self::StrahlTrifftNichts { skizze, punkt } => schreibe!(
+                f,
+                "von Punkt {punkt} der Skizze {skizze} aus trifft der Strahl unter keinem Winkel eine Kontur; der Punkt muss in der Fläche oder in einem Loch liegen, das die Kontur umschließt",
+                "from point {punkt} of sketch {skizze} the ray hits no contour at any angle; the point must lie in the area or in a hole enclosed by the contour"
             ),
             Self::StelleVerlauf { funktion } => schreibe!(
                 f,
@@ -620,7 +651,8 @@ pub(crate) fn abschnittswert<T: Zahlwerk>(
         | Abtastart::MaxX
         | Abtastart::MinY
         | Abtastart::MaxY
-        | Abtastart::RevolveVolume => None,
+        | Abtastart::RevolveVolume
+        | Abtastart::Ray => None,
     }
 }
 

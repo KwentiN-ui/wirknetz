@@ -47,6 +47,12 @@ pub(crate) trait Zahlwerk: Clone {
     /// Arkustangens.
     #[must_use]
     fn atan(self) -> Self;
+    /// Sinus (Bogenmaß).
+    #[must_use]
+    fn sin(self) -> Self;
+    /// Kosinus (Bogenmaß).
+    #[must_use]
+    fn cos(self) -> Self;
     /// Größerer Wert.
     #[must_use]
     fn max(self, b: Self) -> Self;
@@ -87,6 +93,12 @@ impl Zahlwerk for f64 {
     fn atan(self) -> Self {
         f64::atan(self)
     }
+    fn sin(self) -> Self {
+        f64::sin(self)
+    }
+    fn cos(self) -> Self {
+        f64::cos(self)
+    }
     fn max(self, b: Self) -> Self {
         f64::max(self, b)
     }
@@ -116,6 +128,12 @@ impl<E: crate::id::Ebene> Zahlwerk for Ausdruck<E> {
     }
     fn atan(self) -> Self {
         Ausdruck::Fkt(Funktion::Atan, Box::new(self))
+    }
+    fn sin(self) -> Self {
+        Ausdruck::Fkt(Funktion::Sin, Box::new(self))
+    }
+    fn cos(self) -> Self {
+        Ausdruck::Fkt(Funktion::Cos, Box::new(self))
     }
     fn max(self, b: Self) -> Self {
         Ausdruck::Extrem(Extrem::Max, Box::new(self), Box::new(b))

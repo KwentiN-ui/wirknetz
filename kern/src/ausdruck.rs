@@ -1332,6 +1332,11 @@ impl fmt::Display for FormelFehler {
                 "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. inertia_x(S, P)",
                 "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. inertia_x(S, P)"
             ),
+            Self::AbtastargumenteFalsch { funktion, .. } if funktion == "ray" => schreibe!(
+                f,
+                "ray braucht die Skizze, einen Punkt der Skizze und einen Winkel: ray(Skizze, Punkt, phi)",
+                "ray needs the sketch, a point of the sketch and an angle: ray(sketch, point, phi)"
+            ),
             Self::AbtastargumenteFalsch {
                 funktion,
                 mit_stelle: true,

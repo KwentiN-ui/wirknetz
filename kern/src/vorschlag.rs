@@ -655,7 +655,12 @@ impl Verzeichnis {
             crate::werkzeug::abtasten::Abtastart::aus_name(funktion).filter(|a| a.hat_stelle());
         let werkzeug = match argumente.as_slice() {
             [werkzeug, _] if crate::werkzeug::MIT_BEZUGSPUNKT.contains(&funktion) => werkzeug,
-            [werkzeug, _, _] if abtast.is_some() => werkzeug,
+            [werkzeug, _] if funktion == "ray" => werkzeug,
+            [werkzeug, _, _]
+                if abtast.is_some_and(|a| a != crate::werkzeug::abtasten::Abtastart::Ray) =>
+            {
+                werkzeug
+            }
             _ => return None,
         };
         let gesucht = gefaltet(werkzeug.trim());

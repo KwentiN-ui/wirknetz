@@ -2301,6 +2301,38 @@ pub struct Abtastung<E: Ebene = Modellebene> {
     grenznamen: Vec<Option<String>>,
     /// Eckpunkte, die in der Zeichnung auf einer Grenze lagen und darum in ihr aufgingen.
     zusammenfaelle: Vec<Zusammenfall<E>>,
+    /// Bei `ray`: was nach dem Lösen zu prüfen ist.
+    strahl: Option<Strahlpruefung<E>>,
+}
+
+/// Was `ray(S, P, phi)` nach dem Lösen prüfen lässt: ob die Grenzen der Abschnitte in der
+/// gezeichneten Reihenfolge liegen und ob der Strahl in jedem Abschnitt eine Kante trifft
+/// (der Punkt also noch in der Fläche liegt).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Strahlpruefung<E: Ebene = Modellebene> {
+    /// Der Punkt, von dem die Strahlen ausgehen.
+    pub(crate) zentrum: crate::werkzeug::PunktNr,
+    /// Die Koordinaten `[x, y]` aller Punkte der Skizze als innere Größen (nach Punktnummer).
+    pub(crate) punkte: Vec<Option<[GroesseId<E>; 2]>>,
+    /// Die zuletzt getroffene Kante je Abschnitt.
+    pub(crate) abschnitte: Vec<Option<crate::werkzeug::strahl::Treffer>>,
+    /// Bezeichnung der Grenzen (Punktname oder Tangente) für Meldungen.
+    pub(crate) namen: Vec<String>,
+}
+
+impl<E: Ebene> Strahlpruefung<E> {
+    pub(crate) fn auf<F: Ebene>(self) -> Strahlpruefung<F> {
+        Strahlpruefung {
+            zentrum: self.zentrum,
+            punkte: self
+                .punkte
+                .into_iter()
+                .map(|p| p.map(|[x, y]| [x.auf(), y.auf()]))
+                .collect(),
+            abschnitte: self.abschnitte,
+            namen: self.namen,
+        }
+    }
 }
 
 /// Zwei Eckpunkte, die in der Zeichnung auf derselben Stelle der Laufachse lagen und für die
@@ -2366,6 +2398,7 @@ impl<E: Ebene> Abtastung<E> {
                 .into_iter()
                 .map(|(x, g)| (x, g.map(GroesseId::auf)))
                 .collect(),
+            strahl: self.strahl.map(Strahlpruefung::auf),
             grenznamen: self.grenznamen,
             zusammenfaelle: self
                 .zusammenfaelle
@@ -2414,6 +2447,10 @@ impl<E: Ebene> Abtastung<E> {
     #[must_use]
     pub fn einheit(&self) -> &str {
         &self.einheit
+    }
+    /// Bei `ray`: die Prüfung nach dem Lösen.
+    pub(crate) fn strahl(&self) -> Option<&Strahlpruefung<E>> {
+        self.strahl.as_ref()
     }
     /// Die Abschnittsgrenzen: gezeichnete Stelle und, bei Eckpunkten, deren Koordinate als
     /// Größe.

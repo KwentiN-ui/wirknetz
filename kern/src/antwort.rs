@@ -1040,7 +1040,7 @@ fn hat_bedingung(
     };
     let art = match achse {
         Skizzenachse::X => Bedingungsart::Senkrecht,
-        Skizzenachse::Y => Bedingungsart::Waagerecht,
+        Skizzenachse::Y | Skizzenachse::Winkel => Bedingungsart::Waagerecht,
     };
     skizzenwerk.bedingungen().iter().any(|bedingung| {
         bedingung.art == art
@@ -1075,7 +1075,8 @@ fn abtasthinweise(loesung: &Loesung<'_, '_>) -> Vec<Abtasthinweis> {
                     zweiter: z.zweiter().to_owned(),
                     bedingung: match abtastung.achse() {
                         crate::werkzeug::abtasten::Skizzenachse::X => "vertical",
-                        crate::werkzeug::abtasten::Skizzenachse::Y => "horizontal",
+                        crate::werkzeug::abtasten::Skizzenachse::Y
+                        | crate::werkzeug::abtasten::Skizzenachse::Winkel => "horizontal",
                     },
                     abstand,
                     einheit: abtastung.einheit().to_owned(),

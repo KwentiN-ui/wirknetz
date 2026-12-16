@@ -50,6 +50,7 @@ pub mod freiheit;
 #[cfg(test)]
 mod probe;
 pub mod skizze;
+pub(crate) mod strahl;
 mod ziehen;
 pub use ziehen::{Gezogen, Skizzenzug};
 
