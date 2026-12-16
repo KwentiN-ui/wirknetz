@@ -79,3 +79,14 @@ fn vertauschte_ecken_melden_sich_in_worten() {
     let text = fehler.to_string();
     assert!(text.contains('B') && text.contains('C') && text.contains("Reihenfolge"));
 }
+
+/// Ein knapper Tausch (0,05 mm bei 120 mm Länge) in einer Skizze in mm wird bemerkt: Schwelle
+/// und gelöste Werte stehen in derselben Einheit.
+#[test]
+fn knapper_tausch_in_mm_wird_bemerkt() {
+    assert!(rechne("79.9").is_ok());
+    assert!(matches!(
+        rechne("80.05"),
+        Err(RechenFehler::AbtastungVertauscht { .. })
+    ));
+}
