@@ -3657,6 +3657,24 @@ impl Ort<'_, '_> {
                         .ok_or(RechenFehler::intern())? = y0;
                 }
             }
+            // Algebraische Verläufe starten mit dem Startwert ihrer Größe statt mit null:
+            // sonst steht ein Divisor wie `EI` im ersten Rest als `0/0`.
+            for (feld, info) in &plan.felder {
+                let Feldinfo::Alg(a) = info else { continue };
+                let groesse = self.frage.groesse(*feld);
+                let start = groesse
+                    .and_then(Groesse::start)
+                    .or_else(|| groesse.and_then(Groesse::bereich).map(|b| b.mitte()))
+                    .filter(|v| v.is_finite() && *v != 0.0)
+                    .unwrap_or(1.0);
+                for i in 0..intervalle {
+                    for q in 0..STUFEN {
+                        if let Some(z) = stand.gitter.get_mut(versatz + plan.spalte_z(i, q, *a)) {
+                            *z = start;
+                        }
+                    }
+                }
+            }
         }
         let fest = std::mem::take(&mut self.gitter);
         // Alle Bedingungen am Anfang: vorwärts Schritt für Schritt (Radau IIA).
