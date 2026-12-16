@@ -143,7 +143,7 @@ pub use kennung::{
 pub use lauf::{
     BandAnfrage, Bandantwort, Bandgroesse, Bandherkunft, Bandkurve, Bandnachweis, GeisterAnfrage,
     Geisterantwort, Geisterbild, Geisterkurve, Geisternachweis, Laufband, Laufbedingung,
-    Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
+    Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Laufskizze, Markenart,
 };
 pub use projekt::{
     Bibliotheksname, PROJEKTDATEI, Projektbibliothek, Projektdatei, Projektmeldung, STD_NAME,
@@ -168,11 +168,11 @@ pub use verlauf::{
     WahlverlaufAntwort,
 };
 pub use werkzeug::{
-    Bestimmtheit, Masswert, Skizzenbedingung, Skizzenbefehl, Skizzenbezug, Skizzenbild,
-    Skizzenelement, Skizzenform, Skizzenkontur, Skizzenpunkt, WerkzeugAnfrage, WerkzeugEintrag,
-    Werkzeugart, Werkzeugbefehl, Werkzeugbindung, Werkzeugeigen, Werkzeugergebnis, Werkzeuggriff,
-    Werkzeuginhalt, Werkzeugkopf, Werkzeuglage, Werkzeugmeldung, Werkzeugstand, Wertquelle,
-    ZiehAnfrage, ZiehAntwort,
+    Bestimmtheit, Masswert, Skizzenabtastung, Skizzenachse, Skizzenbedingung, Skizzenbefehl,
+    Skizzenbezug, Skizzenbild, Skizzenelement, Skizzenform, Skizzenkontur, Skizzenpunkt,
+    WerkzeugAnfrage, WerkzeugEintrag, Werkzeugart, Werkzeugbefehl, Werkzeugbindung, Werkzeugeigen,
+    Werkzeugergebnis, Werkzeuggriff, Werkzeuginhalt, Werkzeugkopf, Werkzeuglage, Werkzeugmeldung,
+    Werkzeugstand, Wertquelle, ZiehAnfrage, ZiehAntwort,
 };
 
 /// Höchstzahl der Einträge einer Liste. Keine Liste, deren Länge mit dem Modell wächst,

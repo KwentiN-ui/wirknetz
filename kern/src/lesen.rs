@@ -2454,15 +2454,16 @@ fn lies_bereich(
         &mut offen,
         &mut formeln,
     )?;
-    // Laufgrößen und Verläufe: ihre Rollen vor den Blöcken.
-    feld::setze_offene(offen, bauer, vorlagen, sammler)?;
-    // Werkzeuge: ihre inneren Größen, damit Formeln `f(Name)` sie finden.
+    // Werkzeuge: ihre inneren Größen, damit Formeln `f(Name)` sie finden, auch die Grenzen
+    // einer Laufgröße (`domain z 0..max_x(Welle)`).
     let mut gelesene_werkzeuge = Vec::with_capacity(werkzeuge.len());
     for werkzeug in werkzeuge {
         if let Some(gelesen) = crate::werkzeug::lies_groessen(werkzeug, bauer, sammler)? {
             gelesene_werkzeuge.push(gelesen);
         }
     }
+    // Laufgrößen und Verläufe: ihre Rollen vor den Blöcken.
+    feld::setze_offene(offen, bauer, vorlagen, sammler)?;
     // Kataloge: Ihre Spalten sind jetzt alle angelegt, ihre Auswahlen stehen vor den Teilen.
     // Spalten mit Formeln entstehen erst nach den Teilen: Formeln dürfen ihre Größen nennen.
     let mut offene_tabellen = Vec::new();

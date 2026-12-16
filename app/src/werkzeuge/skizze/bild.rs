@@ -567,3 +567,102 @@ pub(crate) fn entwurf(
         }
     }
 }
+
+/// Die Lineale der Laufgrößen, die die Skizze abtasten (`top(S, z)`): je eines am Rand der
+/// Fläche entlang der Achse, mit Anfang, Ende und Name; die Kontur außerhalb der Spanne ist
+/// blass. Mehrere Laufgrößen stehen untereinander (x) oder nebeneinander (y).
+pub(crate) fn lineale(
+    b: &Skizzenbild,
+    l: &[Skizzenlage],
+    k: Kamera,
+    breite: f64,
+    hoehe: f64,
+    einheit: &str,
+    vorschau: Option<&protokoll::Skizzenabtastung>,
+) -> Element {
+    use protokoll::Skizzenachse as A;
+    let alle: Vec<&protokoll::Skizzenabtastung> = b.abtastungen.iter().chain(vorschau).collect();
+    let eintraege: Vec<(String, String, f64, f64, f64, f64, A)> = alle
+        .into_iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let koord = |p: &Skizzenlage| match a.achse {
+                A::X => p[0],
+                A::Y => p[1],
+            };
+            // Ohne gebildete Grenzen: die Ausdehnung der Skizze.
+            let (von, bis) = a.spanne.unwrap_or_else(|| {
+                l.iter()
+                    .map(koord)
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+                        (a.min(v), b.max(v))
+                    })
+            });
+            let null = a.nullpunkt.unwrap_or(0.0);
+            let name = a.lauf.clone();
+            let tipp = a.funktionen.join(", ");
+            #[expect(clippy::cast_precision_loss, reason = "wenige Lineale")]
+            let platz = 16.0 + 24.0 * i as f64;
+            (name, tipp, von, bis, null, platz, a.achse)
+        })
+        .collect();
+    if eintraege.is_empty() {
+        return rsx! {};
+    }
+    let einheit = if einheit.is_empty() {
+        String::new()
+    } else {
+        format!(" {einheit}")
+    };
+    rsx! {
+        g { class: "skizze-lineale",
+            for (i, (name, tipp, von, bis, null, platz, achse)) in eintraege.into_iter().enumerate() {
+                {
+                    let (a, e, n) = match achse {
+                        A::X => (
+                            geometrie::zum_schirm(k, [von, 0.0]).x,
+                            geometrie::zum_schirm(k, [bis, 0.0]).x,
+                            geometrie::zum_schirm(k, [null, 0.0]).x,
+                        ),
+                        A::Y => (
+                            geometrie::zum_schirm(k, [0.0, von]).y,
+                            geometrie::zum_schirm(k, [0.0, bis]).y,
+                            geometrie::zum_schirm(k, [0.0, null]).y,
+                        ),
+                    };
+                    let beschriftung = format!(
+                        "{name} = {} … {}{einheit}",
+                        crate::format::zahl(von - null),
+                        crate::format::zahl(bis - null)
+                    );
+                    rsx! {
+                        g { key: "{i}",
+                            title { "{tipp}" }
+                            match achse {
+                                A::X => rsx! {
+                                    // Außerhalb der Spanne blass.
+                                    rect { class: "skizze-ausserhalb", x: 0, y: 0, width: a.min(e).max(0.0), height: hoehe }
+                                    rect { class: "skizze-ausserhalb", x: a.max(e).min(breite), y: 0, width: (breite - a.max(e)).max(0.0), height: hoehe }
+                                    line { class: "skizze-lineal", x1: a, x2: e, y1: hoehe - platz, y2: hoehe - platz }
+                                    line { class: "skizze-lineal", x1: a, x2: a, y1: hoehe - platz - 5.0, y2: hoehe - platz + 5.0 }
+                                    line { class: "skizze-lineal", x1: e, x2: e, y1: hoehe - platz - 5.0, y2: hoehe - platz + 5.0 }
+                                    polygon { class: "skizze-lineal-null", points: "{n},{hoehe - platz} {n - 4.0},{hoehe - platz + 8.0} {n + 4.0},{hoehe - platz + 8.0}" }
+                                    text { class: "skizze-lineal-text", x: a.min(e) + 4.0, y: hoehe - platz - 7.0, "{beschriftung}" }
+                                },
+                                A::Y => rsx! {
+                                    rect { class: "skizze-ausserhalb", x: 0, y: 0, width: breite, height: a.min(e).max(0.0) }
+                                    rect { class: "skizze-ausserhalb", x: 0, y: a.max(e).min(hoehe), width: breite, height: (hoehe - a.max(e)).max(0.0) }
+                                    line { class: "skizze-lineal", y1: a, y2: e, x1: breite - platz, x2: breite - platz }
+                                    line { class: "skizze-lineal", y1: a, y2: a, x1: breite - platz - 5.0, x2: breite - platz + 5.0 }
+                                    line { class: "skizze-lineal", y1: e, y2: e, x1: breite - platz - 5.0, x2: breite - platz + 5.0 }
+                                    polygon { class: "skizze-lineal-null", points: "{breite - platz},{n} {breite - platz + 8.0},{n - 4.0} {breite - platz + 8.0},{n + 4.0}" }
+                                    text { class: "skizze-lineal-text", x: breite - platz - 7.0, y: a.min(e) - 4.0, text_anchor: "end", "{beschriftung}" }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

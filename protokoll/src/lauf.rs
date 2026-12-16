@@ -28,6 +28,29 @@ pub struct Laufbild {
     pub bedingungen: Vec<Laufbedingung>,
     /// Innere Bruchstellen (Sprünge, Stellen aus `w(a)`), aufsteigend, ohne die Enden.
     pub bruchstellen: Vec<f64>,
+    /// Die Skizzen, die über dieser Laufgröße abgetastet werden (`top(S, z)`), in der Lage
+    /// der Antwort: für den Streifen über den Kurven.
+    #[serde(default)]
+    pub skizzen: Vec<Laufskizze>,
+}
+
+/// Eine Skizze im Bild einer Laufgröße (der Streifen über den Kurven): Kontur und Punkte in
+/// Koordinaten `[z, y]`, beide in der Einheit der Laufgröße, `z` ab dem Bezugspunkt der
+/// Abtastung gezählt, also auf derselben Achse wie die Kurven.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Laufskizze {
+    /// Name der Skizze.
+    pub name: String,
+    /// Der Bezugspunkt, ab dem `z` zählt (`None`: Ursprung der Skizze). Dieselbe Skizze mit
+    /// zwei Bezugspunkten ergibt zwei Streifen.
+    #[serde(default)]
+    pub bezug: Option<String>,
+    /// Die Linienzüge der Elemente ohne Hilfslinien (Bögen und Kreise in Stücken).
+    pub umriss: Vec<Vec<[f64; 2]>>,
+    /// Die benannten Punkte der Skizze mit ihrer Stelle `z`.
+    pub punkte: Vec<(String, f64)>,
+    /// Die Funktionen, die über der Laufgröße abtasten.
+    pub funktionen: Vec<String>,
 }
 
 impl Laufbild {

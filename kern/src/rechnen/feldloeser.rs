@@ -54,7 +54,7 @@ pub use einfluss::{
     Einflussgrund, KNAPPER_BUCKEL, Knappesextrem, Nachweisableitung, Verlaufsableitung,
 };
 
-use super::{Mass, Ort, Programm, RechenFehler, Treppe};
+use super::{Mass, Ort, Programm, RechenFehler, Start, Treppe};
 use crate::ausdruck::{Ausdruck, Feldknoten, Kennart, Schwelle};
 use crate::fall::Vergleichsart;
 use crate::feld::{Blockart, Feldfreiheit, Feldrolle, Spaeter, Teilnetz, Verlaufsgrund};
@@ -101,6 +101,17 @@ const HOECHSTE_TEILUNG: usize = 16;
 const KENNSTELLE_GENAU: f64 = 1e-10;
 /// Relative Toleranz, unter der zwei Stellen zusammenfallen.
 const GLEICHE_STELLE: f64 = 1e-12;
+/// Schritte, Genauigkeit und Zusatz auf der Diagonalen beim Abstimmen der Startwerte
+/// ([`Ort::stimme_zahlen_ab`]).
+const ABSTIMM_SCHRITTE: usize = 30;
+const ABSTIMM_GENAU: f64 = 1e-13;
+const ABSTIMM_ZUSATZ: f64 = 1e-12;
+/// Höchste Zahl an Aufteilungen in innere und äußere Zeilen, die [`Ort::teile_auf`] versucht.
+const AUFTEILUNGEN: usize = 24;
+/// Schritte und Genauigkeit (bezogen auf den Betrag der Formel) beim Nachziehen der
+/// algebraischen Verläufe an einem Punkt ([`Rechner::ziehe_nach`]).
+const NACHZIEH_SCHRITTE: usize = 30;
+const NACHZIEH_GENAU: f64 = 1e-13;
 
 // ---------------------------------------------------------------------------------------
 // Kollokation
@@ -695,6 +706,9 @@ struct Aufbau {
     /// Nur für Ableitungen (Einfluss): feste Pläne, deren Gitter als Eingang zählt, mit
     /// der ersten Spalte ihres Gitters hinter dem Schwanz.
     eingang: Vec<(usize, usize)>,
+    /// Bedingungen (Nummer der Zeile im Teil), die beim Projizieren zu den äußeren Zeilen
+    /// zählen ([`Ort::teile_auf`]).
+    aussen: HashSet<usize>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -3203,11 +3217,10 @@ impl Rechner<'_> {
         for (k, m) in massstaebe.iter().enumerate() {
             *betraege.get_mut(teil.basis + k)? = *m;
         }
-        for (nummer, zeile) in teil
-            .zeilen
-            .iter()
-            .enumerate()
-            .filter(|(_, z)| !nur_bedingungen || z.bedingung)
+        for (nummer, zeile) in
+            teil.zeilen.iter().enumerate().filter(|(n, z)| {
+                !nur_bedingungen || (z.bedingung && !self.aufbau.aussen.contains(n))
+            })
         {
             let rest = zeile.formel.wert(&werte, &mut stapel)?;
             let betrag = zeile.formel.betrag.wert(&betraege, &mut stapel)?;
@@ -3236,6 +3249,186 @@ impl Rechner<'_> {
         }
         Some(aus)
     }
+}
+
+impl Laufplan {
+    /// Die Feldblöcke ohne höchste Ableitung, je einem algebraischen Verlauf zugeordnet, den
+    /// sie lesen: `(Block, Nummer des algebraischen Verlaufs)`. Diese Paare lassen sich an
+    /// einem Punkt für sich auflösen ([`Rechner::ziehe_nach`]).
+    fn algebraische_paare(&self) -> Vec<(usize, usize)> {
+        let erster = 1 + self.ny() + self.nf();
+        let oben = 1 + self.ny()..erster;
+        // Je Block ohne höchste Ableitung: die algebraischen Verläufe, die er liest.
+        let kanten: Vec<Option<Vec<usize>>> = self
+            .bloecke
+            .iter()
+            .map(|(_, b)| {
+                let mut liest = Vec::new();
+                for f in b.formeln() {
+                    for (platz, _) in &f.ableitungen {
+                        let Platz::Punkt(p) = platz else { continue };
+                        if oben.contains(p) {
+                            return None;
+                        }
+                        if let Some(a) = p.checked_sub(erster)
+                            && !liest.contains(&a)
+                        {
+                            liest.push(a);
+                        }
+                    }
+                }
+                Some(liest)
+            })
+            .collect();
+        // Größte Zuordnung über verlängernde Wege.
+        let mut block_von: Vec<Option<usize>> = vec![None; self.alg];
+        for b in 0..self.bloecke.len() {
+            let mut besucht = vec![false; self.alg];
+            verlaengere(b, &kanten, &mut besucht, &mut block_von);
+        }
+        let mut paare: Vec<(usize, usize)> = block_von
+            .iter()
+            .enumerate()
+            .filter_map(|(a, b)| b.map(|b| (b, a)))
+            .collect();
+        paare.sort_unstable();
+        paare
+    }
+}
+
+impl Rechner<'_> {
+    /// Zieht die algebraischen Verläufe der aktiven Pläne nach: An jeder Stufe werden die
+    /// Feldblöcke ohne Ableitung (`I = pi/64*d^4`, Fälle über der Laufgröße) nach ihren
+    /// Verläufen aufgelöst, zu den Zuständen und Größen des Stands. Danach sind diese Blöcke
+    /// erfüllt, und ein Schritt des Newton misst sich nur an den übrigen Zeilen: Ein Verlauf
+    /// im Nenner (`der(phi) = -M/(E*I)`) folgt einem geänderten Maß genau statt nur linear.
+    /// Stufen, an denen das nicht gelingt, bleiben, wie sie sind.
+    fn ziehe_nach(&self, stand: &mut Stand, ort_werte: &[f64]) -> Option<()> {
+        let mut werte = vec![0.0; self.rechnung.laenge];
+        werte.get_mut(..ort_werte.len())?.copy_from_slice(ort_werte);
+        let mut stapel = Vec::new();
+        for &(nr, versatz) in &self.aufbau.aktiv {
+            let plan = self.plan(nr)?;
+            let paare = plan.algebraische_paare();
+            if paare.is_empty() {
+                continue;
+            }
+            let erster = 1 + plan.ny() + plan.nf();
+            let mut neu: Vec<(usize, f64)> = Vec::new();
+            {
+                let (gitter, geo) = self.gitter(stand, nr)?;
+                let c = geo.netz.verfahren.stellen();
+                let wahl = plan.waehle(geo, &mut werte, &mut stapel)?;
+                for i in 0..geo.intervalle() {
+                    let iv = geo.intervall(i)?;
+                    let mut formeln = Vec::with_capacity(paare.len());
+                    for &(b, _) in &paare {
+                        formeln.push(plan.blockformel(b, iv.abschnitt, &wahl)?);
+                    }
+                    for (q, &cq) in c.iter().enumerate() {
+                        let punkt = plan.punkt(geo, gitter, i, cq)?;
+                        setze_punkt(&mut werte, plan.basis, &punkt.werte)?;
+                        let geloest = loese_am_punkt(
+                            &formeln,
+                            &paare,
+                            plan.basis,
+                            erster,
+                            &mut werte,
+                            &mut stapel,
+                        );
+                        if geloest.is_some() {
+                            for &(_, a) in &paare {
+                                neu.push((
+                                    versatz + plan.spalte_z(i, q, a),
+                                    *werte.get(plan.basis + erster + a)?,
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            for (spalte, wert) in neu {
+                *stand.gitter.get_mut(spalte)? = wert;
+            }
+        }
+        Some(())
+    }
+}
+
+/// Ein verlängernder Weg für [`Laufplan::algebraische_paare`]: sucht dem Block `b` einen
+/// algebraischen Verlauf, den er liest, und räumt dafür nötigenfalls andere Blöcke um.
+fn verlaengere(
+    b: usize,
+    kanten: &[Option<Vec<usize>>],
+    besucht: &mut [bool],
+    block_von: &mut [Option<usize>],
+) -> bool {
+    let Some(Some(liest)) = kanten.get(b) else {
+        return false;
+    };
+    for &a in liest {
+        if besucht.get(a).copied().unwrap_or(true) {
+            continue;
+        }
+        if let Some(v) = besucht.get_mut(a) {
+            *v = true;
+        }
+        let frei = match block_von.get(a).copied().flatten() {
+            None => true,
+            Some(anderer) => verlaengere(anderer, kanten, besucht, block_von),
+        };
+        if frei {
+            if let Some(ziel) = block_von.get_mut(a) {
+                *ziel = Some(b);
+            }
+            return true;
+        }
+    }
+    false
+}
+/// Löst die Formeln `formeln` (je Paar eine) am Punkt nach den algebraischen Verläufen der
+/// `paare` auf; ihre Werte stehen in `werte` ab `basis + erster` (`erster`: ihr erster
+/// lokaler Platz). `None`, wenn der Newton am Punkt
+/// nicht in [`NACHZIEH_SCHRITTE`] Schritten aufgeht.
+fn loese_am_punkt(
+    formeln: &[&Formel],
+    paare: &[(usize, usize)],
+    basis: usize,
+    erster: usize,
+    werte: &mut [f64],
+    stapel: &mut Vec<f64>,
+) -> Option<()> {
+    let m = paare.len();
+    for _ in 0..NACHZIEH_SCHRITTE {
+        let mut a = vec![vec![0.0; m]; m];
+        let mut rest = Vec::with_capacity(m);
+        let mut geloest = true;
+        for (formel, reihe) in formeln.iter().zip(a.iter_mut()) {
+            let r = formel.wert(werte, stapel)?;
+            let betrag = fest(formel.betrag.wert(werte, stapel)?);
+            geloest &= r.abs() <= NACHZIEH_GENAU * betrag;
+            for (platz, d) in formel.ableitungen(werte, stapel)? {
+                if let Platz::Punkt(p) = platz
+                    && let Some(k) = paare.iter().position(|&(_, alg)| p == erster + alg)
+                {
+                    *reihe.get_mut(k)? += d;
+                }
+            }
+            rest.push(-r);
+        }
+        if geloest {
+            return Some(());
+        }
+        let schritt = super::loese_linear(a, rest)?;
+        for (&(_, alg), d) in paare.iter().zip(schritt) {
+            let ziel = werte.get_mut(basis + erster + alg)?;
+            *ziel += d;
+            if !ziel.is_finite() {
+                return None;
+            }
+        }
+    }
+    None
 }
 
 /// Schritt in `t` für die Ableitungen am Ort einer Kennzahl.
@@ -3511,6 +3704,9 @@ impl Ort<'_, '_> {
         let unbekannt: Vec<GroesseId> = teil.map(|t| t.groessen().collect()).unwrap_or_default();
         let unbekannt_menge: HashSet<GroesseId> = unbekannt.iter().copied().collect();
         if let Some(t) = feldteil {
+            self.stimme_zahlen_ab(rechnung, t, &unbekannt, true);
+        }
+        if let Some(t) = feldteil {
             let dicht: HashSet<usize> = unbekannt
                 .iter()
                 .filter_map(|g| self.index.get(g).copied())
@@ -3638,6 +3834,7 @@ impl Ort<'_, '_> {
             spalte_von,
             nutzbar,
             eingang: Vec::new(),
+            aussen: HashSet::new(),
         };
         // Startwerte: Zustände am Anfang überall, Steigungen null.
         let mut stand = Stand {
@@ -3741,40 +3938,18 @@ impl Ort<'_, '_> {
             {
                 stand = sicherung;
             }
-            // Dann die Rand- und Übergangsbedingungen mit festen skalaren Unbekannten,
-            // wenn genau deren Zahl an Zeilen ohne Bedingung übrig bleibt (etwa `f =
-            // max(abs(w))` für `h`): So startet der volle Newton von einem Verlauf, der die
-            // Ränder schon erfüllt.
+            // Dann die Rand- und Übergangsbedingungen mit festen skalaren Unbekannten: So
+            // startet der Newton von einem Verlauf, der die Ränder schon erfüllt, und führt
+            // danach nur die skalaren Unbekannten, der Verlauf folgt ihnen genau
+            // (Projektion). Bleiben dafür zu wenige Zeilen ohne Bedingung (ein gesuchtes Maß
+            // zu `f = w(a)` mit bekanntem `f`), zählen so viele Bedingungen zu den äußeren
+            // Zeilen, wie fehlen.
             if let Some(t) = feldteil {
-                let skalare = aufbau
-                    .schwanz
-                    .iter()
-                    .filter(|s| matches!(s, Schwanzspalte::Skalar { .. }))
-                    .count();
-                let andere = t.zeilen.iter().filter(|z| !z.bedingung).count();
-                if skalare > 0 && andere == skalare {
-                    let sicherung = stand.clone();
-                    if self
-                        .feld_newton(
-                            rechnung,
-                            &aufbau,
-                            &lagen,
-                            &fest,
-                            Some(t),
-                            teil,
-                            &mut stand,
-                            Some(&[]),
-                            false,
-                        )
-                        .is_err()
-                    {
-                        stand = sicherung;
-                    } else {
-                        projektion = true;
-                    }
-                }
+                projektion =
+                    self.teile_auf(rechnung, &mut aufbau, &lagen, &fest, t, teil, &mut stand);
             }
         }
+        let vor_newton = projektion.then(|| (stand.clone(), self.werte.clone()));
         let mut ergebnis = self.feld_newton(
             rechnung, &aufbau, &lagen, &fest, feldteil, teil, &mut stand, None, projektion,
         );
@@ -3792,9 +3967,262 @@ impl Ort<'_, '_> {
                 )
                 .map(|t| s + t);
         }
+        // Führt die Projektion nicht zum Ziel: noch einmal alles in einem Newton.
+        if ergebnis.is_err()
+            && let Some((stand_vorher, werte_vorher)) = vor_newton
+        {
+            let mut zweiter = stand_vorher;
+            self.werte = werte_vorher;
+            aufbau.aussen.clear();
+            let mut versuch = self.feld_newton(
+                rechnung,
+                &aufbau,
+                &lagen,
+                &fest,
+                feldteil,
+                teil,
+                &mut zweiter,
+                None,
+                false,
+            );
+            if let Ok(s) = versuch {
+                versuch = self
+                    .passe_an(
+                        rechnung,
+                        &mut aufbau,
+                        &mut lagen,
+                        &fest,
+                        feldteil,
+                        teil,
+                        &mut zweiter,
+                        false,
+                    )
+                    .map(|t| s + t);
+            }
+            if versuch.is_ok() {
+                stand = zweiter;
+                ergebnis = versuch;
+            }
+        }
         self.gitter = fest;
         let schritte = ergebnis?;
         self.uebernimm(rechnung, &aufbau, &lagen, &stand, schritte)
+    }
+
+    /// Teilt die Zeilen eines Teils in innere (sie legen mit festen skalaren Unbekannten den
+    /// Verlauf fest) und äußere (sie bestimmen die skalaren Unbekannten) und löst die inneren
+    /// einmal. `true`, wenn das gelingt: Der Newton kann dann projizieren. Innen sind die
+    /// Bedingungen; gibt es mehr Bedingungen, als der Verlauf Freiheiten hat, zählen die
+    /// überzähligen nach außen ([`Aufbau::aussen`]): zuerst die, die eine Größe lesen
+    /// (`f = w(a)`), und nur eine Auswahl, mit der sich die inneren lösen lassen.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Rechnung, Aufbau, Lagen und Stand eines Teils wie im Newton"
+    )]
+    fn teile_auf(
+        &mut self,
+        rechnung: &Feldrechnung,
+        aufbau: &mut Aufbau,
+        lagen: &HashMap<usize, Lage>,
+        fest: &HashMap<Teilnetz, Gitterloesung>,
+        feldteil: &Feldteil,
+        teil: Option<&Teil>,
+        stand: &mut Stand,
+    ) -> bool {
+        let skalare = aufbau
+            .schwanz
+            .iter()
+            .filter(|s| matches!(s, Schwanzspalte::Skalar { .. }))
+            .count();
+        let andere = feldteil.zeilen.iter().filter(|z| !z.bedingung).count();
+        if skalare == 0 || andere > skalare {
+            return false;
+        }
+        let fehlen = skalare - andere;
+        // Bedingungen, die nach außen zählen können: erst die mit einer Größe.
+        let liest_groesse = |z: &Teilzeile| {
+            z.formel
+                .ableitungen
+                .iter()
+                .any(|(p, _)| matches!(p, Platz::Skalar(_)))
+        };
+        let mut kandidaten: Vec<usize> = Vec::new();
+        for mit in [true, false] {
+            kandidaten.extend(
+                feldteil
+                    .zeilen
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, z)| z.bedingung && liest_groesse(z) == mit)
+                    .map(|(n, _)| n),
+            );
+        }
+        if fehlen > kandidaten.len() {
+            return false;
+        }
+        let mut wahl: Vec<usize> = (0..fehlen).collect();
+        for _ in 0..AUFTEILUNGEN {
+            aufbau.aussen = wahl
+                .iter()
+                .filter_map(|&k| kandidaten.get(k).copied())
+                .collect();
+            let sicherung = stand.clone();
+            if self
+                .feld_newton(
+                    rechnung,
+                    aufbau,
+                    lagen,
+                    fest,
+                    Some(feldteil),
+                    teil,
+                    stand,
+                    Some(&[]),
+                    false,
+                )
+                .is_ok()
+            {
+                return true;
+            }
+            *stand = sicherung;
+            if !naechste_auswahl(&mut wahl, kandidaten.len()) {
+                break;
+            }
+        }
+        aufbau.aussen.clear();
+        false
+    }
+
+    /// Bringt die Startwerte der skalaren Unbekannten eines Teils mit den Zeilen in Einklang,
+    /// die keinen Verlauf lesen (Maße einer Skizze, `L = l1 + l2`): der kleinste Schritt in
+    /// `u`, der diese Zeilen schließt. Die Stellen über der Laufgröße liegen dann schon beim
+    /// Start so zueinander wie in der Lösung: Eine Ecke der Skizze am Ende des Gebiets fällt
+    /// mit dem Ende zusammen, statt davor oder dahinter einen Abschnitt ohne Material
+    /// aufzumachen, in dem ein Verlauf im Nenner null wäre. Gelingt das nicht, bleiben die
+    /// Startwerte, wie sie sind.
+    fn stimme_zahlen_ab(
+        &mut self,
+        rechnung: &Feldrechnung,
+        teil: &Feldteil,
+        unbekannt: &[GroesseId],
+        beim_start: bool,
+    ) {
+        let spalten: Vec<usize> = unbekannt
+            .iter()
+            .filter_map(|g| self.index.get(g).copied())
+            .collect();
+        let zeilen: Vec<&Formel> = teil
+            .zeilen
+            .iter()
+            .map(|z| &z.formel)
+            .filter(|f| {
+                !f.ableitungen.is_empty()
+                    && f.ableitungen
+                        .iter()
+                        .all(|(p, _)| matches!(p, Platz::Skalar(_)))
+            })
+            .collect();
+        if zeilen.is_empty() || spalten.is_empty() {
+            return;
+        }
+        // Beim Start geben zuerst nur die Unbekannten nach, deren Startwert nichts bedeutet
+        // (Mitte des Bereichs, eins, ein Anlauf): Die mit einem Wert aus dem Punkt oder der
+        // Zeichnung bleiben stehen, ein Maß geht zur Zeichnung statt die Zeichnung zum Maß.
+        if beim_start {
+            let frei: Vec<usize> = spalten
+                .iter()
+                .copied()
+                .filter(|&i| !matches!(self.herkunft.get(i), Some(Start::Belegung)))
+                .collect();
+            if !frei.is_empty() && frei.len() < spalten.len() {
+                let sicherung = self.werte.clone();
+                if self.zahlen_newton(rechnung, &zeilen, &frei).is_none() {
+                    self.werte = sicherung;
+                }
+            }
+        }
+        let sicherung = self.werte.clone();
+        if self.zahlen_newton(rechnung, &zeilen, &spalten).is_none() {
+            self.werte = sicherung;
+        }
+    }
+
+    /// Gauß-Newton mit kleinstem Schritt für [`Self::stimme_zahlen_ab`]; `None`, wenn die
+    /// Zeilen sich nicht schließen lassen.
+    fn zahlen_newton(
+        &mut self,
+        rechnung: &Feldrechnung,
+        zeilen: &[&Formel],
+        spalten: &[usize],
+    ) -> Option<()> {
+        let mut stapel = Vec::new();
+        let mut begrenzend = Vec::new();
+        for _ in 0..ABSTIMM_SCHRITTE {
+            let mut werte = vec![0.0; rechnung.laenge];
+            werte
+                .get_mut(..self.werte.len())?
+                .copy_from_slice(&self.werte);
+            // Jede Zeile durch die Norm ihrer Ableitung in `u`: Ihr Rest ist dann die Länge
+            // des Schritts, der sie schließt.
+            let mut j: Vec<Vec<f64>> = Vec::with_capacity(zeilen.len());
+            let mut r: Vec<f64> = Vec::with_capacity(zeilen.len());
+            for formel in zeilen {
+                let rest = formel.wert(&werte, &mut stapel)?;
+                let mut reihe = vec![0.0; spalten.len()];
+                for (platz, d) in formel.ableitungen(&werte, &mut stapel)? {
+                    let Platz::Skalar(i) = platz else { return None };
+                    if let Some(k) = spalten.iter().position(|&s| s == i) {
+                        let x = *self.werte.get(i)?;
+                        *reihe.get_mut(k)? += d * self.masse.get(i)?.dx_du(x);
+                    }
+                }
+                let norm = reihe.iter().map(|v| v * v).sum::<f64>().sqrt();
+                if norm == 0.0 {
+                    // Nur Bekanntes: nichts abzustimmen.
+                    continue;
+                }
+                j.push(reihe.into_iter().map(|v| v / norm).collect());
+                r.push(rest / norm);
+            }
+            if r.iter().all(|v| v.abs() <= ABSTIMM_GENAU) {
+                return Some(());
+            }
+            // Kleinster Schritt: `d = Jᵀ (J Jᵀ)⁻¹ (−r)`; doppelte Zeilen (überzählige
+            // Bedingungen einer Skizze) fängt der kleine Zusatz auf der Diagonalen.
+            let a: Vec<Vec<f64>> = j
+                .iter()
+                .enumerate()
+                .map(|(p, ja)| {
+                    j.iter()
+                        .enumerate()
+                        .map(|(q, jb)| {
+                            let skalar: f64 = ja.iter().zip(jb).map(|(x, y)| x * y).sum();
+                            if p == q {
+                                skalar + ABSTIMM_ZUSATZ
+                            } else {
+                                skalar
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            let lambda = super::loese_linear(a, r.iter().map(|v| -v).collect())?;
+            let mut delta = vec![0.0; spalten.len()];
+            for (reihe, l) in j.iter().zip(&lambda) {
+                for (d, v) in delta.iter_mut().zip(reihe) {
+                    *d += v * l;
+                }
+            }
+            self.kuerze(spalten, &mut delta, &mut begrenzend);
+            for (&i, d) in spalten.iter().zip(&delta) {
+                let x0 = *self.werte.get(i)?;
+                let neu = self.masse.get(i)?.schritt(x0, *d);
+                if !neu.is_finite() {
+                    return None;
+                }
+                *self.werte.get_mut(i)? = neu;
+            }
+        }
+        None
     }
 
     /// Übernimmt ein gelöstes Gitter: Zustände am Anfang in die freien Werte, Gitter
@@ -3901,6 +4329,9 @@ impl Ort<'_, '_> {
                 fest,
                 lagen,
             };
+            if schritt == 0 {
+                rechner.ziehe_nach(stand, &self.werte);
+            }
             let mut auswertung = rechner
                 .auswerten(stand, feldteil, &self.werte, true, nur_bedingungen)
                 .ok_or_else(|| RechenFehler::NichtAuswertbar {
@@ -3992,6 +4423,15 @@ impl Ort<'_, '_> {
                         .ok_or(RechenFehler::intern())?;
                     return Ok(schritt + 1);
                 }
+                // Ein gekürzter Schritt in `u` lässt Zeilen ohne Verlauf (Maße einer Skizze)
+                // leicht auseinanderlaufen; die Stellen über der Laufgröße sollen aber so
+                // zueinander liegen wie beim Start.
+                if vorlauf.is_none()
+                    && let (Some(f), Some(t)) = (feldteil, teil)
+                {
+                    let unbekannt: Vec<GroesseId> = t.groessen().collect();
+                    self.stimme_zahlen_ab(rechnung, f, &unbekannt, false);
+                }
                 // Projektion: Gitter und Bedingungen zu den neuen skalaren Werten neu lösen.
                 // Der Schritt der skalaren Unbekannten ist der volle Newton-Schritt (Schur-
                 // Komplement); das Gitter folgt ihm exakt statt linear.
@@ -4023,6 +4463,7 @@ impl Ort<'_, '_> {
                             fest,
                             lagen,
                         };
+                        rechner.ziehe_nach(stand, &self.werte);
                         let mut a = rechner.auswerten(
                             stand,
                             feldteil,
@@ -4340,6 +4781,23 @@ impl Ort<'_, '_> {
     }
 }
 
+/// Die nächste Auswahl von `wahl.len()` aus `n` Nummern (aufsteigend, in der Ordnung der
+/// Wörterbücher); `false` nach der letzten.
+fn naechste_auswahl(wahl: &mut [usize], n: usize) -> bool {
+    let k = wahl.len();
+    for i in (0..k).rev() {
+        let hoechste = n - (k - i);
+        let Some(&w) = wahl.get(i) else { return false };
+        if w < hoechste {
+            for (versatz, ziel) in wahl.iter_mut().skip(i).enumerate() {
+                *ziel = w + 1 + versatz;
+            }
+            return true;
+        }
+    }
+    false
+}
+
 /// Zeilen des Vorlaufs: Zustände am Anfang auf ihre Startwerte, Schwanz fest.
 fn mit_vorlauf(
     a: &mut Auswertung,
@@ -4643,6 +5101,7 @@ impl Feldrechnung {
             spalte_von: HashMap::new(),
             nutzbar: HashMap::new(),
             eingang: Vec::new(),
+            aussen: HashSet::new(),
         };
         let lagen = HashMap::new();
         let stand = self.fester_stand(fest);
@@ -4695,6 +5154,7 @@ impl Feldrechnung {
             spalte_von: HashMap::new(),
             nutzbar: HashMap::new(),
             eingang: Vec::new(),
+            aussen: HashSet::new(),
         };
         let lagen = HashMap::new();
         let nr = self.plaene.iter().position(|p| p.netz == l)?;
@@ -4758,6 +5218,7 @@ impl Feldrechnung {
             spalte_von: HashMap::new(),
             nutzbar: HashMap::new(),
             eingang: Vec::new(),
+            aussen: HashSet::new(),
         };
         let lagen = HashMap::new();
         let stand = self.fester_stand(fest);

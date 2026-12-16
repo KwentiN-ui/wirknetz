@@ -233,6 +233,7 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                         band_kurven: lauf_band.map_or(&[], |l| l.kurven.as_slice()),
                         band_nachweise: lauf_band.map_or(&[], |l| l.nachweise.as_slice()),
                         stationaer,
+                        skizze_zu: SKIZZE_ZU(),
                     };
                     let s = szene::laufszene(bild, v, breite, &beiwerk);
                     let knapp = szene::knappe_buckel(bild);
@@ -422,6 +423,7 @@ pub fn Vorschau(antwort: Antwort) -> Element {
 #[component]
 fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
     let z = Fragelage::hole().zustand().lauf;
+    let fenster = use_context::<crate::fenster::Fensterzustand>();
     let mut zeiger = z.zeiger;
     let s = &szene;
     let kreuz = match &*zeiger.read() {
@@ -448,7 +450,52 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                         g { key: "{i}", class: if b.wert_fest { "lauf-bedingung wert-fest" } else { "lauf-bedingung" },
                             line { class: "bedingung-strich", x1: b.x, y1: 17, x2: b.x, y2: 35 }
                             circle { class: "bedingung-marke", cx: b.x, cy: 26, r: 5 }
-                            text { class: "bedingung-text", x: b.text.x, y: b.text.y, text_anchor: b.text.anker, "{b.text.inhalt}" }
+                            title { "{b.voll}" }
+                            // Die Beschriftung des Fadenkreuzes hat Vorrang.
+                            if !b.text.inhalt.is_empty()
+                                && kreuz.as_ref().is_none_or(|k| b.breite.1 < k.px - 70.0 || b.breite.0 > k.px + 70.0)
+                            {
+                                text { class: "bedingung-text", x: b.text.x, y: b.text.y, text_anchor: b.text.anker, "{b.text.inhalt}" }
+                            }
+                        }
+                    }
+                }
+                for (i, k) in s.skizzen.iter().enumerate() {
+                    g { key: "k{i}", class: "lauf-skizze",
+                        title { "{k.erklaerung}" }
+                        text { class: "streifen-titel skizze-kopf", x: szene::LINKS - 10.0, y: k.oben + 12.0, text_anchor: "end",
+                            onclick: move |_| { let mut zu = SKIZZE_ZU.write(); *zu = !*zu; },
+                            if k.zu { "▸ " } else { "▾ " } "{k.titel}"
+                        }
+                        if !k.zu {
+                            rect { class: "streifen-grund skizze-klick", x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe,
+                                onclick: {
+                                    let name = k.skizze.clone();
+                                    move |_| {
+                                        let mut v = fenster.vorwahl;
+                                        v.set(crate::fenster::Vorwahl::Bauen);
+                                        crate::werkzeuge::oeffne(fenster, protokoll::Werkzeugart::Skizze, name.clone());
+                                    }
+                                },
+                            }
+                            rect { class: "streifen-grund", x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe }
+                            defs {
+                                clipPath { id: "skizze-{lauf}-{i}",
+                                    rect { x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe }
+                                }
+                            }
+                            path { class: "lauf-skizze-flaeche", d: "{k.flaeche}", fill_rule: "evenodd", clip_path: "url(#skizze-{lauf}-{i})" }
+                            path { class: "lauf-skizze-kontur", d: "{k.pfad}", clip_path: "url(#skizze-{lauf}-{i})" }
+                            for (j, x) in k.stellen.iter().enumerate() {
+                                line { key: "w{j}", class: "lauf-skizze-stelle", x1: *x, y1: k.oben, x2: *x, y2: k.oben + k.hoehe }
+                            }
+                            for (j, (x, n, links)) in k.punkte.iter().enumerate() {
+                                g { key: "p{j}",
+                                    line { class: "lauf-skizze-tick", x1: *x, y1: k.oben + k.hoehe - 6.0, x2: *x, y2: k.oben + k.hoehe }
+                                    text { class: "lauf-skizze-name", x: if *links { *x - 3.0 } else { *x + 3.0 }, y: k.oben + k.hoehe - 8.0,
+                                        text_anchor: if *links { "end" } else { "start" }, "{n}" }
+                                }
+                            }
                         }
                     }
                 }
@@ -543,6 +590,9 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
         }
     }
 }
+
+/// Ob die Skizzenstreifen über den Kurven eingeklappt sind (gilt für alle Bilder).
+static SKIZZE_ZU: GlobalSignal<bool> = Signal::global(|| false);
 
 /// Eine Marke auf einer Kurve.
 #[component]
