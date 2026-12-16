@@ -278,6 +278,9 @@ pub enum RechenFehler {
     /// Die Stelle einer Abtastfunktion (`top(S, a)`) liegt außerhalb der Skizze oder in einer
     /// Lücke zwischen ihren Konturen; ein weiterer Anlauf hilft nicht.
     AbtastungAusserhalb(Box<AbtastAusserhalb>),
+    /// Die Rechnung scheiterte, vermutlich weil eine Laufgröße über die gezeichnete Skizze
+    /// hinausreicht, die `top`/`bottom` über ihr abtasten.
+    AbtastungVermutet(Box<AbtastVermutet>),
     /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
     /// die Größe `x`, über der sie steht, außerhalb ihrer Stellen; oder, wenn ein Teil
     /// allein aus der Kennlinie `x` aus `y` bestimmt, die Größe `y` außerhalb ihrer Werte
@@ -463,6 +466,27 @@ pub struct AbtastAusserhalb {
     pub bis: f64,
     /// Die Größen der Bedingungen mit ihrem Wert an der Stelle.
     pub werte: Vec<(String, f64)>,
+}
+
+/// Inhalt von [`RechenFehler::AbtastungVermutet`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct AbtastVermutet {
+    /// Der ursprüngliche Fehler der Rechnung.
+    pub fehler: RechenFehler,
+    /// Name der Laufgröße.
+    pub lauf: String,
+    /// Ihr Bereich in der Einheit der Skizze (am Zeichnungsstand, ab dem Bezugspunkt gezählt).
+    pub lauf_von: f64,
+    /// Das obere Ende davon.
+    pub lauf_bis: f64,
+    /// Name der Skizze.
+    pub skizze: String,
+    /// Gezeichnete Ausdehnung der Skizze auf der Laufachse, ab dem Bezugspunkt gezählt.
+    pub von: f64,
+    /// Das obere Ende davon.
+    pub bis: f64,
+    /// Einheit der Skizze.
+    pub einheit: String,
 }
 
 /// Meldung zu [`RechenFehler::KeinFall`].
@@ -666,6 +690,24 @@ impl fmt::Display for RechenFehler {
                     "{ausdruck}: the place lies outside sketch {skizze} (drawn from {von} to {bis} {einheit}) or in a gap between its contours"
                 )?;
                 schreibe_werte(f, werte)
+            }
+            Self::AbtastungVermutet(a) => {
+                let AbtastVermutet {
+                    fehler,
+                    lauf,
+                    lauf_von,
+                    lauf_bis,
+                    skizze,
+                    von,
+                    bis,
+                    einheit,
+                } = &**a;
+                write!(f, "{fehler}")?;
+                schreibe!(
+                    f,
+                    " (vermutlich, weil {lauf} von {lauf_von} bis {lauf_bis} {einheit} reicht, die Skizze {skizze} aber nur gezeichnet von {von} bis {bis} {einheit})",
+                    " (probably because {lauf} runs from {lauf_von} to {lauf_bis} {einheit}, but the sketch {skizze} is only drawn from {von} to {bis} {einheit})"
+                )
             }
             Self::AusserhalbKennlinie {
                 block,
@@ -1930,55 +1972,73 @@ impl<'f, 'm> Ort<'f, 'm> {
         match (self.loese_innen(), grund) {
             (
                 Err(
-                    RechenFehler::KeineLoesung { .. }
+                    fehler @ (RechenFehler::KeineLoesung { .. }
                     | RechenFehler::NichtAuswertbar { .. }
                     | RechenFehler::Singulaer { .. }
-                    | RechenFehler::KeineKonvergenz { .. },
+                    | RechenFehler::KeineKonvergenz { .. }),
                 ),
                 Some(grund),
-            ) => Err(grund),
+            ) => Err(RechenFehler::AbtastungVermutet(Box::new(AbtastVermutet {
+                fehler,
+                ..grund
+            }))),
             (ergebnis, _) => ergebnis,
         }
     }
 
-    /// Die Laufgröße einer Abtastung mit `top`/`bottom` reicht (am Start der Zeichnung)
-    /// über die gezeichnete Skizze hinaus.
-    fn abtastung_ueber_die_skizze_hinaus(&self) -> Option<RechenFehler> {
+    /// Die Laufgröße einer Abtastung mit `top`/`bottom` reicht über die gezeichnete Skizze
+    /// hinaus: Die Spanne in der Zählung der Stelle (ab dem Bezugspunkt) gegen die Ecken der
+    /// Kontur, beides in der Einheit der Skizze.
+    fn abtastung_ueber_die_skizze_hinaus(&self) -> Option<AbtastVermutet> {
         use crate::werkzeug::abtasten::Abtastart;
         let modell = self.frage.modell();
         for a in modell.abtastungen() {
             if !matches!(a.funktion(), Abtastart::Top | Abtastart::Bottom) {
                 continue;
             }
-            let lauf = a.lauf()?;
-            let crate::feld::Feldrolle::Laufgroesse(l) = modell.laeufe().rolle(lauf)? else {
+            let Some(lauf) = a.lauf() else { continue };
+            let Some(crate::feld::Feldrolle::Laufgroesse(l)) = modell.laeufe().rolle(lauf) else {
                 continue;
             };
-            let spanne = modell.laeufe().lauf(l)?.spanne()?;
-            let wert = |g: GroesseId| self.index.get(&g).and_then(|&i| self.werte.get(i)).copied();
-            let (von, bis) = (spanne.von().wert(&wert)?, spanne.bis().wert(&wert)?);
-            let faktor = match a.einheit() {
-                "mm" => 1e-3,
-                "cm" => 1e-2,
-                "m" => 1.0,
-                "um" | "µm" => 1e-6,
-                _ => continue,
+            let Some(spanne) = modell.laeufe().lauf(l).and_then(|l| l.spanne()) else {
+                continue;
             };
-            let ecken: Vec<f64> = a.grenzen().iter().map(|(x, _)| x * faktor).collect();
-            let unten = ecken.iter().copied().fold(f64::INFINITY, f64::min);
-            let oben = ecken.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let Ok(einheit) = crate::einheit::lies(a.einheit()) else {
+                continue;
+            };
+            let wert = |g: GroesseId| self.index.get(&g).and_then(|&i| self.werte.get(i)).copied();
+            let (Some(von), Some(bis)) = (spanne.von().wert(&wert), spanne.bis().wert(&wert))
+            else {
+                continue;
+            };
+            // Die Laufgröße in der Einheit der Skizze, gezählt ab dem Bezugspunkt.
+            let faktor = einheit.faktor();
+            let versatz = a.bezug_lage().unwrap_or(0.0);
+            let (lauf_von, lauf_bis) = (von / faktor, bis / faktor);
+            let unten = a
+                .grenzen()
+                .iter()
+                .map(|g| g.0)
+                .fold(f64::INFINITY, f64::min)
+                - versatz;
+            let oben = a
+                .grenzen()
+                .iter()
+                .map(|g| g.0)
+                .fold(f64::NEG_INFINITY, f64::max)
+                - versatz;
             let rand = 1e-9 * (oben - unten).abs();
-            if ecken.len() >= 2 && (von < unten - rand || bis > oben + rand) {
-                return Some(RechenFehler::AbtastungAusserhalb(Box::new(
-                    AbtastAusserhalb {
-                        ausdruck: modell.groesse(a.groesse())?.name().to_owned(),
-                        skizze: a.skizze().to_owned(),
-                        einheit: a.einheit().to_owned(),
-                        von: unten / faktor,
-                        bis: oben / faktor,
-                        werte: vec![(modell.name_oder_kennung(lauf), bis / faktor)],
-                    },
-                )));
+            if a.grenzen().len() >= 2 && (lauf_von < unten - rand || lauf_bis > oben + rand) {
+                return Some(AbtastVermutet {
+                    fehler: RechenFehler::intern(),
+                    lauf: modell.name_oder_kennung(lauf),
+                    lauf_von,
+                    lauf_bis,
+                    skizze: a.skizze().to_owned(),
+                    von: unten,
+                    bis: oben,
+                    einheit: a.einheit().to_owned(),
+                });
             }
         }
         None
@@ -3619,6 +3679,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::KeineGleichung { .. }
         | RechenFehler::AusserhalbKennlinie { .. }
         | RechenFehler::AbtastungAusserhalb(_)
+        | RechenFehler::AbtastungVermutet(_)
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }

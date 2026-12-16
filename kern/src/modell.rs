@@ -2289,6 +2289,8 @@ pub struct Abtastung<E: Ebene = Modellebene> {
     lauf: Option<GroesseId<E>>,
     /// Der Bezugspunkt der Stelle (Name in der Skizze), wenn einer angegeben ist.
     bezugspunkt: Option<String>,
+    /// Seine gezeichnete Lage auf der Laufachse in der Einheit der Skizze.
+    bezug_lage: Option<f64>,
     /// Einheit der Zeichnung.
     einheit: String,
     /// Die Grenzen der Abschnitte (Netzpunkte) an der Zeichnung, aufsteigend, in der Einheit
@@ -2306,6 +2308,7 @@ impl<E: Ebene> Abtastung<E> {
             skizze: self.skizze,
             lauf: self.lauf.map(GroesseId::auf),
             bezugspunkt: self.bezugspunkt,
+            bezug_lage: self.bezug_lage,
             einheit: self.einheit,
             grenzen: self
                 .grenzen
@@ -2344,6 +2347,11 @@ impl<E: Ebene> Abtastung<E> {
     #[must_use]
     pub fn bezugspunkt(&self) -> Option<&str> {
         self.bezugspunkt.as_deref()
+    }
+    /// Die gezeichnete Lage des Bezugspunkts auf der Laufachse, in der Einheit der Skizze.
+    #[must_use]
+    pub fn bezug_lage(&self) -> Option<f64> {
+        self.bezug_lage
     }
     /// Einheit der Zeichnung.
     #[must_use]

@@ -323,22 +323,46 @@ fn abfrage_welche_groesse_welche_skizze_abtastet() {
     );
 }
 
-#[test]
-fn laufgroesse_ueber_die_skizze_hinaus_wird_gemeldet() {
-    // Die Skizze ist 160 mm lang, das Gebiet reicht bis 200 mm.
-    let text = modell_mit(VOLLWELLE, "block Flächenmoment: I = pi/4*top(Welle, z)^4");
-    let m = modell(&text);
-    let namen = ["E", "F", "a", "L"];
-    let frage = Frage::aus_namen(m, &namen, &["f"]).unwrap();
+fn versuche(text: &str, l: f64) -> Result<(), String> {
+    let m = modell(text);
+    let frage = Frage::aus_namen(m, &["E", "F", "a", "L"], &["f"]).unwrap();
     let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
     let gf = Box::leak(Box::new(s.pruefe(&frage).unwrap()));
     let mut b = Belegung::neu();
-    for (n, w) in [("E", 210e9), ("F", 1000.0), ("a", 0.08), ("L", 0.2)] {
+    for (n, w) in [("E", 210e9), ("F", 1000.0), ("a", 0.08), ("L", l)] {
         b.setze(m.groesse_id(n).unwrap(), w);
     }
-    let e = Ort::neu(gf, &b).unwrap().loese().err().unwrap().to_string();
+    Ort::neu(gf, &b)
+        .unwrap()
+        .loese()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn laufgroesse_ueber_die_skizze_hinaus_wird_gemeldet() {
+    // Die Skizze ist 160 mm lang, das Gebiet reicht bis 200 mm. Vorher steht eine
+    // Abtastung ohne Laufgröße: Sie darf die Prüfung nicht abbrechen.
+    let i = "quantity Lm [m]\nblock Länge Skizze: Lm = max_x(Welle)\nblock Flächenmoment: I = pi/4*top(Welle, z)^4";
+    let text = modell_mit(VOLLWELLE, i);
+    assert!(versuche(&text, 0.16).is_ok());
+    let e = versuche(&text, 0.2).unwrap_err();
+    // Der ursprüngliche Fehler bleibt, der Grund hängt an.
+    assert!(e.contains("keine Lösung"), "{e}");
     assert!(
-        e.contains("außerhalb der Skizze Welle") || e.contains("outside sketch"),
+        e.contains("vermutlich") && e.contains("Welle") && e.contains("160"),
         "{e}"
     );
+    // Mit Bezugspunkt C (bei 160 mm) zählt die Stelle ab C: schon 0..100 mm ist zu weit.
+    let mit_bezug = modell_mit(
+        VOLLWELLE,
+        "block Flächenmoment: I = pi/4*top(Welle, z, C)^4",
+    );
+    assert!(
+        versuche(&mit_bezug, 0.1)
+            .unwrap_err()
+            .contains("vermutlich")
+    );
+    let ohne = modell_mit(VOLLWELLE, "block Flächenmoment: I = pi/4*top(Welle, z)^4");
+    assert!(versuche(&ohne, 0.1).is_ok());
 }
