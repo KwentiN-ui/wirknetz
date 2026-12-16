@@ -1,257 +1,252 @@
-# Bedienung
+# Using the app
 
-Nach dem Start (siehe [README](../README.md#installieren)) öffnet wirknetz den zuletzt
-geöffneten Projektordner oder zeigt die Startseite: „Projekt öffnen“ und die zuletzt
-geöffneten Ordner. Ein Projekt ist ein Ordner mit `.wn`-Dateien. Oben in der Kopfleiste
-stehen das Projekt, die offene Datei (Klick oder **Strg+O** wählt eine andere oder legt eine
-neue an; Rechtsklick auf eine Datei oder **F2** benennt sie um, ein Pfad mit `/` verschiebt
-sie in einen Ordner, jede `import`-Zeile im Projekt zieht mit, **Strg+Z** macht es rückgängig)
-und der Umschalter Deutsch/Englisch. Jede Datei öffnet sich in der **Werkbank**. Sie hat zwei Vorwahlen, **Bauen** und **Fragen**, und vier Felder: links eine
-Spalte, in der Mitte das Modell, rechts eine hohe Spalte und unten eine breite Zeile. Jedes
-Feld lässt sich zuklappen, die Breiten lassen sich ziehen.
+After starting (see [README](../README.md#installing)), wirknetz opens the last opened project
+folder or shows the start page: "Open project" and the recently opened folders. A project is a
+folder of `.wn` files. The header bar at the top shows the project, the open file (a click or
+**Ctrl+O** chooses another or creates a new one; right-click on a file or **F2** renames it, a
+path with `/` moves it into a folder, every `import` line in the project follows, **Ctrl+Z**
+undoes it) and the German/English switch. Every file opens in the **workbench**. It has two
+modes, **Build** and **Questions**, and four panes: a column on the left, the model in the
+middle, a tall column on the right and a wide row at the bottom. Every pane can be collapsed,
+and the widths can be dragged.
 
-Was die Ansicht zeigt (Vorwahl, Ebene, Frage, gewählter Reiter), merkt sich das Fenster je
-Datei, solange es offen ist. Die Frage selbst bleibt über einen Neustart, wenn man sie als
-`question` in der Datei speichert.
+What the view shows (mode, Ebene, question, chosen tab) is remembered by the window per file
+for as long as it is open. The question itself survives a restart if you save it as a
+`question` in the file.
 
-**Strg+K** öffnet die Suche über allen Größen, Blöcken, Teilen und Dateien. Die Suche ist
-unscharf, kleine Tippfehler macht sie mit. In einer Frage nimmt sie den Treffer direkt als
-gesucht, bekannt oder Nachweis auf.
+**Ctrl+K** opens the search over all quantities, blocks, parts and files. The search is fuzzy
+and forgives small typos. In a question it takes the hit directly as sought, known or check.
 
-## Bauen
+## Build
 
-![Bauen im Bild](bilder/02_bauen_ebene.png)
+![Building in the picture](bilder/02_bauen_ebene.png)
 
-Links steht der **Aufbau** der Datei: oberste Ebene, Teile, Bausteine, Werkzeuge (etwa
-Skizzen) und gespeicherte Fragen. In der Mitte stehen vier Ansichten derselben Datei:
+On the left is the **outline** of the file: top level, parts, components, tools (such as
+sketches) and saved questions. In the middle are four views of the same file:
 
-- **Ebene**: das Bild des Modells. Größen sind runde Kästen, Blöcke eckige, Nachweise
-  farbig, Teile zeigen das Symbol ihres Bausteins. Gebaut wird mit Gesten:
-  - Doppelklick auf die freie Fläche legt eine Größe an, `T` ein Teil.
-  - Einen Punkt am Rand eines Kastens auf einen anderen ziehen verbindet die beiden.
-  - Den Platz eines Anschlusses am Teil auf eine Größe ziehen übergibt sie an das Teil.
-    Rot gestrichelte Plätze sind Fehler: Größen ohne `port`, die trotzdem von außen
-    benutzt werden. „… Größen zu Anschlüssen machen“ in den Eigenschaften des Teils behebt das.
-  - Die App ordnet das Bild selbst an, außer Knoten mit `@ x, y` im Text: Sie stehen genau dort (Mitte). Ziehen mit der linken Taste spannt einen Rahmen
-    auf und wählt, was darin liegt (mit Umschalt kommt es zur Auswahl dazu); Ziehen mit der
-    mittleren oder rechten Taste verschiebt die Ansicht, das Rad zoomt. Mehrere gewählte
-    Elemente lassen sich zu einem Baustein zusammenfassen.
-  - `Entf` entfernt, **Strg+Z** nimmt jede Änderung zurück.
-  - Ein Doppelklick auf ein Teil öffnet seine Ebene. Die Leiste über dem Bild führt zurück.
-![Der Text der Datei](bilder/03_code.png)
+- **Ebene** (level): the picture of the model. Quantities are round boxes, blocks are
+  rectangular, checks are coloured, parts show the symbol of their component. You build with
+  gestures:
+  - A double click on the empty surface creates a quantity, `T` a part.
+  - Dragging a point at the edge of a box onto another connects the two.
+  - Dragging the place of a port on a part onto a quantity hands it over to the part.
+    Red dashed places are errors: quantities without `port` that are used from outside
+    anyway. "Make … quantities ports" in the properties of the part fixes that.
+  - The app lays out the picture itself, except for nodes with `@ x, y` in the text: they
+    stand exactly there (centre). Dragging with the left button draws a frame and selects what
+    lies inside (with Shift it is added to the selection); dragging with the middle or right
+    button pans the view, the wheel zooms. Several selected elements can be combined into one
+    component.
+  - `Del` removes, **Ctrl+Z** undoes every change.
+  - A double click on a part opens its Ebene. The bar above the picture leads back.
 
-- **Code**: der Text der Datei in einem Editor mit Vorschlägen beim Tippen,
-  Unterstreichungen an Fehlern samt Korrekturvorschlag und einer **Kurzreferenz** des
-  Formats zum Einfügen. Gespeichert wird nach einer Tipp-Pause, sobald der Text keinen
-  eigenen Fehler mehr hat.
-- **Punkte**: eine Tabelle mit den Größen als Zeilen und den Punkten des Modells als
-  Spalten. Zellen, Zeilen und Spalten lassen sich direkt ändern. Die Größen einer
-  Variantentabelle (ihre Spalten) stehen hier nicht als Zeilen: Ein Punkt wählt nur die Zeile
-  der Tabelle, und der Pfeil ▸ an der Tabelle klappt die Werte dieser Zeile je Punkt auf
-  (nur lesen; ein Klick darauf öffnet die Tabelle in den Varianten). Eingaben, die nur manche
-  Zeilen brauchen (etwa `d` für den Kreis), sind in Punkten grau, deren Zeile sie nicht
-  braucht.
-- **Varianten**: die Variantentabellen der Ebene (Werkstoffe, Formen, Normteile). Eine Zeile
-  ist eine Variante, eine Zelle eine Zahl, eine Formel (`area(Rohr)`) oder die Zeile einer
-  anderen Tabelle. **+ Variantentabelle** legt eine an, **+ Spalte** nimmt eine Größe oder eine
-  andere Tabelle als Spalte dazu (die Zellen einer Tabellenspalte sind Auswahllisten; eine
-  vorhandene Größe wandert mit ihrer Einheit, ihrem Bereich und ihrer Beschreibung in den
-  Kopf der Tabelle, denn der Kopf erklärt die Spalten),
-  **aus Zwischenablage …** fügt einen Block aus Excel ein, mit Zeilennamen in der ersten
-  Spalte. Ein Doppelklick auf die Einheit im Spaltenkopf rechnet die Spalte um (die Einheit im Kopf ist die der Größe); Zeilen
-  ordnet man durch Ziehen am Namen. Die Spalte „braucht“ nennt je Zeile die Größen, die nur
-  diese Variante verlangt. Im Bild der Ebene steht jede Tabelle als ein Knoten mit der Zeile
-  des Arbeitspunkts; ein Doppelklick darauf öffnet den Reiter.
-  Mehrere gewählte Größen werden über **Zu Parametersatz machen** (Kontextmenü oder
-  Eigenschaften) zu einer neuen Tabelle: Ihre Werte im Punkt bilden die erste Zeile, und der
-  Punkt wählt sie.
+![The text of the file](bilder/03_code.png)
 
-Der Reiter **Bibliothek** links zeigt alle Bausteine zum Einsetzen (ins Bild ziehen oder
-Doppelklick): zuerst die mitgelieferte **Standardbibliothek** (`@std`), dann jede eigene
-Bibliothek des Projekts mit Schloss und Namen, darunter die Dateien des Projekts. **Bibliothek
-hinzufügen …** wählt einen Ordner mit `.wn`-Dateien, schlägt seinen Namen vor und trägt ihn in
-`wirknetz.toml` ein (siehe „Eigene Bibliotheken“ im Textformat). Das Menü `⋯` einer eigenen
-Bibliothek entfernt sie aus dem Projekt (die Dateien bleiben) oder öffnet ihren Ordner als
-Projekt, um sie zu bearbeiten. Dateien einer Bibliothek öffnen sich schreibgeschützt; „Als
-Kopie übernehmen“ holt eine Datei ins Projekt. Fehler in `wirknetz.toml` und importierte, aber
-nicht eingetragene Bibliotheken stehen im Reiter unter den Gruppen; liegt ein Ordner dieses
-Namens neben dem Projekt, trägt ein Knopf ihn ein.
+- **Code**: the text of the file in an editor with suggestions while typing, underlines on
+  errors with a suggested correction, and a **quick reference** of the format to insert from.
+  It is saved after a pause in typing, as soon as the text has no error of its own.
+- **Points**: a table with the quantities as rows and the points of the model as columns.
+  Cells, rows and columns can be edited directly. The quantities of a variant table (its
+  columns) do not appear here as rows: a point only chooses the row of the table, and the
+  arrow ▸ on the table unfolds the values of that row per point (read-only; a click on it
+  opens the table in Variants). Inputs that only some rows need (such as `d` for the circle)
+  are grey in points whose row does not need them.
+- **Variants**: the variant tables of the Ebene (materials, shapes, standard parts). A row is
+  a variant, a cell is a number, a formula (`area(Rohr)`) or the row of another table. **+
+  Variant table** creates one, **+ Column** adds a quantity or another table as a column (the
+  cells of a table column are selection lists; an existing quantity moves into the head of the
+  table with its unit, range and description, because the head explains the columns), **from
+  clipboard …** pastes a block from Excel, with row names in the first column. A double click
+  on the unit in a column head converts the column (the unit in the head is that of the
+  quantity); rows are reordered by dragging the name. The column "needs" names, per row, the
+  quantities that only this variant requires. In the picture of the Ebene every table appears
+  as one node showing the row of the working point; a double click on it opens the tab.
+  Several selected quantities become a new table through **Make parameter set** (context menu
+  or properties): their values in the point form the first row, and the point chooses it.
 
-Eine **Skizze** (Abschnitt `sketch`) öffnet sich mit Doppelklick in ihrem eigenen Werkzeug:
-Punkte, Linien, Bögen und Kreise zeichnen, Bedingungen setzen, Maße an Größen binden. Ihre
-Ergebnisse (Fläche, Flächenmomente …) sind im Modell Größen wie alle anderen.
+The **Library** tab on the left shows all components to insert (drag them into the picture or
+double-click): first the bundled **standard library** (`@std`), then each own library of the
+project with a lock and its name, below them the files of the project. **Add library …**
+chooses a folder with `.wn` files, suggests its name and enters it in `wirknetz.toml` (see
+"Own libraries" in the text format). The `⋯` menu of an own library removes it from the
+project (the files stay) or opens its folder as a project to edit it. Files of a library open
+read-only; "Take as copy" brings a file into the project. Errors in `wirknetz.toml` and
+libraries that are imported but not entered are listed in the tab below the groups; if a
+folder of that name lies next to the project, a button enters it.
 
-**Plätze im Bild.** Ein Knoten lässt sich mit der linken Taste ziehen (Raster 10, die gewählten
-gemeinsam, ein Umriss zeigt das Ziel). Beim Loslassen steht sein Platz als `@ x, y` in seiner
-Zeile (nur diese Zeile ändert sich); Strg+Z nimmt es zurück. Pfeiltasten schieben die Auswahl
-um einen Rasterschritt. Ziehen auf freiem Grund spannt wie bisher einen Rahmen auf, mittlere
-oder rechte Taste schwenkt die Ansicht. In schreibgeschützten Dateien (`@std/…`) ist nichts
-ziehbar. Ein Baustein, der aus der Bibliothek ins Bild gezogen wird, bekommt seinen Platz an
-der Ablagestelle. **Strg+R** (oder Menü „Drehen“) dreht die gewählten Knoten um 90° im
-Uhrzeigersinn (`rotate`), „Spiegeln“ schreibt `mirror`. Das Menü der rechten Taste am Knoten
-hat außerdem „Platz festhalten“ und „Platz freigeben“; ein fester, gewählter Knoten zeigt an
-seiner Ecke eine Nadel, ein Klick darauf gibt ihn frei. Auf freiem Grund gibt es „Alle
-festhalten“ und „Automatisch ausrichten“. Der Knopf **Automatisch ausrichten** (Taste `A`)
-gibt Plätze und Drehungen an die Automatik zurück: mit Auswahl die der gewählten Knoten, ohne
-Auswahl die der ganzen Ebene; er ist blass, wenn nichts fest ist.
-In der **Codeansicht** stehen Platz (`@ x, y`) und Metadaten (`{…}`) am Zeilenende grau;
-„Metadaten einklappen“ zeigt sie als `@…` und `{…}` und merkt sich die Wahl in der Sitzung. In `{…}` bietet die Vervollständigung nach `{`, `;` und `:` die Schlüssel und Werte an (`rotate`, `mirror`, …).
+A **sketch** (section `sketch`) opens with a double click in its own tool: draw points, lines,
+arcs and circles, set constraints, bind dimensions to quantities. Its results (area, second
+moments of area …) are quantities like any other in the model.
 
-**Mehrere Gleichungen in einem Block.** Ein Block mit mehreren Zeilen (`block Balken:` ohne
-Text hinter dem Doppelpunkt, die Gleichungen eingerückt darunter) ist im Bild ein Knoten mit
-einer Zeile je Gleichung; er wird so breit wie seine längste Zeile (bis etwa 320 Pixel).
-Das Dreieck am Kopf klappt die Zeilen ein („3 Gleichungen“, bei einer „1 Gleichung“). Ein Klick
-auf eine Zeile wählt sie; über einer Zeile zeigt ein Hinweis die volle Formel und die
-Beschreibung jeder Größe. Das Menü der rechten Taste bietet bei zwei oder mehr gewählten
-Blöcken **Zusammenfassen** (der Name steht danach rechts zum Tippen bereit), am Kopf
-**Aufteilen** (jede Zeile wird wieder ein Block), an einer Zeile **Zeile herauslösen** und
-**Zeile löschen**. **Entf** löscht die gewählte Zeile, am gewählten Kopf den ganzen Block.
-Alles ist ein Schritt für Strg+Z und stellt den Text zeichengenau wieder her. In
-**Eigenschaften** steht die Liste der Zeilen (Name, Formel, Meldungen je Zeile, ▲ ▼ zum
-Umsortieren, ✕ zum Entfernen) mit **+ Zeile**; auch ein einzeiliger Block bekommt dort
-„+ Zeile“. In der Frage stehen die Ungleichungen einer Gruppe unter ihr aufklappbar, ein Klick
-auf „✓ alle“ nimmt alle als Nachweise auf, und im Bild zeigt jede Zeile ihre Auslastung.
-Ebene → Code springt bei gewählter Zeile auf deren Zeile, sonst auf den Kopf; Code → Ebene
-wählt die Zeile unter der Schreibmarke.
+**Places in the picture.** A node can be dragged with the left button (grid 10, the selected
+ones together, an outline shows the target). On release its place is written as `@ x, y` in
+its line (only this line changes); Ctrl+Z undoes it. Arrow keys move the selection by one grid
+step. Dragging on empty ground draws a frame as before, the middle or right button pans the
+view. In read-only files (`@std/…`) nothing can be dragged. A component dragged from the
+library into the picture gets its place at the drop position. **Ctrl+R** (or the menu
+"Rotate") rotates the selected nodes by 90° clockwise (`rotate`), "Mirror" writes `mirror`.
+The right-click menu on a node also has "Pin place" and "Release place"; a pinned, selected
+node shows a pin at its corner, and a click on it releases it. On empty ground there are "Pin
+all" and "Auto-arrange". The button **Auto-arrange** (key `A`) hands places and rotations back
+to the automatic layout: with a selection those of the selected nodes, without one those of
+the whole Ebene; it is pale when nothing is pinned.
+In the **code view**, place (`@ x, y`) and metadata (`{…}`) stand greyed at the end of the
+line; "Collapse metadata" shows them as `@…` and `{…}` and remembers the choice for the
+session. Inside `{…}`, completion after `{`, `;` and `:` offers the keys and values (`rotate`,
+`mirror`, …).
 
-Rechts zeigt **Eigenschaften** das gewählte Element: Name, Einheit, Art, Bereich, Formel. Ohne
-Wahl steht dort eine Bilanz der Ebene (wie viele Größen, Gleichungen und Nachweise, wie viele
-Werte vorzugeben sind). Unten nennen die **Meldungen** Fehler und Hinweise vom Bauen, jeweils
-mit einem Sprung an die Stelle.
+**Several equations in one block.** A block with several lines (`block Balken:` with nothing
+after the colon, the equations indented below) is one node in the picture with a line per
+equation; it becomes as wide as its longest line (up to about 320 pixels). The triangle in the
+head collapses the lines ("3 equations", with one "1 equation"). A click on a line selects it;
+over a line a hint shows the full formula and the description of each quantity. With two or
+more selected blocks, the right-click menu offers **Combine** (the name is then ready for
+typing on the right), on the head **Split** (every line becomes a block again), on a line
+**Extract line** and **Delete line**. **Del** deletes the selected line, on a selected head
+the whole block. Everything is one step for Ctrl+Z and restores the text character for
+character. In **Properties** is the list of lines (name, formula, messages per line, ▲ ▼ to
+reorder, ✕ to remove) with **+ Line**; even a single-line block gets "+ Line" there. In the
+question the inequalities of a group are listed under it in a collapsible form, a click on "✓
+all" takes all as checks, and in the picture every line shows its utilisation. Ebene → Code
+jumps to the chosen line, otherwise to the head; Code → Ebene selects the line under the
+caret.
 
-Alles, was die Oberfläche ändert, landet als Text in der `.wn`-Datei. Umgekehrt übernimmt die
-Werkbank Änderungen an der Datei von außen sofort.
+On the right, **Properties** shows the chosen element: name, unit, kind, range, formula.
+Without a selection it shows a balance of the Ebene (how many quantities, equations and
+checks, how many values must be given). At the bottom the **Messages** list errors and hints
+from building, each with a jump to the place.
 
-## Fragen
+Everything the interface changes ends up as text in the `.wn` file. Conversely the workbench
+takes up changes to the file from outside immediately.
 
-![Eine Frage mit Antwort](bilder/01_frage_mit_bild.png)
+## Questions
 
-Eine Frage sagt, welche Größen **bekannt** (mit Wert) und welche **gesucht** sind, und welche
-**Nachweise** die Antwort prüfen soll. So stellt man sie:
+![A question with answer](bilder/01_frage_mit_bild.png)
 
-- links in der Spalte **Frage**: Größe suchen, Rolle wählen, Wert eintragen; bei Teilen
-  auch für alle Größen eines Teils auf einmal,
-- oder im Bild unter der Antwort eine Größe anklicken,
-- oder über **Strg+K**,
-- oder aus den Vorschlägen, wenn das Modell gespeicherte Fragen mitbringt.
+A question says which quantities are **known** (with a value) and which are **sought**, and
+which **checks** the answer should verify. You pose it:
 
-Unter jedem bekannten Wert liegt ein **Schieber**. Damit verschiebt man den Arbeitspunkt
-stufenlos und sieht die Antwort sofort mitlaufen. „Frage speichern“ schreibt die Frage als
-Abschnitt `question` in die Datei, „als Punkt speichern“ legt den Stand als Punkt ab.
+- in the **Question** column on the left: search a quantity, choose a role, enter a value; for
+  parts also for all quantities of a part at once,
+- or by clicking a quantity in the picture below the answer,
+- or through **Ctrl+K**,
+- or from the suggestions, if the model ships saved questions.
 
-Fehlt der Frage etwas oder ist sie überbestimmt, sagt wirknetz, was fehlt oder zu viel ist,
-und schlägt vor, welche Größe man noch bekannt geben könnte.
+Under every known value is a **slider**. With it you move the working point continuously and
+see the answer follow immediately. "Save question" writes the question as a `question` section
+into the file, "save as point" stores the state as a point.
 
-### Die Antwort
+If something is missing from the question or it is over-determined, wirknetz says what is
+missing or surplus, and suggests which quantity you could still make known.
 
-Oben stehen die gesuchten Werte und die **Nachweise** mit ihrer Auslastung, darunter das Bild
-der Ebene mit den Rollen und Werten der Frage. Rechts unter **Werkzeuge** gibt es vier
-Reiter (mit Variantentabelle fünf):
+### The answer
 
-| Reiter | Inhalt |
+At the top are the sought values and the **checks** with their utilisation, below them the
+picture of the Ebene with the roles and values of the question. On the right under **Tools**
+there are four tabs (five with a variant table):
+
+| Tab | Content |
 | --- | --- |
-| **Einfluss** | Matrix der lokalen Exponenten: Um wie viel Prozent ändert sich jede gesuchte Größe, wenn ein Eingang um 1 % steigt? Das ist der Kern der Intuition: Was groß ist, treibt das Ergebnis. |
-| **Reichweite** | Wie weit sich jeder Eingang bewegen lässt, bis ein Nachweis kippt. |
-| **Rechengang** | Wie die Zahl entsteht, Block für Block mit eingesetzten Werten und dem Potenzgesetz am Arbeitspunkt. |
-| **Rechnung** | Was gerechnet wurde: Ausschnitt des Modells, Startwerte, gewählte Fälle, Hinweise. |
-| **Varianten** | Nur bei einer Variantentabelle: angeheftete Zeilen im Vergleich und Säulen je Achse (siehe unten). |
+| **Influence** | Matrix of local exponents: by how many percent does each sought quantity change when an input rises by 1 %? This is the core of the intuition: what is large drives the result. |
+| **Reach** | How far each input can move until a check tips over. |
+| **Derivation** | How the number comes about, block by block with the values substituted and the power law at the working point. |
+| **Computation** | What was computed: excerpt of the model, start values, chosen cases, hints. |
+| **Variants** | Only with a variant table: pinned rows side by side and bars per axis (see below). |
 
-**Bestes** ist keine eigene Ansicht, sondern Teil der Frage: Eine Größe bekommt in der Liste die
-Rolle **optimieren** (mit „suche von … bis …“ in der Zeile, leer: der Bereich im Modell), oben in
-der Spalte steht die Zeile **Ziel** (eine gesuchte Größe, kleinstes oder größtes; auch
-Rechtsklick auf eine gesuchte Größe, „als Ziel“), und die **Auslegungsfälle** klappen darunter
-auf. „Bestes suchen“ über der Antwort schlägt einen Arbeitspunkt vor, bei dem alle Nachweise in
-allen Fällen halten. Das Ergebnis ist **eine Tabelle**, auch ohne diskrete Achse: dann mit genau
-einer Zeile, dem Vorschlag (Spalten: optimierte Größen, Ziel, Nachweise mit Auslastung).
-„als Arbeitspunkt übernehmen“ oder ein Klick auf die Zeile setzt die Werte in die Frage; was
-den Vorschlag begrenzt und welches Verfahren lief, steht darunter bei „Woran es hängt“.
-Über der Antwort sagt die Suchleiste, was fehlt („Ziel“, „mindestens eine optimierte Größe“,
-„Suchbereich für …“). Der Erklärtext steht als Tooltip an der Rolle.
+**Best** is not a separate view but part of the question: a quantity gets the role
+**optimise** in the list (with "search from … to …" in the row; empty means the range in the
+model), at the top of the column is the **Goal** row (a sought quantity, smallest or largest;
+also right-click on a sought quantity, "as goal"), and the **design cases** unfold below it.
+"Find best" above the answer suggests a working point at which all checks hold in all cases.
+The result is **one table**, even without a discrete axis: then with exactly one row, the
+suggestion (columns: optimised quantities, goal, checks with utilisation). "Take as working
+point" or a click on the row sets the values into the question; what limits the suggestion and
+which method ran is shown below under "What it depends on". Above the answer the search bar
+says what is missing ("Goal", "at least one optimised quantity", "search range for …"). The
+explanatory text is a tooltip on the role.
 
-![Bestes](bilder/05_bestes.png)
+![Best](bilder/05_bestes.png)
 
-Unten zeigt der **Verlauf** alle gesuchten Größen über einem Eingang, mit den Grenzen der
-Nachweise. Das Fadenkreuz nennt die Werte, ein Klick setzt den Eingang dorthin. Hat das
-Modell Verläufe über einen Ort oder die Zeit (`domain`, `field`), zeigt die Antwort die
-gesuchten davon als Kurven, mit Band, wenn Eingänge unsicher sind oder über einem Bereich
-liegen. Weitere Verläufe nimmt ein Klick auf „+ …“ über dem Bild als gesucht in die Frage.
+At the bottom the **Curve** shows all sought quantities over one input, with the limits of the
+checks. The crosshair names the values, a click sets the input there. If the model has curves
+over a position or over time (`domain`, `field`), the answer shows the sought ones as curves,
+with a band when inputs are uncertain or lie over a range. A click on "+ …" above the picture
+adds further curves to the question as sought.
 
-![Verläufe über x](bilder/07_verlauf_ueber_x.png)
+![Curves over x](bilder/07_verlauf_ueber_x.png)
 
-### Streuung und Bereiche
+### Scatter and ranges
 
-![Bereich und Streuung](bilder/06_bereich_und_streuung.png)
+![Range and scatter](bilder/06_bereich_und_streuung.png)
 
-Ist eine Größe im Modell `unsicher`, zeigt die Antwort zu jedem Wert, wie weit er streut, und
-in „Einfluss“, welcher Eingang wie viel zur Streuung beiträgt. Ein Nachweis ist dann
-entweder sicher, nur am Wert oder gar nicht erfüllt.
+If a quantity in the model is `uncertain`, the answer shows for every value how far it
+scatters, and in "Influence" which input contributes how much to the scatter. A check is then
+either safely fulfilled, fulfilled only at the nominal value, or not fulfilled at all.
 
-Eine bekannte Größe kann statt eines Werts einen **Bereich** bekommen (Rolle „über
-Bereich“). wirknetz sucht dann die schlechteste Stelle jedes Nachweises im ganzen Bereich.
-„dorthin“ setzt den Arbeitspunkt an diese Stelle.
+A known quantity can get a **range** instead of a value (role "over range"). wirknetz then
+looks for the worst place of every check in the whole range. "go there" sets the working point
+to that place.
 
-### Variantentabellen und ganze Zahlen
+### Variant tables and integers
 
-Links unter **Varianten** hat jede Tabelle eine Karte. Mit der Rolle **bekannt** wählt man
-eine Zeile und sieht ihre Werte (Formelzellen mit ihrem gerechneten Wert); eine Tabelle, die
-als Spalte einer anderen steht, ist durch deren Zeile bestimmt und nur zu lesen. Eine
-Tabelle, die nichts Gesuchtes beeinflusst, ist eingeklappt.
+On the left under **Variants** every table has a card. With the role **known** you choose a
+row and see its values (formula cells with their computed value); a table that is a column of
+another is determined by the latter's row and read-only. A table that influences nothing
+sought is collapsed.
 
-Die Spaltengrößen der Tabelle haben keine eigenen Zeilen in der Frage: Sie stehen in der
-Karte, jede Spalte in einer Zeile mit der Marke **?** (gesucht: die Antwort nennt den Wert der
-Zeile). Eine Formelspalte hat dazu die Marke **B**: Ist ihr Wert bekannt, steht an der Stelle
-des Werts ein Feld, und die Frage rechnet rückwärts auf das, was die Formel braucht. Größen,
-die nur eine Zeile verlangt, erscheinen erst mit dieser Zeile („nur für …“). **Zeile
-abwandeln** legt eine Kopie der Zeile an und öffnet ihre Zellen: Die Abweichung hat einen
-Namen und bleibt vergleichbar. Im Bild der Ebene ist die Tabelle ein Knoten; ihre Spalten
-haben keine eigenen Knoten, Linien zu einer Spaltengröße enden an der Tabelle.
+The column quantities of the table have no rows of their own in the question: they stand in
+the card, each column in a row with the mark **?** (sought: the answer names the value of the
+row). A formula column additionally has the mark **B**: if its value is known, a field stands
+in place of the value, and the question computes backwards to what the formula needs.
+Quantities that only one row requires appear only with that row ("only for …"). **Vary row**
+creates a copy of the row and opens its cells: the deviation has a name and stays comparable.
+In the picture of the Ebene the table is one node; its columns have no nodes of their own, and
+lines to a column quantity end at the table.
 
-**Streuung und freie Zellen.** Streut eine Zelle (`7850±3%`), zeigt die Karte „7850 kg/m³ ± 3 %“
-und den Haken **Streuung berücksichtigen**; ohne Haken rechnet die Frage am Nennwert (`fixed`).
-Die Antwort zeigt dann das Band („streut 45,69 kg bis 48,51 kg“), im Einfluss steht die streuende
-Spaltengröße als Zeile „Werkstoff: Dichte rho“ mit ihrem Anteil, und ein Nachweis, der nur am
-Nennwert hält, trägt ein ≈. Lässt die gewählte Zeile eine Größe frei (`-`, `400..900`), steht
-sie wie jede Größe in der Liste (alle Rollen) und die Karte nennt die Zelle „frei (400..900)“.
-Im Reiter **Punkte** steht eine solche Spaltengröße direkt unter ihrer Tabelle: In Punkten, deren
-Zeile sie setzt, ist die Zelle schraffiert und nur zu lesen („Werkstoff = Stahl setzt rho“), in
-den anderen ein Eingabefeld. Bei einem Skizzenplatz bietet die Zelle neben den Skizzen
-„＋ neue Skizze“ und „⧉ Kopie der gewählten“ an.
+**Scatter and free cells.** If a cell scatters (`7850±3%`), the card shows "7850 kg/m³ ± 3 %"
+and the tick **Include scatter**; without the tick the question computes at the nominal value
+(`fixed`). The answer then shows the band ("scatters 45.69 kg to 48.51 kg"), in Influence the
+scattering column quantity appears as a row "Material: density rho" with its share, and a
+check that only holds at the nominal value carries a ≈. If the chosen row leaves a quantity
+free (`-`, `400..900`), it appears like any quantity in the list (all roles) and the card
+calls the cell "free (400..900)". In the **Points** tab such a column quantity stands directly
+under its table: in points whose row sets it, the cell is hatched and read-only ("Material =
+Steel sets rho"), in the others it is an input field. For a sketch place, the cell offers "＋
+new sketch" and "⧉ copy of the chosen" next to the sketches.
 
-Die Rollen **Bereich** und **optimieren** machen die Tabelle zur Achse einer
-**Variantentabelle** in der Antwort; die Haken darunter beschränken sie auf einige Zeilen.
-Größen, die nur ganze Werte oder Werte einer Reihe annehmen (`integer`, `from …`), haben
-dieselben zwei Rollen, mit „Werte von … bis“ (leer: der Bereich im Modell). Alle Achsen
-einer Frage haben dieselbe Rolle:
+The roles **range** and **optimise** make the table an axis of a **variant table** in the
+answer; the ticks below restrict it to some rows. Quantities that take only whole values or
+values of a series (`integer`, `from …`) have the same two roles, with "values from … to"
+(empty: the range in the model). All axes of a question have the same role:
 
-- **Bereich**: Jede Kombination wird gerechnet, die Antwort zeigt das Ergebnis je Zeile.
-- **optimieren**: Je Kombination sucht wirknetz das Beste (Ziel, optimierte
-  Größen, Auslegungsfälle) und ordnet die Liste nach dem Ziel; ohne Ziel ist die erste
-  Zeile gesucht, die alle Nachweise erfüllt (★).
+- **Range**: every combination is computed, the answer shows the result per row.
+- **Optimise**: for each combination wirknetz looks for the best (goal, optimised quantities,
+  design cases) and orders the list by the goal; without a goal the first row that fulfils all
+  checks is sought (★).
 
-![Variantentabelle](bilder/08_variantentabelle.png)
+![Variant table](bilder/08_variantentabelle.png)
 
-Die Tabelle steht oben in der Antwort, gruppiert in zulässig, unzulässig (mit dem
-verletzten Nachweis) und ohne Lösung. Zeilen ohne Lösung, denen dieselbe Größe fehlt,
-stehen unter einem Satz wie „Kreis braucht d (Durchmesser)“ mit dem Knopf „d bekannt
-machen“. Ein Klick auf einen Spaltenkopf sortiert, „Spalten“ blendet Spalten aus, ⇤/⇥
-markiert Werte am Rand des Suchbereichs. Ein Klick auf eine Zeile macht sie zum
-Arbeitspunkt: Bild, Werte und Werkzeuge zeigen dann diese Variante. ○ heftet eine Zeile
-oben an; der Werkzeug-Reiter **Varianten** vergleicht die angehefteten nebeneinander
-(„+ Punkt“ speichert eine als Punkt) und zeigt je Achse in Säulen, wie gut jeder Wert
-bestenfalls ist. „Woran es hängt“ unter der Tabelle nennt den knappsten Nachweis und
-Werte, die in jeder Kombination ausfallen.
+The table stands at the top of the answer, grouped into feasible, infeasible (with the violated
+check) and without solution. Rows without solution that lack the same quantity stand under a
+sentence such as "Circle needs d (diameter)" with the button "make d known". A click on a
+column head sorts, "Columns" hides columns, ⇤/⇥ marks values at the edge of the search range.
+A click on a row makes it the working point: picture, values and tools then show this
+variant. ○ pins a row at the top; the tools tab **Variants** compares the pinned ones side by
+side ("+ Point" stores one as a point) and shows per axis in bars how good each value is at
+best. "What it depends on" under the table names the tightest check and values that fail in
+every combination.
 
-Ab 20 Kombinationen zeigt die Tabelle den Fortschritt mit „Abbrechen“; abgebrochen bleibt
-die Liste bis dahin stehen. Über 20 000 Kombinationen rechnet wirknetz nicht und sagt,
-welche Achse man am besten einschränkt.
+From 20 combinations on, the table shows progress with "Cancel"; when cancelled, the list so
+far remains. Above 20,000 combinations wirknetz does not compute and says which axis is best
+restricted.
 
-### Frühe Auslegung
+### Early design
 
-Besteht ein Modell noch aus `abhaengig`, `waage` und `staerke` statt Formeln, zeigt die
-Antwort Tendenzen (steigt oder fällt) statt Zahlen und sagt, was für Zahlen noch fehlt.
+If a model still consists of `depends`, `balance` and `scaling` instead of formulas, the answer
+shows tendencies (rising or falling) instead of numbers and says what is still missing for
+numbers.
 
-## Abgleich mit Messdaten
+## Fitting to measurement data
 
-Datenreihen (`daten`) liest der Kern, und der Dienst kann Größen an Messungen anpassen. Die
-Desktop-App hat dafür noch keine Ansicht; das Anpassen geht bis dahin in einem externen
-Werkzeug.
+Data series (`data`) are read by the core, and the service can fit quantities to measurements.
+The desktop app has no view for this yet; until then, fitting can be done in an external tool.
