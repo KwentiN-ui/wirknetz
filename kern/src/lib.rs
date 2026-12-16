@@ -154,11 +154,11 @@ pub use lesen::{
 };
 pub use modell::zeit::{Anfangswert, Spannenfehler, Zeitspanne};
 pub use modell::{
-    Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt, Beispielwert,
-    Bereich, Block, Datenreihe, Freigabe, Groesse, Herkunft, Inhalt, Katalog, Kette, Modell,
-    ModellBauer, ModellFehler, Nutzer, Punkt, Rand, Skizzenplatz, Spalteninhalt, StaerkePort,
-    Streuart, TOLERANZ_MENGE, TeilKnoten, Uebergabe, Uebergaben, Uebergeben, Wertart, Wertemenge,
-    Wissensform, Zeilenwahl, Zelle, Zellenart, katalogspalte_name,
+    Abtastung, Anhang, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Beispielpunkt,
+    Beispielwert, Bereich, Block, Datenreihe, Freigabe, Groesse, Herkunft, Inhalt, Katalog, Kette,
+    Modell, ModellBauer, ModellFehler, Nutzer, Punkt, Rand, Skizzenplatz, Spalteninhalt,
+    StaerkePort, Streuart, TOLERANZ_MENGE, TeilKnoten, Uebergabe, Uebergaben, Uebergeben, Wertart,
+    Wertemenge, Wissensform, Zeilenwahl, Zelle, Zellenart, katalogspalte_name,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,
@@ -202,6 +202,7 @@ pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,
     Zeilenwirkung,
 };
+pub use werkzeug::abtasten::{Abtastart, Skizzenachse};
 pub use werkzeug::{
     Innengleichung, Innengroesse, Kopfeinheit, Rahmenfehler, Senke, Werkzeug, WerkzeugFehler,
     Werkzeugart, Werkzeugblock, Werkzeugeintrag, Werkzeugfreiheit, Werkzeugkanten, Werkzeugkopf,

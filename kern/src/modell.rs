@@ -25,6 +25,7 @@ use crate::id::{
 };
 use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Datei, Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
+use crate::werkzeug::abtasten::Abtastart;
 
 mod absenken;
 mod anschluss;
@@ -2274,6 +2275,89 @@ pub(crate) struct Abtastblock {
     pub(crate) bis: f64,
 }
 
+/// Eine Größe, die eine Skizze abtastet (`top(S, z)`, `revolve_area(S, z)`, `max_x(S)` …): für
+/// die Oberfläche, die den Verlauf neben der Skizze zeigt ([`Modell::abtastungen`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Abtastung<E: Ebene = Modellebene> {
+    /// Die innere Größe, die den Wert (oder den Verlauf) trägt; ihr Name ist die Formel.
+    groesse: GroesseId<E>,
+    /// Die Funktion (`top`, `cut_y`, `revolve_inertia` …).
+    funktion: Abtastart,
+    /// Name der Skizze.
+    skizze: String,
+    /// Die Laufgröße, wenn die Stelle eine ist (dann ist `groesse` ein Verlauf über ihr).
+    lauf: Option<GroesseId<E>>,
+    /// Der Bezugspunkt der Stelle (Name in der Skizze), wenn einer angegeben ist.
+    bezugspunkt: Option<String>,
+    /// Einheit der Zeichnung.
+    einheit: String,
+    /// Die Grenzen der Abschnitte (Netzpunkte) an der Zeichnung, aufsteigend, in der Einheit
+    /// der Skizze, mit der Koordinate des Eckpunkts als Größe, wenn die Grenze ein Punkt ist
+    /// (der Lösung entnehmbar; Scheitel von Kreisen haben keine).
+    grenzen: Vec<(f64, Option<GroesseId<E>>)>,
+}
+
+impl<E: Ebene> Abtastung<E> {
+    /// Dieselbe Abtastung auf einer anderen Ebene; nur beim Ablegen einer Vorlage.
+    pub(crate) fn auf<F: Ebene>(self) -> Abtastung<F> {
+        Abtastung {
+            groesse: self.groesse.auf(),
+            funktion: self.funktion,
+            skizze: self.skizze,
+            lauf: self.lauf.map(GroesseId::auf),
+            bezugspunkt: self.bezugspunkt,
+            einheit: self.einheit,
+            grenzen: self
+                .grenzen
+                .into_iter()
+                .map(|(x, g)| (x, g.map(GroesseId::auf)))
+                .collect(),
+        }
+    }
+
+    /// Die innere Größe mit dem abgetasteten Wert oder Verlauf.
+    #[must_use]
+    pub fn groesse(&self) -> GroesseId<E> {
+        self.groesse
+    }
+    /// Die Funktion; ihre Laufachse ist [`Abtastart::laufachse`].
+    #[must_use]
+    pub fn funktion(&self) -> Abtastart {
+        self.funktion
+    }
+    /// Name der Skizze.
+    #[must_use]
+    pub fn skizze(&self) -> &str {
+        &self.skizze
+    }
+    /// Die Laufachse der Skizze, entlang der abgetastet wird.
+    #[must_use]
+    pub fn achse(&self) -> crate::werkzeug::abtasten::Skizzenachse {
+        self.funktion.laufachse()
+    }
+    /// Die Laufgröße, wenn die Stelle eine ist.
+    #[must_use]
+    pub fn lauf(&self) -> Option<GroesseId<E>> {
+        self.lauf
+    }
+    /// Der Bezugspunkt, wenn angegeben.
+    #[must_use]
+    pub fn bezugspunkt(&self) -> Option<&str> {
+        self.bezugspunkt.as_deref()
+    }
+    /// Einheit der Zeichnung.
+    #[must_use]
+    pub fn einheit(&self) -> &str {
+        &self.einheit
+    }
+    /// Die Abschnittsgrenzen: gezeichnete Stelle und, bei Eckpunkten, deren Koordinate als
+    /// Größe.
+    #[must_use]
+    pub fn grenzen(&self) -> &[(f64, Option<GroesseId<E>>)] {
+        &self.grenzen
+    }
+}
+
 /// Eine gelesene Skizze für die Abtastfunktionen (`top(S, x)`): ihre Geometrie und die
 /// inneren Größen ihrer Punkte.
 #[derive(Debug, Clone)]
@@ -3951,6 +4035,8 @@ pub struct Modell<E: Ebene = Modellebene> {
     /// Innere Blöcke abgesenkter Abtastfunktionen mit dem, was die Meldung außerhalb der
     /// Skizze braucht.
     abtastbloecke: HashMap<BlockId<E>, Abtastblock>,
+    /// Alle Größen, die eine Skizze abtasten, in der Reihenfolge des Lesens.
+    abtastungen: Vec<Abtastung<E>>,
     /// Die Blöcke mit mehreren Zeilen ([`crate::gruppe`]) in der Reihenfolge des Texts.
     gruppen: Vec<Gruppe<E>>,
     /// Zu jedem Block einer Gruppe deren Platz in `gruppen`.
@@ -4832,6 +4918,13 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn groesse_id(&self, name: &str) -> Option<GroesseId<E>> {
         self.groesse_namen.get(gefaltet(name).as_ref()).copied()
+    }
+
+    /// Die Größen, die eine Skizze abtasten: welche Funktion, welche Skizze, über welcher
+    /// Laufgröße, mit welchem Bezugspunkt und mit welchen Abschnittsgrenzen.
+    #[must_use]
+    pub fn abtastungen(&self) -> &[Abtastung<E>] {
+        &self.abtastungen
     }
 
     /// Der Block, der eine Abtastfunktion mit Stelle absenkt (`top(S, a)`).
