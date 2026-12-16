@@ -1070,8 +1070,10 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   (`distance O G = L`) and let `domain z [m] 0..L` use the same quantity. `L = max_x(Welle)`
   with a sought dimension at the same time is not solved yet.
 - **Sketch place.** With a sketch place (`sketch Profil` in a variant table) as the first
-  argument and a number as the place, the function is read per row like `area(Profil)`. A
-  domain quantity as the place is not possible yet there; the core says so in words.
+  argument, the function is read per row like `area(Profil)`, with a number or a domain
+  quantity as the place (`I(z) = revolve_inertia(Profil, z)` is a field per row). A question
+  that fixes the row (`known Form = Kreis`) needs only the dimensions of that row's sketch;
+  `range Form` solves every row.
 - A complete example is [`modelle/welle.wn`](../modelle/welle.wn): stepped shaft on two
   bearings with a point load; the deflection, the bearing slope, a sought shoulder radius and
   a `range` over a length of the sketch.

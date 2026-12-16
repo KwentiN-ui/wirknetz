@@ -1583,8 +1583,7 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
         | FormelFehler::VergleichFehlt { .. }
         | FormelFehler::GrenzeFehlt { .. }
         | FormelFehler::OhneBezugspunkt { .. }
-        | FormelFehler::AbtastargumenteFalsch { .. }
-        | FormelFehler::PlatzMitLaufgroesse { .. } => 1,
+        | FormelFehler::AbtastargumenteFalsch { .. } => 1,
         FormelFehler::OrdnungUngueltig { text, .. } => text.chars().count().max(1),
     }
 }
@@ -2016,45 +2015,6 @@ fn plaetze_in(bauer: &ModellBauer, text: &str) -> Option<(AuswahlId, Platzliste)
     Some((auswahl, alle))
 }
 
-/// Die Abtastfunktion mit einem Skizzenplatz als erstem und einer Laufgröße als zweitem
-/// Argument in `text`: Funktion, Platz und Stelle der Klammer.
-///
-/// Übergang: Die Erkennung geht über den Formeltext, weil der Platz beim Lesen je Zeile durch
-/// die Skizze ersetzt wird. A1b (Skizzenplatz mit Laufgröße als Stelle) entfernt diese
-/// Meldung wieder.
-fn platz_mit_laufgroesse(
-    bauer: &ModellBauer,
-    text: &str,
-    plaetze: &[(String, Vec<String>)],
-) -> Option<FormelFehler> {
-    for art in crate::werkzeug::abtasten::Abtastart::ALLE {
-        if !art.hat_stelle() {
-            continue;
-        }
-        let kopf = format!("{}(", art.name());
-        let mut ab = 0;
-        while let Some(i) = text[ab..].find(&kopf) {
-            let klammer = ab + i + kopf.len();
-            ab = klammer;
-            let mut teile = text[klammer..].splitn(3, [',', ')']);
-            let (erstes, zweites) = (teile.next()?.trim(), teile.next().unwrap_or("").trim());
-            let platz = plaetze
-                .iter()
-                .find(|(n, _)| gefaltet(n) == gefaltet(erstes));
-            if let Some((platz, _)) = platz
-                && bauer.ist_laufgroesse(zweites)
-            {
-                return Some(FormelFehler::PlatzMitLaufgroesse {
-                    stelle: klammer - 1,
-                    funktion: art.name().to_owned(),
-                    platz: platz.clone(),
-                });
-            }
-        }
-    }
-    None
-}
-
 /// Setzt in `text` für jeden Platz seine Skizze ein (ganze Wörter, ohne Rücksicht auf
 /// Groß- und Kleinschreibung).
 fn skizze_einsetzen(text: &str, plaetze: &[(String, Vec<String>)], zeile: usize) -> String {
@@ -2170,15 +2130,6 @@ fn lies_groessenformel<'a>(
 ) -> Result<BlockId, Roh<'a>> {
     // Eine Formel über einen Skizzenplatz gilt je Zeile der Tabelle mit deren Skizze.
     if let Some((tabelle, plaetze)) = plaetze_in(bauer, eintrag.formel) {
-        if let Some(fehler) = platz_mit_laufgroesse(bauer, eintrag.formel, &plaetze) {
-            return Err(roh(
-                eintrag.formel,
-                LeseUrsache::Formel {
-                    seite: Seite::Rechts,
-                    fehler,
-                },
-            ));
-        }
         let id = platzblock(
             bauer,
             eintrag.name,
@@ -4920,15 +4871,6 @@ fn lies_block<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(BlockId, &'
         ));
     }
     if let Some((tabelle, plaetze)) = plaetze_in(bauer, text) {
-        if let Some(fehler) = platz_mit_laufgroesse(bauer, text, &plaetze) {
-            return Err(roh(
-                text,
-                LeseUrsache::Formel {
-                    seite: Seite::Rechts,
-                    fehler,
-                },
-            ));
-        }
         let id = platzblock(bauer, name, tabelle, &plaetze, text, &|zeile, bauer| {
             let finde = |n: &str| bauer.groesse_id(n);
             let ersetzt = skizze_einsetzen(text, &plaetze, zeile);
