@@ -27,6 +27,10 @@ const LUECKE: f64 = 14.0;
 pub const SCHEMA: f64 = 66.0;
 /// Höhe der Achse unten.
 const ACHSE: f64 = 40.0;
+/// Höhe des Streifens mit der Skizze über den Kurven.
+pub const SKIZZE: f64 = 84.0;
+/// Höhe des eingeklappten Skizzenstreifens (nur die Kopfzeile).
+pub const SKIZZE_ZU: f64 = 18.0;
 /// Schmalste Breite des Bilds.
 pub const BREITE_MIN: f64 = 420.0;
 
@@ -197,6 +201,8 @@ pub struct Beiwerk<'a> {
     pub band_nachweise: &'a [Bandnachweis],
     /// Stationäre Werte der Verläufe über der Zeit (blasse waagerechte Linie).
     pub stationaer: &'a [(GroesseName, f64)],
+    /// Die Skizzenstreifen sind eingeklappt.
+    pub skizze_zu: bool,
 }
 
 /// Ein Band (Stellen, unten, oben; skaliert wie der Streifen).
@@ -388,6 +394,8 @@ pub struct Laufszene {
     pub schema: (f64, f64, Vec<Bedingung>),
     /// Bruchstellen.
     pub brueche: Vec<f64>,
+    /// Die Skizzen, die über dieser Laufgröße abgetastet werden, über den Kurven.
+    pub skizzen: Vec<Skizzenstreifen>,
     /// Die Streifen.
     pub streifen: Vec<Streifen>,
     /// Teilstriche der Achse: (x, Text).
@@ -400,6 +408,31 @@ pub struct Laufszene {
     lauf_einheit: String,
     reihen: Vec<Kreuzreihe>,
     x: Vec<f64>,
+}
+
+/// Die Skizze als Streifen über den Kurven: auf derselben x-Achse (gleicher Maßstab, bis
+/// die Höhe nicht mehr reicht; dann ist y gestaucht).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Skizzenstreifen {
+    /// Titel: Name der Skizze und was über ihr abtastet.
+    pub titel: String,
+    /// Erklärung zum Titel (Tooltip), auch ob y gestaucht ist.
+    pub erklaerung: String,
+    /// Oberkante.
+    pub oben: f64,
+    /// Höhe (eingeklappt nur die Kopfzeile).
+    pub hoehe: f64,
+    /// Die Kontur als Pfad; leer, wenn eingeklappt.
+    pub pfad: String,
+    /// Die geschlossenen Konturen als Pfad zum Füllen (gerade-ungerade); leer ohne.
+    pub flaeche: String,
+    /// Punkte mit Namen, die als Stelle in Bedingungen stehen: Pixelspalte, Name und ob der
+    /// Name links vom Tick endet (am rechten Rand umgeklappt).
+    pub punkte: Vec<(f64, String, bool)>,
+    /// Die ungünstigste Stelle von Nachweisen: Pixelspalte.
+    pub stellen: Vec<f64>,
+    /// Ob eingeklappt.
+    pub zu: bool,
 }
 
 /// Was das Fadenkreuz von einem Streifen braucht.
@@ -578,8 +611,10 @@ pub fn laufszene(bild: &Laufbild, v: &Verzeichnis, breite: f64, b: &Beiwerk<'_>)
     let innen = breite - LINKS - RECHTS;
     let px = move |x: f64| LINKS + innen * (x - x0) / (x1 - x0).max(f64::MIN_POSITIVE);
     let reihen = reihen(bild, v, b);
-    let hoehe = SCHEMA + anzahl_f64(reihen.len()) * (STREIFEN + LUECKE) + ACHSE;
-    let oben = |i: usize| SCHEMA + anzahl_f64(i) * (STREIFEN + LUECKE);
+    let skizzen = skizzenstreifen(bild, v, breite, b.skizze_zu, px);
+    let skizzen_platz: f64 = skizzen.iter().map(|k| k.hoehe + LUECKE).sum();
+    let hoehe = SCHEMA + skizzen_platz + anzahl_f64(reihen.len()) * (STREIFEN + LUECKE) + ACHSE;
+    let oben = |i: usize| SCHEMA + skizzen_platz + anzahl_f64(i) * (STREIFEN + LUECKE);
     let streifen: Vec<Streifen> = reihen
         .iter()
         .enumerate()
@@ -620,8 +655,158 @@ pub fn laufszene(bild: &Laufbild, v: &Verzeichnis, breite: f64, b: &Beiwerk<'_>)
             })
             .collect(),
         x: bild.x.clone(),
+        skizzen,
         streifen,
     }
+}
+
+/// Namen der Skizzenpunkte, die als Stelle in Bedingungen stehen, als Text neben einem Tick
+/// (Pixelspalte, Name, ob er links vom Tick endet): am rechten Rand klappen sie nach links,
+/// bei Überlappung entfällt der spätere.
+fn punktnamen(
+    bild: &Laufbild,
+    punkte: &[(String, f64)],
+    rechts: f64,
+    toleranz: f64,
+    px: &impl Fn(f64) -> f64,
+) -> Vec<(f64, String, bool)> {
+    let mut aus: Vec<(f64, String, bool)> = Vec::new();
+    let mut belegt_bis = f64::NEG_INFINITY;
+    let mut kandidaten: Vec<(f64, &String)> = punkte
+        .iter()
+        .filter(|(_, z)| {
+            bild.bedingungen
+                .iter()
+                .any(|b| (b.stelle - z).abs() <= toleranz)
+        })
+        .map(|(n, z)| (px(*z), n))
+        .collect();
+    kandidaten.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (x, n) in kandidaten {
+        let breite_text = 6.5 * anzahl_f64(n.chars().count()) + 6.0;
+        let links = x + breite_text > rechts;
+        let (von, bis) = if links {
+            (x - breite_text, x)
+        } else {
+            (x, x + breite_text)
+        };
+        if von < belegt_bis {
+            continue;
+        }
+        belegt_bis = bis;
+        aus.push((x, n.clone(), links));
+    }
+    aus
+}
+
+/// Die Skizzen über den Kurven, untereinander zwischen Bedingungen und Kurven.
+fn skizzenstreifen(
+    bild: &Laufbild,
+    v: &Verzeichnis,
+    breite: f64,
+    zu: bool,
+    px: impl Fn(f64) -> f64,
+) -> Vec<Skizzenstreifen> {
+    let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
+    let innen = breite - LINKS - RECHTS;
+    // Pixel je Einheit der Laufgröße.
+    let massstab = innen / (x1 - x0).max(f64::MIN_POSITIVE);
+    let toleranz = 1e-6 * (x1 - x0).abs();
+    let einheit = einheit(v, &bild.lauf);
+    let mut unten = SCHEMA;
+    bild.skizzen
+        .iter()
+        .map(|k| {
+            let oben = unten;
+            let hoehe = if zu { SKIZZE_ZU } else { SKIZZE };
+            unten += hoehe + LUECKE;
+            let titel = k.name.clone();
+            if zu {
+                return Skizzenstreifen {
+                    titel,
+                    erklaerung: String::new(),
+                    oben,
+                    hoehe,
+                    pfad: String::new(),
+                    flaeche: String::new(),
+                    punkte: Vec::new(),
+                    stellen: Vec::new(),
+                    zu,
+                };
+            }
+            let ys = || k.umriss.iter().flatten().map(|p| p[1]);
+            let (y0, y1) = ys().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| {
+                (a.min(y), b.max(y))
+            });
+            let rand = 8.0;
+            let verfuegbar = hoehe - 2.0 * rand;
+            let spanne_y = (y1 - y0).max(f64::MIN_POSITIVE);
+            // Gleicher Maßstab wie x, bis die Höhe nicht reicht.
+            let sy = massstab.min(verfuegbar / spanne_y);
+            let gestaucht = sy < massstab * 0.999;
+            let mitte = oben + hoehe / 2.0;
+            let ym = f64::midpoint(y0, y1);
+            let py = |y: f64| mitte - (y - ym) * sy;
+            let mut pfad = String::new();
+            for zug in &k.umriss {
+                for (i, p) in zug.iter().enumerate() {
+                    let _ = write!(
+                        pfad,
+                        "{}{:.1} {:.1}",
+                        if i == 0 { "M" } else { "L" },
+                        px(p[0]),
+                        py(p[1])
+                    );
+                }
+            }
+            let mut flaeche = String::new();
+            for kette in verkette(&k.umriss) {
+                if kette.len() > 2 && kette.first() == kette.last() {
+                    for (i, p) in kette.iter().enumerate() {
+                        let _ = write!(
+                            flaeche,
+                            "{}{:.1} {:.1}",
+                            if i == 0 { "M" } else { "L" },
+                            px(p[0]),
+                            py(p[1])
+                        );
+                    }
+                    flaeche.push('Z');
+                }
+            }
+            let punkte = punktnamen(bild, &k.punkte, breite - RECHTS, toleranz, &px);
+            let stellen = bild
+                .nachweise
+                .iter()
+                .filter_map(|n| n.stelle)
+                .map(&px)
+                .collect();
+            let mut erklaerung = format!(
+                "{}: {} über {} ({})",
+                k.name,
+                k.funktionen.join(", "),
+                bild.lauf,
+                einheit
+            );
+            if gestaucht {
+                erklaerung.push_str(t!(
+                    ". Die Höhe ist gestaucht, damit die Skizze in den Streifen passt.",
+                    ". The height is compressed so that the sketch fits the strip."
+                ));
+            }
+            Skizzenstreifen {
+                titel,
+                erklaerung,
+                oben,
+                hoehe,
+                pfad,
+                flaeche,
+                punkte,
+                stellen,
+                zu,
+            }
+        })
+        .collect()
 }
 
 /// Die Bedingungen an Stellen, nach Stelle gruppiert, Text zur Mitte hin.
@@ -984,6 +1169,37 @@ pub fn knappe_buckel(bild: &Laufbild) -> Vec<String> {
         .collect()
 }
 
+/// Hängt Linienzüge mit gleichem End- und Anfangspunkt aneinander (die Kanten einer
+/// Kontur), damit sich geschlossene Konturen füllen lassen.
+fn verkette(zuege: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
+    let nah = |a: [f64; 2], b: [f64; 2]| {
+        (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-9 * (1.0 + a[0].abs() + a[1].abs())
+    };
+    let mut offen: Vec<Vec<[f64; 2]>> = zuege.iter().filter(|z| z.len() >= 2).cloned().collect();
+    let mut fertig = Vec::new();
+    while let Some(mut kette) = offen.pop() {
+        while let (Some(ende), Some(anfang)) = (kette.last().copied(), kette.first().copied()) {
+            if kette.len() > 2 && nah(ende, anfang) {
+                break;
+            }
+            let Some(i) = offen.iter().position(|z| {
+                z.first().is_some_and(|p| nah(*p, ende)) || z.last().is_some_and(|p| nah(*p, ende))
+            }) else {
+                break;
+            };
+            let mut z = offen.swap_remove(i);
+            if z.first().is_some_and(|p| nah(*p, ende)) {
+                kette.extend(z.drain(1..));
+            } else {
+                z.reverse();
+                kette.extend(z.drain(1..));
+            }
+        }
+        fertig.push(kette);
+    }
+    fertig
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1007,6 +1223,7 @@ mod tests {
             }],
             bedingungen: Vec::new(),
             bruchstellen: Vec::new(),
+            skizzen: Vec::new(),
             x,
         }
     }

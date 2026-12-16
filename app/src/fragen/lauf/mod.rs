@@ -233,6 +233,7 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                         band_kurven: lauf_band.map_or(&[], |l| l.kurven.as_slice()),
                         band_nachweise: lauf_band.map_or(&[], |l| l.nachweise.as_slice()),
                         stationaer,
+                        skizze_zu: SKIZZE_ZU(),
                     };
                     let s = szene::laufszene(bild, v, breite, &beiwerk);
                     let knapp = szene::knappe_buckel(bild);
@@ -452,6 +453,35 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                         }
                     }
                 }
+                for (i, k) in s.skizzen.iter().enumerate() {
+                    g { key: "k{i}", class: "lauf-skizze",
+                        title { "{k.erklaerung}" }
+                        text { class: "streifen-titel skizze-kopf", x: szene::LINKS - 10.0, y: k.oben + 12.0, text_anchor: "end",
+                            onclick: move |_| { let mut zu = SKIZZE_ZU.write(); *zu = !*zu; },
+                            if k.zu { "▸ " } else { "▾ " } "{k.titel}"
+                        }
+                        if !k.zu {
+                            rect { class: "streifen-grund", x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe }
+                            defs {
+                                clipPath { id: "skizze-{lauf}-{i}",
+                                    rect { x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe }
+                                }
+                            }
+                            path { class: "lauf-skizze-flaeche", d: "{k.flaeche}", fill_rule: "evenodd", clip_path: "url(#skizze-{lauf}-{i})" }
+                            path { class: "lauf-skizze-kontur", d: "{k.pfad}", clip_path: "url(#skizze-{lauf}-{i})" }
+                            for (j, x) in k.stellen.iter().enumerate() {
+                                line { key: "w{j}", class: "lauf-skizze-stelle", x1: *x, y1: k.oben, x2: *x, y2: k.oben + k.hoehe }
+                            }
+                            for (j, (x, n, links)) in k.punkte.iter().enumerate() {
+                                g { key: "p{j}",
+                                    line { class: "lauf-skizze-tick", x1: *x, y1: k.oben + k.hoehe - 6.0, x2: *x, y2: k.oben + k.hoehe }
+                                    text { class: "lauf-skizze-name", x: if *links { *x - 3.0 } else { *x + 3.0 }, y: k.oben + k.hoehe - 8.0,
+                                        text_anchor: if *links { "end" } else { "start" }, "{n}" }
+                                }
+                            }
+                        }
+                    }
+                }
                 for (i, x) in s.brueche.iter().enumerate() {
                     line { key: "b{i}", class: "lauf-bruch", x1: *x, y1: szene::SCHEMA - 8.0, x2: *x, y2: unten }
                 }
@@ -543,6 +573,9 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
         }
     }
 }
+
+/// Ob die Skizzenstreifen über den Kurven eingeklappt sind (gilt für alle Bilder).
+static SKIZZE_ZU: GlobalSignal<bool> = Signal::global(|| false);
 
 /// Eine Marke auf einer Kurve.
 #[component]
