@@ -1065,6 +1065,14 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   the axis is drawn; a bore is a contour that does not touch the axis. A contour that crosses
   the axis is an error at the formula; whoever draws the whole longitudinal section takes
   `cut_y`.
+- **Open chains as drawn graphs.** `top(S, x)` and `bottom(S, x)` also sample open chains of
+  lines and arcs (no `construction`): the uppermost / lowest edge of all elements at the place,
+  so a chain drawn from left to right is a function graph (load trapezoid, height profile,
+  characteristic curve). A sketch with only one open chain gives the same value for both. Its
+  ends and corners divide the axis like contour corners; vertical pieces are jumps (same rule
+  as a shoulder). `cut_*` and `revolve_*` stay with the area. `min_x`/`max_x`/`min_y`/`max_y`
+  measure the open chains when the sketch has no closed contour. An open chain that a formula
+  samples with `top`/`bottom` no longer gets the "contour open" hint.
 - **Outside** the extent `cut_*` and `revolve_*` are zero; `top` and `bottom` have no value
   there (the solver says no case applies), and likewise where a gap lies between two contours.
 - **At a shoulder** (vertical edge) the value jumps: as a number at exactly that place the
