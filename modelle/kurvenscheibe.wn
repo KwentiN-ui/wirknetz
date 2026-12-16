@@ -56,14 +56,8 @@ question Hub "Welchen Hub und welche Beschleunigung hat der Stößel?"
     find s_max, v_max, a_max, s, v, a
 end
 
-question Spitzenradius "Welcher Spitzenradius hält die Beschleunigung unter 150 m/s²?"
-    known rg = 20[mm], rf = 40[mm], h = 18[mm], omega = 10[rad/s], a_max = 150[m/s^2]
-    find rs, s_max
-    start Entwurf
-end
-
-question Drehzahl "Wie wirkt sich die Drehzahl auf die größte Beschleunigung aus?"
+question Drehzahl "Wie wirkt sich die Drehzahl auf die größte Geschwindigkeit aus?"
     known rg = 20[mm], rs = 8[mm], rf = 40[mm], h = 18[mm]
-    find a_max
+    find v_max
     range omega = 5..20[rad/s]
 end

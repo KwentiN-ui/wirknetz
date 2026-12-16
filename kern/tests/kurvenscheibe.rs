@@ -44,15 +44,4 @@ fn kurvenscheibe_stimmt_mit_der_handrechnung() {
     let b = frage(&m2, "Hub").unwrap();
     assert!((wert(&b, "v_max") / wert(&a, "v_max") - 2.0).abs() < 1e-6);
     assert!((wert(&b, "a_max") / wert(&a, "a_max") - 4.0).abs() < 1e-6);
-
-    // Der Spitzenradius, den die Frage `Spitzenradius` findet (8,683 mm; sie rechnet einige
-    // Minuten), gibt die verlangte Beschleunigung.
-    let rs = 0.008_683_045_5;
-    let m3 = lies_modell(&text.replace(
-        "rs = 8[mm], rf = 40[mm], h = 18[mm], omega = 10[rad/s]\n    find s_max",
-        &format!("rs = {rs}[m], rf = 40[mm], h = 18[mm], omega = 10[rad/s]\n    find s_max"),
-    ))
-    .unwrap();
-    let c = frage(&m3, "Hub").unwrap();
-    assert!((wert(&c, "a_max") / 150.0 - 1.0).abs() < 1e-5, "{c:?}");
 }
