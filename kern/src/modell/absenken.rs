@@ -589,9 +589,18 @@ impl ModellBauer {
             let lauf = self.abtastlauf(name, art, stelle)?;
             let mut faelle = Vec::with_capacity(teile.len());
             let anzahl = teile.len();
+            // Anfang und Ende des Wegs sind die natürlichsten Stellen (`length(S.Weg)` als
+            // Stelle): Eine kleine Toleranz fängt Rundung nach der Umrechnung der Einheit ab.
+            let toleranz = weg::gesamtlaenge(&teile).mal_zahl(1e-9);
             for (i, teil) in teile.iter().enumerate() {
-                let von = teil.anfang.clone();
-                let bis = von.clone().plus(teil.laenge.clone());
+                let mut von = teil.anfang.clone();
+                let mut bis = von.clone().plus(teil.laenge.clone());
+                if i == 0 {
+                    von = von.minus(toleranz.clone());
+                }
+                if i + 1 == anzahl {
+                    bis = bis.plus(toleranz.clone());
+                }
                 let obere = if i + 1 == anzahl {
                     Vergleichsart::KleinerGleich
                 } else {
