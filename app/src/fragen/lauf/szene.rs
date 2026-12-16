@@ -424,8 +424,11 @@ pub struct Skizzenstreifen {
     pub hoehe: f64,
     /// Die Kontur als Pfad; leer, wenn eingeklappt.
     pub pfad: String,
-    /// Punkte mit Namen, die als Stelle in Bedingungen stehen: Pixelspalte, Name.
-    pub punkte: Vec<(f64, String)>,
+    /// Die geschlossenen Konturen als Pfad zum Füllen (gerade-ungerade); leer ohne.
+    pub flaeche: String,
+    /// Punkte mit Namen, die als Stelle in Bedingungen stehen: Pixelspalte, Name und ob der
+    /// Name links vom Tick endet (am rechten Rand umgeklappt).
+    pub punkte: Vec<(f64, String, bool)>,
     /// Die ungünstigste Stelle von Nachweisen: Pixelspalte.
     pub stellen: Vec<f64>,
     /// Ob eingeklappt.
@@ -657,6 +660,45 @@ pub fn laufszene(bild: &Laufbild, v: &Verzeichnis, breite: f64, b: &Beiwerk<'_>)
     }
 }
 
+/// Namen der Skizzenpunkte, die als Stelle in Bedingungen stehen, als Text neben einem Tick
+/// (Pixelspalte, Name, ob er links vom Tick endet): am rechten Rand klappen sie nach links,
+/// bei Überlappung entfällt der spätere.
+fn punktnamen(
+    bild: &Laufbild,
+    punkte: &[(String, f64)],
+    rechts: f64,
+    toleranz: f64,
+    px: &impl Fn(f64) -> f64,
+) -> Vec<(f64, String, bool)> {
+    let mut aus: Vec<(f64, String, bool)> = Vec::new();
+    let mut belegt_bis = f64::NEG_INFINITY;
+    let mut kandidaten: Vec<(f64, &String)> = punkte
+        .iter()
+        .filter(|(_, z)| {
+            bild.bedingungen
+                .iter()
+                .any(|b| (b.stelle - z).abs() <= toleranz)
+        })
+        .map(|(n, z)| (px(*z), n))
+        .collect();
+    kandidaten.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (x, n) in kandidaten {
+        let breite_text = 6.5 * anzahl_f64(n.chars().count()) + 6.0;
+        let links = x + breite_text > rechts;
+        let (von, bis) = if links {
+            (x - breite_text, x)
+        } else {
+            (x, x + breite_text)
+        };
+        if von < belegt_bis {
+            continue;
+        }
+        belegt_bis = bis;
+        aus.push((x, n.clone(), links));
+    }
+    aus
+}
+
 /// Die Skizzen über den Kurven, untereinander zwischen Bedingungen und Kurven.
 fn skizzenstreifen(
     bild: &Laufbild,
@@ -678,7 +720,7 @@ fn skizzenstreifen(
             let oben = unten;
             let hoehe = if zu { SKIZZE_ZU } else { SKIZZE };
             unten += hoehe + LUECKE;
-            let titel = format!("{} ({})", k.name, k.funktionen.join(", "));
+            let titel = k.name.clone();
             if zu {
                 return Skizzenstreifen {
                     titel,
@@ -686,6 +728,7 @@ fn skizzenstreifen(
                     oben,
                     hoehe,
                     pfad: String::new(),
+                    flaeche: String::new(),
                     punkte: Vec::new(),
                     stellen: Vec::new(),
                     zu,
@@ -716,16 +759,22 @@ fn skizzenstreifen(
                     );
                 }
             }
-            let punkte = k
-                .punkte
-                .iter()
-                .filter(|(_, z)| {
-                    bild.bedingungen
-                        .iter()
-                        .any(|b| (b.stelle - z).abs() <= toleranz)
-                })
-                .map(|(n, z)| (px(*z), n.clone()))
-                .collect();
+            let mut flaeche = String::new();
+            for kette in verkette(&k.umriss) {
+                if kette.len() > 2 && kette.first() == kette.last() {
+                    for (i, p) in kette.iter().enumerate() {
+                        let _ = write!(
+                            flaeche,
+                            "{}{:.1} {:.1}",
+                            if i == 0 { "M" } else { "L" },
+                            px(p[0]),
+                            py(p[1])
+                        );
+                    }
+                    flaeche.push('Z');
+                }
+            }
+            let punkte = punktnamen(bild, &k.punkte, breite - RECHTS, toleranz, &px);
             let stellen = bild
                 .nachweise
                 .iter()
@@ -751,6 +800,7 @@ fn skizzenstreifen(
                 oben,
                 hoehe,
                 pfad,
+                flaeche,
                 punkte,
                 stellen,
                 zu,
@@ -1117,6 +1167,37 @@ pub fn knappe_buckel(bild: &Laufbild) -> Vec<String> {
             ))
         })
         .collect()
+}
+
+/// Hängt Linienzüge mit gleichem End- und Anfangspunkt aneinander (die Kanten einer
+/// Kontur), damit sich geschlossene Konturen füllen lassen.
+fn verkette(zuege: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
+    let nah = |a: [f64; 2], b: [f64; 2]| {
+        (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-9 * (1.0 + a[0].abs() + a[1].abs())
+    };
+    let mut offen: Vec<Vec<[f64; 2]>> = zuege.iter().filter(|z| z.len() >= 2).cloned().collect();
+    let mut fertig = Vec::new();
+    while let Some(mut kette) = offen.pop() {
+        while let (Some(ende), Some(anfang)) = (kette.last().copied(), kette.first().copied()) {
+            if kette.len() > 2 && nah(ende, anfang) {
+                break;
+            }
+            let Some(i) = offen.iter().position(|z| {
+                z.first().is_some_and(|p| nah(*p, ende)) || z.last().is_some_and(|p| nah(*p, ende))
+            }) else {
+                break;
+            };
+            let mut z = offen.swap_remove(i);
+            if z.first().is_some_and(|p| nah(*p, ende)) {
+                kette.extend(z.drain(1..));
+            } else {
+                z.reverse();
+                kette.extend(z.drain(1..));
+            }
+        }
+        fertig.push(kette);
+    }
+    fertig
 }
 
 #[cfg(test)]

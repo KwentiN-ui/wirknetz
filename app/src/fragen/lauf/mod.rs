@@ -467,14 +467,16 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                                     rect { x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe }
                                 }
                             }
+                            path { class: "lauf-skizze-flaeche", d: "{k.flaeche}", fill_rule: "evenodd", clip_path: "url(#skizze-{lauf}-{i})" }
                             path { class: "lauf-skizze-kontur", d: "{k.pfad}", clip_path: "url(#skizze-{lauf}-{i})" }
                             for (j, x) in k.stellen.iter().enumerate() {
                                 line { key: "w{j}", class: "lauf-skizze-stelle", x1: *x, y1: k.oben, x2: *x, y2: k.oben + k.hoehe }
                             }
-                            for (j, (x, n)) in k.punkte.iter().enumerate() {
+                            for (j, (x, n, links)) in k.punkte.iter().enumerate() {
                                 g { key: "p{j}",
-                                    circle { class: "lauf-skizze-punkt", cx: *x, cy: k.oben + k.hoehe, r: 3 }
-                                    text { class: "lauf-skizze-name", x: *x + 4.0, y: k.oben + k.hoehe - 4.0, "{n}" }
+                                    line { class: "lauf-skizze-tick", x1: *x, y1: k.oben + k.hoehe - 6.0, x2: *x, y2: k.oben + k.hoehe }
+                                    text { class: "lauf-skizze-name", x: if *links { *x - 3.0 } else { *x + 3.0 }, y: k.oben + k.hoehe - 8.0,
+                                        text_anchor: if *links { "end" } else { "start" }, "{n}" }
                                 }
                             }
                         }

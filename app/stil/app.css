@@ -941,5 +941,6 @@ ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
 .lauf-svg .skizze-kopf { cursor: pointer; fill: var(--kante); }
 .lauf-svg .lauf-skizze-kontur { fill: none; stroke: var(--kante); stroke-width: 1.2; }
 .lauf-svg .lauf-skizze-stelle { stroke: var(--akzent); stroke-width: 1; stroke-dasharray: 3 3; }
-.lauf-svg .lauf-skizze-punkt { fill: var(--akzent); }
+.lauf-svg .lauf-skizze-flaeche { fill: var(--skizze-flaeche); fill-opacity: 0.75; stroke: none; }
+.lauf-svg .lauf-skizze-tick { stroke: var(--akzent); stroke-width: 1.5; }
 .lauf-svg .lauf-skizze-name { font-size: 11px; fill: var(--akzent); }
