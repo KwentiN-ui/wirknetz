@@ -20,6 +20,27 @@ use std::fmt;
 use super::flaeche::{Randpunkt, Zahlwerk, betrag_quadrat, differenz, integrale, randkoordinate};
 use super::skizze::{Achse, Form, PunktNr, Skizze};
 
+/// Die Laufachse einer Skizze, entlang der abgetastet wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Skizzenachse {
+    /// Die x-Achse der Zeichnung.
+    X,
+    /// Die y-Achse der Zeichnung.
+    Y,
+}
+
+impl Abtastart {
+    /// Die Laufachse der Skizze für diese Funktion.
+    #[must_use]
+    pub fn laufachse(self) -> Skizzenachse {
+        if self.lauf() == Achse::X {
+            Skizzenachse::X
+        } else {
+            Skizzenachse::Y
+        }
+    }
+}
+
 /// Die Abtastfunktionen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Abtastart {

@@ -25,6 +25,7 @@ use crate::id::{
 };
 use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Datei, Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
+use crate::werkzeug::abtasten::Abtastart;
 
 mod absenken;
 mod anschluss;
@@ -2281,11 +2282,9 @@ pub struct Abtastung<E: Ebene = Modellebene> {
     /// Die innere Größe, die den Wert (oder den Verlauf) trägt; ihr Name ist die Formel.
     groesse: GroesseId<E>,
     /// Die Funktion (`top`, `cut_y`, `revolve_inertia` …).
-    funktion: String,
+    funktion: Abtastart,
     /// Name der Skizze.
     skizze: String,
-    /// Die Laufachse der Skizze (`x` oder `y`), entlang der abgetastet wird.
-    achse: String,
     /// Die Laufgröße, wenn die Stelle eine ist (dann ist `groesse` ein Verlauf über ihr).
     lauf: Option<GroesseId<E>>,
     /// Der Bezugspunkt der Stelle (Name in der Skizze), wenn einer angegeben ist.
@@ -2305,7 +2304,6 @@ impl<E: Ebene> Abtastung<E> {
             groesse: self.groesse.auf(),
             funktion: self.funktion,
             skizze: self.skizze,
-            achse: self.achse,
             lauf: self.lauf.map(GroesseId::auf),
             bezugspunkt: self.bezugspunkt,
             einheit: self.einheit,
@@ -2322,20 +2320,20 @@ impl<E: Ebene> Abtastung<E> {
     pub fn groesse(&self) -> GroesseId<E> {
         self.groesse
     }
-    /// Die Funktion.
+    /// Die Funktion; ihre Laufachse ist [`Abtastart::laufachse`].
     #[must_use]
-    pub fn funktion(&self) -> &str {
-        &self.funktion
+    pub fn funktion(&self) -> Abtastart {
+        self.funktion
     }
     /// Name der Skizze.
     #[must_use]
     pub fn skizze(&self) -> &str {
         &self.skizze
     }
-    /// Die Laufachse der Skizze: `x` oder `y`.
+    /// Die Laufachse der Skizze, entlang der abgetastet wird.
     #[must_use]
-    pub fn achse(&self) -> &str {
-        &self.achse
+    pub fn achse(&self) -> crate::werkzeug::abtasten::Skizzenachse {
+        self.funktion.laufachse()
     }
     /// Die Laufgröße, wenn die Stelle eine ist.
     #[must_use]

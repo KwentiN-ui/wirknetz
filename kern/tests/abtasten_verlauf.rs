@@ -10,7 +10,9 @@
 use std::f64::consts::PI;
 
 use wirknetz_kern::quelltext::Quelltext;
-use wirknetz_kern::{Belegung, Frage, Loesung, Modell, Ort, Struktur, Wirkform};
+use wirknetz_kern::{
+    Abtastart, Belegung, Frage, Loesung, Modell, Ort, Skizzenachse, Struktur, Wirkform,
+};
 
 /// Eine Stufenwelle mit Maßen: Radius `r1` auf `l1`, `r2` auf `l2`, wieder `r1` bis zur
 /// Gesamtlänge `L` (ein Maß der Skizze, damit die Länge des Gebiets bekannt ist).
@@ -305,9 +307,9 @@ fn abfrage_welche_groesse_welche_skizze_abtastet() {
     let a = m.abtastungen();
     assert_eq!(a.len(), 1, "{a:?}");
     let a = &a[0];
-    assert_eq!(a.funktion(), "revolve_inertia");
+    assert_eq!(a.funktion(), Abtastart::RevolveInertia);
     assert_eq!(a.skizze(), "Welle");
-    assert_eq!(a.achse(), "x");
+    assert_eq!(a.achse(), Skizzenachse::X);
     assert_eq!(a.lauf(), m.groesse_id("z"));
     assert_eq!(a.bezugspunkt(), None);
     assert_eq!(a.einheit(), "mm");

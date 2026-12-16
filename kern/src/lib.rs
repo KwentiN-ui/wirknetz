@@ -202,6 +202,7 @@ pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,
     Zeilenwirkung,
 };
+pub use werkzeug::abtasten::{Abtastart, Skizzenachse};
 pub use werkzeug::{
     Innengleichung, Innengroesse, Kopfeinheit, Rahmenfehler, Senke, Werkzeug, WerkzeugFehler,
     Werkzeugart, Werkzeugblock, Werkzeugeintrag, Werkzeugfreiheit, Werkzeugkanten, Werkzeugkopf,
