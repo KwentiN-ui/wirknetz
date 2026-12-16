@@ -881,7 +881,7 @@ fn Wegname(nr: usize, name: String, laenge: f64, einheit: String) -> Element {
             text.set(alt.clone());
             return;
         }
-        let Some((b, _, _)) = bild_jetzt(fenster.werkzeug) else {
+        let Some((b, _, _, _)) = bild_jetzt(fenster.werkzeug) else {
             return;
         };
         let (Some(w), true) = (
