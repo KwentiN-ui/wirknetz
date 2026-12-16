@@ -1,0 +1,79 @@
+# Rohrleitung mit Höhenprofil: Die Leitung ist ein Weg in einer Skizze (Strecke, Viertelkreis,
+# Steigung, Viertelkreis, Strecke). Über der Bogenlänge s liest die Gleichung die Höhe h(s)
+# des Wegs ab; der Druck folgt aus Reibung und Höhenunterschied (A5, `y_at` und `der` einer
+# Formel): der Druck fällt durch Reibung und beim Steigen, und steigt beim Gefälle.
+
+domain s [m] 0..length(Leitung.Weg) "Bogenlänge entlang der Leitung"
+
+quantity d      [m]     0.01..0.5   "Innendurchmesser"
+quantity Q      [m^3/s] 0..         "Volumenstrom"
+quantity rho    [kg/m^3] 0..        "Dichte des Fluids"
+quantity lambda [1]     0..         "Rohrreibungszahl"
+quantity g      [m/s^2] 0..         "Fallbeschleunigung"
+quantity v      [m/s]   0..         "Strömungsgeschwindigkeit"
+quantity p0     [Pa]                "Druck am Anfang"
+quantity p_ende [Pa]                "Druck am Ende"
+quantity p_min  [Pa]                "kleinster Druck"
+quantity s_min  [m]                 "Stelle des kleinsten Drucks"
+quantity L      [m]                 "Länge der Leitung"
+quantity H      [m]     0..         "Steighöhe der geraden Steigung"
+quantity r      [m]     0..         "Radius der beiden Bögen"
+
+quantity h(s) [m]  = y_at(Leitung.Weg, s) "Höhe über dem Anfang"
+quantity p(s) [Pa]                         "Druck entlang der Leitung"
+
+sketch Leitung [m] "Verlauf der Leitung"
+    point O 0, 0
+    point A 20, 0
+    point M1 20, 5
+    point B 25, 5
+    point C 25, 15
+    point M2 30, 15
+    point D 30, 20
+    point E 60, 20
+    line O A
+    arc M1 A B
+    line B C
+    arc M2 D C
+    line D E
+    path Weg O A B C D E
+    fix O = 0, 0
+    horizontal O A
+    distance_x O A = 20[m]
+    vertical A M1
+    distance_y A M1 = r
+    horizontal M1 B
+    vertical B C
+    distance_y B C = H
+    horizontal C M2
+    distance_x C M2 = r
+    vertical M2 D
+    horizontal D E
+    distance_x D E = 30[m]
+end
+
+block Geschwindigkeit: v = 4*Q/(pi*d^2)
+block Länge:           L = length(Leitung.Weg)
+block Druckverlauf:
+    Reibung und Höhe: der(p) = -lambda/d*rho/2*v^2 - rho*g*der(h)
+    Anfang:           p(0) = p0
+block Ende:     p_ende = p(L)
+block Minimum:  p_min = min(p)
+block Stelle:   s_min = argmin(p)
+
+point Entwurf: H = 10[m], r = 5[m], d = 0.1[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa]
+
+question Druck "Welcher Druck liegt am Ende der Leitung an?"
+    known H = 10[m], r = 5[m], d = 0.1[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa]
+    find p_ende, p_min, s_min, p
+end
+
+question Durchmesser "Welcher Durchmesser lässt am Ende 2,9 bar übrig?"
+    known H = 10[m], r = 5[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa], p_ende = 2.9e5[Pa]
+    find d
+end
+
+question Steighöhe "Wie hoch darf die Leitung steigen, damit am Ende noch 2 bar anliegen?"
+    known r = 5[m], d = 0.1[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa], p_ende = 2e5[Pa]
+    find H
+end

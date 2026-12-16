@@ -2304,6 +2304,44 @@ pub struct Abtastung<E: Ebene = Modellebene> {
     zusammenfaelle: Vec<Zusammenfall<E>>,
     /// Bei `ray`: was nach dem Lösen zu prüfen ist.
     strahl: Option<Strahlpruefung<E>>,
+    /// Bei den Wegfunktionen (`x_at(S.Weg, s)`): der Name des Wegs in der Skizze.
+    weg: Option<String>,
+    /// Bei den Wegfunktionen: was nach dem Lösen zu prüfen ist.
+    wegpruefung: Option<Wegpruefung<E>>,
+}
+
+/// Ein Bogen eines Wegs für die Prüfung nach dem Lösen.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Wegbogen {
+    /// Name des Mittelpunkts.
+    pub(crate) name: String,
+    /// Mittelpunkt, Anfang und Ende des Bogens.
+    pub(crate) punkte: [crate::werkzeug::PunktNr; 3],
+    /// Öffnungswinkel an der Zeichnung in `(0, 2π)`.
+    pub(crate) gezeichnet: f64,
+}
+
+/// Was die Wegfunktionen nach dem Lösen prüfen lässt: ob jeder Bogen des Wegs noch so
+/// geöffnet ist wie gezeichnet (nicht zwischen kleinem und großem Bogen gewechselt).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Wegpruefung<E: Ebene = Modellebene> {
+    /// Die Koordinaten `[x, y]` aller Punkte der Skizze als innere Größen (nach Punktnummer).
+    pub(crate) punkte: Vec<Option<[GroesseId<E>; 2]>>,
+    /// Die Bögen des Wegs.
+    pub(crate) boegen: Vec<Wegbogen>,
+}
+
+impl<E: Ebene> Wegpruefung<E> {
+    pub(crate) fn auf<F: Ebene>(self) -> Wegpruefung<F> {
+        Wegpruefung {
+            punkte: self
+                .punkte
+                .into_iter()
+                .map(|p| p.map(|[x, y]| [x.auf(), y.auf()]))
+                .collect(),
+            boegen: self.boegen,
+        }
+    }
 }
 
 /// Was `ray(S, P, phi)` nach dem Lösen prüfen lässt: ob die Grenzen der Abschnitte in der
@@ -2404,6 +2442,8 @@ impl<E: Ebene> Abtastung<E> {
                 .map(|(x, g)| (x, g.map(GroesseId::auf)))
                 .collect(),
             strahl: self.strahl.map(Strahlpruefung::auf),
+            weg: self.weg,
+            wegpruefung: self.wegpruefung.map(Wegpruefung::auf),
             grenznamen: self.grenznamen,
             zusammenfaelle: self
                 .zusammenfaelle
@@ -2427,6 +2467,17 @@ impl<E: Ebene> Abtastung<E> {
     #[must_use]
     pub fn skizze(&self) -> &str {
         &self.skizze
+    }
+    /// Bei den Wegfunktionen (`length`, `x_at`, `y_at`, `angle_at`, `curvature_at`) der Name
+    /// des Wegs in der Skizze; die Stelle ist dann die Bogenlänge, ihre Grenzen
+    /// ([`Self::grenzen`]) sind die Bogenlängen der Wegpunkte an der Zeichnung.
+    #[must_use]
+    pub fn weg(&self) -> Option<&str> {
+        self.weg.as_deref()
+    }
+    /// Die Bögen des Wegs mit Punktkoordinaten für die Prüfung nach dem Lösen.
+    pub(crate) fn wegpruefung(&self) -> Option<&Wegpruefung<E>> {
+        self.wegpruefung.as_ref()
     }
     /// Die Laufachse der Skizze, entlang der abgetastet wird.
     #[must_use]
@@ -2484,8 +2535,29 @@ pub(crate) struct Abtastskizze {
     pub(crate) skizze: crate::werkzeug::Skizze,
     /// Die inneren Größen nach Endung (`B.x`).
     pub(crate) innen: HashMap<String, GroesseId>,
-    /// Einheit der Skizze.
+    /// Einheit der Skizze, bei zwei Einheiten die der x-Achse.
     pub(crate) einheit: String,
+    /// Die Einheit der y-Achse bei zwei Einheiten.
+    pub(crate) einheit_y: Option<String>,
+}
+
+impl Abtastskizze {
+    /// Die Einheit der Achse, entlang der die Funktion abtastet.
+    pub(crate) fn lauf_einheit(&self, art: crate::werkzeug::abtasten::Abtastart) -> &str {
+        match &self.einheit_y {
+            Some(y) if art.lauf() == crate::werkzeug::skizze::Achse::Y => y,
+            _ => &self.einheit,
+        }
+    }
+
+    /// Die Einheit des Ergebnisses einer Funktion in einer Skizze mit zwei Einheiten: die der
+    /// Achse, in der das Ergebnis liegt.
+    pub(crate) fn ergebnis_einheit(&self, art: crate::werkzeug::abtasten::Abtastart) -> &str {
+        match &self.einheit_y {
+            Some(y) if !art.ergebnis_in_x() => y,
+            _ => &self.einheit,
+        }
+    }
 }
 
 impl ModellBauer {

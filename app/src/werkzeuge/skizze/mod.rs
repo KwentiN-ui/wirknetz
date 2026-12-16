@@ -16,6 +16,7 @@
 pub mod bild;
 pub mod geometrie;
 pub mod treffer;
+pub mod weg;
 pub mod zeichnen;
 
 use dioxus::html::input_data::MouseButton;
@@ -153,6 +154,18 @@ const KNOEPFE: &[Knopf] = &[
             )
         },
         taste: Some('c'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Modus(Modus::Zeichnen(Zeichenart::Weg)),
+        zeichen: "↝",
+        name: || {
+            t!(
+                "Weg: vorhandene Punkte der Reihe nach anklicken (durch Linien und Bögen verbunden), Doppelklick oder Esc beendet; über seine Bogenlänge lassen sich Lage, Richtung und Krümmung abgreifen (G)",
+                "Path: click existing points one after another (joined by lines and arcs), double-click or Esc finishes; position, direction and curvature can be sampled along its arc length (G)"
+            )
+        },
+        taste: Some('g'),
         gruppe: false,
     },
     Knopf {
@@ -307,6 +320,30 @@ const KNOEPFE: &[Knopf] = &[
         gruppe: true,
     },
     Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::AbstandX)),
+        zeichen: "⇔",
+        name: || {
+            t!(
+                "Abstand in x bemaßen: zwei Punkte oder eine Linie (B)",
+                "Dimension the distance in x: two points or a line (B)"
+            )
+        },
+        taste: Some('b'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::AbstandY)),
+        zeichen: "⇕",
+        name: || {
+            t!(
+                "Abstand in y bemaßen: zwei Punkte oder eine Linie (Y)",
+                "Dimension the distance in y: two points or a line (Y)"
+            )
+        },
+        taste: Some('y'),
+        gruppe: false,
+    },
+    Knopf {
         wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Winkel)),
         zeichen: "∠",
         name: || {
@@ -387,6 +424,40 @@ const KNOEPFE: &[Knopf] = &[
     },
 ];
 
+/// Warum ein Werkzeug in einer Skizze mit zwei Achseneinheiten nicht geht (`x` und `y` sind
+/// dort verschiedene Größen); `None`: Es geht.
+#[must_use]
+pub fn nicht_bei_zwei_einheiten(wirkung: Taste) -> Option<&'static str> {
+    let rund = || {
+        t!(
+            "Nicht bei zwei Einheiten: Bögen, Kreise und Radien setzen gleiche Längen in x und y voraus.",
+            "Not with two units: arcs, circles and radii assume equal lengths in x and y."
+        )
+    };
+    let gemischt = || {
+        t!(
+            "Nicht bei zwei Einheiten: x und y haben verschiedene Einheiten, Längen, Winkel und Rechtwinkligkeit mischen sie.",
+            "Not with two units: x and y have different units, lengths, angles and right angles mix them."
+        )
+    };
+    match wirkung {
+        Taste::Modus(Modus::Zeichnen(Zeichenart::Bogen | Zeichenart::Kreis))
+        | Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Radius)) => Some(rund()),
+        Taste::Handlung(Handlung::Bedingung(
+            Bedingungswahl::Senkrecht | Bedingungswahl::Tangential | Bedingungswahl::Winkel,
+        )) => Some(gemischt()),
+        Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Abstand)) => Some(t!(
+            "Nicht bei zwei Einheiten: der Abstand mischt x und y. Nimm den Abstand in x (B) oder in y (Y).",
+            "Not with two units: the distance mixes x and y. Use the distance in x (B) or in y (Y)."
+        )),
+        Taste::Ergebnisse => Some(t!(
+            "Nicht bei zwei Einheiten: Schwerpunkt und Hauptachsen mischen x und y.",
+            "Not with two units: centroid and principal axes mix x and y."
+        )),
+        _ => None,
+    }
+}
+
 /// Die Taste der Skizze zu einer Taste der Tastatur (ohne Strg).
 #[must_use]
 pub fn taste_fuer(taste: &Key, umschalt: bool) -> Option<Taste> {
@@ -447,15 +518,16 @@ fn sicht_aendern(z: Werkzeugzustand, f: impl FnOnce(&mut Skizzensicht)) {
 
 /// Das geladene Bild der Skizze, die Lagen, die gerade gelten (beim Ziehen die live
 /// gelösten), und die Einheit, ohne die Ansicht daran zu binden.
-fn bild_jetzt(z: Werkzeugzustand) -> Option<(Skizzenbild, Vec<Skizzenlage>, String)> {
+fn bild_jetzt(z: Werkzeugzustand) -> Option<(Skizzenbild, Vec<Skizzenlage>, String, String)> {
     let stand = z.stand.ergebnis.peek();
     let crate::arbeit::Abfrage::Da(Some(super::Ladung::Da(s))) = &*stand else {
         return None;
     };
     let Werkzeuginhalt::Skizze(b) = &s.inhalt;
     let einheit = s.kopf.einheit.clone().unwrap_or_default();
+    let einheit_y = s.kopf.einheit_y.clone().unwrap_or_else(|| einheit.clone());
     let l = lagen(b, z.live.peek().as_ref());
-    Some((b.clone(), l, einheit))
+    Some((b.clone(), l, einheit, einheit_y))
 }
 
 /// Die Lagen: die live gelösten, wenn sie zum Bild passen, sonst die des Bilds.
@@ -476,6 +548,21 @@ pub fn live_ergebnisse(z: Werkzeugzustand) -> Option<Vec<Werkzeugergebnis>> {
         .map(|l| l.ergebnisse.clone())
 }
 
+/// Die Länge jedes Wegs der offenen Skizze (Name, Länge in der Einheit der Skizze), mit den
+/// Lagen, die gerade gelten (beim Ziehen live).
+#[must_use]
+pub fn weglaengen(z: Werkzeugzustand) -> Vec<(String, f64)> {
+    let Some(stand) = z.geladen() else {
+        return Vec::new();
+    };
+    let Werkzeuginhalt::Skizze(b) = &stand.inhalt;
+    let l = lagen(b, z.live.read().as_ref());
+    b.wege
+        .iter()
+        .map(|w| (w.name.clone(), weg::gesamt(&weg::stuecke(b, &l, w))))
+        .collect()
+}
+
 /// Der Name des gewählten Punkts, wenn genau ein Punkt gewählt ist (Bezugspunkt für
 /// Trägheiten in Formeln: `inertia_x(Profil, A)`).
 #[must_use]
@@ -484,7 +571,7 @@ pub fn gewaehlter_punkt(z: Werkzeugzustand) -> Option<String> {
     let Werkzeuginhalt::Skizze(b) = &stand.inhalt;
     let mut punkte = s.gewaehlt.iter().filter_map(|t| match *t {
         Teil::Punkt(p) => b.punkte.get(p).map(|p| p.name.clone()),
-        Teil::Element(_) | Teil::Bedingung(_) => None,
+        Teil::Element(_) | Teil::Bedingung(_) | Teil::Weg(_) => None,
     });
     match (punkte.next(), punkte.next()) {
         (Some(p), None) => Some(p),
@@ -515,10 +602,31 @@ fn fertig(fenster: &Fensterzustand, art: Zeichenart, anker: &[Anker], geschlosse
     let fenster = *fenster;
     let z = fenster.werkzeug;
     sicht_aendern(z, |s| s.entwurf.clear());
-    let Some((b, l, einheit)) = bild_jetzt(z) else {
+    let Some((b, l, einheit, einheit_y)) = bild_jetzt(z) else {
         return;
     };
-    let zeilen = zeichnen::zeilen_fuer(art, anker, geschlossen, &b, &l, &einheit);
+    if art == Zeichenart::Weg {
+        let punkte: Vec<usize> = anker
+            .iter()
+            .filter_map(|a| match a {
+                Anker::Alt(i) => Some(*i),
+                Anker::Neu(_) | Anker::Ursprung => None,
+            })
+            .collect();
+        match weg::zeile(&b, &weg::neuer_name(&b, &[]), &punkte) {
+            Ok(zeile) => sende(
+                fenster,
+                Werkzeugbefehl::ZeilenEinfuegen(vec![zeile]),
+                t!(
+                    "Weg angelegt (Strg+Z nimmt ihn zurück)",
+                    "Path created (Ctrl+Z takes it back)"
+                ),
+            ),
+            Err(text) => melde(fenster, text, true),
+        }
+        return;
+    }
+    let zeilen = zeichnen::zeilen_fuer(art, anker, geschlossen, &b, &l, &einheit, &einheit_y);
     if !zeilen.is_empty() {
         sende(
             fenster,
@@ -536,8 +644,10 @@ fn setze_modus(fenster: &Fensterzustand, modus: Modus) {
     let Some(s) = sicht_jetzt(z) else {
         return;
     };
-    if s.modus == Modus::Zeichnen(Zeichenart::Linie) && s.entwurf.len() >= 2 {
-        fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+    if let Modus::Zeichnen(art @ (Zeichenart::Linie | Zeichenart::Weg)) = s.modus
+        && s.entwurf.len() >= 2
+    {
+        fertig(&fenster, art, &s.entwurf, false);
     }
     sicht_aendern(z, |s| {
         s.entwurf.clear();
@@ -552,14 +662,14 @@ fn wahl(gewaehlt: &[Teil]) -> Wahl {
             .iter()
             .filter_map(|t| match *t {
                 Teil::Punkt(p) => Some(p),
-                Teil::Element(_) | Teil::Bedingung(_) => None,
+                Teil::Element(_) | Teil::Bedingung(_) | Teil::Weg(_) => None,
             })
             .collect(),
         elemente: gewaehlt
             .iter()
             .filter_map(|t| match *t {
                 Teil::Element(e) => Some(e),
-                Teil::Punkt(_) | Teil::Bedingung(_) => None,
+                Teil::Punkt(_) | Teil::Bedingung(_) | Teil::Weg(_) => None,
             })
             .collect(),
     }
@@ -582,7 +692,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
     if h.braucht_auswahl() && s.gewaehlt.is_empty() {
         return false;
     }
-    let Some((b, l, einheit)) = bild_jetzt(z) else {
+    let Some((b, l, einheit, einheit_y)) = bild_jetzt(z) else {
         return false;
     };
     match h {
@@ -591,7 +701,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
         Handlung::Binden => {
             let mass = s.gewaehlt.iter().find_map(|t| match *t {
                 Teil::Bedingung(nr) => mass_von(&b, nr),
-                Teil::Punkt(_) | Teil::Element(_) => None,
+                Teil::Punkt(_) | Teil::Element(_) | Teil::Weg(_) => None,
             });
             match mass {
                 Some((zeile, text)) => super::binden::oeffne(fenster, zeile, text),
@@ -625,7 +735,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
                     Teil::Element(e) => {
                         Some((b.elemente.get(e)?.zeile, zeichnen::umgeschaltet(&b, e)?))
                     }
-                    Teil::Punkt(_) | Teil::Bedingung(_) => None,
+                    Teil::Punkt(_) | Teil::Bedingung(_) | Teil::Weg(_) => None,
                 })
                 .collect();
             if ersatz.is_empty() {
@@ -647,7 +757,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
             }
         }
         Handlung::Bedingung(w) => {
-            match zeichnen::bedingung(w, &wahl(&s.gewaehlt), &b, &l, &einheit) {
+            match zeichnen::bedingung(w, &wahl(&s.gewaehlt), &b, &l, &einheit, &einheit_y) {
                 Ok(zeilen) => {
                     sende(
                         fenster,
@@ -670,6 +780,12 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
 #[must_use]
 pub fn taste(fenster: Fensterzustand, t: Taste) -> bool {
     let z = fenster.werkzeug;
+    if z.geladen().is_some_and(|g| g.kopf.einheit_y.is_some())
+        && let Some(grund) = nicht_bei_zwei_einheiten(t)
+    {
+        melde(fenster, grund, true);
+        return true;
+    }
     match t {
         Taste::Modus(m) => {
             setze_modus(&fenster, m);
@@ -689,8 +805,10 @@ pub fn taste(fenster: Fensterzustand, t: Taste) -> bool {
             };
             match s.modus {
                 // Esc beendet den Linienzug (wie ein Doppelklick), sonst zurück zu Wählen.
-                Modus::Zeichnen(Zeichenart::Linie) if s.entwurf.len() >= 2 => {
-                    fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+                Modus::Zeichnen(art @ (Zeichenart::Linie | Zeichenart::Weg))
+                    if s.entwurf.len() >= 2 =>
+                {
+                    fertig(&fenster, art, &s.entwurf, false);
                 }
                 Modus::Zeichnen(_) if !s.entwurf.is_empty() => {
                     sicht_aendern(z, |s| s.entwurf.clear());
@@ -710,15 +828,21 @@ fn Leiste() -> Element {
     let Some(s) = sicht(fenster.werkzeug) else {
         return rsx! {};
     };
+    let zwei = fenster
+        .werkzeug
+        .geladen()
+        .is_some_and(|g| g.kopf.einheit_y.is_some());
     let knoepfe = KNOEPFE.iter().enumerate().map(|(i, k)| {
         let aktiv = match k.wirkung {
             Taste::Modus(m) => s.modus == m,
             Taste::Ergebnisse => s.ergebnisse_zeigen,
             Taste::Handlung(_) | Taste::Abbrechen => false,
         };
-        let aus =
-            matches!(k.wirkung, Taste::Handlung(h) if h.braucht_auswahl() && s.gewaehlt.is_empty());
-        (i, k.gruppe, aktiv, aus, k.zeichen, (k.name)(), k.wirkung)
+        let grund = zwei.then(|| nicht_bei_zwei_einheiten(k.wirkung)).flatten();
+        let aus = grund.is_some()
+            || matches!(k.wirkung, Taste::Handlung(h) if h.braucht_auswahl() && s.gewaehlt.is_empty());
+        let name = grund.map_or_else(|| (k.name)().to_owned(), ToOwned::to_owned);
+        (i, k.gruppe, aktiv, aus, k.zeichen, name, k.wirkung)
     });
     rsx! {
         div { class: "werkzeug-leiste", role: "toolbar",
@@ -741,6 +865,67 @@ fn Leiste() -> Element {
                     "{zeichen}"
                 }
             }
+        }
+    }
+}
+
+/// Die Leiste des gewählten Wegs: sein Name zum Umbenennen und seine Länge.
+#[component]
+fn Wegname(nr: usize, name: String, laenge: f64, einheit: String) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let mut text = use_signal(|| name.clone());
+    let alt = name.clone();
+    let uebernehmen = move |()| {
+        let neu = text.peek().trim().to_owned();
+        if neu == alt || neu.is_empty() {
+            text.set(alt.clone());
+            return;
+        }
+        let Some((b, _, _, _)) = bild_jetzt(fenster.werkzeug) else {
+            return;
+        };
+        let (Some(w), true) = (
+            b.wege.get(nr),
+            crate::werkzeuge::binden::ist_name(&neu)
+                && !b.punkte.iter().any(|p| p.name == neu)
+                && !b.wege.iter().any(|w| w.name == neu),
+        ) else {
+            melde(
+                fenster,
+                t!(
+                    "Der Name ist kein Name oder schon vergeben.",
+                    "That is not a valid name or it is already taken."
+                ),
+                true,
+            );
+            text.set(alt.clone());
+            return;
+        };
+        match weg::zeile(&b, &neu, &w.punkte) {
+            Ok(zeile) => {
+                sende(
+                    fenster,
+                    Werkzeugbefehl::ZeilenErsetzen(vec![(w.zeile, zeile)]),
+                    t!(
+                        "Weg umbenannt: Formeln mit dem alten Namen bitte anpassen",
+                        "Path renamed: please update formulas that use the old name"
+                    ),
+                );
+                sicht_aendern(fenster.werkzeug, |s| s.gewaehlt.clear());
+            }
+            Err(t) => melde(fenster, t, true),
+        }
+    };
+    rsx! {
+        div { class: "skizze-weg-leiste",
+            span { class: "leise", {t!("Weg", "Path")} }
+            crate::feld::Eingabefeld {
+                wert: text,
+                class: "skizze-weg-name-feld",
+                titel: t!("Name des Wegs (Enter übernimmt)", "Name of the path (Enter applies)"),
+                onchange: uebernehmen,
+            }
+            span { class: "leise", "{t!(\"Länge\", \"length\")} {crate::format::zahl(laenge)} {einheit}" }
         }
     }
 }
@@ -776,7 +961,7 @@ fn Skizzenflaeche() -> Element {
     let (w, h) = mass();
     let k = s
         .kamera
-        .unwrap_or_else(|| geometrie::eingepasst(&b, &l, w, h));
+        .unwrap_or_else(|| geometrie::eingepasst(&b, &l, w, h, stand.kopf.einheit_y.is_some()));
     let vorschau = super::abgreifen::VORSCHAU
         .read()
         .clone()
@@ -787,7 +972,7 @@ fn Skizzenflaeche() -> Element {
                 Some(match achse {
                     protokoll::Skizzenachse::X => p[0],
                     protokoll::Skizzenachse::Y => p[1],
-                    protokoll::Skizzenachse::Winkel => 0.0,
+                    protokoll::Skizzenachse::Winkel | protokoll::Skizzenachse::Weg => 0.0,
                 })
             });
             protokoll::Skizzenabtastung {
@@ -799,10 +984,17 @@ fn Skizzenflaeche() -> Element {
                 spanne: (achse == protokoll::Skizzenachse::Winkel)
                     .then_some((0.0, std::f64::consts::TAU)),
                 funktionen: vec![t!("Vorschau", "preview").to_owned()],
+                weg: None,
             }
         });
     let schirm: Vec<Schirmpunkt> = l.iter().map(|p| geometrie::zum_schirm(k, *p)).collect();
     let raster = geometrie::raster(k, w, h);
+    // Zwei Achseneinheiten: beide Achsen tragen ihre Einheit.
+    let achsen_einheiten = stand
+        .kopf
+        .einheit_y
+        .clone()
+        .map(|y| (stand.kopf.einheit.clone().unwrap_or_default(), y));
     let (masse, marken) = bild::bedingungsorte(&b, &l, k);
     let gewaehlt = s.gewaehlt.clone();
     let jetzt_ueber = ueber();
@@ -820,11 +1012,17 @@ fn Skizzenflaeche() -> Element {
     let fange = {
         let l = l.clone();
         move |p: Schirmpunkt, ohne_raster: bool| {
-            let raster = (!ohne_raster).then(|| geometrie::rasterschritt(k.zoom()));
+            let raster = (!ohne_raster).then(|| {
+                [
+                    geometrie::rasterschritt(k.zoom()),
+                    geometrie::rasterschritt(k.zoom() * k.ystreck()),
+                ]
+            });
             zeichnen::fange(
                 &l,
                 geometrie::zur_skizze(k, p),
                 treffer::PUNKT_PX / k.zoom(),
+                k.ystreck(),
                 raster,
             )
         }
@@ -879,6 +1077,26 @@ fn Skizzenflaeche() -> Element {
                 }
                 if entwurf.last() == Some(&a) {
                     return;
+                }
+                // Weg: nur vorhandene Punkte, je zwei Nachbarn durch ein Element verbunden.
+                if art == Zeichenart::Weg {
+                    let Anker::Alt(neu) = a else {
+                        melde(
+                            fenster,
+                            t!(
+                                "Ein Weg läuft über vorhandene Punkte: auf einen Punkt klicken.",
+                                "A path runs through existing points: click a point."
+                            ),
+                            true,
+                        );
+                        return;
+                    };
+                    if let Some(Anker::Alt(vor)) = entwurf.last()
+                        && let Err(text) = weg::zeile(&b, "W", &[*vor, neu])
+                    {
+                        melde(fenster, text, true);
+                        return;
+                    }
                 }
                 if art == Zeichenart::Linie && entwurf.len() >= 3 && entwurf.first() == Some(&a) {
                     fertig(&fenster, art, &entwurf, true);
@@ -1041,17 +1259,23 @@ fn Skizzenflaeche() -> Element {
     };
     let rad = move |e: WheelEvent| {
         let p = schirmpunkt(e.data().as_ref());
-        let neu = k.gezoomt(p, radfaktor(radschritte(e.delta())));
+        let faktor = radfaktor(radschritte(e.delta()));
+        // Strg: nur die y-Achse einer Kurve mit zwei Einheiten strecken.
+        let neu = if e.modifiers().ctrl() {
+            k.gestreckt(p, faktor)
+        } else {
+            k.gezoomt(p, faktor)
+        };
         sicht_aendern(z, |s| s.kamera = Some(neu));
     };
     let doppelklick = {
         let (treffer_bei, b) = (treffer_doppelt, b.clone());
         move |e: MouseEvent| {
-            if zeichenart == Some(Zeichenart::Linie)
+            if let Some(art @ (Zeichenart::Linie | Zeichenart::Weg)) = zeichenart
                 && let Some(s) = sicht_jetzt(z)
                 && s.entwurf.len() >= 2
             {
-                fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+                fertig(&fenster, art, &s.entwurf, false);
                 return;
             }
             if zeichenart.is_some() {
@@ -1109,13 +1333,14 @@ fn Skizzenflaeche() -> Element {
             onwheel: rad,
             if w > 0.0 {
                 svg { width: "100%", height: "100%",
-                    {bild::raster(&raster, w, h)}
+                    {bild::raster(&raster, w, h, achsen_einheiten.as_ref().map(|(x, y)| (x.as_str(), y.as_str())))}
                     {bild::flaeche(&b, &schirm)}
                     {bild::elemente(&b, &schirm, &gewaehlt, jetzt_ueber)}
+                    {weg::zeichnung(&b, &l, k, &gewaehlt, jetzt_ueber)}
                     if s.ergebnisse_zeigen {
                         {bild::schwerpunkt(&b, &l, k)}
                     }
-                    {bild::lineale(&b, &l, k, w, h, stand.kopf.einheit.as_deref().unwrap_or_default(), vorschau.as_ref())}
+                    {bild::lineale(&b, &l, k, w, h, (stand.kopf.einheit.as_deref().unwrap_or_default(), stand.kopf.einheit_y.as_deref().or(stand.kopf.einheit.as_deref()).unwrap_or_default()), vorschau.as_ref())}
                     {bild::bedingungen(&b, &masse, &marken, &gewaehlt, jetzt_ueber)}
                     {bild::punkte(&b, &schirm, &gewaehlt, jetzt_ueber)}
                     {entwurf}
@@ -1132,6 +1357,11 @@ fn Skizzenflaeche() -> Element {
             }
             if let Some(u) = b.umgeklappt.clone() {
                 p { class: "meldung fehler skizze-umgeklappt", "{u}" }
+            }
+            if let [Teil::Weg(nr)] = gewaehlt.as_slice()
+                && let Some(w) = b.wege.get(*nr)
+            {
+                Wegname { key: "{w.name}", nr: *nr, name: w.name.clone(), laenge: w.laenge, einheit: stand.kopf.einheit.clone().unwrap_or_default() }
             }
             if leer {
                 p { class: "leise skizze-leer",
@@ -1172,5 +1402,34 @@ mod tests {
             taste_fuer(&Key::Character("L".to_owned()), false),
             Some(Taste::Modus(Modus::Zeichnen(Zeichenart::Linie)))
         );
+    }
+
+    /// Bei zwei Achseneinheiten gehen nur Werkzeuge, die x und y nicht mischen; der Abstand
+    /// je Achse geht immer.
+    #[test]
+    fn zwei_einheiten_sperren_was_x_und_y_mischt() {
+        let gesperrt = |w| nicht_bei_zwei_einheiten(w).is_some();
+        assert!(gesperrt(Taste::Modus(Modus::Zeichnen(Zeichenart::Bogen))));
+        assert!(gesperrt(Taste::Modus(Modus::Zeichnen(Zeichenart::Kreis))));
+        for w in [
+            Bedingungswahl::Radius,
+            Bedingungswahl::Winkel,
+            Bedingungswahl::Senkrecht,
+            Bedingungswahl::Tangential,
+            Bedingungswahl::Abstand,
+        ] {
+            assert!(gesperrt(Taste::Handlung(Handlung::Bedingung(w))), "{w:?}");
+        }
+        assert!(gesperrt(Taste::Ergebnisse));
+        for w in [
+            Bedingungswahl::AbstandX,
+            Bedingungswahl::AbstandY,
+            Bedingungswahl::Horizontal,
+            Bedingungswahl::Fest,
+            Bedingungswahl::Parallel,
+        ] {
+            assert!(!gesperrt(Taste::Handlung(Handlung::Bedingung(w))), "{w:?}");
+        }
+        assert!(!gesperrt(Taste::Modus(Modus::Zeichnen(Zeichenart::Linie))));
     }
 }

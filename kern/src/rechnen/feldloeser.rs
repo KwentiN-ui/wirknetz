@@ -77,6 +77,10 @@ const HOECHSTE_HALBIERUNGEN: usize = 50;
 const SCHRITT_GELOEST: f64 = 1e-12;
 /// Rest unter diesem Betrag (skaliert): gelöst.
 const REST_GELOEST: f64 = 1e-14;
+/// Rest unter diesem Betrag und nach einem Schritt nicht unter [`STAGNATION_ANTEIL`] des
+/// vorigen Rests: gelöst (Rauschen der Gleitkommazahlen).
+const REST_STAGNATION: f64 = 1e-12;
+const STAGNATION_ANTEIL: f64 = 0.5;
 /// Rest unter diesem Betrag, wenn kein Abstieg mehr möglich ist: im Rauschen.
 const REST_RAUSCHEN: f64 = 1e-9;
 /// Proben je Intervall für die Suche nach Extremen und ersten Stellen.
@@ -1984,6 +1988,28 @@ impl Formel {
             .collect()
     }
 
+    /// Wie [`Self::ableitungen`], aber nur die Plätze, die `gefragt` zulässt: Eine feste
+    /// skalare Größe geht in keine Spalte ein, ihre (oft lange) Ableitung zu rechnen ist
+    /// verschenkt (A4b: die zweite Ableitung von `ray` hat Programme über tausend Befehle).
+    fn ableitungen_von(
+        &self,
+        werte: &[f64],
+        stapel: &mut Vec<f64>,
+        gefragt: impl Fn(Platz) -> bool,
+    ) -> Option<Vec<(Platz, f64)>> {
+        let mut aus = Vec::with_capacity(self.ableitungen.len());
+        for (p, prog) in &self.ableitungen {
+            if gefragt(*p) {
+                let d = prog.wert(werte, stapel)?;
+                if !d.is_finite() {
+                    return None;
+                }
+                aus.push((*p, d));
+            }
+        }
+        Some(aus)
+    }
+
     /// Ableitung nach `t` am Punkt.
     fn nach_t(&self, werte: &[f64], punkt: &Punkt, stapel: &mut Vec<f64>) -> Option<f64> {
         let mut summe = 0.0;
@@ -2287,7 +2313,11 @@ impl Rechner<'_> {
         let wert = formel.wert(werte, stapel)?;
         let mut gradient = Vec::new();
         if mit_gradient {
-            let d = formel.ableitungen(werte, stapel)?;
+            // Feste skalare Größen gehen in keine Spalte ein ([`Self::schwanz`]).
+            let d = formel.ableitungen_von(werte, stapel, |p| match p {
+                Platz::Skalar(i) => self.aufbau.spalte_von.contains_key(&i),
+                Platz::Punkt(_) | Platz::Kennzahl(_) => true,
+            })?;
             self.kette(nr, geo, punkt, &d, 1.0, werte, &mut gradient)?;
         }
         Some((wert, gradient))
@@ -3424,7 +3454,13 @@ fn loese_am_punkt(
             let r = formel.wert(werte, stapel)?;
             let betrag = fest(formel.betrag.wert(werte, stapel)?);
             geloest &= r.abs() <= NACHZIEH_GENAU * betrag;
-            for (platz, d) in formel.ableitungen(werte, stapel)? {
+            // Nur die Ableitungen nach den gesuchten Verläufen; die nach festen Größen sind
+            // lang und gehen hier nicht ein.
+            let d = formel.ableitungen_von(werte, stapel, |p| match p {
+                Platz::Punkt(p) => paare.iter().any(|&(_, alg)| p == erster + alg),
+                Platz::Skalar(_) | Platz::Kennzahl(_) => false,
+            })?;
+            for (platz, d) in d {
                 if let Platz::Punkt(p) = platz
                     && let Some(k) = paare.iter().position(|&(_, alg)| p == erster + alg)
                 {
@@ -4333,6 +4369,7 @@ impl Ort<'_, '_> {
             })
             .collect();
         let mut letzte_begrenzung = Vec::new();
+        let mut vorheriger: Option<f64> = None;
         for schritt in 0..HOECHSTE_SCHRITTE {
             self.geometrie_setzen(rechnung, aufbau, lagen, fest, stand)
                 .ok_or_else(|| RechenFehler::NichtAuswertbar {
@@ -4369,6 +4406,15 @@ impl Ort<'_, '_> {
             if groesster <= REST_GELOEST {
                 return Ok(schritt);
             }
+            // Der Rest steht im Rauschen der Gleitkommazahlen, und ein Schritt bringt ihn nicht
+            // mehr merklich herunter (Kennzahl mit `max`/`abs`): gelöst. Weiter zu rechnen
+            // hieße Liniensuchen mit Schrittweiten gegen null.
+            if groesster <= REST_STAGNATION
+                && vorheriger.is_some_and(|v: f64| groesster > STAGNATION_ANTEIL * v)
+            {
+                return Ok(schritt);
+            }
+            vorheriger = Some(groesster);
             let mut treppe = Treppe::neu(aufbau.gitter, aufbau.schwanz.len());
             for ((zeile, r), s) in auswertung.zeilen.iter().zip(&reste).zip(&skalen) {
                 let skaliert: Vec<(usize, f64)> = zeile.iter().map(|&(c, w)| (c, w / s)).collect();

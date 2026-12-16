@@ -1041,6 +1041,29 @@ The point may also be written `S.A`. Section moduli, area and perimeter take no 
 Point coordinates are called `S.A.x`, `S.A.y`. The direction of the question is free: given
 `inertia_x`, for instance, the wall thickness can be sought (`modelle/rechteckrohr.wn`).
 
+### Two units: drawn graphs
+
+`sketch Load [m, N/m] "line load"` gives each axis its own unit: the first for `x`, the second for
+`y`; each may be of any dimension (`[s, m/s]` for a travel profile over time). With one unit
+both axes keep the length unit as before. Point coordinates `S.P.x`, `S.P.y` carry the unit of
+their axis, `fix P = 2[m], 3[N/m]` and `distance_x`/`distance_y` take values of that axis.
+
+What mixes both axes cannot be added up in two units and is a read error in words, with a
+correction where one exists: `distance` (use `distance_x` / `distance_y`), `angle`, `radius`,
+`diameter`, `tangent`, `perpendicular` (use `horizontal` / `vertical`), arcs and circles, and
+`equal` or `symmetric` on lines that are not parallel to an axis (`equal` only for pieces of the
+same axis). `fix`, `coincident`, `on`, `midpoint`, `horizontal`, `vertical`, `distance_x`,
+`distance_y` and `parallel` work. Of the section values only `area(S)` (unit product: area under
+a load curve is the total load), `centroid_x(S)` and `centroid_y(S)` exist; `perimeter` and the
+second moments are errors at the formula, and so are `revolve_*` and `ray`. A sketch with only
+an open chain has them too, with one unit as well: the area lies between the chain and the `x` axis, positive above it
+(independent of the direction in which the chain is drawn).
+
+`top(S, x)` and `bottom(S, x)` give the unit of `y`, and the place counts in the unit of `x`
+(a place with another dimension gets a message with the right unit); `cut_x(S, y)` is the other
+way round; `min_x`/`max_x` have the unit of `x`, `min_y`/`max_y` that of `y`.
+`area(S) = integral(top(S, x))` for a drawn graph. Without a closed contour the area between an open chain and the `x` axis is also available in a sketch with one unit.
+
 ### Sampling a sketch
 
 A sketch can also be sampled at one place or measured as a whole, with the same notation as
@@ -1057,6 +1080,10 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
 | `revolve_inertia(S, x)`, `revolve_polar(S, x)` | axial / polar second moment of that cut | length⁴ |
 | `revolve_volume(S)` | volume of the whole body of revolution | length³ |
 | `ray(S, P, phi)` | distance from the sketch point `P` to the outermost contour at the angle `phi` | length |
+| `length(S.Weg)` | length of the path `Weg` of the sketch | length |
+| `x_at(S.Weg, s)`, `y_at(S.Weg, s)` | position at the arc length `s` | length |
+| `angle_at(S.Weg, s)` | direction of the tangent at `s` (counter-clockwise from the `x` axis, continued, never folded to ±π) | 1 |
+| `curvature_at(S.Weg, s)` | curvature at `s`: 0 on lines, ±1/r on arcs, left positive | 1/length |
 
 - **Reference point.** A sketch point as last argument counts the place from that point:
   `top(S, z, A)` reads at `S.A.x + z`. Without a point the place counts from the origin of the
@@ -1065,6 +1092,14 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   the axis is drawn; a bore is a contour that does not touch the axis. A contour that crosses
   the axis is an error at the formula; whoever draws the whole longitudinal section takes
   `cut_y`.
+- **Open chains as drawn graphs.** `top(S, x)` and `bottom(S, x)` also sample open chains of
+  lines and arcs (no `construction`): the uppermost / lowest edge of all elements at the place,
+  so a chain drawn from left to right is a function graph (load trapezoid, height profile,
+  characteristic curve). A sketch with only one open chain gives the same value for both. Its
+  ends and corners divide the axis like contour corners; vertical pieces are jumps (same rule
+  as a shoulder). `cut_*` and `revolve_*` stay with the area. `min_x`/`max_x`/`min_y`/`max_y`
+  measure the open chains when the sketch has no closed contour. An open chain that a formula
+  samples with `top`/`bottom` no longer gets the "contour open" hint.
 - **Outside** the extent `cut_*` and `revolve_*` are zero; `top` and `bottom` have no value
   there (the solver says no case applies), and likewise where a gap lies between two contours.
 - **At a shoulder** (vertical edge) the value jumps: as a number at exactly that place the
@@ -1102,6 +1137,28 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   over it, e.g. the lift of a cam follower from the drawn contour; the domain must lie within
   `-2*pi..6*pi`. Its derivative (`der(s)`, `der(s, 2)`) works like for any field given by a
   formula, e.g. for the velocity and acceleration of the follower over the angle.
+- **Along a path: `path Weg A B C D`.** A named path through the points in this order; between
+  two neighbours there must be exactly one element (line or arc, also `construction`), which
+  the path runs through in the direction of the points (an arc against its drawn direction
+  has negative curvature). If a pair has several elements the core says so and names them;
+  `B (M) C` then picks the arc around `M`. The path is a name of the sketch: `S.Weg` is the
+  first argument of `length`, `x_at`, `y_at`, `angle_at` and `curvature_at`. The place `s`
+  counts the arc length from the first point in the unit of the sketch; a number gives a
+  number, a domain alone gives a field over it (a place outside `0..length(S.Weg)` is an error
+  in words). The path points are the section boundaries and mesh points of the field. The
+  angle starts with the drawn direction of the first piece and is continued steadily
+  (corners add the angle between the two directions), so `integral(cos(angle_at(S.Weg, s)))`
+  over the whole length is the difference of the `x` positions of the ends. Sketches with two
+  units have no paths of this kind (arcs and lengths mix the axes).
+  In the app the tool ↝ (G) of the sketcher draws a path by clicking existing points one after
+  another (double-click or Esc finishes); the path is shown with an arrow, its name and marks of
+  the arc length, can be selected, renamed (formulas that name it need adjusting by hand) and
+  deleted. "Take a profile from the sketch" has the direction *along a path* (height, position,
+  direction, curvature over the arc length), and in a profile over the arc length the strip shows
+  the undistorted sketch with a mark on the path at the crosshair. A chain of lines and arcs that
+  a path runs from end to end gets no "contour open" hint. Example:
+  [`modelle/rohrleitung.wn`](../modelle/rohrleitung.wn), the pressure along a pipe with a height
+  profile (friction and `-rho*g*der(h)` with `h = y_at(Leitung.Weg, s)`).
 - **Order of the corners.** The sections of a sketch hold only while its corners stay in the
   drawn order along the run axis. If a dimension moves one corner past the next, the
   calculation fails with a message naming both points (`range` and `optimize` treat it like
@@ -1109,6 +1166,9 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
 - A complete example is [`modelle/welle.wn`](../modelle/welle.wn): stepped shaft on two
   bearings with a point load; the deflection, the bearing slope, a sought shoulder radius and
   a `range` over a length of the sketch.
+- A second example, [`modelle/wellennachweis.wn`](../modelle/wellennachweis.wn): shaft proof at a
+  shoulder (DIN 743 fatigue and yield safety); the diameters before and after the shoulder come
+  from the sketch with `top(Welle, l1 - 1[mm])`.
 
 ## Measurement data
 

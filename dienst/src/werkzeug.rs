@@ -684,6 +684,58 @@ fn skizzenbild(
         hauptachse,
         umgeklappt,
         abtastungen: abtastungen(modell, eintrag, skizze, x, belegung),
+        wege: wege(skizze, &lagen),
+        offen: !skizze.offene_ketten().is_empty(),
+    }
+}
+
+/// Die benannten Wege (`path`) mit ihrer gezeichneten Länge.
+fn wege(skizze: &Skizze, lagen: &[[f64; 2]]) -> Vec<protokoll::Skizzenweg> {
+    skizze
+        .wege()
+        .iter()
+        .map(|w| protokoll::Skizzenweg {
+            name: w.name.clone(),
+            zeile: w.zeile,
+            punkte: w.punkte.iter().map(|p| p.nummer()).collect(),
+            stuecke: w
+                .stuecke
+                .iter()
+                .filter_map(|st| {
+                    let i = skizze.elemente().iter().position(|e| e.form == st.form)?;
+                    Some((i, st.vorwaerts))
+                })
+                .collect(),
+            laenge: skizze.weg_laenge(&w.name, lagen).unwrap_or(0.0),
+        })
+        .collect()
+}
+
+/// Eine Abtastung entlang eines Wegs (je Weg und Laufgröße eine, mit allen Funktionen).
+fn weg_abtastung(
+    aus: &mut Vec<protokoll::Skizzenabtastung>,
+    lauf: &str,
+    weg: &str,
+    funktion: &str,
+) {
+    use protokoll::{Skizzenabtastung, Skizzenachse};
+    if let Some(e) = aus
+        .iter_mut()
+        .find(|e| e.achse == Skizzenachse::Weg && e.weg.as_deref() == Some(weg) && e.lauf == lauf)
+    {
+        if !e.funktionen.iter().any(|f| f == funktion) {
+            e.funktionen.push(funktion.to_owned());
+        }
+    } else {
+        aus.push(Skizzenabtastung {
+            lauf: lauf.to_owned(),
+            achse: Skizzenachse::Weg,
+            bezug: None,
+            nullpunkt: None,
+            spanne: None,
+            funktionen: vec![funktion.to_owned()],
+            weg: Some(weg.to_owned()),
+        });
     }
 }
 
@@ -704,6 +756,12 @@ fn abtastungen(
         .einheit
         .as_deref()
         .and_then(|e| wirknetz_kern::einheit::lies(e).ok());
+    // Entlang `y` zählt die zweite Einheit (nur Skizzen mit zwei Einheiten haben eine).
+    let einheit_y = eintrag
+        .kopf
+        .einheit_y
+        .as_deref()
+        .and_then(|e| wirknetz_kern::einheit::lies(e).ok());
     let mut aus: Vec<Skizzenabtastung> = Vec::new();
     for a in modell.abtastungen() {
         if a.skizze() != eintrag.kopf.name {
@@ -716,6 +774,13 @@ fn abtastungen(
             Achse::X => Skizzenachse::X,
             Achse::Y => Skizzenachse::Y,
             Achse::Winkel => Skizzenachse::Winkel,
+            Achse::Weg => {
+                // Ein Weg trägt Marken der Bogenlänge; das Lineal gibt es dort nicht.
+                if let Some(weg) = a.weg() {
+                    weg_abtastung(&mut aus, lauf.1.name(), weg, a.funktion().name());
+                }
+                continue;
+            }
         };
         let bezug = a.bezugspunkt().map(str::to_owned);
         // Der Bezugspunkt in der Achse der Zeichnung.
@@ -730,7 +795,7 @@ fn abtastungen(
                     Skizzenachse::X => l[0],
                     Skizzenachse::Y => l[1],
                     // Der Winkel zählt um den Punkt: Der Punkt selbst ist der Mittelpunkt.
-                    Skizzenachse::Winkel => 0.0,
+                    Skizzenachse::Winkel | Skizzenachse::Weg => 0.0,
                 }),
         };
         // Die Grenzen der Laufgröße (SI) in die Einheit der Skizze.
@@ -746,7 +811,13 @@ fn abtastungen(
                 // Ein Winkel bleibt im Bogenmaß.
                 let um = |v: f64| match achse {
                     Skizzenachse::Winkel => v,
-                    _ => einheit.as_ref().map_or(v, |e| e.aus_si(v)),
+                    Skizzenachse::Y => einheit_y
+                        .as_ref()
+                        .or(einheit.as_ref())
+                        .map_or(v, |e| e.aus_si(v)),
+                    Skizzenachse::X | Skizzenachse::Weg => {
+                        einheit.as_ref().map_or(v, |e| e.aus_si(v))
+                    }
                 };
                 Some((si(s.von())?, si(s.bis())?)).map(|(v, b)| (um(v), um(b)))
             })
@@ -775,6 +846,7 @@ fn abtastungen(
                 nullpunkt,
                 spanne,
                 funktionen: vec![funktion],
+                weg: None,
             });
         }
     }
@@ -840,6 +912,7 @@ impl Bestand {
                 art: art(eintrag.kopf.art),
                 name: eintrag.kopf.name.clone(),
                 einheit: eintrag.kopf.einheit.clone(),
+                einheit_y: eintrag.kopf.einheit_y.clone(),
                 beschreibung: eintrag.kopf.beschreibung.as_ref().map(|b| b.jetzt().to_owned()),
                 zeile: kopfzeile,
                 zeilen,
@@ -962,6 +1035,9 @@ pub(crate) fn fuehre_aus(
                 lagen.iter().map(|(n, y, z)| (n.as_str(), *y, *z)).collect();
             q.setze_skizzenpunkte(werkzeug, &lagen)?;
         }
+        Werkzeugbefehl::Eigen(Werkzeugeigen::Skizze(Skizzenbefehl::Einheiten { x, y })) => {
+            q.setze_werkzeugeinheiten(werkzeug, x, y.as_deref())?;
+        }
     }
     Ok(())
 }
@@ -1001,6 +1077,16 @@ fn mitzuentfernen(q: &Quelltext, werkzeug: &str, zeilen: &[usize]) -> Vec<usize>
                     }
                 }
             }
+            // Ein Weg, dessen Punkt oder Element geht, geht mit.
+            alle.extend(
+                s.wege()
+                    .iter()
+                    .filter(|w| {
+                        w.punkte.iter().any(|p| weg_punkte.contains(p))
+                            || w.stuecke.iter().any(|st| weg_elemente.contains(&st.form))
+                    })
+                    .map(|w| w.zeile),
+            );
             alle.extend(
                 weg_punkte
                     .iter()

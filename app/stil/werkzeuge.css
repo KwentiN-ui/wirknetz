@@ -78,3 +78,17 @@
 .skizze-lineal { stroke: var(--akzent, var(--kante)); stroke-width: 1.5; }
 .skizze-lineal-null { fill: var(--akzent, var(--kante)); }
 .skizze-lineal-text { font-size: 11px; fill: var(--akzent, var(--kante)); }
+
+/* Wege der Skizze (`path`): hervorgehoben mit Pfeil, Name und Marken der Bogenlänge. */
+.skizze-weg-linie { fill: none; stroke: var(--akzent); stroke-width: 3.2; stroke-opacity: 0.55; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.skizze-weg-pfeil { fill: var(--akzent); pointer-events: none; }
+.skizze-weg-marke { stroke: var(--akzent); stroke-width: 1.4; pointer-events: none; }
+.skizze-weg-zahl { font-size: 10px; fill: var(--akzent); pointer-events: none; }
+.skizze-weg-name { font-size: 12px; font-weight: 600; fill: var(--akzent); pointer-events: none; paint-order: stroke; stroke: var(--flaeche, transparent); stroke-width: 3px; }
+.skizze-weg.ueber .skizze-weg-linie { stroke-opacity: 0.8; }
+.skizze-weg.gewaehlt .skizze-weg-linie { stroke: var(--orange); stroke-opacity: 0.85; }
+.skizze-weg.gewaehlt .skizze-weg-pfeil, .skizze-weg.gewaehlt .skizze-weg-name { fill: var(--orange); }
+.skizze-weg.gewaehlt .skizze-weg-marke { stroke: var(--orange); }
+.skizze-weg.gewaehlt .skizze-weg-zahl { fill: var(--orange); }
+.skizze-weg-leiste { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 8px; align-items: center; padding: 4px 8px; background: var(--flaeche, var(--grund)); border: 1px solid var(--kante); border-radius: 4px; z-index: 2; }
+.skizze-weg-name-feld { width: 9em; }

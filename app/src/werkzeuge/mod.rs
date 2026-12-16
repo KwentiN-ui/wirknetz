@@ -17,6 +17,7 @@
 //! öffnen eines mit [`oeffne`].
 
 pub mod abgreifen;
+pub mod achsen;
 pub mod binden;
 pub mod skizze;
 
@@ -617,6 +618,7 @@ fn Kopf(art: Werkzeugart) -> Element {
         .unwrap_or_default();
     let bestimmt = stand.as_ref().map(|s| Bestimmtheit::von(s).anzeige());
     let einheit = stand.as_ref().and_then(|s| s.kopf.einheit.clone());
+    let einheit_y = stand.as_ref().and_then(|s| s.kopf.einheit_y.clone());
     let beschreibung = stand.as_ref().and_then(|s| s.kopf.beschreibung.clone());
     let (zurueck, vor) = {
         let a = fenster.aendern.read();
@@ -630,7 +632,7 @@ fn Kopf(art: Werkzeugart) -> Element {
                 Namensfeld { key: "{n}", name: n.clone() }
             }
             if let Some(u) = einheit {
-                span { class: "einheit", "[{u}]" }
+                achsen::Achseneinheiten { x: u, y: einheit_y }
             }
             if let Some(b) = beschreibung {
                 span { class: "werkzeug-beschreibung", "{b}" }
@@ -798,13 +800,34 @@ fn Seitenfeld() -> Element {
     let ergebnisse =
         skizze::live_ergebnisse(fenster.werkzeug).unwrap_or_else(|| s.ergebnisse.clone());
     let n = s.kopf.name.clone();
+    let wege = skizze::weglaengen(fenster.werkzeug);
     let punkt = skizze::gewaehlter_punkt(fenster.werkzeug);
+    let einheit = s.kopf.einheit.clone().unwrap_or_default();
+    // Bei zwei Einheiten gibt es keine Flächenmomente, nur Fläche, Schwerpunkt und Abtastung.
+    let zwei = s.kopf.einheit_y.is_some();
+    let hilfe = if zwei {
+        t!(
+            format!(
+                "In Formeln: area({n}), centroid_x({n}), centroid_y({n}), top({n}, x), bottom({n}, x) … (Name der Funktion beim Überfahren einer Zeile)"
+            ),
+            format!(
+                "In formulas: area({n}), centroid_x({n}), centroid_y({n}), top({n}, x), bottom({n}, x) … (function name when hovering a row)"
+            )
+        )
+    } else {
+        t!(
+            format!(
+                "In Formeln: area({n}), inertia_x({n}) … (Name der Funktion beim Überfahren einer Zeile)"
+            ),
+            format!("In formulas: area({n}), inertia_x({n}) … (function name when hovering a row)")
+        )
+    };
     let wert = |w: Option<f64>, einheit: &str| {
         w.map_or_else(|| "–".to_owned(), |w| mit_einheit(w, einheit, 4))
     };
     rsx! {
         div { class: "werkzeug-seite",
-            if ergebnisse.is_empty() {
+            if ergebnisse.is_empty() && wege.is_empty() {
                 p { class: "leise",
                     {t!(
                         "Noch keine: Ergebnisse gibt es, sobald eine Kontur geschlossen ist.",
@@ -825,12 +848,27 @@ fn Seitenfeld() -> Element {
                         }
                     }
                 }
-                p { class: "leise klein",
-                    {t!(
-                        format!("In Formeln: area({n}), inertia_x({n}) … (Name der Funktion beim Überfahren einer Zeile)"),
-                        format!("In formulas: area({n}), inertia_x({n}) … (function name when hovering a row)")
-                    )}
+                if !wege.is_empty() {
+                    table { class: "werkzeug-tabelle",
+                        tbody {
+                            for (name, laenge) in wege.iter() {
+                                tr { key: "{name}", title: "length({n}.{name})",
+                                    td { class: "beschreibung", {t!("Länge des Wegs", "Length of path")} " {name}" }
+                                    td { class: "zeichen", "L" }
+                                    td { class: "wert", "{wert(Some(*laenge), &einheit)}" }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "leise klein",
+                        {t!(
+                            format!("In Formeln: length({n}.{w}), x_at({n}.{w}, s), y_at({n}.{w}, s), angle_at, curvature_at", w = wege.first().map(|w| w.0.as_str()).unwrap_or_default()),
+                            format!("In formulas: length({n}.{w}), x_at({n}.{w}, s), y_at({n}.{w}, s), angle_at, curvature_at", w = wege.first().map(|w| w.0.as_str()).unwrap_or_default())
+                        )}
+                    }
                 }
+                p { class: "leise klein", "{hilfe}" }
+                if !zwei {
                 p { class: "leise klein",
                     {match &punkt {
                         Some(p) => t!(
@@ -842,6 +880,7 @@ fn Seitenfeld() -> Element {
                             format!("About a sketch point: inertia_x({n}, A) … (select a point)")
                         ),
                     }}
+                }
                 }
             }
             if !s.bindungen.is_empty() {

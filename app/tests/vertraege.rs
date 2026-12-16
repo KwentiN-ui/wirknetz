@@ -577,6 +577,7 @@ fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
         lauf: "z".into(),
         lauf_neu,
         bezug: None,
+        weg: None,
         name: name.into(),
         groesse_einheit: was.einheit("mm"),
         beschreibung: "Test".into(),
@@ -734,4 +735,104 @@ fn streifen_folgt_den_bekannten_massen_der_frage() {
     let nachher = punkt_b(&stand);
     assert!((vorher - 0.04).abs() < 1e-9, "{vorher}");
     assert!((nachher - 0.06).abs() < 1e-9, "{nachher}");
+}
+
+/// Skizze mit Weg (Strecke, Viertelkreis, Strecke) und einem Verlauf über seine Bogenlänge.
+const WEG_TEXT: &str = "\
+sketch Bahn [mm] \"Bahn\"
+    point O 0, 0
+    point A 100, 0
+    point M 100, 50
+    point B 150, 50
+    point C 150, 150
+    line O A
+    arc M A B
+    line B C
+    path Weg O A B C
+    fix O = 0, 0
+    fix A = 100, 0
+    fix M = 100, 50
+    horizontal M B
+    fix C = 150, 150
+end
+";
+
+#[test]
+fn weg_abgreifen_zeigt_wege_marken_und_stuetzen() {
+    use app::werkzeuge::abgreifen::{Richtung as R, Wahl, Was};
+    let platz = Projektplatz::neu(&[("b.wn", WEG_TEXT)]);
+    let o = platz.oeffne();
+    let ziel = app::aendern::Ziel {
+        datei: datei("b.wn"),
+        ebene: Ebenenwahl::Oberste,
+    };
+    let wahl = Wahl {
+        skizze: "Bahn".into(),
+        einheit: "mm".into(),
+        richtung: R::Weg,
+        was: Was::WegHoehe,
+        lauf: "s".into(),
+        lauf_neu: true,
+        bezug: None,
+        weg: Some("Weg".into()),
+        name: "h".into(),
+        groesse_einheit: Was::WegHoehe.einheit("mm"),
+        beschreibung: String::new(),
+    };
+    assert_eq!(wahl.formel(), "y_at(Bahn.Weg, s)");
+    let e = befehl(&o.0, &ziel, wahl.befehl());
+    assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
+    let text = platz
+        .text("b.wn")
+        .lines()
+        .map(|z| z.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("domain s [mm] 0..length(Bahn.Weg)"), "{text}");
+    assert!(
+        text.contains("quantity h(s) [mm] = y_at(Bahn.Weg, s)"),
+        "{text}"
+    );
+    // Die Skizze nennt Weg und Abtastung: Marken statt Lineal.
+    let anfrage = WerkzeugAnfrage {
+        datei: datei("b.wn"),
+        werkzeug: "Bahn".into(),
+        werte: Wertquelle::Zeichnung,
+    };
+    let Ladung::Da(stand) = app::werkzeuge::lade((o.clone(), anfrage, o.0.stand())) else {
+        panic!("Skizze lädt nicht");
+    };
+    let Werkzeuginhalt::Skizze(bild) = &stand.inhalt;
+    assert_eq!(bild.wege.len(), 1, "{:?}", bild.wege);
+    let w = &bild.wege[0];
+    assert_eq!(w.name, "Weg");
+    assert_eq!(w.stuecke.len(), 3);
+    assert!(
+        (w.laenge - (200.0 + 25.0 * std::f64::consts::PI)).abs() < 1e-6,
+        "{w:?}"
+    );
+    let abt = bild.abtastungen.first().expect("Abtastung über s");
+    assert_eq!(abt.achse, protokoll::Skizzenachse::Weg);
+    assert_eq!(abt.weg.as_deref(), Some("Weg"));
+}
+
+#[test]
+fn streifen_zeigt_den_weg_mit_stuetzen_in_der_einheit_der_laufgroesse() {
+    let platz = Projektplatz::mit_modellen(&["rohrleitung.wn"]);
+    let ordner = platz.oeffne();
+    let stand = gespeicherte_frage(&ordner, "rohrleitung.wn", "Druck");
+    let antwort = daten::antwort((ordner.clone(), stand.frage.clone(), ordner.0.stand()))
+        .unwrap()
+        .unwrap();
+    let bild = antwort.laeufe.first().expect("Verlauf über s");
+    let k = bild.skizzen.first().expect("Skizze des Wegs");
+    let weg = k.weg.as_ref().expect("Weg");
+    assert_eq!(weg.name, "Weg");
+    let (erste, letzte) = (weg.stuetzen.first().unwrap(), weg.stuetzen.last().unwrap());
+    // Bogenlänge in m (Einheit von s), Lage in m (Einheit der Skizze).
+    let laenge = 60.0 + 5.0 * std::f64::consts::PI;
+    assert!(erste.0.abs() < 1e-12 && erste.1 == [0.0, 0.0], "{erste:?}");
+    assert!((letzte.0 - laenge).abs() < 1e-9, "{letzte:?}");
+    assert!((letzte.1[0] - 60.0).abs() < 1e-9 && (letzte.1[1] - 20.0).abs() < 1e-9);
+    assert!(weg.stuetzen.windows(2).all(|p| p[0].0 <= p[1].0));
 }

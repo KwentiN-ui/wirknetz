@@ -377,12 +377,12 @@ pub(super) fn betrag_quadrat<T: Zahlwerk>(u: &[T; 2]) -> T {
 }
 
 /// `r² = |u||v|`: gleich `|u|²`, wenn beide Radien gleich sind, und symmetrisch.
-fn rr<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
+pub(crate) fn rr<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
     betrag_quadrat(u).mal(betrag_quadrat(v)).wurzel()
 }
 
 /// Der Winkel von `u` nach `v` gegen den Uhrzeiger in `(0, 2π)`.
-fn sektorwinkel<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
+pub(crate) fn sektorwinkel<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
     let c = u[0]
         .clone()
         .mal(v[0].clone())
@@ -395,7 +395,10 @@ fn sektorwinkel<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
 }
 
 /// Die Länge einer Kante.
-fn laenge<T: Zahlwerk>(form: Form, punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>) -> Option<T> {
+pub(crate) fn laenge<T: Zahlwerk>(
+    form: Form,
+    punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+) -> Option<T> {
     Some(match form {
         Form::Linie { anfang, ende } => {
             betrag_quadrat(&differenz(&punkt(ende)?, &punkt(anfang)?)).wurzel()
@@ -512,14 +515,66 @@ pub(crate) fn potenz(ergebnis: &str) -> i32 {
     }
 }
 
+/// Die Integrale der Fläche einer Skizze und ihr Umfang: die der geschlossenen Konturen; ohne
+/// sie die Fläche unter den offenen Ketten (bis zur
+/// x-Achse). `None` ohne Fläche.
+pub(crate) fn flaechenintegrale<T: Zahlwerk>(
+    skizze: &Skizze,
+    punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+) -> Option<(Integrale<T>, T)> {
+    if !skizze.konturen().is_empty() {
+        return integrale(skizze.konturen(), punkt);
+    }
+    if !skizze.offene_ketten().is_empty() {
+        return Some((unter_ketten(skizze, punkt)?, T::zahl(0.0)));
+    }
+    None
+}
+
+/// Die Fläche zwischen den offenen Ketten und der x-Achse: Jede Kette wird über die Lote auf
+/// die x-Achse und die Achse selbst geschlossen; das Vorzeichen folgt der Fläche unter der
+/// Kurve (über der Achse positiv), unabhängig davon, in welcher Richtung die Kette gezeichnet ist.
+fn unter_ketten<T: Zahlwerk>(
+    skizze: &Skizze,
+    punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+) -> Option<Integrale<T>> {
+    let mut summe = Integrale::null();
+    for kette in skizze.offene_ketten() {
+        let mut lauf = Integrale::null();
+        let mut jetzt = kette.von;
+        for &form in &kette.kanten {
+            let (anfang, ende) = match form {
+                Form::Linie { anfang, ende } | Form::Bogen { anfang, ende, .. } => (anfang, ende),
+                Form::Kreis { .. } => return None,
+            };
+            let (richtung, weiter) = if anfang == jetzt {
+                (1.0, ende)
+            } else {
+                (-1.0, anfang)
+            };
+            lauf = lauf.plus(kante(form, punkt)?.mal_zahl(richtung));
+            jetzt = weiter;
+        }
+        let (start, ziel) = (punkt(kette.von)?, punkt(kette.bis)?);
+        let lot = |p: &[T; 2]| [p[0].clone(), T::zahl(0.0)];
+        lauf = lauf
+            .plus(Integrale::strecke(&ziel, &lot(&ziel)))
+            .plus(Integrale::strecke(&lot(&ziel), &lot(&start)))
+            .plus(Integrale::strecke(&lot(&start), &start));
+        // Links nach rechts gezeichnet umläuft die Kette mit den Loten im Uhrzeigersinn.
+        let nach_rechts = skizze
+            .punkt(kette.bis)
+            .zip(skizze.punkt(kette.von))
+            .is_some_and(|(b, v)| b.lage[0] > v.lage[0]);
+        summe = summe.plus(lauf.mal_zahl(if nach_rechts { -1.0 } else { 1.0 }));
+    }
+    Some(summe)
+}
+
 /// Die Werte der Zeichenlage, für die Startwerte der Ergebnisse.
 pub(crate) fn werte_an_der_zeichnung(skizze: &Skizze) -> Option<Werte<f64>> {
-    // Ohne geschlossene Kontur keine Fläche und keine Ergebnisse.
-    if skizze.konturen().is_empty() {
-        return None;
-    }
     let punkt = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
-    let (i, umfang) = integrale(skizze.konturen(), &punkt)?;
+    let (i, umfang) = flaechenintegrale(skizze, &punkt)?;
     let cy = i.sy / i.a;
     let cz = i.sz / i.a;
     Some(Werte {
@@ -579,6 +634,8 @@ pub struct OffeneKette {
     pub von: PunktNr,
     /// Der Punkt am anderen Ende.
     pub bis: PunktNr,
+    /// Die Kanten der Kette (Strecken und Bögen) von einem Ende zum anderen.
+    pub kanten: Vec<Form>,
 }
 
 /// Die Konturen einer Skizze, ihre Randpunkte und die offenen Ketten.
@@ -638,10 +695,12 @@ pub(crate) fn konturen(skizze: &Skizze) -> Result<Konturen, (usize, Konturfehler
             continue;
         }
         let (mut k, mut von) = (*erste, p);
-        while let Some(&(_, _, a, b)) = ketten.get(k) {
+        let mut formen = Vec::new();
+        while let Some(&(_, form, a, b)) = ketten.get(k) {
             if let Some(v) = besucht.get_mut(k) {
                 *v = true;
             }
+            formen.push(form);
             let nach = if von == a { b } else { a };
             let naechste = grad
                 .get(&nach)
@@ -657,6 +716,7 @@ pub(crate) fn konturen(skizze: &Skizze) -> Result<Konturen, (usize, Konturfehler
             zeile: ketten.get(*erste).map_or(0, |k| k.0),
             von: p,
             bis: von,
+            kanten: formen,
         });
     }
     // Die übrigen Ketten sind geschlossen.
@@ -1024,4 +1084,18 @@ fn schneiden(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let (d1, d2) = (kreuz(a, b, c), kreuz(a, b, d));
     let (d3, d4) = (kreuz(c, d, a), kreuz(c, d, b));
     d1 * d2 < 0.0 && d3 * d4 < 0.0
+}
+
+/// Die Randpunkte der offenen Ketten: Enden und Scheitel ihrer Bögen. Sie zählen nicht zur
+/// Fläche, teilen aber die Achse für `top` und `bottom` an offenen Linienzügen.
+pub(crate) fn randpunkte_offener(skizze: &Skizze, offene: &[OffeneKette]) -> Vec<Randpunkt> {
+    let ketten: Vec<Kontur> = offene
+        .iter()
+        .map(|k| Kontur {
+            kanten: k.kanten.iter().map(|&f| (f, 1.0)).collect(),
+            vorzeichen: 1.0,
+            sinn: 1.0,
+        })
+        .collect();
+    randpunkte(skizze, &ketten)
 }

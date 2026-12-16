@@ -69,7 +69,12 @@ pub fn treffer(
     marken: &[Zeichenmarke],
     z: Schirmpunkt,
 ) -> Option<Teil> {
-    let p = zur_skizze(k, z);
+    // Abstände zählen auf dem Schirm: bei zwei Achseneinheiten ist `y` anders gestreckt.
+    let streck = k.ystreck();
+    let gestreckt = |q: Skizzenlage| [q[0], q[1] * streck];
+    let l: Vec<Skizzenlage> = l.iter().map(|q| gestreckt(*q)).collect();
+    let l = l.as_slice();
+    let p = gestreckt(zur_skizze(k, z));
     let zoom = k.zoom().max(1e-12);
     let naechster = |it: &mut dyn Iterator<Item = (usize, f64)>, grenze: f64| {
         it.filter(|(_, d)| *d <= grenze)
@@ -96,6 +101,10 @@ pub fn treffer(
         {
             return Some(Teil::Bedingung(m.nr));
         }
+    }
+    // Der Name eines Wegs wählt ihn (der Weg selbst liegt auf Elementen).
+    if let Some(nr) = (0..b.wege.len()).find(|&nr| super::weg::trifft(b, l, k, nr, z)) {
+        return Some(Teil::Weg(nr));
     }
     naechster(
         &mut b
@@ -172,6 +181,8 @@ mod tests {
             hauptachse: None,
             umgeklappt: None,
             abtastungen: Vec::new(),
+            wege: Vec::new(),
+            offen: false,
         };
         (b, l)
     }

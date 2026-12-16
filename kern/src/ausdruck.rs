@@ -1134,6 +1134,14 @@ pub enum FormelFehler {
         /// Die Funktion.
         funktion: String,
     },
+    /// Eine Ergebnisfunktion mischt beide Achsen einer Skizze mit zwei Einheiten
+    /// (`perimeter`, Flächenmomente, Widerstandsmomente).
+    ErgebnisGemischt {
+        /// Stelle des ersten Arguments.
+        stelle: usize,
+        /// Die Funktion.
+        funktion: String,
+    },
     /// Eine Abtastfunktion der Skizze (`top`, `min_x` …) hat nicht die Argumente, die sie
     /// nimmt.
     AbtastargumenteFalsch {
@@ -1169,6 +1177,7 @@ impl FormelFehler {
             | Self::VergleichFehlt { stelle }
             | Self::GrenzeFehlt { stelle }
             | Self::OhneBezugspunkt { stelle, .. }
+            | Self::ErgebnisGemischt { stelle, .. }
             | Self::AbtastargumenteFalsch { stelle, .. }
             | Self::EinheitImWert { stelle } => *stelle,
         }
@@ -1204,6 +1213,7 @@ impl FormelFehler {
             | Self::VergleichFehlt { stelle }
             | Self::GrenzeFehlt { stelle }
             | Self::OhneBezugspunkt { stelle, .. }
+            | Self::ErgebnisGemischt { stelle, .. }
             | Self::AbtastargumenteFalsch { stelle, .. }
             | Self::EinheitImWert { stelle } => *stelle = neu(*stelle),
         }
@@ -1331,6 +1341,11 @@ impl fmt::Display for FormelFehler {
                 f,
                 "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. inertia_x(S, P)",
                 "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. inertia_x(S, P)"
+            ),
+            Self::ErgebnisGemischt { funktion, .. } => schreibe!(
+                f,
+                "{funktion} mischt beide Achsen und gibt es für eine Skizze mit zwei Einheiten oder nur offenen Zügen nicht; sie hat area, centroid_x und centroid_y",
+                "{funktion} mixes both axes and does not exist for a sketch with two units or only open chains; it has area, centroid_x and centroid_y"
             ),
             Self::AbtastargumenteFalsch { funktion, .. } if funktion == "ray" => schreibe!(
                 f,
@@ -1694,6 +1709,12 @@ where
                 stelle: argumente.get(argument).map_or(start, |a| a.0),
                 name: voll,
             }),
+            Some(Err(crate::werkzeug::Funktionsfehler::Gemischt)) => {
+                Err(FormelFehler::ErgebnisGemischt {
+                    stelle: argumente.first().map_or(start, |a| a.0),
+                    funktion: name,
+                })
+            }
             Some(Err(crate::werkzeug::Funktionsfehler::OhneBezugspunkt)) => {
                 Err(FormelFehler::OhneBezugspunkt {
                     stelle: argumente.get(1).map_or(start, |a| a.0),

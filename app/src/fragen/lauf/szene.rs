@@ -446,6 +446,18 @@ pub struct Skizzenstreifen {
     /// Bei einem Winkel als Laufgröße: die unverzerrte Skizze mit dem Punkt und dem Strahl
     /// des Fadenkreuzes.
     pub polar: Option<Polar>,
+    /// Bei einer Skizze mit zwei Einheiten (gezeichnete Kurve): die y-Achse des Streifens.
+    pub achse_y: Option<AchseY>,
+}
+
+/// Die y-Achse einer gezeichneten Kurve im Streifen: die Null und die Enden des Bereichs,
+/// beschriftet in der Einheit der Skizze für `y`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AchseY {
+    /// Pixelzeile von `y = 0`.
+    pub null: f64,
+    /// Pixelzeile und Beschriftung der Enden (oben, gegebenenfalls unten).
+    pub marken: Vec<(f64, String)>,
 }
 
 /// Die Skizze um einen Punkt im Streifen: Maßstab und Lage, damit das Fadenkreuz den Strahl
@@ -460,9 +472,53 @@ pub struct Polar {
     massstab: f64,
     /// Pixel der Skizzenkoordinaten (0, 0).
     ursprung: (f64, f64),
+    /// Bei einem Weg: Bogenlänge (Einheit der Laufgröße) und Lage in Koordinaten der Skizze.
+    weg: Vec<(f64, [f64; 2])>,
 }
 
 impl Polar {
+    /// Ob die Skizze einen Weg zeigt (statt Strahlen).
+    #[must_use]
+    pub fn ist_weg(&self) -> bool {
+        !self.weg.is_empty()
+    }
+
+    /// Der Weg als Pfad in Pixeln.
+    #[must_use]
+    pub fn weg_pfad(&self) -> String {
+        let mut d = String::new();
+        for (i, (_, p)) in self.weg.iter().enumerate() {
+            let (x, y) = self.zum_schirm(*p);
+            let _ = write!(d, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { "L" });
+        }
+        d
+    }
+
+    /// Die Marke auf dem Weg an der Bogenlänge `s` (Einheit der Laufgröße) in Pixeln;
+    /// außerhalb des Wegs der nächste Rand.
+    #[must_use]
+    pub fn marke(&self, s: f64) -> Option<(f64, f64)> {
+        let (erste, letzte) = (self.weg.first()?, self.weg.last()?);
+        if self.weg.len() < 2 {
+            return Some(self.zum_schirm(erste.1));
+        }
+        let stelle = s.clamp(erste.0, letzte.0);
+        let nach = self
+            .weg
+            .partition_point(|(t, _)| *t <= stelle)
+            .clamp(1, self.weg.len() - 1);
+        let (vor, hinter) = (self.weg.get(nach - 1)?, self.weg.get(nach)?);
+        let anteil = if hinter.0 > vor.0 {
+            (stelle - vor.0) / (hinter.0 - vor.0)
+        } else {
+            0.0
+        };
+        Some(self.zum_schirm([
+            vor.1[0] + (hinter.1[0] - vor.1[0]) * anteil,
+            vor.1[1] + (hinter.1[1] - vor.1[1]) * anteil,
+        ]))
+    }
+
     /// Der Punkt in Pixeln.
     #[must_use]
     pub fn mitte_px(&self) -> (f64, f64) {
@@ -819,7 +875,7 @@ fn skizzenstreifen(
             let oben = unten;
             let hoehe = if zu {
                 SKIZZE_ZU
-            } else if k.polar.is_some() {
+            } else if k.polar.is_some() || k.weg.is_some() {
                 SKIZZE_POLAR
             } else {
                 SKIZZE
@@ -842,21 +898,38 @@ fn skizzenstreifen(
                     stellen: Vec::new(),
                     zu,
                     polar: None,
+                    achse_y: None,
                 };
             }
             if let Some(mitte) = k.polar {
                 return polarstreifen(k, mitte, titel, oben, hoehe, breite);
             }
+            if let Some(w) = &k.weg
+                && let Some((_, erster)) = w.stuetzen.first()
+            {
+                return polarstreifen(k, *erster, titel, oben, hoehe, breite);
+            }
             let ys = || k.umriss.iter().flatten().map(|p| p[1]);
             let (y0, y1) = ys().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| {
                 (a.min(y), b.max(y))
             });
+            // Eine gezeichnete Kurve hat ihre eigene y-Einheit: Die Null gehört dazu, und
+            // die Höhe des Streifens gehört ganz der Kurve.
+            let (y0, y1) = if k.einheit_y.is_some() {
+                (y0.min(0.0), y1.max(0.0))
+            } else {
+                (y0, y1)
+            };
             let rand = 8.0;
             let verfuegbar = hoehe - 2.0 * rand;
             let spanne_y = (y1 - y0).max(f64::MIN_POSITIVE);
             // Gleicher Maßstab wie x, bis die Höhe nicht reicht.
-            let sy = massstab.min(verfuegbar / spanne_y);
-            let gestaucht = sy < massstab * 0.999;
+            let sy = if k.einheit_y.is_some() {
+                verfuegbar / spanne_y
+            } else {
+                massstab.min(verfuegbar / spanne_y)
+            };
+            let gestaucht = k.einheit_y.is_none() && sy < massstab * 0.999;
             let mitte = oben + hoehe / 2.0;
             let ym = f64::midpoint(y0, y1);
             let py = |y: f64| mitte - (y - ym) * sy;
@@ -895,6 +968,16 @@ fn skizzenstreifen(
                 .map(&px)
                 .collect();
             let erklaerung = erklaerung(k, &bild.lauf, einheit, gestaucht);
+            let achse_y = k.einheit_y.as_deref().map(|u| {
+                let mut marken = vec![(py(y1), crate::format::mit_einheit(y1, u, 3))];
+                if y0 < 0.0 {
+                    marken.push((py(y0), crate::format::mit_einheit(y0, u, 3)));
+                }
+                AchseY {
+                    null: py(0.0),
+                    marken,
+                }
+            });
             Skizzenstreifen {
                 titel,
                 skizze: k.name.clone(),
@@ -907,6 +990,7 @@ fn skizzenstreifen(
                 stellen,
                 zu,
                 polar: None,
+                achse_y,
             }
         })
         .collect()
@@ -950,6 +1034,11 @@ fn polarstreifen(
             cx - f64::midpoint(x0, x1) * massstab,
             cy + f64::midpoint(y0, y1) * massstab,
         ),
+        weg: k
+            .weg
+            .as_ref()
+            .map(|w| w.stuetzen.clone())
+            .unwrap_or_default(),
     };
     let mut pfad = String::new();
     for zug in &k.umriss {
@@ -974,10 +1063,17 @@ fn polarstreifen(
         erklaerung: format!(
             "{} {}",
             k.funktionen.join(", "),
-            t!(
-                "tastet die Skizze unter dem Winkel um den markierten Punkt ab; der Strahl zeigt die Stelle des Fadenkreuzes.",
-                "samples the sketch at the angle about the marked point; the ray shows the position of the crosshair."
-            )
+            if k.weg.is_some() {
+                t!(
+                    "tasten den Weg der Skizze über seine Bogenlänge ab; die Marke zeigt die Stelle des Fadenkreuzes.",
+                    "sample the path of the sketch along its arc length; the mark shows the position of the crosshair."
+                )
+            } else {
+                t!(
+                    "tastet die Skizze unter dem Winkel um den markierten Punkt ab; der Strahl zeigt die Stelle des Fadenkreuzes.",
+                    "samples the sketch at the angle about the marked point; the ray shows the position of the crosshair."
+                )
+            }
         ),
         oben,
         hoehe,
@@ -987,6 +1083,7 @@ fn polarstreifen(
         stellen: Vec::new(),
         zu: false,
         polar: Some(polar),
+        achse_y: None,
     }
 }
 
@@ -1438,6 +1535,7 @@ mod tests {
             mitte: [0.0, 0.0],
             massstab: 2.0,
             ursprung: (100.0, 100.0),
+            weg: Vec::new(),
         };
         let (ende, laenge) = p.strahl(0.0).unwrap();
         assert!((laenge - 20.0).abs() < 1e-9, "{laenge}");

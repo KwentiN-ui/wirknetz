@@ -29,6 +29,8 @@ pub enum Skizzenachse {
     Y,
     /// Der Winkel um einen Punkt der Skizze (`ray`), gegen den Uhrzeiger ab der x-Achse.
     Winkel,
+    /// Die Bogenlänge eines Wegs (`path`): `x_at(S.Weg, s)` und Verwandte.
+    Weg,
 }
 
 impl Abtastart {
@@ -37,6 +39,8 @@ impl Abtastart {
     pub fn laufachse(self) -> Skizzenachse {
         if self == Self::Ray {
             Skizzenachse::Winkel
+        } else if self.ist_weg() {
+            Skizzenachse::Weg
         } else if self.lauf() == Achse::X {
             Skizzenachse::X
         } else {
@@ -74,11 +78,21 @@ pub enum Abtastart {
     RevolveVolume,
     /// `ray(S, P, phi)`: Abstand vom Punkt `P` zur äußersten Kontur unter dem Winkel `phi`.
     Ray,
+    /// `length(S.Weg)`: Länge des Wegs.
+    Length,
+    /// `x_at(S.Weg, s)`: Lage `x` bei der Bogenlänge `s`.
+    XAt,
+    /// `y_at(S.Weg, s)`: Lage `y` bei der Bogenlänge `s`.
+    YAt,
+    /// `angle_at(S.Weg, s)`: Richtung der Tangente bei der Bogenlänge `s`.
+    AngleAt,
+    /// `curvature_at(S.Weg, s)`: Krümmung bei der Bogenlänge `s`, links positiv.
+    CurvatureAt,
 }
 
 impl Abtastart {
     /// Alle Abtastfunktionen.
-    pub const ALLE: [Self; 13] = [
+    pub const ALLE: [Self; 18] = [
         Self::Top,
         Self::Bottom,
         Self::CutY,
@@ -92,6 +106,11 @@ impl Abtastart {
         Self::RevolvePolar,
         Self::RevolveVolume,
         Self::Ray,
+        Self::Length,
+        Self::XAt,
+        Self::YAt,
+        Self::AngleAt,
+        Self::CurvatureAt,
     ];
 
     /// Der Name, wie er in Formeln steht.
@@ -111,6 +130,11 @@ impl Abtastart {
             Self::RevolvePolar => "revolve_polar",
             Self::RevolveVolume => "revolve_volume",
             Self::Ray => "ray",
+            Self::Length => "length",
+            Self::XAt => "x_at",
+            Self::YAt => "y_at",
+            Self::AngleAt => "angle_at",
+            Self::CurvatureAt => "curvature_at",
         }
     }
 
@@ -125,8 +149,31 @@ impl Abtastart {
     pub fn hat_stelle(self) -> bool {
         !matches!(
             self,
-            Self::MinX | Self::MaxX | Self::MinY | Self::MaxY | Self::RevolveVolume
+            Self::MinX | Self::MaxX | Self::MinY | Self::MaxY | Self::RevolveVolume | Self::Length
         )
+    }
+
+    /// Ob die Funktion einen Weg der Skizze abtastet (`S.Weg`) und die Stelle die Bogenlänge
+    /// ist.
+    #[must_use]
+    pub fn ist_weg(self) -> bool {
+        matches!(
+            self,
+            Self::Length | Self::XAt | Self::YAt | Self::AngleAt | Self::CurvatureAt
+        )
+    }
+
+    /// Ob das Ergebnis in der Einheit der x-Achse liegt (sonst in der der y-Achse): Maße in x
+    /// und der waagerechte Schnitt; bei `top`, `bottom` und `cut_y` ist es die y-Achse.
+    #[must_use]
+    pub fn ergebnis_in_x(self) -> bool {
+        matches!(self, Self::CutX | Self::MinX | Self::MaxX)
+    }
+
+    /// Ob die Funktion auch offene Linienzüge abtastet (`top`, `bottom`).
+    #[must_use]
+    pub fn tastet_offene(self) -> bool {
+        matches!(self, Self::Top | Self::Bottom)
     }
 
     /// Ob die Funktion die Fläche um die x-Achse dreht.
@@ -161,7 +208,7 @@ impl Abtastart {
     /// Ohne Material an der Stelle: Der Wert dort ist null (sonst ein Fehler).
     #[must_use]
     pub fn null_ausserhalb(self) -> bool {
-        !matches!(self, Self::Top | Self::Bottom | Self::Ray)
+        !(matches!(self, Self::Top | Self::Bottom | Self::Ray) || self.ist_weg())
     }
 }
 
@@ -230,6 +277,34 @@ pub enum Abtastfehler {
         skizze: String,
         /// Der Punkt, wie er dasteht.
         punkt: String,
+    },
+    /// Die Funktion mischt beide Achsen und gibt es in einer Skizze mit zwei Einheiten nicht.
+    MischtAchsen {
+        /// Die Funktion.
+        funktion: &'static str,
+    },
+    /// Die Stelle hat nicht die Einheit der Achse einer Skizze mit zwei Einheiten.
+    StelleFalscheEinheit {
+        /// Die Funktion.
+        funktion: &'static str,
+        /// Die Einheit der Stelle in SI-Basiseinheiten, `1` für eine Zahl ohne Einheit.
+        einheit: String,
+        /// Die Einheit der Achse, wie sie im Kopf der Skizze steht.
+        achse: String,
+    },
+    /// Das erste Argument einer Wegfunktion ist kein Pfad `Skizze.Weg`.
+    WegPfadFehlt {
+        /// Die Funktion.
+        funktion: &'static str,
+        /// Was dasteht.
+        text: String,
+    },
+    /// Die Skizze hat keinen Weg dieses Namens.
+    WegFehlt {
+        /// Name der Skizze.
+        skizze: String,
+        /// Der Weg, wie er dasteht.
+        weg: String,
     },
     /// Die Stelle ist weder eine Laufgröße noch eine Zahl.
     StelleVerlauf {
@@ -305,6 +380,30 @@ impl fmt::Display for Abtastfehler {
                 f,
                 "von Punkt {punkt} der Skizze {skizze} aus trifft der Strahl unter keinem Winkel eine Kontur; der Punkt muss in der Fläche oder in einem Loch liegen, das die Kontur umschließt",
                 "from point {punkt} of sketch {skizze} the ray hits no contour at any angle; the point must lie in the area or in a hole enclosed by the contour"
+            ),
+            Self::MischtAchsen { funktion } => schreibe!(
+                f,
+                "{funktion} mischt beide Achsen und gibt es in einer Skizze mit zwei Einheiten nicht; mit top, bottom, cut_y, cut_x, min_x, max_x, min_y, max_y und area lässt sich die Skizze abtasten",
+                "{funktion} mixes both axes and does not exist in a sketch with two units; such a sketch can be sampled with top, bottom, cut_y, cut_x, min_x, max_x, min_y, max_y and area"
+            ),
+            Self::StelleFalscheEinheit {
+                funktion,
+                einheit,
+                achse,
+            } => schreibe!(
+                f,
+                "die Stelle von {funktion} läuft auf der Achse mit der Einheit [{achse}], hier hat sie die Einheit {einheit}; eine Zahl braucht die Einheit, z. B. 20[{achse}]",
+                "the place of {funktion} runs on the axis with the unit [{achse}], here its unit is {einheit}; a number needs the unit, e.g. 20[{achse}]"
+            ),
+            Self::WegPfadFehlt { funktion, text } => schreibe!(
+                f,
+                "{funktion} tastet einen Weg einer Skizze ab; das erste Argument ist der Pfad Skizze.Weg, hier steht \"{text}\"",
+                "{funktion} samples a path of a sketch; the first argument is the path sketch.path, found \"{text}\""
+            ),
+            Self::WegFehlt { skizze, weg } => schreibe!(
+                f,
+                "die Skizze {skizze} hat keinen Weg \"{weg}\"; ein Weg steht in der Skizze als path {weg} A B C",
+                "sketch {skizze} has no path \"{weg}\"; a path is written in the sketch as path {weg} A B C"
             ),
             Self::StelleVerlauf { funktion } => schreibe!(
                 f,
@@ -403,6 +502,8 @@ pub(crate) struct Zerlegung {
     /// aufgingen: `(Grenze, aufgegangener Punkt)`, Grenze als Randpunkt. Nach dem Lösen können
     /// beide auseinanderliegen ([`crate::Abtastung::zusammenfaelle`]).
     pub(crate) zusammen: Vec<(Randpunkt, Randpunkt)>,
+    /// Je Abschnitt die Kanten offener Linienzüge, die ihn überspannen (nur `top`/`bottom`).
+    pub(crate) offene: Vec<Vec<Ast>>,
 }
 
 /// Untergrenze des Radikanden `r² − dx²` eines Kreisastes als Anteil von `r²`: Die Höhe am
@@ -419,7 +520,8 @@ pub(crate) fn zerlege(
     name: &str,
     art: Abtastart,
 ) -> Result<Zerlegung, Abtastfehler> {
-    if skizze.konturen().is_empty() {
+    let mit_offenen = art.tastet_offene() && !skizze.offene_ketten().is_empty();
+    if skizze.konturen().is_empty() && !mit_offenen {
         return Err(Abtastfehler::OhneKontur {
             skizze: name.to_owned(),
         });
@@ -430,9 +532,15 @@ pub(crate) fn zerlege(
     let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
     let eps = 1e-9 * skizze.ausdehnung();
     // Grenzen: alle Randpunkte, die eine Lage auf der Laufachse haben.
+    let offene_rand: &[Randpunkt] = if mit_offenen {
+        skizze.offene_randpunkte()
+    } else {
+        &[]
+    };
     let mut kandidaten: Vec<(f64, Randpunkt)> = skizze
         .randpunkte()
         .iter()
+        .chain(offene_rand)
         .filter_map(|&r| randkoordinate(r, lauf, &lage).map(|x| (x, r)))
         .collect();
     kandidaten.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -454,6 +562,7 @@ pub(crate) fn zerlege(
     }
     let mut abschnitte = Vec::with_capacity(grenzen.len().saturating_sub(1));
     let mut teilung = Vec::with_capacity(grenzen.len().saturating_sub(1));
+    let mut offene = Vec::with_capacity(grenzen.len().saturating_sub(1));
     for paar in grenzen.windows(2) {
         let [(von, _), (bis, _)] = paar else {
             continue;
@@ -480,12 +589,23 @@ pub(crate) fn zerlege(
             .collect();
         teilung.push(verdichtung(skizze, &stuecke, (*von, *bis), l, eps));
         abschnitte.push(stuecke);
+        let mut ast: Vec<(f64, Ast)> = Vec::new();
+        if mit_offenen {
+            for kette in skizze.offene_ketten() {
+                for &form in &kette.kanten {
+                    kanten_bei(skizze, form, mitte, (l, q), &mut ast);
+                }
+            }
+        }
+        ast.sort_by(|a, b| a.0.total_cmp(&b.0));
+        offene.push(ast.into_iter().map(|(_, a)| a).collect());
     }
     Ok(Zerlegung {
         grenzen: grenzen.into_iter().map(|(_, r)| r).collect(),
         abschnitte,
         teilung,
         zusammen,
+        offene,
     })
 }
 
@@ -635,6 +755,7 @@ fn kreisaeste(
 pub(crate) fn abschnittswert<T: Zahlwerk>(
     art: Abtastart,
     stuecke: &[Stueck],
+    offene: &[Ast],
     x: &T,
     punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
 ) -> Option<T> {
@@ -649,8 +770,30 @@ pub(crate) fn abschnittswert<T: Zahlwerk>(
     };
     let hoch4 = |a: T| a.quadrat().quadrat();
     match art {
-        Abtastart::Top => hoehe(stuecke.last()?.1),
-        Abtastart::Bottom => hoehe(stuecke.first()?.0),
+        Abtastart::Top => {
+            // Die oberste Kante aller Elemente: der Rand der Fläche und offene Linienzüge.
+            let mut hoehen = stuecke
+                .last()
+                .into_iter()
+                .map(|s| s.1)
+                .chain(offene.iter().copied());
+            let erste = hoehe(hoehen.next()?)?;
+            hoehen.try_fold(erste, |g, a| Some(g.max(hoehe(a)?)))
+        }
+        Abtastart::Bottom => {
+            let mut hoehen = stuecke
+                .first()
+                .into_iter()
+                .map(|s| s.0)
+                .chain(offene.iter().copied());
+            let erste = hoehe(hoehen.next()?)?;
+            // Das Kleinste ist das Negativ des Größten der Negative.
+            hoehen
+                .try_fold(erste.mal_zahl(-1.0), |g, a| {
+                    Some(g.max(hoehe(a)?.mal_zahl(-1.0)))
+                })
+                .map(|g| g.mal_zahl(-1.0))
+        }
         Abtastart::CutY | Abtastart::CutX => summe(&|u, o| o.minus(u)),
         Abtastart::RevolveArea => summe(&|u, o| T::pi().mal(o.quadrat().minus(u.quadrat()))),
         Abtastart::RevolveInertia => {
@@ -664,7 +807,12 @@ pub(crate) fn abschnittswert<T: Zahlwerk>(
         | Abtastart::MinY
         | Abtastart::MaxY
         | Abtastart::RevolveVolume
-        | Abtastart::Ray => None,
+        | Abtastart::Ray
+        | Abtastart::Length
+        | Abtastart::XAt
+        | Abtastart::YAt
+        | Abtastart::AngleAt
+        | Abtastart::CurvatureAt => None,
     }
 }
 
@@ -672,9 +820,15 @@ pub(crate) fn abschnittswert<T: Zahlwerk>(
 pub(crate) fn ausdehnung(skizze: &Skizze, art: Abtastart) -> Option<(f64, f64)> {
     let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
     let achse = art.lauf();
+    let offene: &[Randpunkt] = if art.tastet_offene() || skizze.konturen().is_empty() {
+        skizze.offene_randpunkte()
+    } else {
+        &[]
+    };
     skizze
         .randpunkte()
         .iter()
+        .chain(offene)
         .filter_map(|&r| randkoordinate(r, achse, &lage))
         .fold(None, |a, x| match a {
             None => Some((x, x)),
@@ -690,7 +844,15 @@ pub(crate) fn ganzwert<T: Zahlwerk>(
     name: &str,
     punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
 ) -> Result<Option<T>, Abtastfehler> {
-    if skizze.konturen().is_empty() {
+    // Eine Skizze nur aus offenen Zügen hat Ausdehnung, aber keine Fläche.
+    let nur_offene = skizze.konturen().is_empty() && !skizze.offene_ketten().is_empty();
+    if skizze.konturen().is_empty()
+        && !(nur_offene
+            && matches!(
+                art,
+                Abtastart::MinX | Abtastart::MaxX | Abtastart::MinY | Abtastart::MaxY
+            ))
+    {
         return Err(Abtastfehler::OhneKontur {
             skizze: name.to_owned(),
         });
@@ -710,7 +872,12 @@ pub(crate) fn ganzwert<T: Zahlwerk>(
     };
     let vorzeichen = if kleinster { -1.0 } else { 1.0 };
     let mut groesster: Option<T> = None;
-    for &rand in skizze.randpunkte() {
+    let offene: &[Randpunkt] = if nur_offene {
+        skizze.offene_randpunkte()
+    } else {
+        &[]
+    };
+    for &rand in skizze.randpunkte().iter().chain(offene) {
         let Some(x) = randkoordinate(rand, achse, punkt) else {
             continue;
         };
