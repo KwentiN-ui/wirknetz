@@ -1244,6 +1244,22 @@ impl<'g> Uebersetzer<'g> {
         let einfluss_offen = geloest
             .and_then(|(_, a)| a.einfluss_grund())
             .map(ToString::to_string);
+        let abtasthinweise = geloest
+            .map(|(_, a)| {
+                a.abtasthinweise()
+                    .iter()
+                    .map(|h| protokoll::Abtasthinweis {
+                        text: h.to_string(),
+                        skizze: h.skizze().to_owned(),
+                        zeile: if h.vorhanden() {
+                            String::new()
+                        } else {
+                            format!("{} {} {}", h.bedingung(), h.erster(), h.zweiter())
+                        },
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let ueberzaehlig = self.ueberzaehlig(voll, geloest.map(|(l, _)| l))?;
         self.merke_ausschnitt(voll);
         let ungenutzte_zusatzbloecke = self.ungenutzte(voll);
@@ -1275,6 +1291,7 @@ impl<'g> Uebersetzer<'g> {
             unbestimmt: Vec::new(),
             laeufe,
             einfluss_offen,
+            abtasthinweise,
         })
     }
 
