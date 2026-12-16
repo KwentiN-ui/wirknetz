@@ -2297,6 +2297,8 @@ pub struct Abtastung<E: Ebene = Modellebene> {
     /// der Skizze, mit der Koordinate des Eckpunkts als Größe, wenn die Grenze ein Punkt ist
     /// (der Lösung entnehmbar; Scheitel von Kreisen haben keine).
     grenzen: Vec<(f64, Option<GroesseId<E>>)>,
+    /// Namen der Punkte zu `grenzen` (gleiche Reihenfolge), wo die Grenze ein Punkt ist.
+    grenznamen: Vec<Option<String>>,
     /// Eckpunkte, die in der Zeichnung auf einer Grenze lagen und darum in ihr aufgingen.
     zusammenfaelle: Vec<Zusammenfall<E>>,
 }
@@ -2364,6 +2366,7 @@ impl<E: Ebene> Abtastung<E> {
                 .into_iter()
                 .map(|(x, g)| (x, g.map(GroesseId::auf)))
                 .collect(),
+            grenznamen: self.grenznamen,
             zusammenfaelle: self
                 .zusammenfaelle
                 .into_iter()
@@ -2414,6 +2417,11 @@ impl<E: Ebene> Abtastung<E> {
     }
     /// Die Abschnittsgrenzen: gezeichnete Stelle und, bei Eckpunkten, deren Koordinate als
     /// Größe.
+    #[must_use]
+    pub fn grenznamen(&self) -> &[Option<String>] {
+        &self.grenznamen
+    }
+    /// Die Grenzen der Abschnitte (siehe `grenznamen` für die Punkte).
     #[must_use]
     pub fn grenzen(&self) -> &[(f64, Option<GroesseId<E>>)] {
         &self.grenzen

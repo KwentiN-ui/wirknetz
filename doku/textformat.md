@@ -1075,6 +1075,10 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   (the two ends of a shoulder) count as one section boundary. If a dimension pulls them apart
   after solving, the answer carries a hint naming both points: the section between them is
   missing. Pin them with `vertical B C` (`horizontal B C` for `cut_x`) and the hint is gone.
+- **Order of the corners.** The sections of a sketch hold only while its corners stay in the
+  drawn order along the run axis. If a dimension moves one corner past the next, the
+  calculation fails with a message naming both points (`range` and `optimize` treat it like
+  any failed calculation).
 - A complete example is [`modelle/welle.wn`](../modelle/welle.wn): stepped shaft on two
   bearings with a point load; the deflection, the bearing slope, a sought shoulder radius and
   a `range` over a length of the sketch.
