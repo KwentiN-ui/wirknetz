@@ -1144,15 +1144,6 @@ pub enum FormelFehler {
         /// Ob die Funktion eine Stelle verlangt.
         mit_stelle: bool,
     },
-    /// Eine Abtastfunktion mit einem Skizzenplatz als Skizze hat eine Laufgröße als Stelle.
-    PlatzMitLaufgroesse {
-        /// Stelle der öffnenden Klammer.
-        stelle: usize,
-        /// Die Funktion.
-        funktion: String,
-        /// Der Skizzenplatz.
-        platz: String,
-    },
 }
 
 impl FormelFehler {
@@ -1179,7 +1170,6 @@ impl FormelFehler {
             | Self::GrenzeFehlt { stelle }
             | Self::OhneBezugspunkt { stelle, .. }
             | Self::AbtastargumenteFalsch { stelle, .. }
-            | Self::PlatzMitLaufgroesse { stelle, .. }
             | Self::EinheitImWert { stelle } => *stelle,
         }
     }
@@ -1215,7 +1205,6 @@ impl FormelFehler {
             | Self::GrenzeFehlt { stelle }
             | Self::OhneBezugspunkt { stelle, .. }
             | Self::AbtastargumenteFalsch { stelle, .. }
-            | Self::PlatzMitLaufgroesse { stelle, .. }
             | Self::EinheitImWert { stelle } => *stelle = neu(*stelle),
         }
         self
@@ -1361,13 +1350,6 @@ impl fmt::Display for FormelFehler {
                 f,
                 "{funktion} nimmt keine Stelle und keinen Punkt, nur die Skizze: {funktion}(Skizze)",
                 "{funktion} takes no place and no point, only the sketch: {funktion}(sketch)"
-            ),
-            Self::PlatzMitLaufgroesse {
-                funktion, platz, ..
-            } => schreibe!(
-                f,
-                "{funktion}({platz}, …): mit einem Skizzenplatz als erstem Argument ist eine Laufgröße als Stelle noch nicht möglich; eine Zahl als Stelle geht, z. B. {funktion}({platz}, 20[mm])",
-                "{funktion}({platz}, …): with a sketch place as first argument a domain as the place is not possible yet; a number as the place works, e.g. {funktion}({platz}, 20[mm])"
             ),
             Self::EinheitImWert { .. } => schreibe!(
                 f,

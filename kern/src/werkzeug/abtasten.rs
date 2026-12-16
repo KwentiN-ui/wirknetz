@@ -345,8 +345,12 @@ impl Ast {
                 let m = punkt(mitte)?;
                 let r2 = betrag_quadrat(&differenz(&punkt(rand)?, &m));
                 let dx = x.clone().minus(komp(&m, l).clone());
-                // Ein Rest knapp unter null (Rundung am Scheitel) zählt als null.
-                let h = r2.minus(dx.quadrat()).max(T::zahl(0.0)).wurzel();
+                // Ein Rest knapp unter null (Rundung am Scheitel, ein Gebietsende einen Rundungsfehler
+                // hinter dem Kreis) zählt als null. Die Untergrenze ist knapp über null statt null,
+                // weil die Wurzel aus null keine endliche Ableitung hat: Dort ist die Ableitung des
+                // Maximums null, und das Produkt bliebe sonst `0 · ∞`.
+                let untergrenze = r2.clone().mal_zahl(KLEINSTER_ANTEIL);
+                let h = r2.minus(dx.quadrat()).max(untergrenze).wurzel();
                 Some(if oben {
                     komp(&m, q).clone().plus(h)
                 } else {
@@ -383,7 +387,15 @@ pub(crate) struct Zerlegung {
     /// zum Ende eines Kreisastes mit senkrechter Tangente hin geometrisch dichter, weil dort
     /// die Wurzel der Höhe die Genauigkeit des Verlaufs sonst begrenzt.
     pub(crate) teilung: Vec<Vec<f64>>,
+    /// Randpunkte, die in der Zeichnung mit einer Grenze zusammenfielen und darum in ihr
+    /// aufgingen: `(Grenze, aufgegangener Punkt)`, Grenze als Randpunkt. Nach dem Lösen können
+    /// beide auseinanderliegen ([`crate::Abtastung::zusammenfaelle`]).
+    pub(crate) zusammen: Vec<(Randpunkt, Randpunkt)>,
 }
+
+/// Untergrenze des Radikanden `r² − dx²` eines Kreisastes als Anteil von `r²`: Die Höhe am
+/// Scheitel wird `1e-20 · r` statt null.
+const KLEINSTER_ANTEIL: f64 = 1e-40;
 
 /// Stufen der Verdichtung zum Ende eines Kreisastes mit senkrechter Tangente.
 const VERDICHTUNG: i32 = 24;
@@ -413,12 +425,16 @@ pub(crate) fn zerlege(
         .collect();
     kandidaten.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut grenzen: Vec<(f64, Randpunkt)> = Vec::new();
+    let mut zusammen: Vec<(Randpunkt, Randpunkt)> = Vec::new();
     for (x, r) in kandidaten {
         match grenzen.last_mut() {
             Some((letzte, rand)) if (x - *letzte).abs() <= eps => {
                 // Ein Eckpunkt ist die einfachere Formel als der Scheitel eines Kreises.
                 if matches!(r, Randpunkt::Punkt(_)) && !matches!(rand, Randpunkt::Punkt(_)) {
+                    zusammen.push((r, *rand));
                     *rand = r;
+                } else {
+                    zusammen.push((*rand, r));
                 }
             }
             _ => grenzen.push((x, r)),
@@ -457,6 +473,7 @@ pub(crate) fn zerlege(
         grenzen: grenzen.into_iter().map(|(_, r)| r).collect(),
         abschnitte,
         teilung,
+        zusammen,
     })
 }
 

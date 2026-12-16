@@ -1068,8 +1068,14 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   `block I = revolve_inertia(Welle, z)`. The short form `quantity d(z) = 2*top(Welle, z)`
   works too.
 - **Sketch place.** With a sketch place (`sketch Profil` in a variant table) as the first
-  argument and a number as the place, the function is read per row like `area(Profil)`. A
-  domain quantity as the place is not possible yet there; the core says so in words.
+  argument, the function is read per row like `area(Profil)`, with a number or a domain
+  quantity as the place (`I(z) = revolve_inertia(Profil, z)` is a field per row). A question
+  that fixes the row (`known Form = Kreis`) needs only the dimensions of that row's sketch;
+  `range Form` solves every row.
+- **Points on the same station.** Two corners that lie on the same station in the drawing
+  (the two ends of a shoulder) count as one section boundary. If a dimension pulls them apart
+  after solving, the answer carries a hint naming both points: the section between them is
+  missing. Pin them with `vertical B C` (`horizontal B C` for `cut_x`) and the hint is gone.
 - **Polar: `ray(S, P, phi)`.** The distance from `P` to the contour in the direction `phi`
   (counter-clockwise from the `x` axis of the sketch, in `[rad]` or `[deg]`; a unit that is
   not an angle gets its own message). The ray hits the outermost contour: the value is the
