@@ -1066,9 +1066,6 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   towards that end). It is used like any field: `der(phi) = -M/(E*I)` with
   `block I = revolve_inertia(Welle, z)`. The short form `quantity d(z) = 2*top(Welle, z)`
   works too.
-- **Length of the domain.** Write the overall length as a dimension of the sketch
-  (`distance O G = L`) and let `domain z [m] 0..L` use the same quantity. `L = max_x(Welle)`
-  with a sought dimension at the same time is not solved yet.
 - A complete example is [`modelle/welle.wn`](../modelle/welle.wn): stepped shaft on two
   bearings with a point load; the deflection, the bearing slope, a sought shoulder radius and
   a `range` over a length of the sketch.

@@ -10,7 +10,8 @@ quantity r1 [m] 0.001..0.1   "Radius der Zapfen"
 quantity r2 [m] 0.001..0.1   "Radius des Bunds"
 quantity l1 [m] 0..          "Länge des linken Zapfens"
 quantity l2 [m] 0..          "Länge des Bunds"
-quantity L  [m] 0..          "Gesamtlänge"
+quantity l3 [m] 0..          "Länge des rechten Zapfens"
+quantity L  [m] 0.. = max_x(Welle) "Gesamtlänge"
 quantity E  [Pa] 0..         "Elastizitätsmodul"
 quantity F  [N] -1e7..1e7    "Einzellast"
 quantity a  [m] 0..          "Ort der Last"
@@ -59,7 +60,7 @@ sketch Welle [mm] "Kontur der Welle über der Drehachse"
     distance B C = r2 - r1
     distance C D = l2
     distance D E = r2 - r1
-    distance O G = L
+    distance E F = l3
     on LA, O G
     on LB, O G
     on K, O G
@@ -83,17 +84,17 @@ block Durchbiegung:   f = w(Welle.K.x)
 block Neigung links:  phi_A = phi(0[m])
 
 question Durchbiegung "Wie weit biegt sich die Welle an der Last?"
-    known r1 = 15[mm], r2 = 20[mm], l1 = 40[mm], l2 = 80[mm], L = 160[mm], E = 210[GPa], F = 1[kN], a = 80[mm], b = 20[mm]
+    known r1 = 15[mm], r2 = 20[mm], l1 = 40[mm], l2 = 80[mm], l3 = 40[mm], E = 210[GPa], F = 1[kN], a = 80[mm], b = 20[mm]
     find f, phi_A, w, d
 end
 
 question Bundradius "Welcher Bundradius gibt 2 µm Durchbiegung?"
-    known r1 = 15[mm], l1 = 40[mm], l2 = 80[mm], L = 160[mm], E = 210[GPa], F = 1[kN], a = 80[mm], b = 20[mm], f = 2[um]
+    known r1 = 15[mm], l1 = 40[mm], l2 = 80[mm], l3 = 40[mm], E = 210[GPa], F = 1[kN], a = 80[mm], b = 20[mm], f = 2[um]
     find r2
 end
 
 question Absatzlage "Wie wirkt sich die Lage des Bunds auf die Durchbiegung aus?"
-    known r1 = 15[mm], r2 = 20[mm], l2 = 80[mm], L = 160[mm], E = 210[GPa], F = 1[kN], a = 80[mm], b = 20[mm]
+    known r1 = 15[mm], r2 = 20[mm], l2 = 80[mm], l3 = 40[mm], E = 210[GPa], F = 1[kN], a = 80[mm], b = 20[mm]
     find f
     range l1 = 10..70[mm]
 end
