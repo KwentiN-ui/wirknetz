@@ -1,155 +1,190 @@
 # wirknetz
 
-**wirknetz** ist ein Werkzeug für die Auslegung technischer Systeme im Maschinenbau. Es soll
-ein Gefühl dafür geben, wie in einem verzweigten Modell Ursache und Wirkung zusammenhängen:
-Welche Größe treibt das Ergebnis, welcher Nachweis wird knapp, was passiert, wenn ich hier
-etwas ändere? Die Physik ist kompliziert genug, also soll das Werkzeug dabei nicht im Weg stehen.
+**wirknetz** is a tool for designing technical systems in mechanical engineering. It aims to
+give you a feel for how cause and effect connect in a branching model: which quantity drives
+the result, which check is becoming critical, what happens if I change this here? The physics
+is complicated enough, so the tool should never get in the way.
 
-![Eine Frage an das Modell einer zweistufigen Getriebekette: links die Frage mit Schiebern, in der Mitte Ergebnis, Nachweis und das Bild des Modells mit Werten, rechts der Einfluss jedes Eingangs auf die gesuchte Größe](doku/bilder/01_frage_mit_bild.png)
-
-## Die Idee
-
-Ein **Modell** besteht aus **Größen** (Kraft, Durchmesser, Spannung …) und **Blöcken**, die
-beschreiben, wie diese Größen zusammenhängen. Die Blöcke sind **ungerichtet**: `sig = F/A`
-legt nicht fest, was Eingang und was Ergebnis ist.
-
-Das legt erst eine **Frage** fest. Sie sagt, welche Größen bekannt sind und welche gesucht.
-Dieselbe Gleichung dient so zum Nachrechnen (Spannung aus Kraft und Querschnitt), zum
-Auslegen (Querschnitt aus Kraft und zulässiger Spannung) und zum Rückwärtsrechnen im Betrieb
-(Kraft aus gemessener Dehnung). wirknetz sucht sich den Teil des Modells heraus, von dem die
-Antwort abhängt, und rechnet nur diesen. Deshalb bleibt auch ein sehr großes Modell schnell.
-
-Die **Antwort** besteht nicht nur aus Zahlen. Sie zeigt auch:
-
-- **Einfluss**: wie stark jede gesuchte Größe auf jeden Eingang reagiert, als lokaler
-  Exponent (1 % mehr Eingang gibt so viel % mehr oder weniger Ergebnis),
-- **Nachweise**: die Auslastung jeder Ungleichung, und was maßgebend ist,
-- **Rechengang**: wie die Zahl entsteht, Block für Block mit eingesetzten Werten,
-- **Verlauf**: wie sich eine Größe über einer anderen ändert, mit den Grenzen der Nachweise,
-- **Bestes**: einen Vorschlag der Optimierung für ein Ziel unter allen Nachweisen,
-- **Streuung**: wie weit das Ergebnis schwankt, wenn Eingänge unsicher sind, und wo im
-  Bereich einer Größe ein Nachweis am knappsten wird.
-
-Modelle lassen sich aus wiederverwendbaren **Bausteinen** zusammensetzen, die als Teile mit
-Anschlüssen in andere Modelle eingesetzt werden, ähnlich wie bei Modelica. Kataloge
-(Normteile, Werkstoffe), Tabellen, Kennlinien und Fallunterscheidungen gehören zum Format.
-Auch eine frühe Auslegung ist möglich, bevor es Formeln gibt: Mit „hängt ab von“ und
-„wächst mit“ zeigt wirknetz schon Tendenzen.
+![A question asked of a two-stage gear train model: on the left the question with sliders, in the middle result, checks and the picture of the model with values, on the right the influence of every input on the quantity sought](doku/bilder/01_frage_mit_bild.png)
 
 > [!NOTE]
-> wirknetz ist ein Prototyp in aktiver Entwicklung. Textformat und Oberfläche ändern sich
-> noch. Die Beispielmodelle sind Spielzeugmodelle, mit denen die Methode erprobt wird. Sie
-> sind keine Berechnung nach Norm.
+> The documentation in `doku/` is currently written in German. The app itself and the error
+> messages of the core are bilingual (German/English), and the text format uses English
+> keywords only.
 
-## Ein Modell im Text
+## The idea
 
-Ein Modell ist eine Textdatei `.wn`. Die Schlüsselwörter sind englisch, Namen und Beschreibungen frei:
+A **model** consists of **quantities** (force, diameter, stress, ...) and **blocks** that
+describe how these quantities relate. Blocks are **undirected**: `sig = F/A` does not say
+which side is input and which is output.
+
+That is decided by a **question**. It states which quantities are known and which are sought.
+The same equation therefore serves to check a design (stress from force and area), to size it
+(area from force and allowable stress) and to work backwards in operation (force from measured
+strain). wirknetz picks out the part of the model the answer depends on and computes only that,
+so even a very large model stays fast.
+
+Units are part of the model: values carry units (`F = 20e3[N]`), dimensions are checked, and
+mismatches are reported instead of silently computed.
+
+The **answer** is more than numbers. It also shows:
+
+- **Influence**: how strongly each sought quantity reacts to each input, as a local exponent
+  (1 % more input gives so many % more or less result),
+- **Checks**: the utilisation of every inequality, and which one governs,
+- **Derivation**: how the number comes about, block by block with the values substituted,
+- **Curves**: how a quantity changes over another, with the limits of the checks,
+- **Best**: a suggestion from optimisation for a goal under all checks,
+- **Scatter**: how far the result varies when inputs are uncertain, and where within a range of
+  a quantity a check becomes tightest.
+
+Further building blocks of the format:
+
+- **Components** (reusable, nestable, with ports and symbols, similar to Modelica) that are
+  placed as parts into other models, plus your own libraries of them.
+- **Fields over space and time**: ordinary differential equations as initial value problems
+  over time (`der(x) = ...`) and boundary value problems over a coordinate (for example a
+  beam: deflection, slope, moment, shear), with adaptive meshes, integrals, and influence and
+  scatter bands around the curves.
+- **Sketches and tools**: 2D sketches with constraints (points, lines, arcs, dimensions) whose
+  results (area, moments of inertia, centroid, ...) feed into formulas. Tools share one
+  extensible frame.
+- **Variant tables**, catalogues and curves for discrete choices (materials, standard parts,
+  bearings), also as axes of a question.
+- **Multi-line blocks** that group related equations, boundary conditions and checks under one
+  name.
+- **Early design without formulas**: with "depends on" and "grows with", wirknetz already shows
+  tendencies before any formula exists.
+
+> [!NOTE]
+> wirknetz is a prototype under active development. Text format and user interface are still
+> changing. The example models are toy models used to try out the method. They are not
+> calculations according to any standard.
+
+## A model in text
+
+A model is a text file `.wn`. Keywords are English; names and descriptions are free:
 
 ```text
-# Zugstab: Durchmesser so wählen, dass die Spannung hält.
-quantity F        [N]                 "Last"
-quantity d        [m]    0.001..0.1   "Durchmesser"
-quantity A        [m^2]               "Querschnittsfläche"
-quantity sig      [Pa]                "Spannung"
-quantity sig_zul  [Pa]                "Zulässige Spannung"
+# Tension rod: choose the diameter so that the stress holds.
+quantity F        [N]                 "Load"
+quantity d        [m]    0.001..0.1   "Diameter"
+quantity A        [m^2]               "Cross-section area"
+quantity sig      [Pa]                "Stress"
+quantity sig_zul  [Pa]                "Allowable stress"
 
-block Querschnitt:       A = pi*d^2/4
-block Spannung:          sig = F/A
-block Nachweis Spannung: sig <= sig_zul
+block Area:         A = pi*d^2/4
+block Stress:       sig = F/A
+block Check stress: sig <= sig_zul
 
-point Beispiel: F = 1000[N], d = 10[mm], sig_zul = 200[MPa]
+point Example: F = 1000[N], d = 10[mm], sig_zul = 200[MPa]
 
-question Auslegung "Durchmesser für die Last bei gewählter Spannung"
+question Design "Diameter for the load at a chosen stress"
     known     F = 1000[N], sig = 150[MPa], sig_zul = 200[MPa]
     fixed     F
     uncertain sig_zul = 180..220[MPa]
     find      d
-    checks    Nachweis Spannung
-    start     Beispiel
+    checks    Check stress
+    start     Example
 end
 ```
 
-Mehr dazu in [doku/textformat.md](doku/textformat.md). Die App schreibt dasselbe
-Format: Was im Bild gebaut wird, steht danach als lesbarer Text in der Datei, und eine Datei,
-die im Editor geändert wird, erscheint sofort im Bild.
+More in [doku/textformat.md](doku/textformat.md). The app writes the same format: what is built
+in the picture afterwards stands as readable text in the file, and a file changed in an editor
+appears in the picture immediately.
 
-## Bilder
+## Screenshots
 
 | | |
 | --- | --- |
-| ![Bauen im Bild: Teile mit Anschlüssen und Größen einer Getriebekette](doku/bilder/02_bauen_ebene.png) | ![Der Text der Datei im Editor](doku/bilder/03_code.png) |
-| **Bauen im Bild**: Größen, Blöcke und Teile mit Anschlüssen | **Code**: derselbe Stand als Text, mit Vorschlägen und Kurzreferenz |
-| ![Punkte als Tabelle](doku/bilder/04_punkte.png) | ![Vorschlag der Optimierung](doku/bilder/05_bestes.png) |
-| **Punkte und Kataloge** als Tabelle bearbeiten | **Bestes**: Vorschlag unter allen Nachweisen |
-| ![Frage über einen Bereich mit Streuung](doku/bilder/06_bereich_und_streuung.png) | ![Verläufe über den Ort eines Balkens mit Band](doku/bilder/07_verlauf_ueber_x.png) |
-| **Bereich und Streuung**: die schlechteste Stelle eines Nachweises | **Verläufe über x**: Biegelinie eines Balkens mit Band der unsicheren Eingänge |
+| ![Building in the picture: parts with ports and quantities of a gear train](doku/bilder/02_bauen_ebene.png) | ![The text of the file in the editor](doku/bilder/03_code.png) |
+| **Building in the picture**: quantities, blocks and parts with ports | **Code**: the same state as text, with suggestions and a quick reference |
+| ![Points as a table](doku/bilder/04_punkte.png) | ![Optimisation suggestion](doku/bilder/05_bestes.png) |
+| **Points and catalogues** edited as tables | **Best**: a suggestion under all checks |
+| ![A question over a range with scatter](doku/bilder/06_bereich_und_streuung.png) | ![Curves over the position along a beam with a band](doku/bilder/07_verlauf_ueber_x.png) |
+| **Range and scatter**: the worst place of a check | **Curves over x**: deflection of a beam with the band of the uncertain inputs |
+| ![A variant table](doku/bilder/08_variantentabelle.png) | |
+| **Variant tables**: discrete choices as rows | |
 
-## Installieren
+## Installing
 
-wirknetz ist eine Desktop-App für Windows und Linux. Unter
-[Releases](https://github.com/KwentiN-ui/wirknetz/releases) liegen je Version:
+wirknetz is a desktop app for Windows and Linux. Each version is available under
+[Releases](https://github.com/KwentiN-ui/wirknetz/releases):
 
-- **Windows**: `Wirknetz_<Version>_x64.msi` installieren. Der Installer ist nicht
-  signiert; Windows warnt beim ersten Start (SmartScreen: „Weitere Informationen“ →
-  „Trotzdem ausführen“). Danach öffnet ein Doppelklick auf eine `.wn`-Datei wirknetz.
-- **Linux**: `wirknetz_<Version>_x86_64.AppImage` ausführbar machen (`chmod +x`) und starten.
-  Mit AppImageLauncher eingebunden, öffnet sie auch `.wn`-Dateien.
-- **Portabel**: `wirknetz-<Version>-windows-x86_64.zip` bzw. `…-linux-x86_64.tar.gz`
-  entpacken; darin liegen das Programm `wirknetz`, die Beispielmodelle `modelle/`, LICENSE
-  und README. Unter Linux braucht das Programm WebKitGTK 4.1 und GTK 3 (unter Debian/Ubuntu
-  `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`), die AppImage bringt sie mit.
+- **Windows**: install `Wirknetz_<version>_x64.msi`. The installer is not signed; Windows warns
+  on first start (SmartScreen: "More info" -> "Run anyway"). Afterwards a double click on a
+  `.wn` file opens wirknetz.
+- **Linux**: make `wirknetz_<version>_x86_64.AppImage` executable (`chmod +x`) and run it. With
+  AppImageLauncher it also opens `.wn` files.
+- **Portable**: unpack `wirknetz-<version>-windows-x86_64.zip` or `...-linux-x86_64.tar.gz`; it
+  contains the program `wirknetz`, the example models in `modelle/`, LICENSE and README. On
+  Linux the program needs WebKitGTK 4.1 and GTK 3 (on Debian/Ubuntu
+  `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`); the AppImage bundles them.
 
-**Aus den Quellen** mit [`rustup`](https://rustup.rs) (die Toolchain aus
-`rust-toolchain.toml` holt Cargo beim ersten Aufruf selbst). Unter Linux zuerst
-`sudo apt install libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev`, unter Windows ist nichts
-nötig (WebView2 gehört zu Windows 10 und 11):
+**From source** with [`rustup`](https://rustup.rs) (Cargo fetches the toolchain from
+`rust-toolchain.toml` on first use). On Linux first run
+`sudo apt install libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev`; on Windows nothing is needed
+(WebView2 ships with Windows 10 and 11):
 
 ```sh
 cargo run -p app --release -- modelle
 ```
 
-## Projekte
+## Projects
 
-Ein Projekt ist ein **Ordner mit `.wn`-Dateien** (auch in Unterordnern, Bibliotheken mit
-Bausteinen eingeschlossen). wirknetz öffnet ihn, liest alle Dateien und schreibt jede
-Änderung sofort als Text zurück. Ändert sich eine Datei von außen, etwa durch `git pull`
-oder einen anderen Editor, übernimmt die App den neuen Stand. So lassen sich Projekte
-einfach mit **git** versionieren, vergleichen und zusammenführen: Es gibt keine Datenbank
-und keine Binärdateien.
+A project is a **folder of `.wn` files** (also in subfolders, libraries of components
+included). wirknetz opens it, reads all files and writes every change back immediately as
+text. If a file changes from outside, for example through `git pull` or another editor, the app
+picks up the new state. Projects are therefore easy to version, diff and merge with **git**:
+there is no database and there are no binary files.
 
 ```text
-wirknetz                    # zuletzt geöffneter Ordner, sonst die Startseite
-wirknetz pfad/zum/projekt   # diesen Ordner öffnen
-wirknetz pfad/modell.wn     # den Ordner der Datei öffnen, die Datei vorn
+wirknetz                    # last opened folder, otherwise the start page
+wirknetz path/to/project    # open this folder
+wirknetz path/model.wn      # open the folder of the file, with the file in front
 ```
 
-Die Startseite nennt die zuletzt geöffneten Ordner. Sprache (Deutsch/Englisch), diese Liste
-sowie Größe und Lage des Fensters stehen in `einstellungen.txt` im Konfigurationsverzeichnis
-(`~/.config/wirknetz/`, unter Windows `%APPDATA%\wirknetz\`).
+The start page lists recently opened folders. Language (German/English), that list, and the
+size and position of the window are stored in `einstellungen.txt` in the configuration
+directory (`~/.config/wirknetz/`, on Windows `%APPDATA%\wirknetz\`).
 
-Wie man mit der App arbeitet, steht in [doku/bedienung.md](doku/bedienung.md).
+How to work with the app is described in [doku/bedienung.md](doku/bedienung.md) (German).
 
-## Aufbau
+A bundled standard library (`bibliothek/`: translation, heat conduction, DC circuits, time)
+provides ready-made components, and `modelle/` contains example models.
 
-| Crate | Aufgabe |
+## Architecture
+
+wirknetz is a Rust workspace; the desktop app is the only user interface (built with
+[Dioxus](https://dioxuslabs.com), calling the core directly, no server and no network).
+
+| Crate | Purpose |
 | --- | --- |
-| `kern` | Rechenkern: Formeln, Modell, Textformat, Strukturanalyse, Rechnen, Antwort, Optimierung. Keine Ein- und Ausgabe. |
-| `einheit` | Einheiten lesen, Dimension, Umrechnung. Ohne Kern. |
-| `sprache` | Texte für Menschen in Deutsch und Englisch (`t!(de, en)`). |
-| `protokoll` | Datentypen zwischen App und Dienst, ohne Kern. |
-| `dienst` | Hält die Dateien eines Projekts, übersetzt Protokoll in Kern-Aufrufe und zurück, rechnet die Lage des Bilds. |
-| `platte` | Der Projektordner auf der Platte: lesen, über eine Zwischendatei schreiben, beobachten. |
-| `app` | Die Desktop-App (Dioxus), Programm `wirknetz`. Ruft `dienst` direkt auf, ohne Netz. |
+| `kern` | Computation core: formulas, model, text format, structure analysis, solving, answer, optimisation. No I/O. |
+| `einheit` | Reading units, dimensions, conversion. Independent of the core. |
+| `sprache` | Texts for humans in German and English (`t!(de, en)`). |
+| `protokoll` | Data types between app and service, independent of the core. |
+| `dienst` | Holds the files of a project, translates protocol into core calls and back, computes the layout of the picture. |
+| `platte` | The project folder on disk: read, write via a temporary file, watch. |
+| `app` | The desktop app (Dioxus), program `wirknetz`. Calls `dienst` directly. |
 
-Weiteres im Verzeichnis `doku/`:
+More in `doku/` (German):
 
-- [doku/textformat.md](doku/textformat.md): das Textformat `.wn`
-- [doku/bedienung.md](doku/bedienung.md): die App
-- [doku/entwickeln.md](doku/entwickeln.md): Regeln im Code, Tests, CI, Installer und Release
+- [doku/textformat.md](doku/textformat.md): the text format `.wn`
+- [doku/bedienung.md](doku/bedienung.md): the app
+- [doku/entwickeln.md](doku/entwickeln.md): rules in the code, tests, CI, installer and release
 
-## Lizenz
+## Contributing and releases
 
-wirknetz steht unter der [GNU Affero General Public License, Version 3](LICENSE)
-(`AGPL-3.0-only`). Wer eine veränderte Fassung weitergibt oder anderen über ein Netz zur
-Nutzung anbietet, muss ihnen den Quelltext dieser Fassung unter derselben Lizenz zugänglich
-machen.
+Before every push, `cargo build`, `cargo clippy --all-targets` and `cargo fmt --all --check`
+must pass for the whole workspace (see [doku/entwickeln.md](doku/entwickeln.md)). CI uses path
+filters to run only what a change affects. Releases are triggered manually through the
+**Release** GitHub Actions workflow (version bump patch/minor/major, Linux and Windows builds,
+MSI and AppImage installers, tag and GitHub release).
+
+## License
+
+wirknetz is licensed under the [GNU Affero General Public License, version 3](LICENSE)
+(`AGPL-3.0-only`). Anyone who distributes a modified version or offers it to others for use
+over a network must make the source code of that version available to them under the same
+license.
