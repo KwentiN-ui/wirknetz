@@ -133,3 +133,127 @@ fn eingaben_von_formelzellen_kommen_je_spalte_an_ihrer_zeile_an() {
         assert!((y - spaltenzeile_dy(0)).abs() < 1e-6, "{y}");
     }
 }
+
+/// Der Skizzenplatz `Profil` der Tabelle `Form` hat eine Zeile im Knoten; die Linien der
+/// Größen mit `area(Profil)` und zu den drei Skizzen beginnen dort.
+#[test]
+fn skizzenplatz_hat_eine_zeile_und_seine_linien_beginnen_dort() {
+    const KRAGARM: &str = include_str!("../../modelle/kragarm_formen.wn");
+    let l = lage(KRAGARM);
+    let (nr, t) = l
+        .knoten
+        .iter()
+        .enumerate()
+        .find(
+            |(_, k)| matches!(&k.element, Ebenenelement::Auswahl(a) if a.name.als_str() == "Form"),
+        )
+        .unwrap();
+    let Ebenenelement::Auswahl(a) = &t.element else {
+        panic!("keine Auswahl")
+    };
+    assert_eq!(a.weitere.len(), 1, "{:?}", a.weitere);
+    assert_eq!(a.weitere[0].name, "Profil");
+    let an_form: Vec<f64> = l
+        .verbindungen
+        .iter()
+        .filter(|v| v.a.stelle() == nr || v.b.stelle() == nr)
+        .map(|v| {
+            let p = if v.a.stelle() == nr {
+                v.weg.first()
+            } else {
+                v.weg.last()
+            }
+            .unwrap();
+            p.y - t.kasten.y
+        })
+        .collect();
+    // Zwei Größen mit area/inertia und drei Skizzen.
+    assert!(an_form.len() >= 5, "{an_form:?}");
+    for y in an_form {
+        assert!((y - spaltenzeile_dy(0)).abs() < 1e-6, "{y}");
+    }
+}
+
+/// Eine Tabelle als Spalte einer anderen: Die äußere hat für jede innere eine Zeile, die
+/// Linie dorthin beginnt an ihr.
+#[test]
+fn innere_tabellen_haben_je_eine_zeile() {
+    let text = "quantity F [N] 0..\n\
+        variants Werkstoff: Re [MPa] 0..\n    S235: 235\n    S355: 355\n\
+        variants Form: A [mm^2] 0..\n    Rohr: 10[mm]*t\n    Platte: 20[mm]*t\n\
+        variants Ausführung: Form, Werkstoff, t [mm] 0..\n    leicht: Rohr, S355, 2\n    schwer: Platte, S235, 10\n\
+        block Last: F = Re*A\n";
+    let l = lage(text);
+    let (nr, t) = l
+        .knoten
+        .iter()
+        .enumerate()
+        .find(|(_, k)| matches!(&k.element, Ebenenelement::Auswahl(a) if a.name.als_str() == "Ausführung"))
+        .unwrap();
+    let Ebenenelement::Auswahl(a) = &t.element else {
+        panic!("keine Auswahl")
+    };
+    let namen: Vec<&str> = a.weitere.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(namen, ["Form", "Werkstoff"]);
+    // Spalte t ist Zeile 0, dann Form (1) und Werkstoff (2).
+    let mut zeilen: Vec<f64> = l
+        .verbindungen
+        .iter()
+        .filter(|v| v.a.stelle() == nr && matches!(v.art, Verbindungsart::Wahl))
+        .map(|v| v.weg.first().unwrap().y - t.kasten.y)
+        .collect();
+    zeilen.sort_by(f64::total_cmp);
+    assert_eq!(zeilen.len(), 2, "{zeilen:?}");
+    assert!((zeilen[0] - spaltenzeile_dy(1)).abs() < 1e-6, "{zeilen:?}");
+    assert!((zeilen[1] - spaltenzeile_dy(2)).abs() < 1e-6, "{zeilen:?}");
+}
+
+/// Im Bild einer Frage trägt der Skizzenplatz die Skizze, die die gewählte Zeile wählt.
+#[test]
+fn im_bild_der_frage_steht_die_gewaehlte_skizze_am_platz() {
+    const KRAGARM: &str = include_str!("../../modelle/kragarm_formen.wn");
+    let b = Bestand::aus_quellen([(ModellName::neu("m"), Quelle::Text(KRAGARM.into()))]);
+    let frage = protokoll::Frage {
+        modell: ModellName::neu("m"),
+        groessen: vec![],
+        nachweise: vec![],
+        start: None,
+        zusatz: vec![],
+        wahlen: vec![protokoll::Wahl {
+            auswahl: protokoll::AuswahlName::neu("Form"),
+            zeile: protokoll::ZeilenName::neu("Rohr"),
+        }],
+        bereiche: Vec::new(),
+        streuungen: Vec::new(),
+        konstanten: Vec::new(),
+        spanne: None,
+        achsen: Vec::new(),
+    };
+    let bild = b
+        .ebene(&EbenenAnfrage {
+            datei: DateiPfad::neu("m.wn").unwrap(),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: Some(frage),
+            um: None,
+            punkt: None,
+            eingeklappt: Vec::new(),
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(l) = bild.inhalt else {
+        panic!("keine Lage")
+    };
+    let a = l
+        .knoten
+        .iter()
+        .find_map(|k| match &k.element {
+            Ebenenelement::Auswahl(a) if a.name.als_str() == "Form" => Some(a),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        a.am_punkt.as_ref().map(protokoll::ZeilenName::als_str),
+        Some("Rohr")
+    );
+    assert_eq!(a.weitere[0].am_punkt.as_deref(), Some("Rohr"));
+}

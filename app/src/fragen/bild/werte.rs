@@ -394,6 +394,14 @@ fn spaltenrollen(
     ort: Option<&TeilPfad>,
     marken: &Marken,
 ) -> Option<Knotenwert> {
+    let wahl = Some((
+        a.am_punkt.clone(),
+        a.weitere
+            .iter()
+            .map(|w| w.am_punkt.clone())
+            .collect::<Vec<_>>(),
+    ))
+    .filter(|(z, w)| z.is_some() || w.iter().any(Option::is_some));
     let spalten: Vec<(usize, Rolle)> = a
         .katalog
         .iter()
@@ -403,8 +411,9 @@ fn spaltenrollen(
             marken.rollen.get(&n).map(|r| (c, r.clone()))
         })
         .collect();
-    (!spalten.is_empty()).then(|| Knotenwert {
+    (!spalten.is_empty() || wahl.is_some()).then(|| Knotenwert {
         spalten,
+        wahl,
         ..Knotenwert::default()
     })
 }

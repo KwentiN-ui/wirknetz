@@ -166,7 +166,66 @@ pub(crate) fn auswahl_info<E: Ebene>(modell: &Modell<E>, id: AuswahlId<E>) -> Op
         zeilen: Liste::aus(auswahl.zeilen().iter().map(ZeilenName::neu)),
         katalog,
         am_punkt: None,
+        weitere: zusatzspalten(modell, id)
+            .iter()
+            .map(|z| protokoll::Weitere {
+                name: z.name().to_owned(),
+                art: z.art(),
+                am_punkt: None,
+            })
+            .collect(),
     })
+}
+
+/// Eine Spalte einer Variantentabelle, die keine Größe ist.
+pub(crate) enum Zusatz<'a, E: Ebene> {
+    /// Ein Skizzenplatz.
+    Platz(&'a wirknetz_kern::Skizzenplatz<E>),
+    /// Eine innere Tabelle und ihr Name.
+    Kette(&'a wirknetz_kern::Kette<E>, String),
+}
+
+impl<E: Ebene> Zusatz<'_, E> {
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Platz(p) => p.name(),
+            Self::Kette(_, n) => n,
+        }
+    }
+
+    pub(crate) fn art(&self) -> protokoll::Weiterart {
+        match self {
+            Self::Platz(_) => protokoll::Weiterart::Skizzenplatz,
+            Self::Kette(..) => protokoll::Weiterart::Tabelle,
+        }
+    }
+}
+
+/// Die Spalten der Tabelle `id`, die keine Größen sind: erst die Skizzenplätze, dann die
+/// inneren Tabellen, je nach ihrer Stelle im Kopf.
+pub(crate) fn zusatzspalten<E: Ebene>(modell: &Modell<E>, id: AuswahlId<E>) -> Vec<Zusatz<'_, E>> {
+    let mut plaetze: Vec<_> = modell
+        .skizzenplaetze()
+        .iter()
+        .filter(|p| p.auswahl() == id)
+        .collect();
+    plaetze.sort_by_key(|p| p.stelle());
+    let mut ketten: Vec<_> = modell
+        .ketten()
+        .iter()
+        .filter(|k| k.aussen() == id)
+        .collect();
+    ketten.sort_by_key(|k| k.stelle());
+    plaetze
+        .into_iter()
+        .map(Zusatz::Platz)
+        .chain(ketten.into_iter().map(|k| {
+            let name = modell
+                .auswahl(k.innen())
+                .map_or_else(|| "?".to_owned(), |a| a.name().to_owned());
+            Zusatz::Kette(k, name)
+        }))
+        .collect()
 }
 
 /// Wertart im Protokoll.

@@ -92,8 +92,8 @@ pub use datei::{
 };
 pub use diskret::{
     AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,
-    Nachbarzeile, Nachgerechnet, Wahl, Wahlpruefung, Wertemenge, WirkungAnfrage, WirkungAntwort,
-    Wirkungsquelle,
+    Nachbarzeile, Nachgerechnet, Wahl, Wahlpruefung, Weiterart, Weitere, Wertemenge,
+    WirkungAnfrage, WirkungAntwort, Wirkungsquelle,
 };
 pub use ebene::{
     Abzweig, Abzweigart, Anschlussartbild, Artglied, BausteinEintrag, Bausteinwahl, Bauzustand,

@@ -1189,6 +1189,7 @@ mod tests {
                 zeilen: crate::Liste::aus(std::iter::empty()),
                 katalog: None,
                 am_punkt: None,
+                weitere: Vec::new(),
             }),
             Ebenenelement::Teil {
                 name: TeilName::neu("s1"),
