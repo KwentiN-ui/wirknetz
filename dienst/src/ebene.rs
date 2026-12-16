@@ -2361,14 +2361,22 @@ impl Bestand {
         let mut groessen: Vec<protokoll::GroesseInfo> = Vec::new();
         let mut gesehen = std::collections::HashSet::new();
         let oberste = Elemente::oberste(modell);
+        // Die Rolle für Verläufe kennen die obersten Größen (Ziele von „Verlauf abgreifen“).
         let alle = oberste
             .groessen
             .iter()
-            .filter_map(|g| modell.groesse(*g))
-            .chain(hier.iter().flat_map(|b| b.groessen().map(|(_, g)| g)));
-        for g in alle {
+            .filter_map(|id| Some((modell.groesse(*id)?, Some(*id))))
+            .chain(
+                hier.iter()
+                    .flat_map(|b| b.groessen().map(|(_, g)| (g, None))),
+            );
+        for (g, id) in alle {
             if gesehen.insert(g.name()) {
-                groessen.push(groesse_angaben(g, Herkunft::direkt(g.name())));
+                let mut info = groesse_angaben(g, Herkunft::direkt(g.name()));
+                if let Some(id) = id {
+                    info.lauf = crate::text::laufrolle(modell, id);
+                }
+                groessen.push(info);
             }
         }
         let fragen = if anfrage.unter.is_none() {

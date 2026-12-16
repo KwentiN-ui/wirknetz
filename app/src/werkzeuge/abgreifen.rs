@@ -323,20 +323,19 @@ fn Formular(
     let fenster = use_context::<Fensterzustand>();
     let mut richtung = use_signal(|| Richtung::Senkrecht);
     let was = use_signal(|| Was::KanteOben);
-    // Eine vorhandene Laufgröße (Index), oder `usize::MAX`: neu anlegen.
-    let mut lauf_wahl = use_signal(|| {
-        if laufgroessen.is_empty() {
-            usize::MAX
-        } else {
-            0
-        }
-    });
+    // Die gewählte Laufgröße; `None`: noch nicht gewählt (die erste vorhandene, sonst neu),
+    // `Some(None)`: neu anlegen.
+    let mut lauf_wahl: Signal<Option<Option<usize>>> = use_signal(|| None);
+    let lauf_index = match lauf_wahl() {
+        Some(w) => w.filter(|i| *i < laufgroessen.len()),
+        None => (!laufgroessen.is_empty()).then_some(0),
+    };
     let lauf_name = use_signal(|| "z".to_owned());
     let mut bezug = use_signal(String::new);
     let name = use_signal(|| Was::KanteOben.vorschlag().to_owned());
     let beschreibung = use_signal(String::new);
     let wahl = {
-        let neu = lauf_wahl() == usize::MAX;
+        let neu = lauf_index.is_none();
         Wahl {
             skizze: skizze.clone(),
             einheit: einheit.clone(),
@@ -345,7 +344,9 @@ fn Formular(
             lauf: if neu {
                 lauf_name().trim().to_owned()
             } else {
-                laufgroessen.get(lauf_wahl()).cloned().unwrap_or_default()
+                lauf_index
+                    .and_then(|i| laufgroessen.get(i).cloned())
+                    .unwrap_or_default()
             },
             lauf_neu: neu,
             bezug: Some(bezug()).filter(|b| !b.is_empty()),
@@ -425,12 +426,12 @@ fn Formular(
             label { {t!("Laufgröße", "Domain")}
                 select {
                     onchange: move |e: Event<FormData>| {
-                        lauf_wahl.set(e.value().parse().unwrap_or(usize::MAX));
+                        lauf_wahl.set(Some(e.value().parse().ok()));
                     },
                     for (i, l) in laufgroessen.iter().enumerate() {
-                        option { key: "{i}", value: "{i}", selected: lauf_wahl() == i, "{l}" }
+                        option { key: "{i}", value: "{i}", selected: lauf_index == Some(i), "{l}" }
                     }
-                    option { value: "neu", selected: lauf_wahl() == usize::MAX,
+                    option { value: "neu", selected: lauf_index.is_none(),
                         {t!("neu anlegen …", "create new …")} }
                 }
             }
@@ -471,9 +472,13 @@ fn Formular(
             }
             if !vorschau.is_empty() {
                 p { class: "leise", code { "{vorschau}" } }
-            } else if !name_ok || !lauf_ok {
+            } else if !lauf_ok {
                 p { class: "meldung fehler",
-                    {t!("Der Name ist vergeben oder kein Name.", "The name is taken or not a name.")}
+                    {t!("Die Laufgröße heißt wie eine vorhandene Größe oder ist kein Name.", "The domain name is taken or not a name.")}
+                }
+            } else if !name_ok {
+                p { class: "meldung fehler",
+                    {t!("Die Größe heißt wie eine vorhandene oder ist kein Name.", "The quantity name is taken or not a name.")}
                 }
             }
             div { class: "knoepfe",
