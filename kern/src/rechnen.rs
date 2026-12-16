@@ -2214,38 +2214,30 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .collect::<Result<_, _>>()?,
             );
         }
-        let mut schritte = 0;
-        let mut starts = Vec::with_capacity(frage.teile().len());
-        let mut anlaeufe = 0;
-        let mut geloest: HashSet<GroesseId> =
-            frage.bekannt_im_ausschnitt().iter().copied().collect();
-        for (nr, (teil, teil_zeilen)) in frage.teile().iter().zip(&zeilen).enumerate() {
-            let art = match &rechnung {
-                Some(r) if r.hat_teil(nr) => Teilart::Feld {
-                    rechnung: r,
-                    nr,
-                    geloest: &geloest,
-                },
-                _ => Teilart::Gewoehnlich(teil_zeilen),
-            };
-            let (s, start) = self.loese_teil(teil, &art)?;
-            schritte += s;
-            if let Start::Anlauf(n) = start {
-                anlaeufe += n;
+        let lage0 = self.lage_zeichen();
+        let werte0 = self.werte.clone();
+        let direkt = self.loese_teile(&zeilen, rechnung.as_ref()).and_then(|e| {
+            self.pruefe_werkzeuge()?;
+            Ok(e)
+        });
+        let gekippt = direkt.is_ok() && !self.lage_treu(&lage0);
+        let (schritte, starts, anlaeufe) = if direkt.is_ok() && !gekippt || lage0.is_empty() {
+            direkt?
+        } else {
+            // Eine Skizze bleibt auf dem gezeichneten Ast: Fortsetzung der Maße.
+            let rechnung_ref = rechnung.as_ref();
+            if let Some(e) = self.fortsetzung(&zeilen, rechnung_ref, &werte0, &lage0) {
+                e
+            } else {
+                // Die Fortsetzung findet den Ast nicht: das Ergebnis des direkten Wegs gilt,
+                // samt seiner Meldung.
+                self.werte.clone_from(&werte0);
+                self.loese_teile(&zeilen, rechnung_ref).and_then(|e| {
+                    self.pruefe_werkzeuge()?;
+                    Ok(e)
+                })?
             }
-            starts.push(start);
-            geloest.extend(teil.groessen());
-            // Stimmen die Abschnitte von `ray` nicht mehr, nicht erst den Verlaufslöser quälen.
-            self.pruefe_strahlen(Some(&geloest))?;
-        }
-        // Verläufe ohne Bedingung im Ausschnitt (nur algebraisch) rechnen für sich.
-        if let Some(r) = &rechnung {
-            let offen = r.offene_plaene(&self.gitter);
-            if !offen.is_empty() {
-                schritte += self.loese_feldteil(r, None, None, &offen, &geloest)?;
-            }
-        }
-        self.pruefe_werkzeuge()?;
+        };
         let empfindlichkeit = match &rechnung {
             Some(_) if self.ohne_einfluss => {
                 Empfindlichkeit::offen(frage, Einflussgrund::NichtVerlangt)
@@ -2291,6 +2283,209 @@ impl<'f, 'm> Ort<'f, 'm> {
             faelle,
             segmente,
         })
+    }
+
+    /// Löst alle Teile der Reihe nach vom jetzigen Stand aus. Liefert Schritte, Starts und
+    /// Anläufe.
+    fn loese_teile(
+        &mut self,
+        zeilen: &[Vec<Zeile>],
+        rechnung: Option<&std::sync::Arc<feldloeser::Feldrechnung>>,
+    ) -> Result<(usize, Vec<Start>, u32), RechenFehler> {
+        let frage = self.frage;
+        let mut schritte = 0;
+        let mut starts = Vec::with_capacity(frage.teile().len());
+        let mut anlaeufe = 0;
+        let mut geloest: HashSet<GroesseId> =
+            frage.bekannt_im_ausschnitt().iter().copied().collect();
+        for (nr, (teil, teil_zeilen)) in frage.teile().iter().zip(zeilen).enumerate() {
+            let art = match rechnung {
+                Some(r) if r.hat_teil(nr) => Teilart::Feld {
+                    rechnung: r,
+                    nr,
+                    geloest: &geloest,
+                },
+                _ => Teilart::Gewoehnlich(teil_zeilen),
+            };
+            let (s, start) = self.loese_teil(teil, &art)?;
+            schritte += s;
+            if let Start::Anlauf(n) = start {
+                anlaeufe += n;
+            }
+            starts.push(start);
+            geloest.extend(teil.groessen());
+            // Stimmen die Abschnitte von `ray` nicht mehr, nicht erst den Verlaufslöser quälen.
+            self.pruefe_strahlen(Some(&geloest))?;
+        }
+        // Verläufe ohne Bedingung im Ausschnitt (nur algebraisch) rechnen für sich.
+        if let Some(r) = rechnung {
+            let offen = r.offene_plaene(&self.gitter);
+            if !offen.is_empty() {
+                schritte += self.loese_feldteil(r, None, None, &offen, &geloest)?;
+            }
+        }
+        Ok((schritte, starts, anlaeufe))
+    }
+
+    /// Drehsinne der Bögen jeder Skizze mit Unbekannten im Ausschnitt am jetzigen Stand
+    /// (Eintrag, Drehsinne, ob die Lage frei von Umklapp-Befunden ist). Leer ohne ast-treue
+    /// Skizze.
+    fn lage_zeichen(&self) -> Vec<(usize, Vec<i8>, bool)> {
+        let modell = self.frage.modell();
+        let wert = |g: GroesseId| self.index.get(&g).and_then(|&i| self.werte.get(i)).copied();
+        modell
+            .werkzeuge()
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                e.groessen
+                    .iter()
+                    .any(|g| modell.groesse(*g).is_some_and(Groesse::ist_ast_treu))
+                    && e.groessen.iter().any(|g| self.index.contains_key(g))
+            })
+            .map(|(n, e)| {
+                (
+                    n,
+                    e.block.lagezeichen(e, &wert),
+                    e.block.pruefe_loesung(e, &wert).is_ok(),
+                )
+            })
+            .collect()
+    }
+
+    /// Ob die jetzige Lage dieselben Drehsinne hat wie `vorher` und nicht neu als umgeklappt
+    /// gilt.
+    fn lage_treu(&self, vorher: &[(usize, Vec<i8>, bool)]) -> bool {
+        let modell = self.frage.modell();
+        let wert = |g: GroesseId| self.index.get(&g).and_then(|&i| self.werte.get(i)).copied();
+        vorher.iter().all(|(n, sinne, frei)| {
+            let Some(e) = modell.werkzeuge().get(*n) else {
+                return true;
+            };
+            let jetzt = e.block.lagezeichen(e, &wert);
+            let gleich = sinne
+                .iter()
+                .zip(&jetzt)
+                .all(|(a, b)| *a == 0 || *b == 0 || a == b);
+            gleich && (!*frei || e.block.pruefe_loesung(e, &wert).is_ok())
+        })
+    }
+
+    /// Fortsetzung für eine ast-treue Skizze: Die bekannten Maße der Zeilen gehen vom Wert,
+    /// zu dem der Stand `werte0` die Zeilen erfüllt, in Schritten zum verlangten Wert. Jeder
+    /// Schritt löst alle Teile vom vorigen Stand aus und darf den Drehsinn keines Bogens
+    /// kippen. `None`, wenn es keinen solchen Weg gibt (der Stand ist dann unbestimmt).
+    fn fortsetzung(
+        &mut self,
+        zeilen: &[Vec<Zeile>],
+        rechnung: Option<&std::sync::Arc<feldloeser::Feldrechnung>>,
+        werte0: &[f64],
+        lage: &[(usize, Vec<i8>, bool)],
+    ) -> Option<(usize, Vec<Start>, u32)> {
+        let frage = self.frage;
+        let modell = frage.modell();
+        let mut stapel = Vec::new();
+        // Unbekannte des Ausschnitts (dichter Index) und die Zeilen der Skizzenteile.
+        let unbekannt: HashSet<usize> = frage
+            .teile()
+            .iter()
+            .flat_map(Teil::groessen)
+            .filter_map(|g| self.index.get(&g).copied())
+            .collect();
+        let innen: HashSet<GroesseId> = lage
+            .iter()
+            .filter_map(|(n, ..)| modell.werkzeuge().get(*n))
+            .flat_map(|e| e.groessen.iter().copied())
+            .collect();
+        let mut tool_zeilen: Vec<&Zeile> = Vec::new();
+        for (teil, teil_zeilen) in frage.teile().iter().zip(zeilen) {
+            if teil.groessen().any(|g| innen.contains(&g)) {
+                tool_zeilen.extend(teil_zeilen);
+            }
+        }
+        let mut knoepfe: Vec<usize> = tool_zeilen
+            .iter()
+            .flat_map(|z| z.groessen())
+            .filter(|k| !unbekannt.contains(k))
+            .collect();
+        knoepfe.sort_unstable();
+        knoepfe.dedup();
+        self.werte.clone_from(&werte0.to_vec());
+        // Werte der Maße, mit denen die Zeilen am Stand `werte0` erfüllt sind: Gauss-Newton
+        // über alle Maße zugleich (ein Maß steht oft in mehreren Zeilen, eine Zeile kann
+        // mehrere Maße haben, etwa `r2 - r1`); ein Hauch Rückbindung an den verlangten Wert
+        // hält Maße ohne eigene Zeile fest.
+        let ziele: Vec<f64> = knoepfe
+            .iter()
+            .map(|&k| self.werte.get(k).copied())
+            .collect::<Option<_>>()?;
+        let p = masse_am_start(&tool_zeilen, &knoepfe, werte0, &ziele)?;
+        let anfang: Vec<(usize, f64, f64)> = knoepfe
+            .iter()
+            .zip(&p)
+            .zip(&ziele)
+            .map(|((&k, &p0), &t)| {
+                (
+                    k,
+                    if (p0 - t).abs() <= 1e-9 * t.abs().max(1e-9) {
+                        t
+                    } else {
+                        p0
+                    },
+                    t,
+                )
+            })
+            .collect();
+        if anfang
+            .iter()
+            .all(|&(_, p0, t)| (p0 - t).abs() <= f64::EPSILON * t.abs())
+        {
+            return None;
+        }
+        let setze = |ort: &mut Self, anteil: f64| -> Option<()> {
+            for &(k, p0, t) in &anfang {
+                *ort.werte.get_mut(k)? = if anteil >= 1.0 {
+                    t
+                } else {
+                    p0 + (t - p0) * anteil
+                };
+            }
+            Some(())
+        };
+        // Am Stand `werte0` müssen die Zeilen mit den hergeleiteten Maßen erfüllt sein.
+        setze(self, 0.0)?;
+        let reste: Vec<Rest> = tool_zeilen
+            .iter()
+            .map(|z| z.rest(&self.werte, &mut stapel))
+            .collect::<Option<_>>()?;
+        if reste.iter().any(|r| r.wert.abs() > 1e-8) {
+            return None;
+        }
+        let mut anteil = 0.0_f64;
+        let mut schritt = 0.25_f64;
+        for _ in 0..400 {
+            let versuch = (anteil + schritt).min(1.0);
+            let stand = self.werte.clone();
+            setze(self, versuch)?;
+            let ok = self
+                .loese_teile(zeilen, rechnung)
+                .ok()
+                .filter(|_| self.lage_treu(lage));
+            if let Some(e) = ok {
+                anteil = versuch;
+                if anteil >= 1.0 {
+                    return self.pruefe_werkzeuge().ok().map(|()| e);
+                }
+                schritt = (schritt * 2.0).min(0.5);
+            } else {
+                self.werte = stand;
+                schritt *= 0.5;
+                if schritt < 1e-4 {
+                    return None;
+                }
+            }
+        }
+        None
     }
 
     /// `der(f)` eines Verlaufs mit Fällen (`top`, `ray`, `cases`): An der Grenze zweier Fälle
@@ -4133,6 +4328,80 @@ fn im_rauschen(reste: &[Rest]) -> bool {
 
 /// Zeilen, die kleiner als dieser Anteil der größten Matrixzahl sind, gelten als Rauschen.
 const RELATIV_ZEILE: f64 = 1e-13;
+
+/// Werte der Maße (`knoepfe`, dichter Index), mit denen die Zeilen am Stand `werte0` erfüllt
+/// sind: Gauss-Newton über alle Maße zugleich (ein Maß steht oft in mehreren Zeilen, eine
+/// Zeile kann mehrere Maße haben, etwa `r2 - r1`). Ein Hauch Rückbindung an den Wert in
+/// `werte0` hält Maße ohne eigene Zeile fest. `None`, wenn die Rechnung scheitert.
+fn masse_am_start(
+    zeilen: &[&Zeile],
+    knoepfe: &[usize],
+    werte0: &[f64],
+    start: &[f64],
+) -> Option<Vec<f64>> {
+    let mut stand = werte0.to_vec();
+    let mut stapel = Vec::new();
+    let mut masse = start.to_vec();
+    let mut rest_bei = |masse: &[f64]| -> Option<Vec<f64>> {
+        for (&k, &x) in knoepfe.iter().zip(masse) {
+            *stand.get_mut(k)? = x;
+        }
+        zeilen
+            .iter()
+            .map(|z| z.rest(&stand, &mut stapel).map(|r| r.differenz))
+            .collect()
+    };
+    let n = masse.len();
+    for _ in 0..20 {
+        let rest = rest_bei(&masse)?;
+        let groesst = rest.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+        let mass = masse.iter().fold(1.0_f64, |m, x| m.max(x.abs()));
+        if groesst < 1e-12 * mass {
+            break;
+        }
+        let mut spalten: Vec<Vec<f64>> = Vec::with_capacity(n);
+        for j in 0..n {
+            let mut versetzt = masse.clone();
+            let schritt = 1e-6 * masse.get(j)?.abs().max(1e-3);
+            *versetzt.get_mut(j)? += schritt;
+            let neu = rest_bei(&versetzt)?;
+            spalten.push(
+                neu.iter()
+                    .zip(&rest)
+                    .map(|(a, b)| (a - b) / schritt)
+                    .collect(),
+            );
+        }
+        let mut normal = vec![vec![0.0; n]; n];
+        let mut rechts = vec![0.0; n];
+        for i in 0..n {
+            for j in 0..n {
+                let skalar: f64 = spalten
+                    .get(i)?
+                    .iter()
+                    .zip(spalten.get(j)?)
+                    .map(|(a, b)| a * b)
+                    .sum();
+                *normal.get_mut(i)?.get_mut(j)? = skalar;
+            }
+            *normal.get_mut(i)?.get_mut(i)? += 1e-10;
+            *rechts.get_mut(i)? = -spalten
+                .get(i)?
+                .iter()
+                .zip(&rest)
+                .map(|(a, b)| a * b)
+                .sum::<f64>();
+        }
+        let schritt = loese_linear(normal, rechts)?;
+        for (x, dx) in masse.iter_mut().zip(&schritt) {
+            *x += dx;
+        }
+        if masse.iter().any(|x| !x.is_finite()) {
+            return None;
+        }
+    }
+    Some(masse)
+}
 
 /// Löst `a x = b` durch Gauß-Elimination mit Spaltenpivot. `None` bei singulärer Matrix
 /// oder unpassenden Maßen. Ohne Indexzugriff, der paniken kann.
