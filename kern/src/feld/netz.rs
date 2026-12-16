@@ -243,6 +243,9 @@ impl Netzsystem {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Feldbedarf {
     netze: BTreeMap<Teilnetz, BTreeSet<usize>>,
+    /// Die Stufen, die unmittelbar gebraucht werden (ohne ihre Vorläufer): Von ihnen aus
+    /// beschneidet eine feste Zeilenwahl den Bedarf ([`Feldsystem::beschnitten`]).
+    direkt: BTreeMap<Teilnetz, BTreeSet<usize>>,
 }
 
 impl Feldbedarf {
@@ -268,10 +271,14 @@ impl Feldbedarf {
         for (n, stufen) in &anderer.netze {
             self.netze.entry(*n).or_default().extend(stufen);
         }
+        for (n, stufen) in &anderer.direkt {
+            self.direkt.entry(*n).or_default().extend(stufen);
+        }
     }
 
-    fn stufen_dazu(&mut self, netz: Teilnetz, stufen: &[usize]) {
+    fn stufen_dazu(&mut self, netz: Teilnetz, direkt: usize, stufen: &[usize]) {
         self.netze.entry(netz).or_default().extend(stufen);
+        self.direkt.entry(netz).or_default().insert(direkt);
     }
 }
 
@@ -372,7 +379,7 @@ impl Feldsystem {
         if let Some(&(netz, stufe)) = self.feld_ort.get(&feld)
             && let Some(s) = self.netz(netz).and_then(|n| n.stufen.get(stufe))
         {
-            bedarf.stufen_dazu(netz, &s.vorlauf);
+            bedarf.stufen_dazu(netz, stufe, &s.vorlauf);
         }
     }
 
@@ -389,8 +396,59 @@ impl Feldsystem {
         let mut bedarf = Feldbedarf::default();
         if let Some(s) = self.netz(netz) {
             bedarf.netze.insert(netz, s.alle_stufen());
+            bedarf.direkt.insert(netz, s.alle_stufen());
         }
         bedarf
+    }
+
+    /// Der Bedarf ohne die Stufen, die nur über Fälle gebraucht werden, die eine feste
+    /// Zeilenwahl ausschließt: Von den unmittelbar gebrauchten Stufen aus zählen nur die
+    /// Verläufe, die `ports` je Feldblock nennt (bei einem Fallblock die der möglichen
+    /// Fälle). Ein Bedarf ohne unmittelbare Stufen bleibt, wie er ist.
+    #[must_use]
+    pub fn beschnitten(
+        &self,
+        bedarf: &Feldbedarf,
+        ports: &dyn Fn(BlockId) -> Vec<GroesseId>,
+    ) -> Feldbedarf {
+        let mut aus = bedarf.clone();
+        for (&netz, drin) in &bedarf.netze {
+            let (Some(system), Some(direkt)) = (self.netz(netz), bedarf.direkt.get(&netz)) else {
+                continue;
+            };
+            let mut gebraucht: BTreeSet<usize> = BTreeSet::new();
+            let mut offen: Vec<usize> = direkt.iter().copied().collect();
+            while let Some(stufe) = offen.pop() {
+                if !drin.contains(&stufe) || !gebraucht.insert(stufe) {
+                    continue;
+                }
+                let Some(s) = system.stufen.get(stufe) else {
+                    continue;
+                };
+                for &b in &s.feldbloecke {
+                    for g in ports(b) {
+                        if let Some(&(n, t)) = self.feld_ort.get(&g)
+                            && n == netz
+                            && t != stufe
+                        {
+                            offen.push(t);
+                        }
+                    }
+                }
+            }
+            if !gebraucht.is_empty() {
+                aus.netze.insert(netz, gebraucht);
+            }
+        }
+        aus
+    }
+
+    /// Die Blöcke, die Verläufe lesen, ohne Feldblock zu sein.
+    pub fn bezug_bloecke(&self) -> impl Iterator<Item = BlockId> + '_ {
+        self.blockarten
+            .iter()
+            .filter(|(_, a)| matches!(a, Blockart::Bezug(_)))
+            .map(|(b, _)| *b)
     }
 
     /// Die freien Werte eines Bedarfs.
@@ -590,7 +648,7 @@ impl Feldsystem {
                     }
                     Gruppe::NurLauf(l) => {
                         if let Some(&netz) = self.leer.get(l) {
-                            bedarf.stufen_dazu(netz, &[0]);
+                            bedarf.stufen_dazu(netz, 0, &[0]);
                         }
                     }
                 }

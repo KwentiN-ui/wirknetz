@@ -46,7 +46,6 @@ pub use erklaeren::{
     Fehlend, Punktrolle, Punktrollen, UeberbestimmteStelle, Ueberschuss, Vorschlag,
 };
 pub use feld::Verlaufsfehler;
-pub(crate) use feld::bedarf_von;
 
 /// Dünn besetzte Nachbarschaft: zu jeder Kennung `V` eine Liste von `N`.
 #[derive(Debug, Clone)]
@@ -132,7 +131,7 @@ impl<'m> Struktur<'m> {
         let mit_feldern = !modell.feldsystem().is_empty();
         let ports = |id: BlockId, block: &Block, eigene: Vec<GroesseId>| {
             if mit_feldern {
-                feld::ports(modell, id, block, eigene)
+                feld::ports(modell, id, block, eigene, &|_| None)
             } else {
                 eigene
             }
@@ -388,8 +387,11 @@ impl<'m> Struktur<'m> {
         // Nachweise brauchen einen Wert am Ort. Ein gesuchter Verlauf bringt die freien
         // Werte und unbekannten Größen seiner Laufgröße mit.
         let mit_feldern = !modell.feldsystem().is_empty();
+        // Feste Zeilen legen über Tabellenspalten auch die Zeilen innerer Tabellen fest.
+        let feste_wahlen = modell.mit_abgeleiteten(&frage.feste_wahlen);
+        let fest = |a: AuswahlId| feste_wahlen.iter().find(|(f, _)| *f == a).map(|(_, z)| *z);
         let (mut ziele, mut bedarf) = if mit_feldern {
-            feld::ziele(modell, &bekannt, &frage.gesucht).map_err(StrukturFehler::Verlauf)?
+            feld::ziele(modell, &bekannt, &frage.gesucht, &fest).map_err(StrukturFehler::Verlauf)?
         } else {
             (frage.gesucht.clone(), crate::feld::Feldbedarf::default())
         };
@@ -399,7 +401,7 @@ impl<'m> Struktur<'m> {
         for &block in &frage.nachweise {
             let mut ports = nachweis_ports(modell, &frage.zusatz, block)?;
             if mit_feldern {
-                let hier = feld::bedarf_von(modell, block);
+                let hier = feld::bedarf_von_fest(modell, block, &fest);
                 ports.extend(feld::bedarf_ziele(modell, &bekannt, &hier));
                 ports.extend(
                     modell
@@ -422,8 +424,6 @@ impl<'m> Struktur<'m> {
             }
         }
 
-        // Feste Zeilen legen über Tabellenspalten auch die Zeilen innerer Tabellen fest.
-        let feste_wahlen = modell.mit_abgeleiteten(&frage.feste_wahlen);
         let mut sicht = Sicht::neu(self, &frage.zusatz, &feste_wahlen);
         let bedarf_der_ziele = bedarf.clone();
         let (mut teile, mut bekannt_im_ausschnitt, mut besuchte_nachbarn) =
@@ -435,7 +435,7 @@ impl<'m> Struktur<'m> {
             for _ in 0..=modell.feldsystem().netze().count() {
                 bedarf = bedarf_der_ziele.clone();
                 for block in teile.iter().flat_map(Teil::bloecke) {
-                    bedarf.vereine(&feld::bedarf_von(modell, block));
+                    bedarf.vereine(&feld::bedarf_von_fest(modell, block, &fest));
                 }
                 if !feld::verteilt(modell, &bedarf, &teile) {
                     break;
@@ -481,7 +481,8 @@ impl<'m> Struktur<'m> {
             });
         }
         let ungenutzt = ungenutzte_zusatzbloecke(frage, &teile);
-        let beschneidende = sicht.beschneidende(&feste_wahlen, &teile, &bekannt_im_ausschnitt);
+        let beschneidende =
+            sicht.beschneidende(&feste_wahlen, &teile, &bekannt_im_ausschnitt, &bedarf);
         Ok(GepruefteFrage {
             modell,
             bekannt: frage.bekannt.clone(),
@@ -691,6 +692,8 @@ struct Sicht<'s, 'm> {
     kopplung: HashMap<BlockId, Vec<GroesseId>>,
     /// Je freiem Wert die Blöcke, die ihn nur über die Kopplung sehen.
     kopplung_von: HashMap<GroesseId, Vec<BlockId>>,
+    /// Die fest gewählten Zeilen: Sie beschneiden, was ein Block an Verläufen braucht.
+    fest: Vec<(AuswahlId, usize)>,
 }
 
 /// Ein Fallblock, eingeschränkt auf die Fälle, die bei den festen Wahlen gelten können.
@@ -779,13 +782,47 @@ impl<'s, 'm> Sicht<'s, 'm> {
                 };
                 let ports = |eigene: Vec<GroesseId>| {
                     if mit_feldern {
-                        feld::ports(modell, id, block, eigene)
+                        feld::ports(modell, id, block, eigene, &fest)
                     } else {
                         eigene
                     }
                 };
                 if let Some(b) = Beschnitten::aus(faelle, &fest, ports) {
                     beschnitten.insert(kennung, b);
+                }
+            }
+        }
+        // Ein Block, der Verläufe liest, nennt bei fester Wahl nur die freien Werte und
+        // Größen der Stufen, die seine möglichen Fälle brauchen.
+        if mit_feldern && !feste_wahlen.is_empty() {
+            for id in modell.feldsystem().bezug_bloecke() {
+                let kennung = Blockkennung::Modell(id);
+                let Some(block) = modell.block(id) else {
+                    continue;
+                };
+                if beschnitten.contains_key(&kennung)
+                    || !matches!(
+                        block.inhalt(),
+                        Inhalt::Gleichung { .. }
+                            | Inhalt::Kennlinie(_)
+                            | Inhalt::Katalogspalte { .. }
+                            | Inhalt::Staerke { .. }
+                            | Inhalt::Richtung { .. }
+                            | Inhalt::Abhaengigkeit { .. }
+                    )
+                {
+                    continue;
+                }
+                let enger = feld::ports(modell, id, block, block.ports(), &fest);
+                if enger != struktur.groessen_von(id) {
+                    beschnitten.insert(
+                        kennung,
+                        Beschnitten {
+                            paarbar: enger,
+                            nur_bedingung: Vec::new(),
+                            bedingung: Vec::new(),
+                        },
+                    );
                 }
             }
         }
@@ -797,6 +834,7 @@ impl<'s, 'm> Sicht<'s, 'm> {
             beschnitten,
             kopplung: HashMap::new(),
             kopplung_von: HashMap::new(),
+            fest: feste_wahlen.to_vec(),
         }
     }
 
@@ -816,7 +854,9 @@ impl<'s, 'm> Sicht<'s, 'm> {
                 continue;
             }
             for &b in netzsystem.bezuege() {
-                let liest = system.bedarf_von_block(b);
+                let fest = |a: AuswahlId| self.fest.iter().find(|(f, _)| *f == a).map(|(_, z)| *z);
+                let liest =
+                    feld::bedarf_von_fest(self.struktur.modell, Blockkennung::Modell(b), &fest);
                 let drin = liest
                     .netze()
                     .filter(|(n, _)| *n == netz)
@@ -824,10 +864,12 @@ impl<'s, 'm> Sicht<'s, 'm> {
                 if !drin {
                     continue;
                 }
-                let eintrag = self
-                    .kopplung
-                    .entry(b)
-                    .or_insert_with(|| self.struktur.groessen_von(b).to_vec());
+                let eintrag = self.kopplung.entry(b).or_insert_with(|| {
+                    self.beschnitten.get(&Blockkennung::Modell(b)).map_or_else(
+                        || self.struktur.groessen_von(b).to_vec(),
+                        |e| e.paarbar.clone(),
+                    )
+                });
                 let schon: HashSet<GroesseId> = eintrag.iter().copied().collect();
                 for &f in &freie {
                     if !schon.contains(&f) {
@@ -872,13 +914,13 @@ impl<'s, 'm> Sicht<'s, 'm> {
 
     /// Paarbare Größen eines Gleichungs-Blocks; leer für andere Blöcke.
     fn groessen_von(&self, block: Blockkennung) -> &[GroesseId] {
-        if let Some(b) = self.beschnitten.get(&block) {
-            return &b.paarbar;
-        }
         if let Blockkennung::Modell(b) = block
             && let Some(gekoppelt) = self.kopplung.get(&b)
         {
             return gekoppelt;
+        }
+        if let Some(b) = self.beschnitten.get(&block) {
+            return &b.paarbar;
         }
         match block {
             Blockkennung::Modell(b) => self.struktur.groessen_von(b),
@@ -916,11 +958,25 @@ impl<'s, 'm> Sicht<'s, 'm> {
         feste_wahlen: &[(AuswahlId, usize)],
         teile: &[Teil],
         bekannt_im_ausschnitt: &[GroesseId],
+        bedarf: &crate::feld::Feldbedarf,
     ) -> Vec<AuswahlId> {
         if self.beschnitten.is_empty() {
             return Vec::new();
         }
-        let bloecke: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
+        let mut bloecke: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
+        // Auch die Feldblöcke der gebrauchten Stufen: Eine andere Zeile ändert, welche
+        // Stufen die Frage braucht.
+        let system = self.struktur.modell.feldsystem();
+        for (netz, stufen) in bedarf.netze() {
+            if let Some(ausschnitt) = system.ausschnitt(netz, stufen) {
+                bloecke.extend(
+                    ausschnitt
+                        .feldbloecke()
+                        .iter()
+                        .map(|&b| Blockkennung::Modell(b)),
+                );
+            }
+        }
         let groessen: HashSet<GroesseId> = teile
             .iter()
             .flat_map(Teil::groessen)
@@ -1466,7 +1522,13 @@ impl<'m> GepruefteFrage<'m> {
             && let crate::feld::Blockart::Bezug(_) = self.modell.feldsystem().blockart(b)
         {
             let system = self.modell.feldsystem();
-            let bedarf = system.bedarf_von_block(b);
+            let fest = |a: AuswahlId| {
+                self.feste_wahlen
+                    .iter()
+                    .find(|(f, _)| *f == a)
+                    .map(|(_, z)| *z)
+            };
+            let bedarf = feld::bedarf_von_fest(self.modell, Blockkennung::Modell(b), &fest);
             ports.extend(system.freiheiten_von(&bedarf));
             ports.extend(system.skalare_von(&bedarf));
             ports.sort_unstable();
@@ -1634,18 +1696,28 @@ impl<'m> GepruefteFrage<'m> {
         }
         // Verläufe: Ihre bekannten Größen bleiben, solange die Teilfrage die Stufen braucht.
         let system = self.modell.feldsystem();
-        let mut bedarf = system.bedarf_von_feldern(gesucht.iter().copied().filter(|g| {
-            matches!(
-                self.modell.feldrolle(*g),
-                Some(crate::feld::Feldrolle::Feld(_))
-            )
-        }));
+        let fest = |a: AuswahlId| {
+            self.feste_wahlen
+                .iter()
+                .find(|(f, _)| *f == a)
+                .map(|(_, z)| *z)
+        };
+        let mut bedarf = feld::beschnitten(
+            self.modell,
+            &system.bedarf_von_feldern(gesucht.iter().copied().filter(|g| {
+                matches!(
+                    self.modell.feldrolle(*g),
+                    Some(crate::feld::Feldrolle::Feld(_))
+                )
+            })),
+            &fest,
+        );
         for b in teile
             .iter()
             .flat_map(Teil::bloecke)
             .chain(nachweise.iter().copied())
         {
-            bedarf.vereine(&bedarf_von(self.modell, b));
+            bedarf.vereine(&feld::bedarf_von_fest(self.modell, b, &fest));
         }
         ports.extend(system.skalare_von(&bedarf));
         Some(Self {

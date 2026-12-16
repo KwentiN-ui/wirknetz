@@ -12,8 +12,8 @@ use std::fmt;
 
 use super::{Komponente, Unterbestimmt};
 use crate::feld::{self, Blockart, Feldbedarf, Feldfreiheit, Feldrolle, Systemfehler, Teilnetz};
-use crate::id::{BlockId, GroesseId};
-use crate::modell::{Block, Modell};
+use crate::id::{AuswahlId, BlockId, GroesseId};
+use crate::modell::{Block, Inhalt, Modell};
 use crate::zusatz::{Blockkennung, Blockname};
 
 /// Was an Verläufen einer Frage nicht stimmt.
@@ -225,12 +225,16 @@ impl fmt::Display for Verlaufsfehler {
 /// Die Größen eines Blocks im Strukturgraphen. Feldblöcke haben keine; ein Block mit
 /// Bezug hat statt seiner Verläufe deren freie Werte und die gewöhnlichen Größen ihrer
 /// Feldblöcke und Grenzen.
-pub(super) fn ports(
+pub(super) fn ports<F>(
     modell: &Modell,
     id: BlockId,
     block: &Block,
     eigene: Vec<GroesseId>,
-) -> Vec<GroesseId> {
+    fest: &F,
+) -> Vec<GroesseId>
+where
+    F: Fn(AuswahlId) -> Option<usize>,
+{
     let system = modell.feldsystem();
     match system.blockart(id) {
         Blockart::Gewoehnlich => eigene,
@@ -240,7 +244,7 @@ pub(super) fn ports(
                 .into_iter()
                 .filter(|g| modell.feldrolle(*g).is_none())
                 .collect();
-            let bedarf = system.bedarf_von_block(id);
+            let bedarf = bedarf_von_fest(modell, Blockkennung::Modell(id), fest);
             menge.extend(system.freiheiten_von(&bedarf));
             menge.extend(system.skalare_von(&bedarf));
             let _ = block;
@@ -255,6 +259,38 @@ pub(crate) fn bedarf_von(modell: &Modell, block: Blockkennung) -> Feldbedarf {
         Blockkennung::Modell(b) => modell.feldsystem().bedarf_von_block(b),
         Blockkennung::Zusatz(_) => Feldbedarf::default(),
     }
+}
+
+/// Wie [`bedarf_von`], bei festen Wahlen `fest` ohne die Stufen, die nur Fälle brauchen,
+/// die diese Wahlen ausschließen.
+pub(crate) fn bedarf_von_fest<F>(modell: &Modell, block: Blockkennung, fest: &F) -> Feldbedarf
+where
+    F: Fn(AuswahlId) -> Option<usize>,
+{
+    beschnitten(modell, &bedarf_von(modell, block), fest)
+}
+
+/// Der Bedarf ohne die Stufen, die nur über Fälle gebraucht werden, die die festen Wahlen
+/// `fest` ausschließen: Ein Fallblock nennt dann nur die Verläufe seiner möglichen Fälle
+/// (`I = Rechteck.I_1` bei `Form = Rechteck` braucht nicht die Stufe von `Kreis.I_1`).
+pub(crate) fn beschnitten<F>(modell: &Modell, bedarf: &Feldbedarf, fest: &F) -> Feldbedarf
+where
+    F: Fn(AuswahlId) -> Option<usize>,
+{
+    let ports = |b: BlockId| -> Vec<GroesseId> {
+        let Some(block) = modell.block(b) else {
+            return Vec::new();
+        };
+        if let Inhalt::Faelle(faelle) = block.inhalt()
+            && let Some(nummern) = faelle.moegliche(fest)
+        {
+            let (mut alle, nur) = faelle.groessen_der_faelle(&nummern);
+            alle.extend(nur);
+            return alle;
+        }
+        block.ports()
+    };
+    modell.feldsystem().beschnitten(bedarf, &ports)
 }
 
 /// Der Name eines freien Werts für Meldungen: `w`, `der(w)`, `jump(V)`.
@@ -272,11 +308,15 @@ pub(crate) fn freiheitsname(modell: &Modell, id: GroesseId) -> Option<String> {
 /// Prüft die Frage auf Verläufe: Bekannte dürfen keine sein; gesuchte Verläufe werden
 /// durch die freien Werte und unbekannten Größen der Stufen ersetzt, die sie bestimmen.
 /// Gibt die neuen Ziele (ohne Verläufe) und was die Frage an Verläufen braucht.
-pub(super) fn ziele(
+pub(super) fn ziele<F>(
     modell: &Modell,
     bekannt: &HashSet<GroesseId>,
     gesucht: &[GroesseId],
-) -> Result<(Vec<GroesseId>, Feldbedarf), Box<Verlaufsfehler>> {
+    fest: &F,
+) -> Result<(Vec<GroesseId>, Feldbedarf), Box<Verlaufsfehler>>
+where
+    F: Fn(AuswahlId) -> Option<usize>,
+{
     let name = |g: GroesseId| modell.name_oder_kennung(g);
     if let Some(&g) = bekannt.iter().find(|g| modell.feldrolle(**g).is_some()) {
         return Err(Box::new(Verlaufsfehler::Bekannt { name: name(g) }));
@@ -292,7 +332,11 @@ pub(super) fn ziele(
             Some(Feldrolle::Feld(_)) => felder.push(g),
         }
     }
-    let bedarf = modell.feldsystem().bedarf_von_feldern(felder);
+    let bedarf = beschnitten(
+        modell,
+        &modell.feldsystem().bedarf_von_feldern(felder),
+        fest,
+    );
     ziele.extend(bedarf_ziele(modell, bekannt, &bedarf));
     Ok((ziele, bedarf))
 }

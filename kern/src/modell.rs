@@ -3088,16 +3088,6 @@ impl ModellBauer {
         Ok(id)
     }
 
-    /// Ob `name` eine Laufgröße ist (`domain z …`).
-    pub(crate) fn ist_laufgroesse(&self, name: &str) -> bool {
-        self.modell.groesse_id(name).is_some_and(|g| {
-            matches!(
-                self.modell.laeufe.rolle(g),
-                Some(crate::feld::Feldrolle::Laufgroesse(_))
-            )
-        })
-    }
-
     /// Vermerkt ein abgesenktes Werkzeug.
     pub(crate) fn werkzeug(&mut self, eintrag: crate::werkzeug::Werkzeugeintrag) {
         let nr = self.modell.werkzeuge.len();
