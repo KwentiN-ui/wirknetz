@@ -69,7 +69,12 @@ pub fn treffer(
     marken: &[Zeichenmarke],
     z: Schirmpunkt,
 ) -> Option<Teil> {
-    let p = zur_skizze(k, z);
+    // Abstände zählen auf dem Schirm: bei zwei Achseneinheiten ist `y` anders gestreckt.
+    let streck = k.ystreck();
+    let gestreckt = |q: Skizzenlage| [q[0], q[1] * streck];
+    let l: Vec<Skizzenlage> = l.iter().map(|q| gestreckt(*q)).collect();
+    let l = l.as_slice();
+    let p = gestreckt(zur_skizze(k, z));
     let zoom = k.zoom().max(1e-12);
     let naechster = |it: &mut dyn Iterator<Item = (usize, f64)>, grenze: f64| {
         it.filter(|(_, d)| *d <= grenze)
@@ -172,6 +177,7 @@ mod tests {
             hauptachse: None,
             umgeklappt: None,
             abtastungen: Vec::new(),
+            offen: false,
         };
         (b, l)
     }

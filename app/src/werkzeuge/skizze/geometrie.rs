@@ -322,9 +322,16 @@ pub fn umfang(bild: &Skizzenbild, l: &[Skizzenlage]) -> Kasten {
 /// Rand beim Einpassen in Pixeln (Platz für Maße).
 pub const RAND: f64 = 56.0;
 
-/// Die Kamera, die die ganze Skizze in eine Fläche von `breite` × `hoehe` legt.
+/// Die Kamera, die die ganze Skizze in eine Fläche von `breite` × `hoehe` legt. Mit
+/// `je_achse` (zwei Achseneinheiten) füllt jede Achse für sich die Fläche.
 #[must_use]
-pub fn eingepasst(bild: &Skizzenbild, l: &[Skizzenlage], breite: f64, hoehe: f64) -> Kamera {
+pub fn eingepasst(
+    bild: &Skizzenbild,
+    l: &[Skizzenlage],
+    breite: f64,
+    hoehe: f64,
+    je_achse: bool,
+) -> Kamera {
     let k = umfang(bild, l);
     let k = if k.breite <= 0.0 && k.hoehe <= 0.0 {
         // Leer: ein Feld von 100 Einheiten um den Ursprung.
@@ -337,18 +344,24 @@ pub fn eingepasst(bild: &Skizzenbild, l: &[Skizzenlage], breite: f64, hoehe: f64
     } else {
         k
     };
-    Kamera::eingepasst_in(&k, breite, hoehe, RAND, Zoombereich::SKIZZE, f64::INFINITY)
+    if je_achse {
+        Kamera::eingepasst_je_achse(&k, breite, hoehe, RAND, RAND, Zoombereich::SKIZZE)
+    } else {
+        Kamera::eingepasst_in(&k, breite, hoehe, RAND, Zoombereich::SKIZZE, f64::INFINITY)
+    }
 }
 
 /// Raster und Achsen auf dem Schirm.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Raster {
-    /// Abstand der Rasterlinien in der Einheit der Skizze.
+    /// Abstand der Rasterlinien in `x` in der Einheit der Skizze.
     pub schritt: f64,
-    /// Senkrechte Linien (x auf dem Schirm).
-    pub senkrecht: Vec<f64>,
-    /// Waagrechte Linien (y auf dem Schirm).
-    pub waagrecht: Vec<f64>,
+    /// Abstand der Rasterlinien in `y` (bei zwei Achseneinheiten ein anderer).
+    pub schritt_y: f64,
+    /// Senkrechte Linien (x auf dem Schirm) mit ihrem Wert.
+    pub senkrecht: Vec<(f64, f64)>,
+    /// Waagrechte Linien (y auf dem Schirm) mit ihrem Wert.
+    pub waagrecht: Vec<(f64, f64)>,
     /// Der Ursprung auf dem Schirm.
     pub ursprung: Schirmpunkt,
 }
@@ -374,6 +387,7 @@ pub fn rasterschritt(zoom: f64) -> f64 {
 #[must_use]
 pub fn raster(k: Kamera, breite: f64, hoehe: f64) -> Raster {
     let schritt = rasterschritt(k.zoom());
+    let schritt_y = rasterschritt(k.zoom() * k.ystreck());
     let oben_links = zur_skizze(k, Schirmpunkt { x: 0.0, y: 0.0 });
     let unten_rechts = zur_skizze(
         k,
@@ -382,23 +396,26 @@ pub fn raster(k: Kamera, breite: f64, hoehe: f64) -> Raster {
             y: hoehe,
         },
     );
-    let linien = |von: f64, bis: f64, zu: &dyn Fn(f64) -> f64| {
+    let linien = |von: f64, bis: f64, schritt: f64, zu: &dyn Fn(f64) -> f64| {
         let mut v = Vec::new();
-        let mut x = (von / schritt).floor() * schritt;
-        while x <= bis && v.len() < RASTER_HOECHSTENS {
-            v.push(zu(x));
-            x += schritt;
+        // Das Vielfache wird je Linie neu gebildet, damit die Null genau null ist.
+        let mut n = (von / schritt).floor();
+        while n * schritt <= bis && v.len() < RASTER_HOECHSTENS {
+            let x = n * schritt;
+            v.push((zu(x), x));
+            n += 1.0;
         }
         v
     };
-    let senkrecht = linien(oben_links[0], unten_rechts[0], &|x| {
+    let senkrecht = linien(oben_links[0], unten_rechts[0], schritt, &|x| {
         zum_schirm(k, [x, 0.0]).x
     });
-    let waagrecht = linien(unten_rechts[1], oben_links[1], &|y| {
+    let waagrecht = linien(unten_rechts[1], oben_links[1], schritt_y, &|y| {
         zum_schirm(k, [0.0, y]).y
     });
     Raster {
         schritt,
+        schritt_y,
         senkrecht,
         waagrecht,
         ursprung: zum_schirm(k, [0.0, 0.0]),
@@ -550,12 +567,13 @@ mod tests {
             hauptachse: None,
             umgeklappt: None,
             abtastungen: Vec::new(),
+            offen: false,
         };
         let l = [[10.0, 10.0], [20.0, 20.0]];
         let k = umfang(&bild, &l);
         assert!(nah(k.x, 0.0) && nah(k.y, -20.0) && nah(k.breite, 20.0) && nah(k.hoehe, 20.0));
         // 20 mm auf 400 Pixel: groß, nicht bei Zoom 1 gedeckelt.
-        let kam = eingepasst(&bild, &l, 400.0 + 2.0 * RAND, 400.0 + 2.0 * RAND);
+        let kam = eingepasst(&bild, &l, 400.0 + 2.0 * RAND, 400.0 + 2.0 * RAND, false);
         assert!(nah(kam.zoom(), 20.0));
     }
 

@@ -56,6 +56,11 @@ pub struct Laufskizze {
     /// `z` ab dem Bezugspunkt); die Antwort zeigt die Skizze unverzerrt mit dem Strahl.
     #[serde(default)]
     pub polar: Option<[f64; 2]>,
+    /// Bei einer Skizze mit zwei Einheiten: die Einheit der `y`-Achse. `umriss` steht dann
+    /// in dieser Einheit für `y` (nicht in der der Laufgröße); die Antwort skaliert die Höhe
+    /// des Streifens auf den Wertebereich und beschriftet die Achse.
+    #[serde(default)]
+    pub einheit_y: Option<String>,
 }
 
 impl Laufbild {

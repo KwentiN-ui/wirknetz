@@ -684,6 +684,7 @@ fn skizzenbild(
         hauptachse,
         umgeklappt,
         abtastungen: abtastungen(modell, eintrag, skizze, x, belegung),
+        offen: !skizze.offene_ketten().is_empty(),
     }
 }
 
@@ -702,6 +703,12 @@ fn abtastungen(
     let einheit = eintrag
         .kopf
         .einheit
+        .as_deref()
+        .and_then(|e| wirknetz_kern::einheit::lies(e).ok());
+    // Entlang `y` zählt die zweite Einheit (nur Skizzen mit zwei Einheiten haben eine).
+    let einheit_y = eintrag
+        .kopf
+        .einheit_y
         .as_deref()
         .and_then(|e| wirknetz_kern::einheit::lies(e).ok());
     let mut aus: Vec<Skizzenabtastung> = Vec::new();
@@ -746,7 +753,11 @@ fn abtastungen(
                 // Ein Winkel bleibt im Bogenmaß.
                 let um = |v: f64| match achse {
                     Skizzenachse::Winkel => v,
-                    _ => einheit.as_ref().map_or(v, |e| e.aus_si(v)),
+                    Skizzenachse::Y => einheit_y
+                        .as_ref()
+                        .or(einheit.as_ref())
+                        .map_or(v, |e| e.aus_si(v)),
+                    Skizzenachse::X => einheit.as_ref().map_or(v, |e| e.aus_si(v)),
                 };
                 Some((si(s.von())?, si(s.bis())?)).map(|(v, b)| (um(v), um(b)))
             })
@@ -840,6 +851,7 @@ impl Bestand {
                 art: art(eintrag.kopf.art),
                 name: eintrag.kopf.name.clone(),
                 einheit: eintrag.kopf.einheit.clone(),
+                einheit_y: eintrag.kopf.einheit_y.clone(),
                 beschreibung: eintrag.kopf.beschreibung.as_ref().map(|b| b.jetzt().to_owned()),
                 zeile: kopfzeile,
                 zeilen,
@@ -961,6 +973,9 @@ pub(crate) fn fuehre_aus(
             let lagen: Vec<(&str, f64, f64)> =
                 lagen.iter().map(|(n, y, z)| (n.as_str(), *y, *z)).collect();
             q.setze_skizzenpunkte(werkzeug, &lagen)?;
+        }
+        Werkzeugbefehl::Eigen(Werkzeugeigen::Skizze(Skizzenbefehl::Einheiten { x, y })) => {
+            q.setze_werkzeugeinheiten(werkzeug, x, y.as_deref())?;
         }
     }
     Ok(())
