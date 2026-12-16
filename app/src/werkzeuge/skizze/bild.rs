@@ -580,7 +580,7 @@ pub(crate) fn lineale(
     einheit: &str,
 ) -> Element {
     use protokoll::Skizzenachse as A;
-    let eintraege: Vec<(String, f64, f64, f64, f64, A)> = b
+    let eintraege: Vec<(String, String, f64, f64, f64, f64, A)> = b
         .abtastungen
         .iter()
         .enumerate()
@@ -598,14 +598,11 @@ pub(crate) fn lineale(
                     })
             });
             let null = a.nullpunkt.unwrap_or(0.0);
-            let name = if a.funktionen.is_empty() {
-                a.lauf.clone()
-            } else {
-                format!("{}  ({})", a.lauf, a.funktionen.join(", "))
-            };
+            let name = a.lauf.clone();
+            let tipp = a.funktionen.join(", ");
             #[expect(clippy::cast_precision_loss, reason = "wenige Lineale")]
             let platz = 16.0 + 24.0 * i as f64;
-            (name, von, bis, null, platz, a.achse)
+            (name, tipp, von, bis, null, platz, a.achse)
         })
         .collect();
     if eintraege.is_empty() {
@@ -618,7 +615,7 @@ pub(crate) fn lineale(
     };
     rsx! {
         g { class: "skizze-lineale",
-            for (i, (name, von, bis, null, platz, achse)) in eintraege.into_iter().enumerate() {
+            for (i, (name, tipp, von, bis, null, platz, achse)) in eintraege.into_iter().enumerate() {
                 {
                     let (a, e, n) = match achse {
                         A::X => (
@@ -639,6 +636,7 @@ pub(crate) fn lineale(
                     );
                     rsx! {
                         g { key: "{i}",
+                            title { "{tipp}" }
                             match achse {
                                 A::X => rsx! {
                                     // Außerhalb der Spanne blass.
