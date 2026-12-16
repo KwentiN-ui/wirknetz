@@ -303,16 +303,7 @@ pub enum RechenFehler {
     },
     /// `der(f)` eines Verlaufs mit Fällen, der an der Grenze zweier Fälle springt: Es gibt
     /// dort keine Ableitung.
-    AbleitungSprung {
-        /// Name des Verlaufs.
-        verlauf: String,
-        /// Die Stelle der Grenze in der Einheit der Laufgröße (SI).
-        stelle: f64,
-        /// Der Wert davor und danach.
-        davor: f64,
-        /// Der Wert danach.
-        danach: f64,
-    },
+    AbleitungSprung(Box<AbleitungsSprung>),
     /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
     /// die Größe `x`, über der sie steht, außerhalb ihrer Stellen; oder, wenn ein Teil
     /// allein aus der Kennlinie `x` aus `y` bestimmt, die Größe `y` außerhalb ihrer Werte
@@ -520,6 +511,20 @@ pub enum StrahlGrund {
         /// Der Mittelpunkt des Kreises.
         mitte: String,
     },
+}
+
+/// Inhalt von [`RechenFehler::AbleitungSprung`]: ein Verlauf mit Fällen springt an einer
+/// Grenze, von dem `der` gebraucht wird.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AbleitungsSprung {
+    /// Name des Verlaufs.
+    pub verlauf: String,
+    /// Die Stelle der Grenze mit der Einheit der Laufgröße.
+    pub stelle: String,
+    /// Der Wert davor mit der Einheit des Verlaufs.
+    pub davor: String,
+    /// Der Wert danach.
+    pub danach: String,
 }
 
 /// Inhalt von [`RechenFehler::AbtastungVermutet`].
@@ -781,16 +786,19 @@ impl fmt::Display for RechenFehler {
                 "Punkt {punkt} liegt jetzt im Kreis um {mitte} der Skizze {skizze}; gezeichnet lag er außerhalb, und die Tangenten von {punkt} an diesen Kreis gibt es nicht mehr. Das Maß, das ihn hineinschiebt, enger fassen oder die Skizze für diese Lage neu zeichnen",
                 "point {punkt} now lies inside the circle about {mitte} of sketch {skizze}; as drawn it was outside, and the tangents from {punkt} to this circle no longer exist. Limit the dimension that pushes it in or redraw the sketch for this position"
             ),
-            Self::AbleitungSprung {
-                verlauf,
-                stelle,
-                davor,
-                danach,
-            } => schreibe!(
-                f,
-                "{verlauf} springt bei {stelle:.4e} von {davor:.4e} auf {danach:.4e}; dort gibt es keine Ableitung (der). Der Verlauf muss an der Grenze der Fälle stetig sein, etwa durch eine Skizze, deren Kontur dort keinen Absatz hat",
-                "{verlauf} jumps at {stelle:.4e} from {davor:.4e} to {danach:.4e}; there is no derivative (der) there. The field must be continuous at the boundary of the cases, for example by a sketch whose contour has no step there"
-            ),
+            Self::AbleitungSprung(sprung) => {
+                let AbleitungsSprung {
+                    verlauf,
+                    stelle,
+                    davor,
+                    danach,
+                } = &**sprung;
+                schreibe!(
+                    f,
+                    "{verlauf} springt bei {stelle} von {davor} auf {danach}; dort gibt es keine Ableitung (der). Der Verlauf muss an der Grenze der Fälle stetig sein, etwa durch eine Skizze, deren Kontur dort keinen Absatz hat",
+                    "{verlauf} jumps at {stelle} from {davor} to {danach}; there is no derivative (der) there. The field must be continuous at the boundary of the cases, for example by a sketch whose contour has no step there"
+                )
+            }
             Self::AbtastungVermutet(a) => {
                 let AbtastVermutet {
                     fehler,
@@ -2271,6 +2279,15 @@ impl<'f, 'm> Ort<'f, 'm> {
             let crate::modell::Inhalt::Faelle(faelle) = block.inhalt() else {
                 continue;
             };
+            // Ein SI-Wert in der Einheit der Größe, auf fünf Stellen.
+            let mit_einheit = |g: GroesseId, si: f64| {
+                let gr = modell.groesse(g);
+                let e = gr.and_then(crate::modell::Groesse::gelesene_einheit);
+                let roh = e.map_or(si, |e| (si - e.versatz()) / e.faktor());
+                let rund: f64 = format!("{roh:.4e}").parse().unwrap_or(roh);
+                let einheit = gr.map_or("", crate::modell::Groesse::einheit);
+                format!("{rund} {einheit}").trim_end().to_owned()
+            };
             // Die Laufgröße steht links, wie sie in SI umgerechnet wurde.
             let lauf_seite = |v: &crate::fall::Fallvergleich| match &v.links {
                 Ausdruck::Umgerechnet {
@@ -2330,15 +2347,15 @@ impl<'f, 'm> Ort<'f, 'm> {
                     continue;
                 };
                 if (w1 - w2).abs() > 1e-7 * (w1.abs() + w2.abs()) + 1e-14 {
-                    return Err(RechenFehler::AbleitungSprung {
+                    return Err(RechenFehler::AbleitungSprung(Box::new(AbleitungsSprung {
                         verlauf: modell
                             .groesse(a.feld)
                             .map(|g| g.name().to_owned())
                             .unwrap_or_default(),
-                        stelle: grenze,
-                        davor: w1,
-                        danach: w2,
-                    });
+                        stelle: mit_einheit(a.lauf, grenze),
+                        davor: mit_einheit(a.feld, w1),
+                        danach: mit_einheit(a.feld, w2),
+                    })));
                 }
             }
         }
@@ -4013,7 +4030,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::AbtastungVertauscht { .. }
         | RechenFehler::AbtastungVermutet(_)
         | RechenFehler::AbtastungStrahl { .. }
-        | RechenFehler::AbleitungSprung { .. }
+        | RechenFehler::AbleitungSprung(_)
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }
