@@ -3,7 +3,8 @@
 //!
 //! Wie bei den anderen Abtastfunktionen legt die Zeichnung fest, welche Kante der Strahl
 //! trifft: Die Richtungen der Ecken um `P` (und die Tangenten an Kreise und Bögen) teilen den
-//! Umfang in Abschnitte `[0, 2π)`; in jedem Abschnitt trifft der Strahl dieselbe Kante zuletzt.
+//! Vollwinkel zyklisch in Abschnitte (der letzte läuft von der letzten Grenze über den Winkel 0
+//! bis zur ersten plus `2π`); in jedem Abschnitt trifft der Strahl dieselbe Kante zuletzt.
 //! Der Wert ist je Abschnitt eine geschlossene Formel der Punktkoordinaten und des Winkels
 //! (Gerade: Schnitt Strahl/Gerade; Kreis: quadratische Gleichung, Ast wie gezeichnet). Die
 //! Grenzen sind Winkelformeln der Punkte und wandern mit den Maßen; die Reihenfolge der
@@ -23,6 +24,8 @@ use super::skizze::{Form, PunktNr, Skizze};
 /// Woher eine Grenze der Abschnitte kommt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Winkelquelle {
+    /// Der Winkel 0, wenn der Umfang keine Ecke und keine Tangente hat (feste Anfangsgrenze).
+    Null,
     /// Die Richtung von `P` zu einem Punkt der Kontur.
     Punkt(PunktNr),
     /// Die Tangente von `P` an den Kreis um `mitte` durch `rand`; `plus`: die linke (größerer
@@ -51,9 +54,10 @@ pub(crate) enum Treffer {
 /// Die Zerlegung des Umfangs um `P`.
 #[derive(Debug, Clone)]
 pub(crate) struct Strahlzerlegung {
-    /// Die Grenzen, aufsteigend an der Zeichnung, in `(0, 2π)`, mit ihrer Winkellage.
+    /// Die Grenzen, aufsteigend an der Zeichnung, in `[-ε, 2π - ε)`, mit ihrer Winkellage;
+    /// nie leer (ohne Ecken und Tangenten steht der Winkel 0 da).
     pub(crate) grenzen: Vec<(f64, Winkelquelle)>,
-    /// Je Abschnitt (`grenzen.len() + 1`, vom Winkel 0 bis zur ersten Grenze, …, bis 2π) die
+    /// Je Abschnitt von `grenzen[i]` bis `grenzen[i + 1]` (der letzte bis `grenzen[0] + 2π`) die
     /// zuletzt getroffene Kante; `None`, wo der Strahl nichts trifft.
     pub(crate) abschnitte: Vec<Option<Treffer>>,
 }
@@ -94,6 +98,7 @@ fn roh<T: Zahlwerk>(
         Some((differenz(&a, &b), [ga[0] - gb[0], ga[1] - gb[1]]))
     };
     match quelle {
+        Winkelquelle::Null => Some(T::zahl(0.0)),
         Winkelquelle::Punkt(q) => {
             let (d, g) = von(q)?;
             Some(richtung(&d, g))
@@ -242,12 +247,15 @@ pub(crate) fn zerlege_strahl(
             }
         }
     }
+    // Zyklisch: Eine Ecke knapp vor 2π gilt als knapp vor 0.
+    for (w, _) in &mut kandidaten {
+        if *w > TAU - eps_winkel {
+            *w -= TAU;
+        }
+    }
     kandidaten.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut grenzen: Vec<(f64, Winkelquelle)> = Vec::new();
     for (w, q) in kandidaten {
-        if w < eps_winkel || w > TAU - eps_winkel {
-            continue;
-        }
         // Eine Ecke ist die einfachere Formel als eine Tangente.
         match grenzen.last_mut() {
             Some((letzter, quelle)) if (w - *letzter).abs() <= eps_winkel => {
@@ -259,9 +267,11 @@ pub(crate) fn zerlege_strahl(
             _ => grenzen.push((w, q)),
         }
     }
-    let mut stellen = vec![0.0];
-    stellen.extend(grenzen.iter().map(|g| g.0));
-    stellen.push(TAU);
+    if grenzen.is_empty() {
+        grenzen.push((0.0, Winkelquelle::Null));
+    }
+    let mut stellen: Vec<f64> = grenzen.iter().map(|g| g.0).collect();
+    stellen.push(stellen.first().copied().unwrap_or(0.0) + TAU);
     let abschnitte = stellen
         .windows(2)
         .map(|paar| {
