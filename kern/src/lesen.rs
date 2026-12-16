@@ -2018,6 +2018,10 @@ fn plaetze_in(bauer: &ModellBauer, text: &str) -> Option<(AuswahlId, Platzliste)
 
 /// Die Abtastfunktion mit einem Skizzenplatz als erstem und einer Laufgröße als zweitem
 /// Argument in `text`: Funktion, Platz und Stelle der Klammer.
+///
+/// Übergang: Die Erkennung geht über den Formeltext, weil der Platz beim Lesen je Zeile durch
+/// die Skizze ersetzt wird. A1b (Skizzenplatz mit Laufgröße als Stelle) entfernt diese
+/// Meldung wieder.
 fn platz_mit_laufgroesse(
     bauer: &ModellBauer,
     text: &str,
