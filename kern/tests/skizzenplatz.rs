@@ -230,3 +230,23 @@ fn groesse_mit_platzformel_ist_keine_spalte_der_tabelle() {
     let t = m.platz_tabelle(a).unwrap();
     assert_eq!(m.auswahl(t).unwrap().name(), "Form");
 }
+
+#[test]
+fn platz_mit_zahl_als_stelle_geht_mit_laufgroesse_meldet_es() {
+    // Eine Zahl als Stelle rechnet je Zeile wie `area(Profil)`.
+    let zahl = FORMEN.replace(
+        "quantity A [mm^2] 0.. = area(Profil)       \"Fläche\"\n",
+        "quantity A [mm^2] 0.. = area(Profil)       \"Fläche\"\nquantity H [mm] 0.. = top(Profil, 5[mm]) \"Höhe\"\n",
+    );
+    assert!(lies_modell(&zahl).is_ok());
+    // Mit einer Laufgröße als Stelle sagt der Kern in Worten, dass es noch nicht geht.
+    let lauf = FORMEN.replace(
+        "quantity A [mm^2] 0.. = area(Profil)       \"Fläche\"\n",
+        "quantity A [mm^2] 0.. = area(Profil)       \"Fläche\"\ndomain z [mm] 0..50\nquantity H(z) [mm] 0.. = top(Profil, z) \"Höhe\"\n",
+    );
+    let e = lies_modell(&lauf).err().unwrap().to_string();
+    assert!(
+        e.contains("Skizzenplatz") && e.contains("top(Profil"),
+        "{e}"
+    );
+}
