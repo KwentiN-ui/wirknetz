@@ -877,18 +877,38 @@ impl ModellBauer {
             &[-2, -1, 0, 1]
         };
         let mut faelle = Vec::new();
-        let anzahl = zerlegung.abschnitte.len();
-        for &k in umlaeufe {
-            for (i, treffer) in zerlegung.abschnitte.iter().enumerate() {
-                let (Some(von), Some(bis), Some(treffer)) =
-                    (grenze(i, k), grenze(i + 1, k), treffer)
-                else {
+        // Über einem festen Bereich der Laufgröße nur die Umläufe, deren gezeichnete
+        // Abschnitte ihn (mit einem Radiant Spiel für die Bewegung der Grenzen) berühren:
+        // Jeder Fall mehr ist Rechenzeit für den Löser.
+        let bereich = lauf.and_then(|g| self.laufgrenzen_konstant(g));
+        let gezeichnet = |i: usize| -> f64 {
+            zerlegung.grenzen.get(i % n).map_or(0.0, |g| {
+                g.0 + TAU * f64::from(u32::try_from(i / n).unwrap_or(0))
+            })
+        };
+        let paare: Vec<(i32, usize)> = umlaeufe
+            .iter()
+            .flat_map(|&k| (0..zerlegung.abschnitte.len()).map(move |i| (k, i)))
+            .filter(|&(k, i)| {
+                bereich.is_none_or(|(von, bis)| {
+                    let versatz = TAU * f64::from(k);
+                    gezeichnet(i + 1) + versatz >= von - 1.0 && gezeichnet(i) + versatz <= bis + 1.0
+                })
+            })
+            .collect();
+        for (nummer, &(k, i)) in paare.iter().enumerate() {
+            {
+                let (Some(von), Some(bis), Some(treffer)) = (
+                    grenze(i, k),
+                    grenze(i + 1, k),
+                    zerlegung.abschnitte.get(i).and_then(Option::as_ref),
+                ) else {
                     continue;
                 };
                 let Some(wert) = strahl::strahlwert::<Ausdruck>(*treffer, stelle, nr, punkt) else {
                     return Err(ModellFehler::ZuVieleEintraege);
                 };
-                let letzter = i + 1 == anzahl && Some(&k) == umlaeufe.last();
+                let letzter = nummer + 1 == paare.len();
                 let obere = if letzter {
                     Vergleichsart::KleinerGleich
                 } else {

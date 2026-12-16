@@ -275,7 +275,12 @@ are the formula differentiated with respect to the domain, case by case (other f
 formula by the chain rule). At the boundary of two cases the derivative may jump (a kink);
 if the field itself jumps there (a step in a contour under `top`), the answer says so in words,
 because there is no derivative at that place. A field that a differential equation or a port
-gives keeps the rule below.
+gives keeps the rule below, and so does a formula that contains such a field or a characteristic
+value (`s = ray(...) - min(ray(...))`): there `der` needs conditions as before. Measure
+against a dimensioned quantity instead (`s = ray(...) - r_g`). A second derivative of `ray`
+is expensive to solve (seconds per solution); see
+[`modelle/kurvenscheibe.wn`](../modelle/kurvenscheibe.wn) for a cam with lift, velocity and
+acceleration over the angle.
 
 Every derivative needs a condition: `der(w)`, `der(phi)`, `der(M)` and `der(V)` of the beam
 need four, every `jump` one more. If one is missing, the core says in words how many it needs,

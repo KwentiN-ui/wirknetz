@@ -1,0 +1,69 @@
+# Kurvenscheibe mit Spitzenstößel: Die Kontur ist eine Skizze (Grundkreis, zwei flankierende
+# Bögen, Spitzenkreis, alle tangential und bemaßt). Der Hub über dem Drehwinkel ist der Abstand
+# der Kontur vom Drehpunkt M unter dem Winkel phi minus dem Grundkreisradius (A4, `ray`);
+# Geschwindigkeit und Beschleunigung des Stößels sind die Ableitungen des Hubs nach dem
+# Winkel mal Winkelgeschwindigkeit.
+
+domain phi [rad] 0..2*pi "Drehwinkel der Scheibe"
+
+quantity rg [m] 0.005..0.2    "Radius des Grundkreises"
+quantity rs [m] 0.001..0.05   "Radius der Spitze"
+quantity rf [m] 0.005..0.5    "Radius der Flanken"
+quantity h  [m] 0.001..0.1    "größter Hub"
+quantity omega [rad/s] 0..    "Winkelgeschwindigkeit"
+quantity s_max [m]            "größter Hub aus der Kontur"
+quantity v_max [m/s]          "größte Geschwindigkeit des Stößels"
+quantity a_max [m/s^2]        "größte Beschleunigung des Stößels"
+
+quantity s(phi) [m] = (ray(Nocke, M, phi) - rg) "Hub des Stößels"
+quantity v(phi) [m/s] = omega*der(s) "Geschwindigkeit des Stößels"
+quantity a(phi) [m/s^2] = omega^2*der(s, 2) "Beschleunigung des Stößels"
+
+sketch Nocke [mm] "Kontur der Kurvenscheibe"
+    point M 0, 0
+    point T 0, 30
+    point F1 -47.5, 36.6
+    point F2 47.5, 36.6
+    point B1 -15.8, 12.2
+    point B2 15.8, 12.2
+    point S1 -7.9, 31.1
+    point S2 7.9, 31.1
+    arc M B1 B2
+    arc F1 B1 S1
+    arc T S2 S1
+    arc F2 S2 B2
+    fix M = 0, 0
+    vertical M T
+    distance M T = rg + h - rs
+    radius M B1 = rg
+    radius T S1 = rs
+    radius F1 B1 = rf
+    radius F2 B2 = rf
+    tangent M B1, F1 B1
+    tangent F1 S1, T S1
+    tangent M B2, F2 B2
+    tangent F2 S2, T S2
+end
+
+block Hub:           s_max = max(s)
+block Geschwindigkeit: v_max = max(abs(v))
+block Beschleunigung: a_max = max(abs(a))
+
+point Entwurf: rg = 20[mm], rs = 8[mm], rf = 40[mm], h = 18[mm], omega = 10[rad/s]
+
+question Hub "Welchen Hub und welche Beschleunigung hat der Stößel?"
+    known rg = 20[mm], rs = 8[mm], rf = 40[mm], h = 18[mm], omega = 10[rad/s]
+    find s_max, v_max, a_max, s, v, a
+end
+
+question Spitzenradius "Welcher Spitzenradius hält die Beschleunigung unter 150 m/s²?"
+    known rg = 20[mm], rf = 40[mm], h = 18[mm], omega = 10[rad/s], a_max = 150[m/s^2]
+    find rs, s_max
+    start Entwurf
+end
+
+question Drehzahl "Wie wirkt sich die Drehzahl auf die größte Beschleunigung aus?"
+    known rg = 20[mm], rs = 8[mm], rf = 40[mm], h = 18[mm]
+    find a_max
+    range omega = 5..20[rad/s]
+end

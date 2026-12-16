@@ -119,6 +119,7 @@ block A: a = der(s, 2)
 
 /// `ray` auf einem außermittigen Kreis: Ableitung und zweite Ableitung gegen die Formel von Hand.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "zu langsam im Debug-Profil (20 s)")]
 fn ray_auf_aussermittigem_kreis() {
     let t = format!(
         "sketch K [mm] \"Kreis\"
@@ -238,6 +239,10 @@ block V1: Vmax = max(abs(v))
     };
     assert!(
         fehler.contains("springt") || fehler.contains("jumps"),
+        "{fehler}"
+    );
+    assert!(
+        fehler.contains("0.04 m") && fehler.contains("0.015 m") && fehler.contains("0.02 m"),
         "{fehler}"
     );
     // Ohne Absatz keine Stufe: die Steigung ist 0.
