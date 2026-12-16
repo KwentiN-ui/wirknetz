@@ -513,6 +513,7 @@ impl Modell {
                 .collect(),
             abgesenkt: self.abgesenkt.into_iter().map(BlockId::auf).collect(),
             abtastungen: self.abtastungen.into_iter().map(Abtastung::auf).collect(),
+            formelableitungen: Vec::new(),
             abtastbloecke: self
                 .abtastbloecke
                 .into_iter()

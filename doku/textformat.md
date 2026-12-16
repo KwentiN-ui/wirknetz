@@ -269,6 +269,14 @@ What a block is follows from its formula:
   equation: a boundary or transition condition, or a characteristic value.
 - An inequality with a field (`abs(M)/W <= sig_zul`) is a check at every place.
 
+A field that one formula gives (`s = 0.5[m]*sin(2*phi)`, `cases` with a formula in each case,
+`top(S, x)`, `ray(S, P, phi)`) needs no condition for its derivative: `der(s)` and `der(s, 2)`
+are the formula differentiated with respect to the domain, case by case (other fields in the
+formula by the chain rule). At the boundary of two cases the derivative may jump (a kink);
+if the field itself jumps there (a step in a contour under `top`), the answer says so in words,
+because there is no derivative at that place. A field that a differential equation or a port
+gives keeps the rule below.
+
 Every derivative needs a condition: `der(w)`, `der(phi)`, `der(M)` and `der(V)` of the beam
 need four, every `jump` one more. If one is missing, the core says in words how many it needs,
 which are given, and at which fields it is missing. A field cannot stand under `known`, a
@@ -1087,7 +1095,8 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   equation, branch as drawn); they move with the dimensions like the corners above.
   `phi` is a number or a domain alone (`domain phi [rad] 0..2*pi`), then the result is a field
   over it, e.g. the lift of a cam follower from the drawn contour; the domain must lie within
-  `0..2*pi`.
+  `-2*pi..6*pi`. Its derivative (`der(s)`, `der(s, 2)`) works like for any field given by a
+  formula, e.g. for the velocity and acceleration of the follower over the angle.
 - **Order of the corners.** The sections of a sketch hold only while its corners stay in the
   drawn order along the run axis. If a dimension moves one corner past the next, the
   calculation fails with a message naming both points (`range` and `optimize` treat it like

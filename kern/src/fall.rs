@@ -453,6 +453,29 @@ impl<E: Ebene> Faelle<E> {
         self
     }
 
+    /// Dieselben Bedingungen mit anderen Gleichungen: `neu` gibt zu jedem Fall sein neues
+    /// `links = rechts`. Eine Stufentabelle fällt weg, gerechnet wird mit den Fällen.
+    pub(crate) fn mit_gleichungen<Er>(
+        &self,
+        mut neu: impl FnMut(&Fall<E>) -> Result<(Ausdruck<E>, Ausdruck<E>), Er>,
+    ) -> Result<Self, Er> {
+        let mut faelle = Vec::with_capacity(self.faelle.len());
+        for fall in &self.faelle {
+            let (links, rechts) = neu(fall)?;
+            faelle.push(Fall {
+                name: fall.name.clone(),
+                bedingung: fall.bedingung.clone(),
+                links,
+                rechts,
+            });
+        }
+        Ok(Self {
+            faelle,
+            stufen: None,
+            luecken: self.luecken,
+        })
+    }
+
     /// Prüft die Fälle.
     ///
     /// # Errors
