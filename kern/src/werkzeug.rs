@@ -543,6 +543,87 @@ impl Werkzeugblock {
     }
 }
 
+impl Werkzeugblock {
+    /// Die Vorzeichen der Lage, an denen man den Ast der Lösung erkennt: die Reihenfolge je
+    /// zweier Punkte in x und y und je Bogen der Drehsinn (Kreuzprodukt `(anfang - mitte) x
+    /// (ende - mitte)`). Ein Anteil, der null ist (senkrechte oder waagerechte Lage), zählt
+    /// als 0 und ist kein Merkmal. Kippt ein Vorzeichen, ist die Skizze auf den anderen
+    /// Ast der Lösungen gesprungen (ein Punkt unter statt über dem Mittelpunkt, eine Strecke
+    /// rückwärts).
+    #[must_use]
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "Vektorrechnung: Punkte u, v, m, a, e"
+    )]
+    pub fn lagezeichen(
+        &self,
+        eintrag: &Werkzeugeintrag,
+        wert: &dyn Fn(GroesseId) -> Option<f64>,
+    ) -> Vec<i8> {
+        let vorzeichen = |x: f64, mass: f64| -> i8 {
+            if x.abs() <= 1e-9 * mass {
+                0
+            } else if x > 0.0 {
+                1
+            } else {
+                -1
+            }
+        };
+        match self {
+            Self::Skizze(s) => {
+                let koord = |i: usize| eintrag.groessen.get(i).and_then(|&g| wert(g));
+                let k = |p: skizze::PunktNr| -> Option<[f64; 2]> {
+                    Some([koord(2 * p.nummer())?, koord(2 * p.nummer() + 1)?])
+                };
+                let mut zeichen = Vec::new();
+                // Die Reihenfolge je zweier Punkte in x und in y (für kleine Skizzen): Ein
+                // Maß ohne Vorzeichen (`distance`) lässt den Punkt auf beiden Seiten zu.
+                let punkte: Vec<Option<[f64; 2]>> = (0..s.punkte().len())
+                    .map(|i| k(skizze::PunktNr::aus(i)))
+                    .collect();
+                let umfang = punkte
+                    .iter()
+                    .flatten()
+                    .flat_map(|p| [p[0].abs(), p[1].abs()])
+                    .fold(0.0_f64, f64::max);
+                if punkte.len() <= 40 {
+                    for (i, p) in punkte.iter().enumerate() {
+                        for q in punkte.iter().skip(i + 1) {
+                            let (Some(p), Some(q)) = (p, q) else {
+                                zeichen.extend([0, 0]);
+                                continue;
+                            };
+                            zeichen.extend([
+                                vorzeichen(q[0] - p[0], umfang),
+                                vorzeichen(q[1] - p[1], umfang),
+                            ]);
+                        }
+                    }
+                }
+                for e in s.elemente() {
+                    if let skizze::Form::Bogen {
+                        mitte,
+                        anfang,
+                        ende,
+                    } = e.form
+                    {
+                        let (Some(m), Some(a), Some(e)) = (k(mitte), k(anfang), k(ende)) else {
+                            zeichen.push(0);
+                            continue;
+                        };
+                        let (u, v) = ([a[0] - m[0], a[1] - m[1]], [e[0] - m[0], e[1] - m[1]]);
+                        let kreuz = u[0] * v[1] - u[1] * v[0];
+                        zeichen.push(vorzeichen(kreuz, u[0].hypot(u[1]) * v[0].hypot(v[1])));
+                    }
+                }
+                zeichen
+            }
+            #[cfg(test)]
+            Self::Probe(_) => Vec::new(),
+        }
+    }
+}
+
 /// Die Verbindungen eines Werkzeugs zur Ebene: für die Kanten des Werkzeugknotens im Bild.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Werkzeugkanten {
