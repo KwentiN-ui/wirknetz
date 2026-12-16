@@ -424,12 +424,14 @@ impl ModellBauer {
             format!("m^{potenz}")
         };
         let id = self.innengroesse(Groesse::neu(name.clone(), einheit))?;
+        let mut lauf_der_stelle = None;
         let inhalt = match wert {
             AbtastWert::Zahl(rechts) => Inhalt::Gleichung {
                 links: Ausdruck::Groesse(id),
                 rechts,
             },
             AbtastWert::Faelle(faelle, lauf) => {
+                lauf_der_stelle = lauf;
                 if let Some(lauf) = lauf {
                     self.feld(id, lauf)?;
                 }
@@ -443,6 +445,15 @@ impl ModellBauer {
             }
         };
         let mit_stelle = matches!(inhalt, Inhalt::Faelle(_));
+        self.abtastung_vermerken(
+            id,
+            art,
+            skizzenname,
+            &eintrag,
+            lauf_der_stelle,
+            bezug.as_deref(),
+            mit_stelle,
+        );
         let block = self.innerer_block(name.clone(), inhalt)?;
         if mit_stelle && let Some((von, bis)) = abtasten::ausdehnung(skizze, art) {
             self.modell.abtastbloecke.insert(
@@ -457,6 +468,69 @@ impl ModellBauer {
             );
         }
         Ok(id)
+    }
+}
+
+impl ModellBauer {
+    /// Vermerkt eine Abtastung für die Oberfläche ([`crate::Modell::abtastungen`]).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Größe, Funktion, Skizze, Stelle und Bezug gehören zu einem Vermerk"
+    )]
+    fn abtastung_vermerken(
+        &mut self,
+        id: GroesseId,
+        art: Abtastart,
+        skizzenname: &str,
+        eintrag: &super::Abtastskizze,
+        lauf: Option<GroesseId>,
+        bezug: Option<&str>,
+        mit_stelle: bool,
+    ) {
+        let lage = |p: PunktNr| eintrag.skizze.punkt(p).map(|p| p.lage);
+        let achse = art.lauf();
+        let grenzen = if mit_stelle {
+            abtasten::zerlege(&eintrag.skizze, skizzenname, art)
+                .map(|z| {
+                    z.grenzen
+                        .iter()
+                        .filter_map(|&r| {
+                            let x = randkoordinate(r, achse, &lage)?;
+                            let groesse = match r {
+                                crate::werkzeug::flaeche::Randpunkt::Punkt(p) => {
+                                    let n = &eintrag.skizze.punkt(p)?.name;
+                                    let k = if achse == crate::werkzeug::skizze::Achse::X {
+                                        "x"
+                                    } else {
+                                        "y"
+                                    };
+                                    eintrag.innen.get(&format!("{n}.{k}")).copied()
+                                }
+                                crate::werkzeug::flaeche::Randpunkt::Scheitel { .. } => None,
+                            };
+                            Some((x, groesse))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.modell.abtastungen.push(super::Abtastung {
+            groesse: id,
+            funktion: art.name().to_owned(),
+            skizze: skizzenname.to_owned(),
+            achse: if achse == crate::werkzeug::skizze::Achse::X {
+                "x"
+            } else {
+                "y"
+            }
+            .to_owned(),
+            lauf,
+            bezugspunkt: bezug.map(str::to_owned),
+            einheit: eintrag.einheit.clone(),
+            grenzen,
+        });
     }
 }
 

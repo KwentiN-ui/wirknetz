@@ -121,7 +121,7 @@ impl Abtastart {
     }
 
     /// Die Achse, entlang der die Stelle zählt.
-    fn lauf(self) -> Achse {
+    pub(crate) fn lauf(self) -> Achse {
         if self == Self::CutX {
             Achse::Y
         } else {

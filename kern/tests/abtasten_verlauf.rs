@@ -296,3 +296,27 @@ block Probe: A38 = A(38[mm])
     let a = wert(&los, m, "A38");
     assert!((a / (PI * r * r * 1e-6) - 1.0).abs() < 1e-7, "{a}");
 }
+
+#[test]
+fn abfrage_welche_groesse_welche_skizze_abtastet() {
+    let m = modell(&modell_text(
+        "block Flächenmoment: I = revolve_inertia(Welle, z)",
+    ));
+    let a = m.abtastungen();
+    assert_eq!(a.len(), 1, "{a:?}");
+    let a = &a[0];
+    assert_eq!(a.funktion(), "revolve_inertia");
+    assert_eq!(a.skizze(), "Welle");
+    assert_eq!(a.achse(), "x");
+    assert_eq!(a.lauf(), m.groesse_id("z"));
+    assert_eq!(a.bezugspunkt(), None);
+    assert_eq!(a.einheit(), "mm");
+    // Grenzen: Ecken bei 0, 40, 120, 160 mm, je mit der Koordinate des Eckpunkts.
+    let x: Vec<f64> = a.grenzen().iter().map(|g| g.0).collect();
+    assert_eq!(x, [0.0, 40.0, 120.0, 160.0]);
+    assert!(a.grenzen().iter().all(|g| g.1.is_some()));
+    assert_eq!(
+        m.groesse(a.groesse()).unwrap().name(),
+        "revolve_inertia(Welle, z)"
+    );
+}

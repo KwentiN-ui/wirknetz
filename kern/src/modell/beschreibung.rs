@@ -20,7 +20,8 @@
 use std::sync::Arc;
 
 use super::{
-    Auswahl, Block, Groesse, Katalog, Kette, Modell, Skizzenplatz, TeilKnoten, Ursprung, Vorlage,
+    Abtastung, Auswahl, Block, Groesse, Katalog, Kette, Modell, Skizzenplatz, TeilKnoten, Ursprung,
+    Vorlage,
 };
 use crate::id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, GroesseId, Kennung, TeilId, TypVec,
@@ -511,6 +512,7 @@ impl Modell {
                 .map(|(b, nr)| (BlockId::auf(b), nr))
                 .collect(),
             abgesenkt: self.abgesenkt.into_iter().map(BlockId::auf).collect(),
+            abtastungen: self.abtastungen.into_iter().map(Abtastung::auf).collect(),
             abtastbloecke: self
                 .abtastbloecke
                 .into_iter()
