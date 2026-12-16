@@ -314,8 +314,12 @@ impl Ast {
                 let m = punkt(mitte)?;
                 let r2 = betrag_quadrat(&differenz(&punkt(rand)?, &m));
                 let dx = x.clone().minus(komp(&m, l).clone());
-                // Ein Rest knapp unter null (Rundung am Scheitel) zählt als null.
-                let h = r2.minus(dx.quadrat()).max(T::zahl(0.0)).wurzel();
+                // Ein Rest knapp unter null (Rundung am Scheitel, ein Gebietsende einen Rundungsfehler
+                // hinter dem Kreis) zählt als null. Die Untergrenze ist knapp über null statt null,
+                // weil die Wurzel aus null keine endliche Ableitung hat: Dort ist die Ableitung des
+                // Maximums null, und das Produkt bliebe sonst `0 · ∞`.
+                let untergrenze = r2.clone().mal_zahl(KLEINSTER_ANTEIL);
+                let h = r2.minus(dx.quadrat()).max(untergrenze).wurzel();
                 Some(if oben {
                     komp(&m, q).clone().plus(h)
                 } else {
@@ -353,6 +357,10 @@ pub(crate) struct Zerlegung {
     /// die Wurzel der Höhe die Genauigkeit des Verlaufs sonst begrenzt.
     pub(crate) teilung: Vec<Vec<f64>>,
 }
+
+/// Untergrenze des Radikanden `r² − dx²` eines Kreisastes als Anteil von `r²`: Die Höhe am
+/// Scheitel wird `1e-20 · r` statt null.
+const KLEINSTER_ANTEIL: f64 = 1e-40;
 
 /// Stufen der Verdichtung zum Ende eines Kreisastes mit senkrechter Tangente.
 const VERDICHTUNG: i32 = 24;
