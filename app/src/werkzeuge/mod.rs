@@ -17,6 +17,7 @@
 //! öffnen eines mit [`oeffne`].
 
 pub mod abgreifen;
+pub mod achsen;
 pub mod binden;
 pub mod skizze;
 
@@ -617,6 +618,7 @@ fn Kopf(art: Werkzeugart) -> Element {
         .unwrap_or_default();
     let bestimmt = stand.as_ref().map(|s| Bestimmtheit::von(s).anzeige());
     let einheit = stand.as_ref().and_then(|s| s.kopf.einheit.clone());
+    let einheit_y = stand.as_ref().and_then(|s| s.kopf.einheit_y.clone());
     let beschreibung = stand.as_ref().and_then(|s| s.kopf.beschreibung.clone());
     let (zurueck, vor) = {
         let a = fenster.aendern.read();
@@ -630,7 +632,7 @@ fn Kopf(art: Werkzeugart) -> Element {
                 Namensfeld { key: "{n}", name: n.clone() }
             }
             if let Some(u) = einheit {
-                span { class: "einheit", "[{u}]" }
+                achsen::Achseneinheiten { x: u, y: einheit_y }
             }
             if let Some(b) = beschreibung {
                 span { class: "werkzeug-beschreibung", "{b}" }

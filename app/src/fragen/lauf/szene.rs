@@ -446,6 +446,18 @@ pub struct Skizzenstreifen {
     /// Bei einem Winkel als Laufgröße: die unverzerrte Skizze mit dem Punkt und dem Strahl
     /// des Fadenkreuzes.
     pub polar: Option<Polar>,
+    /// Bei einer Skizze mit zwei Einheiten (gezeichnete Kurve): die y-Achse des Streifens.
+    pub achse_y: Option<AchseY>,
+}
+
+/// Die y-Achse einer gezeichneten Kurve im Streifen: die Null und die Enden des Bereichs,
+/// beschriftet in der Einheit der Skizze für `y`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AchseY {
+    /// Pixelzeile von `y = 0`.
+    pub null: f64,
+    /// Pixelzeile und Beschriftung der Enden (oben, gegebenenfalls unten).
+    pub marken: Vec<(f64, String)>,
 }
 
 /// Die Skizze um einen Punkt im Streifen: Maßstab und Lage, damit das Fadenkreuz den Strahl
@@ -842,6 +854,7 @@ fn skizzenstreifen(
                     stellen: Vec::new(),
                     zu,
                     polar: None,
+                    achse_y: None,
                 };
             }
             if let Some(mitte) = k.polar {
@@ -851,12 +864,23 @@ fn skizzenstreifen(
             let (y0, y1) = ys().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| {
                 (a.min(y), b.max(y))
             });
+            // Eine gezeichnete Kurve hat ihre eigene y-Einheit: Die Null gehört dazu, und
+            // die Höhe des Streifens gehört ganz der Kurve.
+            let (y0, y1) = if k.einheit_y.is_some() {
+                (y0.min(0.0), y1.max(0.0))
+            } else {
+                (y0, y1)
+            };
             let rand = 8.0;
             let verfuegbar = hoehe - 2.0 * rand;
             let spanne_y = (y1 - y0).max(f64::MIN_POSITIVE);
             // Gleicher Maßstab wie x, bis die Höhe nicht reicht.
-            let sy = massstab.min(verfuegbar / spanne_y);
-            let gestaucht = sy < massstab * 0.999;
+            let sy = if k.einheit_y.is_some() {
+                verfuegbar / spanne_y
+            } else {
+                massstab.min(verfuegbar / spanne_y)
+            };
+            let gestaucht = k.einheit_y.is_none() && sy < massstab * 0.999;
             let mitte = oben + hoehe / 2.0;
             let ym = f64::midpoint(y0, y1);
             let py = |y: f64| mitte - (y - ym) * sy;
@@ -895,6 +919,16 @@ fn skizzenstreifen(
                 .map(&px)
                 .collect();
             let erklaerung = erklaerung(k, &bild.lauf, einheit, gestaucht);
+            let achse_y = k.einheit_y.as_deref().map(|u| {
+                let mut marken = vec![(py(y1), crate::format::mit_einheit(y1, u, 3))];
+                if y0 < 0.0 {
+                    marken.push((py(y0), crate::format::mit_einheit(y0, u, 3)));
+                }
+                AchseY {
+                    null: py(0.0),
+                    marken,
+                }
+            });
             Skizzenstreifen {
                 titel,
                 skizze: k.name.clone(),
@@ -907,6 +941,7 @@ fn skizzenstreifen(
                 stellen,
                 zu,
                 polar: None,
+                achse_y,
             }
         })
         .collect()
@@ -987,6 +1022,7 @@ fn polarstreifen(
         stellen: Vec::new(),
         zu: false,
         polar: Some(polar),
+        achse_y: None,
     }
 }
 

@@ -1,0 +1,43 @@
+# Fahrprofil (A3): Die Geschwindigkeit v(t) ist ein gezeichnetes Trapez über der Zeit, die
+# Skizze hat die Einheiten [s] für x und [m/s] für y. Beschleunigen und Bremsen dauern gleich
+# lang (rampe). Der Weg ist das Integral der Geschwindigkeit, die Fläche unter der Kurve.
+
+domain t [s] 0..T "Zeit"
+
+quantity T       [s] 0..                    "Fahrzeit (Ende des Profils)"
+quantity rampe   [s] 0..                    "Dauer des Beschleunigens und des Bremsens"
+quantity plateau [s] 0..                    "Dauer der Fahrt mit Höchstgeschwindigkeit"
+quantity v_max   [m/s] 0..                  "Höchstgeschwindigkeit"
+quantity weg     [m] 0.. = integral(v, 0[s], T) "zurückgelegter Weg"
+quantity a_max   [m/s^2] 0.. = v_max/rampe  "größte Beschleunigung"
+
+quantity v(t)    [m/s] = top(Profil, t)     "Geschwindigkeit"
+
+sketch Profil [s, m/s] "Gezeichnetes Geschwindigkeitsprofil"
+    point O 0, 0
+    point A 4, 6
+    point B 16, 6
+    point C 20, 0
+    line O A
+    line A B
+    line B C
+    fix O = 0[s], 0[m/s]
+    horizontal A B
+    horizontal O C
+    distance_y O A = v_max
+    distance_x O A = rampe
+    distance_x A B = plateau
+    distance_x B C = rampe
+end
+
+block Dauer: T = max_x(Profil)
+
+question Weg "Wie weit kommt das Fahrzeug mit diesem Profil?"
+    known v_max = 6[m/s], rampe = 4[s], plateau = 12[s]
+    find  weg, a_max, T, v
+end
+
+question Hoechstgeschwindigkeit "Welche Höchstgeschwindigkeit schafft 100 m in 20 s?"
+    known weg = 100[m], T = 20[s], rampe = 4[s]
+    find  v_max, a_max
+end

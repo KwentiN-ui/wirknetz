@@ -1302,7 +1302,32 @@ fn eins(
             })
         }
         Befehl::Werkzeug { werkzeug, befehl } => {
+            // Neue Achseneinheiten: lehnt ab, was die Skizze danach nicht mehr lesen kann
+            // (Maße in der alten Einheit, Bogen bei zwei Einheiten), mit dem Satz des Kerns.
+            let vorher = matches!(
+                befehl,
+                protokoll::Werkzeugbefehl::Eigen(protokoll::Werkzeugeigen::Skizze(
+                    protokoll::Skizzenbefehl::Einheiten { .. }
+                ))
+            )
+            .then(|| q.modell().fehler.len());
             crate::werkzeug::fuehre_aus(&mut q, werkzeug, befehl).map_err(|f| aus_kern(&f))?;
+            if let Some(vorher) = vorher {
+                let danach = q.modell().fehler;
+                if danach.len() > vorher {
+                    let grund = danach.last().map(|f| f.ursache.to_string());
+                    return Err(abgelehnt(t!(
+                        format!(
+                            "Mit diesen Einheiten ließe sich die Skizze nicht mehr lesen: {}",
+                            grund.clone().unwrap_or_default()
+                        ),
+                        format!(
+                            "The sketch could no longer be read with these units: {}",
+                            grund.unwrap_or_default()
+                        )
+                    )));
+                }
+            }
             Ok(einzeln(q, None))
         }
         Befehl::WerkzeugAnlegen { art, name } => {
