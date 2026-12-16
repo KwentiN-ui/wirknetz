@@ -788,9 +788,12 @@ fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
             None => woerter(glied),
         })
         .join(", "),
-        Fragewort::Gesucht | Fragewort::Nachweise | Fragewort::Optimiere | Fragewort::Konstant => {
+        Fragewort::Gesucht | Fragewort::Optimiere | Fragewort::Konstant => {
             liste(woerter).join(", ")
         }
+        // Namen von Nachweisen und Gruppen mit Leerraum innen bleiben, wie sie stehen: Der
+        // Leser sucht sie so.
+        Fragewort::Nachweise => liste(|glied| glied.trim().to_owned()).join(", "),
         Fragewort::Start => woerter(rest),
         Fragewort::Block => {
             let (name, nach) = rest.split_once(':')?;
