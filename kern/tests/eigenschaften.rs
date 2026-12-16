@@ -629,3 +629,14 @@ fn kurvenpunkt_mit_plus_behaelt_seine_gestalt() {
     let text = "quantity s [m] 0..1 \"s\"\nquantity F [N] 0..9 \"F\"\ncurve K: F over s\n    0: 0\n    0+2: 3\n";
     pruefe(text).unwrap();
 }
+
+/// Fund (Lauf mit 300.000 Fällen): Ein Kopf `variants …,` mit Komma am Ende verlor es beim
+/// Formatieren, und die nächste Zeile gehörte nicht mehr zu ihm.
+#[test]
+fn kopf_mit_komma_am_ende_bleibt() {
+    let text = "variants W: E [GPa] 0.. \"E\",\n  rho [kg/m^3] 0.. \"d\"\n    Stahl: 210, 7850\n";
+    pruefe(text).unwrap();
+    let text =
+        "variants W: E [GPa] 0.. \"E\",\nblock  rho [kg/m^3] 0.. \"d\"\n    Stahl: 210, 7850\n";
+    pruefe(text).unwrap();
+}

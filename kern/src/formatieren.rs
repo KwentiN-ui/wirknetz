@@ -1194,6 +1194,11 @@ fn forme_tabelle<'a>(
     kommentar: &str,
     zeilen: impl Iterator<Item = &'a str>,
 ) -> Option<Form> {
+    // Ein Kopf, der mit einem Komma endet, geht in der nächsten Zeile weiter; was der Leser
+    // dort zuordnet, soll der Formatierer nicht anfassen.
+    if art == crate::lesen::VARIANTEN && nach.trim_end().ends_with(',') {
+        return None;
+    }
     let (nach, umbruch) = match art {
         crate::lesen::VARIANTEN => {
             let eintraege: Vec<String> = crate::lesen::kopfeintraege(nach)
