@@ -1015,7 +1015,7 @@ impl Werkzeug for Skizze {
                     match ergebnis {
                         "centroid_x" => (einheit_x.clone(), grenze_x),
                         "centroid_y" => (einheit_y.clone(), grenze_y),
-                        _ => (format!("({einheit_x})*({einheit_y})"), grenze_x * grenze_y),
+                        _ => (produkt_einheit(&einheit_x, &einheit_y), grenze_x * grenze_y),
                     }
                 } else {
                     let einheit = match k {
@@ -1405,4 +1405,21 @@ pub(crate) fn sub(a: Ausdruck, b: Ausdruck) -> Ausdruck {
 
 pub(crate) fn quadrat(a: Ausdruck) -> Ausdruck {
     Ausdruck::Pot(Box::new(a), Box::new(Ausdruck::Zahl(2.0)))
+}
+
+/// Die Einheit von `x * y` für Flächen unter einer Kurve: `m` und `N/m` geben `N`, sonst das
+/// Produkt, mit Klammern nur um Zusammengesetztes.
+fn produkt_einheit(x: &str, y: &str) -> String {
+    if let Some(zaehler) = y.strip_suffix(&format!("/{x}")) {
+        return zaehler.to_owned();
+    }
+    let einfach = |e: &str| e.chars().all(|c| c.is_alphanumeric() || c == '^');
+    let klammer = |e: &str| {
+        if einfach(e) {
+            e.to_owned()
+        } else {
+            format!("({e})")
+        }
+    };
+    format!("{}*{}", klammer(x), klammer(y))
 }

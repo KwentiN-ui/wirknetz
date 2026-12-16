@@ -83,8 +83,11 @@ pub struct Werkzeugkopf {
     pub art: Werkzeugart,
     /// Der Name.
     pub name: String,
-    /// Die Einheit, wie sie dasteht.
+    /// Die Einheit, wie sie dasteht (bei zwei Einheiten die für `x`).
     pub einheit: Option<String>,
+    /// Die zweite Einheit einer Skizze mit zwei Achseneinheiten (`[m, N/m]`): die für `y`.
+    #[serde(default)]
+    pub einheit_y: Option<String>,
     /// Die Beschreibung.
     pub beschreibung: Option<String>,
     /// Die Zeile des Kopfs in der Datei, ab 1.
@@ -349,6 +352,9 @@ pub struct Skizzenbild {
     /// Die benannten Wege (`path Weg A B C`) der Skizze.
     #[serde(default)]
     pub wege: Vec<Skizzenweg>,
+    /// Die Skizze hat einen offenen Linienzug (ein gezeichneter Graph).
+    #[serde(default)]
+    pub offen: bool,
 }
 
 /// Ein benannter Weg der Skizze: Punkte der Reihe nach, dazwischen je ein Element.
@@ -438,6 +444,15 @@ pub enum Werkzeugeigen {
 pub enum Skizzenbefehl {
     /// Die Zeichenlage von Punkten setzen (nach dem Ziehen): Name, `y`, `z`.
     Lagen(Vec<(String, f64, f64)>),
+    /// Die Achseneinheiten im Kopf setzen: die für `x` und, wenn es eine gibt, die für `y`
+    /// (`None`: eine einzige Einheit). Der Kern lehnt ab, was die Skizze dann nicht mehr
+    /// lesen kann.
+    Einheiten {
+        /// Einheit für `x` (bei einer einzigen Einheit die der Skizze).
+        x: String,
+        /// Einheit für `y`.
+        y: Option<String>,
+    },
 }
 
 /// Was beim Ziehen gefasst ist, je Werkzeug.

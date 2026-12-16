@@ -111,6 +111,42 @@ impl Quelltext {
         }
     }
 
+    /// Setzt die Achseneinheiten im Kopf des Werkzeugs: `[x]` oder `[x, y]`. Beschreibung und
+    /// Name bleiben. Ob die Skizze mit den neuen Einheiten noch lesbar ist, prüft erst das
+    /// Lesen des Texts danach.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::UnbekannterName`], wenn es das Werkzeug nicht gibt, oder
+    /// [`Aenderungsfehler::KeineWerkzeugzeile`], wenn sein Kopf keine Einheit in eckigen
+    /// Klammern hat.
+    pub fn setze_werkzeugeinheiten(
+        &mut self,
+        werkzeug: &str,
+        x: &str,
+        y: Option<&str>,
+    ) -> Result<Platz, Aenderungsfehler> {
+        let (platz, mut text, _) = self.werkzeugtext(werkzeug)?;
+        let kopf_ende = text.find('\n').unwrap_or(text.len());
+        let keine = || Aenderungsfehler::KeineWerkzeugzeile {
+            werkzeug: werkzeug.trim().to_owned(),
+            zeile: "[…]".to_owned(),
+        };
+        let kopf = text.get(..kopf_ende).ok_or_else(keine)?;
+        let von = kopf.find('[').ok_or_else(keine)?;
+        let bis = kopf
+            .get(von..)
+            .and_then(|r| r.find(']'))
+            .ok_or_else(keine)?
+            + von;
+        let neu = match y {
+            Some(y) => format!("[{}, {}]", x.trim(), y.trim()),
+            None => format!("[{}]", x.trim()),
+        };
+        text.replace_range(von..=bis, &neu);
+        self.setze_werkzeugtext(platz, text);
+        Ok(platz)
+    }
+
     /// Setzt die Zeichenlage der genannten Punkte einer Skizze (`(Name, y, z)` in der
     /// Einheit der Skizze, auf 1e-6 gerundet). Nur Zeilen, deren Zahlen sich ändern, werden
     /// geschrieben; Kommentar und Einrückung bleiben.

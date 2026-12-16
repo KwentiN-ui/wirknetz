@@ -61,6 +61,11 @@ pub struct Laufskizze {
     /// Antwort zeigt die Skizze unverzerrt mit einer Marke auf dem Weg.
     #[serde(default)]
     pub weg: Option<Laufweg>,
+    /// Bei einer Skizze mit zwei Einheiten: die Einheit der `y`-Achse. `umriss` steht dann
+    /// in dieser Einheit für `y` (nicht in der der Laufgröße); die Antwort skaliert die Höhe
+    /// des Streifens auf den Wertebereich und beschriftet die Achse.
+    #[serde(default)]
+    pub einheit_y: Option<String>,
 }
 
 /// Ein Weg der Skizze als Stützstellen für die Marke im Streifen.

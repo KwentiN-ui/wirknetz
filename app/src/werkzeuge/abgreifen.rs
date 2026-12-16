@@ -39,6 +39,8 @@ pub enum Was {
     KanteOben,
     /// Unterste Kante (`bottom`).
     KanteUnten,
+    /// Die gezeichnete Kurve eines offenen Linienzugs (`top`): y über der Stelle.
+    Kurve,
     /// Länge des Schnitts durch die Fläche.
     Schnitt,
     /// Durchmesser des Drehkörpers (`2*top`).
@@ -99,9 +101,14 @@ impl Richtung {
     }
 
     /// Was in dieser Richtung abgegriffen werden kann; der erste Eintrag ist die Vorgabe.
+    /// Bei einem offenen Linienzug steht die Kurve vorn, bei zwei Einheiten ist sie alles.
     #[must_use]
-    pub const fn optionen(self) -> &'static [Was] {
+    pub const fn optionen(self, offen: bool, zwei: bool) -> &'static [Was] {
         match self {
+            Self::Senkrecht if zwei => &[Was::Kurve],
+            Self::Senkrecht if offen => {
+                &[Was::Kurve, Was::KanteOben, Was::KanteUnten, Was::Schnitt]
+            }
             Self::Senkrecht => &[Was::KanteOben, Was::KanteUnten, Was::Schnitt],
             Self::Waagerecht => &[Was::Schnitt],
             Self::Dreh => &[Was::Durchmesser, Was::Flaeche, Was::Axial, Was::Polar],
@@ -133,6 +140,7 @@ impl Was {
         match self {
             Self::KanteOben => t!("Kante oben", "upper edge"),
             Self::KanteUnten => t!("Kante unten", "lower edge"),
+            Self::Kurve => t!("Kurve (y über der Stelle)", "curve (y over the position)"),
             Self::Schnitt => t!("Schnittlänge", "cut length"),
             Self::Durchmesser => t!("Durchmesser", "diameter"),
             Self::Abstand => t!("Abstand zur Kontur", "distance to the contour"),
@@ -149,6 +157,7 @@ impl Was {
     /// Der Name der Größe, die man meist meint.
     const fn vorschlag(self) -> &'static str {
         match self {
+            Self::Kurve => "q",
             Self::KanteOben => "y_top",
             Self::KanteUnten => "y_bottom",
             Self::Schnitt | Self::WegHoehe => "h",
@@ -166,7 +175,8 @@ impl Was {
     /// Die Potenz der Länge in der Einheit.
     const fn potenz(self) -> u8 {
         match self {
-            Self::KanteOben
+            Self::Kurve
+            | Self::KanteOben
             | Self::KanteUnten
             | Self::Schnitt
             | Self::Durchmesser
@@ -195,6 +205,26 @@ impl Was {
             n if einfach => format!("{s}^{n}"),
             n => format!("({s})^{n}"),
         }
+    }
+}
+
+/// Die Einheit der neuen Größe: bei einer gezeichneten Kurve (zwei Einheiten) die der
+/// `y`-Achse, sonst die Potenz der Längeneinheit der Skizze.
+#[must_use]
+pub fn ergebnis_einheit(
+    was: Was,
+    richtung: Richtung,
+    einheit: &str,
+    einheit_y: Option<&str>,
+) -> String {
+    match (einheit_y, was, richtung) {
+        (
+            Some(y),
+            Was::Kurve | Was::KanteOben | Was::KanteUnten | Was::Schnitt,
+            Richtung::Senkrecht,
+        ) => y.to_owned(),
+        (Some(_), Was::Schnitt, Richtung::Waagerecht) => einheit.to_owned(),
+        _ => was.einheit(einheit),
     }
 }
 
@@ -251,7 +281,7 @@ impl Wahl {
         }
         let (f, doppelt) = match (self.richtung, self.was) {
             (Richtung::Waagerecht, _) => ("cut_x", false),
-            (_, Was::KanteOben) => ("top", false),
+            (_, Was::KanteOben | Was::Kurve) => ("top", false),
             (_, Was::KanteUnten) => ("bottom", false),
             (_, Was::Schnitt) => ("cut_y", false),
             (_, Was::Durchmesser) => ("top", true),
@@ -421,6 +451,10 @@ pub fn Abgreifdialog(groessen: Vec<String>, laufgroessen: Vec<String>) -> Elemen
             datei: o.datei.clone(),
             skizze: stand.kopf.name.clone(),
             einheit: stand.kopf.einheit.clone().unwrap_or_default(),
+            einheit_y: stand.kopf.einheit_y.clone(),
+            offen: match &stand.inhalt {
+                protokoll::Werkzeuginhalt::Skizze(b) => b.offen,
+            },
             punkte,
             wege,
             groessen,
@@ -461,6 +495,8 @@ fn Formular(
     datei: protokoll::DateiPfad,
     skizze: String,
     einheit: String,
+    einheit_y: Option<String>,
+    offen: bool,
     punkte: Vec<String>,
     wege: Vec<String>,
     groessen: Vec<String>,
@@ -468,8 +504,14 @@ fn Formular(
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let mut weg_wahl = use_signal(String::new);
+    let zwei = einheit_y.is_some();
     let mut richtung = use_signal(|| Richtung::Senkrecht);
-    let was = use_signal(|| Was::KanteOben);
+    let erste = Richtung::Senkrecht
+        .optionen(offen, zwei)
+        .first()
+        .copied()
+        .unwrap_or(Was::KanteOben);
+    let was = use_signal(move || erste);
     // Die gewählte Laufgröße; `None`: noch nicht gewählt (die erste vorhandene, sonst neu),
     // `Some(None)`: neu anlegen.
     let mut lauf_wahl: Signal<Option<Option<usize>>> = use_signal(|| None);
@@ -479,7 +521,7 @@ fn Formular(
     };
     let mut lauf_name = use_signal(|| "z".to_owned());
     let mut bezug = use_signal(String::new);
-    let name = use_signal(|| Was::KanteOben.vorschlag().to_owned());
+    let name = use_signal(move || erste.vorschlag().to_owned());
     let beschreibung = use_signal(String::new);
     let wahl = {
         let neu = lauf_index.is_none();
@@ -510,7 +552,7 @@ fn Formular(
                 })
                 .flatten(),
             name: name().trim().to_owned(),
-            groesse_einheit: was().einheit(&einheit),
+            groesse_einheit: ergebnis_einheit(was(), richtung(), &einheit, einheit_y.as_deref()),
             beschreibung: beschreibung(),
         }
     };
@@ -577,7 +619,7 @@ fn Formular(
         }));
     }
     use_drop(|| *VORSCHAU.write() = None);
-    let optionen = richtung().optionen();
+    let optionen = richtung().optionen(offen, zwei);
     rsx! {
         div { class: "bilddialog werkzeug-binden werkzeug-abgreifen", role: "dialog",
             h4 { {t!("Verlauf abgreifen", "Take a profile from the sketch")} }
@@ -597,12 +639,14 @@ fn Formular(
                                     _ => "z",
                                 }.to_owned());
                             }
-                            if let Some(w) = r.optionen().first() {
+                            if let Some(w) = r.optionen(offen, zwei).first() {
                                 waehle(was, name, *w);
                             }
                         }
                     },
-                    for (i, (r, text)) in Richtung::alle().into_iter().enumerate() {
+                    // Bei zwei Einheiten gibt es nur senkrechte Schnitte: Die anderen Richtungen
+                    // mischen x und y.
+                    for (i, (r, text)) in Richtung::alle().into_iter().enumerate().filter(|(_, (r, _))| !zwei || *r == Richtung::Senkrecht) {
                         option { key: "{i}", value: "{i}", selected: r == richtung(), "{text}" }
                     }
                 }
@@ -819,5 +863,34 @@ mod tests {
             panic!()
         };
         assert_eq!(v.len(), 2);
+    }
+
+    #[test]
+    fn kurve_hat_die_einheit_der_y_achse() {
+        // Eine gezeichnete Kurve `[s, m/s]`: x ist die Stelle, y der Wert.
+        assert_eq!(
+            ergebnis_einheit(Was::Kurve, Richtung::Senkrecht, "s", Some("m/s")),
+            "m/s"
+        );
+        // Mit einer Einheit bleibt es bei der Länge der Skizze.
+        assert_eq!(
+            ergebnis_einheit(Was::KanteOben, Richtung::Senkrecht, "mm", None),
+            "mm"
+        );
+        assert_eq!(
+            wahl(Richtung::Senkrecht, Was::Kurve).formel(),
+            "top(Welle, z)"
+        );
+    }
+
+    #[test]
+    fn optionen_folgen_dem_zug() {
+        // Offener Zug: die Kurve vorn; bei zwei Einheiten ist sie die einzige Wahl.
+        assert_eq!(Richtung::Senkrecht.optionen(true, false)[0], Was::Kurve);
+        assert_eq!(Richtung::Senkrecht.optionen(true, true), &[Was::Kurve]);
+        assert_eq!(
+            Richtung::Senkrecht.optionen(false, false)[0],
+            Was::KanteOben
+        );
     }
 }

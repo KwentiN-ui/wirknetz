@@ -1,0 +1,64 @@
+# Balken mit gezeichneter Streckenlast (A3): Die Last q(x) ist ein offener Linienzug, ein
+# Trapez mit Rampen links und rechts. Die Skizze hat zwei Einheiten, [m] für x und [N/m] für y;
+# ihre Maße (Plateauhöhe, Rampenlänge, Plateaulänge) sind Größen des Modells, nach denen man
+# fragen kann. Die Fläche unter der Kurve ist die Gesamtlast. Der Balken ist wie in
+# balken.wn links eingespannt und rechts gelenkig gelagert.
+
+domain x [m] 0..L "Ort entlang des Balkens"
+
+quantity L       [m] 0.. = max_x(Last)    "Länge des Balkens (Ende der Last)"
+quantity q0      [N/m] 0..                "Plateauhöhe der Last"
+quantity rampe   [m] 0..                  "Länge der Rampen"
+quantity plateau [m] 0..                  "Länge des Plateaus"
+quantity F_ges   [N] 0.. = area(Last)     "Gesamtlast"
+quantity E       [Pa] 0..                 "Elastizitätsmodul"
+quantity b       [m] 0.01..0.2            "Breite"
+quantity h       [m] 0.01..0.3            "Höhe"
+quantity I       [m^4] 0..                "Flächenmoment"
+quantity f       [m] 0..                  "größte Durchbiegung"
+
+quantity q(x)    [N/m] = top(Last, x)     "Streckenlast"
+quantity w(x)    [m]                      "Durchbiegung"
+quantity phi(x)  [1]                      "Neigung"
+quantity M(x)    [N*m]                    "Biegemoment"
+quantity V(x)    [N]                      "Querkraft"
+
+sketch Last [m, N/m] "Gezeichnete Trapezlast"
+    point O 0, 0
+    point A 0.5, 10000
+    point B 1.5, 10000
+    point C 2, 0
+    line O A
+    line A B
+    line B C
+    fix O = 0[m], 0[N/m]
+    horizontal A B
+    horizontal O C
+    distance_y O A = q0
+    distance_x O A = rampe
+    distance_x A B = plateau
+    distance_x B C = rampe
+end
+
+block Flächenmoment: I = b*h^3/12
+block Balken:
+    Biegelinie:      der(w) = phi
+    Krümmung:        der(phi) = M/(E*I)
+    Momentenverlauf: der(M) = V
+    Gleichgewicht:   der(V) = -q
+block Lagerung:
+    Einspannung Lage:   w(0) = 0
+    Einspannung Winkel: phi(0) = 0
+    Lager rechts:       w(L) = 0
+    Gelenk rechts:      M(L) = 0
+block Größte Durchbiegung: f = max(abs(w))
+
+question Durchbiegung "Wie weit biegt sich der Balken unter der Trapezlast?"
+    known q0 = 10[kN/m], rampe = 0.5[m], plateau = 1[m], E = 210[GPa], b = 50[mm], h = 100[mm]
+    find  f, F_ges, w, q
+end
+
+question Plateau "Wie lang darf das Plateau höchstens sein, damit f höchstens 0,3 mm wird?"
+    known q0 = 10[kN/m], rampe = 0.5[m], E = 210[GPa], b = 50[mm], h = 100[mm], f = 0.3[mm]
+    find  plateau
+end

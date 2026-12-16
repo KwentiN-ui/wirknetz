@@ -73,22 +73,62 @@ pub const fn farbe(gewaehlt: bool, ueber: bool, frei: bool) -> &'static str {
 }
 
 /// Raster, Achsen `x` und `y` und der Ursprung.
-pub(crate) fn raster(r: &Raster, breite: f64, hoehe: f64) -> Element {
+///
+/// Mit zwei Achseneinheiten (`einheiten`: für `x` und `y`) trägt jede Achse ihre Einheit und
+/// Zahlen an den Rasterlinien.
+pub(crate) fn raster(
+    r: &Raster,
+    breite: f64,
+    hoehe: f64,
+    einheiten: Option<(&str, &str)>,
+) -> Element {
     use std::fmt::Write as _;
     let mut d = String::new();
-    for x in &r.senkrecht {
+    for (x, _) in &r.senkrecht {
         let _ = write!(d, "M{x:.1},0 V{hoehe:.1} ");
     }
-    for y in &r.waagrecht {
+    for (y, _) in &r.waagrecht {
         let _ = write!(d, "M0,{y:.1} H{breite:.1} ");
     }
     let o = r.ursprung;
+    let (name_x, name_y) = einheiten.map_or_else(
+        || ("x".to_owned(), "y".to_owned()),
+        |(ex, ey)| {
+            (
+                format!("x [{}]", crate::format::einheit_schoen(ex)),
+                format!("y [{}]", crate::format::einheit_schoen(ey)),
+            )
+        },
+    );
+    // Die Zahlen an den Linien, am unteren und linken Rand der Fläche.
+    let zahlen_x: Vec<(f64, String)> = if einheiten.is_some() {
+        r.senkrecht
+            .iter()
+            .map(|(p, v)| (*p, crate::format::kurz(*v)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let zahlen_y: Vec<(f64, String)> = if einheiten.is_some() {
+        r.waagrecht
+            .iter()
+            .map(|(p, v)| (*p, crate::format::kurz(*v)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     rsx! {
         path { class: "skizze-raster", d }
         line { class: "skizze-achse", x1: 0, x2: breite, y1: o.y, y2: o.y }
         line { class: "skizze-achse", x1: o.x, x2: o.x, y1: 0, y2: hoehe }
-        text { class: "skizze-achsname", x: breite - 14.0, y: o.y - 4.0, "x" }
-        text { class: "skizze-achsname", x: o.x + 5.0, y: 12, "y" }
+        for (i, (x, t)) in zahlen_x.into_iter().enumerate() {
+            text { key: "zx{i}", class: "skizze-achsname", x: x + 2.0, y: (o.y + 11.0).min(hoehe - 4.0), "{t}" }
+        }
+        for (i, (y, t)) in zahlen_y.into_iter().enumerate() {
+            text { key: "zy{i}", class: "skizze-achsname", x: 4.0, y: y - 2.0, "{t}" }
+        }
+        text { class: "skizze-achsname", x: breite - 8.0, y: o.y - 4.0, text_anchor: "end", "{name_x}" }
+        text { class: "skizze-achsname", x: o.x + 5.0, y: 12, "{name_y}" }
         circle { class: "skizze-ursprung", cx: o.x, cy: o.y, r: 3.5 }
     }
 }
@@ -586,14 +626,17 @@ type Lineal = (
 /// Die Lineale der Laufgrößen, die die Skizze abtasten (`top(S, z)`): je eines am Rand der
 /// Fläche entlang der Achse, mit Anfang, Ende und Name; die Kontur außerhalb der Spanne ist
 /// blass. Mehrere Laufgrößen stehen untereinander (x) oder nebeneinander (y).
-#[expect(clippy::too_many_lines, reason = "Lineale je Achse")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Lineale für x, y und Winkel nebeneinander"
+)]
 pub(crate) fn lineale(
     b: &Skizzenbild,
     l: &[Skizzenlage],
     k: Kamera,
     breite: f64,
     hoehe: f64,
-    einheit: &str,
+    (einheit, einheit_y): (&str, &str),
     vorschau: Option<&protokoll::Skizzenabtastung>,
 ) -> Element {
     use protokoll::Skizzenachse as A;
@@ -637,11 +680,14 @@ pub(crate) fn lineale(
     if eintraege.is_empty() {
         return rsx! {};
     }
-    let einheit = if einheit.is_empty() {
-        String::new()
-    } else {
-        format!(" {einheit}")
+    let mit_blank = |e: &str| {
+        if e.is_empty() {
+            String::new()
+        } else {
+            format!(" {e}")
+        }
     };
+    let (einheit, einheit_y) = (mit_blank(einheit), mit_blank(einheit_y));
     rsx! {
         g { class: "skizze-lineale",
             for (i, (name, tipp, von, bis, null, platz, achse, mitte)) in eintraege.into_iter().enumerate() {
@@ -666,6 +712,7 @@ pub(crate) fn lineale(
                             crate::format::zahl(bis.to_degrees())
                         )
                     } else {
+                        let einheit = if achse == A::Y { &einheit_y } else { &einheit };
                         format!(
                             "{name} = {} … {}{einheit}",
                             crate::format::zahl(von - null),

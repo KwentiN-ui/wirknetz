@@ -78,6 +78,9 @@ pub struct Kamera {
     zoom: f64,
     /// Wie weit sie zoomen darf.
     bereich: Zoombereich,
+    /// Wie viel stärker `y` als `x` gestreckt ist (1: gleicher Maßstab). Nur die Skizze mit
+    /// zwei Achseneinheiten streckt `y` für sich.
+    ystreck: f64,
 }
 
 impl Default for Kamera {
@@ -86,6 +89,7 @@ impl Default for Kamera {
             versatz: Schirmpunkt { x: 0.0, y: 0.0 },
             zoom: 1.0,
             bereich: Zoombereich::EBENE,
+            ystreck: 1.0,
         }
     }
 }
@@ -98,6 +102,7 @@ impl Kamera {
             versatz,
             zoom: Zoombereich::EBENE.begrenzt(zoom),
             bereich: Zoombereich::EBENE,
+            ystreck: 1.0,
         }
     }
 
@@ -105,6 +110,12 @@ impl Kamera {
     #[must_use]
     pub const fn zoom(self) -> f64 {
         self.zoom
+    }
+
+    /// Die Streckung von `y` gegen `x` (1: gleicher Maßstab).
+    #[must_use]
+    pub const fn ystreck(self) -> f64 {
+        self.ystreck
     }
 
     /// Der Versatz (für `transform` im SVG).
@@ -118,7 +129,7 @@ impl Kamera {
     pub fn zur_lage(self, p: Schirmpunkt) -> Lagepunkt {
         Lagepunkt {
             x: (p.x - self.versatz.x) / self.zoom,
-            y: (p.y - self.versatz.y) / self.zoom,
+            y: (p.y - self.versatz.y) / (self.zoom * self.ystreck),
         }
     }
 
@@ -127,7 +138,7 @@ impl Kamera {
     pub fn zum_schirm(self, p: Lagepunkt) -> Schirmpunkt {
         Schirmpunkt {
             x: p.x * self.zoom + self.versatz.x,
-            y: p.y * self.zoom + self.versatz.y,
+            y: p.y * self.zoom * self.ystreck + self.versatz.y,
         }
     }
 
@@ -151,10 +162,63 @@ impl Kamera {
         Self {
             versatz: Schirmpunkt {
                 x: stelle.x - fest.x * zoom,
-                y: stelle.y - fest.y * zoom,
+                y: stelle.y - fest.y * zoom * self.ystreck,
             },
             zoom,
             ..self
+        }
+    }
+
+    /// Nur `y` um `faktor` gestreckt (zwei Achseneinheiten); der Punkt der Lage unter
+    /// `stelle` bleibt unter `stelle`.
+    #[must_use]
+    pub fn gestreckt(self, stelle: Schirmpunkt, faktor: f64) -> Self {
+        let fest = self.zur_lage(stelle);
+        let ystreck = (self.ystreck * faktor).clamp(1e-6, 1e6);
+        Self {
+            versatz: Schirmpunkt {
+                x: self.versatz.x,
+                y: stelle.y - fest.y * self.zoom * ystreck,
+            },
+            ystreck,
+            ..self
+        }
+    }
+
+    /// Wie [`Kamera::eingepasst_in`], aber jede Achse für sich: `x` bestimmt den Zoom, `y`
+    /// die Streckung, sodass `kasten` in beide Richtungen die Fläche füllt (gezeichnete
+    /// Kurven mit zwei Einheiten, deren Achsen nichts miteinander zu tun haben).
+    #[must_use]
+    pub fn eingepasst_je_achse(
+        kasten: &Kasten,
+        breite: f64,
+        hoehe: f64,
+        rand: f64,
+        links: f64,
+        bereich: Zoombereich,
+    ) -> Self {
+        // Links bleibt `links` mehr Platz (Maße an der y-Achse sind breit).
+        let platz_x = (breite - 2.0 * rand - links).max(1.0);
+        let platz_y = (hoehe - 2.0 * rand).max(1.0);
+        let zoom = bereich.begrenzt(if kasten.breite > 0.0 {
+            platz_x / kasten.breite
+        } else {
+            1.0
+        });
+        let ystreck = if kasten.hoehe > 0.0 {
+            (platz_y / kasten.hoehe / zoom).clamp(1e-6, 1e6)
+        } else {
+            1.0
+        };
+        let zy = zoom * ystreck;
+        Self {
+            versatz: Schirmpunkt {
+                x: rand + links + platz_x / 2.0 - (kasten.x + kasten.breite / 2.0) * zoom,
+                y: hoehe / 2.0 - (kasten.y + kasten.hoehe / 2.0) * zy,
+            },
+            zoom,
+            bereich,
+            ystreck,
         }
     }
 
@@ -195,6 +259,7 @@ impl Kamera {
             },
             zoom,
             bereich,
+            ystreck: 1.0,
         }
     }
 }
@@ -205,10 +270,11 @@ impl Kamera {
     #[must_use]
     pub fn mittig_auf(self, kasten: &Kasten, breite: f64, hoehe: f64, mindestens: f64) -> Self {
         let zoom = self.bereich.begrenzt(self.zoom.max(mindestens));
+        let zy = zoom * self.ystreck;
         Self {
             versatz: Schirmpunkt {
                 x: breite / 2.0 - (kasten.x + kasten.breite / 2.0) * zoom,
-                y: hoehe / 2.0 - (kasten.y + kasten.hoehe / 2.0) * zoom,
+                y: hoehe / 2.0 - (kasten.y + kasten.hoehe / 2.0) * zy,
             },
             zoom,
             ..self
@@ -360,6 +426,37 @@ mod tests {
         // Begrenzt, auch bei unsinnigen Faktoren.
         assert!(nah(k.gezoomt(stelle, 1e9).zoom(), ZOOM_MAX));
         assert!(nah(k.gezoomt(stelle, f64::NAN).zoom(), 1.0));
+    }
+
+    #[test]
+    fn jede_achse_fuellt_die_flaeche_und_y_laesst_sich_strecken() {
+        // Zwei Einheiten: x läuft 0 bis 4 (Sekunden), y 0 bis 6000 (Newton je Meter).
+        let kasten = Kasten {
+            x: 0.0,
+            y: -6000.0,
+            breite: 4.0,
+            hoehe: 6000.0,
+        };
+        let k = Kamera::eingepasst_je_achse(&kasten, 1000.0, 600.0, 20.0, 0.0, Zoombereich::SKIZZE);
+        let links = k.zum_schirm(Lagepunkt { x: 0.0, y: 0.0 });
+        let rechts = k.zum_schirm(Lagepunkt { x: 4.0, y: -6000.0 });
+        assert!(nah(links.x, 20.0) && nah(rechts.x, 980.0));
+        assert!(nah(links.y, 580.0) && nah(rechts.y, 20.0));
+        // Hin und zurück.
+        let p = k.zur_lage(k.zum_schirm(Lagepunkt { x: 1.5, y: -2500.0 }));
+        assert!(nah(p.x, 1.5) && nah(p.y, -2500.0));
+        // Nur y strecken: Der Punkt unter dem Zeiger bleibt, x ändert sich nicht.
+        let stelle = Schirmpunkt { x: 300.0, y: 200.0 };
+        let fest = k.zur_lage(stelle);
+        let g = k.gestreckt(stelle, 2.0);
+        assert!(nah(g.ystreck(), 2.0 * k.ystreck()) && nah(g.zoom(), k.zoom()));
+        let danach = g.zum_schirm(fest);
+        assert!(nah(danach.x, stelle.x) && nah(danach.y, stelle.y));
+        // Zoomen lässt das Seitenverhältnis stehen.
+        let z = k.gezoomt(stelle, 1.5);
+        assert!(nah(z.ystreck(), k.ystreck()));
+        let danach = z.zum_schirm(fest);
+        assert!(nah(danach.x, stelle.x) && nah(danach.y, stelle.y));
     }
 
     #[test]

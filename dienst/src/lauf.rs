@@ -905,6 +905,9 @@ fn skizzenstreifen(
             if polar {
                 // Um einen Punkt: die Skizze, wie sie ist, in ihrer Einheit.
                 p
+            } else if eintrag.kopf.einheit_y.is_some() {
+                // Zwei Einheiten: y bleibt in der eigenen Einheit (`einheit_y`).
+                [(p[0] - null) * faktor, p[1]]
             } else {
                 [(p[0] - null) * faktor, p[1] * faktor]
             }
@@ -937,6 +940,7 @@ fn skizzenstreifen(
             funktionen: vec![funktion],
             polar: if polar && weg.is_none() { mitte } else { None },
             weg,
+            einheit_y: eintrag.kopf.einheit_y.clone(),
         });
     }
     aus

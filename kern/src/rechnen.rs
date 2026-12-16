@@ -4131,6 +4131,9 @@ fn im_rauschen(reste: &[Rest]) -> bool {
         .all(|r| r.wert.abs() < (1e3 * TOLERANZ).max(64.0 * r.rauschen))
 }
 
+/// Zeilen, die kleiner als dieser Anteil der größten Matrixzahl sind, gelten als Rauschen.
+const RELATIV_ZEILE: f64 = 1e-13;
+
 /// Löst `a x = b` durch Gauß-Elimination mit Spaltenpivot. `None` bei singulärer Matrix
 /// oder unpassenden Maßen. Ohne Indexzugriff, der paniken kann.
 pub(crate) fn loese_linear(mut a: Vec<Vec<f64>>, b: Vec<f64>) -> Option<Vec<f64>> {
@@ -4141,6 +4144,25 @@ pub(crate) fn loese_linear(mut a: Vec<Vec<f64>>, b: Vec<f64>) -> Option<Vec<f64>
     // Erweiterte Matrix [a | b].
     for (reihe, bi) in a.iter_mut().zip(b) {
         reihe.push(bi);
+    }
+    // Zeilen auf gleiche Größe bringen: Zeilen mit sehr verschiedenen Maßstäben (eine
+    // Bedingung in Metern neben einer in Newton) sollen die Singularitätsprüfung nicht
+    // verfälschen. Die Lösung ändert das nicht. Eine Zeile, die gegen die größte der Matrix
+    // verschwindet (Rundungsrauschen), wird nicht aufgeblasen und macht die Matrix singulär.
+    let gross = a
+        .iter()
+        .flat_map(|r| r.iter().take(n))
+        .fold(0.0_f64, |m, x| m.max(x.abs()));
+    if !gross.is_finite() {
+        return None;
+    }
+    for reihe in &mut a {
+        let g = reihe.iter().take(n).fold(0.0_f64, |m, x| m.max(x.abs()));
+        if g >= RELATIV_ZEILE * gross && g > 0.0 {
+            for x in reihe.iter_mut() {
+                *x /= g;
+            }
+        }
     }
     let groesste = a
         .iter()
@@ -4213,6 +4235,36 @@ mod tests {
         }
         assert!(loese_linear(vec![vec![1.0, 2.0], vec![2.0, 4.0]], vec![1.0, 2.0]).is_none());
         assert!(loese_linear(vec![vec![1.0]], vec![1.0, 2.0]).is_none());
+    }
+
+    /// Zeilen mit Maßstäben von 1e-6 bis 1e5 sind regulär; die Lösung bleibt dieselbe.
+    #[test]
+    fn schlecht_skaliert_aber_regulaer() {
+        let a = vec![vec![1.0e5, 2.0e5], vec![3.0e-6, 1.0e-6]];
+        let x = loese_linear(a, vec![3.0e5, 4.0e-6]).unwrap();
+        assert!(
+            (x[0] - 1.0).abs() < 1e-9 && (x[1] - 1.0).abs() < 1e-9,
+            "{x:?}"
+        );
+        // Vor der Zeilenskalierung "singulär": Pivot 5e-10 nach der Elimination, Schwelle 1e-9.
+        let a = vec![vec![1.0e5, 1.0e5], vec![1.0e-7, 1.0e-7 + 5.0e-10]];
+        let x = loese_linear(a, vec![2.0e5, 2.0e-7 + 5.0e-10]).unwrap();
+        assert!(
+            (x[0] - 1.0).abs() < 1e-6 && (x[1] - 1.0).abs() < 1e-6,
+            "{x:?}"
+        );
+    }
+
+    /// Wirklich singulär bleibt singulär, auch mit Zeilen sehr verschiedener Größe und einer
+    /// Zeile nur aus Rauschen.
+    #[test]
+    fn singulaer_bleibt_singulaer() {
+        let a = vec![vec![1.0e5, 2.0e5], vec![1.0e-6, 2.0e-6]];
+        assert!(loese_linear(a, vec![1.0, 1.0]).is_none());
+        let a = vec![vec![1.0e5, 2.0e5], vec![1.0e-20, -3.0e-21]];
+        assert!(loese_linear(a, vec![1.0, 0.0]).is_none());
+        let a = vec![vec![1.0, 2.0], vec![0.0, 0.0]];
+        assert!(loese_linear(a, vec![1.0, 0.0]).is_none());
     }
 }
 
