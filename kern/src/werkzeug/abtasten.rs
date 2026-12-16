@@ -1,0 +1,574 @@
+//! Abtastfunktionen der Skizze: Eine Skizze wird an einer Stelle abgetastet (`top(S, x)`,
+//! `cut_y(S, x)`, `revolve_inertia(S, x)` …) oder als Ganzes ausgemessen (`min_x(S)`,
+//! `revolve_volume(S)`).
+//!
+//! Welche Kanten bei einer Stelle liegen, legt die Zeichnung fest, wie der Umlaufsinn der
+//! Konturen: Die Lagen der Konturecken (und die Scheitel von Bögen) teilen die Achse in
+//! Abschnitte, in jedem Abschnitt hat die Fläche feste Kanten. Der Wert in einem Abschnitt
+//! ist eine geschlossene Formel der Punktkoordinaten und der Stelle; die Formeln stehen
+//! einmal da, für die Zeichenlage (`f64`) und für die Gleichungen ([`Ausdruck`]) mit dem
+//! [`Zahlwerk`] der Fläche. Die Grenzen sind Formeln der Punkte und wandern mit den Maßen;
+//! die Reihenfolge der Zeichnung bleibt gültig.
+
+#![expect(
+    clippy::many_single_char_names,
+    reason = "Formeln mit Punkten wie in der Zeichnung"
+)]
+
+use std::fmt;
+
+use super::flaeche::{Randpunkt, Zahlwerk, betrag_quadrat, differenz, integrale, randkoordinate};
+use super::skizze::{Achse, Form, PunktNr, Skizze};
+
+/// Die Abtastfunktionen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Abtastart {
+    /// `top(S, x)`: oberste Kante der Fläche an der Stelle `x`.
+    Top,
+    /// `bottom(S, x)`: unterste Kante.
+    Bottom,
+    /// `cut_y(S, x)`: Länge des senkrechten Schnitts bei `x`.
+    CutY,
+    /// `cut_x(S, y)`: Länge des waagerechten Schnitts bei `y`.
+    CutX,
+    /// `min_x(S)`.
+    MinX,
+    /// `max_x(S)`.
+    MaxX,
+    /// `min_y(S)`.
+    MinY,
+    /// `max_y(S)`.
+    MaxY,
+    /// `revolve_area(S, x)`: Fläche des Drehkörpers um die x-Achse, geschnitten bei `x`.
+    RevolveArea,
+    /// `revolve_inertia(S, x)`: axiales Flächenmoment dieses Schnitts.
+    RevolveInertia,
+    /// `revolve_polar(S, x)`: polares Flächenmoment dieses Schnitts.
+    RevolvePolar,
+    /// `revolve_volume(S)`: Volumen des ganzen Drehkörpers.
+    RevolveVolume,
+}
+
+impl Abtastart {
+    /// Alle Abtastfunktionen.
+    pub const ALLE: [Self; 12] = [
+        Self::Top,
+        Self::Bottom,
+        Self::CutY,
+        Self::CutX,
+        Self::MinX,
+        Self::MaxX,
+        Self::MinY,
+        Self::MaxY,
+        Self::RevolveArea,
+        Self::RevolveInertia,
+        Self::RevolvePolar,
+        Self::RevolveVolume,
+    ];
+
+    /// Der Name, wie er in Formeln steht.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::CutY => "cut_y",
+            Self::CutX => "cut_x",
+            Self::MinX => "min_x",
+            Self::MaxX => "max_x",
+            Self::MinY => "min_y",
+            Self::MaxY => "max_y",
+            Self::RevolveArea => "revolve_area",
+            Self::RevolveInertia => "revolve_inertia",
+            Self::RevolvePolar => "revolve_polar",
+            Self::RevolveVolume => "revolve_volume",
+        }
+    }
+
+    /// Die Abtastfunktion dieses Namens (gefaltet).
+    #[must_use]
+    pub fn aus_name(name: &str) -> Option<Self> {
+        Self::ALLE.into_iter().find(|a| a.name() == name)
+    }
+
+    /// Ob die Funktion eine Stelle nimmt (sonst misst sie die ganze Skizze).
+    #[must_use]
+    pub fn hat_stelle(self) -> bool {
+        !matches!(
+            self,
+            Self::MinX | Self::MaxX | Self::MinY | Self::MaxY | Self::RevolveVolume
+        )
+    }
+
+    /// Ob die Funktion die Fläche um die x-Achse dreht.
+    #[must_use]
+    pub fn dreht(self) -> bool {
+        matches!(
+            self,
+            Self::RevolveArea | Self::RevolveInertia | Self::RevolvePolar | Self::RevolveVolume
+        )
+    }
+
+    /// Potenz der Länge im Ergebnis (`revolve_area` ist Länge², …).
+    #[must_use]
+    pub fn potenz(self) -> i32 {
+        match self {
+            Self::RevolveArea => 2,
+            Self::RevolveVolume => 3,
+            Self::RevolveInertia | Self::RevolvePolar => 4,
+            _ => 1,
+        }
+    }
+
+    /// Die Achse, entlang der die Stelle zählt.
+    fn lauf(self) -> Achse {
+        if self == Self::CutX {
+            Achse::Y
+        } else {
+            Achse::X
+        }
+    }
+
+    /// Ohne Material an der Stelle: Der Wert dort ist null (sonst ein Fehler).
+    #[must_use]
+    pub fn null_ausserhalb(self) -> bool {
+        !matches!(self, Self::Top | Self::Bottom)
+    }
+}
+
+/// Warum sich eine Skizze nicht abtasten lässt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Abtastfehler {
+    /// Die Skizze hat keine geschlossene Kontur.
+    OhneKontur {
+        /// Name der Skizze.
+        skizze: String,
+    },
+    /// Eine Kontur kreuzt die Drehachse (die x-Achse der Skizze).
+    KreuztAchse {
+        /// Name der Skizze.
+        skizze: String,
+    },
+    /// Die Kanten an einer Stelle lassen sich nicht zu Material und Lücken paaren.
+    KeinMaterial {
+        /// Name der Skizze.
+        skizze: String,
+    },
+    /// Die Skizze gibt es nicht.
+    SkizzeFehlt {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Der Bezugspunkt ist kein Punkt der Skizze.
+    PunktFehlt {
+        /// Name der Skizze.
+        skizze: String,
+        /// Der Punkt, wie er dasteht.
+        punkt: String,
+    },
+    /// Die Funktion nimmt keine Stelle oder keinen Bezugspunkt, oder ihr fehlt die Stelle.
+    Argumente {
+        /// Die Funktion.
+        funktion: &'static str,
+        /// Ob die Funktion eine Stelle verlangt.
+        mit_stelle: bool,
+    },
+    /// Die Stelle ist weder eine Laufgröße noch eine Zahl.
+    StelleVerlauf {
+        /// Die Funktion.
+        funktion: &'static str,
+    },
+}
+
+impl fmt::Display for Abtastfehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OhneKontur { skizze } => schreibe!(
+                f,
+                "Skizze {skizze} hat keine geschlossene Kontur; zum Abtasten muss die Fläche mit Linien und Bögen umschlossen sein",
+                "sketch {skizze} has no closed contour; to sample it the area must be enclosed by lines and arcs"
+            ),
+            Self::KreuztAchse { skizze } => schreibe!(
+                f,
+                "eine Kontur der Skizze {skizze} kreuzt die Drehachse (die x-Achse der Skizze); für einen Drehkörper nur die Hälfte über der Achse zeichnen, oder cut_y nehmen",
+                "a contour of sketch {skizze} crosses the axis of revolution (the x axis of the sketch); for a body of revolution draw only the half above the axis, or use cut_y"
+            ),
+            Self::KeinMaterial { skizze } => schreibe!(
+                f,
+                "an einer Stelle der Skizze {skizze} lassen sich die Kanten nicht zu Fläche und Lücke paaren; die Konturen müssen geschlossen sein und sich nicht berühren",
+                "at a place of sketch {skizze} the edges cannot be paired into area and gap; contours must be closed and must not touch"
+            ),
+            Self::SkizzeFehlt { name } => schreibe!(
+                f,
+                "Skizze \"{name}\" ist nicht angelegt; das erste Argument ist der Name einer Skizze",
+                "sketch \"{name}\" is not defined; the first argument is the name of a sketch"
+            ),
+            Self::PunktFehlt { skizze, punkt } => schreibe!(
+                f,
+                "\"{punkt}\" ist kein Punkt der Skizze {skizze}; das letzte Argument nennt den Punkt, ab dem die Stelle zählt",
+                "\"{punkt}\" is not a point of sketch {skizze}; the last argument names the point the place is counted from"
+            ),
+            Self::Argumente {
+                funktion,
+                mit_stelle: true,
+            } => schreibe!(
+                f,
+                "{funktion} braucht eine Stelle, z. B. {funktion}(Skizze, x) oder {funktion}(Skizze, x, Punkt)",
+                "{funktion} needs a place, e.g. {funktion}(sketch, x) or {funktion}(sketch, x, point)"
+            ),
+            Self::Argumente {
+                funktion,
+                mit_stelle: false,
+            } => schreibe!(
+                f,
+                "{funktion} nimmt keine Stelle und keinen Punkt, nur die Skizze: {funktion}(Skizze)",
+                "{funktion} takes no place and no point, only the sketch: {funktion}(sketch)"
+            ),
+            Self::StelleVerlauf { funktion } => schreibe!(
+                f,
+                "die Stelle von {funktion} ist eine Laufgröße allein (z) oder eine Zahl; ein Verlauf oder eine Formel mit der Laufgröße ist als Stelle noch nicht möglich",
+                "the place of {funktion} is a domain alone (z) or a number; a field or a formula containing the domain is not yet possible as a place"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Abtastfehler {}
+
+/// Eine Kante des Rands als Höhe über der Stelle: eine Gerade oder ein Ast eines Kreises.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ast {
+    /// Gerade von `anfang` nach `ende`, nicht senkrecht zur Laufachse.
+    Linie { anfang: PunktNr, ende: PunktNr },
+    /// Ast eines Kreises um `mitte` mit Radius `|rand − mitte|`: darüber (`oben`) oder
+    /// darunter.
+    Kreis {
+        mitte: PunktNr,
+        rand: PunktNr,
+        oben: bool,
+    },
+}
+
+impl Ast {
+    /// Die Höhe der Kante (quer zur Laufachse `lauf`) an der Stelle `x` der Laufachse.
+    pub(crate) fn hoehe<T: Zahlwerk>(
+        self,
+        x: &T,
+        lauf: Achse,
+        punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+    ) -> Option<T> {
+        let (l, q) = indizes(lauf);
+        match self {
+            Self::Linie { anfang, ende } => {
+                let (a, e) = (punkt(anfang)?, punkt(ende)?);
+                let anteil = x
+                    .clone()
+                    .minus(komp(&a, l))
+                    .durch(komp(&e, l).clone().minus(komp(&a, l)));
+                Some(
+                    komp(&a, q)
+                        .clone()
+                        .plus(komp(&e, q).clone().minus(komp(&a, q).clone()).mal(anteil)),
+                )
+            }
+            Self::Kreis { mitte, rand, oben } => {
+                let m = punkt(mitte)?;
+                let r2 = betrag_quadrat(&differenz(&punkt(rand)?, &m));
+                let dx = x.clone().minus(komp(&m, l).clone());
+                // Ein Rest knapp unter null (Rundung am Scheitel) zählt als null.
+                let h = r2.minus(dx.quadrat()).max(T::zahl(0.0)).wurzel();
+                Some(if oben {
+                    komp(&m, q).clone().plus(h)
+                } else {
+                    komp(&m, q).clone().minus(h)
+                })
+            }
+        }
+    }
+}
+
+/// Die Komponente `i` (0: x, 1: y) eines Punkts.
+fn komp<T: Clone>(p: &[T; 2], i: usize) -> T {
+    if i == 0 { p[0].clone() } else { p[1].clone() }
+}
+
+/// Plätze der Laufachse und der Querachse in `[x, y]`.
+fn indizes(lauf: Achse) -> (usize, usize) {
+    match lauf {
+        Achse::X => (0, 1),
+        Achse::Y => (1, 0),
+    }
+}
+
+/// Ein Stück Material zwischen zwei Kanten: unten und oben (quer zur Laufachse).
+pub(crate) type Stueck = (Ast, Ast);
+
+/// Die Zerlegung der Laufachse: Grenzen (aufsteigend an der Zeichnung) und je Abschnitt
+/// zwischen zwei Grenzen die Stücke Material, von unten nach oben.
+#[derive(Debug, Clone)]
+pub(crate) struct Zerlegung {
+    pub(crate) grenzen: Vec<Randpunkt>,
+    pub(crate) abschnitte: Vec<Vec<Stueck>>,
+}
+
+/// Zerlegt die Laufachse der Skizze `skizze` (Name `name` für Meldungen). Mit `dreht` wird
+/// geprüft, dass keine Kontur die Drehachse kreuzt.
+pub(crate) fn zerlege(
+    skizze: &Skizze,
+    name: &str,
+    art: Abtastart,
+) -> Result<Zerlegung, Abtastfehler> {
+    if skizze.konturen().is_empty() {
+        return Err(Abtastfehler::OhneKontur {
+            skizze: name.to_owned(),
+        });
+    }
+    pruefe_achse(skizze, name, art)?;
+    let lauf = art.lauf();
+    let (l, q) = indizes(lauf);
+    let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
+    let eps = 1e-9 * skizze.ausdehnung();
+    // Grenzen: alle Randpunkte, die eine Lage auf der Laufachse haben.
+    let mut kandidaten: Vec<(f64, Randpunkt)> = skizze
+        .randpunkte()
+        .iter()
+        .filter_map(|&r| randkoordinate(r, lauf, &lage).map(|x| (x, r)))
+        .collect();
+    kandidaten.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut grenzen: Vec<(f64, Randpunkt)> = Vec::new();
+    for (x, r) in kandidaten {
+        match grenzen.last_mut() {
+            Some((letzte, rand)) if (x - *letzte).abs() <= eps => {
+                // Ein Eckpunkt ist die einfachere Formel als der Scheitel eines Kreises.
+                if matches!(r, Randpunkt::Punkt(_)) && !matches!(rand, Randpunkt::Punkt(_)) {
+                    *rand = r;
+                }
+            }
+            _ => grenzen.push((x, r)),
+        }
+    }
+    let mut abschnitte = Vec::with_capacity(grenzen.len().saturating_sub(1));
+    for paar in grenzen.windows(2) {
+        let [(von, _), (bis, _)] = paar else {
+            continue;
+        };
+        let mitte = f64::midpoint(*von, *bis);
+        let mut kreuzungen: Vec<(f64, Ast)> = Vec::new();
+        for kontur in skizze.konturen() {
+            for &(form, _) in &kontur.kanten {
+                kanten_bei(skizze, form, mitte, (l, q), &mut kreuzungen);
+            }
+        }
+        kreuzungen.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if !kreuzungen.len().is_multiple_of(2) {
+            return Err(Abtastfehler::KeinMaterial {
+                skizze: name.to_owned(),
+            });
+        }
+        abschnitte.push(
+            kreuzungen
+                .chunks(2)
+                .filter_map(|c| match c {
+                    [(_, unten), (_, oben)] => Some((*unten, *oben)),
+                    _ => None,
+                })
+                .collect(),
+        );
+    }
+    Ok(Zerlegung {
+        grenzen: grenzen.into_iter().map(|(_, r)| r).collect(),
+        abschnitte,
+    })
+}
+
+/// Eine Kontur darf die Drehachse (die x-Achse) nicht kreuzen: Alle Randpunkte liegen bei
+/// `y >= 0`.
+fn pruefe_achse(skizze: &Skizze, name: &str, art: Abtastart) -> Result<(), Abtastfehler> {
+    if !art.dreht() {
+        return Ok(());
+    }
+    let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
+    let eps = 1e-9 * skizze.ausdehnung();
+    let unter = skizze
+        .randpunkte()
+        .iter()
+        .filter_map(|&r| randkoordinate(r, Achse::Y, &lage))
+        .any(|y| y < -eps);
+    if unter {
+        return Err(Abtastfehler::KreuztAchse {
+            skizze: name.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Die Äste der Kante `form`, die die Linie `lauf = mitte` kreuzen, mit ihrer Höhe dort.
+fn kanten_bei(
+    skizze: &Skizze,
+    form: Form,
+    mitte: f64,
+    (l, q): (usize, usize),
+    ziel: &mut Vec<(f64, Ast)>,
+) {
+    let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
+    match form {
+        Form::Linie { anfang, ende } => {
+            let (Some(a), Some(e)) = (lage(anfang), lage(ende)) else {
+                return;
+            };
+            if (komp(&a, l) - komp(&e, l)).abs() < f64::EPSILON
+                || mitte <= komp(&a, l).min(komp(&e, l))
+                || mitte >= komp(&a, l).max(komp(&e, l))
+            {
+                return;
+            }
+            let hoehe = komp(&a, q)
+                + (komp(&e, q) - komp(&a, q)) * (mitte - komp(&a, l)) / (komp(&e, l) - komp(&a, l));
+            ziel.push((hoehe, Ast::Linie { anfang, ende }));
+        }
+        Form::Bogen {
+            mitte: m,
+            anfang,
+            ende,
+        } => kreisaeste(skizze, m, anfang, Some(ende), mitte, (l, q), ziel),
+        Form::Kreis { mitte: m, rand } => kreisaeste(skizze, m, rand, None, mitte, (l, q), ziel),
+    }
+}
+
+/// Die Äste eines Kreises (oder Bogens bis `ende`) bei `lauf = x`.
+fn kreisaeste(
+    skizze: &Skizze,
+    m: PunktNr,
+    rand: PunktNr,
+    ende: Option<PunktNr>,
+    x: f64,
+    (l, q): (usize, usize),
+    ziel: &mut Vec<(f64, Ast)>,
+) {
+    let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
+    let (Some(mp), Some(rp)) = (lage(m), lage(rand)) else {
+        return;
+    };
+    let r2 = (rp[0] - mp[0]).powi(2) + (rp[1] - mp[1]).powi(2);
+    let dx = x - komp(&mp, l);
+    if dx * dx >= r2 {
+        return;
+    }
+    let h = (r2 - dx * dx).sqrt();
+    let tau = std::f64::consts::TAU;
+    let winkel = |p: [f64; 2]| (p[1] - mp[1]).atan2(p[0] - mp[0]).rem_euclid(tau);
+    let bogen = ende.and_then(lage).map(|e| {
+        let von = winkel(rp);
+        (von, (winkel(e) - von).rem_euclid(tau))
+    });
+    for oben in [true, false] {
+        let hoehe = if oben {
+            komp(&mp, q) + h
+        } else {
+            komp(&mp, q) - h
+        };
+        let p = if l == 0 { [x, hoehe] } else { [hoehe, x] };
+        let drauf = bogen.is_none_or(|(von, laenge)| (winkel(p) - von).rem_euclid(tau) <= laenge);
+        if drauf {
+            ziel.push((
+                hoehe,
+                Ast::Kreis {
+                    mitte: m,
+                    rand,
+                    oben,
+                },
+            ));
+        }
+    }
+}
+
+/// Der Wert einer Abtastfunktion in einem Abschnitt, an der Stelle `x` der Laufachse.
+/// `None`, wenn der Abschnitt kein Material hat und die Funktion dort keinen Wert hat
+/// (`top`, `bottom`), oder ein Punkt fehlt.
+pub(crate) fn abschnittswert<T: Zahlwerk>(
+    art: Abtastart,
+    stuecke: &[Stueck],
+    x: &T,
+    punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+) -> Option<T> {
+    let lauf = art.lauf();
+    let hoehe = |ast: Ast| ast.hoehe(x, lauf, punkt);
+    let summe = |f: &dyn Fn(T, T) -> T| -> Option<T> {
+        let mut s = T::zahl(0.0);
+        for &(unten, oben) in stuecke {
+            s = s.plus(f(hoehe(unten)?, hoehe(oben)?));
+        }
+        Some(s)
+    };
+    let hoch4 = |a: T| a.quadrat().quadrat();
+    match art {
+        Abtastart::Top => hoehe(stuecke.last()?.1),
+        Abtastart::Bottom => hoehe(stuecke.first()?.0),
+        Abtastart::CutY | Abtastart::CutX => summe(&|u, o| o.minus(u)),
+        Abtastart::RevolveArea => summe(&|u, o| T::pi().mal(o.quadrat().minus(u.quadrat()))),
+        Abtastart::RevolveInertia => {
+            summe(&|u, o| T::pi().mal(hoch4(o).minus(hoch4(u))).durch(T::zahl(4.0)))
+        }
+        Abtastart::RevolvePolar => {
+            summe(&|u, o| T::pi().mal(hoch4(o).minus(hoch4(u))).durch(T::zahl(2.0)))
+        }
+        Abtastart::MinX
+        | Abtastart::MaxX
+        | Abtastart::MinY
+        | Abtastart::MaxY
+        | Abtastart::RevolveVolume => None,
+    }
+}
+
+/// Der Wert einer Abtastfunktion ohne Stelle (`min_x`, `max_x`, `min_y`, `max_y`,
+/// `revolve_volume`).
+pub(crate) fn ganzwert<T: Zahlwerk>(
+    art: Abtastart,
+    skizze: &Skizze,
+    name: &str,
+    punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+) -> Result<Option<T>, Abtastfehler> {
+    if skizze.konturen().is_empty() {
+        return Err(Abtastfehler::OhneKontur {
+            skizze: name.to_owned(),
+        });
+    }
+    pruefe_achse(skizze, name, art)?;
+    if art == Abtastart::RevolveVolume {
+        // Satz von Pappus: V = 2 π ∫ y dA.
+        return Ok(
+            integrale(skizze.konturen(), punkt).map(|(i, _)| T::pi().mal_zahl(2.0).mal(i.sz))
+        );
+    }
+    let (achse, kleinster) = match art {
+        Abtastart::MinX => (Achse::X, true),
+        Abtastart::MaxX => (Achse::X, false),
+        Abtastart::MinY => (Achse::Y, true),
+        _ => (Achse::Y, false),
+    };
+    let vorzeichen = if kleinster { -1.0 } else { 1.0 };
+    let mut groesster: Option<T> = None;
+    for &rand in skizze.randpunkte() {
+        let Some(x) = randkoordinate(rand, achse, punkt) else {
+            continue;
+        };
+        let x = x.mal_zahl(vorzeichen);
+        groesster = Some(match groesster {
+            Some(g) => g.max(x),
+            None => x,
+        });
+    }
+    Ok(groesster.map(|g| g.mal_zahl(vorzeichen)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn namen_sind_eindeutig() {
+        for a in Abtastart::ALLE {
+            assert_eq!(Abtastart::aus_name(a.name()), Some(a));
+        }
+    }
+}

@@ -7,6 +7,7 @@
 //! Skizzen). Eine neue eingebaute Funktion bekommt hier ihre Formen.
 
 use crate::quelltext::FUNKTIONEN;
+use crate::werkzeug::abtasten::Abtastart;
 use crate::werkzeug::{ABSTAND, MIT_BEZUGSPUNKT, ergebnisfunktionen};
 
 /// Was in einem Argument stehen soll.
@@ -137,7 +138,10 @@ fn form(beschreibung: &'static str, argumente: Vec<Argument>) -> Form {
 /// Ergebnisfunktionen der Werkzeuge).
 #[must_use]
 pub fn ist_funktion(name: &str) -> bool {
-    FUNKTIONEN.contains(&name) || name == ABSTAND || ergebnisfunktionen().any(|f| f == name)
+    FUNKTIONEN.contains(&name)
+        || name == ABSTAND
+        || ergebnisfunktionen().any(|f| f == name)
+        || Abtastart::aus_name(name).is_some()
 }
 
 /// Die Formen einer eingebauten Funktion; `None` für einen unbekannten Namen.
@@ -376,6 +380,41 @@ pub fn formen(name: &str) -> Option<Vec<Form>> {
                 ],
             )]
         }
+        _ if Abtastart::aus_name(name).is_some() => {
+            let art = Abtastart::aus_name(name)?;
+            let skizze = || arg("S", A::Werkzeug, t!("die Skizze", "the sketch"));
+            if !art.hat_stelle() {
+                return Some(vec![form(abtasttext(art), vec![skizze()])]);
+            }
+            let stelle = || {
+                arg(
+                    "x",
+                    A::Zahl,
+                    t!(
+                        "die Stelle: eine Zahl oder eine Laufgröße",
+                        "the place: a number or a domain"
+                    ),
+                )
+            };
+            vec![
+                form(abtasttext(art), vec![skizze(), stelle()]),
+                form(
+                    t!(
+                        "wie oben, die Stelle zählt ab einem Punkt der Skizze",
+                        "as above, the place is counted from a point of the sketch"
+                    ),
+                    vec![
+                        skizze(),
+                        stelle(),
+                        arg(
+                            "P",
+                            A::Skizzenpunkt,
+                            t!("Bezugspunkt der Skizze", "reference point of the sketch"),
+                        ),
+                    ],
+                ),
+            ]
+        }
         _ if ergebnisfunktionen().any(|f| f == name) => {
             let skizze = || arg("S", A::Werkzeug, t!("die Skizze", "the sketch"));
             let mut formen = vec![form(ergebnistext(name), vec![skizze()])];
@@ -399,6 +438,48 @@ pub fn formen(name: &str) -> Option<Vec<Form>> {
         }
         _ => return None,
     })
+}
+
+/// Was eine Abtastfunktion der Skizze liefert.
+fn abtasttext(art: Abtastart) -> &'static str {
+    match art {
+        Abtastart::Top => t!(
+            "oberste Kante der Fläche an der Stelle",
+            "topmost edge of the area at the place"
+        ),
+        Abtastart::Bottom => t!(
+            "unterste Kante der Fläche an der Stelle",
+            "lowest edge of the area at the place"
+        ),
+        Abtastart::CutY => t!(
+            "Länge des senkrechten Schnitts durch die Fläche bei x",
+            "length of the vertical cut through the area at x"
+        ),
+        Abtastart::CutX => t!(
+            "Länge des waagerechten Schnitts durch die Fläche bei y",
+            "length of the horizontal cut through the area at y"
+        ),
+        Abtastart::MinX => t!("kleinstes x der Konturen", "smallest x of the contours"),
+        Abtastart::MaxX => t!("größtes x der Konturen", "largest x of the contours"),
+        Abtastart::MinY => t!("kleinstes y der Konturen", "smallest y of the contours"),
+        Abtastart::MaxY => t!("größtes y der Konturen", "largest y of the contours"),
+        Abtastart::RevolveArea => t!(
+            "Fläche des Drehkörpers um die x-Achse, geschnitten bei x",
+            "area of the body of revolution about the x axis, cut at x"
+        ),
+        Abtastart::RevolveInertia => t!(
+            "axiales Flächenmoment des Drehkörper-Schnitts bei x",
+            "second moment of area of the revolved cut at x"
+        ),
+        Abtastart::RevolvePolar => t!(
+            "polares Flächenmoment des Drehkörper-Schnitts bei x",
+            "polar moment of area of the revolved cut at x"
+        ),
+        Abtastart::RevolveVolume => t!(
+            "Volumen des Drehkörpers um die x-Achse",
+            "volume of the body of revolution about the x axis"
+        ),
+    }
 }
 
 /// Was eine Ergebnisfunktion einer Skizze mit einem Argument liefert.
@@ -480,6 +561,7 @@ mod tests {
             .iter()
             .copied()
             .chain(ergebnisfunktionen())
+            .chain(Abtastart::ALLE.map(Abtastart::name))
             .chain([ABSTAND])
         {
             let formen = formen(f).unwrap_or_else(|| panic!("{f} ohne Formen"));

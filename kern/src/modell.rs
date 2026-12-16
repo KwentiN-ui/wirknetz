@@ -1547,6 +1547,30 @@ pub enum ModellFehler {
     },
     /// Laufgrößen und Verläufe (`domain`, `quantity w(x)`, `der(w)` …) passen nicht.
     Feld(Box<crate::feld::FeldFehler>),
+    /// Eine Skizze lässt sich nicht abtasten (`top(S, x)` …).
+    Abtastung(Box<Abtastmeldung>),
+}
+
+/// Warum eine Abtastfunktion in einer Formel nicht geht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Abtastmeldung {
+    /// Die Funktion mit Argumenten, wie sie dasteht.
+    pub ausdruck: String,
+    /// Was nicht geht.
+    pub fehler: crate::werkzeug::abtasten::Abtastfehler,
+}
+
+impl ModellFehler {
+    /// Eine Abtastfunktion `ausdruck` geht nicht, weil `fehler`.
+    pub(crate) fn abtastung(
+        ausdruck: &str,
+        fehler: crate::werkzeug::abtasten::Abtastfehler,
+    ) -> Self {
+        Self::Abtastung(Box::new(Abtastmeldung {
+            ausdruck: ausdruck.to_owned(),
+            fehler,
+        }))
+    }
 }
 
 impl fmt::Display for ModellFehler {
@@ -1705,6 +1729,7 @@ impl fmt::Display for ModellFehler {
             | Self::EinheitUnlesbar { .. }
             | Self::DimensionUnstimmig { .. } => self.schreibe_diskret(f),
             Self::Feld(fehler) => write!(f, "{fehler}"),
+            Self::Abtastung(m) => write!(f, "{}: {}", m.ausdruck, m.fehler),
         }
     }
 }
@@ -1867,7 +1892,8 @@ impl ModellFehler {
             | ModellFehler::DatenNichtPositiv { .. }
             | ModellFehler::DoppelteUnschaerfe { .. }
             | ModellFehler::StaerkeMitVorzeichen { .. }
-            | ModellFehler::Feld(_) => Ok(()),
+            | ModellFehler::Feld(_)
+            | ModellFehler::Abtastung(_) => Ok(()),
         }
     }
 }
@@ -2229,6 +2255,18 @@ impl Vorlage {
 #[derive(Debug, Default)]
 pub struct ModellBauer {
     modell: Modell,
+    /// Die gelesenen Skizzen mit ihren inneren Größen, zum Abtasten in Formeln.
+    abtastbare: HashMap<String, Abtastskizze>,
+}
+
+/// Eine gelesene Skizze für die Abtastfunktionen (`top(S, x)`): ihre Geometrie und die
+/// inneren Größen ihrer Punkte.
+#[derive(Debug, Clone)]
+pub(crate) struct Abtastskizze {
+    /// Die Skizze.
+    pub(crate) skizze: crate::werkzeug::Skizze,
+    /// Die inneren Größen nach Endung (`B.x`).
+    pub(crate) innen: HashMap<String, GroesseId>,
 }
 
 impl ModellBauer {
@@ -2242,6 +2280,11 @@ impl ModellBauer {
     #[must_use]
     pub fn groesse_id(&self, name: &str) -> Option<GroesseId> {
         self.modell.groesse_id(name)
+    }
+
+    /// Merkt eine Skizze zum Abtasten.
+    pub(crate) fn abtastbar(&mut self, name: &str, skizze: Abtastskizze) {
+        self.abtastbare.insert(gefaltet(name).into_owned(), skizze);
     }
 
     /// Legt eine Größe an.

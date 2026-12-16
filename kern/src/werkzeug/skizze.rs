@@ -159,6 +159,11 @@ impl Skizze {
         &self.elemente
     }
 
+    /// Die Randpunkte der Konturen: Ecken und Scheitel.
+    pub(crate) fn randpunkte(&self) -> &[Randpunkt] {
+        &self.randpunkte
+    }
+
     /// Die Bedingungen in der Reihenfolge des Texts.
     #[must_use]
     pub fn bedingungen(&self) -> &[Bedingung] {
@@ -203,7 +208,7 @@ impl Skizze {
     }
 
     /// Größte Koordinate der Zeichnung, mindestens 1.
-    fn ausdehnung(&self) -> f64 {
+    pub(super) fn ausdehnung(&self) -> f64 {
         self.punkte
             .iter()
             .flat_map(|p| p.lage)

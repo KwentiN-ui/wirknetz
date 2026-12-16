@@ -43,6 +43,7 @@ use crate::lesen::{Abbruch, LeseUrsache, Sammler, Seite};
 use crate::modell::{Bereich, Groesse, Inhalt, ModellBauer};
 use crate::textstelle::Element;
 
+pub mod abtasten;
 pub mod bedingung;
 pub mod flaeche;
 pub mod freiheit;
@@ -1040,7 +1041,9 @@ fn um_punkt<E: Ebene>(
 /// Ob ein Formelfehler von einer Ergebnisfunktion kommt, deren Werkzeug fehlt.
 #[must_use]
 pub fn ist_ergebnisfunktion(name: &str) -> bool {
-    name == ABSTAND || ergebnisfunktionen().any(|f| f == name)
+    name == ABSTAND
+        || ergebnisfunktionen().any(|f| f == name)
+        || abtasten::Abtastart::aus_name(name).is_some()
 }
 
 /// Die Funktion `distance(S.A, S.B)`: Abstand zweier Punkte einer Skizze.
@@ -1178,6 +1181,17 @@ pub(crate) fn lies_groessen<'r, 'a>(
                 return Ok(None);
             }
         }
+    }
+    match &block {
+        Werkzeugblock::Skizze(skizze) => bauer.abtastbar(
+            &kopf.name,
+            crate::modell::Abtastskizze {
+                skizze: skizze.clone(),
+                innen: innen.clone(),
+            },
+        ),
+        #[cfg(test)]
+        Werkzeugblock::Probe(_) => {}
     }
     Ok(Some(Angelegt {
         roh,

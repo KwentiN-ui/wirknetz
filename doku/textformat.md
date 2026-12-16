@@ -1028,6 +1028,39 @@ The point may also be written `S.A`. Section moduli, area and perimeter take no 
 Point coordinates are called `S.A.x`, `S.A.y`. The direction of the question is free: given
 `inertia_x`, for instance, the wall thickness can be sought (`modelle/rechteckrohr.wn`).
 
+### Sampling a sketch
+
+A sketch can also be sampled at one place or measured as a whole, with the same notation as
+`w(x)` and `w(L)`: the result follows from the place. Axes as in the sketch (`x` to the right,
+`y` upwards); the place is counted in the unit of the sketch and converts like every length.
+
+| Function | Meaning | Unit |
+| --- | --- | --- |
+| `top(S, x)`, `bottom(S, x)` | uppermost / lowest edge of the area at the place `x` | length |
+| `cut_y(S, x)` | length of the vertical cut through the area at `x` (holes do not count) | length |
+| `cut_x(S, y)` | the same horizontally at `y` | length |
+| `min_x(S)`, `max_x(S)`, `min_y(S)`, `max_y(S)` | extent of the contours | length |
+| `revolve_area(S, x)` | area of the body of revolution about the `x` axis, cut at `x` | length² |
+| `revolve_inertia(S, x)`, `revolve_polar(S, x)` | axial / polar second moment of that cut | length⁴ |
+| `revolve_volume(S)` | volume of the whole body of revolution | length³ |
+
+- **Reference point.** A sketch point as last argument counts the place from that point:
+  `top(S, z, A)` reads at `S.A.x + z`. Without a point the place counts from the origin of the
+  sketch.
+- **Axis of revolution** is the `x` axis of the sketch. As in CAD only the half contour above
+  the axis is drawn; a bore is a contour that does not touch the axis. A contour that crosses
+  the axis is an error at the formula; whoever draws the whole longitudinal section takes
+  `cut_y`.
+- **Outside** the extent `cut_*` and `revolve_*` are zero; `top` and `bottom` have no value
+  there (the solver says no case applies), and likewise where a gap lies between two contours.
+- **At a shoulder** (vertical edge) the value jumps: as a number at exactly that place the
+  value to the right of it holds, at the right end the value to the left.
+- The corners of the contours (and the vertices of arcs) divide the axis into pieces with one
+  formula each. The corners move with the dimensions; the order of the drawing stays valid. Two
+  corners that swap places are not handled: the drawn order holds.
+- Sought dimensions of the sketch are ordinary quantities: `range`, `optimize`, `uncertain`
+  and influences work without a special path.
+
 ## Measurement data
 
 For fitting to measurements, a data series takes columns and rows. A cell may carry its own

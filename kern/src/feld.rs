@@ -833,6 +833,11 @@ impl<E: Ebene> Pruefung<'_, E> {
                 let lauf = self.feld("jump", *feld)?;
                 mit_bezug(lauf, self.stelle("jump", an)?)
             }
+            // Wird vor dem Typprüfen in eine innere Größe abgesenkt.
+            Feldknoten::Abtastung { .. } => Typbefund {
+                typ: Typ::Zahl,
+                bezuege: BTreeSet::new(),
+            },
         })
     }
 }
@@ -863,7 +868,7 @@ fn erster_kennwert<E: Ebene>(a: &Ausdruck<E>) -> Option<(&'static str, &Ausdruck
             .into_iter()
             .find_map(|t| erster_kennwert(t)),
         Ausdruck::Feld(k) => match &**k {
-            Feldknoten::Ableitung { .. } => None,
+            Feldknoten::Ableitung { .. } | Feldknoten::Abtastung { .. } => None,
             Feldknoten::Stelle { verlauf, .. } => Some(("stelle", verlauf)),
             Feldknoten::Kennwert { art, verlauf } => Some((art.name(), verlauf)),
             Feldknoten::Integral { verlauf, grenzen } => match grenzen {
@@ -1019,7 +1024,8 @@ fn ordnungen<E: Ebene>(a: &Ausdruck<E>, ziel: &mut HashMap<GroesseId<E>, u8>) {
             | Feldknoten::Kennwert { .. }
             | Feldknoten::Integral { .. }
             | Feldknoten::Erste { .. }
-            | Feldknoten::Sprung { .. } => {}
+            | Feldknoten::Sprung { .. }
+            | Feldknoten::Abtastung { .. } => {}
         },
     }
 }
@@ -1102,7 +1108,8 @@ fn stellenwert<E: Ebene>(a: &Ausdruck<E>) -> bool {
             Feldknoten::Ableitung { .. }
             | Feldknoten::Kennwert { .. }
             | Feldknoten::Integral { .. }
-            | Feldknoten::Erste { .. } => k.teile().into_iter().any(|t| stellenwert(t)),
+            | Feldknoten::Erste { .. }
+            | Feldknoten::Abtastung { .. } => k.teile().into_iter().any(|t| stellenwert(t)),
         },
     }
 }
@@ -1166,7 +1173,8 @@ fn sammle_stellenfelder<E: Ebene>(a: &Ausdruck<E>, aus: &mut Vec<GroesseId<E>>) 
             Feldknoten::Ableitung { .. }
             | Feldknoten::Kennwert { .. }
             | Feldknoten::Integral { .. }
-            | Feldknoten::Erste { .. } => {
+            | Feldknoten::Erste { .. }
+            | Feldknoten::Abtastung { .. } => {
                 for t in k.teile() {
                     sammle_stellenfelder(t, aus);
                 }

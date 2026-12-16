@@ -604,12 +604,18 @@ impl Verzeichnis {
             }
         }
         let mut namen: Vec<&str> = Vec::new();
-        for art in arten {
+        for &art in &arten {
             for f in art.ergebnisse().iter().chain(abstand_von(art)).copied() {
                 if !namen.contains(&f) {
                     namen.push(f);
                 }
             }
+        }
+        if arten.contains(&Werkzeugart::Skizze) {
+            namen.extend(
+                crate::werkzeug::abtasten::Abtastart::ALLE
+                    .map(crate::werkzeug::abtasten::Abtastart::name),
+            );
         }
         namen
             .into_iter()
@@ -628,7 +634,10 @@ impl Verzeichnis {
             self.werkzeuge(bereich)
                 .into_iter()
                 .filter(|(_, art)| {
-                    art.ergebnisse().contains(&funktion) || abstand_von(*art).contains(&funktion)
+                    art.ergebnisse().contains(&funktion)
+                        || abstand_von(*art).contains(&funktion)
+                        || (*art == Werkzeugart::Skizze
+                            && crate::werkzeug::abtasten::Abtastart::aus_name(funktion).is_some())
                 })
                 .map(|(e, _)| Vorschlag {
                     herkunft: herkunft.clone(),
@@ -642,11 +651,12 @@ impl Verzeichnis {
     /// Punkte der Skizze `S`, wie sie in ihren `point`-Zeilen stehen. `None` außerhalb.
     fn bezugspunkte(&self, bereich: usize, davor: &str) -> Option<Vec<Vorschlag>> {
         let (funktion, argumente) = offene_argumente(davor)?;
-        if !crate::werkzeug::MIT_BEZUGSPUNKT.contains(&funktion) {
-            return None;
-        }
-        let [werkzeug, _] = argumente.as_slice() else {
-            return None;
+        let abtast =
+            crate::werkzeug::abtasten::Abtastart::aus_name(funktion).filter(|a| a.hat_stelle());
+        let werkzeug = match argumente.as_slice() {
+            [werkzeug, _] if crate::werkzeug::MIT_BEZUGSPUNKT.contains(&funktion) => werkzeug,
+            [werkzeug, _, _] if abtast.is_some() => werkzeug,
+            _ => return None,
         };
         let gesucht = gefaltet(werkzeug.trim());
         let (eintrag, _) = self

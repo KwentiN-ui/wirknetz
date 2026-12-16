@@ -312,6 +312,14 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "block Widerstandsmoment: W = section_modulus_x(Profil)",
             },
             Eintrag {
+                titel: zwei!("Skizze abtasten", "Sampling a sketch"),
+                satz: zwei!(
+                    "top(S, x), bottom(S, x), cut_y(S, x), cut_x(S, y): Kante und Schnittlänge an einer Stelle; revolve_area(S, x), revolve_inertia(S, x), revolve_polar(S, x), revolve_volume(S): Drehkörper um die x-Achse (nur die Hälfte über der Achse zeichnen); min_x(S), max_x(S), min_y(S), max_y(S): Ausdehnung. Ein Skizzenpunkt als letztes Argument zählt die Stelle ab ihm.",
+                    "top(S, x), bottom(S, x), cut_y(S, x), cut_x(S, y): edge and cut length at a place; revolve_area(S, x), revolve_inertia(S, x), revolve_polar(S, x), revolve_volume(S): body of revolution about the x axis (draw only the half above the axis); min_x(S), max_x(S), min_y(S), max_y(S): extent. A sketch point as last argument counts the place from it."
+                ),
+                text: "block Durchmesser: d = 2*top(Welle, 20[mm])",
+            },
+            Eintrag {
                 titel: zwei!("Abstand und Koordinate", "Distance and coordinate"),
                 satz: zwei!(
                     "distance(S.A, S.B): Abstand zweier Punkte; S.A.x, S.A.y: Koordinate eines Punkts.",

@@ -25,6 +25,7 @@ use std::num::NonZeroU8;
 
 use super::{Ausdruck, FormelFehler, Knoten, Leser};
 use crate::id::{Ebene, GroesseId, Modellebene};
+use crate::werkzeug::abtasten::Abtastart;
 
 /// Höchste Ordnung einer Ableitung `der(w, n)`.
 pub const HOECHSTE_ORDNUNG: u8 = 9;
@@ -184,6 +185,20 @@ pub enum Feldknoten<E: Ebene = Modellebene> {
         /// Die Stelle.
         an: Ausdruck<E>,
     },
+    /// `top(S, x)`, `cut_y(S, x, P)`, `revolve_volume(S)` …: eine Skizze an einer Stelle
+    /// abgetastet oder ausgemessen (siehe [`crate::werkzeug::abtasten`]). Mit einer
+    /// Laufgröße als Stelle ein Verlauf, sonst eine Zahl. Der Leser kennt die Skizze nur
+    /// beim Namen; der [`crate::ModellBauer`] senkt den Knoten in eine innere Größe ab.
+    Abtastung {
+        /// Welche Funktion.
+        art: Abtastart,
+        /// Name der Skizze, wie er dasteht.
+        skizze: String,
+        /// Die Stelle, ohne bei den Funktionen für die ganze Skizze.
+        stelle: Option<Ausdruck<E>>,
+        /// Ein Punkt der Skizze, ab dem die Stelle zählt.
+        bezug: Option<String>,
+    },
 }
 
 impl<E: Ebene> Feldknoten<E> {
@@ -199,6 +214,7 @@ impl<E: Ebene> Feldknoten<E> {
             },
             Self::Erste { links, rechts, .. } => vec![links, rechts],
             Self::Sprung { an, .. } => vec![an],
+            Self::Abtastung { stelle, .. } => stelle.iter().collect(),
         }
     }
 
@@ -214,6 +230,7 @@ impl<E: Ebene> Feldknoten<E> {
             },
             Self::Erste { links, rechts, .. } => vec![links, rechts],
             Self::Sprung { an, .. } => vec![an],
+            Self::Abtastung { stelle, .. } => stelle.iter_mut().collect(),
         }
     }
 
@@ -224,7 +241,8 @@ impl<E: Ebene> Feldknoten<E> {
             Self::Stelle { .. }
             | Self::Kennwert { .. }
             | Self::Integral { .. }
-            | Self::Erste { .. } => None,
+            | Self::Erste { .. }
+            | Self::Abtastung { .. } => None,
         }
     }
 
@@ -311,6 +329,20 @@ impl<E: Ebene> Feldknoten<E> {
             Self::Sprung { feld, an } => Feldknoten::Sprung {
                 feld: neu(*feld)?,
                 an: an.umbenannt(neu)?,
+            },
+            Self::Abtastung {
+                art,
+                skizze,
+                stelle,
+                bezug,
+            } => Feldknoten::Abtastung {
+                art: *art,
+                skizze: skizze.clone(),
+                stelle: match stelle {
+                    Some(s) => Some(s.umbenannt(neu)?),
+                    None => None,
+                },
+                bezug: bezug.clone(),
             },
         })
     }
@@ -413,6 +445,22 @@ pub(super) fn schreibe<'a, E: Ebene>(
             name(f, *feld)?;
             write!(f, ", ")?;
             teil(f, an)?;
+            write!(f, ")")
+        }
+        Feldknoten::Abtastung {
+            art,
+            skizze,
+            stelle,
+            bezug,
+        } => {
+            write!(f, "{}({skizze}", art.name())?;
+            if let Some(stelle) = stelle {
+                write!(f, ", ")?;
+                teil(f, stelle)?;
+            }
+            if let Some(bezug) = bezug {
+                write!(f, ", {bezug}")?;
+            }
             write!(f, ")")
         }
     }
@@ -537,6 +585,9 @@ where
                 self.klammer_zu()?;
                 (Feldknoten::Sprung { feld, an }, t)
             }
+            _ if Abtastart::aus_name(name).is_some() && (self.finde)(name).is_none() => {
+                return self.abtastung(name).map(Some);
+            }
             _ => {
                 // `w(L)`: eine Größe mit Klammer ist ihr Wert an einer Stelle. Ob sie ein
                 // Verlauf ist, prüft der ModellBauer.
@@ -554,6 +605,66 @@ where
         let (knoten, tiefe) = knoten;
         self.knoten(Ausdruck::Feld(Box::new(knoten)), tiefe + 1)
             .map(Some)
+    }
+
+    /// `top(S, x)`, `top(S, x, P)` und `min_x(S)`: Argumente einer Abtastfunktion; `self.pos`
+    /// steht auf `(`. Die Skizze und der Punkt sind Namen oder Pfade, die Stelle eine Formel.
+    fn abtastung(&mut self, name: &str) -> Result<Knoten<E>, FormelFehler> {
+        let art = Abtastart::aus_name(name).unwrap_or(Abtastart::Top);
+        let start = self.pos;
+        self.pos += 1;
+        let skizze = self.pfad()?;
+        let mut stelle = None;
+        let mut bezug = None;
+        let mut tiefe = 1;
+        if self.nimm(b',') {
+            let (s, t) = self.tiefer(Self::summe)?;
+            tiefe = t;
+            stelle = Some(s);
+            if self.nimm(b',') {
+                bezug = Some(self.pfad()?);
+            }
+        }
+        self.klammer_zu()?;
+        if stelle.is_some() != art.hat_stelle() {
+            return Err(FormelFehler::AbtastargumenteFalsch {
+                stelle: start,
+                funktion: art.name().to_owned(),
+                mit_stelle: art.hat_stelle(),
+            });
+        }
+        self.knoten(
+            Ausdruck::Feld(Box::new(Feldknoten::Abtastung {
+                art,
+                skizze,
+                stelle,
+                bezug,
+            })),
+            tiefe + 1,
+        )
+    }
+
+    /// Ein Name oder Pfad (`S`, `S.A`) als Text.
+    fn pfad(&mut self) -> Result<String, FormelFehler> {
+        self.leerraum();
+        let start = self.pos;
+        if !self.zeichen().is_some_and(super::ist_namensanfang) {
+            return Err(FormelFehler::WertErwartet { stelle: start });
+        }
+        loop {
+            while let Some(z) = self.zeichen().filter(|&z| super::ist_namenszeichen(z)) {
+                self.pos += z.len_utf8();
+            }
+            let weiter = self.text.get(self.pos..).is_some_and(|rest| {
+                let mut zeichen = rest.chars();
+                zeichen.next() == Some('.') && zeichen.next().is_some_and(super::ist_namensanfang)
+            });
+            if !weiter {
+                break;
+            }
+            self.pos += 1;
+        }
+        Ok(self.stueck(start).to_owned())
     }
 
     /// Hinter einem Verlauf: `(stelle)` macht daraus den Wert an der Stelle.

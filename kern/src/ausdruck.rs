@@ -44,6 +44,7 @@ pub fn ist_funktionsname(name: &str) -> bool {
     Funktion::aus_name(name).is_some()
         || Extrem::aus_name(name).is_some()
         || FELDFUNKTIONEN.contains(&name)
+        || crate::werkzeug::abtasten::Abtastart::aus_name(name).is_some()
 }
 
 /// `true` für ein kombinierendes Zeichen (U+0300 bis U+036F), das in Namen verboten ist.
@@ -1133,6 +1134,16 @@ pub enum FormelFehler {
         /// Die Funktion.
         funktion: String,
     },
+    /// Eine Abtastfunktion der Skizze (`top`, `min_x` …) hat nicht die Argumente, die sie
+    /// nimmt.
+    AbtastargumenteFalsch {
+        /// Stelle der öffnenden Klammer.
+        stelle: usize,
+        /// Die Funktion.
+        funktion: String,
+        /// Ob die Funktion eine Stelle verlangt.
+        mit_stelle: bool,
+    },
 }
 
 impl FormelFehler {
@@ -1158,6 +1169,7 @@ impl FormelFehler {
             | Self::VergleichFehlt { stelle }
             | Self::GrenzeFehlt { stelle }
             | Self::OhneBezugspunkt { stelle, .. }
+            | Self::AbtastargumenteFalsch { stelle, .. }
             | Self::EinheitImWert { stelle } => *stelle,
         }
     }
@@ -1192,6 +1204,7 @@ impl FormelFehler {
             | Self::VergleichFehlt { stelle }
             | Self::GrenzeFehlt { stelle }
             | Self::OhneBezugspunkt { stelle, .. }
+            | Self::AbtastargumenteFalsch { stelle, .. }
             | Self::EinheitImWert { stelle } => *stelle = neu(*stelle),
         }
         self
@@ -1318,6 +1331,20 @@ impl fmt::Display for FormelFehler {
                 f,
                 "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. inertia_x(S, P)",
                 "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. inertia_x(S, P)"
+            ),
+            Self::AbtastargumenteFalsch {
+                funktion,
+                mit_stelle: true,
+                ..
+            } => schreibe!(
+                f,
+                "{funktion} braucht eine Stelle, z. B. {funktion}(Skizze, x) oder {funktion}(Skizze, x, Punkt)",
+                "{funktion} needs a place, e.g. {funktion}(sketch, x) or {funktion}(sketch, x, point)"
+            ),
+            Self::AbtastargumenteFalsch { funktion, .. } => schreibe!(
+                f,
+                "{funktion} nimmt keine Stelle und keinen Punkt, nur die Skizze: {funktion}(Skizze)",
+                "{funktion} takes no place and no point, only the sketch: {funktion}(sketch)"
             ),
             Self::EinheitImWert { .. } => schreibe!(
                 f,

@@ -16,6 +16,10 @@ use crate::feld::{Blockart, Feldrolle};
 use crate::id::{BlockId, GroesseId};
 
 use super::{Groesse, Inhalt, ModellBauer, ModellFehler};
+use crate::fall::{Bedingung, Faelle, Fall, Fallvergleich, Vergleichsart};
+use crate::werkzeug::PunktNr;
+use crate::werkzeug::abtasten::{self, Abtastart, Abtastfehler};
+use crate::werkzeug::flaeche::{Zahlwerk as _, randkoordinate};
 
 /// Was an einem Knoten abgesenkt wird.
 enum Senke {
@@ -93,7 +97,9 @@ impl ModellBauer {
             | Feldknoten::Kennwert { .. }
             | Feldknoten::Integral { grenzen: None, .. }
             | Feldknoten::Erste { .. } => Some(Senke::Zahl),
-            Feldknoten::Ableitung { .. } | Feldknoten::Sprung { .. } => None,
+            Feldknoten::Ableitung { .. }
+            | Feldknoten::Sprung { .. }
+            | Feldknoten::Abtastung { .. } => None,
         }
     }
 
@@ -136,11 +142,17 @@ impl ModellBauer {
 
     /// Senkt die Zahlen aus Verläufen in einem Feldblock und Kennzahlen in Kennzahlen ab.
     pub(super) fn senke(&mut self, inhalt: Inhalt) -> Result<Inhalt, ModellFehler> {
+        let mut inhalt = inhalt;
+        if let Inhalt::Gleichung { links, rechts } | Inhalt::Ungleichung { links, rechts } =
+            &mut inhalt
+        {
+            self.abtasten_in(links)?;
+            self.abtasten_in(rechts)?;
+        }
         if self.modell.laeufe.is_empty() {
             return Ok(inhalt);
         }
         let feldblock = self.ist_feldblock(&inhalt);
-        let mut inhalt = inhalt;
         if let Inhalt::Gleichung { links, rechts } | Inhalt::Ungleichung { links, rechts } =
             &mut inhalt
         {
@@ -296,5 +308,233 @@ impl ModellBauer {
             },
         )?;
         Ok(id)
+    }
+}
+
+/// Die Abtastfunktionen der Skizzen werden innere Größen (`top(S, a)` ist die Größe
+/// `top(S, a)` mit eigenem Block).
+impl ModellBauer {
+    /// Ersetzt jede Abtastfunktion in `a` durch ihre innere Größe.
+    fn abtasten_in(&mut self, a: &mut Ausdruck) -> Result<(), ModellFehler> {
+        for kind in kinder_mut(a) {
+            self.abtasten_in(kind)?;
+        }
+        if let Ausdruck::Feld(k) = a
+            && matches!(**k, Feldknoten::Abtastung { .. })
+        {
+            let knoten = a.clone();
+            let id = self.abtastung(&knoten)?;
+            *a = Ausdruck::Groesse(id);
+        }
+        Ok(())
+    }
+
+    /// Die innere Größe zu einer Abtastfunktion mit ihrem Block.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Skizze, Bezugspunkt und Stelle der Reihe nach auflösen"
+    )]
+    fn abtastung(&mut self, knoten: &Ausdruck) -> Result<GroesseId, ModellFehler> {
+        let name = self.text(knoten);
+        if let Some(id) = self.vorhandene_innere(&name) {
+            return Ok(id);
+        }
+        let Ausdruck::Feld(k) = knoten else {
+            return Err(ModellFehler::ZuVieleEintraege);
+        };
+        let Feldknoten::Abtastung {
+            art,
+            skizze: skizzenname,
+            stelle,
+            bezug,
+        } = &**k
+        else {
+            return Err(ModellFehler::ZuVieleEintraege);
+        };
+        let fehler = |fehler: Abtastfehler| ModellFehler::abtastung(&name, fehler);
+        let art = *art;
+        let Some(eintrag) = self
+            .abtastbare
+            .get(crate::ausdruck::gefaltet(skizzenname).as_ref())
+            .cloned()
+        else {
+            return Err(fehler(Abtastfehler::SkizzeFehlt {
+                name: skizzenname.clone(),
+            }));
+        };
+        let skizze = &eintrag.skizze;
+        let punkt = |p: PunktNr| -> Option<[Ausdruck; 2]> {
+            let n = &skizze.punkt(p)?.name;
+            let koord = |achse: &str| {
+                eintrag
+                    .innen
+                    .get(&format!("{n}.{achse}"))
+                    .map(|&g| Ausdruck::Groesse(g))
+            };
+            Some([koord("x")?, koord("y")?])
+        };
+        let wert = if let Some(stelle) = stelle {
+            let lauf = usize::from(art == Abtastart::CutX);
+            let versatz = match bezug {
+                Some(b) => {
+                    let punkt_name = b
+                        .split_once('.')
+                        .filter(|(vor, _)| {
+                            crate::ausdruck::gefaltet(vor) == crate::ausdruck::gefaltet(skizzenname)
+                        })
+                        .map_or(b.as_str(), |(_, p)| p);
+                    let Some(nr) = skizze.punkt_nr(punkt_name) else {
+                        return Err(fehler(Abtastfehler::PunktFehlt {
+                            skizze: skizzenname.clone(),
+                            punkt: b.clone(),
+                        }));
+                    };
+                    punkt(nr).map(|[x, y]| if lauf == 0 { x } else { y })
+                }
+                None => None,
+            };
+            self.abtastfaelle(
+                &name,
+                skizzenname,
+                art,
+                stelle,
+                versatz.as_ref(),
+                &eintrag,
+                &punkt,
+            )?
+        } else {
+            let Some(wert) =
+                abtasten::ganzwert(art, skizze, skizzenname, &punkt).map_err(&fehler)?
+            else {
+                return Err(fehler(Abtastfehler::OhneKontur {
+                    skizze: skizzenname.clone(),
+                }));
+            };
+            AbtastWert::Zahl(wert)
+        };
+        let potenz = art.potenz();
+        let einheit = if potenz == 1 {
+            "m".to_owned()
+        } else {
+            format!("m^{potenz}")
+        };
+        let id = self.innengroesse(Groesse::neu(name.clone(), einheit))?;
+        let inhalt = match wert {
+            AbtastWert::Zahl(rechts) => Inhalt::Gleichung {
+                links: Ausdruck::Groesse(id),
+                rechts,
+            },
+            AbtastWert::Faelle(faelle) => {
+                let faelle = faelle
+                    .into_iter()
+                    .map(|(fall, bedingung, rechts)| {
+                        Fall::neu(fall, bedingung, Ausdruck::Groesse(id), rechts)
+                    })
+                    .collect();
+                Inhalt::Faelle(Faelle::neu(faelle).map_err(|_| ModellFehler::ZuVieleEintraege)?)
+            }
+        };
+        self.innerer_block(name, inhalt)?;
+        Ok(id)
+    }
+}
+
+/// Was eine Abtastfunktion ergibt: eine Formel oder Fälle (Name, Bedingung, Wert) für die
+/// Größe.
+enum AbtastWert {
+    Zahl(Ausdruck),
+    Faelle(Vec<(String, Bedingung, Ausdruck)>),
+}
+
+/// Ein Vergleich `links <art> rechts`.
+fn vergleich(links: &Ausdruck, art: Vergleichsart, rechts: Ausdruck) -> Fallvergleich {
+    Fallvergleich {
+        links: links.clone(),
+        art,
+        rechts,
+    }
+}
+
+impl ModellBauer {
+    /// Die Fälle einer Abtastung an der Stelle `stelle`: je Abschnitt der Skizze einer, mit
+    /// der Formel des Abschnitts; außerhalb null (nicht bei `top` und `bottom`: dort trifft
+    /// dann kein Fall zu, und der Löser meldet es).
+    #[expect(clippy::too_many_arguments, reason = "alles, was die Fälle bestimmt")]
+    fn abtastfaelle(
+        &self,
+        name: &str,
+        skizzenname: &str,
+        art: Abtastart,
+        stelle: &Ausdruck,
+        versatz: Option<&Ausdruck>,
+        eintrag: &super::Abtastskizze,
+        punkt: &dyn Fn(PunktNr) -> Option<[Ausdruck; 2]>,
+    ) -> Result<AbtastWert, ModellFehler> {
+        let fehler = |fehler: Abtastfehler| ModellFehler::abtastung(name, fehler);
+        if stelle
+            .groessen()
+            .into_iter()
+            .any(|g| self.modell.laeufe.rolle(g).is_some())
+        {
+            return Err(fehler(Abtastfehler::StelleVerlauf {
+                funktion: art.name(),
+            }));
+        }
+        let zerlegung = abtasten::zerlege(&eintrag.skizze, skizzenname, art).map_err(fehler)?;
+        let lauf = if art == Abtastart::CutX {
+            crate::werkzeug::skizze::Achse::Y
+        } else {
+            crate::werkzeug::skizze::Achse::X
+        };
+        // Die Stelle in der Skizze: ab dem Bezugspunkt, wenn einer da ist. Die Grenzen
+        // dagegen in der Zählung der Stelle: Grenze minus Bezugspunkt.
+        let x = match versatz {
+            Some(o) => stelle.clone().plus(o.clone()),
+            None => stelle.clone(),
+        };
+        let mut grenzen = Vec::with_capacity(zerlegung.grenzen.len());
+        for &rand in &zerlegung.grenzen {
+            let Some(g) = randkoordinate(rand, lauf, punkt) else {
+                return Err(ModellFehler::ZuVieleEintraege);
+            };
+            grenzen.push(match versatz {
+                Some(o) => g.minus(o.clone()),
+                None => g,
+            });
+        }
+        let mut faelle = Vec::new();
+        let anzahl = zerlegung.abschnitte.len();
+        for (i, stuecke) in zerlegung.abschnitte.iter().enumerate() {
+            let (Some(von), Some(bis)) = (grenzen.get(i), grenzen.get(i + 1)) else {
+                continue;
+            };
+            let Some(wert) = abtasten::abschnittswert(art, stuecke, &x, punkt) else {
+                // Ein Abschnitt ohne Material hat bei `top`/`bottom` keinen Wert.
+                continue;
+            };
+            let letzter = i + 1 == anzahl;
+            let obere = if letzter {
+                Vergleichsart::KleinerGleich
+            } else {
+                Vergleichsart::Kleiner
+            };
+            faelle.push((
+                format!("{} {}", t!("Abschnitt", "section"), i + 1),
+                Bedingung::wenn(vec![
+                    vergleich(stelle, Vergleichsart::GroesserGleich, von.clone()),
+                    vergleich(stelle, obere, bis.clone()),
+                ]),
+                wert,
+            ));
+        }
+        if art.null_ausserhalb() {
+            faelle.push(("else".to_owned(), Bedingung::Sonst, Ausdruck::Zahl(0.0)));
+        }
+        if faelle.is_empty() {
+            return Err(fehler(Abtastfehler::KeinMaterial {
+                skizze: skizzenname.to_owned(),
+            }));
+        }
+        Ok(AbtastWert::Faelle(faelle))
     }
 }

@@ -432,6 +432,8 @@ impl<E: Ebene> Pruefer<'_, E> {
                 self.stelle(x, dim_x, an)?;
                 self.dim(&verlauf)?
             }
+            // Wird vor der Prüfung in eine innere Größe abgesenkt.
+            Feldknoten::Abtastung { .. } => Dim::Frei,
         })
     }
 }

@@ -607,6 +607,7 @@ impl Stellenrechner<'_, '_> {
             }
             Feldknoten::Ableitung { .. }
             | Feldknoten::Stelle { .. }
+            | Feldknoten::Abtastung { .. }
             | Feldknoten::Integral { .. } => None,
         }
     }
