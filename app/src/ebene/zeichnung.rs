@@ -117,6 +117,9 @@ pub struct Knotenwert {
     /// Bei einem Block mit mehreren Zeilen: je Zeile mit einem Nachweis der Frage ihre
     /// Nummer, Ampel und Wert.
     pub zeilen: Vec<(usize, Option<Ampel>, String)>,
+    /// Bei einer Variantentabelle: je Spalte mit Rolle in der Frage ihre Nummer und Rolle
+    /// (Marke an der Zeile der Spalte).
+    pub spalten: Vec<(usize, protokoll::Rolle)>,
 }
 
 /// Breite und Höhe der kleinen Kurve am Knoten oder Platz (Pixel).
@@ -434,7 +437,7 @@ pub fn Knotenbild(
         Ebenenelement::Groesse(g) => groesse(g, k, zustand.bearbeitbar),
         Ebenenelement::Block(b) if b.ist_gruppe() => gruppe(b, k, &zeilen, wert.as_ref()),
         Ebenenelement::Block(b) => block(b, k),
-        Ebenenelement::Auswahl(a) => auswahl(a, k),
+        Ebenenelement::Auswahl(a) => auswahl(a, k, &zeilen),
         Ebenenelement::Werkzeug(w) => werkzeug(w, k),
         Ebenenelement::Teil {
             name,
@@ -514,6 +517,18 @@ pub fn Knotenbild(
             }
             if let Some((c, z)) = rolle {
                 text { class: c, x: k.x - 4.0, y: k.y + 4.0, text_anchor: "end", "{z}" }
+            }
+            for (nr, r) in &w.spalten {
+                {
+                    let (c, z) = match r {
+                        protokoll::Rolle::Bekannt(_) => ("rolle bekannt", "▶"),
+                        protokoll::Rolle::Gesucht => ("rolle gesucht", "?"),
+                        protokoll::Rolle::Frei => ("rolle frei", "○"),
+                    };
+                    rsx! {
+                        text { key: "r{nr}", class: c, x: k.x - 4.0, y: k.y + protokoll::spaltenzeile_dy(*nr) - 2.0, text_anchor: "end", "{z}" }
+                    }
+                }
             }
             if let Some(d) = &w.kurve {
                 path { class: "funkenkurve", transform: "translate({k.x + k.breite / 2.0 - KURVE_B / 2.0} {k.y + k.hoehe + 3.0})", d: "{d}" }
@@ -883,7 +898,7 @@ pub(crate) fn blockform(form: BlockForm, m: Lagepunkt, h: f64, v: f64) -> Elemen
 }
 
 /// Eine Auswahl als Fähnchen, ein Katalog als Kasten mit kleiner Tabelle.
-fn auswahl(a: &AuswahlInfo, k: Kasten) -> Element {
+fn auswahl(a: &AuswahlInfo, k: Kasten, zeilen_zustand: &Zeilenzustand) -> Element {
     let m = mitte(&k);
     let name = a.name.to_string();
     let Some(tabelle) = &a.katalog else {
@@ -925,8 +940,16 @@ fn auswahl(a: &AuswahlInfo, k: Kasten) -> Element {
             .and_then(|z| z.werte.get(i))
             .filter(|w| w.is_finite())
             .map(|w| format!("{w}"));
+        let mut klasse = String::from("zeilenhg");
+        if zeilen_zustand.betont.contains(&i) {
+            klasse.push_str(" betont");
+        }
+        if zeilen_zustand.gewaehlt.contains(&i) {
+            klasse.push_str(" gewaehlt");
+        }
         rsx! {
-            text { key: "{s}", class: "kopf", x: links + 8.0, y, text_anchor: "start", {kurz_auf(s.als_str(), BESCHRIFTUNG / 2)} }
+            rect { key: "{s}", class: klasse, x: links + 3.0, y: protokoll::spaltenzeile_dy(i) + oben - protokoll::TABELLENZEILE / 2.0, width: breite - 6.0, height: protokoll::TABELLENZEILE }
+            text { class: "kopf", x: links + 8.0, y, text_anchor: "start", {kurz_auf(s.als_str(), BESCHRIFTUNG / 2)} }
             if let Some(w) = wert {
                 text { class: "wahl", x: links + breite - 8.0, y, text_anchor: "end", {kurz_auf(&w, BESCHRIFTUNG / 2)} }
             }

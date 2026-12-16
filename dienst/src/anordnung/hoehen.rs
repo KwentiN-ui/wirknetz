@@ -345,7 +345,7 @@ impl<'a> Lage<'a> {
             let Form::Teil(t) = &k.form else {
                 continue;
             };
-            if t.symbol {
+            if t.symbol || t.tabelle {
                 continue;
             }
             let seiten = self.platz_seite.get(u).map_or(&[][..], Vec::as_slice);
@@ -753,15 +753,19 @@ fn platz_hoehen(
         .plaetze
         .iter()
         .map(|pf| {
-            pf.symbolort
-                .map_or(0.0, |o| protokoll::symbolpunkt(&k, o).1)
+            pf.fest_dy.unwrap_or_else(|| {
+                pf.symbolort
+                    .map_or(0.0, |o| protokoll::symbolpunkt(&k, o).1)
+            })
         })
         .collect();
     for seite in [Seite::Links, Seite::Rechts] {
         let mut frei: Vec<usize> = (0..t.plaetze.len())
             .filter(|&p| {
                 seiten.get(p) == Some(&seite)
-                    && t.plaetze.get(p).is_some_and(|pf| pf.symbolort.is_none())
+                    && t.plaetze
+                        .get(p)
+                        .is_some_and(|pf| pf.symbolort.is_none() && pf.fest_dy.is_none())
             })
             .collect();
         frei.sort_by(|&a, &b| {
@@ -805,7 +809,14 @@ pub(super) fn plaetze_ohne_linien(teil: &Teilform, kasten: &Kasten) -> Vec<Platz
         .iter()
         .enumerate()
         .map(|(nr, pf)| {
-            if let Some(ort) = pf.symbolort {
+            if let Some(dy) = pf.fest_dy {
+                Platzlage {
+                    x: kasten.x + kasten.breite,
+                    y: kasten.y + dy,
+                    links: false,
+                    senkrecht: false,
+                }
+            } else if let Some(ort) = pf.symbolort {
                 let (x, y) = protokoll::symbolpunkt(kasten, ort);
                 Platzlage {
                     x,

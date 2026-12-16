@@ -278,7 +278,7 @@ fn lege_linien(
 /// Ob die Seiten, an denen die Linien ansetzen, mit der Drehung aus dem Text wandern: bei
 /// jedem Knoten außer einem Teil mit Symbol (dessen Plätze liegen nach der Drehung).
 fn seiten_drehen(k: &Knoten) -> bool {
-    let symbol = matches!(&k.form, Form::Teil(t) if t.symbol);
+    let symbol = matches!(&k.form, Form::Teil(t) if t.symbol || t.tabelle);
     !symbol && k.drehung.is_some_and(|d| !d.ist_keine())
 }
 

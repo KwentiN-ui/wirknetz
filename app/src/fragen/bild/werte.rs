@@ -30,6 +30,9 @@ pub struct Marken {
     pub ziel: HashSet<GroesseName>,
     /// Die Nachweise, die ihn begrenzen.
     pub bindend: HashSet<Blockkennung>,
+    /// Die Rolle jeder Größe der Frage, damit die Spalten einer Variantentabelle ihre Marke
+    /// an der eigenen Zeile tragen.
+    pub rollen: std::collections::HashMap<GroesseName, Rolle>,
 }
 
 /// Der volle Name von `name` am Ort `ort` (in einem Teil mit dem Pfad davor).
@@ -374,13 +377,36 @@ pub fn knotenwerte(
                 },
                 ..Knotenwert::default()
             }),
-            Ebenenelement::Auswahl(_) | Ebenenelement::Werkzeug(_) => None,
+            // Die Spalten einer Variantentabelle, die die Frage nennt: Rollenmarke an der Zeile.
+            Ebenenelement::Auswahl(a) => spaltenrollen(a, ort, marken),
+            Ebenenelement::Werkzeug(_) => None,
         };
         if let Some(kw) = kw {
             aus.insert(gewaehlt_von(&k.element), kw);
         }
     }
     aus
+}
+
+/// Die Rollen der Spalten einer Variantentabelle in der Frage, je an der Zeile der Spalte.
+fn spaltenrollen(
+    a: &protokoll::AuswahlInfo,
+    ort: Option<&TeilPfad>,
+    marken: &Marken,
+) -> Option<Knotenwert> {
+    let spalten: Vec<(usize, Rolle)> = a
+        .katalog
+        .iter()
+        .flat_map(|t| t.spalten.iter().enumerate())
+        .filter_map(|(c, g)| {
+            let n = GroesseName::neu(voll(ort, g.als_str()));
+            marken.rollen.get(&n).map(|r| (c, r.clone()))
+        })
+        .collect();
+    (!spalten.is_empty()).then(|| Knotenwert {
+        spalten,
+        ..Knotenwert::default()
+    })
 }
 
 /// Eine Rollenzahl der Leiste: Ein Klick hebt ihre Knoten hervor.

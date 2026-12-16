@@ -628,6 +628,16 @@ pub fn platzenden(
     }
 }
 
+/// Zeile der Variantentabelle im Knoten (Höhe): Name, Zeile am Punkt, dann je Spalte eine.
+pub const TABELLENZEILE: f64 = 15.0;
+
+/// Höhe der Mitte der Zeile der Spalte `nr` einer Variantentabelle über der Oberkante ihres
+/// Knotens: dort enden die Linien der Spalte.
+#[must_use]
+pub fn spaltenzeile_dy(nr: usize) -> f64 {
+    (f64::from(u32::try_from(nr).unwrap_or(u32::MAX)) + 3.1) * TABELLENZEILE - 4.0
+}
+
 /// Ein Platz am Rand eines Teils im Bild: Mitte und Seite.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Platzlage {

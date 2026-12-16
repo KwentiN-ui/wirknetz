@@ -156,18 +156,31 @@ impl Bildlage {
                 .knoten
                 .iter()
                 .enumerate()
-                .filter_map(|(i, k)| match &k.element {
-                    Ebenenelement::Block(b) if b.ist_gruppe() => Some((i, b)),
-                    _ => None,
-                })
-                .flat_map(|(i, b)| {
-                    b.zeilen.iter().enumerate().map(move |(z, r)| {
-                        (
-                            Gewaehlt::Block(protokoll::Blockkennung::Modell(r.block.clone())),
-                            i,
-                            z,
-                        )
-                    })
+                .flat_map(|(i, k)| -> Vec<(Gewaehlt, usize, usize)> {
+                    match &k.element {
+                        Ebenenelement::Block(b) if b.ist_gruppe() => b
+                            .zeilen
+                            .iter()
+                            .enumerate()
+                            .map(|(z, r)| {
+                                (
+                                    Gewaehlt::Block(protokoll::Blockkennung::Modell(
+                                        r.block.clone(),
+                                    )),
+                                    i,
+                                    z,
+                                )
+                            })
+                            .collect(),
+                        // Die Zeile einer Spalte in einer Variantentabelle: ihre Größe.
+                        Ebenenelement::Auswahl(a) => a
+                            .katalog
+                            .iter()
+                            .flat_map(|t| t.spalten.iter().enumerate())
+                            .map(|(c, g)| (Gewaehlt::Groesse(g.clone()), i, c))
+                            .collect(),
+                        _ => Vec::new(),
+                    }
                 })
                 .collect(),
             innen,
@@ -413,6 +426,16 @@ fn gruppenklick(
     eingeklappt: &BTreeSet<String>,
 ) -> Option<Gruppenklick> {
     let k = b.lage.knoten.get(n)?;
+    // Eine Zeile in einer Variantentabelle wählt die Größe ihrer Spalte.
+    if let Ebenenelement::Auswahl(a) = &k.element
+        && let Some(t) = &a.katalog
+    {
+        let zeile = treffer::tabellenzeile(&k.kasten, lp, t.spalten.len())?;
+        return t
+            .spalten
+            .get(zeile)
+            .map(|g| Gruppenklick::Zeile(Gewaehlt::Groesse(g.clone())));
+    }
     let Ebenenelement::Block(bl) = &k.element else {
         return None;
     };
