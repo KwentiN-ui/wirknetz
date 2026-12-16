@@ -1066,9 +1066,6 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   towards that end). It is used like any field: `der(phi) = -M/(E*I)` with
   `block I = revolve_inertia(Welle, z)`. The short form `quantity d(z) = 2*top(Welle, z)`
   works too.
-- **Length of the domain.** Write the overall length as a dimension of the sketch
-  (`distance O G = L`) and let `domain z [m] 0..L` use the same quantity. `L = max_x(Welle)`
-  with a sought dimension at the same time is not solved yet.
 - **Sketch place.** With a sketch place (`sketch Profil` in a variant table) as the first
   argument and a number as the place, the function is read per row like `area(Profil)`. A
   domain quantity as the place is not possible yet there; the core says so in words.

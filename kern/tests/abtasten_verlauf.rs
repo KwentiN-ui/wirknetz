@@ -324,6 +324,59 @@ fn abfrage_welche_groesse_welche_skizze_abtastet() {
     );
 }
 
+/// Die Stufenwelle mit der Gesamtlänge aus der Skizze: `L = max_x(Welle)`, Längen `l1..l3`.
+fn mit_laenge_aus_skizze() -> String {
+    modell_text(AUS_DER_SKIZZE)
+        .replace("    distance O G = L\n", "    distance E F = l3\n")
+        .replace(
+            "quantity L [m] 0..10 \"Länge\"",
+            "quantity l3 [m] 0.. \"Länge 3\"\nquantity L [m] 0..10 = max_x(Welle) \"Länge\"",
+        )
+}
+
+fn suche_mass(m: &'static Modell, gesucht: &str, ziel_f: f64) -> f64 {
+    let mut bekannt = vec![
+        ("r1", 0.015),
+        ("r2", 0.020),
+        ("l1", 0.040),
+        ("l2", 0.080),
+        ("l3", 0.040),
+        ("E", 210e9),
+        ("F", 1000.0),
+        ("a", 0.080),
+    ];
+    bekannt.retain(|(n, _)| *n != gesucht);
+    bekannt.push(("f", ziel_f));
+    wert(&loese(m, &bekannt, &[gesucht]), m, gesucht)
+}
+
+#[test]
+fn gesuchtes_mass_mit_laenge_aus_der_skizze() {
+    let m = modell(&mit_laenge_aus_skizze());
+    // Vorwärts: f bei r2 = 25 mm; rückwärts muss r2 = 25 mm herauskommen, obwohl die
+    // Zeichnung 20 mm hat.
+    let mut k = vec![
+        ("r1", 0.015),
+        ("r2", 0.025),
+        ("l1", 0.040),
+        ("l2", 0.080),
+        ("l3", 0.040),
+        ("E", 210e9),
+        ("F", 1000.0),
+        ("a", 0.080),
+    ];
+    let f = wert(&loese(m, &k, &["f"]), m, "f");
+    let r2 = suche_mass(m, "r2", f);
+    assert!((r2 / 0.025 - 1.0).abs() < 1e-6, "{r2}");
+    // Gesuchte Länge des rechten Zapfens, Gesamtlänge aus der Skizze.
+    k[2].1 = 0.040;
+    k[4].1 = 0.050;
+    k[1].1 = 0.020;
+    let f = wert(&loese(m, &k, &["f"]), m, "f");
+    let l3 = suche_mass(m, "l3", f);
+    assert!((l3 / 0.050 - 1.0).abs() < 1e-6, "{l3}");
+}
+
 fn versuche(text: &str, l: f64) -> Result<(), String> {
     let m = modell(text);
     let frage = Frage::aus_namen(m, &["E", "F", "a", "L"], &["f"]).unwrap();
