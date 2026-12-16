@@ -669,6 +669,36 @@ impl ModellBauer {
             zusammenfaelle: Vec::new(),
             strahl: None,
             weg: Some(der_weg.name.clone()),
+            wegpruefung: Some(super::Wegpruefung {
+                punkte: skizze
+                    .punkte()
+                    .iter()
+                    .map(|p| {
+                        let koord = |achse: &str| eintrag.innen.get(&format!("{}.{achse}", p.name));
+                        Some([*koord("x")?, *koord("y")?])
+                    })
+                    .collect(),
+                boegen: der_weg
+                    .stuecke
+                    .iter()
+                    .filter_map(|st| match st.form {
+                        crate::werkzeug::skizze::Form::Bogen {
+                            mitte,
+                            anfang,
+                            ende,
+                        } => {
+                            let (m, a, e) = (lage(mitte)?, lage(anfang)?, lage(ende)?);
+                            let winkel = |p: [f64; 2]| (p[1] - m[1]).atan2(p[0] - m[0]);
+                            Some(super::Wegbogen {
+                                name: skizze.punkt(mitte)?.name.clone(),
+                                punkte: [mitte, anfang, ende],
+                                gezeichnet: (winkel(e) - winkel(a)).rem_euclid(TAU),
+                            })
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+            }),
         });
         let block = self.innerer_block(name.to_owned(), inhalt)?;
         if mit_stelle {
@@ -805,6 +835,7 @@ impl ModellBauer {
             zusammenfaelle,
             strahl,
             weg: None,
+            wegpruefung: None,
         });
     }
 }
