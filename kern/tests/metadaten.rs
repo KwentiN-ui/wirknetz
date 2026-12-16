@@ -543,6 +543,7 @@ fn plaetze_aendern_keine_antwort() {
             let ohne = antworten(text, pfad, &dateien);
             let mit = antworten(&neu, pfad, &dateien);
             assert_eq!(ohne, mit, "{pfad}: Antworten ändern sich durch Plätze");
+            geprueft += ohne.len();
         }
         let g = lies_modell_alles_in(&neu, pfad, &dateien);
         assert!(
@@ -550,7 +551,6 @@ fn plaetze_aendern_keine_antwort() {
             "{pfad}: Fehler durch Plätze: {:?}",
             g.fehler
         );
-        geprueft += ohne.len();
     }
     assert!(geprueft > 0 && angehaengt * 2 > alle.len());
 }
