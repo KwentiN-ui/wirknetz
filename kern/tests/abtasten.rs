@@ -211,3 +211,15 @@ fn korrekturen_aus_der_pruefung() {
     let l = Ort::neu(&g, s.belegung()).and_then(Ort::loese).unwrap();
     nahe(l.wert(m.groesse_id("y").unwrap()).unwrap(), 15.0);
 }
+
+#[test]
+fn grenze_der_laufgroesse_aus_der_skizze_in_jeder_reihenfolge() {
+    let domain = "domain z [mm] 0..max_x(Welle)\nquantity w(z) [m] -1..1\nblock B: der(w) = 0[1]\n";
+    for text in [format!("{domain}{WELLE}"), format!("{WELLE}{domain}")] {
+        assert!(
+            lies_modell(&text).is_ok(),
+            "{:?}",
+            lies_modell(&text).err().map(|e| e.to_string())
+        );
+    }
+}
