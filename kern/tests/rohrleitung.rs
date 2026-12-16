@@ -60,3 +60,15 @@ fn gesuchter_durchmesser_haelt_den_enddruck() {
     let p_ende = 5e5 - 0.02 / d * 500.0 * v * v * laenge - 1000.0 * 9.81 * 20.0;
     assert!((p_ende - 2.9e5).abs() < 50.0, "d = {d}, p_ende = {p_ende}");
 }
+
+#[test]
+fn gesuchte_steighoehe_haelt_den_enddruck() {
+    let m = lies_modell(include_str!("../../modelle/rohrleitung.wn")).unwrap();
+    let a = frage(&m, "Steighöhe", &["H"]).unwrap();
+    let h = a.first().unwrap().1;
+    // Probe: Länge 50 + H + πr, Höhe H + 2r (r = 5 m).
+    let laenge = 50.0 + h + 5.0 * PI;
+    let v = 4.0 * 0.01 / (PI * 0.1 * 0.1);
+    let p_ende = 5e5 - 0.02 / 0.1 * 500.0 * v * v * laenge - 1000.0 * 9.81 * (h + 10.0);
+    assert!((p_ende - 2e5).abs() < 50.0, "H = {h}, p_ende = {p_ende}");
+}

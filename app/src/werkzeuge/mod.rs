@@ -798,13 +798,15 @@ fn Seitenfeld() -> Element {
     let ergebnisse =
         skizze::live_ergebnisse(fenster.werkzeug).unwrap_or_else(|| s.ergebnisse.clone());
     let n = s.kopf.name.clone();
+    let wege = skizze::weglaengen(fenster.werkzeug);
     let punkt = skizze::gewaehlter_punkt(fenster.werkzeug);
+    let einheit = s.kopf.einheit.clone().unwrap_or_default();
     let wert = |w: Option<f64>, einheit: &str| {
         w.map_or_else(|| "–".to_owned(), |w| mit_einheit(w, einheit, 4))
     };
     rsx! {
         div { class: "werkzeug-seite",
-            if ergebnisse.is_empty() {
+            if ergebnisse.is_empty() && wege.is_empty() {
                 p { class: "leise",
                     {t!(
                         "Noch keine: Ergebnisse gibt es, sobald eine Kontur geschlossen ist.",
@@ -823,6 +825,25 @@ fn Seitenfeld() -> Element {
                                 td { class: "wert", "{wert(e.wert, &e.einheit)}" }
                             }
                         }
+                    }
+                }
+                if !wege.is_empty() {
+                    table { class: "werkzeug-tabelle",
+                        tbody {
+                            for (name, laenge) in wege.iter() {
+                                tr { key: "{name}", title: "length({n}.{name})",
+                                    td { class: "beschreibung", {t!("Länge des Wegs", "Length of path")} " {name}" }
+                                    td { class: "zeichen", "L" }
+                                    td { class: "wert", "{wert(Some(*laenge), &einheit)}" }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "leise klein",
+                        {t!(
+                            format!("In Formeln: length({n}.{w}), x_at({n}.{w}, s), y_at({n}.{w}, s), angle_at, curvature_at", w = wege.first().map(|w| w.0.as_str()).unwrap_or_default()),
+                            format!("In formulas: length({n}.{w}), x_at({n}.{w}, s), y_at({n}.{w}, s), angle_at, curvature_at", w = wege.first().map(|w| w.0.as_str()).unwrap_or_default())
+                        )}
                     }
                 }
                 p { class: "leise klein",

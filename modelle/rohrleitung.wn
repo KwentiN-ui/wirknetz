@@ -16,6 +16,8 @@ quantity p_ende [Pa]                "Druck am Ende"
 quantity p_min  [Pa]                "kleinster Druck"
 quantity s_min  [m]                 "Stelle des kleinsten Drucks"
 quantity L      [m]                 "Länge der Leitung"
+quantity H      [m]     0..         "Steighöhe der geraden Steigung"
+quantity r      [m]     0..         "Radius der beiden Bögen"
 
 quantity h(s) [m]  = y_at(Leitung.Weg, s) "Höhe über dem Anfang"
 quantity p(s) [Pa]                         "Druck entlang der Leitung"
@@ -37,17 +39,17 @@ sketch Leitung [m] "Verlauf der Leitung"
     path Weg O A B C D E
     fix O = 0, 0
     horizontal O A
-    distance O A = 20[m]
-    radius M1 A = 5[m]
-    vertical M1 A
+    distance_x O A = 20[m]
+    vertical A M1
+    distance_y A M1 = r
     horizontal M1 B
     vertical B C
-    distance B C = 10[m]
-    radius M2 D = 5[m]
-    horizontal M2 C
+    distance_y B C = H
+    horizontal C M2
+    distance_x C M2 = r
     vertical M2 D
     horizontal D E
-    distance D E = 30[m]
+    distance_x D E = 30[m]
 end
 
 block Geschwindigkeit: v = 4*Q/(pi*d^2)
@@ -59,14 +61,19 @@ block Ende:     p_ende = p(L)
 block Minimum:  p_min = min(p)
 block Stelle:   s_min = argmin(p)
 
-point Entwurf: d = 0.1[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa]
+point Entwurf: H = 10[m], r = 5[m], d = 0.1[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa]
 
 question Druck "Welcher Druck liegt am Ende der Leitung an?"
-    known d = 0.1[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa]
+    known H = 10[m], r = 5[m], d = 0.1[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa]
     find p_ende, p_min, s_min, p
 end
 
 question Durchmesser "Welcher Durchmesser lässt am Ende 2,9 bar übrig?"
-    known Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa], p_ende = 2.9e5[Pa]
+    known H = 10[m], r = 5[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa], p_ende = 2.9e5[Pa]
     find d
+end
+
+question Steighöhe "Wie hoch darf die Leitung steigen, damit am Ende noch 2 bar anliegen?"
+    known r = 5[m], d = 0.1[m], Q = 0.01[m^3/s], rho = 1000[kg/m^3], lambda = 0.02[1], g = 9.81[m/s^2], p0 = 5e5[Pa], p_ende = 2e5[Pa]
+    find H
 end

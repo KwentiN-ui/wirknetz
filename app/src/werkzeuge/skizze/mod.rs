@@ -489,6 +489,21 @@ pub fn live_ergebnisse(z: Werkzeugzustand) -> Option<Vec<Werkzeugergebnis>> {
         .map(|l| l.ergebnisse.clone())
 }
 
+/// Die Länge jedes Wegs der offenen Skizze (Name, Länge in der Einheit der Skizze), mit den
+/// Lagen, die gerade gelten (beim Ziehen live).
+#[must_use]
+pub fn weglaengen(z: Werkzeugzustand) -> Vec<(String, f64)> {
+    let Some(stand) = z.geladen() else {
+        return Vec::new();
+    };
+    let Werkzeuginhalt::Skizze(b) = &stand.inhalt;
+    let l = lagen(b, z.live.read().as_ref());
+    b.wege
+        .iter()
+        .map(|w| (w.name.clone(), weg::gesamt(&weg::stuecke(b, &l, w))))
+        .collect()
+}
+
 /// Der Name des gewählten Punkts, wenn genau ein Punkt gewählt ist (Bezugspunkt für
 /// Trägheiten in Formeln: `inertia_x(Profil, A)`).
 #[must_use]
