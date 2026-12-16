@@ -484,6 +484,14 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                                     rect { x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe }
                                 }
                             }
+                            if let Some(a) = &k.achse_y {
+                                line { class: "null", x1: szene::LINKS, y1: a.null, x2: rechts, y2: a.null }
+                                // Die obere Marke steht unter dem Titel der Skizze.
+                                for (j, (y, t)) in a.marken.iter().enumerate() {
+                                    text { key: "y{j}", class: "skala", x: szene::LINKS - 4.0, y: if j == 0 { y + 20.0 } else { y + 4.0 }, text_anchor: "end", "{t}" }
+                                }
+                                text { class: "skala", x: szene::LINKS - 4.0, y: a.null + 4.0, text_anchor: "end", "0" }
+                            }
                             path { class: "lauf-skizze-flaeche", d: "{k.flaeche}", fill_rule: "evenodd", clip_path: "url(#skizze-{lauf}-{i})" }
                             path { class: "lauf-skizze-kontur", d: "{k.pfad}", clip_path: "url(#skizze-{lauf}-{i})" }
                             if let Some(p) = &k.polar {

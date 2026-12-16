@@ -63,27 +63,36 @@ impl Zeichenart {
 }
 
 /// Fängt eine Lage: den nächsten Punkt innerhalb von `fang` Einheiten, sonst den Ursprung,
-/// sonst den nächsten Rasterpunkt (halber Rasterabstand), ohne Raster die Lage selbst.
+/// sonst den nächsten Rasterpunkt (halber Rasterabstand je Achse), ohne Raster die Lage
+/// selbst. `ystreck`: wie viel stärker `y` gezeichnet ist als `x` (Abstände zählen auf dem
+/// Schirm).
 #[must_use]
-pub fn fange(l: &[[f64; 2]], lage: [f64; 2], fang: f64, raster: Option<f64>) -> Anker {
+pub fn fange(
+    l: &[[f64; 2]],
+    lage: [f64; 2],
+    fang: f64,
+    ystreck: f64,
+    raster: Option<[f64; 2]>,
+) -> Anker {
+    let abstand = |p: [f64; 2]| (p[0] - lage[0]).hypot((p[1] - lage[1]) * ystreck);
     let naechster = l
         .iter()
         .enumerate()
-        .map(|(i, p)| (i, (p[0] - lage[0]).hypot(p[1] - lage[1])))
+        .map(|(i, p)| (i, abstand(*p)))
         .filter(|(_, d)| *d <= fang)
         .min_by(|a, b| a.1.total_cmp(&b.1));
     if let Some((i, _)) = naechster {
         return Anker::Alt(i);
     }
-    if lage[0].hypot(lage[1]) <= fang {
+    if abstand([0.0, 0.0]) <= fang {
         return Anker::Ursprung;
     }
     match raster {
-        Some(r) if r > 0.0 => {
-            let f = r / 2.0;
+        Some([rx, ry]) if rx > 0.0 && ry > 0.0 => {
+            let (fx, fy) = (rx / 2.0, ry / 2.0);
             Anker::Neu([
-                runde((lage[0] / f).round() * f),
-                runde((lage[1] / f).round() * f),
+                runde((lage[0] / fx).round() * fx),
+                runde((lage[1] / fy).round() * fy),
             ])
         }
         _ => Anker::Neu([runde(lage[0]), runde(lage[1])]),
@@ -138,6 +147,7 @@ pub fn zeilen_fuer(
     bild: &Skizzenbild,
     l: &[[f64; 2]],
     einheit: &str,
+    einheit_y: &str,
 ) -> Vec<String> {
     let vorhanden: Vec<String> = bild.punkte.iter().map(|p| p.name.clone()).collect();
     // Beim Bogen bekommen nur Anfang und Ende einen Namen; der dritte Anker legt nur die
@@ -165,12 +175,14 @@ pub fn zeilen_fuer(
     let mut namen: Vec<(String, [f64; 2])> = Vec::new();
     if let Some(o) = &ursprung {
         zeilen.push(punktzeile(o, [0.0, 0.0]));
-        let null = if einheit.is_empty() {
-            "0".to_owned()
-        } else {
-            format!("0[{einheit}]")
+        let null = |e: &str| {
+            if e.is_empty() {
+                "0".to_owned()
+            } else {
+                format!("0[{e}]")
+            }
         };
-        zeilen.push(format!("fix {o} = {null}, {null}"));
+        zeilen.push(format!("fix {o} = {}, {}", null(einheit), null(einheit_y)));
     }
     for a in benannt {
         match *a {
@@ -355,6 +367,10 @@ pub enum Bedingungswahl {
     Auf,
     /// Abstand bemaßen (`distance`).
     Abstand,
+    /// Abstand in `x` bemaßen (`distance_x`).
+    AbstandX,
+    /// Abstand in `y` bemaßen (`distance_y`).
+    AbstandY,
     /// Winkel bemaßen (`angle`).
     Winkel,
     /// Radius bemaßen (`radius`).
@@ -399,6 +415,7 @@ pub fn bedingung(
     bild: &Skizzenbild,
     l: &[[f64; 2]],
     einheit: &str,
+    einheit_y: &str,
 ) -> Result<Vec<String>, String> {
     let name = |i: usize| bild.punkte.get(i).map(|p| p.name.clone());
     let lage = |i: usize| l.get(i).copied();
@@ -426,6 +443,7 @@ pub fn bedingung(
     let fo = |i: usize| formen.get(i).copied();
     let gtext = |g: (usize, usize)| Some(format!("{} {}", name(g.0)?, name(g.1)?));
     let mass = |v: f64| format!("{}[{einheit}]", zahltext(v, 4));
+    let mass_y = |v: f64| format!("{}[{einheit_y}]", zahltext(v, 4));
     let fehlt = || -> String {
         t!(
             "Dafür passt die Auswahl nicht: ",
@@ -553,7 +571,12 @@ pub fn bedingung(
                         .iter()
                         .map(|&p| {
                             let q = lage(p)?;
-                            Some(format!("fix {} = {}, {}", name(p)?, mass(q[0]), mass(q[1])))
+                            Some(format!(
+                                "fix {} = {}, {}",
+                                name(p)?,
+                                mass(q[0]),
+                                mass_y(q[1])
+                            ))
                         })
                         .collect()
                 } else {
@@ -629,6 +652,34 @@ pub fn bedingung(
                             "two points, a line, a point and a line, or two parallel lines."
                         )));
                 }
+            }
+            Bedingungswahl::AbstandX | Bedingungswahl::AbstandY => {
+                let (wort, achse) = if wahl == Bedingungswahl::AbstandX {
+                    ("distance_x", 0)
+                } else {
+                    ("distance_y", 1)
+                };
+                let mass = |v: f64| if achse == 0 { mass(v) } else { mass_y(v) };
+                // Zwei Punkte, oder die beiden Enden einer Linie.
+                let ends = if nur(2, 0, 0) {
+                    Some((pu(0)?, pu(1)?))
+                } else if nur(0, 1, 0) {
+                    Some(ge(0)?)
+                } else {
+                    None
+                };
+                let Some((a, b)) = ends else {
+                    return Some(Err(
+                        fehlt() + t!("zwei Punkte oder eine Linie.", "two points or a line.")
+                    ));
+                };
+                let (pa, pb) = (lage(a)?, lage(b)?);
+                Some(vec![format!(
+                    "{wort} {} {} = {}",
+                    name(a)?,
+                    name(b)?,
+                    mass((pb.get(achse)? - pa.get(achse)?).abs())
+                )])
             }
             Bedingungswahl::Winkel => {
                 if nur(0, 2, 0) {
@@ -737,6 +788,7 @@ mod tests {
             hauptachse: None,
             umgeklappt: None,
             abtastungen: Vec::new(),
+            offen: false,
         }
     }
 
@@ -749,7 +801,7 @@ mod tests {
             Anker::Neu([40.0, 0.0]),
             Anker::Neu([40.0, 30.0]),
         ];
-        let z = zeilen_fuer(Zeichenart::Linie, &anker, true, &b, &l, "mm");
+        let z = zeilen_fuer(Zeichenart::Linie, &anker, true, &b, &l, "mm", "mm");
         assert_eq!(
             z,
             [
@@ -768,10 +820,16 @@ mod tests {
     fn ursprung_wird_fester_punkt() {
         let b = bild(&[("A", [5.0, 5.0])], &[]);
         let l = [[5.0, 5.0]];
-        assert_eq!(fange(&l, [0.1, -0.1], 0.5, Some(1.0)), Anker::Ursprung);
-        assert_eq!(fange(&l, [5.1, 5.0], 0.5, Some(1.0)), Anker::Alt(0));
+        assert_eq!(
+            fange(&l, [0.1, -0.1], 0.5, 1.0, Some([1.0, 1.0])),
+            Anker::Ursprung
+        );
+        assert_eq!(
+            fange(&l, [5.1, 5.0], 0.5, 1.0, Some([1.0, 1.0])),
+            Anker::Alt(0)
+        );
         let anker = [Anker::Ursprung, Anker::Neu([10.0, 0.0])];
-        let z = zeilen_fuer(Zeichenart::Linie, &anker, false, &b, &l, "mm");
+        let z = zeilen_fuer(Zeichenart::Linie, &anker, false, &b, &l, "mm", "mm");
         assert_eq!(
             z,
             [
@@ -784,7 +842,15 @@ mod tests {
         );
         // „O“ ist schon vergeben: der nächste freie Name.
         let b = bild(&[("O", [5.0, 5.0])], &[]);
-        let z = zeilen_fuer(Zeichenart::Punkt, &[Anker::Ursprung], false, &b, &l, "mm");
+        let z = zeilen_fuer(
+            Zeichenart::Punkt,
+            &[Anker::Ursprung],
+            false,
+            &b,
+            &l,
+            "mm",
+            "mm",
+        );
         assert_eq!(z, ["point A 0, 0", "fix A = 0[mm], 0[mm]"]);
     }
 
@@ -806,7 +872,7 @@ mod tests {
         let l: Vec<[f64; 2]> = b.punkte.iter().map(|p| p.lage).collect();
         // Von A nach (20,0) unten herum durch den vorhandenen Punkt X: gegen den Uhrzeiger.
         let anker = [Anker::Alt(0), Anker::Neu([20.0, 0.0]), Anker::Alt(1)];
-        let z = zeilen_fuer(Zeichenart::Bogen, &anker, false, &b, &l, "mm");
+        let z = zeilen_fuer(Zeichenart::Bogen, &anker, false, &b, &l, "mm", "mm");
         assert_eq!(
             z,
             ["point B 20, 0", "point C 10, 0", "arc C A B", "on X, C A B",]
@@ -818,7 +884,7 @@ mod tests {
             Anker::Neu([20.0, 0.0]),
             Anker::Neu([10.0, 10.0]),
         ];
-        let z = zeilen_fuer(Zeichenart::Bogen, &anker, false, &b, &l, "mm");
+        let z = zeilen_fuer(Zeichenart::Bogen, &anker, false, &b, &l, "mm", "mm");
         assert_eq!(z, ["point B 20, 0", "point C 10, 0", "arc C B A"]);
     }
 
@@ -839,7 +905,7 @@ mod tests {
             elemente: vec![],
         };
         assert_eq!(
-            bedingung(Bedingungswahl::Abstand, &zwei, &b, &l, "mm"),
+            bedingung(Bedingungswahl::Abstand, &zwei, &b, &l, "mm", "mm"),
             Ok(vec!["distance A B = 5[mm]".to_owned()])
         );
         let linien = Wahl {
@@ -847,9 +913,9 @@ mod tests {
             elemente: vec![1, 0],
         };
         assert_eq!(
-            bedingung(Bedingungswahl::Winkel, &linien, &b, &l, "mm"),
+            bedingung(Bedingungswahl::Winkel, &linien, &b, &l, "mm", "mm"),
             Ok(vec!["angle C D, A B = 53.13[deg]".to_owned()])
         );
-        assert!(bedingung(Bedingungswahl::Radius, &linien, &b, &l, "mm").is_err());
+        assert!(bedingung(Bedingungswahl::Radius, &linien, &b, &l, "mm", "mm").is_err());
     }
 }

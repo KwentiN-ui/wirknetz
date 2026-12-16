@@ -307,6 +307,30 @@ const KNOEPFE: &[Knopf] = &[
         gruppe: true,
     },
     Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::AbstandX)),
+        zeichen: "⇔",
+        name: || {
+            t!(
+                "Abstand in x bemaßen: zwei Punkte oder eine Linie (B)",
+                "Dimension the distance in x: two points or a line (B)"
+            )
+        },
+        taste: Some('b'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::AbstandY)),
+        zeichen: "⇕",
+        name: || {
+            t!(
+                "Abstand in y bemaßen: zwei Punkte oder eine Linie (Y)",
+                "Dimension the distance in y: two points or a line (Y)"
+            )
+        },
+        taste: Some('y'),
+        gruppe: false,
+    },
+    Knopf {
         wirkung: Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Winkel)),
         zeichen: "∠",
         name: || {
@@ -387,6 +411,40 @@ const KNOEPFE: &[Knopf] = &[
     },
 ];
 
+/// Warum ein Werkzeug in einer Skizze mit zwei Achseneinheiten nicht geht (`x` und `y` sind
+/// dort verschiedene Größen); `None`: Es geht.
+#[must_use]
+pub fn nicht_bei_zwei_einheiten(wirkung: Taste) -> Option<&'static str> {
+    let rund = || {
+        t!(
+            "Nicht bei zwei Einheiten: Bögen, Kreise und Radien setzen gleiche Längen in x und y voraus.",
+            "Not with two units: arcs, circles and radii assume equal lengths in x and y."
+        )
+    };
+    let gemischt = || {
+        t!(
+            "Nicht bei zwei Einheiten: x und y haben verschiedene Einheiten, Längen, Winkel und Rechtwinkligkeit mischen sie.",
+            "Not with two units: x and y have different units, lengths, angles and right angles mix them."
+        )
+    };
+    match wirkung {
+        Taste::Modus(Modus::Zeichnen(Zeichenart::Bogen | Zeichenart::Kreis))
+        | Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Radius)) => Some(rund()),
+        Taste::Handlung(Handlung::Bedingung(
+            Bedingungswahl::Senkrecht | Bedingungswahl::Tangential | Bedingungswahl::Winkel,
+        )) => Some(gemischt()),
+        Taste::Handlung(Handlung::Bedingung(Bedingungswahl::Abstand)) => Some(t!(
+            "Nicht bei zwei Einheiten: der Abstand mischt x und y. Nimm den Abstand in x (B) oder in y (Y).",
+            "Not with two units: the distance mixes x and y. Use the distance in x (B) or in y (Y)."
+        )),
+        Taste::Ergebnisse => Some(t!(
+            "Nicht bei zwei Einheiten: Schwerpunkt und Hauptachsen mischen x und y.",
+            "Not with two units: centroid and principal axes mix x and y."
+        )),
+        _ => None,
+    }
+}
+
 /// Die Taste der Skizze zu einer Taste der Tastatur (ohne Strg).
 #[must_use]
 pub fn taste_fuer(taste: &Key, umschalt: bool) -> Option<Taste> {
@@ -447,15 +505,16 @@ fn sicht_aendern(z: Werkzeugzustand, f: impl FnOnce(&mut Skizzensicht)) {
 
 /// Das geladene Bild der Skizze, die Lagen, die gerade gelten (beim Ziehen die live
 /// gelösten), und die Einheit, ohne die Ansicht daran zu binden.
-fn bild_jetzt(z: Werkzeugzustand) -> Option<(Skizzenbild, Vec<Skizzenlage>, String)> {
+fn bild_jetzt(z: Werkzeugzustand) -> Option<(Skizzenbild, Vec<Skizzenlage>, String, String)> {
     let stand = z.stand.ergebnis.peek();
     let crate::arbeit::Abfrage::Da(Some(super::Ladung::Da(s))) = &*stand else {
         return None;
     };
     let Werkzeuginhalt::Skizze(b) = &s.inhalt;
     let einheit = s.kopf.einheit.clone().unwrap_or_default();
+    let einheit_y = s.kopf.einheit_y.clone().unwrap_or_else(|| einheit.clone());
     let l = lagen(b, z.live.peek().as_ref());
-    Some((b.clone(), l, einheit))
+    Some((b.clone(), l, einheit, einheit_y))
 }
 
 /// Die Lagen: die live gelösten, wenn sie zum Bild passen, sonst die des Bilds.
@@ -515,10 +574,10 @@ fn fertig(fenster: &Fensterzustand, art: Zeichenart, anker: &[Anker], geschlosse
     let fenster = *fenster;
     let z = fenster.werkzeug;
     sicht_aendern(z, |s| s.entwurf.clear());
-    let Some((b, l, einheit)) = bild_jetzt(z) else {
+    let Some((b, l, einheit, einheit_y)) = bild_jetzt(z) else {
         return;
     };
-    let zeilen = zeichnen::zeilen_fuer(art, anker, geschlossen, &b, &l, &einheit);
+    let zeilen = zeichnen::zeilen_fuer(art, anker, geschlossen, &b, &l, &einheit, &einheit_y);
     if !zeilen.is_empty() {
         sende(
             fenster,
@@ -582,7 +641,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
     if h.braucht_auswahl() && s.gewaehlt.is_empty() {
         return false;
     }
-    let Some((b, l, einheit)) = bild_jetzt(z) else {
+    let Some((b, l, einheit, einheit_y)) = bild_jetzt(z) else {
         return false;
     };
     match h {
@@ -647,7 +706,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
             }
         }
         Handlung::Bedingung(w) => {
-            match zeichnen::bedingung(w, &wahl(&s.gewaehlt), &b, &l, &einheit) {
+            match zeichnen::bedingung(w, &wahl(&s.gewaehlt), &b, &l, &einheit, &einheit_y) {
                 Ok(zeilen) => {
                     sende(
                         fenster,
@@ -670,6 +729,12 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
 #[must_use]
 pub fn taste(fenster: Fensterzustand, t: Taste) -> bool {
     let z = fenster.werkzeug;
+    if z.geladen().is_some_and(|g| g.kopf.einheit_y.is_some())
+        && let Some(grund) = nicht_bei_zwei_einheiten(t)
+    {
+        melde(fenster, grund, true);
+        return true;
+    }
     match t {
         Taste::Modus(m) => {
             setze_modus(&fenster, m);
@@ -710,15 +775,21 @@ fn Leiste() -> Element {
     let Some(s) = sicht(fenster.werkzeug) else {
         return rsx! {};
     };
+    let zwei = fenster
+        .werkzeug
+        .geladen()
+        .is_some_and(|g| g.kopf.einheit_y.is_some());
     let knoepfe = KNOEPFE.iter().enumerate().map(|(i, k)| {
         let aktiv = match k.wirkung {
             Taste::Modus(m) => s.modus == m,
             Taste::Ergebnisse => s.ergebnisse_zeigen,
             Taste::Handlung(_) | Taste::Abbrechen => false,
         };
-        let aus =
-            matches!(k.wirkung, Taste::Handlung(h) if h.braucht_auswahl() && s.gewaehlt.is_empty());
-        (i, k.gruppe, aktiv, aus, k.zeichen, (k.name)(), k.wirkung)
+        let grund = zwei.then(|| nicht_bei_zwei_einheiten(k.wirkung)).flatten();
+        let aus = grund.is_some()
+            || matches!(k.wirkung, Taste::Handlung(h) if h.braucht_auswahl() && s.gewaehlt.is_empty());
+        let name = grund.map_or_else(|| (k.name)().to_owned(), ToOwned::to_owned);
+        (i, k.gruppe, aktiv, aus, k.zeichen, name, k.wirkung)
     });
     rsx! {
         div { class: "werkzeug-leiste", role: "toolbar",
@@ -776,7 +847,7 @@ fn Skizzenflaeche() -> Element {
     let (w, h) = mass();
     let k = s
         .kamera
-        .unwrap_or_else(|| geometrie::eingepasst(&b, &l, w, h));
+        .unwrap_or_else(|| geometrie::eingepasst(&b, &l, w, h, stand.kopf.einheit_y.is_some()));
     let vorschau = super::abgreifen::VORSCHAU
         .read()
         .clone()
@@ -803,6 +874,12 @@ fn Skizzenflaeche() -> Element {
         });
     let schirm: Vec<Schirmpunkt> = l.iter().map(|p| geometrie::zum_schirm(k, *p)).collect();
     let raster = geometrie::raster(k, w, h);
+    // Zwei Achseneinheiten: beide Achsen tragen ihre Einheit.
+    let achsen_einheiten = stand
+        .kopf
+        .einheit_y
+        .clone()
+        .map(|y| (stand.kopf.einheit.clone().unwrap_or_default(), y));
     let (masse, marken) = bild::bedingungsorte(&b, &l, k);
     let gewaehlt = s.gewaehlt.clone();
     let jetzt_ueber = ueber();
@@ -820,11 +897,17 @@ fn Skizzenflaeche() -> Element {
     let fange = {
         let l = l.clone();
         move |p: Schirmpunkt, ohne_raster: bool| {
-            let raster = (!ohne_raster).then(|| geometrie::rasterschritt(k.zoom()));
+            let raster = (!ohne_raster).then(|| {
+                [
+                    geometrie::rasterschritt(k.zoom()),
+                    geometrie::rasterschritt(k.zoom() * k.ystreck()),
+                ]
+            });
             zeichnen::fange(
                 &l,
                 geometrie::zur_skizze(k, p),
                 treffer::PUNKT_PX / k.zoom(),
+                k.ystreck(),
                 raster,
             )
         }
@@ -1041,7 +1124,13 @@ fn Skizzenflaeche() -> Element {
     };
     let rad = move |e: WheelEvent| {
         let p = schirmpunkt(e.data().as_ref());
-        let neu = k.gezoomt(p, radfaktor(radschritte(e.delta())));
+        let faktor = radfaktor(radschritte(e.delta()));
+        // Strg: nur die y-Achse einer Kurve mit zwei Einheiten strecken.
+        let neu = if e.modifiers().ctrl() {
+            k.gestreckt(p, faktor)
+        } else {
+            k.gezoomt(p, faktor)
+        };
         sicht_aendern(z, |s| s.kamera = Some(neu));
     };
     let doppelklick = {
@@ -1109,13 +1198,13 @@ fn Skizzenflaeche() -> Element {
             onwheel: rad,
             if w > 0.0 {
                 svg { width: "100%", height: "100%",
-                    {bild::raster(&raster, w, h)}
+                    {bild::raster(&raster, w, h, achsen_einheiten.as_ref().map(|(x, y)| (x.as_str(), y.as_str())))}
                     {bild::flaeche(&b, &schirm)}
                     {bild::elemente(&b, &schirm, &gewaehlt, jetzt_ueber)}
                     if s.ergebnisse_zeigen {
                         {bild::schwerpunkt(&b, &l, k)}
                     }
-                    {bild::lineale(&b, &l, k, w, h, stand.kopf.einheit.as_deref().unwrap_or_default(), vorschau.as_ref())}
+                    {bild::lineale(&b, &l, k, w, h, (stand.kopf.einheit.as_deref().unwrap_or_default(), stand.kopf.einheit_y.as_deref().or(stand.kopf.einheit.as_deref()).unwrap_or_default()), vorschau.as_ref())}
                     {bild::bedingungen(&b, &masse, &marken, &gewaehlt, jetzt_ueber)}
                     {bild::punkte(&b, &schirm, &gewaehlt, jetzt_ueber)}
                     {entwurf}
@@ -1172,5 +1261,34 @@ mod tests {
             taste_fuer(&Key::Character("L".to_owned()), false),
             Some(Taste::Modus(Modus::Zeichnen(Zeichenart::Linie)))
         );
+    }
+
+    /// Bei zwei Achseneinheiten gehen nur Werkzeuge, die x und y nicht mischen; der Abstand
+    /// je Achse geht immer.
+    #[test]
+    fn zwei_einheiten_sperren_was_x_und_y_mischt() {
+        let gesperrt = |w| nicht_bei_zwei_einheiten(w).is_some();
+        assert!(gesperrt(Taste::Modus(Modus::Zeichnen(Zeichenart::Bogen))));
+        assert!(gesperrt(Taste::Modus(Modus::Zeichnen(Zeichenart::Kreis))));
+        for w in [
+            Bedingungswahl::Radius,
+            Bedingungswahl::Winkel,
+            Bedingungswahl::Senkrecht,
+            Bedingungswahl::Tangential,
+            Bedingungswahl::Abstand,
+        ] {
+            assert!(gesperrt(Taste::Handlung(Handlung::Bedingung(w))), "{w:?}");
+        }
+        assert!(gesperrt(Taste::Ergebnisse));
+        for w in [
+            Bedingungswahl::AbstandX,
+            Bedingungswahl::AbstandY,
+            Bedingungswahl::Horizontal,
+            Bedingungswahl::Fest,
+            Bedingungswahl::Parallel,
+        ] {
+            assert!(!gesperrt(Taste::Handlung(Handlung::Bedingung(w))), "{w:?}");
+        }
+        assert!(!gesperrt(Taste::Modus(Modus::Zeichnen(Zeichenart::Linie))));
     }
 }
