@@ -30,34 +30,6 @@ quantity t [mm] 0.. = (D - d)/2                 "Absatzhöhe"
 quantity xA [mm] 0.. = Welle.LA.x               "Lage des linken Lagers"
 quantity xB [mm] 0.. = Welle.LB.x               "Lage des rechten Lagers"
 
-# --- Werkstoff und Oberfläche -------------------------------------------------------------
-# Spalten: Festigkeiten, K1(D) = 1 - c*lg(D/Dref) oberhalb der Grenze D0 (für sigma_B und
-# sigma_S), Stützziffer n = 1 + sqrt(G*1mm)*10^-(e0 + e1*sigma_S).
-variants Werkstoff: sigma_B [MPa] 0.. "Zugfestigkeit", sigma_S [MPa] 0.. "Streckgrenze",
-                    sigma_bW [MPa] 0.. "Biegewechselfestigkeit",
-                    tau_tW [MPa] 0.. "Torsionswechselfestigkeit",
-                    D0B [mm] 0.. "Grenze K1 für sigma_B", cB [1] 0.. "Steigung K1 für sigma_B",
-                    D0S [mm] 0.. "Grenze K1 für sigma_S", DrS [mm] 0.. "Bezug K1 für sigma_S",
-                    cS [1] 0.. "Steigung K1 für sigma_S",
-                    e0 [1] 0.. "Stützziffer Grundwert", e1 [1/MPa] 0.. "Stützziffer Steigung"
-    S235JR:       360,  235, 180, 105, 100, 0.23,  32, 100, 0.26, 0.33, 1/712
-    E335:         570,  335, 290, 180, 100, 0.23,  32, 100, 0.26, 0.33, 1/712
-    "16MnCr5":     1000,  695, 500, 300,  16, 0.41,  16,  16, 0.41, 0.33, 1/712
-    "18CrNiMo7-6": 1200,  850, 600, 360,  16, 0.26,  16,  16, 0.26, 0.33, 1/712
-    "1 C45":        700,  490, 350, 210,  16, 0.26,  16,  16, 0.34, 0.33, 1/712
-    "42CrMo4":     1100,  900, 550, 330,  16, 0.26,  16,  16, 0.34, 0.33, 1/712
-    "31CrMo12":    1000,  800, 500, 300, 100, 0.23, 100, 100, 0.23, 0.70, 0
-
-# Faktor KV der Oberflächenverfestigung nach Durchmesserbereich: d < 25, d < 40, d < 250.
-variants Verfestigung: kv25 [1] 0.. "KV für d < 25 mm", kv40 [1] 0.. "KV für d < 40 mm",
-                       kv250 [1] 0.. "KV für d < 250 mm"
-    nein:          1,   1,   1
-    Nitrieren:     1.5, 1.2, 1
-    Einsatzhärten: 1.5, 1.2, 1
-    Festwalzen:    1.5, 1.3, 1
-    Kugelstrahlen: 1.4, 1.1, 1
-    Flammhärten:   1.4, 1.2, 1.1
-
 # --- Beanspruchung am Absatz --------------------------------------------------------------
 # Lagerkraft links aus dem Momentengleichgewicht; der Absatz liegt links der Last und
 # rechts des linken Lagers (xA < l1 < a).
@@ -126,6 +98,34 @@ quantity tau_tADK [MPa] = tau_tWK              "Gestaltfestigkeit Torsion"
 # --- Sicherheiten -------------------------------------------------------------------------
 quantity S_F [1] = 1/sqrt((sigma_b/sigma_bFK)^2 + (tau_t/tau_tFK)^2)     "Sicherheit gegen Fließen"
 quantity S_D [1] = 1/sqrt((sigma_b/sigma_bADK)^2 + (tau_t/tau_tADK)^2)   "Sicherheit gegen Dauerbruch"
+
+# --- Werkstoff und Oberfläche -------------------------------------------------------------
+# Spalten: Festigkeiten, K1(D) = 1 - c*lg(D/Dref) oberhalb der Grenze D0 (für sigma_B und
+# sigma_S), Stützziffer n = 1 + sqrt(G*1mm)*10^-(e0 + e1*sigma_S).
+variants Werkstoff: sigma_B [MPa] 0.. "Zugfestigkeit", sigma_S [MPa] 0.. "Streckgrenze",
+                    sigma_bW [MPa] 0.. "Biegewechselfestigkeit",
+                    tau_tW [MPa] 0.. "Torsionswechselfestigkeit",
+                    D0B [mm] 0.. "Grenze K1 für sigma_B", cB [1] 0.. "Steigung K1 für sigma_B",
+                    D0S [mm] 0.. "Grenze K1 für sigma_S", DrS [mm] 0.. "Bezug K1 für sigma_S",
+                    cS [1] 0.. "Steigung K1 für sigma_S",
+                    e0 [1] 0.. "Stützziffer Grundwert", e1 [1/MPa] 0.. "Stützziffer Steigung"
+    S235JR:       360,  235, 180, 105, 100, 0.23,  32, 100, 0.26, 0.33, 1/712
+    E335:         570,  335, 290, 180, 100, 0.23,  32, 100, 0.26, 0.33, 1/712
+    "16MnCr5":     1000,  695, 500, 300,  16, 0.41,  16,  16, 0.41, 0.33, 1/712
+    "18CrNiMo7-6": 1200,  850, 600, 360,  16, 0.26,  16,  16, 0.26, 0.33, 1/712
+    "1 C45":        700,  490, 350, 210,  16, 0.26,  16,  16, 0.34, 0.33, 1/712
+    "42CrMo4":     1100,  900, 550, 330,  16, 0.26,  16,  16, 0.34, 0.33, 1/712
+    "31CrMo12":    1000,  800, 500, 300, 100, 0.23, 100, 100, 0.23, 0.70, 0
+
+# Faktor KV der Oberflächenverfestigung nach Durchmesserbereich: d < 25, d < 40, d < 250.
+variants Verfestigung: kv25 [1] 0.. "KV für d < 25 mm", kv40 [1] 0.. "KV für d < 40 mm",
+                       kv250 [1] 0.. "KV für d < 250 mm"
+    nein:          1,   1,   1
+    Nitrieren:     1.5, 1.2, 1
+    Einsatzhärten: 1.5, 1.2, 1
+    Festwalzen:    1.5, 1.3, 1
+    Kugelstrahlen: 1.4, 1.1, 1
+    Flammhärten:   1.4, 1.2, 1.1
 
 sketch Welle [mm] "Kontur der Welle über der Drehachse"
     point O 0, 0
