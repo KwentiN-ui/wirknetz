@@ -2,7 +2,12 @@
 //! gezeichnete Last gibt dieselbe Durchbiegung wie die Last als Formel; die Dreieckslast
 //! gibt die Handformel `w0 L^4 / (120 E I)`; das Fahrprofil gibt Weg und Höchstgeschwindigkeit
 //! der Trapezfläche.
-#![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::many_single_char_names,
+    reason = "Tests: Abbruch bei verletzter Annahme"
+)]
 
 use wirknetz_kern::{Ort, Struktur, lies_modell};
 
