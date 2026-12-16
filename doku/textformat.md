@@ -1056,13 +1056,13 @@ same axis). `fix`, `coincident`, `on`, `midpoint`, `horizontal`, `vertical`, `di
 `distance_y` and `parallel` work. Of the section values only `area(S)` (unit product: area under
 a load curve is the total load), `centroid_x(S)` and `centroid_y(S)` exist; `perimeter` and the
 second moments are errors at the formula, and so are `revolve_*` and `ray`. A sketch with only
-an open chain has them too: the area lies between the chain and the `x` axis, positive above it
+an open chain has them too, with one unit as well: the area lies between the chain and the `x` axis, positive above it
 (independent of the direction in which the chain is drawn).
 
 `top(S, x)` and `bottom(S, x)` give the unit of `y`, and the place counts in the unit of `x`
 (a place with another dimension gets a message with the right unit); `cut_x(S, y)` is the other
 way round; `min_x`/`max_x` have the unit of `x`, `min_y`/`max_y` that of `y`.
-`area(S) = integral(top(S, x))` for a drawn graph.
+`area(S) = integral(top(S, x))` for a drawn graph. Without a closed contour the area between an open chain and the `x` axis is also available in a sketch with one unit.
 
 ### Sampling a sketch
 

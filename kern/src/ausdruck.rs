@@ -1344,8 +1344,8 @@ impl fmt::Display for FormelFehler {
             ),
             Self::ErgebnisGemischt { funktion, .. } => schreibe!(
                 f,
-                "{funktion} mischt beide Achsen und gibt es für eine Skizze mit zwei Einheiten nicht; sie hat area, centroid_x und centroid_y",
-                "{funktion} mixes both axes and does not exist for a sketch with two units; it has area, centroid_x and centroid_y"
+                "{funktion} mischt beide Achsen und gibt es für eine Skizze mit zwei Einheiten oder nur offenen Zügen nicht; sie hat area, centroid_x und centroid_y",
+                "{funktion} mixes both axes and does not exist for a sketch with two units or only open chains; it has area, centroid_x and centroid_y"
             ),
             Self::AbtastargumenteFalsch { funktion, .. } if funktion == "ray" => schreibe!(
                 f,

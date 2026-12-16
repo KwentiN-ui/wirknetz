@@ -755,7 +755,9 @@ impl Werkzeug for Skizze {
                 w.iz / rand(Achse::X, w.cy),
             ];
             for (ergebnis, start) in flaeche::ERGEBNISSE.into_iter().zip(starts) {
-                if self.zwei_einheiten && !ZWEI_EINHEITEN_ERGEBNISSE.contains(&ergebnis) {
+                if (self.zwei_einheiten || self.konturen.is_empty())
+                    && !ZWEI_EINHEITEN_ERGEBNISSE.contains(&ergebnis)
+                {
                     continue;
                 }
                 let k = flaeche::potenz(ergebnis);
@@ -1022,7 +1024,7 @@ impl Skizze {
 
     /// Die Gleichungen der Querschnittswerte, wenn die Skizze Fläche hat.
     fn flaechengleichungen(&self, senke: &mut Senke<'_>) {
-        if self.konturen.is_empty() && (!self.zwei_einheiten || self.offene.is_empty()) {
+        if self.konturen.is_empty() && self.offene.is_empty() {
             return;
         }
         let punkt = |p: PunktNr| -> Option<[Ausdruck; 2]> {
@@ -1035,7 +1037,7 @@ impl Skizze {
             return;
         };
         let q = |n: &str| senke.innen(n);
-        if self.zwei_einheiten {
+        if self.zwei_einheiten || self.konturen.is_empty() {
             if let (Some(area), Some(cy), Some(cz)) = (q("area"), q("centroid_x"), q("centroid_y"))
             {
                 for (name, links, rechts) in [

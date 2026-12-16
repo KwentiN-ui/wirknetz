@@ -513,7 +513,7 @@ pub(crate) fn potenz(ergebnis: &str) -> i32 {
 }
 
 /// Die Integrale der Fläche einer Skizze und ihr Umfang: die der geschlossenen Konturen; ohne
-/// sie bei einer Skizze mit zwei Einheiten die Fläche unter den offenen Ketten (bis zur
+/// sie die Fläche unter den offenen Ketten (bis zur
 /// x-Achse). `None` ohne Fläche.
 pub(crate) fn flaechenintegrale<T: Zahlwerk>(
     skizze: &Skizze,
@@ -522,7 +522,7 @@ pub(crate) fn flaechenintegrale<T: Zahlwerk>(
     if !skizze.konturen().is_empty() {
         return integrale(skizze.konturen(), punkt);
     }
-    if skizze.hat_zwei_einheiten() && !skizze.offene_ketten().is_empty() {
+    if !skizze.offene_ketten().is_empty() {
         return Some((unter_ketten(skizze, punkt)?, T::zahl(0.0)));
     }
     None
