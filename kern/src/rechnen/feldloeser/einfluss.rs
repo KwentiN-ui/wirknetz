@@ -1057,6 +1057,7 @@ impl Ort<'_, '_> {
             spalte_von,
             nutzbar: HashMap::new(),
             eingang: eingang_versatz,
+            aussen: HashSet::new(),
         };
         for &nr in &plaene_mit_lage {
             let lage = lagen.get(&nr).ok_or_else(intern)?;
