@@ -512,14 +512,66 @@ pub(crate) fn potenz(ergebnis: &str) -> i32 {
     }
 }
 
+/// Die Integrale der Fläche einer Skizze und ihr Umfang: die der geschlossenen Konturen; ohne
+/// sie bei einer Skizze mit zwei Einheiten die Fläche unter den offenen Ketten (bis zur
+/// x-Achse). `None` ohne Fläche.
+pub(crate) fn flaechenintegrale<T: Zahlwerk>(
+    skizze: &Skizze,
+    punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+) -> Option<(Integrale<T>, T)> {
+    if !skizze.konturen().is_empty() {
+        return integrale(skizze.konturen(), punkt);
+    }
+    if skizze.hat_zwei_einheiten() && !skizze.offene_ketten().is_empty() {
+        return Some((unter_ketten(skizze, punkt)?, T::zahl(0.0)));
+    }
+    None
+}
+
+/// Die Fläche zwischen den offenen Ketten und der x-Achse: Jede Kette wird über die Lote auf
+/// die x-Achse und die Achse selbst geschlossen; das Vorzeichen folgt der Fläche unter der
+/// Kurve (über der Achse positiv), unabhängig davon, in welcher Richtung die Kette gezeichnet ist.
+fn unter_ketten<T: Zahlwerk>(
+    skizze: &Skizze,
+    punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+) -> Option<Integrale<T>> {
+    let mut summe = Integrale::null();
+    for kette in skizze.offene_ketten() {
+        let mut lauf = Integrale::null();
+        let mut jetzt = kette.von;
+        for &form in &kette.kanten {
+            let (anfang, ende) = match form {
+                Form::Linie { anfang, ende } | Form::Bogen { anfang, ende, .. } => (anfang, ende),
+                Form::Kreis { .. } => return None,
+            };
+            let (richtung, weiter) = if anfang == jetzt {
+                (1.0, ende)
+            } else {
+                (-1.0, anfang)
+            };
+            lauf = lauf.plus(kante(form, punkt)?.mal_zahl(richtung));
+            jetzt = weiter;
+        }
+        let (start, ziel) = (punkt(kette.von)?, punkt(kette.bis)?);
+        let lot = |p: &[T; 2]| [p[0].clone(), T::zahl(0.0)];
+        lauf = lauf
+            .plus(Integrale::strecke(&ziel, &lot(&ziel)))
+            .plus(Integrale::strecke(&lot(&ziel), &lot(&start)))
+            .plus(Integrale::strecke(&lot(&start), &start));
+        // Links nach rechts gezeichnet umläuft die Kette mit den Loten im Uhrzeigersinn.
+        let nach_rechts = skizze
+            .punkt(kette.bis)
+            .zip(skizze.punkt(kette.von))
+            .is_some_and(|(b, v)| b.lage[0] > v.lage[0]);
+        summe = summe.plus(lauf.mal_zahl(if nach_rechts { -1.0 } else { 1.0 }));
+    }
+    Some(summe)
+}
+
 /// Die Werte der Zeichenlage, für die Startwerte der Ergebnisse.
 pub(crate) fn werte_an_der_zeichnung(skizze: &Skizze) -> Option<Werte<f64>> {
-    // Ohne geschlossene Kontur keine Fläche und keine Ergebnisse.
-    if skizze.konturen().is_empty() {
-        return None;
-    }
     let punkt = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
-    let (i, umfang) = integrale(skizze.konturen(), &punkt)?;
+    let (i, umfang) = flaechenintegrale(skizze, &punkt)?;
     let cy = i.sy / i.a;
     let cz = i.sz / i.a;
     Some(Werte {

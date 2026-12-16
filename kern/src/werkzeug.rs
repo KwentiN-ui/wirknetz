@@ -176,8 +176,12 @@ pub struct Werkzeugkopf {
     pub art: Werkzeugart,
     /// Der Name, gefaltet. Innere Größen heißen `Name.…`.
     pub name: String,
-    /// Die Einheit, wie sie dasteht (ohne Klammern), falls das Werkzeug eine hat.
+    /// Die Einheit, wie sie dasteht (ohne Klammern), falls das Werkzeug eine hat. Bei einer
+    /// Skizze mit zwei Einheiten (`sketch Last [m, N/m]`) die erste, für die x-Achse.
     pub einheit: Option<String>,
+    /// Die zweite Einheit einer Skizze mit zwei Einheiten, für die y-Achse; `None` bei einer
+    /// Einheit für beide Achsen.
+    pub einheit_y: Option<String>,
     /// Die Beschreibung ohne Anführungszeichen (auch je Sprache).
     pub beschreibung: Option<crate::mehrsprachig::Beschreibung>,
 }
@@ -187,6 +191,18 @@ impl Werkzeugkopf {
     #[must_use]
     pub fn gelesene_einheit(&self) -> Option<Einheit> {
         self.einheit.as_deref().and_then(|e| einheit::lies(e).ok())
+    }
+
+    /// Ob die Skizze je Achse eine eigene Einheit hat.
+    #[must_use]
+    pub fn hat_zwei_einheiten(&self) -> bool {
+        self.einheit_y.is_some()
+    }
+
+    /// Die Einheit der y-Achse: die zweite, sonst die eine.
+    #[must_use]
+    pub fn einheit_der_y_achse(&self) -> Option<&str> {
+        self.einheit_y.as_deref().or(self.einheit.as_deref())
     }
 
     /// Der Name einer inneren Größe: `Name.endung`.
@@ -657,6 +673,11 @@ pub enum Rahmenfehler {
         /// Die Einheit, wie sie dasteht.
         einheit: String,
     },
+    /// Eine der zwei Einheiten einer Skizze ist unlesbar, oder es sind mehr als zwei.
+    AchseneinheitFalsch {
+        /// Der Text in den Klammern.
+        text: String,
+    },
     /// Das Werkzeug hat keine Einheit.
     EinheitUnerwartet {
         /// Das Schlüsselwort.
@@ -720,6 +741,11 @@ impl fmt::Display for Rahmenfehler {
                 f,
                 "[{einheit}] ist keine Längeneinheit",
                 "[{einheit}] is not a unit of length"
+            ),
+            Self::AchseneinheitFalsch { text } => schreibe!(
+                f,
+                "[{text}] ist keine lesbare Einheit; eine Skizze hat eine Längeneinheit [mm] oder zwei Einheiten, erst für x, dann für y, z. B. [m, N/m]",
+                "[{text}] is not a readable unit; a sketch has one length unit [mm] or two units, first for x, then for y, e.g. [m, N/m]"
             ),
             Self::EinheitUnerwartet { wort } => {
                 schreibe!(f, "{wort} hat keine Einheit", "{wort} takes no unit")
@@ -810,6 +836,10 @@ impl From<Rahmenfehler> for LeseUrsache {
 
 /// Liest den Kopf `Name [Einheit] "Beschreibung"` nach dem Schlüsselwort. Gibt den Kopf und
 /// das Stück des Namens.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Name, Einheit(en) und Beschreibung der Reihe nach"
+)]
 pub(crate) fn lies_kopf<'a>(
     art: Werkzeugart,
     rest: &'a str,
@@ -834,6 +864,7 @@ pub(crate) fn lies_kopf<'a>(
         ));
     }
     let mut einheit = None;
+    let mut einheit_y = None;
     if let Some(innen) = nach.strip_prefix('[') {
         let Some((text, danach)) = innen.split_once(']') else {
             return Err(fehler(
@@ -847,6 +878,20 @@ pub(crate) fn lies_kopf<'a>(
         match art.einheit() {
             Kopfeinheit::Keine => {
                 return Err(fehler(text, Rahmenfehler::EinheitUnerwartet { wort }));
+            }
+            Kopfeinheit::Laenge if text_stueck.contains(',') => {
+                // Zwei Einheiten, erst für x, dann für y; jede von beliebiger Dimension.
+                let teile: Vec<&str> = text_stueck.split(',').map(str::trim).collect();
+                let gut = teile.len() == 2 && teile.iter().all(|t| einheit::lies(t).is_ok());
+                if !gut {
+                    return Err(fehler(
+                        text,
+                        Rahmenfehler::AchseneinheitFalsch {
+                            text: text_stueck.to_owned(),
+                        },
+                    ));
+                }
+                einheit_y = teile.get(1).map(|t| (*t).to_owned());
             }
             Kopfeinheit::Laenge => {
                 let laenge = einheit::lies("m").ok().map(|m| m.dimension());
@@ -863,7 +908,15 @@ pub(crate) fn lies_kopf<'a>(
                 }
             }
         }
-        einheit = Some(text_stueck.to_owned());
+        einheit = Some(match &einheit_y {
+            Some(_) => text_stueck
+                .split(',')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            None => text_stueck.to_owned(),
+        });
         nach = danach.trim_start();
     } else if art.einheit() == Kopfeinheit::Laenge {
         return Err(fehler(name, Rahmenfehler::LaengeFehlt { wort }));
@@ -893,6 +946,7 @@ pub(crate) fn lies_kopf<'a>(
             art,
             name: name_gefaltet,
             einheit,
+            einheit_y,
             beschreibung,
         },
         name,
@@ -943,6 +997,8 @@ pub(crate) enum Funktionsfehler {
     },
     /// Die Funktion nimmt keinen Bezugspunkt.
     OhneBezugspunkt,
+    /// Die Funktion mischt beide Achsen einer Skizze mit zwei Einheiten.
+    Gemischt,
 }
 
 /// Die Ergebnisfunktionen mit Lagebezug: Sie nehmen als zweites Argument einen Punkt der
@@ -981,7 +1037,15 @@ pub(crate) fn formelfunktion<E: Ebene>(
                 argument,
             })
     };
+    // Eine Skizze mit zwei Einheiten hat nur Fläche und Schwerpunkt: Fehlt ihr `perimeter` und
+    // anderes, das beide Achsen mischt, sagt das eine eigene Meldung.
+    let gemischt = |werkzeug: &str| {
+        !["area", "centroid_x", "centroid_y"].contains(&name)
+            && finde(&format!("{werkzeug}.area")).is_some()
+            && finde(&format!("{werkzeug}.{name}")).is_none()
+    };
     match argumente {
+        [werkzeug] | [werkzeug, _] if gemischt(werkzeug) => Some(Err(Funktionsfehler::Gemischt)),
         [werkzeug] => Some(groesse(format!("{werkzeug}.{name}"), 0)),
         [_, _] if !MIT_BEZUGSPUNKT.contains(&name) => Some(Err(Funktionsfehler::OhneBezugspunkt)),
         [werkzeug, punkt] => Some(um_punkt(name, werkzeug, punkt, &groesse)),
@@ -1012,6 +1076,7 @@ fn um_punkt<E: Ebene>(
                 argument,
             },
             Funktionsfehler::OhneBezugspunkt => Funktionsfehler::OhneBezugspunkt,
+            Funktionsfehler::Gemischt => Funktionsfehler::Gemischt,
         })
     };
     let ergebnis = |f: &str| groesse(format!("{werkzeug}.{f}"), 0);
@@ -1190,6 +1255,7 @@ pub(crate) fn lies_groessen<'r, 'a>(
                 skizze: skizze.clone(),
                 innen: innen.clone(),
                 einheit: kopf.einheit.clone().unwrap_or_else(|| "m".to_owned()),
+                einheit_y: kopf.einheit_y.clone(),
             },
         ),
         #[cfg(test)]

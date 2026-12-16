@@ -1041,6 +1041,29 @@ The point may also be written `S.A`. Section moduli, area and perimeter take no 
 Point coordinates are called `S.A.x`, `S.A.y`. The direction of the question is free: given
 `inertia_x`, for instance, the wall thickness can be sought (`modelle/rechteckrohr.wn`).
 
+### Two units: drawn graphs
+
+`sketch Load [m, N/m] "line load"` gives each axis its own unit: the first for `x`, the second for
+`y`; each may be of any dimension (`[s, m/s]` for a travel profile over time). With one unit
+both axes keep the length unit as before. Point coordinates `S.P.x`, `S.P.y` carry the unit of
+their axis, `fix P = 2[m], 3[N/m]` and `distance_x`/`distance_y` take values of that axis.
+
+What mixes both axes cannot be added up in two units and is a read error in words, with a
+correction where one exists: `distance` (use `distance_x` / `distance_y`), `angle`, `radius`,
+`diameter`, `tangent`, `perpendicular` (use `horizontal` / `vertical`), arcs and circles, and
+`equal` or `symmetric` on lines that are not parallel to an axis (`equal` only for pieces of the
+same axis). `fix`, `coincident`, `on`, `midpoint`, `horizontal`, `vertical`, `distance_x`,
+`distance_y` and `parallel` work. Of the section values only `area(S)` (unit product: area under
+a load curve is the total load), `centroid_x(S)` and `centroid_y(S)` exist; `perimeter` and the
+second moments are errors at the formula, and so are `revolve_*` and `ray`. A sketch with only
+an open chain has them too: the area lies between the chain and the `x` axis, positive above it
+(independent of the direction in which the chain is drawn).
+
+`top(S, x)` and `bottom(S, x)` give the unit of `y`, and the place counts in the unit of `x`
+(a place with another dimension gets a message with the right unit); `cut_x(S, y)` is the other
+way round; `min_x`/`max_x` have the unit of `x`, `min_y`/`max_y` that of `y`.
+`area(S) = integral(top(S, x))` for a drawn graph.
+
 ### Sampling a sketch
 
 A sketch can also be sampled at one place or measured as a whole, with the same notation as

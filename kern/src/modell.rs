@@ -2484,8 +2484,29 @@ pub(crate) struct Abtastskizze {
     pub(crate) skizze: crate::werkzeug::Skizze,
     /// Die inneren Größen nach Endung (`B.x`).
     pub(crate) innen: HashMap<String, GroesseId>,
-    /// Einheit der Skizze.
+    /// Einheit der Skizze, bei zwei Einheiten die der x-Achse.
     pub(crate) einheit: String,
+    /// Die Einheit der y-Achse bei zwei Einheiten.
+    pub(crate) einheit_y: Option<String>,
+}
+
+impl Abtastskizze {
+    /// Die Einheit der Achse, entlang der die Funktion abtastet.
+    pub(crate) fn lauf_einheit(&self, art: crate::werkzeug::abtasten::Abtastart) -> &str {
+        match &self.einheit_y {
+            Some(y) if art.lauf() == crate::werkzeug::skizze::Achse::Y => y,
+            _ => &self.einheit,
+        }
+    }
+
+    /// Die Einheit des Ergebnisses einer Funktion in einer Skizze mit zwei Einheiten: die der
+    /// Achse, in der das Ergebnis liegt.
+    pub(crate) fn ergebnis_einheit(&self, art: crate::werkzeug::abtasten::Abtastart) -> &str {
+        match &self.einheit_y {
+            Some(y) if !art.ergebnis_in_x() => y,
+            _ => &self.einheit,
+        }
+    }
 }
 
 impl ModellBauer {
