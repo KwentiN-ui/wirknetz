@@ -322,3 +322,23 @@ fn abfrage_welche_groesse_welche_skizze_abtastet() {
         "revolve_inertia(Welle, z)"
     );
 }
+
+#[test]
+fn laufgroesse_ueber_die_skizze_hinaus_wird_gemeldet() {
+    // Die Skizze ist 160 mm lang, das Gebiet reicht bis 200 mm.
+    let text = modell_mit(VOLLWELLE, "block Flächenmoment: I = pi/4*top(Welle, z)^4");
+    let m = modell(&text);
+    let namen = ["E", "F", "a", "L"];
+    let frage = Frage::aus_namen(m, &namen, &["f"]).unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let gf = Box::leak(Box::new(s.pruefe(&frage).unwrap()));
+    let mut b = Belegung::neu();
+    for (n, w) in [("E", 210e9), ("F", 1000.0), ("a", 0.08), ("L", 0.2)] {
+        b.setze(m.groesse_id(n).unwrap(), w);
+    }
+    let e = Ort::neu(gf, &b).unwrap().loese().err().unwrap().to_string();
+    assert!(
+        e.contains("außerhalb der Skizze Welle") || e.contains("outside sketch"),
+        "{e}"
+    );
+}

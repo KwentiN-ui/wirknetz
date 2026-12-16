@@ -1923,7 +1923,68 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// [`RechenFehler::KeineLoesung`], wenn ein Teil bei allen Anläufen scheitert;
     /// [`RechenFehler::Singulaer`], wenn die Exponenten am gelösten Ort nicht bestimmbar sind;
     /// sonst [`RechenFehler`] für Formeln, die sich nicht übersetzen lassen.
-    pub fn loese(mut self) -> Result<Loesung<'f, 'm>, RechenFehler> {
+    pub fn loese(self) -> Result<Loesung<'f, 'm>, RechenFehler> {
+        // Scheitert die Rechnung, sagt die Meldung, wenn eine Laufgröße über die Skizze
+        // hinausreicht, die `top`/`bottom` über ihr abtasten (dort gibt es keinen Wert).
+        let grund = self.abtastung_ueber_die_skizze_hinaus();
+        match (self.loese_innen(), grund) {
+            (
+                Err(
+                    RechenFehler::KeineLoesung { .. }
+                    | RechenFehler::NichtAuswertbar { .. }
+                    | RechenFehler::Singulaer { .. }
+                    | RechenFehler::KeineKonvergenz { .. },
+                ),
+                Some(grund),
+            ) => Err(grund),
+            (ergebnis, _) => ergebnis,
+        }
+    }
+
+    /// Die Laufgröße einer Abtastung mit `top`/`bottom` reicht (am Start der Zeichnung)
+    /// über die gezeichnete Skizze hinaus.
+    fn abtastung_ueber_die_skizze_hinaus(&self) -> Option<RechenFehler> {
+        use crate::werkzeug::abtasten::Abtastart;
+        let modell = self.frage.modell();
+        for a in modell.abtastungen() {
+            if !matches!(a.funktion(), Abtastart::Top | Abtastart::Bottom) {
+                continue;
+            }
+            let lauf = a.lauf()?;
+            let crate::feld::Feldrolle::Laufgroesse(l) = modell.laeufe().rolle(lauf)? else {
+                continue;
+            };
+            let spanne = modell.laeufe().lauf(l)?.spanne()?;
+            let wert = |g: GroesseId| self.index.get(&g).and_then(|&i| self.werte.get(i)).copied();
+            let (von, bis) = (spanne.von().wert(&wert)?, spanne.bis().wert(&wert)?);
+            let faktor = match a.einheit() {
+                "mm" => 1e-3,
+                "cm" => 1e-2,
+                "m" => 1.0,
+                "um" | "µm" => 1e-6,
+                _ => continue,
+            };
+            let ecken: Vec<f64> = a.grenzen().iter().map(|(x, _)| x * faktor).collect();
+            let unten = ecken.iter().copied().fold(f64::INFINITY, f64::min);
+            let oben = ecken.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let rand = 1e-9 * (oben - unten).abs();
+            if ecken.len() >= 2 && (von < unten - rand || bis > oben + rand) {
+                return Some(RechenFehler::AbtastungAusserhalb(Box::new(
+                    AbtastAusserhalb {
+                        ausdruck: modell.groesse(a.groesse())?.name().to_owned(),
+                        skizze: a.skizze().to_owned(),
+                        einheit: a.einheit().to_owned(),
+                        von: unten / faktor,
+                        bis: oben / faktor,
+                        werte: vec![(modell.name_oder_kennung(lauf), bis / faktor)],
+                    },
+                )));
+            }
+        }
+        None
+    }
+
+    fn loese_innen(mut self) -> Result<Loesung<'f, 'm>, RechenFehler> {
         LOESUNGEN.with(|zahl| zahl.set(zahl.get().saturating_add(1)));
         let frage = self.frage;
         let rechnung = if frage.bedarf().is_empty() {
