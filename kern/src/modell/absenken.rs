@@ -23,6 +23,7 @@ use crate::werkzeug::flaeche::{Zahlwerk as _, randkoordinate};
 use std::f64::consts::TAU;
 
 use crate::werkzeug::strahl;
+use crate::werkzeug::weg;
 
 /// Was an einem Knoten abgesenkt wird.
 enum Senke {
@@ -353,6 +354,9 @@ impl ModellBauer {
         };
         let fehler = |fehler: Abtastfehler| ModellFehler::abtastung(&name, fehler);
         let art = *art;
+        if art.ist_weg() {
+            return self.wegabtastung(&name, art, skizzenname, (stelle.as_ref(), bezug.as_deref()));
+        }
         let Some(eintrag) = self
             .abtastbare
             .get(crate::ausdruck::gefaltet(skizzenname).as_ref())
@@ -507,9 +511,178 @@ impl ModellBauer {
 }
 
 impl ModellBauer {
+    /// Die innere Größe zu `length(S.Weg)`, `x_at(S.Weg, s)` …: je Stück des Wegs ein Fall,
+    /// dessen Grenzen die Bogenlängen der Wegpunkte sind (Netzpunkte für den Verlaufslöser).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Pfad, Skizze, Einheit, Fälle und Vermerk der Reihe nach"
+    )]
+    fn wegabtastung(
+        &mut self,
+        name: &str,
+        art: Abtastart,
+        pfad: &str,
+        (stelle, bezug): (Option<&Ausdruck>, Option<&str>),
+    ) -> Result<GroesseId, ModellFehler> {
+        let fehler = |fehler: Abtastfehler| ModellFehler::abtastung(name, fehler);
+        let Some((skizzenname, wegname)) = pfad.split_once('.') else {
+            return Err(fehler(Abtastfehler::WegPfadFehlt {
+                funktion: art.name(),
+                text: pfad.to_owned(),
+            }));
+        };
+        let Some(eintrag) = self
+            .abtastbare
+            .get(crate::ausdruck::gefaltet(skizzenname).as_ref())
+            .cloned()
+        else {
+            return Err(fehler(Abtastfehler::SkizzeFehlt {
+                name: skizzenname.to_owned(),
+            }));
+        };
+        let skizze = &eintrag.skizze;
+        if skizze.hat_zwei_einheiten() {
+            return Err(fehler(Abtastfehler::MischtAchsen {
+                funktion: art.name(),
+            }));
+        }
+        let Some(der_weg) = skizze.weg(wegname) else {
+            return Err(fehler(Abtastfehler::WegFehlt {
+                skizze: skizzenname.to_owned(),
+                weg: wegname.to_owned(),
+            }));
+        };
+        if bezug.is_some() || stelle.is_some() != art.hat_stelle() {
+            return Err(fehler(Abtastfehler::Argumente {
+                funktion: art.name(),
+                mit_stelle: art.hat_stelle(),
+            }));
+        }
+        let punkt = |p: PunktNr| -> Option<[Ausdruck; 2]> {
+            let n = &skizze.punkt(p)?.name;
+            let koord = |achse: &str| {
+                eintrag
+                    .innen
+                    .get(&format!("{n}.{achse}"))
+                    .map(|&g| Ausdruck::Groesse(g))
+            };
+            Some([koord("x")?, koord("y")?])
+        };
+        let Some(teile) = weg::wegteile(skizze, der_weg, &punkt) else {
+            return Err(ModellFehler::ZuVieleEintraege);
+        };
+        let was = match art {
+            Abtastart::XAt => weg::Wegwert::X,
+            Abtastart::YAt => weg::Wegwert::Y,
+            Abtastart::AngleAt => weg::Wegwert::Winkel,
+            _ => weg::Wegwert::Kruemmung,
+        };
+        let (wert, lauf) = if let Some(stelle) = stelle {
+            let si = self.si_einheit(name, stelle)?;
+            if si != "m" {
+                return Err(fehler(Abtastfehler::StelleKeineLaenge {
+                    funktion: art.name(),
+                    einheit: si,
+                    skizze_einheit: eintrag.einheit.clone(),
+                }));
+            }
+            let lauf = self.abtastlauf(name, art, stelle)?;
+            let mut faelle = Vec::with_capacity(teile.len());
+            let anzahl = teile.len();
+            for (i, teil) in teile.iter().enumerate() {
+                let von = teil.anfang.clone();
+                let bis = von.clone().plus(teil.laenge.clone());
+                let obere = if i + 1 == anzahl {
+                    Vergleichsart::KleinerGleich
+                } else {
+                    Vergleichsart::Kleiner
+                };
+                faelle.push((
+                    format!("{} {}", t!("Abschnitt", "section"), i + 1),
+                    Bedingung::wenn(vec![
+                        vergleich(stelle, Vergleichsart::GroesserGleich, von),
+                        vergleich(stelle, obere, bis),
+                    ]),
+                    teil.wert(was, stelle),
+                ));
+            }
+            (AbtastWert::Faelle(faelle, lauf), lauf)
+        } else {
+            (AbtastWert::Zahl(weg::gesamtlaenge(&teile)), None)
+        };
+        let einheit = match art {
+            Abtastart::AngleAt => "1",
+            Abtastart::CurvatureAt => "1/m",
+            _ => "m",
+        };
+        let id = self.innengroesse(Groesse::neu(name.to_owned(), einheit.to_owned()))?;
+        let mit_stelle = matches!(wert, AbtastWert::Faelle(..));
+        let inhalt = match wert {
+            AbtastWert::Zahl(rechts) => Inhalt::Gleichung {
+                links: Ausdruck::Groesse(id),
+                rechts,
+            },
+            AbtastWert::Faelle(faelle, lauf) => {
+                if let Some(lauf) = lauf {
+                    self.feld(id, lauf)?;
+                }
+                let faelle = faelle
+                    .into_iter()
+                    .map(|(fall, bedingung, rechts)| {
+                        Fall::neu(fall, bedingung, Ausdruck::Groesse(id), rechts)
+                    })
+                    .collect();
+                Inhalt::Faelle(Faelle::neu(faelle).map_err(|_| ModellFehler::ZuVieleEintraege)?)
+            }
+        };
+        // Die gezeichneten Längen für die Oberfläche: Grenzen der Stücke in der Einheit der
+        // Skizze.
+        let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
+        let gezeichnet = weg::wegteile::<f64>(skizze, der_weg, &lage).unwrap_or_default();
+        let mut grenzen: Vec<(f64, Option<GroesseId>)> =
+            gezeichnet.iter().map(|t| (t.anfang, None)).collect();
+        let gesamt = weg::gesamtlaenge(&gezeichnet);
+        grenzen.push((gesamt, None));
+        self.modell.abtastungen.push(super::Abtastung {
+            groesse: id,
+            funktion: art,
+            skizze: skizzenname.to_owned(),
+            lauf,
+            bezugspunkt: None,
+            bezug_lage: None,
+            einheit: eintrag.einheit.clone(),
+            grenznamen: der_weg
+                .punkte
+                .iter()
+                .map(|&p| skizze.punkt(p).map(|p| p.name.clone()))
+                .collect(),
+            grenzen,
+            zusammenfaelle: Vec::new(),
+            strahl: None,
+            weg: Some(der_weg.name.clone()),
+        });
+        let block = self.innerer_block(name.to_owned(), inhalt)?;
+        if mit_stelle {
+            self.modell.abtastbloecke.insert(
+                block,
+                super::Abtastblock {
+                    ausdruck: name.to_owned(),
+                    skizze: skizzenname.to_owned(),
+                    einheit: eintrag.einheit.clone(),
+                    von: 0.0,
+                    bis: gesamt,
+                },
+            );
+        }
+        Ok(id)
+    }
+}
+
+impl ModellBauer {
     /// Vermerkt eine Abtastung für die Oberfläche ([`crate::Modell::abtastungen`]).
     #[expect(
         clippy::too_many_arguments,
+        clippy::too_many_lines,
         reason = "Größe, Funktion, Skizze, Stelle und Bezug gehören zu einem Vermerk"
     )]
     fn abtastung_vermerken(
@@ -622,6 +795,7 @@ impl ModellBauer {
             grenznamen,
             zusammenfaelle,
             strahl,
+            weg: None,
         });
     }
 }

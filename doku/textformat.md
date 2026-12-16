@@ -1080,6 +1080,10 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
 | `revolve_inertia(S, x)`, `revolve_polar(S, x)` | axial / polar second moment of that cut | length⁴ |
 | `revolve_volume(S)` | volume of the whole body of revolution | length³ |
 | `ray(S, P, phi)` | distance from the sketch point `P` to the outermost contour at the angle `phi` | length |
+| `length(S.Weg)` | length of the path `Weg` of the sketch | length |
+| `x_at(S.Weg, s)`, `y_at(S.Weg, s)` | position at the arc length `s` | length |
+| `angle_at(S.Weg, s)` | direction of the tangent at `s` (counter-clockwise from the `x` axis, continued, never folded to ±π) | 1 |
+| `curvature_at(S.Weg, s)` | curvature at `s`: 0 on lines, ±1/r on arcs, left positive | 1/length |
 
 - **Reference point.** A sketch point as last argument counts the place from that point:
   `top(S, z, A)` reads at `S.A.x + z`. Without a point the place counts from the origin of the
@@ -1133,6 +1137,19 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   over it, e.g. the lift of a cam follower from the drawn contour; the domain must lie within
   `-2*pi..6*pi`. Its derivative (`der(s)`, `der(s, 2)`) works like for any field given by a
   formula, e.g. for the velocity and acceleration of the follower over the angle.
+- **Along a path: `path Weg A B C D`.** A named path through the points in this order; between
+  two neighbours there must be exactly one element (line or arc, also `construction`), which
+  the path runs through in the direction of the points (an arc against its drawn direction
+  has negative curvature). If a pair has several elements the core says so and names them;
+  `B (M) C` then picks the arc around `M`. The path is a name of the sketch: `S.Weg` is the
+  first argument of `length`, `x_at`, `y_at`, `angle_at` and `curvature_at`. The place `s`
+  counts the arc length from the first point in the unit of the sketch; a number gives a
+  number, a domain alone gives a field over it (a place outside `0..length(S.Weg)` is an error
+  in words). The path points are the section boundaries and mesh points of the field. The
+  angle starts with the drawn direction of the first piece and is continued steadily
+  (corners add the angle between the two directions), so `integral(cos(angle_at(S.Weg, s)))`
+  over the whole length is the difference of the `x` positions of the ends. Sketches with two
+  units have no paths of this kind (arcs and lengths mix the axes).
 - **Order of the corners.** The sections of a sketch hold only while its corners stay in the
   drawn order along the run axis. If a dimension moves one corner past the next, the
   calculation fails with a message naming both points (`range` and `optimize` treat it like

@@ -2304,6 +2304,8 @@ pub struct Abtastung<E: Ebene = Modellebene> {
     zusammenfaelle: Vec<Zusammenfall<E>>,
     /// Bei `ray`: was nach dem Lösen zu prüfen ist.
     strahl: Option<Strahlpruefung<E>>,
+    /// Bei den Wegfunktionen (`x_at(S.Weg, s)`): der Name des Wegs in der Skizze.
+    weg: Option<String>,
 }
 
 /// Was `ray(S, P, phi)` nach dem Lösen prüfen lässt: ob die Grenzen der Abschnitte in der
@@ -2404,6 +2406,7 @@ impl<E: Ebene> Abtastung<E> {
                 .map(|(x, g)| (x, g.map(GroesseId::auf)))
                 .collect(),
             strahl: self.strahl.map(Strahlpruefung::auf),
+            weg: self.weg,
             grenznamen: self.grenznamen,
             zusammenfaelle: self
                 .zusammenfaelle
@@ -2427,6 +2430,13 @@ impl<E: Ebene> Abtastung<E> {
     #[must_use]
     pub fn skizze(&self) -> &str {
         &self.skizze
+    }
+    /// Bei den Wegfunktionen (`length`, `x_at`, `y_at`, `angle_at`, `curvature_at`) der Name
+    /// des Wegs in der Skizze; die Stelle ist dann die Bogenlänge, ihre Grenzen
+    /// ([`Self::grenzen`]) sind die Bogenlängen der Wegpunkte an der Zeichnung.
+    #[must_use]
+    pub fn weg(&self) -> Option<&str> {
+        self.weg.as_deref()
     }
     /// Die Laufachse der Skizze, entlang der abgetastet wird.
     #[must_use]

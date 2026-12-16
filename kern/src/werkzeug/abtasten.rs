@@ -74,11 +74,21 @@ pub enum Abtastart {
     RevolveVolume,
     /// `ray(S, P, phi)`: Abstand vom Punkt `P` zur äußersten Kontur unter dem Winkel `phi`.
     Ray,
+    /// `length(S.Weg)`: Länge des Wegs.
+    Length,
+    /// `x_at(S.Weg, s)`: Lage `x` bei der Bogenlänge `s`.
+    XAt,
+    /// `y_at(S.Weg, s)`: Lage `y` bei der Bogenlänge `s`.
+    YAt,
+    /// `angle_at(S.Weg, s)`: Richtung der Tangente bei der Bogenlänge `s`.
+    AngleAt,
+    /// `curvature_at(S.Weg, s)`: Krümmung bei der Bogenlänge `s`, links positiv.
+    CurvatureAt,
 }
 
 impl Abtastart {
     /// Alle Abtastfunktionen.
-    pub const ALLE: [Self; 13] = [
+    pub const ALLE: [Self; 18] = [
         Self::Top,
         Self::Bottom,
         Self::CutY,
@@ -92,6 +102,11 @@ impl Abtastart {
         Self::RevolvePolar,
         Self::RevolveVolume,
         Self::Ray,
+        Self::Length,
+        Self::XAt,
+        Self::YAt,
+        Self::AngleAt,
+        Self::CurvatureAt,
     ];
 
     /// Der Name, wie er in Formeln steht.
@@ -111,6 +126,11 @@ impl Abtastart {
             Self::RevolvePolar => "revolve_polar",
             Self::RevolveVolume => "revolve_volume",
             Self::Ray => "ray",
+            Self::Length => "length",
+            Self::XAt => "x_at",
+            Self::YAt => "y_at",
+            Self::AngleAt => "angle_at",
+            Self::CurvatureAt => "curvature_at",
         }
     }
 
@@ -125,7 +145,17 @@ impl Abtastart {
     pub fn hat_stelle(self) -> bool {
         !matches!(
             self,
-            Self::MinX | Self::MaxX | Self::MinY | Self::MaxY | Self::RevolveVolume
+            Self::MinX | Self::MaxX | Self::MinY | Self::MaxY | Self::RevolveVolume | Self::Length
+        )
+    }
+
+    /// Ob die Funktion einen Weg der Skizze abtastet (`S.Weg`) und die Stelle die Bogenlänge
+    /// ist.
+    #[must_use]
+    pub fn ist_weg(self) -> bool {
+        matches!(
+            self,
+            Self::Length | Self::XAt | Self::YAt | Self::AngleAt | Self::CurvatureAt
         )
     }
 
@@ -174,7 +204,7 @@ impl Abtastart {
     /// Ohne Material an der Stelle: Der Wert dort ist null (sonst ein Fehler).
     #[must_use]
     pub fn null_ausserhalb(self) -> bool {
-        !matches!(self, Self::Top | Self::Bottom | Self::Ray)
+        !(matches!(self, Self::Top | Self::Bottom | Self::Ray) || self.ist_weg())
     }
 }
 
@@ -257,6 +287,20 @@ pub enum Abtastfehler {
         einheit: String,
         /// Die Einheit der Achse, wie sie im Kopf der Skizze steht.
         achse: String,
+    },
+    /// Das erste Argument einer Wegfunktion ist kein Pfad `Skizze.Weg`.
+    WegPfadFehlt {
+        /// Die Funktion.
+        funktion: &'static str,
+        /// Was dasteht.
+        text: String,
+    },
+    /// Die Skizze hat keinen Weg dieses Namens.
+    WegFehlt {
+        /// Name der Skizze.
+        skizze: String,
+        /// Der Weg, wie er dasteht.
+        weg: String,
     },
     /// Die Stelle ist weder eine Laufgröße noch eine Zahl.
     StelleVerlauf {
@@ -346,6 +390,16 @@ impl fmt::Display for Abtastfehler {
                 f,
                 "die Stelle von {funktion} läuft auf der Achse mit der Einheit [{achse}], hier hat sie die Einheit {einheit}; eine Zahl braucht die Einheit, z. B. 20[{achse}]",
                 "the place of {funktion} runs on the axis with the unit [{achse}], here its unit is {einheit}; a number needs the unit, e.g. 20[{achse}]"
+            ),
+            Self::WegPfadFehlt { funktion, text } => schreibe!(
+                f,
+                "{funktion} tastet einen Weg einer Skizze ab; das erste Argument ist der Pfad Skizze.Weg, hier steht \"{text}\"",
+                "{funktion} samples a path of a sketch; the first argument is the path sketch.path, found \"{text}\""
+            ),
+            Self::WegFehlt { skizze, weg } => schreibe!(
+                f,
+                "die Skizze {skizze} hat keinen Weg \"{weg}\"; ein Weg steht in der Skizze als path {weg} A B C",
+                "sketch {skizze} has no path \"{weg}\"; a path is written in the sketch as path {weg} A B C"
             ),
             Self::StelleVerlauf { funktion } => schreibe!(
                 f,
@@ -749,7 +803,12 @@ pub(crate) fn abschnittswert<T: Zahlwerk>(
         | Abtastart::MinY
         | Abtastart::MaxY
         | Abtastart::RevolveVolume
-        | Abtastart::Ray => None,
+        | Abtastart::Ray
+        | Abtastart::Length
+        | Abtastart::XAt
+        | Abtastart::YAt
+        | Abtastart::AngleAt
+        | Abtastart::CurvatureAt => None,
     }
 }
 

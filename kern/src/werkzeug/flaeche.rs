@@ -377,12 +377,12 @@ pub(super) fn betrag_quadrat<T: Zahlwerk>(u: &[T; 2]) -> T {
 }
 
 /// `r² = |u||v|`: gleich `|u|²`, wenn beide Radien gleich sind, und symmetrisch.
-fn rr<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
+pub(crate) fn rr<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
     betrag_quadrat(u).mal(betrag_quadrat(v)).wurzel()
 }
 
 /// Der Winkel von `u` nach `v` gegen den Uhrzeiger in `(0, 2π)`.
-fn sektorwinkel<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
+pub(crate) fn sektorwinkel<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
     let c = u[0]
         .clone()
         .mal(v[0].clone())
@@ -395,7 +395,10 @@ fn sektorwinkel<T: Zahlwerk>(u: &[T; 2], v: &[T; 2]) -> T {
 }
 
 /// Die Länge einer Kante.
-fn laenge<T: Zahlwerk>(form: Form, punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>) -> Option<T> {
+pub(crate) fn laenge<T: Zahlwerk>(
+    form: Form,
+    punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
+) -> Option<T> {
     Some(match form {
         Form::Linie { anfang, ende } => {
             betrag_quadrat(&differenz(&punkt(ende)?, &punkt(anfang)?)).wurzel()

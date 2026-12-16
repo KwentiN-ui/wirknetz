@@ -404,6 +404,32 @@ pub fn formen(name: &str) -> Option<Vec<Form>> {
                     ],
                 )]);
             }
+            if art.ist_weg() {
+                let weg = || {
+                    arg(
+                        "S.Weg",
+                        A::Werkzeug,
+                        t!("ein Weg der Skizze, S.Weg", "a path of the sketch, S.path"),
+                    )
+                };
+                if !art.hat_stelle() {
+                    return Some(vec![form(abtasttext(art), vec![weg()])]);
+                }
+                return Some(vec![form(
+                    abtasttext(art),
+                    vec![
+                        weg(),
+                        arg(
+                            "s",
+                            A::Zahl,
+                            t!(
+                                "die Bogenlänge ab dem ersten Punkt: eine Zahl oder eine Laufgröße",
+                                "the arc length from the first point: a number or a domain"
+                            ),
+                        ),
+                    ],
+                )]);
+            }
             if !art.hat_stelle() {
                 return Some(vec![form(abtasttext(art), vec![skizze()])]);
             }
@@ -503,6 +529,17 @@ fn abtasttext(art: Abtastart) -> &'static str {
         Abtastart::RevolveVolume => t!(
             "Volumen des Drehkörpers um die x-Achse",
             "volume of the body of revolution about the x axis"
+        ),
+        Abtastart::Length => t!("Länge des Wegs", "length of the path"),
+        Abtastart::XAt => t!("Lage x bei der Bogenlänge s", "position x at arc length s"),
+        Abtastart::YAt => t!("Lage y bei der Bogenlänge s", "position y at arc length s"),
+        Abtastart::AngleAt => t!(
+            "Richtung der Tangente bei der Bogenlänge s (gegen den Uhrzeiger ab der x-Achse, stetig fortgesetzt)",
+            "direction of the tangent at arc length s (counter-clockwise from the x axis, continuous)"
+        ),
+        Abtastart::CurvatureAt => t!(
+            "Krümmung bei der Bogenlänge s (0 auf Geraden, 1/r auf Bögen, links positiv)",
+            "curvature at arc length s (0 on straight parts, 1/r on arcs, positive to the left)"
         ),
     }
 }
