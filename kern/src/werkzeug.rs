@@ -51,7 +51,7 @@ pub mod freiheit;
 mod probe;
 pub mod skizze;
 pub(crate) mod strahl;
-pub(crate) mod weg;
+pub mod weg;
 mod ziehen;
 pub use ziehen::{Gezogen, Skizzenzug};
 
@@ -59,6 +59,7 @@ pub use bedingung::{Bedingung, Bedingungsart, Bedingungsfehler, Bezug};
 pub use flaeche::{Klappung, Kontur, Konturfehler, OffeneKette};
 pub use freiheit::Werkzeugfreiheit;
 pub use skizze::{Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, Skizzenpunkt};
+pub use weg::Wegstelle;
 
 /// Die Werkzeuge, die es gibt: die geschlossene Liste. Jedes hat ein Schlüsselwort, mit dem
 /// sein Abschnitt beginnt.

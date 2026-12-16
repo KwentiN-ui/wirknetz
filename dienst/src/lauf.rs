@@ -790,9 +790,43 @@ fn ausduennen(x: &[f64]) -> Vec<usize> {
         .collect()
 }
 
+/// Stützstellen eines Wegs: Bogenlänge (mal `faktor`, in der Einheit der Laufgröße) und Lage.
+/// Dicht genug für die Marke; die Wegpunkte sind immer dabei.
+fn weg_stuetzen(
+    skizze: &wirknetz_kern::werkzeug::Skizze,
+    weg: &str,
+    lagen: &[[f64; 2]],
+    faktor: f64,
+) -> Vec<(f64, [f64; 2])> {
+    const SCHRITTE: usize = 240;
+    let Some(gesamt) = skizze.weg_laenge(weg, lagen) else {
+        return Vec::new();
+    };
+    let mut stellen: Vec<f64> = (0..=SCHRITTE)
+        .map(|i| {
+            gesamt * f64::from(u32::try_from(i).unwrap_or(0))
+                / f64::from(u32::try_from(SCHRITTE).unwrap_or(1))
+        })
+        .collect();
+    stellen.extend(skizze.weg_grenzen(weg, lagen).unwrap_or_default());
+    stellen.sort_by(f64::total_cmp);
+    stellen.dedup();
+    stellen
+        .into_iter()
+        .filter_map(|s| {
+            let st = skizze.weg_stelle(weg, lagen, s)?;
+            Some((s * faktor, st.lage))
+        })
+        .collect()
+}
+
 /// Die Skizzen, die Größen des Modells über der Laufgröße `lauf` abtasten, in der Lage der
 /// Antwort: Kontur und Punkte als `[z, y]` in der Einheit der Laufgröße, `z` ab dem
 /// Bezugspunkt gezählt. Koordinaten, die die Lösung nicht kennt, nimmt es aus der Zeichnung.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Lage, Einheit, Kontur und Weg der Reihe nach"
+)]
 fn skizzenstreifen(
     modell: &Modell,
     loesung: &Loesung<'_, '_>,
@@ -815,10 +849,16 @@ fn skizzenstreifen(
         let polar = a.achse() == Skizzenachse::Winkel;
         let funktion = a.funktion().name().to_owned();
         let bezug = a.bezugspunkt().map(str::to_owned);
-        if let Some(s) = aus
-            .iter_mut()
-            .find(|s| s.name == a.skizze() && s.bezug == bezug)
-        {
+        let wegname = if a.achse() == Skizzenachse::Weg {
+            a.weg().map(str::to_owned)
+        } else {
+            None
+        };
+        if let Some(s) = aus.iter_mut().find(|s| {
+            s.name == a.skizze()
+                && s.bezug == bezug
+                && s.weg.as_ref().map(|w| &w.name) == wegname.as_ref()
+        }) {
             if !s.funktionen.contains(&funktion) {
                 s.funktionen.push(funktion);
             }
@@ -877,6 +917,13 @@ fn skizzenstreifen(
             .and_then(|n| skizze.punkte().iter().position(|p| p.name == n))
             .and_then(|i| lagen.get(i))
             .copied();
+        // Ein Weg: die Stützstellen der Bogenlänge für die Marke (Skizze unverzerrt).
+        let weg = wegname.as_ref().map(|n| protokoll::Laufweg {
+            name: n.clone(),
+            stuetzen: weg_stuetzen(skizze, n, &lagen, faktor),
+        });
+        let polar = polar || weg.is_some();
+        let nach = |p: [f64; 2]| if weg.is_some() { p } else { nach(p) };
         aus.push(protokoll::Laufskizze {
             name: a.skizze().to_owned(),
             bezug,
@@ -891,7 +938,8 @@ fn skizzenstreifen(
                 .map(|(p, l)| (p.name.clone(), nach(*l)[0]))
                 .collect(),
             funktionen: vec![funktion],
-            polar: if polar { mitte } else { None },
+            polar: if polar && weg.is_none() { mitte } else { None },
+            weg,
             einheit_y: eintrag.kopf.einheit_y.clone(),
         });
     }

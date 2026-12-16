@@ -567,6 +567,7 @@ mod tests {
             hauptachse: None,
             umgeklappt: None,
             abtastungen: Vec::new(),
+            wege: Vec::new(),
             offen: false,
         };
         let l = [[10.0, 10.0], [20.0, 20.0]];

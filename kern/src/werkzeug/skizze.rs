@@ -1081,8 +1081,17 @@ impl Werkzeug for Skizze {
 
     fn hinweise(&self, kopf: &Werkzeugkopf) -> Vec<super::Werkzeughinweis> {
         let name = |p: PunktNr| self.punkt(p).map_or_else(String::new, |p| p.name.clone());
+        // Eine offene Kette, die ein Weg von Ende zu Ende abläuft, ist gewollt (Leitung, Bahn).
+        let weg_ueber = |k: &flaeche::OffeneKette| {
+            self.wege.iter().any(|w| {
+                let (erster, letzter) = (w.punkte.first(), w.punkte.last());
+                (erster, letzter) == (Some(&k.von), Some(&k.bis))
+                    || (erster, letzter) == (Some(&k.bis), Some(&k.von))
+            })
+        };
         self.offene
             .iter()
+            .filter(|k| !weg_ueber(k))
             .map(|k| super::Werkzeughinweis {
                 zeile: k.zeile,
                 wort: name(k.von),

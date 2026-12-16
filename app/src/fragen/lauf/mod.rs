@@ -494,7 +494,17 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                             }
                             path { class: "lauf-skizze-flaeche", d: "{k.flaeche}", fill_rule: "evenodd", clip_path: "url(#skizze-{lauf}-{i})" }
                             path { class: "lauf-skizze-kontur", d: "{k.pfad}", clip_path: "url(#skizze-{lauf}-{i})" }
-                            if let Some(p) = &k.polar {
+                            if let Some(p) = k.polar.as_ref().filter(|p| p.ist_weg()) {
+                                {
+                                    let marke = kreuz.as_ref().and_then(|c| p.marke(c.x));
+                                    rsx! {
+                                        path { class: "lauf-skizze-weg", d: "{p.weg_pfad()}", clip_path: "url(#skizze-{lauf}-{i})" }
+                                        if let Some((ex, ey)) = marke {
+                                            circle { class: "lauf-skizze-treffer", cx: ex, cy: ey, r: 4 }
+                                        }
+                                    }
+                                }
+                            } else if let Some(p) = &k.polar {
                                 {
                                     let (mx, my) = p.mitte_px();
                                     let strahl = kreuz.as_ref().and_then(|c| p.strahl(c.x));
@@ -597,7 +607,11 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                 }
                 if let Some(k) = kreuz {
                     g { class: "lauf-kreuz",
-                        line { class: "kreuz", x1: k.px, y1: szene::SCHEMA - 10.0, x2: k.px, y2: unten }
+                        // Über einer Skizze mit Strahl oder Weg ist die Stelle keine Lage x: die
+                        // Linie läuft an ihr vorbei (dort zeigt der Strahl oder die Marke sie).
+                        for (j, (y1, y2)) in kreuzstuecke(&s.skizzen, szene::SCHEMA - 10.0, unten).into_iter().enumerate() {
+                            line { key: "kl{j}", class: "kreuz", x1: k.px, y1, x2: k.px, y2 }
+                        }
                         text { class: "kreuz-stelle", x: k.px, y: szene::SCHEMA - 14.0, text_anchor: "middle", "{k.stelle}" }
                         for (j, (py, t)) in k.werte.iter().enumerate() {
                             g { key: "{j}",
@@ -682,6 +696,29 @@ fn Bandsatz(band: Bandantwort, verzeichnis: protokoll::Verzeichnis) -> Element {
             span { class: "leise", {t!(" Gerechnet an allen Ecken; ein Extrem im Inneren der Spannen fehlt darin.", " Computed at all corners; an extreme inside the spans is not included.")} }
         }
     }
+}
+
+/// Die Stücke der senkrechten Fadenkreuzlinie von `oben` bis `unten` ohne die Streifen der
+/// Skizzen, die die Stelle als Winkel oder Bogenlänge zeigen (nicht als Lage `x`).
+fn kreuzstuecke(skizzen: &[szene::Skizzenstreifen], oben: f64, unten: f64) -> Vec<(f64, f64)> {
+    let mut luecken: Vec<(f64, f64)> = skizzen
+        .iter()
+        .filter(|k| !k.zu && k.polar.is_some())
+        .map(|k| (k.oben, k.oben + k.hoehe))
+        .collect();
+    luecken.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut aus = Vec::new();
+    let mut von = oben;
+    for (a, b) in luecken {
+        if a > von {
+            aus.push((von, a));
+        }
+        von = von.max(b);
+    }
+    if unten > von {
+        aus.push((von, unten));
+    }
+    aus
 }
 
 #[cfg(test)]

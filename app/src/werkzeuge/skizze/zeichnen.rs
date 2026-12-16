@@ -47,6 +47,8 @@ pub enum Zeichenart {
     Bogen,
     /// Ein Kreis: Mitte, Randpunkt.
     Kreis,
+    /// Ein Weg: Punkte der Reihe nach anklicken (`path`), Doppelklick beendet.
+    Weg,
 }
 
 impl Zeichenart {
@@ -55,7 +57,7 @@ impl Zeichenart {
     pub fn anker(self) -> Option<usize> {
         match self {
             Self::Punkt => Some(1),
-            Self::Linie => None,
+            Self::Linie | Self::Weg => None,
             Self::Bogen => Some(3),
             Self::Kreis => Some(2),
         }
@@ -208,7 +210,8 @@ pub fn zeilen_fuer(
         }
     }
     match art {
-        Zeichenart::Punkt => {}
+        // Ein Weg nennt vorhandene Punkte und hat eigene Zeilen (`weg::zeile`).
+        Zeichenart::Punkt | Zeichenart::Weg => {}
         Zeichenart::Linie => {
             let mut strecken: Vec<(usize, usize)> = (1..namen.len()).map(|i| (i - 1, i)).collect();
             if geschlossen && namen.len() > 2 {
@@ -788,6 +791,7 @@ mod tests {
             hauptachse: None,
             umgeklappt: None,
             abtastungen: Vec::new(),
+            wege: Vec::new(),
             offen: false,
         }
     }

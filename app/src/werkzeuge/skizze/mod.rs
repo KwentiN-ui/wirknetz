@@ -16,6 +16,7 @@
 pub mod bild;
 pub mod geometrie;
 pub mod treffer;
+pub mod weg;
 pub mod zeichnen;
 
 use dioxus::html::input_data::MouseButton;
@@ -153,6 +154,18 @@ const KNOEPFE: &[Knopf] = &[
             )
         },
         taste: Some('c'),
+        gruppe: false,
+    },
+    Knopf {
+        wirkung: Taste::Modus(Modus::Zeichnen(Zeichenart::Weg)),
+        zeichen: "↝",
+        name: || {
+            t!(
+                "Weg: vorhandene Punkte der Reihe nach anklicken (durch Linien und Bögen verbunden), Doppelklick oder Esc beendet; über seine Bogenlänge lassen sich Lage, Richtung und Krümmung abgreifen (G)",
+                "Path: click existing points one after another (joined by lines and arcs), double-click or Esc finishes; position, direction and curvature can be sampled along its arc length (G)"
+            )
+        },
+        taste: Some('g'),
         gruppe: false,
     },
     Knopf {
@@ -535,6 +548,21 @@ pub fn live_ergebnisse(z: Werkzeugzustand) -> Option<Vec<Werkzeugergebnis>> {
         .map(|l| l.ergebnisse.clone())
 }
 
+/// Die Länge jedes Wegs der offenen Skizze (Name, Länge in der Einheit der Skizze), mit den
+/// Lagen, die gerade gelten (beim Ziehen live).
+#[must_use]
+pub fn weglaengen(z: Werkzeugzustand) -> Vec<(String, f64)> {
+    let Some(stand) = z.geladen() else {
+        return Vec::new();
+    };
+    let Werkzeuginhalt::Skizze(b) = &stand.inhalt;
+    let l = lagen(b, z.live.read().as_ref());
+    b.wege
+        .iter()
+        .map(|w| (w.name.clone(), weg::gesamt(&weg::stuecke(b, &l, w))))
+        .collect()
+}
+
 /// Der Name des gewählten Punkts, wenn genau ein Punkt gewählt ist (Bezugspunkt für
 /// Trägheiten in Formeln: `inertia_x(Profil, A)`).
 #[must_use]
@@ -543,7 +571,7 @@ pub fn gewaehlter_punkt(z: Werkzeugzustand) -> Option<String> {
     let Werkzeuginhalt::Skizze(b) = &stand.inhalt;
     let mut punkte = s.gewaehlt.iter().filter_map(|t| match *t {
         Teil::Punkt(p) => b.punkte.get(p).map(|p| p.name.clone()),
-        Teil::Element(_) | Teil::Bedingung(_) => None,
+        Teil::Element(_) | Teil::Bedingung(_) | Teil::Weg(_) => None,
     });
     match (punkte.next(), punkte.next()) {
         (Some(p), None) => Some(p),
@@ -577,6 +605,27 @@ fn fertig(fenster: &Fensterzustand, art: Zeichenart, anker: &[Anker], geschlosse
     let Some((b, l, einheit, einheit_y)) = bild_jetzt(z) else {
         return;
     };
+    if art == Zeichenart::Weg {
+        let punkte: Vec<usize> = anker
+            .iter()
+            .filter_map(|a| match a {
+                Anker::Alt(i) => Some(*i),
+                Anker::Neu(_) | Anker::Ursprung => None,
+            })
+            .collect();
+        match weg::zeile(&b, &weg::neuer_name(&b, &[]), &punkte) {
+            Ok(zeile) => sende(
+                fenster,
+                Werkzeugbefehl::ZeilenEinfuegen(vec![zeile]),
+                t!(
+                    "Weg angelegt (Strg+Z nimmt ihn zurück)",
+                    "Path created (Ctrl+Z takes it back)"
+                ),
+            ),
+            Err(text) => melde(fenster, text, true),
+        }
+        return;
+    }
     let zeilen = zeichnen::zeilen_fuer(art, anker, geschlossen, &b, &l, &einheit, &einheit_y);
     if !zeilen.is_empty() {
         sende(
@@ -595,8 +644,10 @@ fn setze_modus(fenster: &Fensterzustand, modus: Modus) {
     let Some(s) = sicht_jetzt(z) else {
         return;
     };
-    if s.modus == Modus::Zeichnen(Zeichenart::Linie) && s.entwurf.len() >= 2 {
-        fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+    if let Modus::Zeichnen(art @ (Zeichenart::Linie | Zeichenart::Weg)) = s.modus
+        && s.entwurf.len() >= 2
+    {
+        fertig(&fenster, art, &s.entwurf, false);
     }
     sicht_aendern(z, |s| {
         s.entwurf.clear();
@@ -611,14 +662,14 @@ fn wahl(gewaehlt: &[Teil]) -> Wahl {
             .iter()
             .filter_map(|t| match *t {
                 Teil::Punkt(p) => Some(p),
-                Teil::Element(_) | Teil::Bedingung(_) => None,
+                Teil::Element(_) | Teil::Bedingung(_) | Teil::Weg(_) => None,
             })
             .collect(),
         elemente: gewaehlt
             .iter()
             .filter_map(|t| match *t {
                 Teil::Element(e) => Some(e),
-                Teil::Punkt(_) | Teil::Bedingung(_) => None,
+                Teil::Punkt(_) | Teil::Bedingung(_) | Teil::Weg(_) => None,
             })
             .collect(),
     }
@@ -650,7 +701,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
         Handlung::Binden => {
             let mass = s.gewaehlt.iter().find_map(|t| match *t {
                 Teil::Bedingung(nr) => mass_von(&b, nr),
-                Teil::Punkt(_) | Teil::Element(_) => None,
+                Teil::Punkt(_) | Teil::Element(_) | Teil::Weg(_) => None,
             });
             match mass {
                 Some((zeile, text)) => super::binden::oeffne(fenster, zeile, text),
@@ -684,7 +735,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
                     Teil::Element(e) => {
                         Some((b.elemente.get(e)?.zeile, zeichnen::umgeschaltet(&b, e)?))
                     }
-                    Teil::Punkt(_) | Teil::Bedingung(_) => None,
+                    Teil::Punkt(_) | Teil::Bedingung(_) | Teil::Weg(_) => None,
                 })
                 .collect();
             if ersatz.is_empty() {
@@ -754,8 +805,10 @@ pub fn taste(fenster: Fensterzustand, t: Taste) -> bool {
             };
             match s.modus {
                 // Esc beendet den Linienzug (wie ein Doppelklick), sonst zurück zu Wählen.
-                Modus::Zeichnen(Zeichenart::Linie) if s.entwurf.len() >= 2 => {
-                    fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+                Modus::Zeichnen(art @ (Zeichenart::Linie | Zeichenart::Weg))
+                    if s.entwurf.len() >= 2 =>
+                {
+                    fertig(&fenster, art, &s.entwurf, false);
                 }
                 Modus::Zeichnen(_) if !s.entwurf.is_empty() => {
                     sicht_aendern(z, |s| s.entwurf.clear());
@@ -816,6 +869,67 @@ fn Leiste() -> Element {
     }
 }
 
+/// Die Leiste des gewählten Wegs: sein Name zum Umbenennen und seine Länge.
+#[component]
+fn Wegname(nr: usize, name: String, laenge: f64, einheit: String) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let mut text = use_signal(|| name.clone());
+    let alt = name.clone();
+    let uebernehmen = move |()| {
+        let neu = text.peek().trim().to_owned();
+        if neu == alt || neu.is_empty() {
+            text.set(alt.clone());
+            return;
+        }
+        let Some((b, _, _, _)) = bild_jetzt(fenster.werkzeug) else {
+            return;
+        };
+        let (Some(w), true) = (
+            b.wege.get(nr),
+            crate::werkzeuge::binden::ist_name(&neu)
+                && !b.punkte.iter().any(|p| p.name == neu)
+                && !b.wege.iter().any(|w| w.name == neu),
+        ) else {
+            melde(
+                fenster,
+                t!(
+                    "Der Name ist kein Name oder schon vergeben.",
+                    "That is not a valid name or it is already taken."
+                ),
+                true,
+            );
+            text.set(alt.clone());
+            return;
+        };
+        match weg::zeile(&b, &neu, &w.punkte) {
+            Ok(zeile) => {
+                sende(
+                    fenster,
+                    Werkzeugbefehl::ZeilenErsetzen(vec![(w.zeile, zeile)]),
+                    t!(
+                        "Weg umbenannt: Formeln mit dem alten Namen bitte anpassen",
+                        "Path renamed: please update formulas that use the old name"
+                    ),
+                );
+                sicht_aendern(fenster.werkzeug, |s| s.gewaehlt.clear());
+            }
+            Err(t) => melde(fenster, t, true),
+        }
+    };
+    rsx! {
+        div { class: "skizze-weg-leiste",
+            span { class: "leise", {t!("Weg", "Path")} }
+            crate::feld::Eingabefeld {
+                wert: text,
+                class: "skizze-weg-name-feld",
+                titel: t!("Name des Wegs (Enter übernimmt)", "Name of the path (Enter applies)"),
+                onchange: uebernehmen,
+            }
+            span { class: "leise", "{t!(\"Länge\", \"length\")} {crate::format::zahl(laenge)} {einheit}" }
+        }
+    }
+}
+
 /// Was der Zeiger gerade zieht.
 #[derive(Debug, Clone, PartialEq)]
 enum Zug {
@@ -858,7 +972,7 @@ fn Skizzenflaeche() -> Element {
                 Some(match achse {
                     protokoll::Skizzenachse::X => p[0],
                     protokoll::Skizzenachse::Y => p[1],
-                    protokoll::Skizzenachse::Winkel => 0.0,
+                    protokoll::Skizzenachse::Winkel | protokoll::Skizzenachse::Weg => 0.0,
                 })
             });
             protokoll::Skizzenabtastung {
@@ -870,6 +984,7 @@ fn Skizzenflaeche() -> Element {
                 spanne: (achse == protokoll::Skizzenachse::Winkel)
                     .then_some((0.0, std::f64::consts::TAU)),
                 funktionen: vec![t!("Vorschau", "preview").to_owned()],
+                weg: None,
             }
         });
     let schirm: Vec<Schirmpunkt> = l.iter().map(|p| geometrie::zum_schirm(k, *p)).collect();
@@ -962,6 +1077,26 @@ fn Skizzenflaeche() -> Element {
                 }
                 if entwurf.last() == Some(&a) {
                     return;
+                }
+                // Weg: nur vorhandene Punkte, je zwei Nachbarn durch ein Element verbunden.
+                if art == Zeichenart::Weg {
+                    let Anker::Alt(neu) = a else {
+                        melde(
+                            fenster,
+                            t!(
+                                "Ein Weg läuft über vorhandene Punkte: auf einen Punkt klicken.",
+                                "A path runs through existing points: click a point."
+                            ),
+                            true,
+                        );
+                        return;
+                    };
+                    if let Some(Anker::Alt(vor)) = entwurf.last()
+                        && let Err(text) = weg::zeile(&b, "W", &[*vor, neu])
+                    {
+                        melde(fenster, text, true);
+                        return;
+                    }
                 }
                 if art == Zeichenart::Linie && entwurf.len() >= 3 && entwurf.first() == Some(&a) {
                     fertig(&fenster, art, &entwurf, true);
@@ -1136,11 +1271,11 @@ fn Skizzenflaeche() -> Element {
     let doppelklick = {
         let (treffer_bei, b) = (treffer_doppelt, b.clone());
         move |e: MouseEvent| {
-            if zeichenart == Some(Zeichenart::Linie)
+            if let Some(art @ (Zeichenart::Linie | Zeichenart::Weg)) = zeichenart
                 && let Some(s) = sicht_jetzt(z)
                 && s.entwurf.len() >= 2
             {
-                fertig(&fenster, Zeichenart::Linie, &s.entwurf, false);
+                fertig(&fenster, art, &s.entwurf, false);
                 return;
             }
             if zeichenart.is_some() {
@@ -1201,6 +1336,7 @@ fn Skizzenflaeche() -> Element {
                     {bild::raster(&raster, w, h, achsen_einheiten.as_ref().map(|(x, y)| (x.as_str(), y.as_str())))}
                     {bild::flaeche(&b, &schirm)}
                     {bild::elemente(&b, &schirm, &gewaehlt, jetzt_ueber)}
+                    {weg::zeichnung(&b, &l, k, &gewaehlt, jetzt_ueber)}
                     if s.ergebnisse_zeigen {
                         {bild::schwerpunkt(&b, &l, k)}
                     }
@@ -1221,6 +1357,11 @@ fn Skizzenflaeche() -> Element {
             }
             if let Some(u) = b.umgeklappt.clone() {
                 p { class: "meldung fehler skizze-umgeklappt", "{u}" }
+            }
+            if let [Teil::Weg(nr)] = gewaehlt.as_slice()
+                && let Some(w) = b.wege.get(*nr)
+            {
+                Wegname { key: "{w.name}", nr: *nr, name: w.name.clone(), laenge: w.laenge, einheit: stand.kopf.einheit.clone().unwrap_or_default() }
             }
             if leer {
                 p { class: "leise skizze-leer",
