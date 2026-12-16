@@ -617,15 +617,35 @@ where
         let mut stelle = None;
         let mut bezug = None;
         let mut tiefe = 1;
-        if self.nimm(b',') {
-            let (s, t) = self.tiefer(Self::summe)?;
-            tiefe = t;
-            stelle = Some(s);
+        if art == Abtastart::Ray {
+            // `ray(S, P, phi)`: erst der Punkt, dann der Winkel.
             if self.nimm(b',') {
                 bezug = Some(self.pfad()?);
+                if self.nimm(b',') {
+                    let (s, t) = self.tiefer(Self::summe)?;
+                    tiefe = t;
+                    stelle = Some(s);
+                }
             }
+            self.klammer_zu()?;
+            if stelle.is_none() || bezug.is_none() {
+                return Err(FormelFehler::AbtastargumenteFalsch {
+                    stelle: start,
+                    funktion: art.name().to_owned(),
+                    mit_stelle: true,
+                });
+            }
+        } else {
+            if self.nimm(b',') {
+                let (s, t) = self.tiefer(Self::summe)?;
+                tiefe = t;
+                stelle = Some(s);
+                if self.nimm(b',') {
+                    bezug = Some(self.pfad()?);
+                }
+            }
+            self.klammer_zu()?;
         }
-        self.klammer_zu()?;
         if stelle.is_some() != art.hat_stelle() {
             return Err(FormelFehler::AbtastargumenteFalsch {
                 stelle: start,

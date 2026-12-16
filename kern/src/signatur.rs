@@ -383,6 +383,27 @@ pub fn formen(name: &str) -> Option<Vec<Form>> {
         _ if Abtastart::aus_name(name).is_some() => {
             let art = Abtastart::aus_name(name)?;
             let skizze = || arg("S", A::Werkzeug, t!("die Skizze", "the sketch"));
+            if art == Abtastart::Ray {
+                return Some(vec![form(
+                    abtasttext(art),
+                    vec![
+                        skizze(),
+                        arg(
+                            "P",
+                            A::Skizzenpunkt,
+                            t!("Mittelpunkt der Strahlen", "origin of the rays"),
+                        ),
+                        arg(
+                            "phi",
+                            A::Zahl,
+                            t!(
+                                "der Winkel: eine Zahl oder eine Laufgröße",
+                                "the angle: a number or a domain"
+                            ),
+                        ),
+                    ],
+                )]);
+            }
             if !art.hat_stelle() {
                 return Some(vec![form(abtasttext(art), vec![skizze()])]);
             }
@@ -474,6 +495,10 @@ fn abtasttext(art: Abtastart) -> &'static str {
         Abtastart::RevolvePolar => t!(
             "polares Flächenmoment des Drehkörper-Schnitts bei x",
             "polar moment of area of the revolved cut at x"
+        ),
+        Abtastart::Ray => t!(
+            "Abstand vom Punkt zur äußersten Kontur unter dem Winkel (gegen den Uhrzeiger ab der x-Achse)",
+            "distance from the point to the outermost contour at the angle (counter-clockwise from the x axis)"
         ),
         Abtastart::RevolveVolume => t!(
             "Volumen des Drehkörpers um die x-Achse",

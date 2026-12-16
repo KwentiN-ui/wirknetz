@@ -715,6 +715,8 @@ fn abtastungen(
         let achse = match a.achse() {
             Achse::X => Skizzenachse::X,
             Achse::Y => Skizzenachse::Y,
+            // Das Lineal um einen Punkt (`ray`) zeigt der Sketcher in einem späteren Teil.
+            Achse::Winkel => continue,
         };
         let bezug = a.bezugspunkt().map(str::to_owned);
         // Der Bezugspunkt in der Achse der Zeichnung.

@@ -1043,6 +1043,7 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
 | `revolve_area(S, x)` | area of the body of revolution about the `x` axis, cut at `x` | length² |
 | `revolve_inertia(S, x)`, `revolve_polar(S, x)` | axial / polar second moment of that cut | length⁴ |
 | `revolve_volume(S)` | volume of the whole body of revolution | length³ |
+| `ray(S, P, phi)` | distance from the sketch point `P` to the outermost contour at the angle `phi` | length |
 
 - **Reference point.** A sketch point as last argument counts the place from that point:
   `top(S, z, A)` reads at `S.A.x + z`. Without a point the place counts from the origin of the
@@ -1069,6 +1070,18 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
 - **Sketch place.** With a sketch place (`sketch Profil` in a variant table) as the first
   argument and a number as the place, the function is read per row like `area(Profil)`. A
   domain quantity as the place is not possible yet there; the core says so in words.
+- **Polar: `ray(S, P, phi)`.** The distance from `P` to the contour in the direction `phi`
+  (counter-clockwise from the `x` axis of the sketch, in `[rad]` or `[deg]`; a unit that is
+  not an angle gets its own message). The ray hits the outermost contour: the value is the
+  largest distance at which it leaves the material; holes and inner contours do not count.
+  `P` (also `S.P`) must lie in the area or in a hole that the contour encloses; if the ray
+  hits nothing the core says so in words. With a number `phi` counts modulo 2π. The directions
+  of the corners seen from `P` (and the tangents to circles and arcs) divide the full angle into
+  sections with one formula each (line: intersection of ray and line; circle: quadratic
+  equation, branch as drawn); they move with the dimensions like the corners above.
+  `phi` is a number or a domain alone (`domain phi [rad] 0..2*pi`), then the result is a field
+  over it, e.g. the lift of a cam follower from the drawn contour; the domain must lie within
+  `0..2*pi`.
 - A complete example is [`modelle/welle.wn`](../modelle/welle.wn): stepped shaft on two
   bearings with a point load; the deflection, the bearing slope, a sought shoulder radius and
   a `range` over a length of the sketch.

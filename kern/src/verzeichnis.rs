@@ -639,9 +639,16 @@ pub(crate) fn namen_in(text: &str) -> Vec<&str> {
                 Some(1)
             } else {
                 // `top(S, x, P)`: der Punkt ist das dritte Argument.
+                // `ray(S, P, phi)`: der Punkt ist das zweite.
                 crate::werkzeug::abtasten::Abtastart::aus_name(wort)
                     .filter(|a| a.hat_stelle())
-                    .map(|_| 2)
+                    .map(|a| {
+                        if a == crate::werkzeug::abtasten::Abtastart::Ray {
+                            1
+                        } else {
+                            2
+                        }
+                    })
             };
             let punkt_der_skizze = !wort.contains('.')
                 && klammern
