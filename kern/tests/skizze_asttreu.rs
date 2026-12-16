@@ -140,3 +140,26 @@ fn kurvenscheibe_mit_dreifachen_und_drittel_massen() {
         assert!(nahe(a[0], 0.018 * k, 1e-6), "k={k}: s_max={}", a[0]);
     }
 }
+
+/// Ein Verlauf über die Skizze (`top`) wird nach einer Fortsetzung frisch gerechnet: Der
+/// größte Durchmesser der Welle ist `2 r2`, auch wenn alle Maße weit von der Zeichnung liegen.
+#[test]
+fn verlauf_ueber_der_skizze_folgt_der_fortsetzung() {
+    let text = format!(
+        "{}\nquantity dmax [mm] \"größter Durchmesser\"\nblock Dmax: dmax = max(d)\n\nquestion Kontur \"Durchmesser\"\n    known r1 = {{r1}}[mm], r2 = {{r2}}[mm], l1 = {{l1}}[mm], l2 = {{l2}}[mm], l3 = {{l3}}[mm], a = {{a}}[mm], b = {{b}}[mm]\n    find dmax\nend\n",
+        include_str!("../../modelle/welle.wn")
+    );
+    for k in [1.5_f64, 1.0 / 3.0] {
+        let t = text
+            .replace("{r1}", &format!("{}", 15.0 * k))
+            .replace("{r2}", &format!("{}", 20.0 * k))
+            .replace("{l1}", &format!("{}", 40.0 * k))
+            .replace("{l2}", &format!("{}", 80.0 * k))
+            .replace("{l3}", &format!("{}", 40.0 * k))
+            .replace("{a}", &format!("{}", 80.0 * k))
+            .replace("{b}", &format!("{}", 20.0 * k));
+        let m = lies_modell(&t).unwrap();
+        let a = frage(&m, "Kontur", &["dmax"]).unwrap_or_else(|e| panic!("k={k}: {e}"));
+        assert!(nahe(a[0], 40.0 * k, 1e-6), "k={k}: dmax={}", a[0]);
+    }
+}

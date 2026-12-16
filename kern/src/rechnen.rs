@@ -2216,10 +2216,12 @@ impl<'f, 'm> Ort<'f, 'm> {
         }
         let lage0 = self.lage_zeichen();
         let werte0 = self.werte.clone();
-        let direkt = self.loese_teile(&zeilen, rechnung.as_ref()).and_then(|e| {
-            self.pruefe_werkzeuge()?;
-            Ok(e)
-        });
+        let direkt = self
+            .loese_teile(&zeilen, rechnung.as_ref(), None)
+            .and_then(|e| {
+                self.pruefe_werkzeuge()?;
+                Ok(e)
+            });
         let gekippt = direkt.is_ok() && !self.lage_treu(&lage0);
         let (schritte, starts, anlaeufe) = if direkt.is_ok() && !gekippt || lage0.is_empty() {
             direkt?
@@ -2232,10 +2234,11 @@ impl<'f, 'm> Ort<'f, 'm> {
                 // Die Fortsetzung findet den Ast nicht: das Ergebnis des direkten Wegs gilt,
                 // samt seiner Meldung.
                 self.werte.clone_from(&werte0);
-                self.loese_teile(&zeilen, rechnung_ref).and_then(|e| {
-                    self.pruefe_werkzeuge()?;
-                    Ok(e)
-                })?
+                self.loese_teile(&zeilen, rechnung_ref, None)
+                    .and_then(|e| {
+                        self.pruefe_werkzeuge()?;
+                        Ok(e)
+                    })?
             }
         };
         let empfindlichkeit = match &rechnung {
@@ -2291,14 +2294,23 @@ impl<'f, 'm> Ort<'f, 'm> {
         &mut self,
         zeilen: &[Vec<Zeile>],
         rechnung: Option<&std::sync::Arc<feldloeser::Feldrechnung>>,
+        nur_innen: Option<&HashSet<GroesseId>>,
     ) -> Result<(usize, Vec<Start>, u32), RechenFehler> {
         let frage = self.frage;
+        // Frühere Verlaufslösungen gelten nicht mehr (die Maße können sich geändert haben);
+        // sonst übersprünge der Verlaufslöser ein schon gelöstes Netz.
+        self.gitter.clear();
         let mut schritte = 0;
         let mut starts = Vec::with_capacity(frage.teile().len());
         let mut anlaeufe = 0;
         let mut geloest: HashSet<GroesseId> =
             frage.bekannt_im_ausschnitt().iter().copied().collect();
         for (nr, (teil, teil_zeilen)) in frage.teile().iter().zip(zeilen).enumerate() {
+            // Zwischenschritte der Fortsetzung lösen nur die Teile der Skizze.
+            if nur_innen.is_some_and(|innen| !teil.groessen().any(|g| innen.contains(&g))) {
+                starts.push(Start::Belegung);
+                continue;
+            }
             let art = match rechnung {
                 Some(r) if r.hat_teil(nr) => Teilart::Feld {
                     rechnung: r,
@@ -2318,7 +2330,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             self.pruefe_strahlen(Some(&geloest))?;
         }
         // Verläufe ohne Bedingung im Ausschnitt (nur algebraisch) rechnen für sich.
-        if let Some(r) = rechnung {
+        if let Some(r) = rechnung.filter(|_| nur_innen.is_none()) {
             let offen = r.offene_plaene(&self.gitter);
             if !offen.is_empty() {
                 schritte += self.loese_feldteil(r, None, None, &offen, &geloest)?;
@@ -2467,13 +2479,14 @@ impl<'f, 'm> Ort<'f, 'm> {
             let versuch = (anteil + schritt).min(1.0);
             let stand = self.werte.clone();
             setze(self, versuch)?;
+            let letzter = versuch >= 1.0;
             let ok = self
-                .loese_teile(zeilen, rechnung)
+                .loese_teile(zeilen, rechnung, (!letzter).then_some(&innen))
                 .ok()
                 .filter(|_| self.lage_treu(lage));
             if let Some(e) = ok {
                 anteil = versuch;
-                if anteil >= 1.0 {
+                if letzter {
                     return self.pruefe_werkzeuge().ok().map(|()| e);
                 }
                 schritt = (schritt * 2.0).min(0.5);
