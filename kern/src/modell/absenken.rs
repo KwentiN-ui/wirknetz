@@ -20,6 +20,8 @@ use crate::fall::{Bedingung, Faelle, Fall, Fallvergleich, Vergleichsart};
 use crate::werkzeug::PunktNr;
 use crate::werkzeug::abtasten::{self, Abtastart, Abtastfehler};
 use crate::werkzeug::flaeche::{Zahlwerk as _, randkoordinate};
+use std::f64::consts::TAU;
+
 use crate::werkzeug::strahl;
 
 /// Was an einem Knoten abgesenkt wird.
@@ -718,6 +720,14 @@ impl ModellBauer {
 }
 
 impl ModellBauer {
+    /// Anfang und Ende einer Laufgröße, wenn beide feste Zahlen sind.
+    fn laufgrenzen_konstant(&self, g: GroesseId) -> Option<(f64, f64)> {
+        let laeufe = &self.modell.laeufe;
+        let spanne = laeufe.lauf(laeufe.rolle(g)?.lauf())?.spanne()?;
+        let feste = |a: &Ausdruck| a.wert(&|_| None);
+        Some((feste(spanne.von())?, feste(spanne.bis())?))
+    }
+
     /// Die Laufgröße, wenn die Stelle einer Abtastung eine allein ist (dann ein Verlauf über
     /// ihr); `None` für eine Zahl. Eine Formel mit Laufgröße oder Verlauf ist ein Fehler.
     fn abtastlauf(
@@ -777,6 +787,15 @@ impl ModellBauer {
             return Err(fehler(Abtastfehler::WinkelKeinWinkel { einheit: si }));
         }
         let lauf = self.abtastlauf(name, Abtastart::Ray, stelle)?;
+        if let Some(g) = lauf
+            && let Some((von, bis)) = self.laufgrenzen_konstant(g)
+            && (von < -TAU - 1e-9 || bis > 3.0 * TAU + 1e-9)
+        {
+            return Err(fehler(Abtastfehler::WinkelBereich {
+                von: format!("{von:.4}"),
+                bis: format!("{bis:.4}"),
+            }));
+        }
         let skizze = &eintrag.skizze;
         let punkt_name = bezug
             .split_once('.')
@@ -840,7 +859,7 @@ impl ModellBauer {
             })
         };
         let umlaeufe: &[i32] = if lauf.is_some() {
-            &[-1, 0]
+            &[-2, -1, 0, 1, 2]
         } else {
             &[-2, -1, 0, 1]
         };

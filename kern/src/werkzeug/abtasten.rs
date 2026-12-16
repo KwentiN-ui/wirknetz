@@ -216,6 +216,13 @@ pub enum Abtastfehler {
         /// Die Einheit des Winkels in SI-Basiseinheiten.
         einheit: String,
     },
+    /// Die Laufgröße von `ray` überstreicht mehr Winkel, als die Abschnitte abdecken.
+    WinkelBereich {
+        /// Anfang der Laufgröße.
+        von: String,
+        /// Ende der Laufgröße.
+        bis: String,
+    },
     /// Der Strahl von `ray` trifft unter keinem Winkel eine Kontur, oder der Punkt liegt
     /// außerhalb der Fläche.
     StrahlTrifftNichts {
@@ -288,6 +295,11 @@ impl fmt::Display for Abtastfehler {
                 f,
                 "der Winkel von ray hat die Einheit {einheit}, ein Winkel hat keine Einheit außer rad oder deg; eine Zahl braucht die Einheit, z. B. 30[deg]",
                 "the angle of ray has the unit {einheit}, an angle has no unit besides rad or deg; a number needs the unit, e.g. 30[deg]"
+            ),
+            Self::WinkelBereich { von, bis } => schreibe!(
+                f,
+                "der Winkel von ray läuft von {von} bis {bis} rad; die Abschnitte der Skizze decken -2π bis 6π ab (zwei volle Umläufe nach beiden Seiten); die Laufgröße enger fassen, z. B. 0..2*pi",
+                "the angle of ray runs from {von} to {bis} rad; the sections of the sketch cover -2π to 6π (two full turns to either side); narrow the domain, e.g. 0..2*pi"
             ),
             Self::StrahlTrifftNichts { skizze, punkt } => schreibe!(
                 f,
