@@ -420,7 +420,7 @@ fn frage_schreiben_buendelt_die_gruppe_und_liest_sich_gleich() {
     let text = format!(
         "{GROESSEN}{NACHWEISE}\nquestion Q\n    known F = 1[kN], d = 10[mm]\n    find sig\n    checks Nachweise: Spannung, Nachweise: Flaeche\nend\n"
     );
-    let abschnitt = &text[text.find("question Q").unwrap()..];
+    let abschnitt = text.get(text.find("question Q").unwrap()..).unwrap();
     let mut entwurf = Frageentwurf::aus_text(abschnitt).unwrap();
     entwurf.nachweise_buendeln(&m);
     assert_eq!(entwurf.nachweise, ["Nachweise"]);

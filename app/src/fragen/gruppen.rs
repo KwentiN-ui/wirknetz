@@ -42,7 +42,7 @@ impl Teile {
                     .is_some_and(|rest| rest.starts_with(PFAD_TRENNER))
             })
             .max_by_key(|t| t.len())
-            .map_or("", |t| &name[..t.len()])
+            .map_or("", |t| name.get(..t.len()).unwrap_or_default())
     }
 }
 

@@ -146,7 +146,7 @@ fn umbenennen_kennt_verlaeufe() {
         let byte = inhalt.find(wort).unwrap();
         let ort = Textort {
             zeile: nummer + 1,
-            spalte: inhalt[..byte].chars().count() + 1,
+            spalte: inhalt.get(..byte).unwrap().chars().count() + 1,
         };
         let Auskunft::Name(n) = Verzeichnis::neu("balken.wn", BALKEN, &dateien).auskunft(ort)
         else {

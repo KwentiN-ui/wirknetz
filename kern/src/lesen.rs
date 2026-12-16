@@ -3014,11 +3014,11 @@ fn lies_freigabe<'a>(
 /// Zeichen; dazu, ob es das Zeichen `±` war (nur dann kann es nichts anderes sein als eine
 /// Streuung; `+-` kann auch eine Formel wie `a+-b` sein).
 fn trenne_streuung(text: &str) -> Option<(&str, &str, bool)> {
-    if let Some(i) = text.find('±') {
-        return Some((text[..i].trim(), text[i + '±'.len_utf8()..].trim(), true));
+    if let Some((vor, nach)) = text.split_once('±') {
+        return Some((vor.trim(), nach.trim(), true));
     }
-    let i = text.find("+-")?;
-    Some((text[..i].trim(), text[i + 2..].trim(), false))
+    let (vor, nach) = text.split_once("+-")?;
+    Some((vor.trim(), nach.trim(), false))
 }
 
 /// Liest eine Zelle `Wert±Abweichung` oder `Wert±Prozent%` einer Zahlspalte: Die Abweichung
@@ -3220,13 +3220,13 @@ pub(crate) fn zellen_von(text: &str) -> impl Iterator<Item = &str> {
             '(' | '[' if !in_text => tiefe += 1,
             ')' | ']' if !in_text => tiefe = tiefe.saturating_sub(1),
             ',' if !in_text && tiefe == 0 => {
-                stuecke.push(&text[anfang..i]);
+                stuecke.push(text.get(anfang..i).unwrap_or_default());
                 anfang = i + 1;
             }
             _ => {}
         }
     }
-    stuecke.push(&text[anfang..]);
+    stuecke.push(text.get(anfang..).unwrap_or_default());
     stuecke.into_iter().map(str::trim).filter(|e| !e.is_empty())
 }
 

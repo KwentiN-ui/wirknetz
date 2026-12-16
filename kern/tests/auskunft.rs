@@ -29,7 +29,7 @@ fn ort(text: &str, zeile: usize, wort: &str, vorkommen: usize, versatz: usize) -
     let (byte, _) = inhalt.match_indices(wort).nth(vorkommen).unwrap();
     Textort {
         zeile,
-        spalte: inhalt[..byte].chars().count() + 1 + versatz,
+        spalte: inhalt.get(..byte).unwrap().chars().count() + 1 + versatz,
     }
 }
 

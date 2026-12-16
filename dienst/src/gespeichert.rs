@@ -456,17 +456,18 @@ pub(crate) fn ersetze_stelle(
                 .char_indices()
                 .nth(spalte.checked_sub(1)?)
                 .map(|(b, _)| b)?;
-            let bis = z[von..]
+            let bis = z
+                .get(von..)?
                 .char_indices()
                 .nth(laenge)
                 .map_or(z.len(), |(b, _)| von + b);
-            if &z[von..bis] != alt {
+            if z.get(von..bis)? != alt {
                 return None;
             }
             let mut aus = String::with_capacity(text.len() + neu.len());
-            aus.push_str(&text[..anfang + von]);
+            aus.push_str(text.get(..anfang + von)?);
             aus.push_str(neu);
-            aus.push_str(&text[anfang + bis..]);
+            aus.push_str(text.get(anfang + bis..)?);
             return Some(aus);
         }
         anfang += z.len();

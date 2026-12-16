@@ -297,9 +297,9 @@ fn kopieren() {
     let kopie = t.find("sketch Profil2 [").unwrap();
     assert!(original < kopie, "{t}");
     let abschnitt = |von: usize| {
-        let rest = &t[von..];
+        let rest = t.get(von..).unwrap();
         let ende = rest.find("\nend").unwrap();
-        rest[rest.find('\n').unwrap()..ende].to_owned()
+        rest.get(rest.find('\n').unwrap()..ende).unwrap().to_owned()
     };
     assert_eq!(abschnitt(original), abschnitt(kopie));
     // Ein Werkzeug, das es nicht gibt, ändert nichts.

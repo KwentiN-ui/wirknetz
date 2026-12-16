@@ -134,7 +134,7 @@ fn wende_an(text: &str, liste: &[protokoll::Editorersetzung]) -> String {
             .take(zeile - 1)
             .map(str::len)
             .sum();
-        let rest = &text[anfang..];
+        let rest = text.get(anfang..).unwrap();
         anfang
             + rest
                 .char_indices()

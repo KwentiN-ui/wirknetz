@@ -270,7 +270,7 @@ const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
 /// Der Kran mit einer eigenen Frage statt der gespeicherten: gleiche Vorgaben, Werkstoff und
 /// Radzahl aus `achsen` (eine `optimize`- oder `known`-Zeile), Höhe und Breite gesucht.
 fn kran_mit(achsen: &str, ziel: bool) -> String {
-    let ohne = &KRAN[..KRAN.find("question Kosten").unwrap()];
+    let ohne = KRAN.get(..KRAN.find("question Kosten").unwrap()).unwrap();
     let goal = if ziel { "    goal       K min\n" } else { "" };
     format!(
         "{ohne}question Probe\n    \

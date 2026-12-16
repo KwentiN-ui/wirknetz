@@ -228,7 +228,7 @@ fn ziel_bei(text: &str, zeile: &str, wort: &str, n: usize) -> wirknetz_kern::ver
     let (byte, _) = inhalt.match_indices(wort).nth(n).unwrap();
     let ort = Textort {
         zeile: nummer + 1,
-        spalte: inhalt[..byte].chars().count() + 1,
+        spalte: inhalt.get(..byte).unwrap().chars().count() + 1,
     };
     match Verzeichnis::neu("m.wn", text, &dateien).auskunft(ort) {
         Auskunft::Name(a) => a.ziel,

@@ -436,10 +436,10 @@ mod tests {
         let text = "quantity a [1] 0..\r\nblock Größe: ä = b\n\tx";
         let karte = Karten::neu([text]);
         let ae = text.find('ä').unwrap();
-        let s = karte.stelle(&text[ae..ae + 'ä'.len_utf8()]);
+        let s = karte.stelle(text.get(ae..ae + 'ä'.len_utf8()).unwrap());
         assert_eq!((s.zeile, s.spalte, s.laenge), (2, 14, 1));
         let x = text.rfind('x').unwrap();
-        let s = karte.stelle(&text[x..]);
+        let s = karte.stelle(text.get(x..).unwrap());
         assert_eq!((s.zeile, s.spalte, s.laenge), (3, 2, 1));
     }
 }

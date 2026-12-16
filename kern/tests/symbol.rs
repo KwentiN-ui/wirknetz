@@ -124,12 +124,9 @@ fn mit_plaetzen(text: &str, plaetze: &[(&str, &str)], block: &str) -> String {
         text = text.replace(&zeile, &format!("{zeile}  {{pin: {ort}}}"));
     }
     let ende = text.find("\nend\n").unwrap() + 1;
-    let abstand = if text[..ende].ends_with("\n\n") {
-        ""
-    } else {
-        "\n"
-    };
-    format!("{}{abstand}{block}{}", &text[..ende], &text[ende..])
+    let (vorn, hinten) = text.split_at(ende);
+    let abstand = if vorn.ends_with("\n\n") { "" } else { "\n" };
+    format!("{vorn}{abstand}{block}{hinten}")
 }
 
 /// Ein Block mit den Einträgen `zeilen` in der Auflistung.
