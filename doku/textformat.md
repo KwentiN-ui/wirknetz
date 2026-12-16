@@ -1072,6 +1072,9 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
 - A complete example is [`modelle/welle.wn`](../modelle/welle.wn): stepped shaft on two
   bearings with a point load; the deflection, the bearing slope, a sought shoulder radius and
   a `range` over a length of the sketch.
+- A second example, [`modelle/wellennachweis.wn`](../modelle/wellennachweis.wn): shaft proof at a
+  shoulder (DIN 743 fatigue and yield safety); the diameters before and after the shoulder come
+  from the sketch with `top(Welle, l1 - 1[mm])`.
 
 ## Measurement data
 

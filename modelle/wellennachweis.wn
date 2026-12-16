@@ -1,0 +1,187 @@
+# Wellennachweis am Absatz (Dauerfestigkeit und Fließen nach DIN 743) für die Stufenwelle aus
+# welle.wn. Vorlage: das Python-Programm ME_Wellennachweis (me2/wellen/welle.py, Welle_Absatz).
+# Die Durchmesser vor und nach dem Absatz kommen aus der Skizze (top), die Biegung aus der
+# Einzellast zwischen den Lagern, dazu ein Drehmoment.
+#
+# Unterschiede zur Vorlage:
+#  - Biegung in einer Ebene (die Vorlage rechnet zwei Ebenen und bildet die Resultierende).
+#  - Mittelspannungen sind null (wie in der Vorlage): Gestaltfestigkeit = Bauteilwechselfestigkeit.
+#  - Die Schubspannung rechnet mit W_t = pi/16*d^3. Die Vorlage teilt durch pi/16*d^4
+#    (Maßfehler, dort vermutlich ein Tippfehler).
+#  - Nur Art "Absatz" (Formzahl nach DIN 743-2 für Welle mit Absatz).
+#  - Die Ausrundung r ist eine Größe, keine Skizzenkante.
+
+quantity r1 [mm] 1..100      "Radius des Zapfens"
+quantity r2 [mm] 1..100      "Radius des Bunds"
+quantity l1 [mm] 0..         "Länge des linken Zapfens"
+quantity l2 [mm] 0..         "Länge des Bunds"
+quantity l3 [mm] 0..         "Länge des rechten Zapfens"
+quantity b  [mm] 0..         "Abstand der Lager von den Enden"
+quantity a  [mm] 0..         "Ort der Last"
+quantity F  [N] 0..          "Einzellast"
+quantity T  [N*m] 0..        "Drehmoment"
+quantity r  [mm] 0.1..20     "Ausrundung am Absatz"
+quantity Rz [um] 1..200      "gemittelte Rautiefe"
+
+# --- Geometrie am Absatz (aus der Skizze) -------------------------------------------------
+quantity d [mm] 0.. = 2*top(Welle, l1 - 1[mm])  "kleiner Durchmesser am Absatz"
+quantity D [mm] 0.. = 2*top(Welle, l1 + 1[mm])  "großer Durchmesser am Absatz"
+quantity t [mm] 0.. = (D - d)/2                 "Absatzhöhe"
+quantity xA [mm] 0.. = Welle.LA.x               "Lage des linken Lagers"
+quantity xB [mm] 0.. = Welle.LB.x               "Lage des rechten Lagers"
+
+# --- Werkstoff und Oberfläche -------------------------------------------------------------
+# Spalten: Festigkeiten, K1(D) = 1 - c*lg(D/Dref) oberhalb der Grenze D0 (für sigma_B und
+# sigma_S), Stützziffer n = 1 + sqrt(G*1mm)*10^-(e0 + e1*sigma_S).
+variants Werkstoff: sigma_B [MPa] 0.. "Zugfestigkeit", sigma_S [MPa] 0.. "Streckgrenze",
+                    sigma_bW [MPa] 0.. "Biegewechselfestigkeit",
+                    tau_tW [MPa] 0.. "Torsionswechselfestigkeit",
+                    D0B [mm] 0.. "Grenze K1 für sigma_B", cB [1] 0.. "Steigung K1 für sigma_B",
+                    D0S [mm] 0.. "Grenze K1 für sigma_S", DrS [mm] 0.. "Bezug K1 für sigma_S",
+                    cS [1] 0.. "Steigung K1 für sigma_S",
+                    e0 [1] 0.. "Stützziffer Grundwert", e1 [1/MPa] 0.. "Stützziffer Steigung"
+    S235JR:       360,  235, 180, 105, 100, 0.23,  32, 100, 0.26, 0.33, 1/712
+    E335:         570,  335, 290, 180, 100, 0.23,  32, 100, 0.26, 0.33, 1/712
+    "16MnCr5":     1000,  695, 500, 300,  16, 0.41,  16,  16, 0.41, 0.33, 1/712
+    "18CrNiMo7-6": 1200,  850, 600, 360,  16, 0.26,  16,  16, 0.26, 0.33, 1/712
+    "1 C45":        700,  490, 350, 210,  16, 0.26,  16,  16, 0.34, 0.33, 1/712
+    "42CrMo4":     1100,  900, 550, 330,  16, 0.26,  16,  16, 0.34, 0.33, 1/712
+    "31CrMo12":    1000,  800, 500, 300, 100, 0.23, 100, 100, 0.23, 0.70, 0
+
+# Faktor KV der Oberflächenverfestigung nach Durchmesserbereich: d < 25, d < 40, d < 250.
+variants Verfestigung: kv25 [1] 0.. "KV für d < 25 mm", kv40 [1] 0.. "KV für d < 40 mm",
+                       kv250 [1] 0.. "KV für d < 250 mm"
+    nein:          1,   1,   1
+    Nitrieren:     1.5, 1.2, 1
+    Einsatzhärten: 1.5, 1.2, 1
+    Festwalzen:    1.5, 1.3, 1
+    Kugelstrahlen: 1.4, 1.1, 1
+    Flammhärten:   1.4, 1.2, 1.1
+
+# --- Beanspruchung am Absatz --------------------------------------------------------------
+# Lagerkraft links aus dem Momentengleichgewicht; der Absatz liegt links der Last und
+# rechts des linken Lagers (xA < l1 < a).
+quantity FA [N] = F*(xB - a)/(xB - xA)         "Lagerkraft links"
+quantity Mb [N*m] = FA*(l1 - xA)               "Biegemoment am Absatz"
+quantity sigma_b [MPa] = 32*Mb/(pi*d^3)        "Biegespannung (Ausschlag)"
+quantity tau_t [MPa] = 16*T/(pi*d^3)           "Torsionsspannung (Ausschlag)"
+
+# --- Formzahlen (DIN 743-2, Absatz) -------------------------------------------------------
+quantity alpha_b [1] = 1 + 1/sqrt(0.62*r/t + 2*5.8*r/d*(1 + 2*r/d)^2 + 0.2*(r/t)^3*d/D) "Formzahl Biegung"
+quantity alpha_t [1] = 1 + 1/sqrt(3.4*r/t + 2*19*r/d*(1 + 2*r/d)^2 + 1*(r/t)^2*d/D) "Formzahl Torsion"
+
+# Spannungsgefälle: phi hängt davon ab, ob die Stufe klein genug ist.
+quantity phi [1] 0.. "Hilfsgröße Spannungsgefälle"
+cases Gefälle:
+    if (D - d)/d <= 0.5: phi = 1/(sqrt(8*(D - d)/r) + 2)
+    else:                phi = 0
+quantity G_b [1/mm] = 2.3/r*(1 + phi)          "bezogenes Spannungsgefälle Biegung"
+quantity G_t [1/mm] = 1.15/r                   "bezogenes Spannungsgefälle Torsion"
+
+quantity n_b [1] = 1 + sqrt(G_b*1[mm])*exp(-ln(10)*(e0 + e1*sigma_S))  "Stützziffer Biegung"
+quantity n_t [1] = 1 + sqrt(G_t*1[mm])*exp(-ln(10)*(e0 + e1*sigma_S))  "Stützziffer Torsion"
+quantity beta_b [1] = alpha_b/n_b              "Kerbwirkungszahl Biegung"
+quantity beta_t [1] = alpha_t/n_t              "Kerbwirkungszahl Torsion"
+
+# --- Einflussfaktoren ---------------------------------------------------------------------
+quantity K1B [1] 0.. "Technologischer Größeneinfluss (Zugfestigkeit)"
+cases K1_Zugfestigkeit:
+    if D <= D0B: K1B = 1
+    else:        K1B = 1 - cB*ln(D/D0B)/ln(10)
+quantity K1S [1] 0.. "Technologischer Größeneinfluss (Streckgrenze)"
+cases K1_Streckgrenze:
+    if D <= D0S: K1S = 1
+    else:        K1S = 1 - cS*ln(D/DrS)/ln(10)
+quantity K2 [1] 0..1 "Geometrischer Größeneinfluss"
+cases K2 Durchmesser:
+    if d < 150[mm]: K2 = 1 - 0.2*ln(d/7.5[mm])/ln(20)
+    else:           K2 = 0.8
+quantity sigma_Bd [MPa] = K1B*sigma_B          "Zugfestigkeit beim Durchmesser D"
+quantity KF_b [1] = 1 - 0.22*ln(Rz/1[um])/ln(10)*(ln(sigma_Bd/20[MPa])/ln(10) - 1) "Rauheitsfaktor Biegung"
+quantity KF_t [1] = 0.575*KF_b + 0.425         "Rauheitsfaktor Torsion"
+quantity KV [1] 0.. "Faktor der Oberflächenverfestigung"
+cases Verfestigungsfaktor:
+    if d < 25[mm]:                  KV = kv25
+    if d >= 25[mm] and d < 40[mm]:  KV = kv40
+    if d >= 40[mm] and d < 250[mm]: KV = kv250
+    else:                           KV = 1
+quantity K_b [1] = (beta_b/K2 + 1/KF_b - 1)/KV "Gesamteinflussfaktor Biegung"
+quantity K_t [1] = (beta_t/K2 + 1/KF_t - 1)/KV "Gesamteinflussfaktor Torsion"
+
+# --- Bauteilfestigkeiten ------------------------------------------------------------------
+quantity sigma_bWK [MPa] = K1B*sigma_bW/K_b    "Bauteil-Biegewechselfestigkeit"
+quantity tau_tWK [MPa] = K1B*tau_tW/K_t        "Bauteil-Torsionswechselfestigkeit"
+quantity gamma_F [1] 0.. "Erhöhungsfaktor der Fließgrenze"
+cases Fließgrenzenerhöhung:
+    if beta_b <= 1.5:                gamma_F = 1
+    if beta_b > 1.5 and beta_b <= 2: gamma_F = 1.05
+    if beta_b > 2 and beta_b <= 3:   gamma_F = 1.1
+    else:                            gamma_F = 1.15
+quantity sigma_bFK [MPa] = K1S*1.2*gamma_F*sigma_S      "Bauteilfließgrenze Biegung"
+quantity tau_tFK [MPa] = K1S*1.2*sigma_S/sqrt(3)        "Bauteilfließgrenze Torsion"
+# Mittelspannungen null: Gestaltfestigkeit = Bauteilwechselfestigkeit.
+quantity sigma_bADK [MPa] = sigma_bWK          "Gestaltfestigkeit Biegung"
+quantity tau_tADK [MPa] = tau_tWK              "Gestaltfestigkeit Torsion"
+
+# --- Sicherheiten -------------------------------------------------------------------------
+quantity S_F [1] = 1/sqrt((sigma_b/sigma_bFK)^2 + (tau_t/tau_tFK)^2)     "Sicherheit gegen Fließen"
+quantity S_D [1] = 1/sqrt((sigma_b/sigma_bADK)^2 + (tau_t/tau_tADK)^2)   "Sicherheit gegen Dauerbruch"
+
+sketch Welle [mm] "Kontur der Welle über der Drehachse"
+    point O 0, 0
+    point A 0, 15
+    point B 40, 15
+    point C 40, 20
+    point D 120, 20
+    point E 120, 15
+    point F 160, 15
+    point G 160, 0
+    line O A
+    line A B
+    line B C
+    line C D
+    line D E
+    line E F
+    line F G
+    line G O
+    point LA 20, 0
+    point LB 140, 0
+    point K 80, 0
+    fix O = 0, 0
+    horizontal O G
+    vertical F G
+    vertical O A
+    horizontal A B
+    vertical B C
+    horizontal C D
+    vertical D E
+    horizontal E F
+    distance O A = r1
+    distance A B = l1
+    distance B C = r2 - r1
+    distance C D = l2
+    distance D E = r2 - r1
+    distance E F = l3
+    on LA, O G
+    on LB, O G
+    on K, O G
+    distance O LA = b
+    distance LB G = b
+    distance O K = a
+end
+
+question Nachweis "Wie sicher ist der Absatz bei Biegung und Drehmoment?"
+    known r1 = 15[mm], r2 = 20[mm], l1 = 40[mm], l2 = 80[mm], l3 = 40[mm], b = 20[mm], a = 80[mm], F = 5[kN], T = 100[N*m], r = 1[mm], Rz = 10[um], Werkstoff = "42CrMo4", Verfestigung = nein
+    find S_F, S_D, beta_b, beta_t, K_b, K_t, sigma_bWK, tau_tWK
+end
+
+question Ausrundung "Welche Ausrundung gibt 4-fache Sicherheit gegen Dauerbruch?"
+    known r1 = 15[mm], r2 = 20[mm], l1 = 40[mm], l2 = 80[mm], l3 = 40[mm], b = 20[mm], a = 80[mm], F = 5[kN], T = 100[N*m], Rz = 10[um], Werkstoff = "42CrMo4", Verfestigung = nein, S_D = 4
+    find r
+end
+
+question Ausrundungseinfluss "Wie wirkt sich die Ausrundung auf die Sicherheit aus?"
+    known r1 = 15[mm], r2 = 20[mm], l1 = 40[mm], l2 = 80[mm], l3 = 40[mm], b = 20[mm], a = 80[mm], F = 5[kN], T = 100[N*m], Rz = 10[um], Werkstoff = "42CrMo4", Verfestigung = nein
+    find S_D, S_F
+    range r = 0.5..5[mm]
+end
