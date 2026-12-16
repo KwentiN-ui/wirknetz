@@ -128,7 +128,7 @@ impl Was {
         let einfach = s.chars().all(char::is_alphanumeric);
         match self.potenz() {
             1 => s.to_owned(),
-            n if s.is_empty() => format!("1^{n}"),
+            _ if s.is_empty() => String::new(),
             n if einfach => format!("{s}^{n}"),
             n => format!("({s})^{n}"),
         }
