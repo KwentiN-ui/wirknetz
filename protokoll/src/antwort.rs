@@ -763,7 +763,8 @@ pub struct Abtasthinweis {
     pub text: String,
     /// Name der Skizze.
     pub skizze: String,
-    /// Die Zeile, die beide zusammenhält (`vertical B C`), als Korrektur zum Einfügen.
+    /// Die Zeile, die beide zusammenhält (`vertical B C`), als Korrektur zum Einfügen; leer,
+    /// wenn die Skizze sie schon hat.
     pub zeile: String,
 }
 

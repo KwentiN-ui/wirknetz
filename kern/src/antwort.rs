@@ -943,6 +943,7 @@ pub struct Abtasthinweis {
     bedingung: &'static str,
     abstand: f64,
     einheit: String,
+    vorhanden: bool,
 }
 
 impl Abtasthinweis {
@@ -966,6 +967,11 @@ impl Abtasthinweis {
     pub fn bedingung(&self) -> &str {
         self.bedingung
     }
+    /// Die Skizze enthält die Bedingung schon (dann hilft ein Anlegen nicht).
+    #[must_use]
+    pub fn vorhanden(&self) -> bool {
+        self.vorhanden
+    }
     /// Abstand beider Punkte entlang der Laufachse, in der Einheit der Skizze.
     #[must_use]
     pub fn abstand(&self) -> f64 {
@@ -979,10 +985,10 @@ impl fmt::Display for Abtasthinweis {
             f,
             "In der Skizze {0} lagen die Punkte {1} und {2} übereinander und gelten darum als eine Grenze der Abschnitte; \
              jetzt liegen sie {3} {4} auseinander, und der Abschnitt dazwischen fehlt. \
-             Mit `{5} {1} {2}` bleiben sie zusammen.",
+             Mit `{5} {1} {2}` bleiben sie zusammen; ein Maß, das beide auseinanderzieht, muss dann entfallen oder gesucht werden.",
             "In sketch {0} the points {1} and {2} lay on top of each other and therefore count as one section boundary; \
              now they are {3} {4} apart and the section between them is missing. \
-             `{5} {1} {2}` keeps them together.",
+             `{5} {1} {2}` keeps them together; a dimension that pulls them apart must then be dropped or made the unknown.",
             self.skizze,
             self.erster,
             self.zweiter,
@@ -993,10 +999,58 @@ impl fmt::Display for Abtasthinweis {
     }
 }
 
-/// Drei Nachkommastellen ohne Nullen am Ende (`10`, `0.25`).
+/// Drei gültige Stellen ohne Nullen am Ende (`10`, `0.25`, `0.000412`).
 fn gerundet(wert: f64) -> String {
-    let text = format!("{wert:.3}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    if wert == 0.0 || !wert.is_finite() {
+        return "0".to_owned();
+    }
+    // Stellen hinter dem Komma, damit drei gültige Stellen bleiben.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Größenordnung eines endlichen Werts, klein und begrenzt"
+    )]
+    let nach_komma = (2.0 - wert.abs().log10().floor()).clamp(0.0, 15.0) as usize;
+    let text = format!("{wert:.nach_komma$}");
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text
+    }
+}
+
+/// Ob die Skizze schon `vertical A B` (bei `cut_x` `horizontal`) für die beiden Punkte hat.
+fn hat_bedingung(
+    modell: &crate::Modell,
+    skizze: &str,
+    achse: crate::werkzeug::abtasten::Skizzenachse,
+    erster: &str,
+    zweiter: &str,
+) -> bool {
+    use crate::werkzeug::Werkzeugblock;
+    use crate::werkzeug::abtasten::Skizzenachse;
+    use crate::werkzeug::bedingung::{Bedingungsart, Bezug};
+    let Some(Werkzeugblock::Skizze(skizzenwerk)) = modell.werkzeug(skizze).map(|w| &w.block) else {
+        return false;
+    };
+    let (Some(nr_erster), Some(nr_zweiter)) =
+        (skizzenwerk.punkt_nr(erster), skizzenwerk.punkt_nr(zweiter))
+    else {
+        return false;
+    };
+    let art = match achse {
+        Skizzenachse::X => Bedingungsart::Senkrecht,
+        Skizzenachse::Y => Bedingungsart::Waagerecht,
+    };
+    skizzenwerk.bedingungen().iter().any(|bedingung| {
+        bedingung.art == art
+            && match bedingung.bezuege.as_slice() {
+                [Bezug::Punkt(p), Bezug::Punkt(q)] | [Bezug::Gerade(p, q)] => {
+                    (*p == nr_erster && *q == nr_zweiter) || (*p == nr_zweiter && *q == nr_erster)
+                }
+                _ => false,
+            }
+    })
 }
 
 fn abtasthinweise(loesung: &Loesung<'_, '_>) -> Vec<Abtasthinweis> {
@@ -1025,6 +1079,13 @@ fn abtasthinweise(loesung: &Loesung<'_, '_>) -> Vec<Abtasthinweis> {
                     },
                     abstand,
                     einheit: abtastung.einheit().to_owned(),
+                    vorhanden: hat_bedingung(
+                        modell,
+                        abtastung.skizze(),
+                        abtastung.achse(),
+                        z.erster(),
+                        z.zweiter(),
+                    ),
                 });
             }
         }
@@ -1686,4 +1747,17 @@ fn bewerte_seiten_mit_stelle(
         })
     };
     Ok(Ok((bewertung, stelle)))
+}
+
+#[cfg(test)]
+mod abtasthinweis_tests {
+    use super::gerundet;
+
+    #[test]
+    fn drei_gueltige_stellen() {
+        assert_eq!(gerundet(9.999_999_999_999_979), "10");
+        assert_eq!(gerundet(0.000_412_34), "0.000412");
+        assert_eq!(gerundet(123.456), "123");
+        assert_eq!(gerundet(0.25), "0.25");
+    }
 }

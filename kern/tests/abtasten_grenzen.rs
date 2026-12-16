@@ -95,3 +95,12 @@ fn zusammenfallende_punkte_ohne_senkrechte_geben_einen_hinweis() {
 fn mit_senkrechter_bedingung_kein_hinweis() {
     assert!(hinweise("vertical B C", "80").is_empty());
 }
+
+/// Der Hinweis kennt die Bedingung schon, wenn die Skizze sie hat (der Klick legt sie nicht
+/// doppelt an), und rundet den Abstand auf drei gültige Stellen.
+#[test]
+fn hinweis_weiss_ob_die_bedingung_schon_steht() {
+    let h = hinweise("", "70");
+    assert!(h[0].contains("10 mm"), "{h:?}");
+    assert!(h[0].contains("entfallen"), "{h:?}");
+}

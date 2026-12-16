@@ -338,6 +338,7 @@ fn Hinweise(antwort: Antwort) -> Element {
             for (i, h) in a.abtasthinweise.iter().enumerate() {
                 p { key: "{i}", class: "hinweis",
                     "{h.text} "
+                    if !h.zeile.is_empty() {
                     button {
                         r#type: "button",
                         class: "klein",
@@ -352,6 +353,7 @@ fn Hinweise(antwort: Antwort) -> Element {
                             }
                         },
                         {t!(format!("`{}` anlegen", h.zeile), format!("Add `{}`", h.zeile))}
+                    }
                     }
                 }
             }

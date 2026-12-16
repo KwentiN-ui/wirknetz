@@ -1251,7 +1251,11 @@ impl<'g> Uebersetzer<'g> {
                     .map(|h| protokoll::Abtasthinweis {
                         text: h.to_string(),
                         skizze: h.skizze().to_owned(),
-                        zeile: format!("{} {} {}", h.bedingung(), h.erster(), h.zweiter()),
+                        zeile: if h.vorhanden() {
+                            String::new()
+                        } else {
+                            format!("{} {} {}", h.bedingung(), h.erster(), h.zweiter())
+                        },
                     })
                     .collect()
             })
