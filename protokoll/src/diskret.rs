@@ -80,6 +80,30 @@ pub struct AuswahlInfo {
     /// Im Bild der Ebene: die Zeile, die der gezeigte Punkt wählt.
     #[serde(default)]
     pub am_punkt: Option<ZeilenName>,
+    /// Spalten, die keine Größe sind (Skizzenplätze, innere Tabellen), nach den Größen.
+    #[serde(default)]
+    pub weitere: Vec<Weitere>,
+}
+
+/// Was eine weitere Spalte einer Variantentabelle ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Weiterart {
+    /// Ein Skizzenplatz: Die Zeile wählt eine Skizze.
+    Skizzenplatz,
+    /// Eine innere Tabelle: Die Zeile wählt eine Zeile dieser Tabelle.
+    Tabelle,
+}
+
+/// Eine Spalte einer Variantentabelle, die keine Größe ist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Weitere {
+    /// Name des Platzes oder der inneren Tabelle.
+    pub name: String,
+    /// Art.
+    pub art: Weiterart,
+    /// Im Bild der Ebene: die Skizze oder Zeile, die die Zeile am Punkt wählt.
+    #[serde(default)]
+    pub am_punkt: Option<String>,
 }
 
 impl AuswahlInfo {

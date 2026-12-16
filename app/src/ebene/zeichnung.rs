@@ -120,6 +120,9 @@ pub struct Knotenwert {
     /// Bei einer Variantentabelle: je Spalte mit Rolle in der Frage ihre Nummer und Rolle
     /// (Marke an der Zeile der Spalte).
     pub spalten: Vec<(usize, protokoll::Rolle)>,
+    /// Bei einer Auswahl im Bild der Frage: die Zeile, die die Frage wählt, und was sie an
+    /// den weiteren Spalten wählt (das Bild der Ebene selbst kennt die Frage nicht).
+    pub wahl: Option<(Option<protokoll::ZeilenName>, Vec<Option<String>>)>,
 }
 
 /// Breite und Höhe der kleinen Kurve am Knoten oder Platz (Pixel).
@@ -437,7 +440,7 @@ pub fn Knotenbild(
         Ebenenelement::Groesse(g) => groesse(g, k, zustand.bearbeitbar),
         Ebenenelement::Block(b) if b.ist_gruppe() => gruppe(b, k, &zeilen, wert.as_ref()),
         Ebenenelement::Block(b) => block(b, k),
-        Ebenenelement::Auswahl(a) => auswahl(a, k, &zeilen),
+        Ebenenelement::Auswahl(a) => auswahl(a, k, &zeilen, wert.as_ref()),
         Ebenenelement::Werkzeug(w) => werkzeug(w, k),
         Ebenenelement::Teil {
             name,
@@ -898,10 +901,24 @@ pub(crate) fn blockform(form: BlockForm, m: Lagepunkt, h: f64, v: f64) -> Elemen
 }
 
 /// Eine Auswahl als Fähnchen, ein Katalog als Kasten mit kleiner Tabelle.
-fn auswahl(a: &AuswahlInfo, k: Kasten, zeilen_zustand: &Zeilenzustand) -> Element {
+fn auswahl(
+    a: &AuswahlInfo,
+    k: Kasten,
+    zeilen_zustand: &Zeilenzustand,
+    wert: Option<&Knotenwert>,
+) -> Element {
+    // In einer Frage gilt die Zeile, die sie wählt, nicht die des Punkts.
+    let mut a = a.clone();
+    if let Some((zeile, weitere)) = wert.and_then(|w| w.wahl.as_ref()) {
+        a.am_punkt.clone_from(zeile);
+        for (w, z) in a.weitere.iter_mut().zip(weitere) {
+            w.am_punkt.clone_from(z);
+        }
+    }
+    let a = &a;
     let m = mitte(&k);
     let name = a.name.to_string();
-    let Some(tabelle) = &a.katalog else {
+    if a.katalog.is_none() && a.weitere.is_empty() {
         // Ohne Spalten: dieselbe Form, Name und die Zeile am Punkt.
         let wahl = a.am_punkt.as_ref().map_or_else(
             || {
@@ -917,7 +934,7 @@ fn auswahl(a: &AuswahlInfo, k: Kasten, zeilen_zustand: &Zeilenzustand) -> Elemen
                 text { class: if a.am_punkt.is_some() { "wahl" } else { "rest" }, x: m.x, y: k.y + 31.0, text_anchor: "middle", {kurz_auf(&wahl, BESCHRIFTUNG)} }
             }
         };
-    };
+    }
     // Eine Variantentabelle zeigt nur Name, Zeile am Punkt und Spalten; die ganze
     // Tabelle steht im Reiter Varianten (Doppelklick).
     let oben = k.y;
@@ -926,20 +943,38 @@ fn auswahl(a: &AuswahlInfo, k: Kasten, zeilen_zustand: &Zeilenzustand) -> Elemen
     let zeile = |i: f64| oben + KATALOG_ZEILE * i;
     let wahl = a.am_punkt.as_ref().map_or_else(
         || {
-            let n = tabelle.zeilen.gesamt();
+            let n = a.zeilen.gesamt();
             t!(format!("{n} Zeilen"), format!("{n} rows"))
         },
         ToString::to_string,
     );
     // Je Spalte eine Zeile: Name links, der Wert der Zeile am Punkt rechts.
     let zeile_am_punkt = a.am_punkt.as_ref().and_then(|z| a.katalogzeile(z));
-    let spaltenzeilen = tabelle.spalten.iter().enumerate().map(|(i, s)| {
+    // Erst die Größenspalten mit ihrem Wert, dann Skizzenplätze und innere Tabellen mit der
+    // Skizze oder Zeile, die die Zeile am Punkt wählt.
+    let zeilen_namen: Vec<(String, Option<String>)> = a
+        .katalog
+        .iter()
+        .flat_map(|t| t.spalten.iter())
+        .enumerate()
+        .map(|(i, s)| {
+            let wert = zeile_am_punkt
+                .and_then(|z| z.werte.get(i))
+                .filter(|w| w.is_finite())
+                .map(|w| format!("{w}"));
+            (s.to_string(), wert)
+        })
+        .chain(a.weitere.iter().map(|w| {
+            let zeichen = match w.art {
+                protokoll::Weiterart::Skizzenplatz => "⬠",
+                protokoll::Weiterart::Tabelle => "▦",
+            };
+            (format!("{zeichen} {}", w.name), w.am_punkt.clone())
+        }))
+        .collect();
+    let spaltenzeilen = zeilen_namen.iter().enumerate().map(|(i, (s, wert))| {
         #[expect(clippy::cast_precision_loss, reason = "wenige Spalten")]
         let y = zeile(3.1 + i as f64);
-        let wert = zeile_am_punkt
-            .and_then(|z| z.werte.get(i))
-            .filter(|w| w.is_finite())
-            .map(|w| format!("{w}"));
         let mut klasse = String::from("zeilenhg");
         if zeilen_zustand.betont.contains(&i) {
             klasse.push_str(" betont");
@@ -949,9 +984,9 @@ fn auswahl(a: &AuswahlInfo, k: Kasten, zeilen_zustand: &Zeilenzustand) -> Elemen
         }
         rsx! {
             rect { key: "{s}", class: klasse, x: links + 3.0, y: protokoll::spaltenzeile_dy(i) + oben - protokoll::TABELLENZEILE / 2.0, width: breite - 6.0, height: protokoll::TABELLENZEILE }
-            text { class: "kopf", x: links + 8.0, y, text_anchor: "start", {kurz_auf(s.als_str(), BESCHRIFTUNG / 2)} }
+            text { class: "kopf", x: links + 8.0, y, text_anchor: "start", {kurz_auf(s, BESCHRIFTUNG / 2)} }
             if let Some(w) = wert {
-                text { class: "wahl", x: links + breite - 8.0, y, text_anchor: "end", {kurz_auf(&w, BESCHRIFTUNG / 2)} }
+                text { class: "wahl", x: links + breite - 8.0, y, text_anchor: "end", {kurz_auf(w, BESCHRIFTUNG / 2)} }
             }
         }
     });

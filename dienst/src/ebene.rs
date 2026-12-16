@@ -529,6 +529,7 @@ fn zeilen_der_frage(modell: &Modell, wahlen: &[protokoll::Wahl], inhalt: &mut Eb
             && let Some(w) = wahlen.iter().find(|w| w.auswahl == info.name)
         {
             info.am_punkt = Some(w.zeile.clone());
+            weitere_am_punkt(modell, info);
         }
     }
     // Skizzen an einem Skizzenplatz, die keine gewählte Zeile wählt, werden abgeblendet.
@@ -564,6 +565,37 @@ fn zeilen_der_frage(modell: &Modell, wahlen: &[protokoll::Wahl], inhalt: &mut Eb
     }
 }
 
+/// Trägt bei den weiteren Spalten einer Tabelle ein, was ihre Zeile am Punkt wählt: die
+/// Skizze eines Skizzenplatzes, die Zeile einer inneren Tabelle.
+fn weitere_am_punkt(modell: &Modell, info: &mut protokoll::AuswahlInfo) {
+    let Some(zeile) = info.am_punkt.as_ref() else {
+        return;
+    };
+    let Some(id) = modell.auswahl_id(info.name.als_str()) else {
+        return;
+    };
+    let Some(nr) = modell
+        .auswahl(id)
+        .and_then(|a| (0..a.zeilen().len()).find(|&i| a.zeilenname(i) == Some(zeile.als_str())))
+    else {
+        return;
+    };
+    for (w, z) in info
+        .weitere
+        .iter_mut()
+        .zip(crate::text::zusatzspalten(modell, id))
+    {
+        w.am_punkt = match z {
+            crate::text::Zusatz::Platz(p) => p.skizzen().get(nr).cloned(),
+            crate::text::Zusatz::Kette(k, _) => k
+                .zeilen()
+                .get(nr)
+                .and_then(|&r| modell.auswahl(k.innen())?.zeilenname(r))
+                .map(str::to_owned),
+        };
+    }
+}
+
 /// Trägt in die Auswahlen der Lage die Zeile ein, die der Punkt wählt (ohne Namen: der
 /// erste Punkt der Datei; ein leerer Name ebenso).
 fn zeilen_am_punkt(
@@ -595,6 +627,7 @@ fn zeilen_am_punkt(
                 && info.name.als_str() == auswahl.name()
             {
                 info.am_punkt = Some(protokoll::ZeilenName::neu(name));
+                weitere_am_punkt(modell, info);
             }
         }
     }
@@ -652,7 +685,8 @@ fn zeichne<E: Ebene>(
         let Some(mut info) = auswahl_info(netz, a) else {
             continue;
         };
-        let hoehe = auswahl_hoehe(info.katalog.as_ref().map(|k| k.spalten.len()));
+        let zeilenzahl = info.katalog.as_ref().map_or(0, |k| k.spalten.len()) + info.weitere.len();
+        let hoehe = auswahl_hoehe((info.katalog.is_some() || zeilenzahl > 0).then_some(zeilenzahl));
         if let Some(k) = info.katalog.as_mut() {
             k.zeilen = protokoll::Liste::begrenzt(
                 k.zeilen
@@ -933,6 +967,22 @@ fn verbindungen<E: Ebene>(
             teil_nr.get(&aussen).copied()
         })
     };
+    // Die Zeile einer Tabelle `a`, die der Block `b` mit seinen Fällen füllt: seine Spalte
+    // oder sein Skizzenplatz.
+    let wahlplatz = |b: BlockId<E>, a: AuswahlId<E>| -> Option<usize> {
+        let katalog = netz.kataloge().iter().find(|k| k.auswahl() == a);
+        let klen = katalog.map_or(0, |k| k.spalten().len());
+        katalog
+            .and_then(|k| k.spalten().iter().position(|(_, bl)| *bl == b))
+            .or_else(|| {
+                crate::text::zusatzspalten(netz, a)
+                    .iter()
+                    .position(
+                        |z| matches!(z, crate::text::Zusatz::Platz(p) if p.bloecke().contains(&b)),
+                    )
+                    .map(|r| klen + r)
+            })
+    };
     let mut verbindungen = BTreeSet::new();
     let mut zeilen_je_kante: Kantenzeilen = BTreeMap::new();
     // Die Blöcke mit eigenem Knoten und die Formeln von Größen: deren Linien gehen von der
@@ -989,7 +1039,7 @@ fn verbindungen<E: Ebene>(
         }
         for a in block.inhalt().auswahlen() {
             if let Some(&j) = auswahl_nr.get(&a) {
-                let kante = (i, j, Verbindungsart::Wahl, (None, None));
+                let kante = (i, j, Verbindungsart::Wahl, (None, wahlplatz(b, a)));
                 if let Some(&z) = zeile_nr.get(&b) {
                     zeilen_je_kante.entry(kante.clone()).or_default().insert(z);
                 }
@@ -1013,7 +1063,7 @@ fn verbindungen<E: Ebene>(
         let Some(&i) = auswahl_nr.get(&k.auswahl()) else {
             continue;
         };
-        let n = k.spalten().len();
+        let n = k.spalten().len() + crate::text::zusatzspalten(netz, k.auswahl()).len();
         for (c, (g, _)) in k.spalten().iter().enumerate() {
             if let Some(j) = ziel(*g).filter(|j| *j != i) {
                 verbindungen.insert((i, j, Verbindungsart::Spalte, (Some(c), None)));
@@ -1046,7 +1096,40 @@ fn verbindungen<E: Ebene>(
             auswahl_nr.get(&kette.aussen()),
             auswahl_nr.get(&kette.innen()),
         ) {
-            verbindungen.insert((i, j, Verbindungsart::Wahl, (None, None)));
+            let klen = netz
+                .kataloge()
+                .iter()
+                .find(|k| k.auswahl() == kette.aussen())
+                .map_or(0, |k| k.spalten().len());
+            let zeile = crate::text::zusatzspalten(netz, kette.aussen())
+                .iter()
+                .position(
+                    |z| matches!(z, crate::text::Zusatz::Kette(k, _) if k.innen() == kette.innen()),
+                )
+                .map(|r| klen + r);
+            verbindungen.insert((i, j, Verbindungsart::Wahl, (zeile, None)));
+        }
+    }
+    // Ein Skizzenplatz wählt je Zeile eine Skizze: eine Linie von seiner Zeile zu jeder.
+    for (&a, &i) in &auswahl_nr {
+        let klen = netz
+            .kataloge()
+            .iter()
+            .find(|k| k.auswahl() == a)
+            .map_or(0, |k| k.spalten().len());
+        for (r, z) in crate::text::zusatzspalten(netz, a).iter().enumerate() {
+            let crate::text::Zusatz::Platz(p) = z else {
+                continue;
+            };
+            let namen: BTreeSet<&str> = p.skizzen().iter().map(String::as_str).collect();
+            for w in werkzeuge
+                .iter()
+                .filter(|w| namen.contains(w.info.name.as_str()))
+            {
+                if let Some(&j) = werkzeug_nr.get(&w.id) {
+                    verbindungen.insert((i, j, Verbindungsart::Wahl, (Some(klen + r), None)));
+                }
+            }
         }
     }
     for (&t, &i) in &teil_nr {
@@ -1235,8 +1318,8 @@ fn lege_ebene<E: Ebene>(roh: &[Roh<E>], verbindungen: &BTreeSet<Kantenschluessel
                 }),
                 // Eine Variantentabelle: ein Platz je Spalte (für die Linien dorthin) und je
                 // Spalte einer für die Eingaben ihrer Formelzellen, auf der Höhe der Zeile.
-                Ebenenelement::Auswahl(a) if a.katalog.is_some() => {
-                    let n = a.katalog.as_ref().map_or(0, |k| k.spalten.len());
+                Ebenenelement::Auswahl(a) if a.katalog.is_some() || !a.weitere.is_empty() => {
+                    let n = a.katalog.as_ref().map_or(0, |k| k.spalten.len()) + a.weitere.len();
                     Form::Teil(Teilform {
                         symbol: false,
                         baustein: String::new(),
