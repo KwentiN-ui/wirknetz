@@ -1,32 +1,33 @@
-# Entwickeln
+# Development
 
-## Grundsätze
+## Principles
 
-- **Die Ansicht wartet nie.** Die App ruft `dienst` direkt auf, immer auf einem Arbeitsfaden;
-  gerechnet wird nie im Faden der Oberfläche.
-- **Blitz-tauglich.** Kein `web-sys`, kein JavaScript außer in `app/src/code/` (Codeansicht)
-  und `app/src/ebene/kamera.js` (Zoomen und Schwenken im Webview, weil jedes Ereignis über
-  Rust zwei Bilder Verzug kostet; die Rust-Handler bleiben als Ersatz), Eingaben über
-  `app::feld`, Zeichnen und Ziehen in Rust, schlichtes CSS. So kann die App später auf
-  Dioxus Native wechseln.
-- **Die Ansicht zeigt nie alles.** Keine Liste, deren Länge mit dem Modell wächst, wird
-  vollständig gezeichnet. Listen kommen begrenzt vom Dienst und nennen ihre Gesamtzahl.
-  Modelle mit Tausenden Größen sollen flüssig bleiben.
-- **Keine Panik außerhalb von Tests.** `unwrap`, `expect`, `panic!`, Indexzugriff mit `[]`,
-  `todo!`, `unimplemented!` und `unreachable!` sind per Clippy verboten, `unsafe` ebenso.
-  Ausnahmen gibt es nur einzeln mit `#[expect(…, reason = "…")]`. Die Lints stehen im
-  `Cargo.toml` des Arbeitsbereichs, `clippy::pedantic` ist an.
-- **Feste Versionen.** Die Toolchain steht in `rust-toolchain.toml`, Abhängigkeiten sind mit
-  `=` festgelegt, damit lokal und in der CI dieselben Lints greifen.
-- **Bezeichner sind deutsch**, wie das Textformat.
-- **Jeder Text für Menschen steht deutsch und englisch** (Crate `sprache`). Kern, Protokoll
-  und Dienst schreiben Meldungen mit `t!(de, en)` und `schreibe!(f, de, en, …)` (im Kern
-  auch `formatiere!` und `schreibe_zeile!`); die Sprache kommt aus `wirknetz_sprache::jetzt()`,
-  die die App setzt (oder `mit` für einen Abschnitt). Fehlt eine Übersetzung, baut der Code nicht.
-  Was der Dienst aufhebt (Meldungen einer Datei), hält er als `Beide<T>` in jeder Sprache.
-  Code liest nie den Satz einer Meldung, um etwas zu entscheiden, sondern ihre Art.
+- **The view never waits.** The app calls `dienst` directly, always on a worker thread;
+  nothing is ever computed on the UI thread.
+- **Blitz-ready.** No `web-sys`, no JavaScript except in `app/src/code/` (code view) and
+  `app/src/ebene/kamera.js` (zooming and panning in the webview, because every event routed
+  through Rust costs two frames of lag; the Rust handlers remain as a fallback). Inputs go
+  through `app::feld`, drawing and dragging are done in Rust, CSS is kept plain. This way the
+  app can later switch to Dioxus Native.
+- **The view never shows everything.** No list whose length grows with the model is drawn in
+  full. Lists come from the service in limited form and state their total count. Models with
+  thousands of quantities must stay fluid.
+- **No panics outside of tests.** `unwrap`, `expect`, `panic!`, indexing with `[]`, `todo!`,
+  `unimplemented!` and `unreachable!` are forbidden by Clippy, and so is `unsafe`.
+  Exceptions exist only one at a time with `#[expect(…, reason = "…")]`. The lints are in the
+  workspace `Cargo.toml`; `clippy::pedantic` is on.
+- **Pinned versions.** The toolchain is in `rust-toolchain.toml`, dependencies are pinned with
+  `=`, so that the same lints apply locally and in CI.
+- **Identifiers are German**, like the former text format keywords (the format itself now uses
+  English keywords).
+- **Every text for humans exists in German and English** (crate `sprache`). Core, protocol and
+  service write messages with `t!(de, en)` and `schreibe!(f, de, en, …)` (the core also has
+  `formatiere!` and `schreibe_zeile!`); the language comes from `wirknetz_sprache::jetzt()`,
+  which the app sets (or `mit` for one section). If a translation is missing, the code does
+  not build. What the service keeps (the messages of a file) it holds as `Beide<T>`, in both
+  languages. Code never reads the wording of a message to decide something, only its kind.
 
-## Vor jedem Push
+## Before every push
 
 ```sh
 cargo build
@@ -34,152 +35,151 @@ cargo clippy --all-targets
 cargo fmt --all --check
 ```
 
-Der Bau des ganzen Arbeitsbereichs braucht unter Linux die Bibliotheken der Webview:
+Building the whole workspace on Linux needs the webview libraries:
 
 ```sh
 sudo apt install libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev
 ```
 
-Unter Windows ist nichts nötig (WebView2 gehört zu Windows 10 und 11).
+On Windows nothing is needed (WebView2 ships with Windows 10 and 11).
 
-## Desktop-App bauen und starten
+## Building and starting the desktop app
 
-Die Oberfläche ist eine Desktop-App in Dioxus (Crate `app`, Programm `wirknetz`). Sie
-rechnet selbst, ohne Netz. Bauen und starten, unter Linux und Windows gleich:
+The user interface is a desktop app in Dioxus (crate `app`, program `wirknetz`). It computes
+by itself, without a network. Build and start, the same on Linux and Windows:
 
 ```sh
-cargo run -p app --release                 # leeres Fenster, Ordner wählen
-cargo run -p app --release -- modelle      # mit diesem Ordner als Projekt
-cargo run -p app --release -- modelle/kran_zahlen.wn   # Ordner der Datei, Datei offen
+cargo run -p app --release                 # empty window, choose a folder
+cargo run -p app --release -- modelle      # with this folder as the project
+cargo run -p app --release -- modelle/kran_zahlen.wn   # folder of the file, file open
 ```
 
-Unter Linux läuft die App nativ unter Wayland (WebKit zeichnet über die Grafikkarte).
-Bleibt das Fenster mit einem alten Treiber leer, startet `WIRKNETZ_X11=1 cargo run -p app
---release` sie wie die Vorgabe von Dioxus über XWayland und ohne DMA-BUF. Ohne
-Wayland-Sitzung nimmt GTK von selbst X11. Mit dem NVIDIA-Treiber startet die App sich selbst
-einmal neu mit `WEBKIT_DISABLE_DMABUF_RENDERER=1`, weil WebKit dort keine GBM-Puffer bekommt
-(`WIRKNETZ_DMABUF=1` schaltet das ab).
+On Linux the app runs natively under Wayland (WebKit draws on the GPU). If the window stays
+blank with an old driver, `WIRKNETZ_X11=1 cargo run -p app --release` starts it like Dioxus's
+default, through XWayland and without DMA-BUF. Without a Wayland session GTK takes X11 by
+itself. With the NVIDIA driver the app restarts itself once with
+`WEBKIT_DISABLE_DMABUF_RENDERER=1`, because WebKit gets no GBM buffers there
+(`WIRKNETZ_DMABUF=1` turns this off).
 
-Ohne Argument öffnet die App den zuletzt geöffneten Ordner, sonst die Startseite. Sprache,
-zuletzt geöffnete Ordner sowie Größe und Lage des Fensters (`app/src/fensterlage.rs`) stehen in `einstellungen.txt` im Konfigurationsverzeichnis
-(`~/.config/wirknetz/`, unter Windows `%APPDATA%\wirknetz\`).
+Without an argument the app opens the last opened folder, otherwise the start page. Language,
+recently opened folders, and the size and position of the window (`app/src/fensterlage.rs`)
+are stored in `einstellungen.txt` in the configuration directory (`~/.config/wirknetz/`, on
+Windows `%APPDATA%\wirknetz\`).
 
-Aufbau der App: Der Zustand eines Fensters (`Fensterzustand` in `app/src/fenster.rs`:
-Projekt mit offener Datei, Stand des Ordners, Vorwahl, Felder) liegt oben im Fenster;
-Ansichten holen ihn aus dem Kontext. `dienst` wird direkt aufgerufen, immer auf einem
-Arbeitsfaden über `use_abfrage` (`app/src/arbeit.rs`): Der Schlüssel der Abfrage enthält den
-Stand des Ordners, Antworten auf ältere Schlüssel werden verworfen. Logik der Ansicht als
-reine Funktionen schreiben, damit sie ohne Fenster testbar ist.
+Structure of the app: the state of a window (`Fensterzustand` in `app/src/fenster.rs`: project
+with open file, state of the folder, mode, panes) lives at the top of the window; views fetch
+it from the context. `dienst` is called directly, always on a worker thread through
+`use_abfrage` (`app/src/arbeit.rs`): the key of a query contains the state of the folder, and
+answers to older keys are discarded. Write view logic as pure functions so that it can be
+tested without a window.
 
-Installer (Windows-MSI, Linux-AppImage) baut der Workflow **Installer** (Actions →
-Installer → Run workflow, auf jedem Zweig; die Dateien liegen danach als Artefakte am Lauf). Lokal geht es mit der Dioxus-CLI in der
-Version aus `.github/workflows/installer.yml`:
+The installers (Windows MSI, Linux AppImage) are built by the workflow **Installer** (Actions
+→ Installer → Run workflow, on any branch; the files are afterwards attached to the run as
+artifacts). Locally this works with the Dioxus CLI in the version from
+`.github/workflows/installer.yml`:
 
 ```sh
-cargo binstall dioxus-cli@0.7.10           # oder: cargo install dioxus-cli@0.7.10 --locked
+cargo binstall dioxus-cli@0.7.10           # or: cargo install dioxus-cli@0.7.10 --locked
 cd app
 dx bundle --platform desktop --package-types appimage --release   # Linux
 dx bundle --platform desktop --package-types msi --release        # Windows
 ```
 
-Die CLI muss dieselbe Version wie Dioxus in `Cargo.toml` haben. Die Dateien landen in
-`target/bundle/`. Name, Symbol (`app/symbole/`, Quelle `wirknetz.svg`) und die Zuordnung der
-Endung `.wn` stehen in `app/Dioxus.toml` und `app/bundle/`. Die Installer sind nicht
-signiert: Windows warnt beim ersten Start (SmartScreen, „Weitere Informationen" →
-„Trotzdem ausführen"). Die AppImage ordnet `.wn` erst zu, wenn sie ins System eingebunden
-ist (etwa mit AppImageLauncher).
+The CLI must have the same version as Dioxus in `Cargo.toml`. The files end up in
+`target/bundle/`. Name, icon (`app/symbole/`, source `wirknetz.svg`) and the association of
+the extension `.wn` are in `app/Dioxus.toml` and `app/bundle/`. The installers are not signed:
+Windows warns on first start (SmartScreen, "More info" → "Run anyway"). The AppImage only
+associates `.wn` once it is integrated into the system (for example with AppImageLauncher).
 
 ## Release
 
-Actions → **Release** → Run workflow, Stufe patch, minor oder major. Der Workflow erhöht die
-Version des Arbeitsbereichs, baut je System ein portables Archiv (`wirknetz` + `modelle/` +
-LICENSE + README) und die Installer, und erst wenn alles gebaut ist, committet er die
-Version auf main, setzt den Tag `vX.Y.Z` und legt das GitHub Release mit allen vier Dateien
-an. Schlägt ein Bau fehl, bleibt main unberührt. Mit Haken **Probelauf** oder auf einem
-anderen Zweig als main baut er nur (Dateien als Artefakte des Laufs) und veröffentlicht
-nichts. Die alte Leptos-Oberfläche mit Server liegt zum Nachschlagen in Commit `8a521c3`.
+Actions → **Release** → Run workflow, level patch, minor or major. The workflow raises the
+version of the workspace, builds a portable archive per system (`wirknetz` + `modelle/` +
+LICENSE + README) and the installers, and only when everything is built does it commit the
+version to main, set the tag `vX.Y.Z` and create the GitHub release with all four files. If a
+build fails, main stays untouched. With the box **Probelauf** (dry run) ticked, or on a branch
+other than main, it only builds (files as artifacts of the run) and publishes nothing. The
+old Leptos interface with its server is kept for reference in commit `8a521c3`.
 
 ## Tests
 
 ```sh
-cargo test -p wirknetz-kern                      # Rechenkern
-cargo test -p protokoll -p dienst                # Verträge zwischen Kern und Dienst
-cargo test -p app -p wirknetz-platte             # Regeln der App, Verträge App/Dienst, Platte
-app/pruefung/rauchtest.sh [bild.png]             # App mit Fenster unter Xvfb (nur Linux)
-app/pruefung/ebenenmessung.sh <datei.wn>         # Zoomen/Schwenken im Ebenenbild messen (Xvfb)
+cargo test -p wirknetz-kern                      # computation core
+cargo test -p protokoll -p dienst                # contracts between core and service
+cargo test -p app -p wirknetz-platte             # app rules, app/service contracts, disk
+app/pruefung/rauchtest.sh [image.png]            # app with a window under Xvfb (Linux only)
+app/pruefung/ebenenmessung.sh <file.wn>          # measure zoom/pan in the Ebene picture (Xvfb)
 ```
 
-Getestet wird gezielt: die Verträge zwischen den Crates und wichtiges Verhalten, keine
-Nebensächlichkeiten. Für die App in drei Schichten:
+Testing is targeted: the contracts between the crates and important behaviour, no trivia. For
+the app, in three layers:
 
-1. Reine Regeln als Unit-Tests neben dem Code (Treffer, Formen, Geschichte, Fragestand …);
-   was Signale braucht, prüft ein `VirtualDom` ohne Fenster (`fenster.rs`: Datei- und
-   Projektwechsel, Sperre bei Fehlern im Code).
-2. `app/tests/vertraege.rs`: je Arbeitsgang dieselben `dienst`-Aufrufe wie die Ansichten
-   (öffnen, großes Modell, Befehl mit Rückgängig über Dateien, Frage, Bestes, Skizze).
-3. Ein Rauchtest mit Fenster (`app/examples/rauchprobe.rs`): startet die App, öffnet ein
-   Modell, wartet auf die Ebene und eine Antwort, beendet sich.
+1. Pure rules as unit tests next to the code (hits, shapes, history, question state …); what
+   needs signals is checked by a `VirtualDom` without a window (`fenster.rs`: switching file
+   and project, lock on errors in the code).
+2. `app/tests/vertraege.rs`: for each workflow the same `dienst` calls as the views make
+   (open, large model, command with undo through files, question, Best, sketch).
+3. A smoke test with a window (`app/examples/rauchprobe.rs`): starts the app, opens a model,
+   waits for the Ebene and an answer, and exits.
 
-Die Workflows in `.github/workflows/` haben Pfadfilter: `ci.yml` (Kern), `dienst.yml`
-(Protokoll, Dienst, Zeitgrenzen im Release-Profil), `app.yml` (App und Platte; Windows nur bei
-Änderungen an App oder Bau). Eine Änderung nur an der App startet die Tests des Kerns nie;
-eine Änderung am Kern prüft auch die Verträge von Dienst und App.
+The workflows in `.github/workflows/` have path filters: `ci.yml` (core), `dienst.yml`
+(protocol, service, time limits in the release profile), `app.yml` (app and disk; Windows only
+when app or build change). A change only to the app never starts the tests of the core; a
+change to the core also checks the contracts of service and app.
 
-## Ein neues Werkzeug anlegen
+## Adding a new tool
 
-Ein Werkzeug ist ein Block, den die Oberfläche mit einem eigenen Werkzeug bearbeitet (die
-Skizze `sketch` ist das erste). Im Text ist es ein Abschnitt `<wort> Name [Einheit] "…" … end`.
-Der Rahmen steht in `kern/src/werkzeug.rs`. Der Kern senkt jedes Werkzeug ab: Seine inneren
-Unbekannten werden Größen `Name.…`, seine Bedingungen und Ergebnisse Blöcke. Struktur,
-Löser, Einfluss und Rechengang brauchen daher keinen Sonderfall.
+A tool is a block that the user interface edits with its own tool (the sketch `sketch` is the
+first). In text it is a section `<word> Name [unit] "…" … end`. The frame is in
+`kern/src/werkzeug.rs`. The core lowers every tool: its inner unknowns become quantities
+`Name.…`, its constraints and results become blocks. Structure, solver, influence and
+derivation therefore need no special case.
 
-1. Modul `kern/src/werkzeug/<name>.rs` mit einem Typ, der `Werkzeug` umsetzt: `WORT`,
-   `ZEILENWOERTER`, `ERGEBNISSE` (Funktionen `f(Name)`, jede ist die innere Größe `Name.f`),
-   `EINHEIT` (was im Kopf in eckigen Klammern steht), `lies` (nur die Zeilen innen),
-   `innengroessen` (mit Startwert aus der Zeichenlage), `gleichungen` (über `Senke`:
-   `innen`, `formel` für Bezüge auf Modellgrößen, `gleichung`), `ast_treu` und
-   `formelstuecke` (welche Stücke einer Zeile Formeln über Modellgrößen sind).
-2. Einen Zweig in `Werkzeugart` und `Werkzeugblock` und in deren `match`es; der Compiler
-   zeigt jede Stelle. Fehler des Werkzeugs als eigenes `enum` mit Zweig in `WerkzeugFehler`.
-3. Sonst nichts: Leser, Gliederung, Formatierer, Verzeichnis, Vorschläge und Umbenennen
-   lesen die Wörter und Formelstücke über den Rahmen. Das Testwerkzeug `probe`
-   (`kern/src/werkzeug/probe.rs`, nur in Tests) zeigt den kleinsten vollständigen Fall.
+1. A module `kern/src/werkzeug/<name>.rs` with a type implementing `Werkzeug`: `WORT`,
+   `ZEILENWOERTER`, `ERGEBNISSE` (functions `f(Name)`, each is the inner quantity `Name.f`),
+   `EINHEIT` (what stands in square brackets in the head), `lies` (only the lines inside),
+   `innengroessen` (with a start value from the drawn position), `gleichungen` (through
+   `Senke`: `innen`, `formel` for references to model quantities, `gleichung`), `ast_treu`
+   and `formelstuecke` (which pieces of a line are formulas over model quantities).
+2. A branch in `Werkzeugart` and `Werkzeugblock` and in their `match`es; the compiler shows
+   every place. Errors of the tool as an own `enum` with a branch in `WerkzeugFehler`.
+3. Nothing else: reader, outline, formatter, directory, suggestions and renaming read the
+   words and formula pieces through the frame. The test tool `probe`
+   (`kern/src/werkzeug/probe.rs`, tests only) shows the smallest complete case.
 
-## Ein Werkzeug in der Oberfläche anlegen
+## Adding a tool to the user interface
 
-Im Kern steht ein Werkzeug, sobald die Schritte oben getan sind. In Protokoll, Dienst und
-Oberfläche kommt es über einen gemeinsamen Rahmen dazu. Die Nachrichten sind für alle
-Werkzeuge dieselben:
+Once the steps above are done, a tool exists in the core. In protocol, service and user
+interface it is added through a shared frame. The messages are the same for all tools:
 
-- **Öffnen**: `WerkzeugAnfrage` → `Werkzeugstand`.
-- **Befehl**: `Befehl::Werkzeug` mit `Werkzeugbefehl` (Zeilen einfügen, Zeilen entfernen,
-  Wert setzen).
-- **Ziehen**: `ZiehAnfrage` → `ZiehAntwort`.
+- **Open**: `WerkzeugAnfrage` → `Werkzeugstand`.
+- **Command**: `Befehl::Werkzeug` with `Werkzeugbefehl` (insert lines, remove lines, set value).
+- **Drag**: `ZiehAnfrage` → `ZiehAntwort`.
 
-Was je Werkzeug verschieden ist, steht in einem `enum` je Art im gemeinsamen Umschlag
-(`protokoll/src/werkzeug.rs`). Der Compiler zeigt jede Stelle:
+What differs per tool is held in an `enum` per kind in the shared envelope
+(`protokoll/src/werkzeug.rs`). The compiler shows every place:
 
-1. **Protokoll**: einen Zweig in `Werkzeugart`. Dazu je einen in `Werkzeuginhalt` (was die
-   Arbeitsfläche zeigt), in `Werkzeugeigen` (eigene Befehle, falls die drei allgemeinen
-   nicht reichen), in `Werkzeuggriff` (was sich ziehen lässt) und in `Werkzeuglage` (die
-   Lage beim Ziehen).
-2. **Dienst** (`dienst/src/werkzeug.rs`): je ein Zweig in `art`, `inhalt` (aus dem
-   `Werkzeugblock` des Kerns), `fuehre_aus` für die eigenen Befehle, `mitzuentfernen` und
-   `ziehe_werkzeug`. Kopf, Zeilen, Ergebnisse mit Werten, Meldungen an Zeilen,
-   Bindungen, Freiheitsgrade und das Lösen nahe der Zeichnung sind gemeinsam. Die
-   Wertquelle (Zeichnung oder eine gespeicherte Frage) ist es auch.
-3. **App** (`app/src/werkzeuge/`): ein Zweig in `eintrag(art)` (Name, Symbol, Fläche,
-   Leiste, Tasten) und in `Sicht` (was das Werkzeug im Fenster behält), dazu ein Modul mit
-   der Arbeitsfläche (Vorbild `app/src/werkzeuge/skizze/`). Der Compiler zeigt den Rest.
+1. **Protocol**: a branch in `Werkzeugart`. Plus one each in `Werkzeuginhalt` (what the
+   workspace shows), in `Werkzeugeigen` (own commands, if the three general ones do not
+   suffice), in `Werkzeuggriff` (what can be dragged) and in `Werkzeuglage` (the position
+   while dragging).
+2. **Service** (`dienst/src/werkzeug.rs`): a branch each in `art`, `inhalt` (from the
+   `Werkzeugblock` of the core), `fuehre_aus` for the own commands, `mitzuentfernen` and
+   `ziehe_werkzeug`. Head, lines, results with values, messages on lines, bindings, degrees of
+   freedom and solving near the drawing are shared. So is the value source (the drawing or a
+   saved question).
+3. **App** (`app/src/werkzeuge/`): a branch in `eintrag(art)` (name, icon, surface, bar, keys)
+   and in `Sicht` (what the tool keeps in the window), plus a module with the workspace
+   (model: `app/src/werkzeuge/skizze/`). The compiler shows the rest.
 
-Der Rahmen (`app/src/werkzeuge/mod.rs`) bringt für alle Werkzeuge mit: Kopf mit Name,
-Bestimmtheit und Wertquelle (Zeichnung, Frage, Punkt), Rückgängig und Wiederholen über den
-Text, die Werkzeugliste, Ergebnisse und Bindungen (Beschreibung vor dem Formelzeichen), den
-Dialog „Maß setzen oder binden“ (`binden.rs`) und die Meldungen des Kerns an den Zeilen.
-Jede Geste ist ein `Werkzeugbefehl` über `aendern::fuehre`.
+The frame (`app/src/werkzeuge/mod.rs`) brings along for all tools: a head with name,
+determinacy and value source (drawing, question, point), undo and redo through the text, the
+tool list, results and bindings (description before the symbol), the dialog "set or bind
+dimension" (`binden.rs`) and the messages of the core on the lines. Every gesture is a
+`Werkzeugbefehl` through `aendern::fuehre`.
 
-## Codeansicht (CodeMirror)
+## Code view (CodeMirror)
 
-Der Editor der Codeansicht ist JavaScript und liegt gebündelt als `app/src/code/codemirror.js`
-im Repo. Bauen braucht deshalb kein Node. Wie man ihn nach einer Änderung neu bündelt, steht
-in [`app/src/code/editor/README.md`](../app/src/code/editor/README.md).
+The editor of the code view is JavaScript and lives bundled as `app/src/code/codemirror.js` in
+the repo, so building needs no Node. How to rebundle it after a change is described in
+[`app/src/code/editor/README.md`](../app/src/code/editor/README.md).

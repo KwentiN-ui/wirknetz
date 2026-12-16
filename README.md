@@ -7,11 +7,6 @@ is complicated enough, so the tool should never get in the way.
 
 ![A question asked of a two-stage gear train model: on the left the question with sliders, in the middle result, checks and the picture of the model with values, on the right the influence of every input on the quantity sought](doku/bilder/01_frage_mit_bild.png)
 
-> [!NOTE]
-> The documentation in `doku/` is currently written in German. The app itself and the error
-> messages of the core are bilingual (German/English), and the text format uses English
-> keywords only.
-
 ## The idea
 
 A **model** consists of **quantities** (force, diameter, stress, ...) and **blocks** that
@@ -148,7 +143,7 @@ The start page lists recently opened folders. Language (German/English), that li
 size and position of the window are stored in `einstellungen.txt` in the configuration
 directory (`~/.config/wirknetz/`, on Windows `%APPDATA%\wirknetz\`).
 
-How to work with the app is described in [doku/bedienung.md](doku/bedienung.md) (German).
+How to work with the app is described in [doku/bedienung.md](doku/bedienung.md).
 
 A bundled standard library (`bibliothek/`: translation, heat conduction, DC circuits, time)
 provides ready-made components, and `modelle/` contains example models.
@@ -168,7 +163,7 @@ wirknetz is a Rust workspace; the desktop app is the only user interface (built 
 | `platte` | The project folder on disk: read, write via a temporary file, watch. |
 | `app` | The desktop app (Dioxus), program `wirknetz`. Calls `dienst` directly. |
 
-More in `doku/` (German):
+More in `doku/`:
 
 - [doku/textformat.md](doku/textformat.md): the text format `.wn`
 - [doku/bedienung.md](doku/bedienung.md): the app
