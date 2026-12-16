@@ -65,12 +65,14 @@ pub enum Handlung {
     Einpassen,
     /// Das gewählte Maß setzen oder an eine Größe binden (Eingabe, Doppelklick).
     Binden,
+    /// Aus der Skizze einen Verlauf über einer Laufgröße machen (Formular).
+    Abgreifen,
 }
 
 impl Handlung {
     /// Ob sie eine Auswahl braucht.
     const fn braucht_auswahl(self) -> bool {
-        !matches!(self, Self::Einpassen)
+        !matches!(self, Self::Einpassen | Self::Abgreifen)
     }
 }
 
@@ -360,6 +362,18 @@ const KNOEPFE: &[Knopf] = &[
         gruppe: false,
     },
     Knopf {
+        wirkung: Taste::Handlung(Handlung::Abgreifen),
+        zeichen: "∿",
+        name: || {
+            t!(
+                "Verlauf abgreifen: Kante, Schnittlänge oder Drehkörper-Größe der Skizze als Größe über einer Laufgröße anlegen",
+                "Take a profile: create the edge, cut length or revolved property of the sketch as a quantity over a domain"
+            )
+        },
+        taste: None,
+        gruppe: true,
+    },
+    Knopf {
         wirkung: Taste::Ergebnisse,
         zeichen: "⊕",
         name: || {
@@ -573,6 +587,7 @@ fn handle(fenster: &Fensterzustand, h: Handlung) -> bool {
     };
     match h {
         Handlung::Einpassen => sicht_aendern(z, |s| s.kamera = None),
+        Handlung::Abgreifen => super::abgreifen::oeffne(fenster),
         Handlung::Binden => {
             let mass = s.gewaehlt.iter().find_map(|t| match *t {
                 Teil::Bedingung(nr) => mass_von(&b, nr),
@@ -666,7 +681,7 @@ pub fn taste(fenster: Fensterzustand, t: Taste) -> bool {
             true
         }
         Taste::Abbrechen => {
-            if super::binden::schliesse(fenster) {
+            if super::binden::schliesse(fenster) || super::abgreifen::schliesse(fenster) {
                 return true;
             }
             let Some(s) = sicht_jetzt(z) else {

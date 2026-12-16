@@ -1,0 +1,575 @@
+//! „Verlauf abgreifen“: aus einer Skizze eine Größe über einer Laufgröße machen (die Kante
+//! oben, die Schnittlänge, bei einem Drehkörper Durchmesser, Fläche oder Flächenmoment).
+//!
+//! Das Werkzeug schreibt nur Modelltext über die vorhandenen Befehle des Dienstes
+//! (`domain …`, `quantity d(z) [mm] = 2*top(Welle, z)`) in EINEM Rückgängig-Schritt. Die
+//! Funktionen und ihre Namen legt der Kern fest (`top`, `bottom`, `cut_y`, `cut_x`,
+//! `revolve_area`, `revolve_inertia`, `revolve_polar`, `min_x` …).
+
+use dioxus::prelude::*;
+use protokoll::{Befehl, Ebenenwahl, Groessenangaben, Laufrolle};
+
+use crate::feld::Eingabefeld;
+use crate::fenster::Fensterzustand;
+
+/// In welcher Richtung die Skizze abgegriffen wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Richtung {
+    /// Senkrechte Schnitte, die Stelle läuft entlang `x`.
+    Senkrecht,
+    /// Waagerechte Schnitte, die Stelle läuft entlang `y`.
+    Waagerecht,
+    /// Die Skizze als Drehkörper um die x-Achse, die Stelle läuft entlang `x`.
+    Dreh,
+}
+
+/// Was an der Stelle abgegriffen wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Was {
+    /// Oberste Kante (`top`).
+    KanteOben,
+    /// Unterste Kante (`bottom`).
+    KanteUnten,
+    /// Länge des Schnitts durch die Fläche.
+    Schnitt,
+    /// Durchmesser des Drehkörpers (`2*top`).
+    Durchmesser,
+    /// Fläche des Drehkörpers.
+    Flaeche,
+    /// Axiales Flächenmoment des Drehkörpers.
+    Axial,
+    /// Polares Flächenmoment des Drehkörpers.
+    Polar,
+}
+
+impl Richtung {
+    /// Alle Richtungen mit Beschriftung.
+    #[must_use]
+    pub fn alle() -> [(Self, &'static str); 3] {
+        [
+            (
+                Self::Senkrecht,
+                t!("senkrecht, entlang x", "vertical cut, along x"),
+            ),
+            (
+                Self::Waagerecht,
+                t!("waagerecht, entlang y", "horizontal cut, along y"),
+            ),
+            (
+                Self::Dreh,
+                t!(
+                    "als Drehkörper um die x-Achse",
+                    "as a body of revolution about x"
+                ),
+            ),
+        ]
+    }
+
+    /// Was in dieser Richtung abgegriffen werden kann; der erste Eintrag ist die Vorgabe.
+    #[must_use]
+    pub const fn optionen(self) -> &'static [Was] {
+        match self {
+            Self::Senkrecht => &[Was::KanteOben, Was::KanteUnten, Was::Schnitt],
+            Self::Waagerecht => &[Was::Schnitt],
+            Self::Dreh => &[Was::Durchmesser, Was::Flaeche, Was::Axial, Was::Polar],
+        }
+    }
+
+    /// Die Achse, entlang der die Stelle läuft.
+    const fn achse(self) -> char {
+        match self {
+            Self::Senkrecht | Self::Dreh => 'x',
+            Self::Waagerecht => 'y',
+        }
+    }
+}
+
+impl Was {
+    /// Beschriftung.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::KanteOben => t!("Kante oben", "upper edge"),
+            Self::KanteUnten => t!("Kante unten", "lower edge"),
+            Self::Schnitt => t!("Schnittlänge", "cut length"),
+            Self::Durchmesser => t!("Durchmesser", "diameter"),
+            Self::Flaeche => t!("Fläche", "area"),
+            Self::Axial => t!("axiales Flächenmoment", "second moment of area"),
+            Self::Polar => t!("polares Flächenmoment", "polar moment of area"),
+        }
+    }
+
+    /// Der Name der Größe, die man meist meint.
+    const fn vorschlag(self) -> &'static str {
+        match self {
+            Self::KanteOben => "y_top",
+            Self::KanteUnten => "y_bottom",
+            Self::Schnitt => "h",
+            Self::Durchmesser => "d",
+            Self::Flaeche => "A",
+            Self::Axial => "I",
+            Self::Polar => "I_p",
+        }
+    }
+
+    /// Die Potenz der Länge in der Einheit.
+    const fn potenz(self) -> u8 {
+        match self {
+            Self::KanteOben | Self::KanteUnten | Self::Schnitt | Self::Durchmesser => 1,
+            Self::Flaeche => 2,
+            Self::Axial | Self::Polar => 4,
+        }
+    }
+
+    /// Die Einheit der neuen Größe aus der Einheit der Skizze (`mm` → `mm^4`).
+    #[must_use]
+    pub fn einheit(self, skizze: &str) -> String {
+        let s = skizze.trim();
+        let einfach = s.chars().all(char::is_alphanumeric);
+        match self.potenz() {
+            1 => s.to_owned(),
+            n if s.is_empty() => format!("1^{n}"),
+            n if einfach => format!("{s}^{n}"),
+            n => format!("({s})^{n}"),
+        }
+    }
+}
+
+/// Alles, was das Formular wählt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wahl {
+    /// Name der Skizze.
+    pub skizze: String,
+    /// Einheit der Skizze (leer: ohne).
+    pub einheit: String,
+    /// Richtung.
+    pub richtung: Richtung,
+    /// Was.
+    pub was: Was,
+    /// Name der Laufgröße.
+    pub lauf: String,
+    /// Ob die Laufgröße neu angelegt wird.
+    pub lauf_neu: bool,
+    /// Ein Skizzenpunkt, ab dem die Stelle zählt.
+    pub bezug: Option<String>,
+    /// Name der neuen Größe.
+    pub name: String,
+    /// Einheit der neuen Größe.
+    pub groesse_einheit: String,
+    /// Beschreibung der neuen Größe (leer: keine).
+    pub beschreibung: String,
+}
+
+impl Wahl {
+    /// Die Formel der neuen Größe (rechte Seite).
+    #[must_use]
+    pub fn formel(&self) -> String {
+        let (s, l) = (&self.skizze, &self.lauf);
+        let bezug = self
+            .bezug
+            .as_ref()
+            .map(|p| format!(", {p}"))
+            .unwrap_or_default();
+        let (f, doppelt) = match (self.richtung, self.was) {
+            (Richtung::Waagerecht, _) => ("cut_x", false),
+            (_, Was::KanteOben) => ("top", false),
+            (_, Was::KanteUnten) => ("bottom", false),
+            (_, Was::Schnitt) => ("cut_y", false),
+            (_, Was::Durchmesser) => ("top", true),
+            (_, Was::Flaeche) => ("revolve_area", false),
+            (_, Was::Axial) => ("revolve_inertia", false),
+            (_, Was::Polar) => ("revolve_polar", false),
+        };
+        let aufruf = format!("{f}({s}, {l}{bezug})");
+        if doppelt {
+            format!("2*{aufruf}")
+        } else {
+            aufruf
+        }
+    }
+
+    /// Die Grenzen einer neuen Laufgröße: die Ausdehnung der Skizze, vom Bezugspunkt an
+    /// gezählt.
+    #[must_use]
+    pub fn grenzen(&self) -> (String, String) {
+        let a = self.richtung.achse();
+        let versatz = self
+            .bezug
+            .as_ref()
+            .map(|p| format!(" - {}.{p}.{a}", self.skizze))
+            .unwrap_or_default();
+        (
+            format!("min_{a}({}){versatz}", self.skizze),
+            format!("max_{a}({}){versatz}", self.skizze),
+        )
+    }
+
+    /// Die Befehle in einem Schritt: die Laufgröße (wenn neu), die Größe, ihre Formel.
+    #[must_use]
+    pub fn befehl(&self) -> Befehl {
+        let mut v = Vec::new();
+        if self.lauf_neu {
+            let (von, bis) = self.grenzen();
+            v.push(Befehl::GroesseAnlegen {
+                angaben: Groessenangaben {
+                    name: self.lauf.clone(),
+                    einheit: self.einheit.clone(),
+                    bereich: String::new(),
+                    beschreibung: String::new(),
+                    anschluss: false,
+                    lauf: Laufrolle::Laufgroesse { von, bis },
+                    menge: None,
+                },
+            });
+        }
+        v.push(Befehl::GroesseAnlegen {
+            angaben: Groessenangaben {
+                name: self.name.clone(),
+                einheit: self.groesse_einheit.clone(),
+                bereich: String::new(),
+                beschreibung: self.beschreibung.trim().to_owned(),
+                anschluss: false,
+                lauf: Laufrolle::Verlauf {
+                    lauf: self.lauf.clone(),
+                },
+                menge: None,
+            },
+        });
+        v.push(Befehl::Groessenformel {
+            name: self.name.clone(),
+            formel: self.formel(),
+        });
+        Befehl::Mehrere(v)
+    }
+}
+
+/// Wählt `neu`; ein unverändert vorgeschlagener Name folgt der Wahl.
+fn waehle(mut was: Signal<Was>, mut name: Signal<String>, neu: Was) {
+    if name.peek().as_str() == was.peek().vorschlag() {
+        name.set(neu.vorschlag().to_owned());
+    }
+    was.set(neu);
+}
+
+/// Ob `name` ein Name ist, den die Datei noch nicht kennt und der sich so schreiben lässt.
+#[must_use]
+pub fn frei(name: &str, groessen: &[String]) -> bool {
+    super::binden::ist_neu(name, groessen)
+}
+
+/// Der Dialog, solange er offen ist. `groessen`: alle Größen der Datei, `laufgroessen`: die mit
+/// Spanne.
+#[component]
+pub fn Abgreifdialog(groessen: Vec<String>, laufgroessen: Vec<String>) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let offen = fenster.werkzeug.offen.read().clone();
+    let Some(o) = offen.filter(|o| o.abgreifen) else {
+        return rsx! {};
+    };
+    let Some(stand) = fenster.werkzeug.geladen() else {
+        return rsx! {};
+    };
+    let punkte: Vec<String> = match &stand.inhalt {
+        protokoll::Werkzeuginhalt::Skizze(b) => b.punkte.iter().map(|p| p.name.clone()).collect(),
+    };
+    rsx! {
+        Formular {
+            datei: o.datei.clone(),
+            skizze: stand.kopf.name.clone(),
+            einheit: stand.kopf.einheit.clone().unwrap_or_default(),
+            punkte,
+            groessen,
+            laufgroessen,
+        }
+    }
+}
+
+/// Öffnet den Dialog.
+pub fn oeffne(fenster: Fensterzustand) {
+    let mut offen = fenster.werkzeug.offen;
+    offen.with_mut(|o| {
+        if let Some(o) = o {
+            o.abgreifen = true;
+            o.binden = None;
+        }
+    });
+}
+
+/// Schließt den Dialog; `true`, wenn er offen war.
+#[must_use = "`false`: Es war nichts offen."]
+pub fn schliesse(fenster: Fensterzustand) -> bool {
+    let mut offen = fenster.werkzeug.offen;
+    let war = offen.peek().as_ref().is_some_and(|o| o.abgreifen);
+    if war {
+        offen.with_mut(|o| {
+            if let Some(o) = o {
+                o.abgreifen = false;
+            }
+        });
+        crate::tasten::fokus_zurueck();
+    }
+    war
+}
+
+#[component]
+fn Formular(
+    datei: protokoll::DateiPfad,
+    skizze: String,
+    einheit: String,
+    punkte: Vec<String>,
+    groessen: Vec<String>,
+    laufgroessen: Vec<String>,
+) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let mut richtung = use_signal(|| Richtung::Senkrecht);
+    let was = use_signal(|| Was::KanteOben);
+    // Eine vorhandene Laufgröße (Index), oder `usize::MAX`: neu anlegen.
+    let mut lauf_wahl = use_signal(|| {
+        if laufgroessen.is_empty() {
+            usize::MAX
+        } else {
+            0
+        }
+    });
+    let lauf_name = use_signal(|| "z".to_owned());
+    let mut bezug = use_signal(String::new);
+    let name = use_signal(|| Was::KanteOben.vorschlag().to_owned());
+    let beschreibung = use_signal(String::new);
+    let wahl = {
+        let neu = lauf_wahl() == usize::MAX;
+        Wahl {
+            skizze: skizze.clone(),
+            einheit: einheit.clone(),
+            richtung: richtung(),
+            was: was(),
+            lauf: if neu {
+                lauf_name().trim().to_owned()
+            } else {
+                laufgroessen.get(lauf_wahl()).cloned().unwrap_or_default()
+            },
+            lauf_neu: neu,
+            bezug: Some(bezug()).filter(|b| !b.is_empty()),
+            name: name().trim().to_owned(),
+            groesse_einheit: was().einheit(&einheit),
+            beschreibung: beschreibung(),
+        }
+    };
+    let lauf_ok = !wahl.lauf_neu || frei(&wahl.lauf, &groessen);
+    let name_ok = frei(&wahl.name, &groessen) && wahl.name != wahl.lauf;
+    let gueltig = lauf_ok && name_ok && !wahl.lauf.is_empty();
+    let vorschau = if gueltig {
+        format!(
+            "quantity {}({}) [{}] = {}",
+            wahl.name,
+            wahl.lauf,
+            wahl.groesse_einheit,
+            wahl.formel()
+        )
+    } else {
+        String::new()
+    };
+    let anlegen = {
+        let wahl = wahl.clone();
+        use_callback(move |()| {
+            if !gueltig {
+                return;
+            }
+            crate::aendern::fuehre(
+                fenster,
+                crate::aendern::Ziel {
+                    datei: datei.clone(),
+                    ebene: Ebenenwahl::Oberste,
+                },
+                wahl.befehl(),
+                t!(
+                    "Verlauf abgegriffen (Strg+Z nimmt alles zurück)",
+                    "Profile taken from the sketch (Ctrl+Z takes it all back)"
+                ),
+            );
+            let _ = schliesse(fenster);
+        })
+    };
+    let optionen = richtung().optionen();
+    rsx! {
+        div { class: "bilddialog werkzeug-binden werkzeug-abgreifen", role: "dialog",
+            h4 { {t!("Verlauf abgreifen", "Take a profile from the sketch")} }
+            label { {t!("Richtung", "Direction")}
+                select {
+                    onchange: move |e: Event<FormData>| {
+                        let i: usize = e.value().parse().unwrap_or(0);
+                        if let Some((r, _)) = Richtung::alle().get(i).copied() {
+                            richtung.set(r);
+                            if let Some(w) = r.optionen().first() {
+                                waehle(was, name, *w);
+                            }
+                        }
+                    },
+                    for (i, (r, text)) in Richtung::alle().into_iter().enumerate() {
+                        option { key: "{i}", value: "{i}", selected: r == richtung(), "{text}" }
+                    }
+                }
+            }
+            label { {t!("Was", "What")}
+                select {
+                    onchange: move |e: Event<FormData>| {
+                        let i: usize = e.value().parse().unwrap_or(0);
+                        if let Some(w) = optionen.get(i) {
+                            waehle(was, name, *w);
+                        }
+                    },
+                    for (i, w) in optionen.iter().enumerate() {
+                        option { key: "{i}", value: "{i}", selected: *w == was(), "{w.name()}" }
+                    }
+                }
+            }
+            label { {t!("Laufgröße", "Domain")}
+                select {
+                    onchange: move |e: Event<FormData>| {
+                        lauf_wahl.set(e.value().parse().unwrap_or(usize::MAX));
+                    },
+                    for (i, l) in laufgroessen.iter().enumerate() {
+                        option { key: "{i}", value: "{i}", selected: lauf_wahl() == i, "{l}" }
+                    }
+                    option { value: "neu", selected: lauf_wahl() == usize::MAX,
+                        {t!("neu anlegen …", "create new …")} }
+                }
+            }
+            if wahl.lauf_neu {
+                label { {t!("Name der neuen Laufgröße", "Name of the new domain")}
+                    Eingabefeld { wert: lauf_name, platzhalter: "z" }
+                }
+                p { class: "leise",
+                    {t!("Grenzen:", "Bounds:")} " "
+                    {wahl.grenzen().0} " … " {wahl.grenzen().1}
+                }
+            }
+            if !punkte.is_empty() {
+                label { {t!("Stelle zählt ab Punkt", "Position counts from point")}
+                    select {
+                        onchange: move |e: Event<FormData>| bezug.set(e.value()),
+                        option { value: "", selected: bezug().is_empty(),
+                            {t!("Ursprung der Skizze", "sketch origin")} }
+                        for p in punkte.iter() {
+                            option { key: "{p}", value: "{p}", selected: bezug() == *p, "{p}" }
+                        }
+                    }
+                }
+            }
+            label { {t!("Name der neuen Größe", "Name of the new quantity")}
+                Eingabefeld { wert: name, platzhalter: "d" }
+            }
+            label { {t!("Beschreibung", "Description")}
+                Eingabefeld { wert: beschreibung,
+                    platzhalter: t!("z. B. Durchmesser der Welle", "e.g. shaft diameter"),
+                    onkeydown: move |e: KeyboardEvent| {
+                        if e.key() == Key::Enter {
+                            e.prevent_default();
+                            anlegen.call(());
+                        }
+                    },
+                }
+            }
+            if !vorschau.is_empty() {
+                p { class: "leise", code { "{vorschau}" } }
+            } else if !name_ok || !lauf_ok {
+                p { class: "meldung fehler",
+                    {t!("Der Name ist vergeben oder kein Name.", "The name is taken or not a name.")}
+                }
+            }
+            div { class: "knoepfe",
+                button { r#type: "button", class: "haupt", disabled: !gueltig,
+                    onclick: move |_| anlegen.call(()),
+                    {t!("Anlegen", "Create")}
+                }
+                button { r#type: "button", onclick: move |_| { let _ = schliesse(fenster); },
+                    {t!("Abbrechen (Esc)", "Cancel (Esc)")}
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wahl(richtung: Richtung, was: Was) -> Wahl {
+        Wahl {
+            skizze: "Welle".into(),
+            einheit: "mm".into(),
+            richtung,
+            was,
+            lauf: "z".into(),
+            lauf_neu: true,
+            bezug: None,
+            name: "d".into(),
+            groesse_einheit: was.einheit("mm"),
+            beschreibung: String::new(),
+        }
+    }
+
+    #[test]
+    fn formeln_der_funktionen() {
+        assert_eq!(
+            wahl(Richtung::Dreh, Was::Durchmesser).formel(),
+            "2*top(Welle, z)"
+        );
+        assert_eq!(
+            wahl(Richtung::Senkrecht, Was::KanteUnten).formel(),
+            "bottom(Welle, z)"
+        );
+        assert_eq!(
+            wahl(Richtung::Senkrecht, Was::Schnitt).formel(),
+            "cut_y(Welle, z)"
+        );
+        assert_eq!(
+            wahl(Richtung::Waagerecht, Was::Schnitt).formel(),
+            "cut_x(Welle, z)"
+        );
+        assert_eq!(
+            wahl(Richtung::Dreh, Was::Axial).formel(),
+            "revolve_inertia(Welle, z)"
+        );
+    }
+
+    #[test]
+    fn bezugspunkt_und_grenzen() {
+        let mut w = wahl(Richtung::Dreh, Was::Polar);
+        assert_eq!(w.grenzen(), ("min_x(Welle)".into(), "max_x(Welle)".into()));
+        w.bezug = Some("A".into());
+        assert_eq!(w.formel(), "revolve_polar(Welle, z, A)");
+        assert_eq!(
+            w.grenzen(),
+            (
+                "min_x(Welle) - Welle.A.x".into(),
+                "max_x(Welle) - Welle.A.x".into()
+            )
+        );
+        let h = wahl(Richtung::Waagerecht, Was::Schnitt);
+        assert_eq!(h.grenzen().1, "max_y(Welle)");
+    }
+
+    #[test]
+    fn einheiten_folgen_der_funktion() {
+        assert_eq!(Was::Durchmesser.einheit("mm"), "mm");
+        assert_eq!(Was::Flaeche.einheit("mm"), "mm^2");
+        assert_eq!(Was::Axial.einheit("mm"), "mm^4");
+    }
+
+    #[test]
+    fn befehl_legt_laufgroesse_groesse_und_formel_an() {
+        let Befehl::Mehrere(v) = wahl(Richtung::Dreh, Was::Durchmesser).befehl() else {
+            panic!("ein Schritt aus mehreren Befehlen");
+        };
+        assert_eq!(v.len(), 3);
+        assert!(
+            matches!(&v[2], Befehl::Groessenformel { formel, .. } if formel == "2*top(Welle, z)")
+        );
+        let mut vorhanden = wahl(Richtung::Dreh, Was::Durchmesser);
+        vorhanden.lauf_neu = false;
+        let Befehl::Mehrere(v) = vorhanden.befehl() else {
+            panic!()
+        };
+        assert_eq!(v.len(), 2);
+    }
+}
