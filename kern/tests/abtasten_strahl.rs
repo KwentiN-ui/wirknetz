@@ -182,4 +182,6 @@ fn meldungen_in_worten() {
     assert!(args.contains("ray"), "{args}");
     let skizze = werte(RECHTECK, "ray(Gibtsnicht, M, 30[deg])").unwrap_err();
     assert!(skizze.contains("Gibtsnicht"), "{skizze}");
+    // Der Name der Abtastung in der Meldung nennt den Punkt vor dem Winkel.
+    assert!(einheit.contains("ray(R, M, 30"), "{einheit}");
 }

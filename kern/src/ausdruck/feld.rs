@@ -454,11 +454,19 @@ pub(super) fn schreibe<'a, E: Ebene>(
             bezug,
         } => {
             write!(f, "{}({skizze}", art.name())?;
+            // `ray(S, P, phi)`: erst der Punkt, dann der Winkel.
+            if *art == Abtastart::Ray
+                && let Some(bezug) = bezug
+            {
+                write!(f, ", {bezug}")?;
+            }
             if let Some(stelle) = stelle {
                 write!(f, ", ")?;
                 teil(f, stelle)?;
             }
-            if let Some(bezug) = bezug {
+            if *art != Abtastart::Ray
+                && let Some(bezug) = bezug
+            {
                 write!(f, ", {bezug}")?;
             }
             write!(f, ")")
