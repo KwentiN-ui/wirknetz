@@ -787,6 +787,7 @@ fn Skizzenflaeche() -> Element {
                 Some(match achse {
                     protokoll::Skizzenachse::X => p[0],
                     protokoll::Skizzenachse::Y => p[1],
+                    protokoll::Skizzenachse::Winkel => 0.0,
                 })
             });
             protokoll::Skizzenabtastung {
@@ -794,7 +795,9 @@ fn Skizzenflaeche() -> Element {
                 achse,
                 bezug,
                 nullpunkt: nullpunkt.or(Some(0.0)),
-                spanne: None,
+                // Ein Winkelbogen zeigt in der Vorschau den vollen Umlauf.
+                spanne: (achse == protokoll::Skizzenachse::Winkel)
+                    .then_some((0.0, std::f64::consts::TAU)),
                 funktionen: vec![t!("Vorschau", "preview").to_owned()],
             }
         });

@@ -26,6 +26,8 @@ pub enum Richtung {
     Waagerecht,
     /// Die Skizze als Drehkörper um die x-Achse, die Stelle läuft entlang `x`.
     Dreh,
+    /// Strahlen um einen Punkt: Die Stelle ist der Winkel (`ray`).
+    Um,
 }
 
 /// Was an der Stelle abgegriffen wird.
@@ -41,6 +43,8 @@ pub enum Was {
     Durchmesser,
     /// Fläche des Drehkörpers.
     Flaeche,
+    /// Abstand vom Punkt zur Kontur unter dem Winkel (`ray`).
+    Abstand,
     /// Axiales Flächenmoment des Drehkörpers.
     Axial,
     /// Polares Flächenmoment des Drehkörpers.
@@ -50,7 +54,7 @@ pub enum Was {
 impl Richtung {
     /// Alle Richtungen mit Beschriftung.
     #[must_use]
-    pub fn alle() -> [(Self, &'static str); 3] {
+    pub fn alle() -> [(Self, &'static str); 4] {
         [
             (
                 Self::Senkrecht,
@@ -67,6 +71,13 @@ impl Richtung {
                     "as a body of revolution about x"
                 ),
             ),
+            (
+                Self::Um,
+                t!(
+                    "Strahlen um einen Punkt (Winkel)",
+                    "rays about a point (angle)"
+                ),
+            ),
         ]
     }
 
@@ -77,6 +88,7 @@ impl Richtung {
             Self::Senkrecht => &[Was::KanteOben, Was::KanteUnten, Was::Schnitt],
             Self::Waagerecht => &[Was::Schnitt],
             Self::Dreh => &[Was::Durchmesser, Was::Flaeche, Was::Axial, Was::Polar],
+            Self::Um => &[Was::Abstand],
         }
     }
 
@@ -85,6 +97,7 @@ impl Richtung {
         match self {
             Self::Senkrecht | Self::Dreh => 'x',
             Self::Waagerecht => 'y',
+            Self::Um => 'w',
         }
     }
 }
@@ -98,6 +111,7 @@ impl Was {
             Self::KanteUnten => t!("Kante unten", "lower edge"),
             Self::Schnitt => t!("Schnittlänge", "cut length"),
             Self::Durchmesser => t!("Durchmesser", "diameter"),
+            Self::Abstand => t!("Abstand zur Kontur", "distance to the contour"),
             Self::Flaeche => t!("Fläche", "area"),
             Self::Axial => t!("axiales Flächenmoment", "second moment of area"),
             Self::Polar => t!("polares Flächenmoment", "polar moment of area"),
@@ -111,6 +125,7 @@ impl Was {
             Self::KanteUnten => "y_bottom",
             Self::Schnitt => "h",
             Self::Durchmesser => "d",
+            Self::Abstand => "r",
             Self::Flaeche => "A",
             Self::Axial => "I",
             Self::Polar => "I_p",
@@ -120,7 +135,11 @@ impl Was {
     /// Die Potenz der Länge in der Einheit.
     const fn potenz(self) -> u8 {
         match self {
-            Self::KanteOben | Self::KanteUnten | Self::Schnitt | Self::Durchmesser => 1,
+            Self::KanteOben
+            | Self::KanteUnten
+            | Self::Schnitt
+            | Self::Durchmesser
+            | Self::Abstand => 1,
             Self::Flaeche => 2,
             Self::Axial | Self::Polar => 4,
         }
@@ -175,12 +194,18 @@ impl Wahl {
             .as_ref()
             .map(|p| format!(", {p}"))
             .unwrap_or_default();
+        if self.richtung == Richtung::Um {
+            // Der Punkt, von dem die Strahlen ausgehen, steht vor dem Winkel.
+            let p = self.bezug.clone().unwrap_or_default();
+            return format!("ray({s}, {p}, {l})");
+        }
         let (f, doppelt) = match (self.richtung, self.was) {
             (Richtung::Waagerecht, _) => ("cut_x", false),
             (_, Was::KanteOben) => ("top", false),
             (_, Was::KanteUnten) => ("bottom", false),
             (_, Was::Schnitt) => ("cut_y", false),
             (_, Was::Durchmesser) => ("top", true),
+            (_, Was::Abstand) => ("ray", false),
             (_, Was::Flaeche) => ("revolve_area", false),
             (_, Was::Axial) => ("revolve_inertia", false),
             (_, Was::Polar) => ("revolve_polar", false),
@@ -203,6 +228,9 @@ impl Wahl {
     /// Die Formel der Länge: Ende der Skizze, vom Bezugspunkt an gezählt.
     #[must_use]
     pub fn ende_formel(&self) -> String {
+        if self.richtung == Richtung::Um {
+            return "2*pi".to_owned();
+        }
         let a = self.richtung.achse();
         let versatz = self
             .bezug
@@ -215,6 +243,9 @@ impl Wahl {
     /// Die Grenzen einer neuen Laufgröße: von 0 bis zur Länge der Skizze.
     #[must_use]
     pub fn grenzen(&self) -> (String, String) {
+        if self.richtung == Richtung::Um {
+            return ("0".to_owned(), "2*pi".to_owned());
+        }
         ("0".to_owned(), self.ende_name())
     }
 
@@ -222,7 +253,21 @@ impl Wahl {
     #[must_use]
     pub fn befehl(&self) -> Befehl {
         let mut v = Vec::new();
-        if self.lauf_neu {
+        if self.lauf_neu && self.richtung == Richtung::Um {
+            // Ein Winkel um den Punkt: Umlauf von 0 bis 2π im Bogenmaß, ohne Hilfsgröße.
+            let (von, bis) = self.grenzen();
+            v.push(Befehl::GroesseAnlegen {
+                angaben: Groessenangaben {
+                    name: self.lauf.clone(),
+                    einheit: "rad".to_owned(),
+                    bereich: String::new(),
+                    beschreibung: String::new(),
+                    anschluss: false,
+                    lauf: Laufrolle::Laufgroesse { von, bis },
+                    menge: None,
+                },
+            });
+        } else if self.lauf_neu {
             let (von, bis) = self.grenzen();
             let ende = |lauf| Groessenangaben {
                 name: self.ende_name(),
@@ -360,7 +405,7 @@ fn Formular(
         Some(w) => w.filter(|i| *i < laufgroessen.len()),
         None => (!laufgroessen.is_empty()).then_some(0),
     };
-    let lauf_name = use_signal(|| "z".to_owned());
+    let mut lauf_name = use_signal(|| "z".to_owned());
     let mut bezug = use_signal(String::new);
     let name = use_signal(|| Was::KanteOben.vorschlag().to_owned());
     let beschreibung = use_signal(String::new);
@@ -379,16 +424,25 @@ fn Formular(
                     .unwrap_or_default()
             },
             lauf_neu: neu,
-            bezug: Some(bezug()).filter(|b| !b.is_empty()),
+            // Strahlen brauchen einen Punkt: ohne Wahl der erste der Skizze.
+            bezug: Some(bezug()).filter(|b| !b.is_empty()).or_else(|| {
+                (richtung() == Richtung::Um)
+                    .then(|| punkte.first().cloned())
+                    .flatten()
+            }),
             name: name().trim().to_owned(),
             groesse_einheit: was().einheit(&einheit),
             beschreibung: beschreibung(),
         }
     };
-    let lauf_ok =
-        !wahl.lauf_neu || (frei(&wahl.lauf, &groessen) && frei(&wahl.ende_name(), &groessen));
+    let lauf_ok = !wahl.lauf_neu
+        || (frei(&wahl.lauf, &groessen)
+            && (wahl.richtung == Richtung::Um || frei(&wahl.ende_name(), &groessen)));
     let name_ok = frei(&wahl.name, &groessen) && wahl.name != wahl.lauf;
-    let gueltig = lauf_ok && name_ok && !wahl.lauf.is_empty();
+    let gueltig = lauf_ok
+        && name_ok
+        && !wahl.lauf.is_empty()
+        && (wahl.richtung != Richtung::Um || wahl.bezug.is_some());
     let vorschau = if gueltig {
         format!(
             "quantity {}({}) [{}] = {}",
@@ -425,19 +479,20 @@ fn Formular(
     {
         let (lauf, achse, bezug) = (
             wahl.lauf.clone(),
-            if wahl.richtung.achse() == 'y' {
-                protokoll::Skizzenachse::Y
-            } else {
-                protokoll::Skizzenachse::X
+            match wahl.richtung.achse() {
+                'y' => protokoll::Skizzenachse::Y,
+                'w' => protokoll::Skizzenachse::Winkel,
+                _ => protokoll::Skizzenachse::X,
             },
             wahl.bezug.clone(),
         );
-        use_effect(move || {
-            let neu = Some((lauf.clone(), achse, bezug.clone()));
+        // Folgt den Wahlen (ein `use_effect` allein behielte die der ersten Zeichnung).
+        use_effect(use_reactive!(|(lauf, achse, bezug)| {
+            let neu = Some((lauf, achse, bezug));
             if *VORSCHAU.peek() != neu {
                 *VORSCHAU.write() = neu;
             }
-        });
+        }));
     }
     use_drop(|| *VORSCHAU.write() = None);
     let optionen = richtung().optionen();
@@ -450,6 +505,11 @@ fn Formular(
                         let i: usize = e.value().parse().unwrap_or(0);
                         if let Some((r, _)) = Richtung::alle().get(i).copied() {
                             richtung.set(r);
+                            // Ein Winkel heißt gewöhnlich phi, eine Länge z.
+                            let vorgabe = |n: &str| matches!(n, "z" | "phi");
+                            if vorgabe(lauf_name.peek().as_str()) {
+                                lauf_name.set(if r == Richtung::Um { "phi" } else { "z" }.to_owned());
+                            }
                             if let Some(w) = r.optionen().first() {
                                 waehle(was, name, *w);
                             }
@@ -491,17 +551,34 @@ fn Formular(
                 }
                 p { class: "leise",
                     {t!("Grenzen:", "Bounds:")} " "
-                    {wahl.grenzen().0} " … " {wahl.grenzen().1} " = " {wahl.ende_formel()}
+                    {wahl.grenzen().0} " … " {wahl.grenzen().1}
+                    if wahl.richtung != Richtung::Um {
+                        " = " {wahl.ende_formel()}
+                    } else {
+                        " [rad]"
+                    }
                 }
             }
             if !punkte.is_empty() {
-                label { {t!("Stelle zählt ab Punkt", "Position counts from point")}
+                label {
+                    if richtung() == Richtung::Um {
+                        {t!("Strahlen gehen von Punkt", "Rays start at point")}
+                    } else {
+                        {t!("Stelle zählt ab Punkt", "Position counts from point")}
+                    }
                     select {
                         onchange: move |e: Event<FormData>| bezug.set(e.value()),
-                        option { value: "", selected: bezug().is_empty(),
-                            {t!("Ursprung der Skizze", "sketch origin")} }
+                        if richtung() != Richtung::Um {
+                            option { value: "", selected: bezug().is_empty(),
+                                {t!("Ursprung der Skizze", "sketch origin")} }
+                        }
                         for p in punkte.iter() {
-                            option { key: "{p}", value: "{p}", selected: bezug() == *p, "{p}" }
+                            option {
+                                key: "{p}",
+                                value: "{p}",
+                                selected: wahl.bezug.as_deref() == Some(p.as_str()),
+                                "{p}"
+                            }
                         }
                     }
                 }
@@ -585,6 +662,21 @@ mod tests {
             wahl(Richtung::Dreh, Was::Axial).formel(),
             "revolve_inertia(Welle, z)"
         );
+    }
+
+    #[test]
+    fn strahlen_um_einen_punkt() {
+        let mut w = wahl(Richtung::Um, Was::Abstand);
+        w.bezug = Some("M".into());
+        w.lauf = "phi".into();
+        assert_eq!(w.formel(), "ray(Welle, M, phi)");
+        assert_eq!(w.grenzen(), ("0".into(), "2*pi".into()));
+        let Befehl::Mehrere(v) = w.befehl() else {
+            panic!("ein Schritt aus mehreren Befehlen");
+        };
+        // Laufgröße (Bogenmaß, ohne Hilfsgröße), Größe, Formel.
+        assert_eq!(v.len(), 3);
+        assert!(matches!(&v[0], Befehl::GroesseAnlegen { angaben } if angaben.einheit == "rad"));
     }
 
     #[test]

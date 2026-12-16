@@ -29,6 +29,8 @@ pub const SCHEMA: f64 = 66.0;
 const ACHSE: f64 = 40.0;
 /// Höhe des Streifens mit der Skizze über den Kurven.
 pub const SKIZZE: f64 = 84.0;
+/// Höhe des Streifens mit einer Skizze um einen Punkt (Winkel als Laufgröße).
+pub const SKIZZE_POLAR: f64 = 170.0;
 /// Höhe des eingeklappten Skizzenstreifens (nur die Kopfzeile).
 pub const SKIZZE_ZU: f64 = 18.0;
 /// Schmalste Breite des Bilds.
@@ -379,6 +381,8 @@ pub struct Streifen {
 /// Was das Fadenkreuz an einer Stelle zeigt.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kreuz {
+    /// Die Stelle auf der Achse der Laufgröße.
+    pub x: f64,
     /// Lage in Pixeln.
     pub px: f64,
     /// Die Stelle in Worten.
@@ -439,6 +443,67 @@ pub struct Skizzenstreifen {
     pub stellen: Vec<f64>,
     /// Ob eingeklappt.
     pub zu: bool,
+    /// Bei einem Winkel als Laufgröße: die unverzerrte Skizze mit dem Punkt und dem Strahl
+    /// des Fadenkreuzes.
+    pub polar: Option<Polar>,
+}
+
+/// Die Skizze um einen Punkt im Streifen: Maßstab und Lage, damit das Fadenkreuz den Strahl
+/// zeichnen kann.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Polar {
+    /// Die Linienzüge der Kontur in Koordinaten der Skizze.
+    umriss: Vec<Vec<[f64; 2]>>,
+    /// Der Punkt, von dem die Strahlen ausgehen, in Koordinaten der Skizze.
+    mitte: [f64; 2],
+    /// Pixel je Einheit der Skizze.
+    massstab: f64,
+    /// Pixel der Skizzenkoordinaten (0, 0).
+    ursprung: (f64, f64),
+}
+
+impl Polar {
+    /// Der Punkt in Pixeln.
+    #[must_use]
+    pub fn mitte_px(&self) -> (f64, f64) {
+        self.zum_schirm(self.mitte)
+    }
+
+    fn zum_schirm(&self, p: [f64; 2]) -> (f64, f64) {
+        (
+            self.ursprung.0 + p[0] * self.massstab,
+            self.ursprung.1 - p[1] * self.massstab,
+        )
+    }
+
+    /// Das Ende des Strahls unter dem Winkel `phi` (Bogenmaß, gegen den Uhrzeiger ab der
+    /// x-Achse) in Pixeln und seine Länge in Einheiten der Skizze: der fernste Schnitt mit der
+    /// Kontur, wie `ray` ihn rechnet. `None`, wenn der Strahl nichts trifft.
+    #[must_use]
+    pub fn strahl(&self, phi: f64) -> Option<((f64, f64), f64)> {
+        let (dx, dy) = (phi.cos(), phi.sin());
+        let [mx, my] = self.mitte;
+        let mut weit: Option<f64> = None;
+        for zug in &self.umriss {
+            for paar in zug.windows(2) {
+                let [a, b] = paar else { continue };
+                let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+                let nenner = dx * ey - dy * ex;
+                if nenner.abs() < 1e-14 {
+                    continue;
+                }
+                // mitte + t·d = a + u·e
+                let (qx, qy) = (a[0] - mx, a[1] - my);
+                let t = (qx * ey - qy * ex) / nenner;
+                let u = (qx * dy - qy * dx) / nenner;
+                if t > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&u) {
+                    weit = Some(weit.map_or(t, |w| w.max(t)));
+                }
+            }
+        }
+        let t = weit?;
+        Some((self.zum_schirm([mx + t * dx, my + t * dy]), t))
+    }
 }
 
 /// Was das Fadenkreuz von einem Streifen braucht.
@@ -498,6 +563,7 @@ impl Laufszene {
             })
             .collect();
         Kreuz {
+            x,
             px: self.px(x),
             stelle: format!("{} = {}", self.lauf, mit_einheit(x, &self.lauf_einheit, 4)),
             werte,
@@ -729,6 +795,10 @@ fn erklaerung(
 }
 
 /// Die Skizzen über den Kurven, untereinander zwischen Bedingungen und Kurven.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Pfade, Punkte und Stellen der Reihe nach"
+)]
 fn skizzenstreifen(
     bild: &Laufbild,
     v: &Verzeichnis,
@@ -747,7 +817,13 @@ fn skizzenstreifen(
         .iter()
         .map(|k| {
             let oben = unten;
-            let hoehe = if zu { SKIZZE_ZU } else { SKIZZE };
+            let hoehe = if zu {
+                SKIZZE_ZU
+            } else if k.polar.is_some() {
+                SKIZZE_POLAR
+            } else {
+                SKIZZE
+            };
             unten += hoehe + LUECKE;
             let titel = match &k.bezug {
                 Some(b) => format!("{} ({} {b})", k.name, t!("ab", "from")),
@@ -765,7 +841,11 @@ fn skizzenstreifen(
                     punkte: Vec::new(),
                     stellen: Vec::new(),
                     zu,
+                    polar: None,
                 };
+            }
+            if let Some(mitte) = k.polar {
+                return polarstreifen(k, mitte, titel, oben, hoehe, breite);
             }
             let ys = || k.umriss.iter().flatten().map(|p| p[1]);
             let (y0, y1) = ys().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| {
@@ -826,9 +906,88 @@ fn skizzenstreifen(
                 punkte,
                 stellen,
                 zu,
+                polar: None,
             }
         })
         .collect()
+}
+
+/// Der Streifen einer Skizze um einen Punkt: die Kontur unverzerrt am linken Rand, so groß,
+/// wie die Höhe erlaubt.
+fn polarstreifen(
+    k: &protokoll::Laufskizze,
+    mitte: [f64; 2],
+    titel: String,
+    oben: f64,
+    hoehe: f64,
+    breite: f64,
+) -> Skizzenstreifen {
+    let punkte = || k.umriss.iter().flatten().copied().chain([mitte]);
+    let (x0, x1, y0, y1) = punkte().fold(
+        (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ),
+        |(a, b, c, d), p| (a.min(p[0]), b.max(p[0]), c.min(p[1]), d.max(p[1])),
+    );
+    let rand = 10.0;
+    let platz_b = (breite - LINKS - RECHTS - 2.0 * rand)
+        .max(40.0)
+        .min(hoehe * 1.8);
+    let platz_h = hoehe - 2.0 * rand;
+    let massstab = (platz_b / (x1 - x0).max(f64::MIN_POSITIVE))
+        .min(platz_h / (y1 - y0).max(f64::MIN_POSITIVE));
+    // Die Skizze liegt mittig im Platz am linken Rand des Streifens.
+    let cx = LINKS + rand + platz_b / 2.0;
+    let cy = oben + hoehe / 2.0;
+    let polar = Polar {
+        umriss: k.umriss.clone(),
+        mitte,
+        massstab,
+        ursprung: (
+            cx - f64::midpoint(x0, x1) * massstab,
+            cy + f64::midpoint(y0, y1) * massstab,
+        ),
+    };
+    let mut pfad = String::new();
+    for zug in &k.umriss {
+        for (i, p) in zug.iter().enumerate() {
+            let (px, py) = polar.zum_schirm(*p);
+            let _ = write!(pfad, "{}{px:.1} {py:.1}", if i == 0 { "M" } else { "L" });
+        }
+    }
+    let mut flaeche = String::new();
+    for kette in verkette(&k.umriss) {
+        if kette.len() > 2 && kette.first() == kette.last() {
+            for (i, p) in kette.iter().enumerate() {
+                let (px, py) = polar.zum_schirm(*p);
+                let _ = write!(flaeche, "{}{px:.1} {py:.1}", if i == 0 { "M" } else { "L" });
+            }
+            flaeche.push('Z');
+        }
+    }
+    Skizzenstreifen {
+        titel,
+        skizze: k.name.clone(),
+        erklaerung: format!(
+            "{} {}",
+            k.funktionen.join(", "),
+            t!(
+                "tastet die Skizze unter dem Winkel um den markierten Punkt ab; der Strahl zeigt die Stelle des Fadenkreuzes.",
+                "samples the sketch at the angle about the marked point; the ray shows the position of the crosshair."
+            )
+        ),
+        oben,
+        hoehe,
+        pfad,
+        flaeche,
+        punkte: Vec::new(),
+        stellen: Vec::new(),
+        zu: false,
+        polar: Some(polar),
+    }
 }
 
 /// Die Bedingungen an Stellen, nach Stelle gruppiert, Text zur Mitte hin.
@@ -1268,6 +1427,27 @@ mod tests {
             skizzen: Vec::new(),
             x,
         }
+    }
+
+    #[test]
+    fn strahl_trifft_die_aeusserste_kontur() {
+        // Quadrat 40 × 40 um den Ursprung, innen ein Loch 10 × 10.
+        let quadrat = |h: f64| vec![[-h, -h], [h, -h], [h, h], [-h, h], [-h, -h]];
+        let p = Polar {
+            umriss: vec![quadrat(20.0), quadrat(5.0)],
+            mitte: [0.0, 0.0],
+            massstab: 2.0,
+            ursprung: (100.0, 100.0),
+        };
+        let (ende, laenge) = p.strahl(0.0).unwrap();
+        assert!((laenge - 20.0).abs() < 1e-9, "{laenge}");
+        // Pixel: 100 + 20·2 nach rechts, y bleibt.
+        assert!((ende.0 - 140.0).abs() < 1e-9 && (ende.1 - 100.0).abs() < 1e-9);
+        let (_, diagonal) = p.strahl(std::f64::consts::FRAC_PI_4).unwrap();
+        assert!((diagonal - 20.0 * 2f64.sqrt()).abs() < 1e-9, "{diagonal}");
+        // Gegen den Uhrzeiger: 90° geht nach oben, auf dem Schirm kleineres y.
+        let (oben, _) = p.strahl(std::f64::consts::FRAC_PI_2).unwrap();
+        assert!(oben.1 < 100.0);
     }
 
     #[test]

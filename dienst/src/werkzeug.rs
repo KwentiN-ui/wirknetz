@@ -715,8 +715,7 @@ fn abtastungen(
         let achse = match a.achse() {
             Achse::X => Skizzenachse::X,
             Achse::Y => Skizzenachse::Y,
-            // Das Lineal um einen Punkt (`ray`) zeigt der Sketcher in einem späteren Teil.
-            Achse::Winkel => continue,
+            Achse::Winkel => Skizzenachse::Winkel,
         };
         let bezug = a.bezugspunkt().map(str::to_owned);
         // Der Bezugspunkt in der Achse der Zeichnung.
@@ -730,6 +729,8 @@ fn abtastungen(
                 .map(|l| match achse {
                     Skizzenachse::X => l[0],
                     Skizzenachse::Y => l[1],
+                    // Der Winkel zählt um den Punkt: Der Punkt selbst ist der Mittelpunkt.
+                    Skizzenachse::Winkel => 0.0,
                 }),
         };
         // Die Grenzen der Laufgröße (SI) in die Einheit der Skizze.
@@ -742,12 +743,22 @@ fn abtastungen(
                 let si = |e: &wirknetz_kern::Ausdruck| {
                     e.wert(&|g| belegung.wert(g)).filter(|v| v.is_finite())
                 };
-                let um = |v: f64| einheit.as_ref().map_or(v, |e| e.aus_si(v));
+                // Ein Winkel bleibt im Bogenmaß.
+                let um = |v: f64| match achse {
+                    Skizzenachse::Winkel => v,
+                    _ => einheit.as_ref().map_or(v, |e| e.aus_si(v)),
+                };
                 Some((si(s.von())?, si(s.bis())?)).map(|(v, b)| (um(v), um(b)))
             })
             .zip(versatz)
-            .map(|((v, b), o)| (o + v, o + b));
-        let nullpunkt = versatz;
+            .map(|((v, b), o)| match achse {
+                Skizzenachse::Winkel => (v, b),
+                _ => (o + v, o + b),
+            });
+        let nullpunkt = match achse {
+            Skizzenachse::Winkel => None,
+            _ => versatz,
+        };
         let funktion = a.funktion().name().to_owned();
         if let Some(e) = aus
             .iter_mut()

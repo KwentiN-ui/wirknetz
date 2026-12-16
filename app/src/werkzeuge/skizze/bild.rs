@@ -568,6 +568,18 @@ pub(crate) fn entwurf(
     }
 }
 
+/// Ein Lineal: Name, Tooltip, Anfang, Ende, Nullpunkt, Platz, Achse, Mittelpunkt (Winkel).
+type Lineal = (
+    String,
+    String,
+    f64,
+    f64,
+    f64,
+    f64,
+    protokoll::Skizzenachse,
+    Option<Skizzenlage>,
+);
+
 /// Die Lineale der Laufgrößen, die die Skizze abtasten (`top(S, z)`): je eines am Rand der
 /// Fläche entlang der Achse, mit Anfang, Ende und Name; die Kontur außerhalb der Spanne ist
 /// blass. Mehrere Laufgrößen stehen untereinander (x) oder nebeneinander (y).
@@ -582,12 +594,18 @@ pub(crate) fn lineale(
 ) -> Element {
     use protokoll::Skizzenachse as A;
     let alle: Vec<&protokoll::Skizzenabtastung> = b.abtastungen.iter().chain(vorschau).collect();
-    let eintraege: Vec<(String, String, f64, f64, f64, f64, A)> = alle
+    // Der Mittelpunkt eines Winkelbogens in Koordinaten der Skizze.
+    let mitte = |a: &protokoll::Skizzenabtastung| -> Option<Skizzenlage> {
+        let n = a.bezug.as_ref()?;
+        let i = b.punkte.iter().position(|p| &p.name == n)?;
+        l.get(i).copied()
+    };
+    let eintraege: Vec<Lineal> = alle
         .into_iter()
         .enumerate()
         .map(|(i, a)| {
             let koord = |p: &Skizzenlage| match a.achse {
-                A::X => p[0],
+                A::X | A::Winkel => p[0],
                 A::Y => p[1],
             };
             // Ohne gebildete Grenzen: die Ausdehnung der Skizze.
@@ -603,7 +621,7 @@ pub(crate) fn lineale(
             let tipp = a.funktionen.join(", ");
             #[expect(clippy::cast_precision_loss, reason = "wenige Lineale")]
             let platz = 16.0 + 24.0 * i as f64;
-            (name, tipp, von, bis, null, platz, a.achse)
+            (name, tipp, von, bis, null, platz, a.achse, mitte(a))
         })
         .collect();
     if eintraege.is_empty() {
@@ -616,9 +634,10 @@ pub(crate) fn lineale(
     };
     rsx! {
         g { class: "skizze-lineale",
-            for (i, (name, tipp, von, bis, null, platz, achse)) in eintraege.into_iter().enumerate() {
+            for (i, (name, tipp, von, bis, null, platz, achse, mitte)) in eintraege.into_iter().enumerate() {
                 {
                     let (a, e, n) = match achse {
+                        A::Winkel => (0.0, 0.0, 0.0),
                         A::X => (
                             geometrie::zum_schirm(k, [von, 0.0]).x,
                             geometrie::zum_schirm(k, [bis, 0.0]).x,
@@ -630,15 +649,24 @@ pub(crate) fn lineale(
                             geometrie::zum_schirm(k, [0.0, null]).y,
                         ),
                     };
-                    let beschriftung = format!(
-                        "{name} = {} … {}{einheit}",
-                        crate::format::zahl(von - null),
-                        crate::format::zahl(bis - null)
-                    );
+                    let beschriftung = if achse == A::Winkel {
+                        format!(
+                            "{name} = {}° … {}°",
+                            crate::format::zahl(von.to_degrees()),
+                            crate::format::zahl(bis.to_degrees())
+                        )
+                    } else {
+                        format!(
+                            "{name} = {} … {}{einheit}",
+                            crate::format::zahl(von - null),
+                            crate::format::zahl(bis - null)
+                        )
+                    };
                     rsx! {
                         g { key: "{i}",
                             title { "{tipp}" }
                             match achse {
+                                A::Winkel => winkelbogen(k, mitte, von, bis, platz, &beschriftung),
                                 A::X => rsx! {
                                     // Außerhalb der Spanne blass.
                                     rect { class: "skizze-ausserhalb", x: 0, y: 0, width: a.min(e).max(0.0), height: hoehe }
@@ -664,5 +692,53 @@ pub(crate) fn lineale(
                 }
             }
         }
+    }
+}
+
+/// Der Winkelbogen um einen Punkt (`ray(S, P, phi)`): ein Kreisbogen von `von` bis `bis`
+/// (Bogenmaß, gegen den Uhrzeiger ab der x-Achse) mit Strichen an den Enden, der Linie des
+/// Winkels null und der Beschriftung. `platz` staffelt mehrere Bögen nach außen.
+fn winkelbogen(
+    k: Kamera,
+    mitte: Option<Skizzenlage>,
+    von: f64,
+    bis: f64,
+    platz: f64,
+    beschriftung: &str,
+) -> Element {
+    let Some(m) = mitte else {
+        return rsx! {};
+    };
+    let c = geometrie::zum_schirm(k, m);
+    let r = 28.0 + platz;
+    // Auf dem Schirm zeigt y nach unten: gegen den Uhrzeiger heißt Vorzeichen von sin umdrehen.
+    let punkt = |w: f64, radius: f64| (c.x + radius * w.cos(), c.y - radius * w.sin());
+    let (x0, y0) = punkt(von, r);
+    let (x1, y1) = punkt(bis, r);
+    let spanne = bis - von;
+    let voll = spanne.abs() >= std::f64::consts::TAU - 1e-9;
+    let gross = i32::from(spanne.abs() > std::f64::consts::PI);
+    let bogen = if voll {
+        format!(
+            "M {x0} {y0} A {r} {r} 0 1 0 {xm} {ym} A {r} {r} 0 1 0 {x0} {y0}",
+            xm = c.x - r * von.cos(),
+            ym = c.y + r * von.sin()
+        )
+    } else {
+        format!("M {x0} {y0} A {r} {r} 0 {gross} 0 {x1} {y1}")
+    };
+    let (ax, ay) = punkt(von, r + 5.0);
+    let (ex, ey) = punkt(bis, r + 5.0);
+    let (ix, iy) = punkt(von, r - 5.0);
+    let (jx, jy) = punkt(bis, r - 5.0);
+    let (nx, ny) = (c.x + r + 12.0, c.y);
+    rsx! {
+        line { class: "skizze-lineal", x1: c.x, y1: c.y, x2: nx, y2: ny, stroke_dasharray: "2 3" }
+        path { class: "skizze-lineal", d: "{bogen}", fill: "none" }
+        line { class: "skizze-lineal", x1: ix, y1: iy, x2: ax, y2: ay }
+        if !voll {
+            line { class: "skizze-lineal", x1: jx, y1: jy, x2: ex, y2: ey }
+        }
+        text { class: "skizze-lineal-text", x: c.x + r + 6.0, y: c.y - 6.0, "{beschriftung}" }
     }
 }

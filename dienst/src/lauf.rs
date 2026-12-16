@@ -809,9 +809,10 @@ fn skizzenstreifen(
     });
     let mut aus: Vec<protokoll::Laufskizze> = Vec::new();
     for a in modell.abtastungen() {
-        if a.lauf() != Some(lauf) || a.achse() != Skizzenachse::X {
+        if a.lauf() != Some(lauf) || a.achse() == Skizzenachse::Y {
             continue;
         }
+        let polar = a.achse() == Skizzenachse::Winkel;
         let funktion = a.funktion().name().to_owned();
         let bezug = a.bezugspunkt().map(str::to_owned);
         if let Some(s) = aus
@@ -860,7 +861,19 @@ fn skizzenstreifen(
             .and_then(|n| skizze.punkte().iter().position(|p| p.name == n))
             .and_then(|i| lagen.get(i))
             .map_or(0.0, |l| l[0]);
-        let nach = |p: [f64; 2]| [(p[0] - null) * faktor, p[1] * faktor];
+        let nach = |p: [f64; 2]| {
+            if polar {
+                // Um einen Punkt: die Skizze, wie sie ist, in ihrer Einheit.
+                p
+            } else {
+                [(p[0] - null) * faktor, p[1] * faktor]
+            }
+        };
+        let mitte = a
+            .bezugspunkt()
+            .and_then(|n| skizze.punkte().iter().position(|p| p.name == n))
+            .and_then(|i| lagen.get(i))
+            .copied();
         aus.push(protokoll::Laufskizze {
             name: a.skizze().to_owned(),
             bezug,
@@ -875,6 +888,7 @@ fn skizzenstreifen(
                 .map(|(p, l)| (p.name.clone(), nach(*l)[0]))
                 .collect(),
             funktionen: vec![funktion],
+            polar: if polar { mitte } else { None },
         });
     }
     aus
