@@ -188,20 +188,29 @@ impl Wahl {
         }
     }
 
-    /// Die Grenzen einer neuen Laufgröße: die Ausdehnung der Skizze, vom Bezugspunkt an
-    /// gezählt.
+    /// Der Name der Größe für das Ende einer neuen Laufgröße (Grenzen sind einfache Formeln,
+    /// Abtastfunktionen der Skizze stehen dort nicht).
     #[must_use]
-    pub fn grenzen(&self) -> (String, String) {
+    pub fn ende_name(&self) -> String {
+        format!("L_{}", self.lauf)
+    }
+
+    /// Die Formel der Länge: Ende der Skizze, vom Bezugspunkt an gezählt.
+    #[must_use]
+    pub fn ende_formel(&self) -> String {
         let a = self.richtung.achse();
         let versatz = self
             .bezug
             .as_ref()
             .map(|p| format!(" - {}.{p}.{a}", self.skizze))
             .unwrap_or_default();
-        (
-            format!("min_{a}({}){versatz}", self.skizze),
-            format!("max_{a}({}){versatz}", self.skizze),
-        )
+        format!("max_{a}({}){versatz}", self.skizze)
+    }
+
+    /// Die Grenzen einer neuen Laufgröße: von 0 bis zur Länge der Skizze.
+    #[must_use]
+    pub fn grenzen(&self) -> (String, String) {
+        ("0".to_owned(), self.ende_name())
     }
 
     /// Die Befehle in einem Schritt: die Laufgröße (wenn neu), die Größe, ihre Formel.
@@ -210,6 +219,22 @@ impl Wahl {
         let mut v = Vec::new();
         if self.lauf_neu {
             let (von, bis) = self.grenzen();
+            let ende = |lauf| Groessenangaben {
+                name: self.ende_name(),
+                einheit: self.einheit.clone(),
+                bereich: String::new(),
+                beschreibung: format!("Ende von {}", self.skizze),
+                anschluss: false,
+                lauf,
+                menge: None,
+            };
+            v.push(Befehl::GroesseAnlegen {
+                angaben: ende(Laufrolle::Keine),
+            });
+            v.push(Befehl::Groessenformel {
+                name: self.ende_name(),
+                formel: self.ende_formel(),
+            });
             v.push(Befehl::GroesseAnlegen {
                 angaben: Groessenangaben {
                     name: self.lauf.clone(),
@@ -355,7 +380,8 @@ fn Formular(
             beschreibung: beschreibung(),
         }
     };
-    let lauf_ok = !wahl.lauf_neu || frei(&wahl.lauf, &groessen);
+    let lauf_ok =
+        !wahl.lauf_neu || (frei(&wahl.lauf, &groessen) && frei(&wahl.ende_name(), &groessen));
     let name_ok = frei(&wahl.name, &groessen) && wahl.name != wahl.lauf;
     let gueltig = lauf_ok && name_ok && !wahl.lauf.is_empty();
     let vorschau = if gueltig {
@@ -441,7 +467,7 @@ fn Formular(
                 }
                 p { class: "leise",
                     {t!("Grenzen:", "Bounds:")} " "
-                    {wahl.grenzen().0} " … " {wahl.grenzen().1}
+                    {wahl.grenzen().0} " … " {wahl.grenzen().1} " = " {wahl.ende_formel()}
                 }
             }
             if !punkte.is_empty() {
@@ -540,18 +566,13 @@ mod tests {
     #[test]
     fn bezugspunkt_und_grenzen() {
         let mut w = wahl(Richtung::Dreh, Was::Polar);
-        assert_eq!(w.grenzen(), ("min_x(Welle)".into(), "max_x(Welle)".into()));
+        assert_eq!(w.grenzen(), ("0".into(), "L_z".into()));
+        assert_eq!(w.ende_formel(), "max_x(Welle)");
         w.bezug = Some("A".into());
         assert_eq!(w.formel(), "revolve_polar(Welle, z, A)");
-        assert_eq!(
-            w.grenzen(),
-            (
-                "min_x(Welle) - Welle.A.x".into(),
-                "max_x(Welle) - Welle.A.x".into()
-            )
-        );
+        assert_eq!(w.ende_formel(), "max_x(Welle) - Welle.A.x");
         let h = wahl(Richtung::Waagerecht, Was::Schnitt);
-        assert_eq!(h.grenzen().1, "max_y(Welle)");
+        assert_eq!(h.ende_formel(), "max_y(Welle)");
     }
 
     #[test]
@@ -566,9 +587,9 @@ mod tests {
         let Befehl::Mehrere(v) = wahl(Richtung::Dreh, Was::Durchmesser).befehl() else {
             panic!("ein Schritt aus mehreren Befehlen");
         };
-        assert_eq!(v.len(), 3);
+        assert_eq!(v.len(), 5);
         assert!(
-            matches!(&v[2], Befehl::Groessenformel { formel, .. } if formel == "2*top(Welle, z)")
+            matches!(&v[4], Befehl::Groessenformel { formel, .. } if formel == "2*top(Welle, z)")
         );
         let mut vorhanden = wahl(Richtung::Dreh, Was::Durchmesser);
         vorhanden.lauf_neu = false;

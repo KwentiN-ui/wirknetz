@@ -1091,6 +1091,7 @@ fn Skizzenflaeche() -> Element {
                     if s.ergebnisse_zeigen {
                         {bild::schwerpunkt(&b, &l, k)}
                     }
+                    {bild::lineale(&b, &l, k, w, h, stand.kopf.einheit.as_deref().unwrap_or_default())}
                     {bild::bedingungen(&b, &masse, &marken, &gewaehlt, jetzt_ueber)}
                     {bild::punkte(&b, &schirm, &gewaehlt, jetzt_ueber)}
                     {entwurf}

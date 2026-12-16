@@ -672,7 +672,89 @@ fn skizzenbild(
         schwerpunkt: schwerpunkt.map(|(y, z)| [y, z]),
         hauptachse,
         umgeklappt,
+        abtastungen: abtastungen(modell, eintrag, skizze, x, belegung),
     }
+}
+
+/// Die Laufgrößen, über denen Größen des Modells diese Skizze abtasten, mit ihrer Spanne in
+/// Koordinaten der Skizze.
+fn abtastungen(
+    modell: &Modell,
+    eintrag: &Werkzeugeintrag,
+    skizze: &Skizze,
+    x: &[f64],
+    belegung: &Belegung,
+) -> Vec<protokoll::Skizzenabtastung> {
+    use protokoll::{Skizzenabtastung, Skizzenachse};
+    use wirknetz_kern::Skizzenachse as Achse;
+    let lagen = punktlagen(skizze, x);
+    let einheit = eintrag
+        .kopf
+        .einheit
+        .as_deref()
+        .and_then(|e| wirknetz_kern::einheit::lies(e).ok());
+    let mut aus: Vec<Skizzenabtastung> = Vec::new();
+    for a in modell.abtastungen() {
+        if a.skizze() != eintrag.kopf.name {
+            continue;
+        }
+        let Some(lauf) = a.lauf().and_then(|g| modell.groesse(g).map(|k| (g, k))) else {
+            continue;
+        };
+        let achse = match a.achse() {
+            Achse::X => Skizzenachse::X,
+            Achse::Y => Skizzenachse::Y,
+        };
+        let bezug = a.bezugspunkt().map(str::to_owned);
+        // Der Bezugspunkt in der Achse der Zeichnung.
+        let versatz = match &bezug {
+            None => Some(0.0),
+            Some(n) => skizze
+                .punkte()
+                .iter()
+                .position(|p| &p.name == n)
+                .and_then(|i| lagen.get(i))
+                .map(|l| match achse {
+                    Skizzenachse::X => l[0],
+                    Skizzenachse::Y => l[1],
+                }),
+        };
+        // Die Grenzen der Laufgröße (SI) in die Einheit der Skizze.
+        let spanne = modell
+            .laeufe()
+            .rolle(lauf.0)
+            .and_then(|r| modell.laeufe().lauf(r.lauf()))
+            .and_then(|l| l.spanne())
+            .and_then(|s| {
+                let si = |e: &wirknetz_kern::Ausdruck| {
+                    e.wert(&|g| belegung.wert(g)).filter(|v| v.is_finite())
+                };
+                let um = |v: f64| einheit.as_ref().map_or(v, |e| e.aus_si(v));
+                Some((si(s.von())?, si(s.bis())?)).map(|(v, b)| (um(v), um(b)))
+            })
+            .zip(versatz)
+            .map(|((v, b), o)| (o + v, o + b));
+        let nullpunkt = versatz;
+        let funktion = a.funktion().name().to_owned();
+        if let Some(e) = aus
+            .iter_mut()
+            .find(|e| e.lauf == lauf.1.name() && e.achse == achse && e.bezug == bezug)
+        {
+            if !e.funktionen.contains(&funktion) {
+                e.funktionen.push(funktion);
+            }
+        } else {
+            aus.push(Skizzenabtastung {
+                lauf: lauf.1.name().to_owned(),
+                achse,
+                bezug,
+                nullpunkt,
+                spanne,
+                funktionen: vec![funktion],
+            });
+        }
+    }
+    aus
 }
 
 impl Bestand {

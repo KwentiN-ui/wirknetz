@@ -560,9 +560,7 @@ sketch Welle [mm] \"Kontur der Welle über der Drehachse\"
 end
 ";
 
-// Braucht A1 Teil 2 des Kerns (Laufgröße als Stelle); bis dahin lehnt der Kern die Formel ab.
 #[test]
-#[ignore = "braucht A1 Teil 2 (Laufgröße als Stelle von top/cut_y/revolve_*)"]
 fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
     use app::werkzeuge::abgreifen::{Richtung as R, Wahl, Was};
     let platz = Projektplatz::neu(&[("w.wn", WELLE_TEXT)]);
@@ -593,23 +591,54 @@ fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
     // Die zweite Größe nutzt die vorhandene Laufgröße.
     let e = befehl(&o.0, &ziel, wahl(Was::Axial, "I", false).befehl());
     assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
-    let t = platz.text("w.wn");
+    // Der Text ist ausgerichtet; Leerraum zählt nicht.
+    let text = platz
+        .text("w.wn")
+        .lines()
+        .map(|z| z.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("quantity L_z [mm] = max_x(Welle)"), "{text}");
+    assert!(text.contains("domain z [mm] 0..L_z"), "{text}");
     assert!(
-        t.contains("domain z [mm] min_x(Welle)..max_x(Welle)"),
-        "{t}"
+        text.contains("quantity d(z) [mm] = 2*top(Welle, z)"),
+        "{text}"
     );
-    assert!(t.contains("quantity d(z) [mm] = 2*top(Welle, z)"), "{t}");
     assert!(
-        t.contains("quantity I(z) [mm^4] = revolve_inertia(Welle, z)"),
-        "{t}"
+        text.contains("quantity I(z) [mm^4] = revolve_inertia(Welle, z)"),
+        "{text}"
     );
+    // Die Skizze weiß, über welcher Laufgröße sie abgetastet wird (für das Lineal).
+    let anfrage = WerkzeugAnfrage {
+        datei: datei("w.wn"),
+        werkzeug: "Welle".into(),
+        werte: Wertquelle::Zeichnung,
+    };
+    let Ladung::Da(stand) = app::werkzeuge::lade((o.clone(), anfrage, o.0.stand())) else {
+        panic!("Skizze lädt nicht");
+    };
+    let Werkzeuginhalt::Skizze(bild) = &stand.inhalt;
+    assert_eq!(bild.abtastungen.len(), 1, "{:?}", bild.abtastungen);
+    let abt = &bild.abtastungen[0];
+    assert_eq!(abt.lauf, "z");
+    assert_eq!(abt.achse, protokoll::Skizzenachse::X);
+    assert_eq!(abt.bezug, None);
+    assert_eq!(abt.nullpunkt, Some(0.0));
+    assert!(abt.funktionen.contains(&"top".to_owned()), "{abt:?}");
+    assert!(
+        abt.funktionen.contains(&"revolve_inertia".to_owned()),
+        "{abt:?}"
+    );
+    // Die Spanne `0..L_z` hängt an der Skizze selbst und lässt sich ohne Lösung des Modells
+    // nicht bilden; das Lineal zeigt dann die Ausdehnung der Skizze.
+    assert_eq!(abt.spanne, None, "{abt:?}");
     // Was das Werkzeug schreibt, lädt der Kern fehlerfrei.
-    let d =
+    let dateiinfo =
         o.0.bestand()
             .uebersicht(&protokoll::UebersichtAnfrage {
                 datei: datei("w.wn"),
                 unter: None,
             })
             .unwrap();
-    assert!(d.groessen.iter().any(|g| g.name.to_string() == "I"));
+    assert!(dateiinfo.groessen.iter().any(|g| g.name.to_string() == "I"));
 }
