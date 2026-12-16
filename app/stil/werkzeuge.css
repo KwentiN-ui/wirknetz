@@ -69,4 +69,8 @@
 .werkzeug-ueber { position: absolute; right: 0.5rem; top: 0.5rem; display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; max-width: 26rem; z-index: 5; pointer-events: none; }
 .werkzeug-ueber > * { pointer-events: auto; }
 .werkzeug-binden { min-width: 20rem; }
+.werkzeug-abgreifen { max-height: calc(100vh - 14rem); overflow-y: auto; }
+.werkzeug-abgreifen label { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.35rem; }
+.werkzeug-abgreifen select { width: 100%; }
+.werkzeug-abgreifen p.leise { font-size: 0.85em; margin: 0.3rem 0; }
 .werkzeug-binden .formelfeld, .werkzeug-binden .formelfeld input { width: 100%; }

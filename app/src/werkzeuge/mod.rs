@@ -16,6 +16,7 @@
 //! `fenster.rs` ruft nur [`felder`], wenn ein Werkzeug offen ist; Baum und Ebenenbild
 //! öffnen eines mit [`oeffne`].
 
+pub mod abgreifen;
 pub mod binden;
 pub mod skizze;
 
@@ -117,6 +118,8 @@ pub struct OffenesWerkzeug {
     pub sicht: Sicht,
     /// Ein Wert, der gerade gesetzt oder gebunden wird (der Dialog ist offen).
     pub binden: Option<binden::Bindewunsch>,
+    /// Ob das Formular „Verlauf abgreifen“ offen ist (nur Skizzen).
+    pub abgreifen: bool,
     /// Eine Umbenennung, die noch läuft: der alte Name und der Zähler der Ablehnungen davor
     /// (wird sie abgelehnt, gilt der alte Name wieder).
     pub umbenannt: Option<(String, u64)>,
@@ -225,6 +228,7 @@ pub fn oeffne(fenster: Fensterzustand, art: Werkzeugart, name: String) {
             werte: Wertquelle::Zeichnung,
             sicht: Sicht::neu(art),
             binden: None,
+            abgreifen: false,
             umbenannt: None,
         }));
     }
@@ -371,6 +375,12 @@ fn werkzeuge_von((ordner, datei, _): Listenschluessel) -> Result<Dateiinhalt, St
         .uebersicht(&protokoll::UebersichtAnfrage { datei, unter: None })
         .map(|u| Dateiinhalt {
             werkzeuge: u.werkzeuge,
+            laufgroessen: u
+                .groessen
+                .iter()
+                .filter(|g| matches!(g.lauf, protokoll::Laufrolle::Laufgroesse { .. }))
+                .map(|g| g.name.to_string())
+                .collect(),
             groessen: u
                 .groessen
                 .into_iter()
@@ -387,6 +397,8 @@ fn werkzeuge_von((ordner, datei, _): Listenschluessel) -> Result<Dateiinhalt, St
 struct Dateiinhalt {
     werkzeuge: Vec<protokoll::WerkzeugEintrag>,
     groessen: Vec<String>,
+    /// Die Laufgrößen mit Spanne (Ziele für „Verlauf abgreifen“).
+    laufgroessen: Vec<String>,
 }
 
 /// Der Inhalt der offenen Datei oder warum er fehlt; `None` ohne offene Datei.
@@ -471,9 +483,9 @@ fn Werkzeugansicht() -> Element {
     };
     let e = eintrag(art);
     let stand = z.geladen();
-    let groessen = match &*inhalt.read() {
-        Abfrage::Da(Some(Ok(d))) => d.groessen.clone(),
-        _ => Vec::new(),
+    let (groessen, laufgroessen) = match &*inhalt.read() {
+        Abfrage::Da(Some(Ok(d))) => (d.groessen.clone(), d.laufgroessen.clone()),
+        _ => (Vec::new(), Vec::new()),
     };
     let hinweis = match &*z.stand.ergebnis.read() {
         Abfrage::Da(Some(Ladung::Fehlt)) => Some(
@@ -498,7 +510,8 @@ fn Werkzeugansicht() -> Element {
                 if stand.is_some() {
                     {(e.flaeche)()}
                     div { class: "werkzeug-ueber",
-                        binden::Bindedialog { groessen }
+                        binden::Bindedialog { groessen: groessen.clone() }
+                        abgreifen::Abgreifdialog { groessen, laufgroessen }
                     }
                 } else {
                     p { class: "leise", {t!("Lädt …", "Loading …")} }

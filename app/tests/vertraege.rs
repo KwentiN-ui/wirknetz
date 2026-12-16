@@ -529,3 +529,87 @@ fn katalog_je_zeile_mit_fortschritt_und_erster_haltender() {
             .wahlverlauf_mit(&anfrage, &mut |fertig, _| fertig < 2);
     assert!(r.is_err());
 }
+
+/// Die Welle aus dem Konzept (Kern-Test `abtasten.rs`).
+const WELLE_TEXT: &str = "\
+sketch Welle [mm] \"Kontur der Welle über der Drehachse\"
+    point O 0, 0
+    point A 0, 15
+    point B 40, 15
+    point C 40, 20
+    point D 120, 20
+    point E 120, 15
+    point F 160, 15
+    point G 160, 0
+    line O A
+    line A B
+    line B C
+    line C D
+    line D E
+    line E F
+    line F G
+    line G O
+    fix O = 0, 0
+    fix A = 0, 15
+    fix B = 40, 15
+    fix C = 40, 20
+    fix D = 120, 20
+    fix E = 120, 15
+    fix F = 160, 15
+    fix G = 160, 0
+end
+";
+
+// Braucht A1 Teil 2 des Kerns (Laufgröße als Stelle); bis dahin lehnt der Kern die Formel ab.
+#[test]
+#[ignore = "braucht A1 Teil 2 (Laufgröße als Stelle von top/cut_y/revolve_*)"]
+fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
+    use app::werkzeuge::abgreifen::{Richtung as R, Wahl, Was};
+    let platz = Projektplatz::neu(&[("w.wn", WELLE_TEXT)]);
+    let o = platz.oeffne();
+    let ziel = app::aendern::Ziel {
+        datei: datei("w.wn"),
+        ebene: Ebenenwahl::Oberste,
+    };
+    let wahl = |was: Was, name: &str, lauf_neu: bool| Wahl {
+        skizze: "Welle".into(),
+        einheit: "mm".into(),
+        richtung: R::Dreh,
+        was,
+        lauf: "z".into(),
+        lauf_neu,
+        bezug: None,
+        name: name.into(),
+        groesse_einheit: was.einheit("mm"),
+        beschreibung: "Test".into(),
+    };
+    let stand = o.0.stand();
+    let e = befehl(&o.0, &ziel, wahl(Was::Durchmesser, "d", true).befehl());
+    let Befehlsergebnis::Gespeichert { aenderungen, .. } = e else {
+        panic!("{e:?}");
+    };
+    assert_eq!(aenderungen.len(), 1, "ein Rückgängig-Schritt");
+    assert_eq!(o.0.stand(), stand.naechster());
+    // Die zweite Größe nutzt die vorhandene Laufgröße.
+    let e = befehl(&o.0, &ziel, wahl(Was::Axial, "I", false).befehl());
+    assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
+    let t = platz.text("w.wn");
+    assert!(
+        t.contains("domain z [mm] min_x(Welle)..max_x(Welle)"),
+        "{t}"
+    );
+    assert!(t.contains("quantity d(z) [mm] = 2*top(Welle, z)"), "{t}");
+    assert!(
+        t.contains("quantity I(z) [mm^4] = revolve_inertia(Welle, z)"),
+        "{t}"
+    );
+    // Was das Werkzeug schreibt, lädt der Kern fehlerfrei.
+    let d =
+        o.0.bestand()
+            .uebersicht(&protokoll::UebersichtAnfrage {
+                datei: datei("w.wn"),
+                unter: None,
+            })
+            .unwrap();
+    assert!(d.groessen.iter().any(|g| g.name.to_string() == "I"));
+}
