@@ -1716,7 +1716,8 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
         RechenFehler::Verlauf(_)
         | RechenFehler::Umgeklappt { .. }
         | RechenFehler::AbtastungVertauscht { .. }
-        | RechenFehler::AbtastungAusserhalb(_) => rechnen(&[], &[]),
+        | RechenFehler::AbtastungAusserhalb(_)
+        | RechenFehler::AbtastungVermutet(_) => rechnen(&[], &[]),
         RechenFehler::Fallsprung { block, von, nach } => FrageFehler::Fallsprung {
             block: kennung(block),
             von: FallName::neu(von.as_str()),

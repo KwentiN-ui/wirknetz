@@ -992,6 +992,7 @@ fn bereich_aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Option<(Gro
         | RechenFehler::AusserhalbKennlinie { .. }
         | RechenFehler::AbtastungAusserhalb(_)
         | RechenFehler::AbtastungVertauscht { .. }
+        | RechenFehler::AbtastungVermutet(_)
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }
