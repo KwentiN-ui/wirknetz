@@ -272,3 +272,29 @@ block Y: y = length(S.Weg)
     // `a` steht in mm.
     nahe(a, 1000.0 * (0.3 - 0.05 * FRAC_PI_2));
 }
+
+/// Die Abfrage für die Zeichnung (`weg_stelle`) gibt dieselben Werte wie die Gleichungen.
+#[test]
+fn weg_stelle_fuer_die_zeichnung() {
+    use wirknetz_kern::werkzeug::Werkzeugblock;
+    let m = lies_modell(BAHN).unwrap();
+    let eintrag = m.werkzeug("S").unwrap();
+    let Werkzeugblock::Skizze(s) = &eintrag.block;
+    let lagen: Vec<[f64; 2]> = s.punkte().iter().map(|p| p.lage).collect();
+    let ganz = 200.0 + 25.0 * PI;
+    assert!((s.weg_laenge("Weg", &lagen).unwrap() - ganz).abs() < 1e-9);
+    // Mitte des Viertelkreises (r = 50 mm, Mittelpunkt (100, 50)): 22,5° vor dem Ende.
+    let st = s
+        .weg_stelle("Weg", &lagen, 100.0 + 25.0 * PI / 2.0)
+        .unwrap();
+    let a = -FRAC_PI_2 + FRAC_PI_4;
+    assert!((st.lage[0] - (100.0 + 50.0 * a.cos())).abs() < 1e-9);
+    assert!((st.lage[1] - (50.0 + 50.0 * a.sin())).abs() < 1e-9);
+    assert!((st.winkel - FRAC_PI_4).abs() < 1e-9);
+    assert!((st.kruemmung - 1.0 / 50.0).abs() < 1e-12);
+    assert!(s.weg_stelle("Weg", &lagen, ganz + 1.0).is_none());
+    assert!(s.weg_stelle("Nix", &lagen, 0.0).is_none());
+    let g = s.weg_grenzen("Weg", &lagen).unwrap();
+    assert_eq!(g.len(), 4);
+    assert!((g[3] - ganz).abs() < 1e-9);
+}

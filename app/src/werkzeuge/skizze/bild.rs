@@ -41,6 +41,8 @@ pub enum Teil {
     Element(usize),
     /// Eine Bedingung (Maß oder Zeichen).
     Bedingung(usize),
+    /// Ein Weg (`path`).
+    Weg(usize),
 }
 
 impl Teil {
@@ -51,6 +53,7 @@ impl Teil {
             Self::Punkt(i) => b.punkte.get(i).map(|p| p.zeile),
             Self::Element(i) => b.elemente.get(i).map(|e| e.zeile),
             Self::Bedingung(i) => b.bedingungen.get(i).map(|c| c.zeile),
+            Self::Weg(i) => b.wege.get(i).map(|w| w.zeile),
         }
     }
 }
@@ -524,7 +527,7 @@ pub(crate) fn entwurf(
     };
     let d = match art {
         Zeichenart::Punkt => String::new(),
-        Zeichenart::Linie => zug(&anker),
+        Zeichenart::Linie | Zeichenart::Weg => zug(&anker),
         // Anfang und Ende als Strecke, mit dem dritten Punkt der Bogen durch ihn.
         Zeichenart::Bogen => match anker.as_slice() {
             [a, b] => zug(&[*a, *b]),
@@ -583,6 +586,7 @@ type Lineal = (
 /// Die Lineale der Laufgrößen, die die Skizze abtasten (`top(S, z)`): je eines am Rand der
 /// Fläche entlang der Achse, mit Anfang, Ende und Name; die Kontur außerhalb der Spanne ist
 /// blass. Mehrere Laufgrößen stehen untereinander (x) oder nebeneinander (y).
+#[expect(clippy::too_many_lines, reason = "Lineale je Achse")]
 pub(crate) fn lineale(
     b: &Skizzenbild,
     l: &[Skizzenlage],
@@ -593,7 +597,13 @@ pub(crate) fn lineale(
     vorschau: Option<&protokoll::Skizzenabtastung>,
 ) -> Element {
     use protokoll::Skizzenachse as A;
-    let alle: Vec<&protokoll::Skizzenabtastung> = b.abtastungen.iter().chain(vorschau).collect();
+    // Ein Weg trägt Marken der Bogenlänge (`weg::zeichnung`), kein Lineal.
+    let alle: Vec<&protokoll::Skizzenabtastung> = b
+        .abtastungen
+        .iter()
+        .chain(vorschau)
+        .filter(|a| a.achse != A::Weg)
+        .collect();
     // Der Mittelpunkt eines Winkelbogens in Koordinaten der Skizze.
     let mitte = |a: &protokoll::Skizzenabtastung| -> Option<Skizzenlage> {
         let n = a.bezug.as_ref()?;
@@ -605,7 +615,7 @@ pub(crate) fn lineale(
         .enumerate()
         .map(|(i, a)| {
             let koord = |p: &Skizzenlage| match a.achse {
-                A::X | A::Winkel => p[0],
+                A::X | A::Winkel | A::Weg => p[0],
                 A::Y => p[1],
             };
             // Ohne gebildete Grenzen: die Ausdehnung der Skizze.
@@ -637,7 +647,7 @@ pub(crate) fn lineale(
             for (i, (name, tipp, von, bis, null, platz, achse, mitte)) in eintraege.into_iter().enumerate() {
                 {
                     let (a, e, n) = match achse {
-                        A::Winkel => (0.0, 0.0, 0.0),
+                        A::Winkel | A::Weg => (0.0, 0.0, 0.0),
                         A::X => (
                             geometrie::zum_schirm(k, [von, 0.0]).x,
                             geometrie::zum_schirm(k, [bis, 0.0]).x,
@@ -666,7 +676,7 @@ pub(crate) fn lineale(
                         g { key: "{i}",
                             title { "{tipp}" }
                             match achse {
-                                A::Winkel => winkelbogen(k, mitte, von, bis, platz, &beschriftung),
+                                A::Winkel | A::Weg => winkelbogen(k, mitte, von, bis, platz, &beschriftung),
                                 A::X => rsx! {
                                     // Außerhalb der Spanne blass.
                                     rect { class: "skizze-ausserhalb", x: 0, y: 0, width: a.min(e).max(0.0), height: hoehe }

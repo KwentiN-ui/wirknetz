@@ -56,6 +56,21 @@ pub struct Laufskizze {
     /// `z` ab dem Bezugspunkt); die Antwort zeigt die Skizze unverzerrt mit dem Strahl.
     #[serde(default)]
     pub polar: Option<[f64; 2]>,
+    /// Bei einem Weg (`x_at(S.Weg, s)` …) mit der Bogenlänge als Laufgröße: der Weg. Kontur
+    /// und Punkte stehen dann wie bei `polar` als `[x, y]` der Skizze in deren Einheit; die
+    /// Antwort zeigt die Skizze unverzerrt mit einer Marke auf dem Weg.
+    #[serde(default)]
+    pub weg: Option<Laufweg>,
+}
+
+/// Ein Weg der Skizze als Stützstellen für die Marke im Streifen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Laufweg {
+    /// Name des Wegs.
+    pub name: String,
+    /// Bogenlänge in der Einheit der Laufgröße und Lage `[x, y]` in der Einheit der Skizze,
+    /// aufsteigend in der Bogenlänge.
+    pub stuetzen: Vec<(f64, [f64; 2])>,
 }
 
 impl Laufbild {

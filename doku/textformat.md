@@ -1150,6 +1150,15 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   (corners add the angle between the two directions), so `integral(cos(angle_at(S.Weg, s)))`
   over the whole length is the difference of the `x` positions of the ends. Sketches with two
   units have no paths of this kind (arcs and lengths mix the axes).
+  In the app the tool ↝ (G) of the sketcher draws a path by clicking existing points one after
+  another (double-click or Esc finishes); the path is shown with an arrow, its name and marks of
+  the arc length, can be selected, renamed (formulas that name it need adjusting by hand) and
+  deleted. "Take a profile from the sketch" has the direction *along a path* (height, position,
+  direction, curvature over the arc length), and in a profile over the arc length the strip shows
+  the undistorted sketch with a mark on the path at the crosshair. A chain of lines and arcs that
+  a path runs from end to end gets no "contour open" hint. Example:
+  [`modelle/rohrleitung.wn`](../modelle/rohrleitung.wn), the pressure along a pipe with a height
+  profile (friction and `-rho*g*der(h)` with `h = y_at(Leitung.Weg, s)`).
 - **Order of the corners.** The sections of a sketch hold only while its corners stay in the
   drawn order along the run axis. If a dimension moves one corner past the next, the
   calculation fails with a message naming both points (`range` and `optimize` treat it like

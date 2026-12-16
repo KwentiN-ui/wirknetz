@@ -97,6 +97,10 @@ pub fn treffer(
             return Some(Teil::Bedingung(m.nr));
         }
     }
+    // Der Name eines Wegs wählt ihn (der Weg selbst liegt auf Elementen).
+    if let Some(nr) = (0..b.wege.len()).find(|&nr| super::weg::trifft(b, l, k, nr, z)) {
+        return Some(Teil::Weg(nr));
+    }
     naechster(
         &mut b
             .elemente
@@ -172,6 +176,7 @@ mod tests {
             hauptachse: None,
             umgeklappt: None,
             abtastungen: Vec::new(),
+            wege: Vec::new(),
         };
         (b, l)
     }

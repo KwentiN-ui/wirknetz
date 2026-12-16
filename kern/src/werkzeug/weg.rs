@@ -229,3 +229,61 @@ impl<T: Zahlwerk> Wegteil<T> {
         }
     }
 }
+
+/// Lage, Richtung und Krümmung eines Wegs an einer Bogenlänge (für die Zeichnung).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wegstelle {
+    /// Lage `[x, y]` in der Einheit der Skizze.
+    pub lage: [f64; 2],
+    /// Richtung der Tangente (Bogenmaß, stetig fortgesetzt).
+    pub winkel: f64,
+    /// Krümmung (links positiv), 1/Einheit der Skizze.
+    pub kruemmung: f64,
+}
+
+impl Skizze {
+    /// Die Länge des Wegs `weg` mit den Punktlagen `lagen` (Platz wie in
+    /// [`Skizze::punkte`]), in der Einheit der Skizze.
+    #[must_use]
+    pub fn weg_laenge(&self, weg: &str, lagen: &[[f64; 2]]) -> Option<f64> {
+        let teile = self.weg_teile(weg, lagen)?;
+        Some(gesamtlaenge(&teile))
+    }
+
+    /// Lage, Richtung und Krümmung des Wegs `weg` an der Bogenlänge `s` (ab seinem ersten
+    /// Punkt); `None` außerhalb `0..=Länge` oder bei unbekanntem Weg.
+    #[must_use]
+    pub fn weg_stelle(&self, weg: &str, lagen: &[[f64; 2]], s: f64) -> Option<Wegstelle> {
+        let teile = self.weg_teile(weg, lagen)?;
+        let gesamt = gesamtlaenge(&teile);
+        let eps = 1e-9 * gesamt.max(1.0);
+        if !s.is_finite() || s < -eps || s > gesamt + eps {
+            return None;
+        }
+        let s = s.clamp(0.0, gesamt);
+        let teil = teile
+            .iter()
+            .rev()
+            .find(|t| s >= t.anfang)
+            .or_else(|| teile.first())?;
+        Some(Wegstelle {
+            lage: [teil.wert(Wegwert::X, &s), teil.wert(Wegwert::Y, &s)],
+            winkel: teil.wert(Wegwert::Winkel, &s),
+            kruemmung: teil.wert(Wegwert::Kruemmung, &s),
+        })
+    }
+
+    /// Die Bogenlängen der Wegpunkte (Länge = Punkte des Wegs, beginnt mit 0).
+    #[must_use]
+    pub fn weg_grenzen(&self, weg: &str, lagen: &[[f64; 2]]) -> Option<Vec<f64>> {
+        let teile = self.weg_teile(weg, lagen)?;
+        let mut g: Vec<f64> = teile.iter().map(|t| t.anfang).collect();
+        g.push(gesamtlaenge(&teile));
+        Some(g)
+    }
+
+    fn weg_teile(&self, weg: &str, lagen: &[[f64; 2]]) -> Option<Vec<Wegteil<f64>>> {
+        let w = self.weg(weg)?;
+        wegteile::<f64>(self, w, &|p: PunktNr| lagen.get(p.nummer()).copied())
+    }
+}

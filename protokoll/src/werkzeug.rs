@@ -346,6 +346,25 @@ pub struct Skizzenbild {
     /// je Laufgröße, Achse und Bezugspunkt einmal.
     #[serde(default)]
     pub abtastungen: Vec<Skizzenabtastung>,
+    /// Die benannten Wege (`path Weg A B C`) der Skizze.
+    #[serde(default)]
+    pub wege: Vec<Skizzenweg>,
+}
+
+/// Ein benannter Weg der Skizze: Punkte der Reihe nach, dazwischen je ein Element.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Skizzenweg {
+    /// Name des Wegs.
+    pub name: String,
+    /// Zeile im Abschnitt.
+    pub zeile: usize,
+    /// Die Punkte der Reihe nach (Platz in [`Skizzenbild::punkte`]).
+    pub punkte: Vec<usize>,
+    /// Die Stücke zwischen je zwei Punkten: Element (Platz in [`Skizzenbild::elemente`]) und
+    /// `true`, wenn der Weg es von `anfang` nach `ende` durchläuft.
+    pub stuecke: Vec<(usize, bool)>,
+    /// Die gezeichnete Länge in der Einheit der Skizze.
+    pub laenge: f64,
 }
 
 /// Die Achse der Zeichnung, entlang der eine Laufgröße die Skizze abtastet.
@@ -357,6 +376,8 @@ pub enum Skizzenachse {
     Y,
     /// Der Winkel um einen Punkt (`ray`): gegen den Uhrzeiger ab der x-Achse, im Bogenmaß.
     Winkel,
+    /// Die Bogenlänge eines Wegs (`x_at(S.Weg, s)` …).
+    Weg,
 }
 
 /// Eine Laufgröße, die die Skizze abtastet: für das Lineal im Sketcher.
@@ -377,6 +398,9 @@ pub struct Skizzenabtastung {
     pub spanne: Option<(f64, f64)>,
     /// Die Funktionen, die über ihr abtasten (`top`, `revolve_inertia` …).
     pub funktionen: Vec<String>,
+    /// Bei [`Skizzenachse::Weg`]: der Name des Wegs.
+    #[serde(default)]
+    pub weg: Option<String>,
 }
 
 /// Ein Befehl an ein Werkzeug (Umschlag in [`crate::Befehl::Werkzeug`]).

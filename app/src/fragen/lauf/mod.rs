@@ -486,7 +486,17 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                             }
                             path { class: "lauf-skizze-flaeche", d: "{k.flaeche}", fill_rule: "evenodd", clip_path: "url(#skizze-{lauf}-{i})" }
                             path { class: "lauf-skizze-kontur", d: "{k.pfad}", clip_path: "url(#skizze-{lauf}-{i})" }
-                            if let Some(p) = &k.polar {
+                            if let Some(p) = k.polar.as_ref().filter(|p| p.ist_weg()) {
+                                {
+                                    let marke = kreuz.as_ref().and_then(|c| p.marke(c.x));
+                                    rsx! {
+                                        path { class: "lauf-skizze-weg", d: "{p.weg_pfad()}", clip_path: "url(#skizze-{lauf}-{i})" }
+                                        if let Some((ex, ey)) = marke {
+                                            circle { class: "lauf-skizze-treffer", cx: ex, cy: ey, r: 4 }
+                                        }
+                                    }
+                                }
+                            } else if let Some(p) = &k.polar {
                                 {
                                     let (mx, my) = p.mitte_px();
                                     let strahl = kreuz.as_ref().and_then(|c| p.strahl(c.x));

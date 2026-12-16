@@ -29,6 +29,8 @@ pub enum Skizzenachse {
     Y,
     /// Der Winkel um einen Punkt der Skizze (`ray`), gegen den Uhrzeiger ab der x-Achse.
     Winkel,
+    /// Die Bogenlänge eines Wegs (`path`): `x_at(S.Weg, s)` und Verwandte.
+    Weg,
 }
 
 impl Abtastart {
@@ -37,6 +39,8 @@ impl Abtastart {
     pub fn laufachse(self) -> Skizzenachse {
         if self == Self::Ray {
             Skizzenachse::Winkel
+        } else if self.ist_weg() {
+            Skizzenachse::Weg
         } else if self.lauf() == Achse::X {
             Skizzenachse::X
         } else {

@@ -950,3 +950,4 @@ ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
 .lauf-svg .skizze-klick { cursor: pointer; }
 .lauf-svg .lauf-skizze-flaeche, .lauf-svg .lauf-skizze-kontur, .lauf-svg .lauf-skizze-stelle { pointer-events: none; }
 .lauf-flaeche .skizze-klick, .lauf-flaeche .skizze-kopf, .lauf-flaeche .bedingung-marke { pointer-events: auto; }
+.lauf-svg .lauf-skizze-weg { fill: none; stroke: var(--akzent); stroke-width: 3; stroke-opacity: 0.55; stroke-linejoin: round; pointer-events: none; }
