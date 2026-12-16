@@ -129,6 +129,12 @@ impl Abtastart {
         )
     }
 
+    /// Ob die Funktion auch offene Linienzüge abtastet (`top`, `bottom`).
+    #[must_use]
+    pub fn tastet_offene(self) -> bool {
+        matches!(self, Self::Top | Self::Bottom)
+    }
+
     /// Ob die Funktion die Fläche um die x-Achse dreht.
     #[must_use]
     pub fn dreht(self) -> bool {
@@ -403,6 +409,8 @@ pub(crate) struct Zerlegung {
     /// aufgingen: `(Grenze, aufgegangener Punkt)`, Grenze als Randpunkt. Nach dem Lösen können
     /// beide auseinanderliegen ([`crate::Abtastung::zusammenfaelle`]).
     pub(crate) zusammen: Vec<(Randpunkt, Randpunkt)>,
+    /// Je Abschnitt die Kanten offener Linienzüge, die ihn überspannen (nur `top`/`bottom`).
+    pub(crate) offene: Vec<Vec<Ast>>,
 }
 
 /// Untergrenze des Radikanden `r² − dx²` eines Kreisastes als Anteil von `r²`: Die Höhe am
@@ -419,7 +427,8 @@ pub(crate) fn zerlege(
     name: &str,
     art: Abtastart,
 ) -> Result<Zerlegung, Abtastfehler> {
-    if skizze.konturen().is_empty() {
+    let mit_offenen = art.tastet_offene() && !skizze.offene_ketten().is_empty();
+    if skizze.konturen().is_empty() && !mit_offenen {
         return Err(Abtastfehler::OhneKontur {
             skizze: name.to_owned(),
         });
@@ -430,9 +439,15 @@ pub(crate) fn zerlege(
     let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
     let eps = 1e-9 * skizze.ausdehnung();
     // Grenzen: alle Randpunkte, die eine Lage auf der Laufachse haben.
+    let offene_rand: &[Randpunkt] = if mit_offenen {
+        skizze.offene_randpunkte()
+    } else {
+        &[]
+    };
     let mut kandidaten: Vec<(f64, Randpunkt)> = skizze
         .randpunkte()
         .iter()
+        .chain(offene_rand)
         .filter_map(|&r| randkoordinate(r, lauf, &lage).map(|x| (x, r)))
         .collect();
     kandidaten.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -454,6 +469,7 @@ pub(crate) fn zerlege(
     }
     let mut abschnitte = Vec::with_capacity(grenzen.len().saturating_sub(1));
     let mut teilung = Vec::with_capacity(grenzen.len().saturating_sub(1));
+    let mut offene = Vec::with_capacity(grenzen.len().saturating_sub(1));
     for paar in grenzen.windows(2) {
         let [(von, _), (bis, _)] = paar else {
             continue;
@@ -480,12 +496,23 @@ pub(crate) fn zerlege(
             .collect();
         teilung.push(verdichtung(skizze, &stuecke, (*von, *bis), l, eps));
         abschnitte.push(stuecke);
+        let mut ast: Vec<(f64, Ast)> = Vec::new();
+        if mit_offenen {
+            for kette in skizze.offene_ketten() {
+                for &form in &kette.kanten {
+                    kanten_bei(skizze, form, mitte, (l, q), &mut ast);
+                }
+            }
+        }
+        ast.sort_by(|a, b| a.0.total_cmp(&b.0));
+        offene.push(ast.into_iter().map(|(_, a)| a).collect());
     }
     Ok(Zerlegung {
         grenzen: grenzen.into_iter().map(|(_, r)| r).collect(),
         abschnitte,
         teilung,
         zusammen,
+        offene,
     })
 }
 
@@ -635,6 +662,7 @@ fn kreisaeste(
 pub(crate) fn abschnittswert<T: Zahlwerk>(
     art: Abtastart,
     stuecke: &[Stueck],
+    offene: &[Ast],
     x: &T,
     punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
 ) -> Option<T> {
@@ -649,8 +677,30 @@ pub(crate) fn abschnittswert<T: Zahlwerk>(
     };
     let hoch4 = |a: T| a.quadrat().quadrat();
     match art {
-        Abtastart::Top => hoehe(stuecke.last()?.1),
-        Abtastart::Bottom => hoehe(stuecke.first()?.0),
+        Abtastart::Top => {
+            // Die oberste Kante aller Elemente: der Rand der Fläche und offene Linienzüge.
+            let mut hoehen = stuecke
+                .last()
+                .into_iter()
+                .map(|s| s.1)
+                .chain(offene.iter().copied());
+            let erste = hoehe(hoehen.next()?)?;
+            hoehen.try_fold(erste, |g, a| Some(g.max(hoehe(a)?)))
+        }
+        Abtastart::Bottom => {
+            let mut hoehen = stuecke
+                .first()
+                .into_iter()
+                .map(|s| s.0)
+                .chain(offene.iter().copied());
+            let erste = hoehe(hoehen.next()?)?;
+            // Das Kleinste ist das Negativ des Größten der Negative.
+            hoehen
+                .try_fold(erste.mal_zahl(-1.0), |g, a| {
+                    Some(g.max(hoehe(a)?.mal_zahl(-1.0)))
+                })
+                .map(|g| g.mal_zahl(-1.0))
+        }
         Abtastart::CutY | Abtastart::CutX => summe(&|u, o| o.minus(u)),
         Abtastart::RevolveArea => summe(&|u, o| T::pi().mal(o.quadrat().minus(u.quadrat()))),
         Abtastart::RevolveInertia => {
@@ -672,9 +722,15 @@ pub(crate) fn abschnittswert<T: Zahlwerk>(
 pub(crate) fn ausdehnung(skizze: &Skizze, art: Abtastart) -> Option<(f64, f64)> {
     let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
     let achse = art.lauf();
+    let offene: &[Randpunkt] = if art.tastet_offene() || skizze.konturen().is_empty() {
+        skizze.offene_randpunkte()
+    } else {
+        &[]
+    };
     skizze
         .randpunkte()
         .iter()
+        .chain(offene)
         .filter_map(|&r| randkoordinate(r, achse, &lage))
         .fold(None, |a, x| match a {
             None => Some((x, x)),
@@ -690,7 +746,15 @@ pub(crate) fn ganzwert<T: Zahlwerk>(
     name: &str,
     punkt: &dyn Fn(PunktNr) -> Option<[T; 2]>,
 ) -> Result<Option<T>, Abtastfehler> {
-    if skizze.konturen().is_empty() {
+    // Eine Skizze nur aus offenen Zügen hat Ausdehnung, aber keine Fläche.
+    let nur_offene = skizze.konturen().is_empty() && !skizze.offene_ketten().is_empty();
+    if skizze.konturen().is_empty()
+        && !(nur_offene
+            && matches!(
+                art,
+                Abtastart::MinX | Abtastart::MaxX | Abtastart::MinY | Abtastart::MaxY
+            ))
+    {
         return Err(Abtastfehler::OhneKontur {
             skizze: name.to_owned(),
         });
@@ -710,7 +774,12 @@ pub(crate) fn ganzwert<T: Zahlwerk>(
     };
     let vorzeichen = if kleinster { -1.0 } else { 1.0 };
     let mut groesster: Option<T> = None;
-    for &rand in skizze.randpunkte() {
+    let offene: &[Randpunkt] = if nur_offene {
+        skizze.offene_randpunkte()
+    } else {
+        &[]
+    };
+    for &rand in skizze.randpunkte().iter().chain(offene) {
         let Some(x) = randkoordinate(rand, achse, punkt) else {
             continue;
         };

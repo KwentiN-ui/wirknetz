@@ -667,10 +667,11 @@ impl ModellBauer {
         let mut faelle = Vec::new();
         let anzahl = zerlegung.abschnitte.len();
         for (i, stuecke) in zerlegung.abschnitte.iter().enumerate() {
+            let offene = zerlegung.offene.get(i).map_or(&[][..], Vec::as_slice);
             let (Some(von), Some(bis)) = (grenzen.get(i), grenzen.get(i + 1)) else {
                 continue;
             };
-            let Some(wert) = abtasten::abschnittswert(art, stuecke, &x, punkt) else {
+            let Some(wert) = abtasten::abschnittswert(art, stuecke, offene, &x, punkt) else {
                 // Ein Abschnitt ohne Material hat bei `top`/`bottom` keinen Wert.
                 continue;
             };

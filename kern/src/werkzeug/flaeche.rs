@@ -579,6 +579,8 @@ pub struct OffeneKette {
     pub von: PunktNr,
     /// Der Punkt am anderen Ende.
     pub bis: PunktNr,
+    /// Die Kanten der Kette (Strecken und Bögen) von einem Ende zum anderen.
+    pub kanten: Vec<Form>,
 }
 
 /// Die Konturen einer Skizze, ihre Randpunkte und die offenen Ketten.
@@ -638,10 +640,12 @@ pub(crate) fn konturen(skizze: &Skizze) -> Result<Konturen, (usize, Konturfehler
             continue;
         }
         let (mut k, mut von) = (*erste, p);
-        while let Some(&(_, _, a, b)) = ketten.get(k) {
+        let mut formen = Vec::new();
+        while let Some(&(_, form, a, b)) = ketten.get(k) {
             if let Some(v) = besucht.get_mut(k) {
                 *v = true;
             }
+            formen.push(form);
             let nach = if von == a { b } else { a };
             let naechste = grad
                 .get(&nach)
@@ -657,6 +661,7 @@ pub(crate) fn konturen(skizze: &Skizze) -> Result<Konturen, (usize, Konturfehler
             zeile: ketten.get(*erste).map_or(0, |k| k.0),
             von: p,
             bis: von,
+            kanten: formen,
         });
     }
     // Die übrigen Ketten sind geschlossen.
@@ -1024,4 +1029,18 @@ fn schneiden(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let (d1, d2) = (kreuz(a, b, c), kreuz(a, b, d));
     let (d3, d4) = (kreuz(c, d, a), kreuz(c, d, b));
     d1 * d2 < 0.0 && d3 * d4 < 0.0
+}
+
+/// Die Randpunkte der offenen Ketten: Enden und Scheitel ihrer Bögen. Sie zählen nicht zur
+/// Fläche, teilen aber die Achse für `top` und `bottom` an offenen Linienzügen.
+pub(crate) fn randpunkte_offener(skizze: &Skizze, offene: &[OffeneKette]) -> Vec<Randpunkt> {
+    let ketten: Vec<Kontur> = offene
+        .iter()
+        .map(|k| Kontur {
+            kanten: k.kanten.iter().map(|&f| (f, 1.0)).collect(),
+            vorzeichen: 1.0,
+            sinn: 1.0,
+        })
+        .collect();
+    randpunkte(skizze, &ketten)
 }

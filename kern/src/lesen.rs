@@ -1882,6 +1882,17 @@ fn lies_mit(
     lies_bereich(&wurzel, &werkzeuge, false, &mut bauer, &vorlagen, sammler)?;
     let ganz = sammler.anzahl() == vorher;
     let mut modell = bauer.fertig();
+    // Ein offener Zug, den eine Formel mit `top` oder `bottom` abgreift, ist gewollt.
+    let abgegriffen: Vec<String> = modell
+        .abtastungen()
+        .iter()
+        .filter(|a| a.funktion().tastet_offene())
+        .map(|a| crate::ausdruck::gefaltet(a.skizze()).into_owned())
+        .collect();
+    sammler.hinweise.retain(|h| {
+        !matches!(&h.ursache, crate::bild::Hinweisursache::KonturOffen { werkzeug, .. }
+            if abgegriffen.contains(&crate::ausdruck::gefaltet(werkzeug).into_owned()))
+    });
     modell.setze_anschlussarten(vorlagen.arten());
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
     modell.setze_bausteine(vorlagen.in_bausteine());

@@ -144,6 +144,7 @@ pub struct Skizze {
     konturen: Vec<Kontur>,
     randpunkte: Vec<Randpunkt>,
     offene: Vec<flaeche::OffeneKette>,
+    offene_randpunkte: Vec<Randpunkt>,
 }
 
 impl Skizze {
@@ -162,6 +163,11 @@ impl Skizze {
     /// Die Randpunkte der Konturen: Ecken und Scheitel.
     pub(crate) fn randpunkte(&self) -> &[Randpunkt] {
         &self.randpunkte
+    }
+
+    /// Die Randpunkte der offenen Ketten (Enden, Bogenscheitel).
+    pub(crate) fn offene_randpunkte(&self) -> &[Randpunkt] {
+        &self.offene_randpunkte
     }
 
     /// Die Bedingungen in der Reihenfolge des Texts.
@@ -542,6 +548,7 @@ impl Werkzeug for Skizze {
                 Ok((konturen, randpunkte, offene)) => {
                     skizze.konturen = konturen;
                     skizze.randpunkte = randpunkte;
+                    skizze.offene_randpunkte = flaeche::randpunkte_offener(&skizze, &offene);
                     skizze.offene = offene;
                 }
                 Err((zeile, f)) => fehlerliste.push(fehler(
