@@ -168,7 +168,7 @@ fn anfangswerte(
 }
 
 /// Die Formeln eines Blockinhalts zum Ändern.
-fn formeln_mut(inhalt: &mut Inhalt) -> Vec<&mut Ausdruck> {
+pub(super) fn formeln_mut(inhalt: &mut Inhalt) -> Vec<&mut Ausdruck> {
     match inhalt {
         Inhalt::Gleichung { links, rechts } | Inhalt::Ungleichung { links, rechts } => {
             vec![links, rechts]

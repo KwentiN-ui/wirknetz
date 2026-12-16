@@ -275,6 +275,9 @@ pub enum RechenFehler {
         /// Ob der Block einen Fall `else` hat; dann hatte eine Bedingung keinen Wert.
         mit_sonst: bool,
     },
+    /// Die Stelle einer Abtastfunktion (`top(S, a)`) liegt außerhalb der Skizze oder in einer
+    /// Lücke zwischen ihren Konturen; ein weiterer Anlauf hilft nicht.
+    AbtastungAusserhalb(Box<AbtastAusserhalb>),
     /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
     /// die Größe `x`, über der sie steht, außerhalb ihrer Stellen; oder, wenn ein Teil
     /// allein aus der Kennlinie `x` aus `y` bestimmt, die Größe `y` außerhalb ihrer Werte
@@ -443,6 +446,23 @@ fn schreibe_ohne_bezug(
             fehlend.join(", ")
         ),
     }
+}
+
+/// Inhalt von [`RechenFehler::AbtastungAusserhalb`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct AbtastAusserhalb {
+    /// Die Funktion mit Argumenten, wie sie dasteht.
+    pub ausdruck: String,
+    /// Name der Skizze.
+    pub skizze: String,
+    /// Einheit der Skizze.
+    pub einheit: String,
+    /// Gezeichnete Ausdehnung auf der Laufachse.
+    pub von: f64,
+    /// Gezeichnete Ausdehnung auf der Laufachse.
+    pub bis: f64,
+    /// Die Größen der Bedingungen mit ihrem Wert an der Stelle.
+    pub werte: Vec<(String, f64)>,
 }
 
 /// Meldung zu [`RechenFehler::KeinFall`].
@@ -631,6 +651,22 @@ impl fmt::Display for RechenFehler {
                 werte,
                 mit_sonst,
             } => schreibe_kein_fall(f, block, werte, *mit_sonst),
+            Self::AbtastungAusserhalb(a) => {
+                let AbtastAusserhalb {
+                    ausdruck,
+                    skizze,
+                    einheit,
+                    von,
+                    bis,
+                    werte,
+                } = &**a;
+                schreibe!(
+                    f,
+                    "{ausdruck}: die Stelle liegt außerhalb der Skizze {skizze} (gezeichnet von {von} bis {bis} {einheit}) oder in einer Lücke zwischen ihren Konturen",
+                    "{ausdruck}: the place lies outside sketch {skizze} (drawn from {von} to {bis} {einheit}) or in a gap between its contours"
+                )?;
+                schreibe_werte(f, werte)
+            }
             Self::AusserhalbKennlinie {
                 block,
                 groesse,
@@ -2346,6 +2382,18 @@ impl<'f, 'm> Ort<'f, 'm> {
             if let Zeile::Faelle(faelle) = zeile
                 && faelle.aktiv(&self.werte, &mut stapel).is_none()
             {
+                if let Blockkennung::Modell(id) = block
+                    && let Some(a) = self.frage.modell().abtastblock(*id)
+                {
+                    return RechenFehler::AbtastungAusserhalb(Box::new(AbtastAusserhalb {
+                        ausdruck: a.ausdruck.clone(),
+                        skizze: a.skizze.clone(),
+                        einheit: a.einheit.clone(),
+                        von: a.von,
+                        bis: a.bis,
+                        werte: werte_von(&faelle.bedingung),
+                    }));
+                }
                 return RechenFehler::KeinFall {
                     block: self.frage.blockname(*block),
                     werte: werte_von(&faelle.bedingung),
@@ -3509,6 +3557,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::KeineLoesung { .. }
         | RechenFehler::KeineGleichung { .. }
         | RechenFehler::AusserhalbKennlinie { .. }
+        | RechenFehler::AbtastungAusserhalb(_)
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }

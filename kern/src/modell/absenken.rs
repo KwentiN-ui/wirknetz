@@ -143,11 +143,8 @@ impl ModellBauer {
     /// Senkt die Zahlen aus Verläufen in einem Feldblock und Kennzahlen in Kennzahlen ab.
     pub(super) fn senke(&mut self, inhalt: Inhalt) -> Result<Inhalt, ModellFehler> {
         let mut inhalt = inhalt;
-        if let Inhalt::Gleichung { links, rechts } | Inhalt::Ungleichung { links, rechts } =
-            &mut inhalt
-        {
-            self.abtasten_in(links)?;
-            self.abtasten_in(rechts)?;
+        for formel in super::zeit::formeln_mut(&mut inhalt) {
+            self.abtasten_in(formel)?;
         }
         if self.modell.laeufe.is_empty() {
             return Ok(inhalt);
@@ -315,7 +312,7 @@ impl ModellBauer {
 /// `top(S, a)` mit eigenem Block).
 impl ModellBauer {
     /// Ersetzt jede Abtastfunktion in `a` durch ihre innere Größe.
-    fn abtasten_in(&mut self, a: &mut Ausdruck) -> Result<(), ModellFehler> {
+    pub(super) fn abtasten_in(&mut self, a: &mut Ausdruck) -> Result<(), ModellFehler> {
         for kind in kinder_mut(a) {
             self.abtasten_in(kind)?;
         }
@@ -374,6 +371,14 @@ impl ModellBauer {
             Some([koord("x")?, koord("y")?])
         };
         let wert = if let Some(stelle) = stelle {
+            let si = self.si_einheit(&name, stelle)?;
+            if si != "m" {
+                return Err(fehler(Abtastfehler::StelleKeineLaenge {
+                    funktion: art.name(),
+                    einheit: si,
+                    skizze_einheit: eintrag.einheit.clone(),
+                }));
+            }
             let lauf = usize::from(art == Abtastart::CutX);
             let versatz = match bezug {
                 Some(b) => {
@@ -434,7 +439,20 @@ impl ModellBauer {
                 Inhalt::Faelle(Faelle::neu(faelle).map_err(|_| ModellFehler::ZuVieleEintraege)?)
             }
         };
-        self.innerer_block(name, inhalt)?;
+        let mit_stelle = matches!(inhalt, Inhalt::Faelle(_));
+        let block = self.innerer_block(name.clone(), inhalt)?;
+        if mit_stelle && let Some((von, bis)) = abtasten::ausdehnung(skizze, art) {
+            self.modell.abtastbloecke.insert(
+                block,
+                super::Abtastblock {
+                    ausdruck: name,
+                    skizze: skizzenname.clone(),
+                    einheit: eintrag.einheit.clone(),
+                    von,
+                    bis,
+                },
+            );
+        }
         Ok(id)
     }
 }

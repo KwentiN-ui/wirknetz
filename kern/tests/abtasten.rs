@@ -188,3 +188,26 @@ fn ausrundung_rechnet_auf_uebliche_genauigkeit() {
         soll,
     );
 }
+
+#[test]
+fn korrekturen_aus_der_pruefung() {
+    // Stelle ohne Länge: eigene Meldung mit Korrektur.
+    let e = werte(WELLE, "m", "top(Welle, 20[N])").unwrap_err();
+    assert!(e.contains("Welle"), "{e}");
+    let e = werte(WELLE, "m", "top(Welle, 20)").unwrap_err();
+    assert!(e.contains("[mm]"), "{e}");
+    // Außerhalb der Skizze: eigene Meldung statt 16 Neustarts.
+    let e = werte(WELLE, "m", "top(Welle, 500[mm])").unwrap_err();
+    assert!(e.contains("außerhalb") || e.contains("outside"), "{e}");
+    assert!(!e.contains("Neustart"), "{e}");
+    // In einem Fallblock (und nicht nur in einer einfachen Gleichung).
+    let text = format!(
+        "{WELLE}\nquantity a [mm]\nquantity y [mm]\nblock A: a = 10[mm]\ncases Y:\n  if a < 20[mm]: y = top(Welle, 20[mm])\n  else: y = 0[mm]\n\nquestion F\n    find y\nend\n"
+    );
+    let m = lies_modell(&text).unwrap();
+    let f = m.fragen().iter().find(|f| f.name() == "F").unwrap();
+    let s = f.stellung().unwrap();
+    let g = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+    let l = Ort::neu(&g, s.belegung()).and_then(Ort::loese).unwrap();
+    nahe(l.wert(m.groesse_id("y").unwrap()).unwrap(), 15.0);
+}

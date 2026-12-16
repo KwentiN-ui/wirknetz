@@ -1188,6 +1188,7 @@ pub(crate) fn lies_groessen<'r, 'a>(
             crate::modell::Abtastskizze {
                 skizze: skizze.clone(),
                 innen: innen.clone(),
+                einheit: kopf.einheit.clone().unwrap_or_else(|| "m".to_owned()),
             },
         ),
         #[cfg(test)]

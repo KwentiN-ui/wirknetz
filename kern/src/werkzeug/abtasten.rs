@@ -173,6 +173,15 @@ pub enum Abtastfehler {
         /// Ob die Funktion eine Stelle verlangt.
         mit_stelle: bool,
     },
+    /// Die Stelle ist keine Länge.
+    StelleKeineLaenge {
+        /// Die Funktion.
+        funktion: &'static str,
+        /// Die Einheit der Stelle in SI-Basiseinheiten, `1` für eine Zahl ohne Einheit.
+        einheit: String,
+        /// Die Einheit der Skizze für den Vorschlag.
+        skizze_einheit: String,
+    },
     /// Die Stelle ist weder eine Laufgröße noch eine Zahl.
     StelleVerlauf {
         /// Die Funktion.
@@ -223,6 +232,15 @@ impl fmt::Display for Abtastfehler {
                 f,
                 "{funktion} nimmt keine Stelle und keinen Punkt, nur die Skizze: {funktion}(Skizze)",
                 "{funktion} takes no place and no point, only the sketch: {funktion}(sketch)"
+            ),
+            Self::StelleKeineLaenge {
+                funktion,
+                einheit,
+                skizze_einheit,
+            } => schreibe!(
+                f,
+                "die Stelle von {funktion} ist eine Länge, hier hat sie die Einheit {einheit}; eine Zahl braucht die Einheit, z. B. 20[{skizze_einheit}]",
+                "the place of {funktion} is a length, here its unit is {einheit}; a number needs the unit, e.g. 20[{skizze_einheit}]"
             ),
             Self::StelleVerlauf { funktion } => schreibe!(
                 f,
@@ -518,6 +536,20 @@ pub(crate) fn abschnittswert<T: Zahlwerk>(
         | Abtastart::MaxY
         | Abtastart::RevolveVolume => None,
     }
+}
+
+/// Die Ausdehnung der gezeichneten Konturen auf der Laufachse der Funktion.
+pub(crate) fn ausdehnung(skizze: &Skizze, art: Abtastart) -> Option<(f64, f64)> {
+    let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
+    let achse = art.lauf();
+    skizze
+        .randpunkte()
+        .iter()
+        .filter_map(|&r| randkoordinate(r, achse, &lage))
+        .fold(None, |a, x| match a {
+            None => Some((x, x)),
+            Some((von, bis)) => Some((von.min(x), bis.max(x))),
+        })
 }
 
 /// Der Wert einer Abtastfunktion ohne Stelle (`min_x`, `max_x`, `min_y`, `max_y`,
