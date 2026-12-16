@@ -89,7 +89,7 @@ fn senkrechtes_stueck_ist_ein_sprung() {
 #[test]
 fn ausserhalb_ist_ein_fehler_in_worten() {
     let f = werte(TRAPEZ, "top(Last, 5[m])").unwrap_err();
-    assert!(!f.is_empty());
+    assert!(f.contains("top") && f.contains("außerhalb"), "{f}");
 }
 
 #[test]
@@ -127,4 +127,19 @@ fn verlauf_ueber_laufgroesse() {
         werte(&skizze, "integral(q, 0[m], 4[m]) / 1[m]").unwrap(),
         6.0,
     );
+}
+
+#[test]
+fn flaeche_unter_einem_offenen_zug_auch_mit_einer_einheit() {
+    // Trapez [m]: 1/2*1*2 + 2*2 + 1/2*1*2 = 6 m².
+    let text = format!(
+        "{TRAPEZ}\nquantity y [m^2] \"A\"\nblock Y: y = area(Last)\nquantity c [m] \"c\"\nblock C: c = centroid_x(Last)\n\nquestion F\n    find y, c\nend\n"
+    );
+    let m = lies_modell(&text).unwrap();
+    let f = m.fragen().iter().find(|f| f.name() == "F").unwrap();
+    let s = f.stellung().unwrap();
+    let g = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+    let l = Ort::neu(&g, s.belegung()).and_then(Ort::loese).unwrap();
+    nahe(l.wert(m.groesse_id("y").unwrap()).unwrap(), 6.0);
+    nahe(l.wert(m.groesse_id("c").unwrap()).unwrap(), 2.0);
 }

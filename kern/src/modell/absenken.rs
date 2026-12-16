@@ -363,6 +363,12 @@ impl ModellBauer {
             }));
         };
         let skizze = &eintrag.skizze;
+        let zwei_einheiten = skizze.hat_zwei_einheiten();
+        if zwei_einheiten && (art.dreht() || art == Abtastart::Ray) {
+            return Err(fehler(Abtastfehler::MischtAchsen {
+                funktion: art.name(),
+            }));
+        }
         let punkt = |p: PunktNr| -> Option<[Ausdruck; 2]> {
             let n = &skizze.punkt(p)?.name;
             let koord = |achse: &str| {
@@ -384,11 +390,22 @@ impl ModellBauer {
             wert
         } else if let Some(stelle) = stelle {
             let si = self.si_einheit(&name, stelle)?;
-            if si != "m" {
-                return Err(fehler(Abtastfehler::StelleKeineLaenge {
-                    funktion: art.name(),
-                    einheit: si,
-                    skizze_einheit: eintrag.einheit.clone(),
+            let achse = eintrag.lauf_einheit(art);
+            let erwartet =
+                einheit::lies(achse).map_or_else(|_| "m".to_owned(), |e| e.dimension().basisform());
+            if si != erwartet {
+                return Err(fehler(if zwei_einheiten {
+                    Abtastfehler::StelleFalscheEinheit {
+                        funktion: art.name(),
+                        einheit: si,
+                        achse: achse.to_owned(),
+                    }
+                } else {
+                    Abtastfehler::StelleKeineLaenge {
+                        funktion: art.name(),
+                        einheit: si,
+                        skizze_einheit: eintrag.einheit.clone(),
+                    }
                 }));
             }
             let lauf = usize::from(art == Abtastart::CutX);
@@ -430,7 +447,9 @@ impl ModellBauer {
             AbtastWert::Zahl(wert)
         };
         let potenz = art.potenz();
-        let einheit = if potenz == 1 {
+        let einheit = if zwei_einheiten {
+            eintrag.ergebnis_einheit(art).to_owned()
+        } else if potenz == 1 {
             "m".to_owned()
         } else {
             format!("m^{potenz}")
@@ -477,7 +496,7 @@ impl ModellBauer {
                 super::Abtastblock {
                     ausdruck: name,
                     skizze: skizzenname.clone(),
-                    einheit: eintrag.einheit.clone(),
+                    einheit: eintrag.lauf_einheit(art).to_owned(),
                     von,
                     bis,
                 },
@@ -598,7 +617,7 @@ impl ModellBauer {
                     }
                 })
             }),
-            einheit: eintrag.einheit.clone(),
+            einheit: eintrag.lauf_einheit(art).to_owned(),
             grenzen,
             grenznamen,
             zusammenfaelle,

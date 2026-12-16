@@ -41,6 +41,10 @@ pub const SKIZZE: &str = "sketch";
 /// Koordinaten: Der Bereich gibt nur den Maßstab, er soll nie greifen.
 const BEREICH_JE_AUSDEHNUNG: f64 = 1e3;
 
+/// Die Flächenwerte, die eine Skizze mit zwei Einheiten hat: Fläche (Produkt der Einheiten)
+/// und Schwerpunkt; alles andere mischt beide Achsen.
+const ZWEI_EINHEITEN_ERGEBNISSE: [&str; 3] = ["area", "centroid_x", "centroid_y"];
+
 /// Nummer eines Punkts in [`Skizze::punkte`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PunktNr(usize);
@@ -145,6 +149,8 @@ pub struct Skizze {
     randpunkte: Vec<Randpunkt>,
     offene: Vec<flaeche::OffeneKette>,
     offene_randpunkte: Vec<Randpunkt>,
+    /// Die Skizze hat je Achse eine eigene Einheit (`sketch Last [m, N/m]`).
+    zwei_einheiten: bool,
 }
 
 impl Skizze {
@@ -163,6 +169,13 @@ impl Skizze {
     /// Die Randpunkte der Konturen: Ecken und Scheitel.
     pub(crate) fn randpunkte(&self) -> &[Randpunkt] {
         &self.randpunkte
+    }
+
+    /// Ob die Skizze je Achse eine eigene Einheit hat: Dann mischen Abstände, Winkel, Bögen
+    /// und die meisten Flächenwerte beide Achsen und sind nicht erlaubt.
+    #[must_use]
+    pub fn hat_zwei_einheiten(&self) -> bool {
+        self.zwei_einheiten
     }
 
     /// Die Randpunkte der offenen Ketten (Enden, Bogenscheitel).
@@ -211,6 +224,78 @@ impl Skizze {
     fn koordinate(&self, nr: PunktNr, achse: Achse) -> Option<String> {
         self.punkt(nr)
             .map(|p| format!("{}.{}", p.name, achse.wort()))
+    }
+
+    /// Die Achse, entlang der eine Gerade durch `a` und `b` läuft: `X` waagerecht, `Y`
+    /// senkrecht, wenn sie so gezeichnet ist oder eine Bedingung sie so festlegt.
+    fn achsparallel(&self, a: PunktNr, b: PunktNr) -> Option<Achse> {
+        let gleich = |p: PunktNr, q: PunktNr| (p == a && q == b) || (p == b && q == a);
+        for bed in &self.bedingungen {
+            if let [Bezug::Punkt(p), Bezug::Punkt(q)] = bed.bezuege.as_slice()
+                && gleich(*p, *q)
+            {
+                match bed.art {
+                    Bedingungsart::Waagerecht => return Some(Achse::X),
+                    Bedingungsart::Senkrecht => return Some(Achse::Y),
+                    _ => {}
+                }
+            }
+        }
+        let (pa, pb) = (self.punkt(a)?.lage, self.punkt(b)?.lage);
+        let eps = 1e-9 * self.ausdehnung();
+        if (pa[1] - pb[1]).abs() <= eps {
+            Some(Achse::X)
+        } else if (pa[0] - pb[0]).abs() <= eps {
+            Some(Achse::Y)
+        } else {
+            None
+        }
+    }
+
+    /// Der Fehler, wenn die Bedingung in einer Skizze mit zwei Einheiten beide Achsen mischt.
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "Punkte heißen wie in der Zeichnung"
+    )]
+    fn achsen_gemischt(&self, b: &Bedingung) -> Option<SkizzenFehler> {
+        let wort = b.art.wort();
+        let ohne = |statt| Some(SkizzenFehler::AchsenGemischt { wort, statt });
+        match b.art {
+            Bedingungsart::Abstand => ohne(Some("distance_x oder distance_y")),
+            Bedingungsart::Rechtwinklig => ohne(Some("horizontal oder vertical")),
+            Bedingungsart::Winkel
+            | Bedingungsart::Radius
+            | Bedingungsart::Durchmesser
+            | Bedingungsart::Tangential => ohne(None),
+            Bedingungsart::Auf if matches!(b.bezuege.get(1), Some(Bezug::Rund { .. })) => {
+                ohne(None)
+            }
+            Bedingungsart::Gleich => match b.bezuege.as_slice() {
+                [Bezug::Gerade(a, e), Bezug::Gerade(c, d)]
+                    if self.achsparallel(*a, *e).is_some()
+                        && self.achsparallel(*a, *e) == self.achsparallel(*c, *d) =>
+                {
+                    None
+                }
+                _ => ohne(Some("distance_x oder distance_y")),
+            },
+            Bedingungsart::Symmetrisch => match b.bezuege.as_slice() {
+                [_, _, Bezug::Gerade(a, e)] if self.achsparallel(*a, *e).is_some() => None,
+                _ => ohne(None),
+            },
+            _ => None,
+        }
+    }
+
+    /// Größte Koordinate einer Achse, mindestens 1.
+    pub(super) fn ausdehnung_achse(&self, achse: Achse) -> f64 {
+        self.punkte
+            .iter()
+            .map(|p| match achse {
+                Achse::X => p.lage[0].abs(),
+                Achse::Y => p.lage[1].abs(),
+            })
+            .fold(1.0, f64::max)
     }
 
     /// Größte Koordinate der Zeichnung, mindestens 1.
@@ -282,6 +367,18 @@ pub enum SkizzenFehler {
     },
     /// `construction` ohne Element dahinter.
     KonstruktionOhneElement,
+    /// Bögen und Kreise gibt es in einer Skizze mit zwei Einheiten nicht.
+    RundMitZweiEinheiten {
+        /// Das Wort des Elements.
+        wort: &'static str,
+    },
+    /// Eine Bedingung mischt beide Achsen, die verschiedene Einheiten haben.
+    AchsenGemischt {
+        /// Das Wort der Bedingung.
+        wort: &'static str,
+        /// Was stattdessen geht, falls etwas geht.
+        statt: Option<&'static str>,
+    },
     /// Fehler einer Bedingung.
     Bedingung(Bedingungsfehler),
     /// Eine Kontur ist offen, verzweigt oder kreuzt eine andere.
@@ -334,6 +431,24 @@ impl fmt::Display for SkizzenFehler {
                 f,
                 "nach construction folgt line, arc oder circle",
                 "construction is followed by line, arc or circle"
+            ),
+            Self::RundMitZweiEinheiten { wort } => schreibe!(
+                f,
+                "{wort} gibt es in einer Skizze mit zwei Einheiten nicht: ein Bogen oder Kreis mischt beide Achsen, die verschiedene Einheiten haben; zeichne Linienzüge, oder gib beiden Achsen dieselbe Einheit",
+                "{wort} does not exist in a sketch with two units: an arc or circle mixes both axes, which have different units; draw lines, or give both axes the same unit"
+            ),
+            Self::AchsenGemischt {
+                wort,
+                statt: Some(statt),
+            } => schreibe!(
+                f,
+                "{wort} mischt beide Achsen, die in dieser Skizze verschiedene Einheiten haben; nimm {statt}",
+                "{wort} mixes both axes, which have different units in this sketch; use {statt}"
+            ),
+            Self::AchsenGemischt { wort, statt: None } => schreibe!(
+                f,
+                "{wort} mischt beide Achsen, die in dieser Skizze verschiedene Einheiten haben, und ist hier nicht möglich",
+                "{wort} mixes both axes, which have different units in this sketch, and is not possible here"
             ),
             Self::Bedingung(fehler) => write!(f, "{fehler}"),
             Self::Kontur(fehler) => write!(f, "{fehler}"),
@@ -470,8 +585,15 @@ impl Werkzeug for Skizze {
     const ERGEBNISSE: &'static [&'static str] = &flaeche::ERGEBNISSE;
     const EINHEIT: Kopfeinheit = Kopfeinheit::Laenge;
 
-    fn lies<'a>(_kopf: &Werkzeugkopf, zeilen: &[&'a str]) -> Gelesen<'a, Self> {
-        let mut skizze = Self::default();
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Punkte, Elemente, Konturen, Bedingungen der Reihe nach"
+    )]
+    fn lies<'a>(kopf: &Werkzeugkopf, zeilen: &[&'a str]) -> Gelesen<'a, Self> {
+        let mut skizze = Self {
+            zwei_einheiten: kopf.hat_zwei_einheiten(),
+            ..Self::default()
+        };
         let mut fehlerliste = Vec::new();
         let mut namen: HashMap<String, PunktNr> = HashMap::new();
         // Erst die Punkte: Elemente dürfen Punkte nennen, die später stehen.
@@ -531,6 +653,12 @@ impl Werkzeug for Skizze {
                 _ => continue,
             };
             match lies_element(&namen, element) {
+                Ok(Some(form)) if skizze.zwei_einheiten && !matches!(form, Form::Linie { .. }) => {
+                    fehlerliste.push(fehler(
+                        zeile,
+                        SkizzenFehler::RundMitZweiEinheiten { wort: form.wort() },
+                    ));
+                }
                 Ok(Some(form)) => skizze.elemente.push(Skizzenelement {
                     form,
                     konstruktion,
@@ -568,20 +696,41 @@ impl Werkzeug for Skizze {
                 Err(f) => fehlerliste.push(f),
             }
         }
+        if skizze.zwei_einheiten {
+            for b in &skizze.bedingungen {
+                if let Some(f) = skizze.achsen_gemischt(b)
+                    && let Some(zeile) = zeilen.get(b.zeile)
+                {
+                    fehlerliste.push(fehler(zeile, f));
+                }
+            }
+        }
         (skizze, fehlerliste)
     }
 
     fn innengroessen(&self, kopf: &Werkzeugkopf) -> Vec<Innengroesse> {
-        let einheit = kopf.einheit.clone().unwrap_or_else(|| "m".to_owned());
+        let einheit_x = kopf.einheit.clone().unwrap_or_else(|| "m".to_owned());
+        let einheit_y = kopf
+            .einheit_der_y_achse()
+            .map_or_else(|| einheit_x.clone(), str::to_owned);
+        let (grenze_x, grenze_y) = (
+            BEREICH_JE_AUSDEHNUNG * self.ausdehnung_achse(Achse::X),
+            BEREICH_JE_AUSDEHNUNG * self.ausdehnung_achse(Achse::Y),
+        );
         let grenze = BEREICH_JE_AUSDEHNUNG * self.ausdehnung();
         let mut groessen = Vec::with_capacity(2 * self.punkte.len());
         for punkt in &self.punkte {
             for (achse, start) in [Achse::X, Achse::Y].into_iter().zip(punkt.lage) {
+                let (einheit, g) = match (self.zwei_einheiten, achse) {
+                    (false, _) => (&einheit_x, grenze),
+                    (true, Achse::X) => (&einheit_x, grenze_x),
+                    (true, Achse::Y) => (&einheit_y, grenze_y),
+                };
                 groessen.push(Innengroesse {
                     endung: format!("{}.{}", punkt.name, achse.wort()),
                     einheit: einheit.clone(),
                     start,
-                    bereich: Some((-grenze, grenze)),
+                    bereich: Some((-g, g)),
                     beschreibung: format!("{} {}", punkt.name, achse.wort()),
                 });
             }
@@ -606,12 +755,25 @@ impl Werkzeug for Skizze {
                 w.iz / rand(Achse::X, w.cy),
             ];
             for (ergebnis, start) in flaeche::ERGEBNISSE.into_iter().zip(starts) {
+                if (self.zwei_einheiten || self.konturen.is_empty())
+                    && !ZWEI_EINHEITEN_ERGEBNISSE.contains(&ergebnis)
+                {
+                    continue;
+                }
                 let k = flaeche::potenz(ergebnis);
-                let einheit = match k {
-                    1 => einheit.clone(),
-                    k => format!("{einheit}^{k}"),
+                let (einheit, g) = if self.zwei_einheiten {
+                    match ergebnis {
+                        "centroid_x" => (einheit_x.clone(), grenze_x),
+                        "centroid_y" => (einheit_y.clone(), grenze_y),
+                        _ => (format!("({einheit_x})*({einheit_y})"), grenze_x * grenze_y),
+                    }
+                } else {
+                    let einheit = match k {
+                        1 => einheit_x.clone(),
+                        k => format!("{einheit_x}^{k}"),
+                    };
+                    (einheit, grenze.powi(k))
                 };
-                let g = grenze.powi(k);
                 groessen.push(Innengroesse {
                     endung: ergebnis.to_owned(),
                     einheit,
@@ -862,7 +1024,7 @@ impl Skizze {
 
     /// Die Gleichungen der Querschnittswerte, wenn die Skizze Fläche hat.
     fn flaechengleichungen(&self, senke: &mut Senke<'_>) {
-        if self.konturen.is_empty() {
+        if self.konturen.is_empty() && self.offene.is_empty() {
             return;
         }
         let punkt = |p: PunktNr| -> Option<[Ausdruck; 2]> {
@@ -871,10 +1033,23 @@ impl Skizze {
                 self.koord(senke, p, Achse::Y)?,
             ])
         };
-        let Some((i, umfang)) = flaeche::integrale(&self.konturen, &punkt) else {
+        let Some((i, umfang)) = flaeche::flaechenintegrale(self, &punkt) else {
             return;
         };
         let q = |n: &str| senke.innen(n);
+        if self.zwei_einheiten || self.konturen.is_empty() {
+            if let (Some(area), Some(cy), Some(cz)) = (q("area"), q("centroid_x"), q("centroid_y"))
+            {
+                for (name, links, rechts) in [
+                    ("area", area.clone(), i.a),
+                    ("centroid_x", cy, i.sy.durch(area.clone())),
+                    ("centroid_y", cz, i.sz.durch(area)),
+                ] {
+                    senke.gleichung(name.to_owned(), None, links, rechts);
+                }
+            }
+            return;
+        }
         let (
             Some(area),
             Some(perimeter),

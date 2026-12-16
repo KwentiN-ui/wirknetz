@@ -129,6 +129,13 @@ impl Abtastart {
         )
     }
 
+    /// Ob das Ergebnis in der Einheit der x-Achse liegt (sonst in der der y-Achse): Maße in x
+    /// und der waagerechte Schnitt; bei `top`, `bottom` und `cut_y` ist es die y-Achse.
+    #[must_use]
+    pub fn ergebnis_in_x(self) -> bool {
+        matches!(self, Self::CutX | Self::MinX | Self::MaxX)
+    }
+
     /// Ob die Funktion auch offene Linienzüge abtastet (`top`, `bottom`).
     #[must_use]
     pub fn tastet_offene(self) -> bool {
@@ -237,6 +244,20 @@ pub enum Abtastfehler {
         /// Der Punkt, wie er dasteht.
         punkt: String,
     },
+    /// Die Funktion mischt beide Achsen und gibt es in einer Skizze mit zwei Einheiten nicht.
+    MischtAchsen {
+        /// Die Funktion.
+        funktion: &'static str,
+    },
+    /// Die Stelle hat nicht die Einheit der Achse einer Skizze mit zwei Einheiten.
+    StelleFalscheEinheit {
+        /// Die Funktion.
+        funktion: &'static str,
+        /// Die Einheit der Stelle in SI-Basiseinheiten, `1` für eine Zahl ohne Einheit.
+        einheit: String,
+        /// Die Einheit der Achse, wie sie im Kopf der Skizze steht.
+        achse: String,
+    },
     /// Die Stelle ist weder eine Laufgröße noch eine Zahl.
     StelleVerlauf {
         /// Die Funktion.
@@ -311,6 +332,20 @@ impl fmt::Display for Abtastfehler {
                 f,
                 "von Punkt {punkt} der Skizze {skizze} aus trifft der Strahl unter keinem Winkel eine Kontur; der Punkt muss in der Fläche oder in einem Loch liegen, das die Kontur umschließt",
                 "from point {punkt} of sketch {skizze} the ray hits no contour at any angle; the point must lie in the area or in a hole enclosed by the contour"
+            ),
+            Self::MischtAchsen { funktion } => schreibe!(
+                f,
+                "{funktion} mischt beide Achsen und gibt es in einer Skizze mit zwei Einheiten nicht; mit top, bottom, cut_y, cut_x, min_x, max_x, min_y, max_y und area lässt sich die Skizze abtasten",
+                "{funktion} mixes both axes and does not exist in a sketch with two units; such a sketch can be sampled with top, bottom, cut_y, cut_x, min_x, max_x, min_y, max_y and area"
+            ),
+            Self::StelleFalscheEinheit {
+                funktion,
+                einheit,
+                achse,
+            } => schreibe!(
+                f,
+                "die Stelle von {funktion} läuft auf der Achse mit der Einheit [{achse}], hier hat sie die Einheit {einheit}; eine Zahl braucht die Einheit, z. B. 20[{achse}]",
+                "the place of {funktion} runs on the axis with the unit [{achse}], here its unit is {einheit}; a number needs the unit, e.g. 20[{achse}]"
             ),
             Self::StelleVerlauf { funktion } => schreibe!(
                 f,
