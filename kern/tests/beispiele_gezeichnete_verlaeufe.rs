@@ -108,4 +108,10 @@ fn fahrprofil_weg_und_hoechstgeschwindigkeit() {
     nahe(wert(PROFIL, "Weg", "a_max"), 1.5, 1e-9);
     // 100 m in 20 s mit 4 s Rampen: v_max * (20 s - 4 s) = 100 m.
     nahe(wert(PROFIL, "Hoechstgeschwindigkeit", "v_max"), 6.25, 1e-9);
+    // Die größte Beschleunigung kommt aus dem abgeleiteten Verlauf: v_max / rampe.
+    nahe(
+        wert(PROFIL, "Hoechstgeschwindigkeit", "a_max"),
+        1.5625,
+        1e-6,
+    );
 }

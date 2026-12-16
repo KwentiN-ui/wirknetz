@@ -9,9 +9,10 @@ quantity rampe   [s] 0..                    "Dauer des Beschleunigens und des Br
 quantity plateau [s] 0..                    "Dauer der Fahrt mit Höchstgeschwindigkeit"
 quantity v_max   [m/s] 0..                  "Höchstgeschwindigkeit"
 quantity weg     [m] 0.. = integral(v, 0[s], T) "zurückgelegter Weg"
-quantity a_max   [m/s^2] 0.. = v_max/rampe  "größte Beschleunigung"
+quantity a_max   [m/s^2] 0.. = max(a)       "größte Beschleunigung"
 
 quantity v(t)    [m/s] = top(Profil, t)     "Geschwindigkeit"
+quantity a(t)    [m/s^2] = der(v)           "Beschleunigung"
 
 sketch Profil [s, m/s] "Gezeichnetes Geschwindigkeitsprofil"
     point O 0, 0
@@ -34,7 +35,7 @@ block Dauer: T = max_x(Profil)
 
 question Weg "Wie weit kommt das Fahrzeug mit diesem Profil?"
     known v_max = 6[m/s], rampe = 4[s], plateau = 12[s]
-    find  weg, a_max, T, v
+    find  weg, a_max, T, v, a
 end
 
 question Hoechstgeschwindigkeit "Welche Höchstgeschwindigkeit schafft 100 m in 20 s?"

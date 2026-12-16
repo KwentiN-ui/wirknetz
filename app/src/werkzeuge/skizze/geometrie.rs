@@ -345,7 +345,7 @@ pub fn eingepasst(
         k
     };
     if je_achse {
-        Kamera::eingepasst_je_achse(&k, breite, hoehe, RAND, Zoombereich::SKIZZE)
+        Kamera::eingepasst_je_achse(&k, breite, hoehe, RAND, RAND, Zoombereich::SKIZZE)
     } else {
         Kamera::eingepasst_in(&k, breite, hoehe, RAND, Zoombereich::SKIZZE, f64::INFINITY)
     }

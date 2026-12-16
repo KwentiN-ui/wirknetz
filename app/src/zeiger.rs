@@ -194,9 +194,11 @@ impl Kamera {
         breite: f64,
         hoehe: f64,
         rand: f64,
+        links: f64,
         bereich: Zoombereich,
     ) -> Self {
-        let platz_x = (breite - 2.0 * rand).max(1.0);
+        // Links bleibt `links` mehr Platz (Maße an der y-Achse sind breit).
+        let platz_x = (breite - 2.0 * rand - links).max(1.0);
         let platz_y = (hoehe - 2.0 * rand).max(1.0);
         let zoom = bereich.begrenzt(if kasten.breite > 0.0 {
             platz_x / kasten.breite
@@ -211,7 +213,7 @@ impl Kamera {
         let zy = zoom * ystreck;
         Self {
             versatz: Schirmpunkt {
-                x: breite / 2.0 - (kasten.x + kasten.breite / 2.0) * zoom,
+                x: rand + links + platz_x / 2.0 - (kasten.x + kasten.breite / 2.0) * zoom,
                 y: hoehe / 2.0 - (kasten.y + kasten.hoehe / 2.0) * zy,
             },
             zoom,
@@ -435,7 +437,7 @@ mod tests {
             breite: 4.0,
             hoehe: 6000.0,
         };
-        let k = Kamera::eingepasst_je_achse(&kasten, 1000.0, 600.0, 20.0, Zoombereich::SKIZZE);
+        let k = Kamera::eingepasst_je_achse(&kasten, 1000.0, 600.0, 20.0, 0.0, Zoombereich::SKIZZE);
         let links = k.zum_schirm(Lagepunkt { x: 0.0, y: 0.0 });
         let rechts = k.zum_schirm(Lagepunkt { x: 4.0, y: -6000.0 });
         assert!(nah(links.x, 20.0) && nah(rechts.x, 980.0));

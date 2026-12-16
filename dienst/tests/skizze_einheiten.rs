@@ -105,6 +105,9 @@ fn stand_nennt_beide_einheiten_und_den_offenen_zug() {
     assert_eq!(s.kopf.einheit_y.as_deref(), Some("N/m"));
     let Werkzeuginhalt::Skizze(b) = &s.inhalt;
     assert!(b.offen);
+    // Fläche unter der Last: Meter mal Newton je Meter ist Newton.
+    let flaeche = s.ergebnisse.iter().find(|e| e.funktion == "area").unwrap();
+    assert_eq!(flaeche.einheit, "N");
     let ord = ordner(GEOMETRIE);
     let s = stand(&ord, "Platte");
     assert_eq!(s.kopf.einheit_y, None);

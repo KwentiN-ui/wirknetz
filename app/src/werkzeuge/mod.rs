@@ -801,6 +801,25 @@ fn Seitenfeld() -> Element {
         skizze::live_ergebnisse(fenster.werkzeug).unwrap_or_else(|| s.ergebnisse.clone());
     let n = s.kopf.name.clone();
     let punkt = skizze::gewaehlter_punkt(fenster.werkzeug);
+    // Bei zwei Einheiten gibt es keine Flächenmomente, nur Fläche, Schwerpunkt und Abtastung.
+    let zwei = s.kopf.einheit_y.is_some();
+    let hilfe = if zwei {
+        t!(
+            format!(
+                "In Formeln: area({n}), centroid_x({n}), centroid_y({n}), top({n}, x), bottom({n}, x) … (Name der Funktion beim Überfahren einer Zeile)"
+            ),
+            format!(
+                "In formulas: area({n}), centroid_x({n}), centroid_y({n}), top({n}, x), bottom({n}, x) … (function name when hovering a row)"
+            )
+        )
+    } else {
+        t!(
+            format!(
+                "In Formeln: area({n}), inertia_x({n}) … (Name der Funktion beim Überfahren einer Zeile)"
+            ),
+            format!("In formulas: area({n}), inertia_x({n}) … (function name when hovering a row)")
+        )
+    };
     let wert = |w: Option<f64>, einheit: &str| {
         w.map_or_else(|| "–".to_owned(), |w| mit_einheit(w, einheit, 4))
     };
@@ -827,12 +846,8 @@ fn Seitenfeld() -> Element {
                         }
                     }
                 }
-                p { class: "leise klein",
-                    {t!(
-                        format!("In Formeln: area({n}), inertia_x({n}) … (Name der Funktion beim Überfahren einer Zeile)"),
-                        format!("In formulas: area({n}), inertia_x({n}) … (function name when hovering a row)")
-                    )}
-                }
+                p { class: "leise klein", "{hilfe}" }
+                if !zwei {
                 p { class: "leise klein",
                     {match &punkt {
                         Some(p) => t!(
@@ -844,6 +859,7 @@ fn Seitenfeld() -> Element {
                             format!("About a sketch point: inertia_x({n}, A) … (select a point)")
                         ),
                     }}
+                }
                 }
             }
             if !s.bindungen.is_empty() {
