@@ -1088,6 +1088,10 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   `phi` is a number or a domain alone (`domain phi [rad] 0..2*pi`), then the result is a field
   over it, e.g. the lift of a cam follower from the drawn contour; the domain must lie within
   `0..2*pi`.
+- **Order of the corners.** The sections of a sketch hold only while its corners stay in the
+  drawn order along the run axis. If a dimension moves one corner past the next, the
+  calculation fails with a message naming both points (`range` and `optimize` treat it like
+  any failed calculation).
 - A complete example is [`modelle/welle.wn`](../modelle/welle.wn): stepped shaft on two
   bearings with a point load; the deflection, the bearing slope, a sought shoulder radius and
   a `range` over a length of the sketch.

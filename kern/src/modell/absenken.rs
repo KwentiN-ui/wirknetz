@@ -539,15 +539,27 @@ impl ModellBauer {
             abschnitte: v.abschnitte,
             namen: v.grenzen.into_iter().map(|(_, _, n)| n).collect(),
         });
-        let grenzen = zerlegung.as_ref().map_or(strahlgrenzen, |z| {
-            z.grenzen
+        let grenzpunkte: Vec<(f64, Option<(String, GroesseId)>)> = zerlegung
+            .as_ref()
+            .map(|z| {
+                z.grenzen
+                    .iter()
+                    .filter_map(|&r| Some((randkoordinate(r, achse, &lage)?, koordinate(r))))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let grenzen = if grenzpunkte.is_empty() {
+            strahlgrenzen
+        } else {
+            grenzpunkte
                 .iter()
-                .filter_map(|&r| {
-                    let x = randkoordinate(r, achse, &lage)?;
-                    Some((x, koordinate(r).map(|(_, g)| g)))
-                })
+                .map(|(x, k)| (*x, k.as_ref().map(|(_, g)| *g)))
                 .collect()
-        });
+        };
+        let grenznamen = grenzpunkte
+            .into_iter()
+            .map(|(_, k)| k.map(|(n, _)| n))
+            .collect();
         let zusammenfaelle = zerlegung
             .as_ref()
             .map(|z| {
@@ -585,6 +597,7 @@ impl ModellBauer {
             }),
             einheit: eintrag.einheit.clone(),
             grenzen,
+            grenznamen,
             zusammenfaelle,
             strahl,
         });

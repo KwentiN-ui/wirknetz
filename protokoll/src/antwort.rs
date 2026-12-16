@@ -748,8 +748,24 @@ pub struct Antwort {
     /// Listen sind dann leer.
     #[serde(default)]
     pub einfluss_offen: Option<String>,
+    /// Hinweise zu abgetasteten Skizzen, deren Eckpunkte nach dem Lösen auseinanderliegen.
+    #[serde(default)]
+    pub abtasthinweise: Vec<Abtasthinweis>,
     /// Angaben zu allen genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
+}
+
+/// Zwei Eckpunkte einer abgetasteten Skizze, die in der Zeichnung auf derselben Stelle lagen
+/// und nach dem Lösen auseinanderliegen: Der Abschnitt dazwischen fehlt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Abtasthinweis {
+    /// Der Satz des Kerns.
+    pub text: String,
+    /// Name der Skizze.
+    pub skizze: String,
+    /// Die Zeile, die beide zusammenhält (`vertical B C`), als Korrektur zum Einfügen; leer,
+    /// wenn die Skizze sie schon hat.
+    pub zeile: String,
 }
 
 /// Ein gewählter Nachweis, der die Frage unbestimmt machte und darum weggelassen ist.

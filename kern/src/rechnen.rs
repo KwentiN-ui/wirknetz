@@ -278,6 +278,16 @@ pub enum RechenFehler {
     /// Die Stelle einer Abtastfunktion (`top(S, a)`) liegt außerhalb der Skizze oder in einer
     /// Lücke zwischen ihren Konturen; ein weiterer Anlauf hilft nicht.
     AbtastungAusserhalb(Box<AbtastAusserhalb>),
+    /// Zwei Eckpunkte einer abgetasteten Skizze haben nach dem Lösen die Reihenfolge
+    /// getauscht: Die Abschnitte der Skizze gelten nur in der gezeichneten Reihenfolge.
+    AbtastungVertauscht {
+        /// Name der Skizze.
+        skizze: String,
+        /// Der Punkt, der gezeichnet links (bei `cut_x` unten) lag.
+        links: String,
+        /// Der Punkt, der gezeichnet rechts (oben) lag und jetzt davor liegt.
+        rechts: String,
+    },
     /// Die Rechnung scheiterte, vermutlich weil eine Laufgröße über die gezeichnete Skizze
     /// hinausreicht, die `top`/`bottom` über ihr abtasten.
     AbtastungVermutet(Box<AbtastVermutet>),
@@ -702,6 +712,15 @@ impl fmt::Display for RechenFehler {
                 werte,
                 mit_sonst,
             } => schreibe_kein_fall(f, block, werte, *mit_sonst),
+            Self::AbtastungVertauscht {
+                skizze,
+                links,
+                rechts,
+            } => schreibe!(
+                f,
+                "Punkt {rechts} liegt jetzt vor {links}; die Abschnitte der Skizze {skizze} gelten nur in der gezeichneten Reihenfolge (erst {links}, dann {rechts}). Das Maß, das beide vertauscht, enger fassen oder die Skizze für diese Lage neu zeichnen",
+                "point {rechts} now lies before {links}; the sections of sketch {skizze} only hold in the drawn order ({links} first, then {rechts}). Limit the dimension that swaps them or redraw the sketch for this position"
+            ),
             Self::AbtastungAusserhalb(a) => {
                 let AbtastAusserhalb {
                     ausdruck,
@@ -2188,6 +2207,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 }
             }
         }
+        self.pruefe_abtastreihenfolge()?;
         self.pruefe_strahlen()?;
         Ok(Loesung {
             ort: self,
@@ -2262,6 +2282,38 @@ impl<'f, 'm> Ort<'f, 'm> {
                     Some(t) if t.is_finite() && t > 0.0 => {}
                     _ => return Err(fehler(StrahlGrund::AusserhalbDerFlaeche)),
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Die Abschnitte einer abgetasteten Skizze gelten nur, solange ihre Eckpunkte in der
+    /// gezeichneten Reihenfolge liegen.
+    fn pruefe_abtastreihenfolge(&self) -> Result<(), RechenFehler> {
+        for abtastung in self.frage.modell().abtastungen() {
+            let grenzen = abtastung.grenzen();
+            let (Some(erste), Some(letzte)) = (grenzen.first(), grenzen.last()) else {
+                continue;
+            };
+            let schwelle = 1e-6 * (letzte.0 - erste.0).abs();
+            let mut davor: Option<(f64, &str)> = None;
+            for ((_, groesse), name) in grenzen.iter().zip(abtastung.grenznamen()) {
+                let (Some(groesse), Some(name)) = (groesse, name) else {
+                    continue;
+                };
+                let Some(x) = self.wert(*groesse) else {
+                    continue;
+                };
+                if let Some((x_davor, name_davor)) = davor
+                    && x < x_davor - schwelle
+                {
+                    return Err(RechenFehler::AbtastungVertauscht {
+                        skizze: abtastung.skizze().to_owned(),
+                        links: name_davor.to_owned(),
+                        rechts: name.clone(),
+                    });
+                }
+                davor = Some((x, name.as_str()));
             }
         }
         Ok(())
@@ -3804,6 +3856,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::KeineGleichung { .. }
         | RechenFehler::AusserhalbKennlinie { .. }
         | RechenFehler::AbtastungAusserhalb(_)
+        | RechenFehler::AbtastungVertauscht { .. }
         | RechenFehler::AbtastungVermutet(_)
         | RechenFehler::AbtastungStrahl { .. }
         | RechenFehler::OhneBezug { .. }
