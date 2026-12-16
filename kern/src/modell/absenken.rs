@@ -429,7 +429,10 @@ impl ModellBauer {
                 links: Ausdruck::Groesse(id),
                 rechts,
             },
-            AbtastWert::Faelle(faelle) => {
+            AbtastWert::Faelle(faelle, lauf) => {
+                if let Some(lauf) = lauf {
+                    self.feld(id, lauf)?;
+                }
                 let faelle = faelle
                     .into_iter()
                     .map(|(fall, bedingung, rechts)| {
@@ -461,7 +464,9 @@ impl ModellBauer {
 /// Größe.
 enum AbtastWert {
     Zahl(Ausdruck),
-    Faelle(Vec<(String, Bedingung, Ausdruck)>),
+    /// Die Fälle und, wenn die Stelle eine Laufgröße ist, diese: Dann ist die Größe ein
+    /// Verlauf über ihr.
+    Faelle(Vec<(String, Bedingung, Ausdruck)>, Option<GroesseId>),
 }
 
 /// Ein Vergleich `links <art> rechts`.
@@ -489,17 +494,31 @@ impl ModellBauer {
         punkt: &dyn Fn(PunktNr) -> Option<[Ausdruck; 2]>,
     ) -> Result<AbtastWert, ModellFehler> {
         let fehler = |fehler: Abtastfehler| ModellFehler::abtastung(name, fehler);
-        if stelle
-            .groessen()
-            .into_iter()
-            .any(|g| self.modell.laeufe.rolle(g).is_some())
+        // Die Stelle ist eine Laufgröße allein (dann ein Verlauf über ihr) oder enthält keine
+        // Laufgröße und keinen Verlauf (dann eine Zahl).
+        let lauf = match stelle {
+            Ausdruck::Groesse(g)
+                if matches!(
+                    self.modell.laeufe.rolle(*g),
+                    Some(crate::feld::Feldrolle::Laufgroesse(_))
+                ) =>
+            {
+                Some(*g)
+            }
+            _ => None,
+        };
+        if lauf.is_none()
+            && stelle
+                .groessen()
+                .into_iter()
+                .any(|g| self.modell.laeufe.rolle(g).is_some())
         {
             return Err(fehler(Abtastfehler::StelleVerlauf {
                 funktion: art.name(),
             }));
         }
         let zerlegung = abtasten::zerlege(&eintrag.skizze, skizzenname, art).map_err(fehler)?;
-        let lauf = if art == Abtastart::CutX {
+        let achse = if art == Abtastart::CutX {
             crate::werkzeug::skizze::Achse::Y
         } else {
             crate::werkzeug::skizze::Achse::X
@@ -512,7 +531,7 @@ impl ModellBauer {
         };
         let mut grenzen = Vec::with_capacity(zerlegung.grenzen.len());
         for &rand in &zerlegung.grenzen {
-            let Some(g) = randkoordinate(rand, lauf, punkt) else {
+            let Some(g) = randkoordinate(rand, achse, punkt) else {
                 return Err(ModellFehler::ZuVieleEintraege);
             };
             grenzen.push(match versatz {
@@ -530,20 +549,39 @@ impl ModellBauer {
                 // Ein Abschnitt ohne Material hat bei `top`/`bottom` keinen Wert.
                 continue;
             };
-            let letzter = i + 1 == anzahl;
-            let obere = if letzter {
-                Vergleichsart::KleinerGleich
-            } else {
-                Vergleichsart::Kleiner
-            };
-            faelle.push((
-                format!("{} {}", t!("Abschnitt", "section"), i + 1),
-                Bedingung::wenn(vec![
-                    vergleich(stelle, Vergleichsart::GroesserGleich, von.clone()),
-                    vergleich(stelle, obere, bis.clone()),
-                ]),
-                wert,
-            ));
+            // Stützstellen im Abschnitt: gleiche Formel, nur mehr Knoten für den Löser.
+            let anteile = zerlegung.teilung.get(i).map_or(&[][..], Vec::as_slice);
+            let breite = bis.clone().minus(von.clone());
+            let mut punkte = vec![von.clone()];
+            punkte.extend(
+                anteile
+                    .iter()
+                    .map(|a| von.clone().plus(breite.clone().mal_zahl(*a))),
+            );
+            punkte.push(bis.clone());
+            let teile = punkte.len() - 1;
+            for (k, paar) in punkte.windows(2).enumerate() {
+                let [unten, oben] = paar else { continue };
+                let letzter = i + 1 == anzahl && k + 1 == teile;
+                let obere = if letzter {
+                    Vergleichsart::KleinerGleich
+                } else {
+                    Vergleichsart::Kleiner
+                };
+                let name = if teile == 1 {
+                    format!("{} {}", t!("Abschnitt", "section"), i + 1)
+                } else {
+                    format!("{} {}.{}", t!("Abschnitt", "section"), i + 1, k + 1)
+                };
+                faelle.push((
+                    name,
+                    Bedingung::wenn(vec![
+                        vergleich(stelle, Vergleichsart::GroesserGleich, unten.clone()),
+                        vergleich(stelle, obere, oben.clone()),
+                    ]),
+                    wert.clone(),
+                ));
+            }
         }
         if art.null_ausserhalb() {
             faelle.push(("else".to_owned(), Bedingung::Sonst, Ausdruck::Zahl(0.0)));
@@ -553,6 +591,6 @@ impl ModellBauer {
                 skizze: skizzenname.to_owned(),
             }));
         }
-        Ok(AbtastWert::Faelle(faelle))
+        Ok(AbtastWert::Faelle(faelle, lauf))
     }
 }

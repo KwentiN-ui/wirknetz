@@ -327,7 +327,14 @@ pub(crate) type Stueck = (Ast, Ast);
 pub(crate) struct Zerlegung {
     pub(crate) grenzen: Vec<Randpunkt>,
     pub(crate) abschnitte: Vec<Vec<Stueck>>,
+    /// Je Abschnitt zusätzliche Stützstellen als Anteile in `(0, 1)` der Breite, aufsteigend:
+    /// zum Ende eines Kreisastes mit senkrechter Tangente hin geometrisch dichter, weil dort
+    /// die Wurzel der Höhe die Genauigkeit des Verlaufs sonst begrenzt.
+    pub(crate) teilung: Vec<Vec<f64>>,
 }
+
+/// Stufen der Verdichtung zum Ende eines Kreisastes mit senkrechter Tangente.
+const VERDICHTUNG: i32 = 24;
 
 /// Zerlegt die Laufachse der Skizze `skizze` (Name `name` für Meldungen). Mit `dreht` wird
 /// geprüft, dass keine Kontur die Drehachse kreuzt.
@@ -366,6 +373,7 @@ pub(crate) fn zerlege(
         }
     }
     let mut abschnitte = Vec::with_capacity(grenzen.len().saturating_sub(1));
+    let mut teilung = Vec::with_capacity(grenzen.len().saturating_sub(1));
     for paar in grenzen.windows(2) {
         let [(von, _), (bis, _)] = paar else {
             continue;
@@ -383,20 +391,60 @@ pub(crate) fn zerlege(
                 skizze: name.to_owned(),
             });
         }
-        abschnitte.push(
-            kreuzungen
-                .chunks(2)
-                .filter_map(|c| match c {
-                    [(_, unten), (_, oben)] => Some((*unten, *oben)),
-                    _ => None,
-                })
-                .collect(),
-        );
+        let stuecke: Vec<Stueck> = kreuzungen
+            .chunks(2)
+            .filter_map(|c| match c {
+                [(_, unten), (_, oben)] => Some((*unten, *oben)),
+                _ => None,
+            })
+            .collect();
+        teilung.push(verdichtung(skizze, &stuecke, (*von, *bis), l, eps));
+        abschnitte.push(stuecke);
     }
     Ok(Zerlegung {
         grenzen: grenzen.into_iter().map(|(_, r)| r).collect(),
         abschnitte,
+        teilung,
     })
+}
+
+/// Stützstellen (Anteile der Breite) eines Abschnitts `(von, bis)`: dichter zu einem Ende
+/// hin, an dem ein Kreisast senkrecht zur Laufachse steht (`mitte ± r`).
+fn verdichtung(
+    skizze: &Skizze,
+    stuecke: &[Stueck],
+    (von, bis): (f64, f64),
+    l: usize,
+    eps: f64,
+) -> Vec<f64> {
+    let (mut am_anfang, mut am_ende) = (false, false);
+    for ast in stuecke.iter().flat_map(|(u, o)| [u, o]) {
+        let Ast::Kreis { mitte, rand, .. } = ast else {
+            continue;
+        };
+        let (Some(m), Some(r)) = (
+            skizze.punkt(*mitte).map(|p| p.lage),
+            skizze.punkt(*rand).map(|p| p.lage),
+        ) else {
+            continue;
+        };
+        let radius = (r[0] - m[0]).hypot(r[1] - m[1]);
+        for x in [komp(&m, l) - radius, komp(&m, l) + radius] {
+            am_anfang |= (x - von).abs() <= eps;
+            am_ende |= (x - bis).abs() <= eps;
+        }
+    }
+    let mut anteile = Vec::new();
+    if am_anfang {
+        anteile.extend((1..=VERDICHTUNG).rev().map(|k| 0.5_f64.powi(k)));
+    }
+    if am_ende {
+        anteile.extend((1..=VERDICHTUNG).map(|k| 1.0 - 0.5_f64.powi(k)));
+    }
+    anteile.sort_by(f64::total_cmp);
+    anteile.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+    anteile.retain(|a| *a > 0.0 && *a < 1.0);
+    anteile
 }
 
 /// Eine Kontur darf die Drehachse (die x-Achse) nicht kreuzen: Alle Randpunkte liegen bei
