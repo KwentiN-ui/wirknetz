@@ -324,3 +324,45 @@ fn bewegter_punkt_und_aus_der_flaeche() {
         "{aus}"
     );
 }
+
+/// Halbkreis links (Radius 10 mm um M), Rechteck bis x = 40 mm rechts; P liegt gezeichnet bei
+/// x = 25 mm und wandert mit `p`.
+const HALBKREIS: &str = "\
+sketch H [mm] \"Halbkreis mit Rechteck\"
+    point M 0, 0
+    point T 0, 10
+    point U 0, -10
+    point V 40, -10
+    point W 40, 10
+    point P 25, 0
+    arc M T U
+    line U V
+    line V W
+    line W T
+    vertical M T
+    fix T = 0, 10
+    fix U = 0, -10
+    fix V = 40, -10
+    fix W = 40, 10
+    horizontal M P
+    distance_x M P = p
+end
+quantity p [m] \"Lage von P\"
+";
+
+#[test]
+fn punkt_im_kreis_und_ausserhalb_melden_sich_schnell_in_worten() {
+    let ok = werte_mit(HALBKREIS, "ray(H, P, 90[deg])", &[("p", 0.025)]).unwrap();
+    assert!((ok - 0.010).abs() < 1e-9, "{ok}");
+    for p in [0.005, 0.0, -0.005] {
+        let start = std::time::Instant::now();
+        let e = werte_mit(HALBKREIS, "ray(H, P, 90[deg])", &[("p", p)]).unwrap_err();
+        assert!(e.contains("Kreis") || e.contains("circle"), "{p}: {e}");
+        assert!(!e.contains("Anläufe"), "{e}");
+        assert!(start.elapsed().as_secs() < 5, "zu langsam");
+    }
+    let start = std::time::Instant::now();
+    let e = werte_mit(HALBKREIS, "ray(H, P, 90[deg])", &[("p", 0.045)]).unwrap_err();
+    assert!(e.contains("Fläche") || e.contains("area"), "{e}");
+    assert!(start.elapsed().as_secs() < 5, "zu langsam");
+}
