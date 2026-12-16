@@ -44,4 +44,43 @@ fn kurvenscheibe_stimmt_mit_der_handrechnung() {
     let b = frage(&m2, "Hub").unwrap();
     assert!((wert(&b, "v_max") / wert(&a, "v_max") - 2.0).abs() < 1e-6);
     assert!((wert(&b, "a_max") / wert(&a, "a_max") - 4.0).abs() < 1e-6);
+
+    // Gesuchter Spitzenradius aus der Beschleunigung: die Frage `Spitzenradius` (8,683 mm,
+    // einige Sekunden; vor A4b gut drei Minuten) gibt die verlangte Beschleunigung, und mit
+    // diesem Radius bekannt rechnet die Hub-Frage dieselbe Beschleunigung (Wert gegen Einsetzen).
+    let aus_a = frage(&m, "Spitzenradius").unwrap();
+    assert!((wert(&aus_a, "a_max") - 150.0).abs() < 1e-6, "{aus_a:?}");
+    let rs = wert(&aus_a, "rs");
+    assert!((rs - 0.008_683).abs() < 1e-6, "{aus_a:?}");
+    let eingesetzt = |zeile: &str| {
+        let m = lies_modell(&text.replace(
+            "rs = 8[mm], rf = 40[mm], h = 18[mm], omega = 10[rad/s]\n    find s_max",
+            &format!("{zeile}\n    find s_max"),
+        ))
+        .unwrap();
+        frage(&m, "Hub").unwrap()
+    };
+    let probe = eingesetzt(&format!(
+        "rs = {rs}[m], rf = 40[mm], h = 18[mm], omega = 10[rad/s]"
+    ));
+    assert!(
+        (wert(&probe, "a_max") / 150.0 - 1.0).abs() < 1e-5,
+        "{probe:?}"
+    );
+
+    // Gesuchter Spitzenradius aus der Geschwindigkeit: ebenso gegen Einsetzen.
+    let m4 = lies_modell(&text.replace(
+        "a_max = 150[m/s^2]\n    find rs, s_max",
+        "v_max = 0.75[m/s]\n    find rs, s_max",
+    ))
+    .unwrap();
+    let aus_v = frage(&m4, "Spitzenradius").unwrap();
+    let probe_v = eingesetzt(&format!(
+        "rs = {}[m], rf = 40[mm], h = 18[mm], omega = 10[rad/s]",
+        wert(&aus_v, "rs")
+    ));
+    assert!(
+        (wert(&probe_v, "v_max") / 0.75 - 1.0).abs() < 1e-5,
+        "{probe_v:?}"
+    );
 }
