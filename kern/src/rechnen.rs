@@ -288,6 +288,20 @@ pub enum RechenFehler {
         /// Der Punkt, der gezeichnet rechts (oben) lag und jetzt davor liegt.
         rechts: String,
     },
+    /// Ein Bogen eines Wegs wird nach dem Lösen anders durchlaufen als gezeichnet (kleiner
+    /// statt großer Bogen): Die Skizze ist umgeklappt.
+    AbtastungWeg {
+        /// Name der Skizze.
+        skizze: String,
+        /// Name des Wegs.
+        weg: String,
+        /// Mittelpunkt des Bogens.
+        bogen: String,
+        /// Öffnungswinkel an der Zeichnung in Grad.
+        gezeichnet: f64,
+        /// Öffnungswinkel jetzt in Grad.
+        jetzt: f64,
+    },
     /// Die Rechnung scheiterte, vermutlich weil eine Laufgröße über die gezeichnete Skizze
     /// hinausreicht, die `top`/`bottom` über ihr abtasten.
     AbtastungVermutet(Box<AbtastVermutet>),
@@ -734,6 +748,17 @@ impl fmt::Display for RechenFehler {
                 werte,
                 mit_sonst,
             } => schreibe_kein_fall(f, block, werte, *mit_sonst),
+            Self::AbtastungWeg {
+                skizze,
+                weg,
+                bogen,
+                gezeichnet,
+                jetzt,
+            } => schreibe!(
+                f,
+                "der Bogen um {bogen} im Weg {weg} der Skizze {skizze} wird jetzt mit {jetzt:.0}° durchlaufen (gezeichnet {gezeichnet:.0}°): die Skizze ist umgeklappt. Lage eines Punkts mit einer Bedingung festlegen oder die Skizze für diese Maße neu zeichnen",
+                "the arc around {bogen} in the path {weg} of sketch {skizze} is now traversed with {jetzt:.0}° (drawn {gezeichnet:.0}°): the sketch has flipped. Fix the position of a point with a condition or redraw the sketch for these dimensions"
+            ),
             Self::AbtastungVertauscht {
                 skizze,
                 links,
@@ -2254,6 +2279,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
         }
         self.pruefe_abtastreihenfolge()?;
+        self.pruefe_wege()?;
         self.pruefe_strahlen(None)?;
         self.pruefe_ableitungen()?;
         Ok(Loesung {
@@ -2452,6 +2478,39 @@ impl<'f, 'm> Ort<'f, 'm> {
                 match strahlwert::<f64>(*treffer, &mitte, strahl.zentrum, &punkt) {
                     Some(t) if t.is_finite() && t > 0.0 => {}
                     _ => return Err(fehler(StrahlGrund::AusserhalbDerFlaeche)),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Jeder Bogen eines Wegs behält seinen Öffnungswinkel diesseits oder jenseits von π:
+    /// Wechselt er zwischen kleinem und großem Bogen, ist die Skizze umgeklappt.
+    fn pruefe_wege(&self) -> Result<(), RechenFehler> {
+        for abtastung in self.frage.modell().abtastungen() {
+            let (Some(pruefung), Some(weg)) = (abtastung.wegpruefung(), abtastung.weg()) else {
+                continue;
+            };
+            let punkt = |q: crate::werkzeug::PunktNr| -> Option<[f64; 2]> {
+                let [x, y] = (*pruefung.punkte.get(q.nummer())?)?;
+                Some([self.wert(x)?, self.wert(y)?])
+            };
+            for bogen in &pruefung.boegen {
+                let [m, a, e] = bogen.punkte;
+                let (Some(m), Some(a), Some(e)) = (punkt(m), punkt(a), punkt(e)) else {
+                    continue;
+                };
+                let winkel = |p: [f64; 2]| (p[1] - m[1]).atan2(p[0] - m[0]);
+                let jetzt = (winkel(e) - winkel(a)).rem_euclid(std::f64::consts::TAU);
+                let pi = std::f64::consts::PI;
+                if (jetzt < pi) != (bogen.gezeichnet < pi) {
+                    return Err(RechenFehler::AbtastungWeg {
+                        skizze: abtastung.skizze().to_owned(),
+                        weg: weg.to_owned(),
+                        bogen: bogen.name.clone(),
+                        gezeichnet: bogen.gezeichnet.to_degrees(),
+                        jetzt: jetzt.to_degrees(),
+                    });
                 }
             }
         }
@@ -4028,6 +4087,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::AusserhalbKennlinie { .. }
         | RechenFehler::AbtastungAusserhalb(_)
         | RechenFehler::AbtastungVertauscht { .. }
+        | RechenFehler::AbtastungWeg { .. }
         | RechenFehler::AbtastungVermutet(_)
         | RechenFehler::AbtastungStrahl { .. }
         | RechenFehler::AbleitungSprung(_)

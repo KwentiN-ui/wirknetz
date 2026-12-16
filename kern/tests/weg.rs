@@ -308,8 +308,75 @@ block EE: ende = angle_at(S.Weg, Lw)
     let st = Struktur::neu(&m);
     let gf = st.pruefe(&frage).unwrap();
     let mut b = Belegung::neu();
-    b.setze(m.groesse_id("g").unwrap(), 0.06);
-    b.setze(m.groesse_id("r").unwrap(), 0.08);
+    b.setze(m.groesse_id("g").unwrap(), 60.0);
+    b.setze(m.groesse_id("r").unwrap(), 80.0);
     let l = Ort::neu(&gf, &b).and_then(Ort::loese).unwrap();
     nahe(l.wert(m.groesse_id("ende").unwrap()).unwrap(), FRAC_PI_2);
+}
+
+/// Strecke, Viertelkreis, Strecke mit Maßen `g` und `r`; `horizontal M B` lässt B links oder
+/// rechts von M zu.
+const BAHN_MASSE: &str = "\
+sketch S [mm] \"Bahn\"
+    point O 0, 0
+    point A 100, 0
+    point M 100, 50
+    point B 150, 50
+    point C 150, 150
+    line O A
+    arc M A B
+    line B C
+    path Weg O A B C
+    fix O = 0, 0
+    horizontal O A
+    distance O A = g
+    vertical A M
+    distance A M = r
+    horizontal M B
+    vertical B C
+    distance B C = 100[mm]
+end
+quantity g [mm] 0..
+quantity r [mm] 0..
+quantity Lw [m] \"Weglänge\"
+block LL: Lw = length(S.Weg)
+";
+
+fn weglaenge(g: f64, r: f64) -> Result<f64, String> {
+    let m = lies_modell(BAHN_MASSE).unwrap();
+    let frage = Frage::aus_namen(&m, &["g", "r"], &["Lw"]).unwrap();
+    let st = Struktur::neu(&m);
+    let gf = st.pruefe(&frage).map_err(|e| e.to_string())?;
+    let mut b = Belegung::neu();
+    b.setze(m.groesse_id("g").unwrap(), g);
+    b.setze(m.groesse_id("r").unwrap(), r);
+    let l = Ort::neu(&gf, &b)
+        .and_then(Ort::loese)
+        .map_err(|e| e.to_string())?;
+    Ok(l.wert(m.groesse_id("Lw").unwrap()).unwrap())
+}
+
+#[test]
+fn kleine_massaenderung_rechnet_weiter() {
+    nahe(
+        weglaenge(120.0, 40.0).unwrap(),
+        0.12 + 0.04 * FRAC_PI_2 + 0.1,
+    );
+}
+
+#[test]
+fn umgeklappter_bogen_wird_gemeldet() {
+    // Gezeichnet liegt B rechts von M (90°); ein Maß zwingt B nach links: Fehler in Worten
+    // statt einer falschen Länge.
+    let text = BAHN_MASSE.replace("    horizontal M B\n", "    distance_x B M = 0.6 * r\n");
+    let m = lies_modell(&text).unwrap();
+    let frage = Frage::aus_namen(&m, &["g", "r"], &["Lw"]).unwrap();
+    let st = Struktur::neu(&m);
+    let gf = st.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    b.setze(m.groesse_id("g").unwrap(), 120.0);
+    b.setze(m.groesse_id("r").unwrap(), 40.0);
+    let ergebnis = Ort::neu(&gf, &b).and_then(Ort::loese);
+    let e = ergebnis.map(|_| ()).unwrap_err().to_string();
+    assert!(e.contains("umgeklappt") || e.contains("flipped"), "{e}");
 }
