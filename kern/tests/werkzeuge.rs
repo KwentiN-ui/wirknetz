@@ -699,7 +699,7 @@ end
     }
 
     // Offene Ketten sind ein Hinweis, kein Fehler: Ein halb gezeichnetes Rechteck liest
-    // sich, hat aber keine Fläche; `area(Profil)` bleibt dann ein Fehler an der Formel.
+    // sich, hat keine Kontur; `area(Profil)` ist dann die Fläche unter den Ketten.
     let halb = ROHR
         .replace("    line H E\n", "")
         .replace("    line D A\n", "");
@@ -726,9 +726,10 @@ end
     let modell = gelesen.modell.unwrap();
     let Werkzeugblock::Skizze(skizze) = &modell.werkzeug("Profil").unwrap().block;
     assert!(skizze.konturen().is_empty());
-    assert!(modell.groesse_id("Profil.area").is_none());
-    let mit_flaeche = format!("{halb}quantity A [mm^2]\nblock Flaeche: A = area(Profil)\n");
-    assert!(!lies_modell_alles(&mit_flaeche).fehler.is_empty());
+    // Seit A3 gilt die Fläche zwischen offenen Ketten und der x-Achse (nur ohne Kontur);
+    // die Größen, die beide Achsen mischen, gibt es nicht.
+    assert!(modell.groesse_id("Profil.area").is_some());
+    assert!(modell.groesse_id("Profil.perimeter").is_none());
 
     // Eine zusätzliche offene Kette neben dem Rohr ändert die Fläche nicht.
     let mit_kette = rohr_mit_werten().replace(
