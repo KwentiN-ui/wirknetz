@@ -1,0 +1,90 @@
+# Stufenwelle auf zwei Lagern mit Einzellast: Die Kontur ist eine Skizze, aus ihr kommt der
+# Durchmesser d(z) und das Flächenmoment I(z) der Biegelinie (A1, Skizze an einer Stelle
+# abtasten). Die Skizze ist einseitig über der Drehachse gezeichnet; die Maße der Skizze sind
+# Größen des Modells, auch die Lagerstellen und die Last sind Punkte der Skizze.
+
+domain z [m] 0..L "Ort entlang der Welle"
+
+quantity r1 [m] 0.001..0.1   "Radius der Zapfen"
+quantity r2 [m] 0.001..0.1   "Radius des Bunds"
+quantity l1 [m] 0..          "Länge des linken Zapfens"
+quantity l2 [m] 0..          "Länge des Bunds"
+quantity L  [m] 0..          "Gesamtlänge"
+quantity E  [Pa] 0..         "Elastizitätsmodul"
+quantity F  [N] -1e7..1e7    "Einzellast"
+quantity a  [m] 0..          "Ort der Last"
+quantity f  [m]              "Durchbiegung an der Last"
+quantity phi_A [1]           "Neigung am linken Lager"
+
+quantity d(z) [m]            "Durchmesser"
+quantity I(z) [m^4]          "Flächenmoment"
+quantity w(z) [m]            "Durchbiegung"
+quantity phi(z) [1]          "Neigung"
+quantity M(z) [N*m]          "Biegemoment"
+quantity V(z) [N]            "Querkraft"
+
+sketch Welle [mm] "Kontur der Welle über der Drehachse"
+    point O 0, 0
+    point A 0, 15
+    point B 40, 15
+    point C 40, 20
+    point D 120, 20
+    point E 120, 15
+    point F 160, 15
+    point G 160, 0
+    line O A
+    line A B
+    line B C
+    line C D
+    line D E
+    line E F
+    line F G
+    line G O
+    fix O = 0, 0
+    horizontal O G
+    vertical F G
+    vertical O A
+    horizontal A B
+    vertical B C
+    horizontal C D
+    vertical D E
+    horizontal E F
+    distance O A = r1
+    distance A B = l1
+    distance B C = r2 - r1
+    distance C D = l2
+    distance D E = r2 - r1
+    distance O G = L
+end
+
+block Durchmesser:   d = 2*top(Welle, z)
+block Flächenmoment: I = revolve_inertia(Welle, z)
+block Balken:
+    Biegelinie:      der(w) = phi
+    Krümmung:        der(phi) = -M/(E*I)
+    Momentenverlauf: der(M) = V
+    Gleichgewicht:   der(V) = 0[N/m]
+block Last: jump(V, a) = -F
+block Lagerung:
+    Lager links:   w(0[m]) = 0[m]
+    Lager rechts:  w(L) = 0[m]
+    Moment links:  M(0[m]) = 0[N*m]
+    Moment rechts: M(L) = 0[N*m]
+block Durchbiegung:   f = w(a)
+block Neigung links:  phi_A = phi(0[m])
+
+question Durchbiegung "Wie weit biegt sich die Welle an der Last?"
+    known r1 = 15[mm], r2 = 20[mm], l1 = 40[mm], l2 = 80[mm], L = 160[mm], E = 210[GPa], F = 1[kN], a = 80[mm]
+    find f, phi_A, w, d
+end
+
+question Bundradius "Welcher Bundradius gibt 5 µm Durchbiegung?"
+    known r1 = 15[mm], l1 = 40[mm], l2 = 80[mm], L = 160[mm], E = 210[GPa], F = 1[kN], a = 80[mm], f = 5[um]
+    find r2
+end
+
+question Absatzlage "Wie wirkt sich die Lage des Bunds auf die Durchbiegung aus?"
+    known r1 = 15[mm], r2 = 20[mm], l2 = 80[mm], L = 160[mm], E = 210[GPa], F = 1[kN], a = 80[mm]
+    find f
+    range l1 = 10..70[mm]
+end

@@ -1060,6 +1060,18 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   corners that swap places are not handled: the drawn order holds.
 - Sought dimensions of the sketch are ordinary quantities: `range`, `optimize`, `uncertain`
   and influences work without a special path.
+- **A domain as the place gives a field.** With a domain quantity as place (`top(S, z)`,
+  `revolve_inertia(S, z)`) the result is a field over that domain, piecewise by the corners of
+  the contour (the corners are mesh points; arcs with a vertical tangent get denser points
+  towards that end). It is used like any field: `der(phi) = -M/(E*I)` with
+  `block I = revolve_inertia(Welle, z)`. The short form `quantity d(z) = 2*top(Welle, z)`
+  works too.
+- **Length of the domain.** Write the overall length as a dimension of the sketch
+  (`distance O G = L`) and let `domain z [m] 0..L` use the same quantity. `L = max_x(Welle)`
+  with a sought dimension at the same time is not solved yet.
+- A complete example is [`modelle/welle.wn`](../modelle/welle.wn): stepped shaft on two
+  bearings with a point load; the deflection, the bearing slope, a sought shoulder radius and
+  a `range` over a length of the sketch.
 
 ## Measurement data
 
