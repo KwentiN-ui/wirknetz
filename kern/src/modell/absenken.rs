@@ -506,18 +506,23 @@ impl ModellBauer {
             }
             crate::werkzeug::flaeche::Randpunkt::Scheitel { .. } => None,
         };
-        let grenzen = zerlegung
+        let grenzpunkte: Vec<(f64, Option<(String, GroesseId)>)> = zerlegung
             .as_ref()
             .map(|z| {
                 z.grenzen
                     .iter()
-                    .filter_map(|&r| {
-                        let x = randkoordinate(r, achse, &lage)?;
-                        Some((x, koordinate(r).map(|(_, g)| g)))
-                    })
+                    .filter_map(|&r| Some((randkoordinate(r, achse, &lage)?, koordinate(r))))
                     .collect()
             })
             .unwrap_or_default();
+        let grenzen = grenzpunkte
+            .iter()
+            .map(|(x, k)| (*x, k.as_ref().map(|(_, g)| *g)))
+            .collect();
+        let grenznamen = grenzpunkte
+            .into_iter()
+            .map(|(_, k)| k.map(|(n, _)| n))
+            .collect();
         let zusammenfaelle = zerlegung
             .as_ref()
             .map(|z| {
@@ -544,6 +549,7 @@ impl ModellBauer {
             bezugspunkt: bezug.map(str::to_owned),
             einheit: eintrag.einheit.clone(),
             grenzen,
+            grenznamen,
             zusammenfaelle,
         });
     }

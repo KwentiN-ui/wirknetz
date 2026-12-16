@@ -1698,6 +1698,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
         RechenFehler::Verlauf(_)
         | RechenFehler::Umgeklappt { .. }
+        | RechenFehler::AbtastungVertauscht { .. }
         | RechenFehler::AbtastungAusserhalb(_) => rechnen(&[], &[]),
         RechenFehler::Fallsprung { block, von, nach } => FrageFehler::Fallsprung {
             block: kennung(block),
