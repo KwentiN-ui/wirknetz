@@ -518,14 +518,8 @@ impl ModellBauer {
         };
         self.modell.abtastungen.push(super::Abtastung {
             groesse: id,
-            funktion: art.name().to_owned(),
+            funktion: art,
             skizze: skizzenname.to_owned(),
-            achse: if achse == crate::werkzeug::skizze::Achse::X {
-                "x"
-            } else {
-                "y"
-            }
-            .to_owned(),
             lauf,
             bezugspunkt: bezug.map(str::to_owned),
             einheit: eintrag.einheit.clone(),
