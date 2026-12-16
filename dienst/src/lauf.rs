@@ -345,6 +345,7 @@ impl Uebersetzer<'_> {
                 nachweise: Vec::new(),
                 bedingungen: Vec::new(),
                 bruchstellen: bruchstellen(&x),
+                skizzen: skizzenstreifen(modell, loesung, lauf.groesse()),
             };
             let stufen = stufen(modell, lauf_id);
             // Gezeigt werden nur die gesuchten Verläufe; die übrigen braucht der Rechner für
@@ -787,4 +788,89 @@ fn ausduennen(x: &[f64]) -> Vec<usize> {
                 || (i > 0 && x.get(i - 1) == x.get(i))
         })
         .collect()
+}
+
+/// Die Skizzen, die Größen des Modells über der Laufgröße `lauf` abtasten, in der Lage der
+/// Antwort: Kontur und Punkte als `[z, y]` in der Einheit der Laufgröße, `z` ab dem
+/// Bezugspunkt gezählt. Koordinaten, die die Lösung nicht kennt, nimmt es aus der Zeichnung.
+fn skizzenstreifen(
+    modell: &Modell,
+    loesung: &Loesung<'_, '_>,
+    lauf: GroesseId,
+) -> Vec<protokoll::Laufskizze> {
+    use wirknetz_kern::Skizzenachse;
+    let lauf_einheit = modell.groesse(lauf).and_then(|g| {
+        wirknetz_kern::einheit::lies(if g.einheit().is_empty() {
+            "1"
+        } else {
+            g.einheit()
+        })
+        .ok()
+    });
+    let mut aus: Vec<protokoll::Laufskizze> = Vec::new();
+    for a in modell.abtastungen() {
+        if a.lauf() != Some(lauf) || a.achse() != Skizzenachse::X {
+            continue;
+        }
+        let funktion = a.funktion().name().to_owned();
+        if let Some(s) = aus.iter_mut().find(|s| s.name == a.skizze()) {
+            if !s.funktionen.contains(&funktion) {
+                s.funktionen.push(funktion);
+            }
+            continue;
+        }
+        let Some(eintrag) = modell.werkzeug(a.skizze()) else {
+            continue;
+        };
+        let wirknetz_kern::werkzeug::Werkzeugblock::Skizze(skizze) = &eintrag.block;
+        let skizzen_einheit = eintrag
+            .kopf
+            .einheit
+            .as_deref()
+            .and_then(|e| wirknetz_kern::einheit::lies(e).ok());
+        // Die inneren Größen der Skizze stehen in der Einheit der Skizze.
+        let start: Vec<f64> = eintrag
+            .groessen
+            .iter()
+            .map(|&g| {
+                modell
+                    .groesse(g)
+                    .and_then(wirknetz_kern::modell::Groesse::start)
+                    .unwrap_or(0.0)
+            })
+            .collect();
+        let x: Vec<f64> = eintrag
+            .groessen
+            .iter()
+            .zip(&start)
+            .map(|(&g, &st)| loesung.wert(g).unwrap_or(st))
+            .collect();
+        let lagen = crate::werkzeug::punktlagen(skizze, &x);
+        // Von der Einheit der Skizze in die der Laufgröße.
+        let faktor = match (&skizzen_einheit, &lauf_einheit) {
+            (Some(s), Some(l)) => s.in_si(1.0) / l.in_si(1.0),
+            _ => 1.0,
+        };
+        let null = a
+            .bezugspunkt()
+            .and_then(|n| skizze.punkte().iter().position(|p| p.name == n))
+            .and_then(|i| lagen.get(i))
+            .map_or(0.0, |l| l[0]);
+        let nach = |p: [f64; 2]| [(p[0] - null) * faktor, p[1] * faktor];
+        aus.push(protokoll::Laufskizze {
+            name: a.skizze().to_owned(),
+            umriss: crate::werkzeug::skizzenzuege(skizze, &lagen)
+                .into_iter()
+                .map(|z| z.into_iter().map(nach).collect())
+                .collect(),
+            punkte: skizze
+                .punkte()
+                .iter()
+                .zip(&lagen)
+                .map(|(p, l)| (p.name.clone(), nach(*l)[0]))
+                .collect(),
+            funktionen: vec![funktion],
+        });
+    }
+    aus
 }

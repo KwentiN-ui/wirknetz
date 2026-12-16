@@ -592,18 +592,21 @@ fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
     let e = befehl(&o.0, &ziel, wahl(Was::Axial, "I", false).befehl());
     assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
     // Der Text ist ausgerichtet; Leerraum zählt nicht.
-    let t = platz
+    let text = platz
         .text("w.wn")
         .lines()
         .map(|z| z.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(t.contains("quantity L_z [mm] = max_x(Welle)"), "{t}");
-    assert!(t.contains("domain z [mm] 0..L_z"), "{t}");
-    assert!(t.contains("quantity d(z) [mm] = 2*top(Welle, z)"), "{t}");
+    assert!(text.contains("quantity L_z [mm] = max_x(Welle)"), "{text}");
+    assert!(text.contains("domain z [mm] 0..L_z"), "{text}");
     assert!(
-        t.contains("quantity I(z) [mm^4] = revolve_inertia(Welle, z)"),
-        "{t}"
+        text.contains("quantity d(z) [mm] = 2*top(Welle, z)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("quantity I(z) [mm^4] = revolve_inertia(Welle, z)"),
+        "{text}"
     );
     // Die Skizze weiß, über welcher Laufgröße sie abgetastet wird (für das Lineal).
     let anfrage = WerkzeugAnfrage {
@@ -616,26 +619,87 @@ fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
     };
     let Werkzeuginhalt::Skizze(bild) = &stand.inhalt;
     assert_eq!(bild.abtastungen.len(), 1, "{:?}", bild.abtastungen);
-    let a = &bild.abtastungen[0];
-    assert_eq!(a.lauf, "z");
-    assert_eq!(a.achse, protokoll::Skizzenachse::X);
-    assert_eq!(a.bezug, None);
-    assert_eq!(a.nullpunkt, Some(0.0));
-    assert!(a.funktionen.contains(&"top".to_owned()), "{a:?}");
+    let abt = &bild.abtastungen[0];
+    assert_eq!(abt.lauf, "z");
+    assert_eq!(abt.achse, protokoll::Skizzenachse::X);
+    assert_eq!(abt.bezug, None);
+    assert_eq!(abt.nullpunkt, Some(0.0));
+    assert!(abt.funktionen.contains(&"top".to_owned()), "{abt:?}");
     assert!(
-        a.funktionen.contains(&"revolve_inertia".to_owned()),
-        "{a:?}"
+        abt.funktionen.contains(&"revolve_inertia".to_owned()),
+        "{abt:?}"
     );
     // Die Spanne `0..L_z` hängt an der Skizze selbst und lässt sich ohne Lösung des Modells
     // nicht bilden; das Lineal zeigt dann die Ausdehnung der Skizze.
-    assert_eq!(a.spanne, None, "{a:?}");
+    assert_eq!(abt.spanne, None, "{abt:?}");
     // Was das Werkzeug schreibt, lädt der Kern fehlerfrei.
-    let d =
+    let dateiinfo =
         o.0.bestand()
             .uebersicht(&protokoll::UebersichtAnfrage {
                 datei: datei("w.wn"),
                 unter: None,
             })
             .unwrap();
-    assert!(d.groessen.iter().any(|g| g.name.to_string() == "I"));
+    assert!(dateiinfo.groessen.iter().any(|g| g.name.to_string() == "I"));
+}
+
+#[test]
+fn verlauf_bild_enthaelt_die_abgetastete_skizze_in_der_lage_der_antwort() {
+    let text = format!(
+        "{WELLE_TEXT}
+domain z [m] 0..L \"Ort entlang der Welle\"
+
+quantity L [m] 0..10 \"Länge\"
+quantity E [Pa] 0.. \"Elastizitätsmodul\"
+quantity F [N] -1e7..1e7 \"Einzellast\"
+quantity a [m] 0.. \"Ort der Last\"
+quantity I(z) [m^4] \"Flächenmoment\"
+quantity w(z) [m] \"Durchbiegung\"
+quantity phi(z) [1] \"Neigung\"
+quantity M(z) [N*m] \"Biegemoment\"
+quantity V(z) [N] \"Querkraft\"
+
+block Flächenmoment: I = revolve_inertia(Welle, z)
+block Balken:
+    Biegelinie: der(w) = phi
+    Krümmung: der(phi) = -M/(E*I)
+    Momentenverlauf: der(M) = V
+    Gleichgewicht: der(V) = 0[N/m]
+block Last: jump(V, a) = -F
+block Lagerung:
+    Lager links: w(0[m]) = 0[m]
+    Lager rechts: w(L) = 0[m]
+    Moment links: M(0[m]) = 0[N*m]
+    Moment rechts: M(L) = 0[N*m]
+
+question Biegung \"Biegelinie\"
+    known E = 210[GPa], F = 1000[N], a = 0.08[m], L = 0.16[m]
+    find  w
+end
+"
+    );
+    let platz = Projektplatz::neu(&[("w.wn", &text)]);
+    let o = platz.oeffne();
+    let stand = gespeicherte_frage(&o, "w.wn", "Biegung");
+    let a = daten::antwort((o.clone(), stand.frage.clone(), o.0.stand()))
+        .unwrap()
+        .unwrap();
+    let bild = a.laeufe.first().expect("Verlauf über z");
+    assert_eq!(bild.skizzen.len(), 1, "{:?}", bild.skizzen);
+    let s = &bild.skizzen[0];
+    assert_eq!(s.name, "Welle");
+    // Kontur in der Einheit der Laufgröße (m): die Welle ist 160 mm lang, bis 20 mm hoch.
+    let (zmax, ymax) = s
+        .umriss
+        .iter()
+        .flatten()
+        .fold((f64::MIN, f64::MIN), |(z, y), p| (z.max(p[0]), y.max(p[1])));
+    assert!((zmax - 0.16).abs() < 1e-9, "{zmax}");
+    assert!((ymax - 0.02).abs() < 1e-9, "{ymax}");
+    assert!(s.funktionen.contains(&"revolve_inertia".to_owned()));
+    assert!(
+        s.punkte
+            .iter()
+            .any(|(n, z)| n == "B" && (z - 0.04).abs() < 1e-9)
+    );
 }

@@ -143,7 +143,7 @@ pub use kennung::{
 pub use lauf::{
     BandAnfrage, Bandantwort, Bandgroesse, Bandherkunft, Bandkurve, Bandnachweis, GeisterAnfrage,
     Geisterantwort, Geisterbild, Geisterkurve, Geisternachweis, Laufband, Laufbedingung,
-    Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
+    Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Laufskizze, Markenart,
 };
 pub use projekt::{
     Bibliotheksname, PROJEKTDATEI, Projektbibliothek, Projektdatei, Projektmeldung, STD_NAME,

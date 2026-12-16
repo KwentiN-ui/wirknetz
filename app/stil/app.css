@@ -938,3 +938,8 @@ ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
 .rollenknopf.zeilenrolle.gesucht.an { color: var(--steigt); border-color: var(--steigt); background: var(--akzent-leise); }
 .tabellenkarte-streuung { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
 .tabellenkarte-streuung input { margin: 0; }
+.lauf-svg .skizze-kopf { cursor: pointer; fill: var(--kante); }
+.lauf-svg .lauf-skizze-kontur { fill: none; stroke: var(--kante); stroke-width: 1.2; }
+.lauf-svg .lauf-skizze-stelle { stroke: var(--akzent); stroke-width: 1; stroke-dasharray: 3 3; }
+.lauf-svg .lauf-skizze-punkt { fill: var(--akzent); }
+.lauf-svg .lauf-skizze-name { font-size: 11px; fill: var(--akzent); }

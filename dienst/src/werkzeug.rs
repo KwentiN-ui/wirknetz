@@ -107,12 +107,18 @@ pub(crate) fn knoteninfo(modell: &Modell, eintrag: &Werkzeugeintrag) -> protokol
 
 /// Die Elemente einer Skizze als Linienzüge im Feld −1..1 (y nach unten), Bögen und
 /// Kreise in Stücken, ohne Hilfslinien.
+fn skizzenumriss(s: &Skizze, x: &[f64]) -> Vec<Vec<[f64; 2]>> {
+    let zuege = skizzenzuege(s, &punktlagen(s, x));
+    normiert(zuege)
+}
+
+/// Die Elemente einer Skizze als Linienzüge in den Koordinaten der Lagen `l`, Bögen und
+/// Kreise in Stücken, ohne Hilfslinien.
 #[expect(
     clippy::many_single_char_names,
     reason = "Punkte und Koordinaten heißen wie in der Zeichnung"
 )]
-fn skizzenumriss(s: &Skizze, x: &[f64]) -> Vec<Vec<[f64; 2]>> {
-    let l = punktlagen(s, x);
+pub(crate) fn skizzenzuege(s: &Skizze, l: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
     let p = |n: PunktNr| l.get(n.nummer()).copied();
     let bogen = |m: [f64; 2], a: [f64; 2], w1: f64| -> Vec<[f64; 2]> {
         let r = (a[0] - m[0]).hypot(a[1] - m[1]);
@@ -144,6 +150,11 @@ fn skizzenumriss(s: &Skizze, x: &[f64]) -> Vec<Vec<[f64; 2]>> {
             }
         })
         .collect();
+    zuege
+}
+
+/// Linienzüge ins Feld −1..1 (y nach unten, Seitenverhältnis erhalten).
+fn normiert(zuege: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]>> {
     let alle = zuege.iter().flatten();
     let (mut y0, mut y1, mut z0, mut z1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
     for q in alle {
@@ -506,7 +517,7 @@ fn inhalt(
 }
 
 /// Die Lagen der Punkte aus den Werten der inneren Größen.
-fn punktlagen(skizze: &Skizze, x: &[f64]) -> Vec<[f64; 2]> {
+pub(crate) fn punktlagen(skizze: &Skizze, x: &[f64]) -> Vec<[f64; 2]> {
     (0..skizze.punkte().len())
         .map(|k| {
             [
