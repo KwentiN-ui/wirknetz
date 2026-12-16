@@ -9,6 +9,7 @@
 
 use std::f64::consts::PI;
 
+use wirknetz_kern::lies_modell;
 use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::{
     Abtastart, Belegung, Frage, Loesung, Modell, Ort, Skizzenachse, Struktur, Wirkform,
@@ -365,4 +366,26 @@ fn laufgroesse_ueber_die_skizze_hinaus_wird_gemeldet() {
     );
     let ohne = modell_mit(VOLLWELLE, "block Flächenmoment: I = pi/4*top(Welle, z)^4");
     assert!(versuche(&ohne, 0.1).is_ok());
+}
+
+#[test]
+fn keine_vermutung_wenn_die_grenze_unbekannt_ist() {
+    // Die Gesamtlänge kommt aus der Skizze (unbekannte Grenze) und f ist unerreichbar: Die
+    // Meldung bleibt der ursprüngliche Fehler, ohne die Vermutung zur Spanne.
+    let text = include_str!("../../modelle/welle.wn").replace("f = 2[um]", "f = 1[m]");
+    let m = lies_modell(&text).unwrap();
+    let f = m
+        .fragen()
+        .iter()
+        .find(|f| f.name() == "Bundradius")
+        .unwrap();
+    let s = f.stellung().unwrap();
+    let g = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+    let e = Ort::neu(&g, s.belegung())
+        .and_then(Ort::loese)
+        .err()
+        .map(|e| e.to_string());
+    if let Some(e) = e {
+        assert!(!e.contains("vermutlich"), "{e}");
+    }
 }

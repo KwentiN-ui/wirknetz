@@ -2006,6 +2006,18 @@ impl<'f, 'm> Ort<'f, 'm> {
             let Ok(einheit) = crate::einheit::lies(a.einheit()) else {
                 continue;
             };
+            // Nur wenn beide Grenzen der Spanne in der Frage bekannt sind: Mit einer
+            // unbekannten Grenze (`L = max_x(Welle)`) wäre es ein Startwert.
+            let bekannt = self.frage.bekannt_im_ausschnitt();
+            if spanne
+                .von()
+                .groessen()
+                .into_iter()
+                .chain(spanne.bis().groessen())
+                .any(|g| !bekannt.contains(&g))
+            {
+                continue;
+            }
             let wert = |g: GroesseId| self.index.get(&g).and_then(|&i| self.werte.get(i)).copied();
             let (Some(von), Some(bis)) = (spanne.von().wert(&wert), spanne.bis().wert(&wert))
             else {
