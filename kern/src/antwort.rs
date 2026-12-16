@@ -986,11 +986,17 @@ impl fmt::Display for Abtasthinweis {
             self.skizze,
             self.erster,
             self.zweiter,
-            self.abstand,
+            gerundet(self.abstand),
             self.einheit,
             self.bedingung,
         )
     }
+}
+
+/// Drei Nachkommastellen ohne Nullen am Ende (`10`, `0.25`).
+fn gerundet(wert: f64) -> String {
+    let text = format!("{wert:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 fn abtasthinweise(loesung: &Loesung<'_, '_>) -> Vec<Abtasthinweis> {

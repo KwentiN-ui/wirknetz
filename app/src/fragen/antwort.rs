@@ -273,7 +273,8 @@ fn Hinweise(antwort: Antwort) -> Element {
         && a.nicht_auswertbar.is_empty()
         && a.nicht_bewertet.is_empty()
         && a.ungenutzte_zusatzbloecke.is_empty()
-        && a.einfluss_offen.is_none();
+        && a.einfluss_offen.is_none()
+        && a.abtasthinweise.is_empty();
     if leer {
         return rsx! {};
     }
@@ -333,6 +334,26 @@ fn Hinweise(antwort: Antwort) -> Element {
             }
             if let Some(t) = &a.einfluss_offen {
                 p { class: "hinweis leise", "{t}" }
+            }
+            for (i, h) in a.abtasthinweise.iter().enumerate() {
+                p { key: "{i}", class: "hinweis",
+                    "{h.text} "
+                    button {
+                        r#type: "button",
+                        class: "klein",
+                        onclick: {
+                            let h = h.clone();
+                            move |_| {
+                                let befehl = protokoll::Befehl::Werkzeug {
+                                    werkzeug: h.skizze.clone(),
+                                    befehl: protokoll::Werkzeugbefehl::ZeilenEinfuegen(vec![h.zeile.clone()]),
+                                };
+                                lage.befehl(befehl, t!("Bedingung angelegt.", "Constraint added.").to_owned(), || {});
+                            }
+                        },
+                        {t!(format!("`{}` anlegen", h.zeile), format!("Add `{}`", h.zeile))}
+                    }
+                }
             }
         }
     }
