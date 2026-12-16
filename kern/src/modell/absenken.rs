@@ -547,6 +547,17 @@ impl ModellBauer {
             skizze: skizzenname.to_owned(),
             lauf,
             bezugspunkt: bezug.map(str::to_owned),
+            bezug_lage: bezug.and_then(|b| {
+                let name = b.split_once('.').map_or(b, |(_, p)| p);
+                let nr = eintrag.skizze.punkt_nr(name)?;
+                lage(nr).map(|l| {
+                    if achse == crate::werkzeug::skizze::Achse::X {
+                        l[0]
+                    } else {
+                        l[1]
+                    }
+                })
+            }),
             einheit: eintrag.einheit.clone(),
             grenzen,
             grenznamen,

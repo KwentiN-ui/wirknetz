@@ -9,6 +9,7 @@
 
 use std::f64::consts::PI;
 
+use wirknetz_kern::lies_modell;
 use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::{
     Abtastart, Belegung, Frage, Loesung, Modell, Ort, Skizzenachse, Struktur, Wirkform,
@@ -321,4 +322,123 @@ fn abfrage_welche_groesse_welche_skizze_abtastet() {
         m.groesse(a.groesse()).unwrap().name(),
         "revolve_inertia(Welle, z)"
     );
+}
+
+/// Die Stufenwelle mit der Gesamtlänge aus der Skizze: `L = max_x(Welle)`, Längen `l1..l3`.
+fn mit_laenge_aus_skizze() -> String {
+    modell_text(AUS_DER_SKIZZE)
+        .replace("    distance O G = L\n", "    distance E F = l3\n")
+        .replace(
+            "quantity L [m] 0..10 \"Länge\"",
+            "quantity l3 [m] 0.. \"Länge 3\"\nquantity L [m] 0..10 = max_x(Welle) \"Länge\"",
+        )
+}
+
+fn suche_mass(m: &'static Modell, gesucht: &str, ziel_f: f64) -> f64 {
+    let mut bekannt = vec![
+        ("r1", 0.015),
+        ("r2", 0.020),
+        ("l1", 0.040),
+        ("l2", 0.080),
+        ("l3", 0.040),
+        ("E", 210e9),
+        ("F", 1000.0),
+        ("a", 0.080),
+    ];
+    bekannt.retain(|(n, _)| *n != gesucht);
+    bekannt.push(("f", ziel_f));
+    wert(&loese(m, &bekannt, &[gesucht]), m, gesucht)
+}
+
+#[test]
+fn gesuchtes_mass_mit_laenge_aus_der_skizze() {
+    let m = modell(&mit_laenge_aus_skizze());
+    // Vorwärts: f bei r2 = 25 mm; rückwärts muss r2 = 25 mm herauskommen, obwohl die
+    // Zeichnung 20 mm hat.
+    let mut k = vec![
+        ("r1", 0.015),
+        ("r2", 0.025),
+        ("l1", 0.040),
+        ("l2", 0.080),
+        ("l3", 0.040),
+        ("E", 210e9),
+        ("F", 1000.0),
+        ("a", 0.080),
+    ];
+    let f = wert(&loese(m, &k, &["f"]), m, "f");
+    let r2 = suche_mass(m, "r2", f);
+    assert!((r2 / 0.025 - 1.0).abs() < 1e-6, "{r2}");
+    // Gesuchte Länge des rechten Zapfens, Gesamtlänge aus der Skizze.
+    k[2].1 = 0.040;
+    k[4].1 = 0.050;
+    k[1].1 = 0.020;
+    let f = wert(&loese(m, &k, &["f"]), m, "f");
+    let l3 = suche_mass(m, "l3", f);
+    assert!((l3 / 0.050 - 1.0).abs() < 1e-6, "{l3}");
+}
+
+fn versuche(text: &str, l: f64) -> Result<(), String> {
+    let m = modell(text);
+    let frage = Frage::aus_namen(m, &["E", "F", "a", "L"], &["f"]).unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let gf = Box::leak(Box::new(s.pruefe(&frage).unwrap()));
+    let mut b = Belegung::neu();
+    for (n, w) in [("E", 210e9), ("F", 1000.0), ("a", 0.08), ("L", l)] {
+        b.setze(m.groesse_id(n).unwrap(), w);
+    }
+    Ort::neu(gf, &b)
+        .unwrap()
+        .loese()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn laufgroesse_ueber_die_skizze_hinaus_wird_gemeldet() {
+    // Die Skizze ist 160 mm lang, das Gebiet reicht bis 200 mm. Vorher steht eine
+    // Abtastung ohne Laufgröße: Sie darf die Prüfung nicht abbrechen.
+    let i = "quantity Lm [m]\nblock Länge Skizze: Lm = max_x(Welle)\nblock Flächenmoment: I = pi/4*top(Welle, z)^4";
+    let text = modell_mit(VOLLWELLE, i);
+    assert!(versuche(&text, 0.16).is_ok());
+    let e = versuche(&text, 0.2).unwrap_err();
+    // Der ursprüngliche Fehler bleibt, der Grund hängt an.
+    assert!(e.contains("keine Lösung"), "{e}");
+    assert!(
+        e.contains("vermutlich") && e.contains("Welle") && e.contains("160"),
+        "{e}"
+    );
+    // Mit Bezugspunkt C (bei 160 mm) zählt die Stelle ab C: schon 0..100 mm ist zu weit.
+    let mit_bezug = modell_mit(
+        VOLLWELLE,
+        "block Flächenmoment: I = pi/4*top(Welle, z, C)^4",
+    );
+    assert!(
+        versuche(&mit_bezug, 0.1)
+            .unwrap_err()
+            .contains("vermutlich")
+    );
+    let ohne = modell_mit(VOLLWELLE, "block Flächenmoment: I = pi/4*top(Welle, z)^4");
+    assert!(versuche(&ohne, 0.1).is_ok());
+}
+
+#[test]
+fn keine_vermutung_wenn_die_grenze_unbekannt_ist() {
+    // Die Gesamtlänge kommt aus der Skizze (unbekannte Grenze) und f ist unerreichbar: Die
+    // Meldung bleibt der ursprüngliche Fehler, ohne die Vermutung zur Spanne.
+    let text = include_str!("../../modelle/welle.wn").replace("f = 2[um]", "f = 1[m]");
+    let m = lies_modell(&text).unwrap();
+    let f = m
+        .fragen()
+        .iter()
+        .find(|f| f.name() == "Bundradius")
+        .unwrap();
+    let s = f.stellung().unwrap();
+    let g = Struktur::neu(&m).pruefe(s.frage()).unwrap();
+    let e = Ort::neu(&g, s.belegung())
+        .and_then(Ort::loese)
+        .err()
+        .map(|e| e.to_string());
+    if let Some(e) = e {
+        assert!(!e.contains("vermutlich"), "{e}");
+    }
 }
