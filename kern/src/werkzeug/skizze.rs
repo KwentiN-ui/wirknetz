@@ -21,6 +21,10 @@
 //! - `circle M P`: Kreis um `M` durch `P` (der Randpunkt trägt den Radius; so sind alle
 //!   Unbekannten Punktkoordinaten).
 //! - `construction` vor einem Element: Hilfselement, es zählt nicht zur Fläche.
+//! - `path Weg A B C`: ein benannter Weg durch die Punkte der Reihe nach; zwischen zwei
+//!   Punkten muss genau ein Element (auch `construction`) liegen. Gibt es mehrere, nennt
+//!   `B (M) C` den Bogen um `M`. Der Weg ist ein Name der Skizze (`S.Weg`) mit der
+//!   Bogenlänge als Stelle (`length`, `x_at`, `y_at`, `angle_at`, `curvature_at`).
 
 use std::collections::HashMap;
 use std::fmt;
@@ -139,6 +143,28 @@ pub struct Skizzenelement {
     pub zeile: usize,
 }
 
+/// Ein Stück eines Wegs: ein Element und ob der Weg es in seiner Richtung durchläuft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wegstueck {
+    /// Das Element (Strecke oder Bogen).
+    pub form: Form,
+    /// `true`: von `anfang` nach `ende`; sonst umgekehrt.
+    pub vorwaerts: bool,
+}
+
+/// Ein benannter Weg der Skizze (`path Weg A B C`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Weg {
+    /// Name, gefaltet.
+    pub name: String,
+    /// Zeile im Abschnitt, ab 0.
+    pub zeile: usize,
+    /// Die Punkte der Reihe nach.
+    pub punkte: Vec<PunktNr>,
+    /// Die Stücke zwischen je zwei Punkten.
+    pub stuecke: Vec<Wegstueck>,
+}
+
 /// Eine gelesene Skizze.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Skizze {
@@ -149,6 +175,7 @@ pub struct Skizze {
     randpunkte: Vec<Randpunkt>,
     offene: Vec<flaeche::OffeneKette>,
     offene_randpunkte: Vec<Randpunkt>,
+    wege: Vec<Weg>,
     /// Die Skizze hat je Achse eine eigene Einheit (`sketch Last [m, N/m]`).
     zwei_einheiten: bool,
 }
@@ -164,6 +191,19 @@ impl Skizze {
     #[must_use]
     pub fn elemente(&self) -> &[Skizzenelement] {
         &self.elemente
+    }
+
+    /// Die Wege (`path`) in der Reihenfolge des Texts.
+    #[must_use]
+    pub fn wege(&self) -> &[Weg] {
+        &self.wege
+    }
+
+    /// Der Weg mit diesem Namen.
+    #[must_use]
+    pub fn weg(&self, name: &str) -> Option<&Weg> {
+        let name = gefaltet(name.trim());
+        self.wege.iter().find(|w| w.name == name)
     }
 
     /// Die Randpunkte der Konturen: Ecken und Scheitel.
@@ -367,6 +407,36 @@ pub enum SkizzenFehler {
     },
     /// `construction` ohne Element dahinter.
     KonstruktionOhneElement,
+    /// `path` ohne Namen.
+    WegOhneName,
+    /// Der Wegname ist kein gültiger Name oder schon als Punkt oder Weg vergeben.
+    WegnameUngueltig {
+        /// Der Name.
+        name: String,
+    },
+    /// Ein Weg braucht mindestens zwei Punkte.
+    WegZuKurz,
+    /// Zwischen zwei Punkten eines Wegs liegt kein passendes Element.
+    WegNichtVerbunden {
+        /// Der Punkt davor.
+        von: String,
+        /// Der Punkt danach.
+        nach: String,
+    },
+    /// Zwischen zwei Punkten eines Wegs liegen mehrere Elemente.
+    WegMehrdeutig {
+        /// Der Punkt davor.
+        von: String,
+        /// Der Punkt danach.
+        nach: String,
+        /// Die Elemente, wie in ihren Zeilen.
+        elemente: String,
+    },
+    /// Eine Klammer im Weg steht nicht vor einem Punkt oder ist nicht `(M)`.
+    WegKlammer {
+        /// Der Text der Klammer.
+        text: String,
+    },
     /// Bögen und Kreise gibt es in einer Skizze mit zwei Einheiten nicht.
     RundMitZweiEinheiten {
         /// Das Wort des Elements.
@@ -431,6 +501,40 @@ impl fmt::Display for SkizzenFehler {
                 f,
                 "nach construction folgt line, arc oder circle",
                 "construction is followed by line, arc or circle"
+            ),
+            Self::WegOhneName => schreibe!(
+                f,
+                "nach path fehlt der Name des Wegs",
+                "path needs the name of the path"
+            ),
+            Self::WegnameUngueltig { name } => schreibe!(
+                f,
+                "\"{name}\" ist kein gültiger Wegname oder schon als Punkt oder Weg vergeben",
+                "\"{name}\" is not a valid path name or is already used by a point or a path"
+            ),
+            Self::WegZuKurz => schreibe!(
+                f,
+                "ein Weg braucht mindestens zwei Punkte: path Weg A B",
+                "a path needs at least two points: path Weg A B"
+            ),
+            Self::WegNichtVerbunden { von, nach } => schreibe!(
+                f,
+                "zwischen {von} und {nach} liegt kein Element der Skizze; die Punkte eines Wegs müssen der Reihe nach durch Linien oder Bögen verbunden sein",
+                "there is no element of the sketch between {von} and {nach}; the points of a path must be connected in order by lines or arcs"
+            ),
+            Self::WegMehrdeutig {
+                von,
+                nach,
+                elemente,
+            } => schreibe!(
+                f,
+                "zwischen {von} und {nach} liegen mehrere Elemente ({elemente}); den Bogen wählt die Klammer mit seinem Mittelpunkt: {von} (M) {nach}",
+                "there are several elements between {von} and {nach} ({elemente}); the parenthesis with its centre chooses the arc: {von} (M) {nach}"
+            ),
+            Self::WegKlammer { text } => schreibe!(
+                f,
+                "\"{text}\" steht falsch im Weg; die Klammer nennt den Mittelpunkt eines Bogens zwischen zwei Punkten: B (M) C",
+                "\"{text}\" is misplaced in the path; the parenthesis names the centre of an arc between two points: B (M) C"
             ),
             Self::RundMitZweiEinheiten { wort } => schreibe!(
                 f,
@@ -552,6 +656,140 @@ fn lies_element<'a>(
     Ok(Some(form))
 }
 
+/// Liest die Zeile `path Weg A B (M) C`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Name, Punktreihe und Stück je Paar der Reihe nach"
+)]
+fn lies_weg<'a>(
+    skizze: &Skizze,
+    namen: &HashMap<String, PunktNr>,
+    (zeile, rest): (&'a str, &'a str),
+    nr: usize,
+) -> Result<Weg, Werkzeugfehler<'a>> {
+    let (name, punkte) = erstes_wort(rest);
+    if name.is_empty() {
+        return Err(fehler(zeile, SkizzenFehler::WegOhneName));
+    }
+    let gefaltet_name = gefaltet(name).into_owned();
+    if !ist_groessenname(&gefaltet_name)
+        || namen.contains_key(&gefaltet_name)
+        || skizze.wege.iter().any(|w| w.name == gefaltet_name)
+    {
+        return Err(fehler(
+            name,
+            SkizzenFehler::WegnameUngueltig {
+                name: name.to_owned(),
+            },
+        ));
+    }
+    let punkt = |stueck: &'a str| -> Result<PunktNr, Werkzeugfehler<'a>> {
+        namen
+            .get(gefaltet(stueck).as_ref())
+            .copied()
+            .ok_or_else(|| {
+                fehler(
+                    stueck,
+                    SkizzenFehler::PunktUnbekannt {
+                        name: stueck.to_owned(),
+                    },
+                )
+            })
+    };
+    // Die Punkte, je mit dem Mittelpunkt des Bogens zum nächsten, wenn einer genannt ist.
+    let mut reihe: Vec<(PunktNr, Option<PunktNr>)> = Vec::new();
+    for stueck in punkte.split_whitespace() {
+        if let Some(innen) = stueck.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+            let m = punkt(innen)?;
+            match reihe.last_mut() {
+                Some(letzter) if letzter.1.is_none() => letzter.1 = Some(m),
+                _ => {
+                    return Err(fehler(
+                        stueck,
+                        SkizzenFehler::WegKlammer {
+                            text: stueck.to_owned(),
+                        },
+                    ));
+                }
+            }
+        } else {
+            reihe.push((punkt(stueck)?, None));
+        }
+    }
+    if reihe.len() < 2 {
+        return Err(fehler(zeile, SkizzenFehler::WegZuKurz));
+    }
+    let name_von = |p: PunktNr| skizze.punkt(p).map_or_else(String::new, |p| p.name.clone());
+    let mut stuecke = Vec::with_capacity(reihe.len() - 1);
+    for paar in reihe.windows(2) {
+        let [(a, mitte), (b, _)] = paar else { continue };
+        let treffer: Vec<(&Skizzenelement, bool)> = skizze
+            .elemente
+            .iter()
+            .filter_map(|e| match e.form {
+                Form::Linie { anfang, ende } if mitte.is_none() => {
+                    if (anfang, ende) == (*a, *b) {
+                        Some((e, true))
+                    } else if (ende, anfang) == (*a, *b) {
+                        Some((e, false))
+                    } else {
+                        None
+                    }
+                }
+                Form::Bogen {
+                    mitte: m,
+                    anfang,
+                    ende,
+                } if mitte.is_none_or(|w| w == m) => {
+                    if (anfang, ende) == (*a, *b) {
+                        Some((e, true))
+                    } else if (ende, anfang) == (*a, *b) {
+                        Some((e, false))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            })
+            .collect();
+        match treffer.as_slice() {
+            [(e, vorwaerts)] => stuecke.push(Wegstueck {
+                form: e.form,
+                vorwaerts: *vorwaerts,
+            }),
+            [] => {
+                return Err(fehler(
+                    zeile,
+                    SkizzenFehler::WegNichtVerbunden {
+                        von: name_von(*a),
+                        nach: name_von(*b),
+                    },
+                ));
+            }
+            viele => {
+                return Err(fehler(
+                    zeile,
+                    SkizzenFehler::WegMehrdeutig {
+                        von: name_von(*a),
+                        nach: name_von(*b),
+                        elemente: viele
+                            .iter()
+                            .map(|(e, _)| skizze.elementname(e))
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    },
+                ));
+            }
+        }
+    }
+    Ok(Weg {
+        name: gefaltet_name,
+        zeile: nr,
+        punkte: reihe.iter().map(|&(p, _)| p).collect(),
+        stuecke,
+    })
+}
+
 /// Die Wörter der Elemente.
 const ELEMENTWOERTER: [&str; 3] = ["line", "arc", "circle"];
 
@@ -564,6 +802,7 @@ impl Werkzeug for Skizze {
         "arc",
         "circle",
         "construction",
+        "path",
         "fix",
         "coincident",
         "on",
@@ -683,6 +922,17 @@ impl Werkzeug for Skizze {
                     zeilen.get(zeile).copied().unwrap_or_default(),
                     SkizzenFehler::Kontur(f),
                 )),
+            }
+        }
+        // Die Wege nennen Punkte und Elemente.
+        for (i, zeile) in zeilen.iter().enumerate() {
+            let (wort, rest) = erstes_wort(zeile);
+            if wort != "path" {
+                continue;
+            }
+            match lies_weg(&skizze, &namen, (zeile, rest), i) {
+                Ok(weg) => skizze.wege.push(weg),
+                Err(f) => fehlerliste.push(f),
             }
         }
         // Zuletzt die Bedingungen: Sie nennen Punkte und Elemente.

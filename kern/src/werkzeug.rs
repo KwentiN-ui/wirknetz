@@ -51,6 +51,7 @@ pub mod freiheit;
 mod probe;
 pub mod skizze;
 pub(crate) mod strahl;
+pub(crate) mod weg;
 mod ziehen;
 pub use ziehen::{Gezogen, Skizzenzug};
 
