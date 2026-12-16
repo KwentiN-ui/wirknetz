@@ -298,3 +298,44 @@ fn weg_stelle_fuer_die_zeichnung() {
     assert_eq!(g.len(), 4);
     assert!((g[3] - ganz).abs() < 1e-9);
 }
+
+#[test]
+fn stelle_am_ende_gilt_auch_mit_bewegten_massen() {
+    // Gleiche Bahn mit Maßen, die von der Zeichnung abweichen: g und r statt fester Punkte.
+    let text = "\
+sketch S [mm] \"Bahn\"
+    point O 0, 0
+    point A 100, 0
+    point M 100, 50
+    point B 150, 50
+    point C 150, 150
+    line O A
+    arc M A B
+    line B C
+    path Weg O A B C
+    fix O = 0, 0
+    horizontal O A
+    distance O A = g
+    vertical A M
+    distance A M = r
+    horizontal M B
+    vertical B C
+    distance B C = 100[mm]
+end
+quantity g [mm] 0..
+quantity r [mm] 0..
+quantity Lw [m] \"Weglänge\"
+quantity ende [1] \"Endwinkel\"
+block LL: Lw = length(S.Weg)
+block EE: ende = angle_at(S.Weg, Lw)
+";
+    let m = lies_modell(text).unwrap();
+    let frage = Frage::aus_namen(&m, &["g", "r"], &["ende"]).unwrap();
+    let st = Struktur::neu(&m);
+    let gf = st.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    b.setze(m.groesse_id("g").unwrap(), 0.06);
+    b.setze(m.groesse_id("r").unwrap(), 0.08);
+    let l = Ort::neu(&gf, &b).and_then(Ort::loese).unwrap();
+    nahe(l.wert(m.groesse_id("ende").unwrap()).unwrap(), FRAC_PI_2);
+}
