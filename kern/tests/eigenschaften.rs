@@ -285,9 +285,9 @@ fn pruefe(text: &str) -> Result<(), TestCaseError> {
     // Lesen ohne und mit Quelle, das Modell mit allen Fehlern.
     let _ = Quelltext::lies(text).formatiert();
     let _ = wirknetz_kern::lies_modell_alles(text);
-    let q = Quelltext::lies_mit(text, quelle());
-    let vorher = q.modell();
-    let f = q.formatiert();
+    let quell = Quelltext::lies_mit(text, quelle());
+    let vorher = quell.modell();
+    let f = quell.formatiert();
     // 5: Ersetzungen.
     match angewandt(text, &f.ersetzungen) {
         Ok(neu) => prop_assert_eq!(&neu, &f.text, "Ersetzungen führen zum neuen Text"),

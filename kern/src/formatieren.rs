@@ -405,7 +405,7 @@ impl Quelltext {
             let (Some(alt), Some(jetzt)) = (stuecke.get(von..=bis), neu.get_mut(von..=bis)) else {
                 continue;
             };
-            let alt_text: String = alt.iter().map(|s| s.text()).collect();
+            let alt_text: String = alt.iter().map(crate::quelltext::Stueck::text).collect();
             if alt_text == jetzt.iter().map(String::as_str).collect::<String>() {
                 for (n, a) in jetzt.iter_mut().zip(alt) {
                     n.clear();
