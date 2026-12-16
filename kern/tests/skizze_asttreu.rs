@@ -101,12 +101,12 @@ fn unmoegliche_wanddicke_wird_gemeldet() {
     assert!(frage(&m, "Durchbiegung", &["I"]).is_err());
 }
 
-/// Welle: alle Längen und Radien mit 1,5 und einem Drittel, die Gesamtlänge folgt. (Ab dem
-/// Doppelten scheitert nicht mehr die Skizze, sondern der Biegelinien-Löser: offen.)
+/// Welle: alle Längen und Radien dreifach und ein Drittel; die Gesamtlänge folgt, und die
+/// Durchbiegung wächst mit `1/k` (`f ~ F L^3 / (E I)`, `I ~ k^4`).
 #[test]
-fn welle_mit_weit_anderen_massen() {
+fn welle_mit_dreifachen_und_drittel_massen() {
     let text = include_str!("../../modelle/welle.wn");
-    for k in [1.5_f64, 1.0 / 3.0] {
+    for k in [3.0_f64, 1.0 / 3.0] {
         let t_text = text.replace(
             "known r1 = 15[mm], r2 = 20[mm], l1 = 40[mm], l2 = 80[mm], l3 = 40[mm], E = 210[GPa], F = 1[kN], a = 80[mm], b = 20[mm]\n    find f, phi_A, w, d",
             &format!(
@@ -117,7 +117,11 @@ fn welle_mit_weit_anderen_massen() {
         let m = lies_modell(&t_text).unwrap();
         let a = frage(&m, "Durchbiegung", &["L", "f"]).unwrap_or_else(|e| panic!("k={k}: {e}"));
         assert!(nahe(a[0], 0.16 * k, 1e-9), "k={k}: L={}", a[0]);
-        assert!(a[1].is_finite() && a[1] > 0.0, "k={k}: f={}", a[1]);
+        assert!(
+            nahe(a[1], 2.319_177_262_064_146_7e-6 / k, 1e-6),
+            "k={k}: f={}",
+            a[1]
+        );
     }
 }
 
