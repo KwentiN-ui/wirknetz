@@ -27,13 +27,13 @@ fn werte(frage: &str, namen: &[&str]) -> Vec<f64> {
         .collect()
 }
 
-/// Durchbiegung in der Mitte eines Balkens mit zwei Flächenmomenten (Stufe bei 40 und
-/// 120 mm), mit zweifacher Integration von Hand: hier gegen die Vollwellen-Grenzen geprüft.
+/// Durchbiegung in der Mitte zwischen den Lagern (Spannweite 120 mm): zwischen den beiden
+/// Vollwellen (Radius 15 mm und 20 mm) nach der Handformel.
 #[test]
 fn durchbiegung_liegt_zwischen_den_vollwellen() {
     let f = werte("Durchbiegung", &["f"])[0].abs();
     let i = |r: f64| PI / 4.0 * r.powi(4);
-    let vollwelle = |r: f64| 1000.0 * 0.16_f64.powi(3) / (48.0 * 210e9 * i(r));
+    let vollwelle = |r: f64| 1000.0 * 0.12_f64.powi(3) / (48.0 * 210e9 * i(r));
     assert!(f > vollwelle(0.020) && f < vollwelle(0.015), "{f}");
 }
 
@@ -41,7 +41,7 @@ fn durchbiegung_liegt_zwischen_den_vollwellen() {
 fn gesuchter_bundradius_stimmt_mit_der_vorwaertsrechnung() {
     // Die Durchbiegung mit r2 = 20 mm als Vorgabe von Bundradius.
     let f = werte("Durchbiegung", &["f"])[0].abs();
-    let text = WELLE.replace("f = 5[um]", &format!("f = {f:e}[m]"));
+    let text = WELLE.replace("f = 2[um]", &format!("f = {f:e}[m]"));
     let m = lies_modell(&text).unwrap();
     let fr = m
         .fragen()
