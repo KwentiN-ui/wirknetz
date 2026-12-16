@@ -171,6 +171,7 @@ mod tests {
             schwerpunkt: None,
             hauptachse: None,
             umgeklappt: None,
+            abtastungen: Vec::new(),
         };
         (b, l)
     }

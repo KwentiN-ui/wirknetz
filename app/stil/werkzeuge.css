@@ -74,3 +74,7 @@
 .werkzeug-abgreifen select { width: 100%; }
 .werkzeug-abgreifen p.leise { font-size: 0.85em; margin: 0.3rem 0; }
 .werkzeug-binden .formelfeld, .werkzeug-binden .formelfeld input { width: 100%; }
+.skizze-ausserhalb { fill: var(--grund); fill-opacity: 0.6; stroke: none; }
+.skizze-lineal { stroke: var(--akzent, var(--kante)); stroke-width: 1.5; }
+.skizze-lineal-null { fill: var(--akzent, var(--kante)); }
+.skizze-lineal-text { font-size: 11px; fill: var(--akzent, var(--kante)); }

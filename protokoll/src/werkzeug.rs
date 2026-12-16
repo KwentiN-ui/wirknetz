@@ -342,6 +342,39 @@ pub struct Skizzenbild {
     pub hauptachse: Option<f64>,
     /// Die gelöste Lage klappt die Skizze um (der Satz des Kerns).
     pub umgeklappt: Option<String>,
+    /// Die Laufgrößen, über denen Größen des Modells diese Skizze abtasten (`top(S, z)`),
+    /// je Laufgröße, Achse und Bezugspunkt einmal.
+    #[serde(default)]
+    pub abtastungen: Vec<Skizzenabtastung>,
+}
+
+/// Die Achse der Zeichnung, entlang der eine Laufgröße die Skizze abtastet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Skizzenachse {
+    /// Die x-Achse.
+    X,
+    /// Die y-Achse.
+    Y,
+}
+
+/// Eine Laufgröße, die die Skizze abtastet: für das Lineal im Sketcher.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Skizzenabtastung {
+    /// Name der Laufgröße.
+    pub lauf: String,
+    /// Die Achse, entlang der sie läuft.
+    pub achse: Skizzenachse,
+    /// Der Punkt, ab dem die Stelle zählt; `None`: ab dem Ursprung der Skizze.
+    pub bezug: Option<String>,
+    /// Wo die Laufgröße null ist, in Koordinaten der Skizze (der Bezugspunkt oder der
+    /// Ursprung); `None`, wenn der Bezugspunkt nicht in der Skizze steht.
+    pub nullpunkt: Option<f64>,
+    /// Anfang und Ende der Spanne der Laufgröße in Koordinaten der Skizze (Einheit der
+    /// Skizze, mit dem Bezugspunkt eingerechnet); `None`, wenn sich eine Grenze mit der
+    /// Wertquelle nicht bilden lässt (das Lineal zeigt dann die Ausdehnung der Skizze).
+    pub spanne: Option<(f64, f64)>,
+    /// Die Funktionen, die über ihr abtasten (`top`, `revolve_inertia` …).
+    pub funktionen: Vec<String>,
 }
 
 /// Ein Befehl an ein Werkzeug (Umschlag in [`crate::Befehl::Werkzeug`]).
