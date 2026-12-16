@@ -301,6 +301,18 @@ pub enum RechenFehler {
         /// Was nicht mehr stimmt.
         grund: StrahlGrund,
     },
+    /// `der(f)` eines Verlaufs mit Fällen, der an der Grenze zweier Fälle springt: Es gibt
+    /// dort keine Ableitung.
+    AbleitungSprung {
+        /// Name des Verlaufs.
+        verlauf: String,
+        /// Die Stelle der Grenze in der Einheit der Laufgröße (SI).
+        stelle: f64,
+        /// Der Wert davor und danach.
+        davor: f64,
+        /// Der Wert danach.
+        danach: f64,
+    },
     /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
     /// die Größe `x`, über der sie steht, außerhalb ihrer Stellen; oder, wenn ein Teil
     /// allein aus der Kennlinie `x` aus `y` bestimmt, die Größe `y` außerhalb ihrer Werte
@@ -768,6 +780,16 @@ impl fmt::Display for RechenFehler {
                 f,
                 "Punkt {punkt} liegt jetzt im Kreis um {mitte} der Skizze {skizze}; gezeichnet lag er außerhalb, und die Tangenten von {punkt} an diesen Kreis gibt es nicht mehr. Das Maß, das ihn hineinschiebt, enger fassen oder die Skizze für diese Lage neu zeichnen",
                 "point {punkt} now lies inside the circle about {mitte} of sketch {skizze}; as drawn it was outside, and the tangents from {punkt} to this circle no longer exist. Limit the dimension that pushes it in or redraw the sketch for this position"
+            ),
+            Self::AbleitungSprung {
+                verlauf,
+                stelle,
+                davor,
+                danach,
+            } => schreibe!(
+                f,
+                "{verlauf} springt bei {stelle:.4e} von {davor:.4e} auf {danach:.4e}; dort gibt es keine Ableitung (der). Der Verlauf muss an der Grenze der Fälle stetig sein, etwa durch eine Skizze, deren Kontur dort keinen Absatz hat",
+                "{verlauf} jumps at {stelle:.4e} from {davor:.4e} to {danach:.4e}; there is no derivative (der) there. The field must be continuous at the boundary of the cases, for example by a sketch whose contour has no step there"
             ),
             Self::AbtastungVermutet(a) => {
                 let AbtastVermutet {
@@ -2225,6 +2247,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         }
         self.pruefe_abtastreihenfolge()?;
         self.pruefe_strahlen(None)?;
+        self.pruefe_ableitungen()?;
         Ok(Loesung {
             ort: self,
             empfindlichkeit,
@@ -2234,6 +2257,92 @@ impl<'f, 'm> Ort<'f, 'm> {
             faelle,
             segmente,
         })
+    }
+
+    /// `der(f)` eines Verlaufs mit Fällen (`top`, `ray`, `cases`): An der Grenze zweier Fälle
+    /// muss `f` selbst stetig sein; springt es, gibt es dort keine Ableitung.
+    fn pruefe_ableitungen(&self) -> Result<(), RechenFehler> {
+        use crate::fall::{Bedingung, Vergleichsart};
+        let modell = self.frage.modell();
+        for a in modell.formelableitungen() {
+            let Some(block) = modell.block(a.block) else {
+                continue;
+            };
+            let crate::modell::Inhalt::Faelle(faelle) = block.inhalt() else {
+                continue;
+            };
+            // Die Laufgröße steht links, wie sie in SI umgerechnet wurde.
+            let lauf_seite = |v: &crate::fall::Fallvergleich| match &v.links {
+                Ausdruck::Umgerechnet {
+                    innen,
+                    faktor,
+                    versatz,
+                } if **innen == Ausdruck::Groesse(a.lauf) => Some((*faktor, *versatz)),
+                Ausdruck::Groesse(g) if *g == a.lauf => Some((1.0, 0.0)),
+                _ => None,
+            };
+            for paar in faelle.faelle().windows(2) {
+                let [davor, danach] = paar else {
+                    continue;
+                };
+                let Bedingung::Wenn { vergleiche, ist } = davor.bedingung() else {
+                    continue;
+                };
+                // Die obere Grenze des Falls davor.
+                let Some((v, (faktor, versatz))) = vergleiche
+                    .iter()
+                    .filter(|v| {
+                        matches!(v.art, Vergleichsart::Kleiner | Vergleichsart::KleinerGleich)
+                    })
+                    .find_map(|v| lauf_seite(v).map(|l| (v, l)))
+                else {
+                    continue;
+                };
+                if !ist.is_empty() {
+                    continue;
+                }
+                let Some(grenze) = v.rechts.wert(&|g| self.wert(g)) else {
+                    continue;
+                };
+                // Der nächste Fall muss genau hier beginnen (sonst ist dazwischen eine Lücke).
+                if let Bedingung::Wenn { vergleiche, .. } = danach.bedingung()
+                    && let Some(untere) = vergleiche.iter().find(|u| {
+                        matches!(
+                            u.art,
+                            Vergleichsart::Groesser | Vergleichsart::GroesserGleich
+                        ) && lauf_seite(u).is_some()
+                    })
+                    && !untere
+                        .rechts
+                        .wert(&|g| self.wert(g))
+                        .is_some_and(|u| (u - grenze).abs() <= 1e-9 * grenze.abs() + 1e-12)
+                {
+                    continue;
+                }
+                let roh = (grenze - versatz) / faktor;
+                let belegung = |g: GroesseId| {
+                    if g == a.lauf { Some(roh) } else { self.wert(g) }
+                };
+                let (Some(w1), Some(w2)) = (
+                    davor.rechts().wert(&belegung),
+                    danach.rechts().wert(&belegung),
+                ) else {
+                    continue;
+                };
+                if (w1 - w2).abs() > 1e-7 * (w1.abs() + w2.abs()) + 1e-14 {
+                    return Err(RechenFehler::AbleitungSprung {
+                        verlauf: modell
+                            .groesse(a.feld)
+                            .map(|g| g.name().to_owned())
+                            .unwrap_or_default(),
+                        stelle: grenze,
+                        davor: w1,
+                        danach: w2,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// `ray(S, P, phi)`: Die Grenzen der Abschnitte müssen in der gezeichneten Reihenfolge um
@@ -3904,6 +4013,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::AbtastungVertauscht { .. }
         | RechenFehler::AbtastungVermutet(_)
         | RechenFehler::AbtastungStrahl { .. }
+        | RechenFehler::AbleitungSprung { .. }
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }

@@ -27,6 +27,7 @@ use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Datei, Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
 use crate::werkzeug::abtasten::Abtastart;
 
+mod ableiten;
 mod absenken;
 mod anschluss;
 mod bauhinweise;
@@ -3926,6 +3927,7 @@ impl ModellBauer {
     /// Das fertige Modell. Alle Prüfungen sind beim Anlegen geschehen.
     #[must_use]
     pub fn fertig(mut self) -> Modell {
+        self.ableiten_algebraisch();
         self.modell.formeln_in_si();
         self.modell.feldsystem = crate::feld::Feldsystem::neu(
             &self.modell.laeufe,
@@ -4154,6 +4156,9 @@ pub struct Modell<E: Ebene = Modellebene> {
     abtastbloecke: HashMap<BlockId<E>, Abtastblock>,
     /// Alle Größen, die eine Skizze abtasten, in der Reihenfolge des Lesens.
     abtastungen: Vec<Abtastung<E>>,
+    /// Verläufe mit Fällen, deren Ableitung abgesenkt wurde (`ableiten`): Dort darf der
+    /// Verlauf selbst nicht springen.
+    formelableitungen: Vec<ableiten::FormelAbleitung>,
     /// Die Blöcke mit mehreren Zeilen ([`crate::gruppe`]) in der Reihenfolge des Texts.
     gruppen: Vec<Gruppe<E>>,
     /// Zu jedem Block einer Gruppe deren Platz in `gruppen`.
@@ -5035,6 +5040,12 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn groesse_id(&self, name: &str) -> Option<GroesseId<E>> {
         self.groesse_namen.get(gefaltet(name).as_ref()).copied()
+    }
+
+    /// Die Verläufe mit Fällen, deren Ableitung gebraucht wird.
+    #[must_use]
+    pub(crate) fn formelableitungen(&self) -> &[ableiten::FormelAbleitung] {
+        &self.formelableitungen
     }
 
     /// Die Größen, die eine Skizze abtasten: welche Funktion, welche Skizze, über welcher

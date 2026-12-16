@@ -117,7 +117,7 @@ fn index_ueber_eins_wird_gemeldet() {
     let text = "domain t [s] 0..1[s]\nquantity w(t) [m]\nquantity y(t) [m/s^2]\nquantity v(t) [m/s]\n\
                 block A: der(w) = v\nblock B: der(v) = y\nblock C: w = 0[m]\nblock S: w(0) = 0\nblock T: v(0) = 0\n";
     let m = modell(text);
-    let fehler = pruefe(&m, &[], &["w"]).unwrap_err();
+    let fehler = pruefe(&m, &[], &["y"]).unwrap_err();
     assert!(
         matches!(
             &fehler,

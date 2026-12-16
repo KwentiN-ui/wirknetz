@@ -206,7 +206,7 @@ impl ModellBauer {
     }
 
     /// Einheit (SI-Basisform) eines Ausdrucks.
-    fn si_einheit(&self, name: &str, a: &Ausdruck) -> Result<String, ModellFehler> {
+    pub(super) fn si_einheit(&self, name: &str, a: &Ausdruck) -> Result<String, ModellFehler> {
         let groessen = &self.modell.groessen;
         let einheit = |g: GroesseId| groessen.get(g).and_then(Groesse::gelesene_einheit);
         let namen = |g: GroesseId| groessen.get(g).map(Groesse::name);
@@ -232,7 +232,7 @@ impl ModellBauer {
     }
 
     /// Eine schon abgesenkte innere Größe dieses Namens.
-    fn vorhandene_innere(&self, name: &str) -> Option<GroesseId> {
+    pub(super) fn vorhandene_innere(&self, name: &str) -> Option<GroesseId> {
         let id = *self.modell.groesse_namen.get(name)?;
         self.modell
             .groessen
