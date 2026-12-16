@@ -841,7 +841,10 @@ impl ModellBauer {
                 return Err(ModellFehler::ZuVieleEintraege);
             };
             let grenzname = format!("{name}.{}{i}", t!("Grenze", "boundary"));
-            let id = self.innengroesse(Groesse::neu(grenzname.clone(), "1".to_owned()))?;
+            // Start: der gezeichnete Winkel, damit der Löser nicht bei 1 beginnt.
+            let id = self.innengroesse(
+                Groesse::neu(grenzname.clone(), "1".to_owned()).mit_start(ziel, false),
+            )?;
             self.innerer_block(
                 grenzname,
                 Inhalt::Gleichung {

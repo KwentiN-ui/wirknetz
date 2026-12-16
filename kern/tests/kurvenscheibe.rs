@@ -45,8 +45,8 @@ fn kurvenscheibe_stimmt_mit_der_handrechnung() {
     assert!((wert(&b, "v_max") / wert(&a, "v_max") - 2.0).abs() < 1e-6);
     assert!((wert(&b, "a_max") / wert(&a, "a_max") - 4.0).abs() < 1e-6);
 
-    // Gesuchter Spitzenradius aus der Beschleunigung: die Frage `Spitzenradius` (8,683 mm,
-    // einige Sekunden; vor A4b gut drei Minuten) gibt die verlangte Beschleunigung, und mit
+    // Gesuchter Spitzenradius aus der Beschleunigung: die Frage `Spitzenradius` (8,683 mm, ohne Startpunkt,
+    // einige Sekunden; vor A4b gut drei Minuten mit Startpunkt) gibt die verlangte Beschleunigung, und mit
     // diesem Radius bekannt rechnet die Hub-Frage dieselbe Beschleunigung (Wert gegen Einsetzen).
     let aus_a = frage(&m, "Spitzenradius").unwrap();
     assert!((wert(&aus_a, "a_max") - 150.0).abs() < 1e-6, "{aus_a:?}");
