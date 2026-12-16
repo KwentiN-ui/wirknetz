@@ -2297,6 +2297,55 @@ pub struct Abtastung<E: Ebene = Modellebene> {
     /// der Skizze, mit der Koordinate des Eckpunkts als Größe, wenn die Grenze ein Punkt ist
     /// (der Lösung entnehmbar; Scheitel von Kreisen haben keine).
     grenzen: Vec<(f64, Option<GroesseId<E>>)>,
+    /// Eckpunkte, die in der Zeichnung auf einer Grenze lagen und darum in ihr aufgingen.
+    zusammenfaelle: Vec<Zusammenfall<E>>,
+}
+
+/// Zwei Eckpunkte, die in der Zeichnung auf derselben Stelle der Laufachse lagen und für die
+/// Abschnitte der Abtastung eine Grenze sind ([`Abtastung::zusammenfaelle`]). Die Rechnung
+/// nimmt die Formel des ersten Punkts; liegen beide nach dem Lösen auseinander, fehlt ein
+/// schmaler Abschnitt dazwischen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Zusammenfall<E: Ebene = Modellebene> {
+    /// Name des Punkts, dessen Koordinate die Grenze setzt.
+    erster: String,
+    /// Name des Punkts, der in der Zeichnung auf ihr lag.
+    zweiter: String,
+    /// Koordinate des ersten Punkts auf der Laufachse.
+    x_erster: GroesseId<E>,
+    /// Koordinate des zweiten Punkts auf der Laufachse.
+    x_zweiter: GroesseId<E>,
+}
+
+impl<E: Ebene> Zusammenfall<E> {
+    /// Name des ersten Punkts.
+    #[must_use]
+    pub fn erster(&self) -> &str {
+        &self.erster
+    }
+    /// Name des zweiten Punkts.
+    #[must_use]
+    pub fn zweiter(&self) -> &str {
+        &self.zweiter
+    }
+    /// Die Koordinate des ersten Punkts auf der Laufachse.
+    #[must_use]
+    pub fn x_erster(&self) -> GroesseId<E> {
+        self.x_erster
+    }
+    /// Die Koordinate des zweiten Punkts auf der Laufachse.
+    #[must_use]
+    pub fn x_zweiter(&self) -> GroesseId<E> {
+        self.x_zweiter
+    }
+    fn auf<F: Ebene>(self) -> Zusammenfall<F> {
+        Zusammenfall {
+            erster: self.erster,
+            zweiter: self.zweiter,
+            x_erster: self.x_erster.auf(),
+            x_zweiter: self.x_zweiter.auf(),
+        }
+    }
 }
 
 impl<E: Ebene> Abtastung<E> {
@@ -2314,6 +2363,11 @@ impl<E: Ebene> Abtastung<E> {
                 .grenzen
                 .into_iter()
                 .map(|(x, g)| (x, g.map(GroesseId::auf)))
+                .collect(),
+            zusammenfaelle: self
+                .zusammenfaelle
+                .into_iter()
+                .map(Zusammenfall::auf)
                 .collect(),
         }
     }
@@ -2363,6 +2417,12 @@ impl<E: Ebene> Abtastung<E> {
     #[must_use]
     pub fn grenzen(&self) -> &[(f64, Option<GroesseId<E>>)] {
         &self.grenzen
+    }
+    /// Eckpunkte, die in der Zeichnung auf einer Grenze lagen (Absatz: `B` und `C` bei gleichem
+    /// `x`) und in ihr aufgingen. Nur mit Stelle (Verlauf); Scheitel von Kreisen sind keine.
+    #[must_use]
+    pub fn zusammenfaelle(&self) -> &[Zusammenfall<E>] {
+        &self.zusammenfaelle
     }
 }
 

@@ -489,33 +489,53 @@ impl ModellBauer {
     ) {
         let lage = |p: PunktNr| eintrag.skizze.punkt(p).map(|p| p.lage);
         let achse = art.lauf();
-        let grenzen = if mit_stelle {
-            abtasten::zerlege(&eintrag.skizze, skizzenname, art)
-                .map(|z| {
-                    z.grenzen
-                        .iter()
-                        .filter_map(|&r| {
-                            let x = randkoordinate(r, achse, &lage)?;
-                            let groesse = match r {
-                                crate::werkzeug::flaeche::Randpunkt::Punkt(p) => {
-                                    let n = &eintrag.skizze.punkt(p)?.name;
-                                    let k = if achse == crate::werkzeug::skizze::Achse::X {
-                                        "x"
-                                    } else {
-                                        "y"
-                                    };
-                                    eintrag.innen.get(&format!("{n}.{k}")).copied()
-                                }
-                                crate::werkzeug::flaeche::Randpunkt::Scheitel { .. } => None,
-                            };
-                            Some((x, groesse))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
+        let zerlegung = if mit_stelle {
+            abtasten::zerlege(&eintrag.skizze, skizzenname, art).ok()
         } else {
-            Vec::new()
+            None
         };
+        let koordinate = |r: crate::werkzeug::flaeche::Randpunkt| match r {
+            crate::werkzeug::flaeche::Randpunkt::Punkt(p) => {
+                let n = &eintrag.skizze.punkt(p)?.name;
+                let k = if achse == crate::werkzeug::skizze::Achse::X {
+                    "x"
+                } else {
+                    "y"
+                };
+                Some((n.clone(), eintrag.innen.get(&format!("{n}.{k}")).copied()?))
+            }
+            crate::werkzeug::flaeche::Randpunkt::Scheitel { .. } => None,
+        };
+        let grenzen = zerlegung
+            .as_ref()
+            .map(|z| {
+                z.grenzen
+                    .iter()
+                    .filter_map(|&r| {
+                        let x = randkoordinate(r, achse, &lage)?;
+                        Some((x, koordinate(r).map(|(_, g)| g)))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let zusammenfaelle = zerlegung
+            .as_ref()
+            .map(|z| {
+                z.zusammen
+                    .iter()
+                    .filter_map(|&(erste, zweite)| {
+                        let (erster, x_erster) = koordinate(erste)?;
+                        let (zweiter, x_zweiter) = koordinate(zweite)?;
+                        Some(super::Zusammenfall {
+                            erster,
+                            zweiter,
+                            x_erster,
+                            x_zweiter,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         self.modell.abtastungen.push(super::Abtastung {
             groesse: id,
             funktion: art,
@@ -535,6 +555,7 @@ impl ModellBauer {
             }),
             einheit: eintrag.einheit.clone(),
             grenzen,
+            zusammenfaelle,
         });
     }
 }
