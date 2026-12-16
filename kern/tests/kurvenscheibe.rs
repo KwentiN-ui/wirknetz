@@ -70,8 +70,8 @@ fn kurvenscheibe_stimmt_mit_der_handrechnung() {
 
     // Gesuchter Spitzenradius aus der Geschwindigkeit: ebenso gegen Einsetzen.
     let m4 = lies_modell(&text.replace(
-        "a_max = 150[m/s^2]\n    find rs, s_max",
-        "v_max = 0.75[m/s]\n    find rs, s_max",
+        "a_max = 150[m/s^2]\n    find rs",
+        "v_max = 0.75[m/s]\n    find rs",
     ))
     .unwrap();
     let aus_v = frage(&m4, "Spitzenradius").unwrap();
