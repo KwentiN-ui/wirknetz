@@ -120,6 +120,23 @@ pub fn gruppenteil(k: &protokoll::Kasten, p: Lagepunkt, zu: bool, zeilen: usize)
     }
 }
 
+/// Die Zeile der Spalte einer Variantentabelle mit `spalten` Spalten im Kasten `k`, auf die der
+/// Lagepunkt `p` fällt; `None` auf Name, Zeile am Punkt und außerhalb der Spaltenzeilen.
+#[must_use]
+pub fn tabellenzeile(k: &protokoll::Kasten, p: Lagepunkt, spalten: usize) -> Option<usize> {
+    let y = p.y - k.y - (protokoll::spaltenzeile_dy(0) - protokoll::TABELLENZEILE / 2.0);
+    if y < 0.0 || p.x < k.x || p.x > k.x + k.breite {
+        return None;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "abgerundete, nicht negative Zeilennummer"
+    )]
+    let nr = (y / protokoll::TABELLENZEILE).floor() as usize;
+    (nr < spalten).then_some(nr)
+}
+
 /// Was im Lagepunkt `p` (Lage) liegt, beim Maßstab `massstab` (Bildschirm je Lage). `mit_griffen`:
 /// Plätze und Anfasser zählen (nur beim Bearbeiten). `sichtbar` sagt, welche Knoten
 /// gezeichnet sind (ausgeblendete trifft man nicht).
@@ -242,6 +259,28 @@ mod tests {
         assert_eq!(nadel_bei(&l, &wahl, ecke, 1.0), Some(0));
         assert_eq!(
             nadel_bei(&l, &std::collections::BTreeSet::new(), ecke, 1.0),
+            None
+        );
+    }
+
+    #[test]
+    fn zeile_einer_tabellenspalte_aus_dem_lagepunkt() {
+        let k = protokoll::Kasten {
+            x: 100.0,
+            y: 50.0,
+            breite: 160.0,
+            hoehe: 120.0,
+        };
+        let auf = |c: usize| punkt(130.0, 50.0 + protokoll::spaltenzeile_dy(c));
+        // Die Mitte der Zeile jeder Spalte trifft ihre Spalte, Name und Wahl darüber keine.
+        for c in 0..3 {
+            assert_eq!(tabellenzeile(&k, auf(c), 3), Some(c));
+        }
+        assert_eq!(tabellenzeile(&k, punkt(130.0, 50.0 + 20.0), 3), None);
+        // Unter der letzten Spalte und neben dem Kasten auch nicht.
+        assert_eq!(tabellenzeile(&k, auf(3), 3), None);
+        assert_eq!(
+            tabellenzeile(&k, punkt(90.0, 50.0 + protokoll::spaltenzeile_dy(0)), 3),
             None
         );
     }

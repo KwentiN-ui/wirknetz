@@ -4593,6 +4593,36 @@ impl<E: Ebene> Modell<E> {
             .collect()
     }
 
+    /// Je Spalte einer Tabelle (in der Reihenfolge von [`Katalog::spalten`]) die Größen, die
+    /// die Formeln in den Zellen ihrer Spalte lesen, aufsteigend ohne Doppelte; ohne die
+    /// Spaltengrößen selbst. Leer für eine fremde Kennung.
+    #[must_use]
+    pub fn spaltengroessen_gelesen(&self, tabelle: AuswahlId<E>) -> Vec<Vec<GroesseId<E>>> {
+        let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == tabelle) else {
+            return Vec::new();
+        };
+        let eigene: Vec<GroesseId<E>> = katalog.spalten.iter().map(|(g, _)| *g).collect();
+        katalog
+            .spalten
+            .iter()
+            .map(|(_, block)| {
+                let mut menge = std::collections::BTreeSet::new();
+                if let Some(Inhalt::Faelle(faelle)) = self.block(*block).map(Block::inhalt) {
+                    for fall in faelle.faelle() {
+                        let Bedingung::Wenn { ist, .. } = fall.bedingung() else {
+                            continue;
+                        };
+                        if ist.iter().any(|w| w.auswahl == tabelle) {
+                            menge.extend(fall.rechts().groessen());
+                        }
+                    }
+                }
+                menge.retain(|g| !eigene.contains(g));
+                menge.into_iter().collect()
+            })
+            .collect()
+    }
+
     /// Name einer Auswahl oder ihre Kennung, für Meldungen.
     pub(crate) fn auswahlname_oder_kennung(&self, id: AuswahlId<E>) -> String {
         self.auswahl(id)

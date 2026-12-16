@@ -859,7 +859,11 @@ fn aussen_benutzt<E: Ebene>(
 }
 
 /// Eine Verbindung als zwei Knotennummern und ihre Art.
-type Kantenschluessel = (usize, usize, Verbindungsart);
+type Kantenschluessel = (usize, usize, Verbindungsart, Tabellenplaetze);
+/// Die Plätze am ersten und am zweiten Ende einer Verbindung, wenn das Ende eine
+/// Variantentabelle ist: Spalte `c` einer Tabelle mit `n` Spalten hat den Platz `c` für die
+/// Linien zu denen, die die Spalte verwenden, und `n + c` für die Eingaben ihrer Formelzellen.
+type Tabellenplaetze = (Option<usize>, Option<usize>);
 /// Je Verbindung die Zeilen eines Blocks mit mehreren Zeilen am ersten Ende, die sie nennen.
 type Kantenzeilen = BTreeMap<Kantenschluessel, BTreeSet<usize>>;
 
@@ -909,14 +913,19 @@ fn verbindungen<E: Ebene>(
         }
     }
 
-    // Die Spaltengrößen einer Tabelle enden an deren Knoten.
+    // Die Spaltengrößen einer Tabelle enden an deren Knoten, an der Zeile ihrer Spalte.
+    let mut spalte_nr: HashMap<GroesseId<E>, (usize, usize)> = HashMap::new();
     for k in netz.kataloge() {
         if let Some(&i) = auswahl_nr.get(&k.auswahl()) {
-            for (g, _) in k.spalten() {
+            for (c, (g, _)) in k.spalten().iter().enumerate() {
                 groesse_nr.insert(*g, i);
+                spalte_nr.insert(*g, (i, c));
             }
         }
     }
+    // Der Platz der Spalte `g` an ihrem Knoten `j`.
+    let spaltenplatz =
+        |g: GroesseId<E>, j: usize| spalte_nr.get(&g).filter(|(t, _)| *t == j).map(|&(_, c)| c);
     // Eine Größe der Ebene oder das Teil, in dem sie liegt.
     let ziel = |g: GroesseId<E>| -> Option<usize> {
         groesse_nr.get(&g).copied().or_else(|| {
@@ -972,7 +981,7 @@ fn verbindungen<E: Ebene>(
             let Some(j) = ziel(g) else {
                 continue;
             };
-            let kante = (i, j, art_zu(g, j));
+            let kante = (i, j, art_zu(g, j), (None, spaltenplatz(g, j)));
             if let Some(&z) = zeile_nr.get(&b) {
                 zeilen_je_kante.entry(kante.clone()).or_default().insert(z);
             }
@@ -980,7 +989,7 @@ fn verbindungen<E: Ebene>(
         }
         for a in block.inhalt().auswahlen() {
             if let Some(&j) = auswahl_nr.get(&a) {
-                let kante = (i, j, Verbindungsart::Wahl);
+                let kante = (i, j, Verbindungsart::Wahl, (None, None));
                 if let Some(&z) = zeile_nr.get(&b) {
                     zeilen_je_kante.entry(kante.clone()).or_default().insert(z);
                 }
@@ -996,7 +1005,7 @@ fn verbindungen<E: Ebene>(
         };
         for g in lauf.grenzgroessen() {
             if let Some(j) = ziel(g).filter(|j| *j != i) {
-                verbindungen.insert((i, j, art_zu(g, j)));
+                verbindungen.insert((i, j, art_zu(g, j), (None, spaltenplatz(g, j))));
             }
         }
     }
@@ -1004,19 +1013,30 @@ fn verbindungen<E: Ebene>(
         let Some(&i) = auswahl_nr.get(&k.auswahl()) else {
             continue;
         };
-        for (g, _) in k.spalten() {
+        let n = k.spalten().len();
+        for (c, (g, _)) in k.spalten().iter().enumerate() {
             if let Some(j) = ziel(*g).filter(|j| *j != i) {
-                verbindungen.insert((i, j, Verbindungsart::Spalte));
+                verbindungen.insert((i, j, Verbindungsart::Spalte, (Some(c), None)));
             }
         }
-        // Die Größen in den Formeln der Zellen: Die Tabelle verwendet sie.
+        // Die Größen in den Formeln der Zellen: Die Tabelle verwendet sie, je Spalte an
+        // der linken Seite ihrer Zeile.
         let spalten: Vec<GroesseId<E>> = k.spalten().iter().map(|(g, _)| *g).collect();
+        let mut je_spalte: BTreeSet<GroesseId<E>> = BTreeSet::new();
+        for (c, gelesen) in netz.spaltengroessen_gelesen(k.auswahl()).iter().enumerate() {
+            for &g in gelesen {
+                je_spalte.insert(g);
+                if let Some(j) = ziel(g).filter(|j| *j != i) {
+                    verbindungen.insert((i, j, art_zu(g, j), (Some(n + c), spaltenplatz(g, j))));
+                }
+            }
+        }
         for g in netz.zeilengroessen(k.auswahl()).into_iter().flatten() {
-            if spalten.contains(&g) {
+            if spalten.contains(&g) || je_spalte.contains(&g) {
                 continue;
             }
             if let Some(j) = ziel(g).filter(|j| *j != i) {
-                verbindungen.insert((i, j, art_zu(g, j)));
+                verbindungen.insert((i, j, art_zu(g, j), (None, spaltenplatz(g, j))));
             }
         }
     }
@@ -1026,7 +1046,7 @@ fn verbindungen<E: Ebene>(
             auswahl_nr.get(&kette.aussen()),
             auswahl_nr.get(&kette.innen()),
         ) {
-            verbindungen.insert((i, j, Verbindungsart::Wahl));
+            verbindungen.insert((i, j, Verbindungsart::Wahl, (None, None)));
         }
     }
     for (&t, &i) in &teil_nr {
@@ -1059,6 +1079,7 @@ fn verbindungen<E: Ebene>(
                     Verbindungsart::Uebergabe {
                         innen: name.clone(),
                     },
+                    (None, None),
                 ));
             }
         }
@@ -1073,6 +1094,7 @@ fn verbindungen<E: Ebene>(
                     Verbindungsart::Uebergabe {
                         innen: innen.to_owned(),
                     },
+                    (None, spaltenplatz(g, j)),
                 ));
             }
         }
@@ -1084,6 +1106,7 @@ fn verbindungen<E: Ebene>(
                     Verbindungsart::Uebergabe {
                         innen: innen.to_owned(),
                     },
+                    (None, None),
                 ));
             }
         }
@@ -1096,7 +1119,7 @@ fn verbindungen<E: Ebene>(
         };
         for &g in &w.gebunden {
             if let Some(j) = ziel(g) {
-                verbindungen.insert((i, j, Verbindungsart::Port));
+                verbindungen.insert((i, j, Verbindungsart::Port, (None, spaltenplatz(g, j))));
             }
         }
         for b in &w.nutzer {
@@ -1108,11 +1131,11 @@ fn verbindungen<E: Ebene>(
             if let Some(j) = knoten {
                 if let Some(&z) = zeile_nr.get(b) {
                     zeilen_je_kante
-                        .entry((j, i, Verbindungsart::Port))
+                        .entry((j, i, Verbindungsart::Port, (None, None)))
                         .or_default()
                         .insert(z);
                 }
-                verbindungen.insert((j, i, Verbindungsart::Port));
+                verbindungen.insert((j, i, Verbindungsart::Port, (None, None)));
             }
         }
     }
@@ -1177,10 +1200,11 @@ impl Lagen {
 
 /// Lage einer ganzen Ebene: Kästen ohne Überdeckung und die Wege der Verbindungen
 /// ([`crate::anordnung`]).
-fn lege_ebene<E: Ebene>(
-    roh: &[Roh<E>],
-    verbindungen: &BTreeSet<(usize, usize, Verbindungsart)>,
-) -> Gelegt {
+#[expect(
+    clippy::too_many_lines,
+    reason = "Formen der Elemente und Enden der Verbindungen hängen an denselben Nummern"
+)]
+fn lege_ebene<E: Ebene>(roh: &[Roh<E>], verbindungen: &BTreeSet<Kantenschluessel>) -> Gelegt {
     use crate::anordnung::{Ende, Form, Kante, Knoten, Platzform, Teilform};
     let knoten: Vec<Knoten> = roh
         .iter()
@@ -1195,6 +1219,7 @@ fn lege_ebene<E: Ebene>(
                 } => Form::Teil(Teilform {
                     symbol: symbol.is_some(),
                     baustein: baustein.als_str().to_owned(),
+                    tabelle: false,
                     plaetze: anschluesse
                         .iter()
                         .map(|a| Platzform {
@@ -1204,9 +1229,27 @@ fn lege_ebene<E: Ebene>(
                             } else {
                                 0.0
                             },
+                            fest_dy: None,
                         })
                         .collect(),
                 }),
+                // Eine Variantentabelle: ein Platz je Spalte (für die Linien dorthin) und je
+                // Spalte einer für die Eingaben ihrer Formelzellen, auf der Höhe der Zeile.
+                Ebenenelement::Auswahl(a) if a.katalog.is_some() => {
+                    let n = a.katalog.as_ref().map_or(0, |k| k.spalten.len());
+                    Form::Teil(Teilform {
+                        symbol: false,
+                        baustein: String::new(),
+                        tabelle: true,
+                        plaetze: (0..2 * n)
+                            .map(|p| Platzform {
+                                symbolort: None,
+                                namenszone: 0.0,
+                                fest_dy: Some(protokoll::spaltenzeile_dy(p % n)),
+                            })
+                            .collect(),
+                    })
+                }
                 Ebenenelement::Groesse(_)
                 | Ebenenelement::Auswahl(_)
                 | Ebenenelement::Werkzeug(_) => Form::Kasten,
@@ -1232,16 +1275,14 @@ fn lege_ebene<E: Ebene>(
     };
     let kanten: Vec<Kante> = verbindungen
         .iter()
-        .map(|(a, b, art)| {
+        .map(|(a, b, art, tabelle)| {
             let (pa, pb) = match art {
                 Verbindungsart::Uebergabe { innen } => (
                     platz_nr(roh, *a, innen),
                     uebergabe_am_teil(roh, *a, *b, innen),
                 ),
                 Verbindungsart::Teilgroesse { innen } => (None, platz_nr(roh, *b, innen)),
-                Verbindungsart::Port | Verbindungsart::Wahl | Verbindungsart::Spalte => {
-                    (None, None)
-                }
+                Verbindungsart::Port | Verbindungsart::Wahl | Verbindungsart::Spalte => *tabelle,
             };
             Kante {
                 a: Ende {
@@ -1373,7 +1414,7 @@ fn inhalt<E: Ebene>(
     if zahl > grenze {
         let kanten = verbindungen
             .iter()
-            .filter(|(a, b, _)| ist_drin(*a) && ist_drin(*b))
+            .filter(|(a, b, ..)| ist_drin(*a) && ist_drin(*b))
             .count();
         return (
             Ebeneninhalt::ZuGross {
@@ -1412,8 +1453,8 @@ fn inhalt<E: Ebene>(
     let nummer = |i: usize| nr.get(i).copied().flatten();
     let mut innen = Vec::new();
     let mut stummel = Vec::new();
-    for (i, (a, b, art)) in verbindungen.into_iter().enumerate() {
-        let schluessel = Some((a, b, art.clone()));
+    for (i, (a, b, art, tabelle)) in verbindungen.into_iter().enumerate() {
+        let schluessel = Some((a, b, art.clone(), tabelle));
         match (nummer(a), nummer(b)) {
             (Some(a), Some(b)) => innen.push(Verbindung {
                 a,
@@ -2812,7 +2853,7 @@ impl Bestand {
             let an_block = |i: usize| {
                 matches!(oben.roh.get(i).map(|r| &r.element),
                     Some(Ebenenelement::Groesse(g)) if g.formel.is_some())
-                    || oben.verbindungen.iter().any(|(a, b, art)| {
+                    || oben.verbindungen.iter().any(|(a, b, art, _)| {
                         *art == Verbindungsart::Port
                             && ((*a == i && legt_fest(*b)) || (*b == i && legt_fest(*a)))
                     })

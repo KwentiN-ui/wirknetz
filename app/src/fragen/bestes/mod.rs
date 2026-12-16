@@ -93,6 +93,12 @@ pub fn marken(lage: &Fragelage) -> super::bild::werte::Marken {
             )
             .collect();
         m.ziel = s.vorgabe.ziel.iter().map(|(g, _)| g.clone()).collect();
+        m.rollen = s
+            .frage
+            .groessen
+            .iter()
+            .map(|e| (e.groesse.clone(), e.rolle.clone()))
+            .collect();
     }
     let Some((_, Ok(a))) = gezeigt(lage) else {
         return m;

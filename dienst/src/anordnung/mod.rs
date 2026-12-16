@@ -85,6 +85,10 @@ pub(crate) struct Teilform {
     /// Name des Bausteins: Im Schaltplan steht ein Teil, dessen Baustein sonst nicht
     /// vorkommt, als Quelle links ([`netzbild`]).
     pub(crate) baustein: String,
+    /// Eine Variantentabelle: ihre Plätze sitzen auf der Höhe ihrer Spaltenzeile
+    /// ([`Platzform::fest_dy`]), der Kasten hat seine Höhe schon, und ein `rotate` im Text
+    /// verschiebt sie nicht (die Zeilen bleiben waagrecht).
+    pub(crate) tabelle: bool,
 }
 
 /// Ein Platz eines Teils.
@@ -94,6 +98,8 @@ pub(crate) struct Platzform {
     pub(crate) symbolort: Option<(i32, i32)>,
     /// Breite des Namens außen am Symbol (0 ohne Symbol).
     pub(crate) namenszone: f64,
+    /// Feste Höhe über der Oberkante des Kastens (Zeile einer Tabelle).
+    pub(crate) fest_dy: Option<f64>,
 }
 
 /// Platz und Drehung eines Elements aus dem Text.
