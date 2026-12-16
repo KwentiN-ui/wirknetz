@@ -927,6 +927,104 @@ pub struct Antwort {
     verlaeufe: Vec<crate::rechnen::Feldkurve>,
     einfluss_grund: Option<crate::rechnen::Einflussgrund>,
     knappe_extreme: Vec<crate::rechnen::Knappesextrem>,
+    abtasthinweise: Vec<Abtasthinweis>,
+}
+
+/// Hinweis zu einer Skizze, die an einer Stelle abgetastet wird: Zwei Punkte, die in der
+/// Zeichnung auf derselben Stelle lagen und darum eine gemeinsame Abschnittsgrenze bilden,
+/// liegen nach dem Lösen auseinander. Zwischen ihnen fehlt dann ein schmaler Abschnitt;
+/// mit einer senkrechten (bei `cut_x` waagerechten) Bedingung zwischen beiden bleibt es
+/// bei einer Grenze.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Abtasthinweis {
+    skizze: String,
+    erster: String,
+    zweiter: String,
+    bedingung: &'static str,
+    abstand: f64,
+    einheit: String,
+}
+
+impl Abtasthinweis {
+    /// Name der Skizze.
+    #[must_use]
+    pub fn skizze(&self) -> &str {
+        &self.skizze
+    }
+    /// Name des ersten Punkts.
+    #[must_use]
+    pub fn erster(&self) -> &str {
+        &self.erster
+    }
+    /// Name des zweiten Punkts.
+    #[must_use]
+    pub fn zweiter(&self) -> &str {
+        &self.zweiter
+    }
+    /// Die Bedingung, die beide Punkte zusammenhält: `vertical` oder `horizontal`.
+    #[must_use]
+    pub fn bedingung(&self) -> &str {
+        self.bedingung
+    }
+    /// Abstand beider Punkte entlang der Laufachse, in der Einheit der Skizze.
+    #[must_use]
+    pub fn abstand(&self) -> f64 {
+        self.abstand
+    }
+}
+
+impl fmt::Display for Abtasthinweis {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        schreibe!(
+            f,
+            "In der Skizze {0} lagen die Punkte {1} und {2} übereinander und gelten darum als eine Grenze der Abschnitte; \
+             jetzt liegen sie {3} {4} auseinander, und der Abschnitt dazwischen fehlt. \
+             Mit `{5} {1} {2}` bleiben sie zusammen.",
+            "In sketch {0} the points {1} and {2} lay on top of each other and therefore count as one section boundary; \
+             now they are {3} {4} apart and the section between them is missing. \
+             `{5} {1} {2}` keeps them together.",
+            self.skizze,
+            self.erster,
+            self.zweiter,
+            self.abstand,
+            self.einheit,
+            self.bedingung,
+        )
+    }
+}
+
+fn abtasthinweise(loesung: &Loesung<'_, '_>) -> Vec<Abtasthinweis> {
+    let modell = loesung.ort().frage().modell();
+    let mut liste = Vec::new();
+    for abtastung in modell.abtastungen() {
+        let grenzen = abtastung.grenzen();
+        let (Some(erste), Some(letzte)) = (grenzen.first(), grenzen.last()) else {
+            continue;
+        };
+        let schwelle = 1e-6 * (letzte.0 - erste.0).abs();
+        for z in abtastung.zusammenfaelle() {
+            let (Some(a), Some(b)) = (loesung.wert(z.x_erster()), loesung.wert(z.x_zweiter()))
+            else {
+                continue;
+            };
+            let abstand = (a - b).abs();
+            if abstand > schwelle {
+                liste.push(Abtasthinweis {
+                    skizze: abtastung.skizze().to_owned(),
+                    erster: z.erster().to_owned(),
+                    zweiter: z.zweiter().to_owned(),
+                    bedingung: match abtastung.achse() {
+                        crate::werkzeug::abtasten::Skizzenachse::X => "vertical",
+                        crate::werkzeug::abtasten::Skizzenachse::Y => "horizontal",
+                    },
+                    abstand,
+                    einheit: abtastung.einheit().to_owned(),
+                });
+            }
+        }
+    }
+    liste.dedup();
+    liste
 }
 
 impl Antwort {
@@ -1040,6 +1138,7 @@ impl Antwort {
             verlaeufe,
             einfluss_grund: loesung.einfluss_grund().cloned(),
             knappe_extreme: loesung.knappe_extreme().to_vec(),
+            abtasthinweise: abtasthinweise(loesung),
             stuetzen,
             nachweise,
             faelle,
@@ -1123,6 +1222,13 @@ impl Antwort {
     #[must_use]
     pub fn knappe_extreme(&self) -> &[crate::rechnen::Knappesextrem] {
         &self.knappe_extreme
+    }
+
+    /// Hinweise zu abgetasteten Skizzen, deren Eckpunkte auseinandergelaufen sind
+    /// ([`Abtasthinweis`]).
+    #[must_use]
+    pub fn abtasthinweise(&self) -> &[Abtasthinweis] {
+        &self.abtasthinweise
     }
 
     /// Nachweise in der Reihenfolge der Frage.

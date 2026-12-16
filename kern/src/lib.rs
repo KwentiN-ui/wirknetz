@@ -100,10 +100,10 @@ pub use abgleich::{
     gleiche_ab,
 };
 pub use antwort::{
-    AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss, Ergebnis,
-    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Kennzeichnung, Nachweis,
-    NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Segmentstand, Spielraum, Stuetze,
-    Stuetzen, Unschaerfe, Wahlpruefung, Wirkform, Wirkung, Zustand,
+    AbstandErsterOrdnung, Abtasthinweis, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss,
+    Ergebnis, FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Kennzeichnung,
+    Nachweis, NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Segmentstand, Spielraum,
+    Stuetze, Stuetzen, Unschaerfe, Wahlpruefung, Wirkform, Wirkung, Zustand,
 };
 pub use ausdruck::{
     Ausdruck, Extrem, Feldknoten, FormelFehler, Funktion, Kennart, Ordnung, Schwelle, gefaltet,
@@ -158,7 +158,7 @@ pub use modell::{
     Beispielwert, Bereich, Block, Datenreihe, Freigabe, Groesse, Herkunft, Inhalt, Katalog, Kette,
     Modell, ModellBauer, ModellFehler, Nutzer, Punkt, Rand, Skizzenplatz, Spalteninhalt,
     StaerkePort, Streuart, TOLERANZ_MENGE, TeilKnoten, Uebergabe, Uebergaben, Uebergeben, Wertart,
-    Wertemenge, Wissensform, Zeilenwahl, Zelle, Zellenart, katalogspalte_name,
+    Wertemenge, Wissensform, Zeilenwahl, Zelle, Zellenart, Zusammenfall, katalogspalte_name,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,
