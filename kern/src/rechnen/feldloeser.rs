@@ -1161,6 +1161,7 @@ impl Feldrechnung {
                         Feldknoten::Stelle { .. }
                         | Feldknoten::Integral { .. }
                         | Feldknoten::Sprung { .. }
+                        | Feldknoten::Abtastung { .. }
                         | Feldknoten::Ableitung { .. } => {}
                     }
                     return Ok(Some(x.clone()));
@@ -1224,6 +1225,7 @@ impl Feldrechnung {
                 Feldknoten::Integral { grenzen: None, .. }
                 | Feldknoten::Kennwert { .. }
                 | Feldknoten::Erste { .. }
+                | Feldknoten::Abtastung { .. }
                 | Feldknoten::Ableitung { .. } => {}
             }
             Ok(Some(x.clone()))
@@ -1485,7 +1487,7 @@ impl Feldrechnung {
                             freiheit,
                         }
                     }
-                    Feldknoten::Ableitung { .. } => {
+                    Feldknoten::Ableitung { .. } | Feldknoten::Abtastung { .. } => {
                         fehler = Some(RechenFehler::intern());
                         return Ok(Some(x.clone()));
                     }
@@ -4610,6 +4612,7 @@ impl Feldrechnung {
             Feldknoten::Erste { links, .. } => links,
             Feldknoten::Integral { .. }
             | Feldknoten::Sprung { .. }
+            | Feldknoten::Abtastung { .. }
             | Feldknoten::Ableitung { .. } => {
                 return None;
             }
@@ -4859,7 +4862,9 @@ impl Feldrechnung {
                     kennstelle: plan.kennstelle(Kennziel::Erste(*schwelle), &quelle),
                 }
             }
-            Feldknoten::Sprung { .. } | Feldknoten::Ableitung { .. } => {
+            Feldknoten::Sprung { .. }
+            | Feldknoten::Abtastung { .. }
+            | Feldknoten::Ableitung { .. } => {
                 return Err(RechenFehler::intern());
             }
         };

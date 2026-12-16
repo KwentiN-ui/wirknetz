@@ -1687,6 +1687,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
                 RechenFehler::KeinFall { .. }
                     | RechenFehler::Fallsprung { .. }
                     | RechenFehler::AusserhalbKennlinie { .. }
+                    | RechenFehler::AbtastungAusserhalb(_)
             ) {
                 return rechen_fehler(erster);
             }
@@ -1695,7 +1696,9 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             rechnen(&g, &b)
         }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
-        RechenFehler::Verlauf(_) | RechenFehler::Umgeklappt { .. } => rechnen(&[], &[]),
+        RechenFehler::Verlauf(_)
+        | RechenFehler::Umgeklappt { .. }
+        | RechenFehler::AbtastungAusserhalb(_) => rechnen(&[], &[]),
         RechenFehler::Fallsprung { block, von, nach } => FrageFehler::Fallsprung {
             block: kennung(block),
             von: FallName::neu(von.as_str()),

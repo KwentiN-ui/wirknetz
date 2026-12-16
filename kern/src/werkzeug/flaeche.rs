@@ -347,14 +347,14 @@ impl<T: Zahlwerk> Integrale<T> {
     }
 }
 
-fn differenz<T: Zahlwerk>(p: &[T; 2], m: &[T; 2]) -> [T; 2] {
+pub(super) fn differenz<T: Zahlwerk>(p: &[T; 2], m: &[T; 2]) -> [T; 2] {
     [
         p[0].clone().minus(m[0].clone()),
         p[1].clone().minus(m[1].clone()),
     ]
 }
 
-fn betrag_quadrat<T: Zahlwerk>(u: &[T; 2]) -> T {
+pub(super) fn betrag_quadrat<T: Zahlwerk>(u: &[T; 2]) -> T {
     u[0].clone().quadrat().plus(u[1].clone().quadrat())
 }
 

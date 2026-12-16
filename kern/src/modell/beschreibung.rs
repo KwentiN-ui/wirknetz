@@ -511,6 +511,11 @@ impl Modell {
                 .map(|(b, nr)| (BlockId::auf(b), nr))
                 .collect(),
             abgesenkt: self.abgesenkt.into_iter().map(BlockId::auf).collect(),
+            abtastbloecke: self
+                .abtastbloecke
+                .into_iter()
+                .map(|(b, a)| (BlockId::auf(b), a))
+                .collect(),
             gruppen: self
                 .gruppen
                 .into_iter()

@@ -1547,6 +1547,30 @@ pub enum ModellFehler {
     },
     /// Laufgrößen und Verläufe (`domain`, `quantity w(x)`, `der(w)` …) passen nicht.
     Feld(Box<crate::feld::FeldFehler>),
+    /// Eine Skizze lässt sich nicht abtasten (`top(S, x)` …).
+    Abtastung(Box<Abtastmeldung>),
+}
+
+/// Warum eine Abtastfunktion in einer Formel nicht geht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Abtastmeldung {
+    /// Die Funktion mit Argumenten, wie sie dasteht.
+    pub ausdruck: String,
+    /// Was nicht geht.
+    pub fehler: crate::werkzeug::abtasten::Abtastfehler,
+}
+
+impl ModellFehler {
+    /// Eine Abtastfunktion `ausdruck` geht nicht, weil `fehler`.
+    pub(crate) fn abtastung(
+        ausdruck: &str,
+        fehler: crate::werkzeug::abtasten::Abtastfehler,
+    ) -> Self {
+        Self::Abtastung(Box::new(Abtastmeldung {
+            ausdruck: ausdruck.to_owned(),
+            fehler,
+        }))
+    }
 }
 
 impl fmt::Display for ModellFehler {
@@ -1705,6 +1729,7 @@ impl fmt::Display for ModellFehler {
             | Self::EinheitUnlesbar { .. }
             | Self::DimensionUnstimmig { .. } => self.schreibe_diskret(f),
             Self::Feld(fehler) => write!(f, "{fehler}"),
+            Self::Abtastung(m) => write!(f, "{}: {}", m.ausdruck, m.fehler),
         }
     }
 }
@@ -1867,7 +1892,8 @@ impl ModellFehler {
             | ModellFehler::DatenNichtPositiv { .. }
             | ModellFehler::DoppelteUnschaerfe { .. }
             | ModellFehler::StaerkeMitVorzeichen { .. }
-            | ModellFehler::Feld(_) => Ok(()),
+            | ModellFehler::Feld(_)
+            | ModellFehler::Abtastung(_) => Ok(()),
         }
     }
 }
@@ -2229,6 +2255,35 @@ impl Vorlage {
 #[derive(Debug, Default)]
 pub struct ModellBauer {
     modell: Modell,
+    /// Die gelesenen Skizzen mit ihren inneren Größen, zum Abtasten in Formeln.
+    abtastbare: HashMap<String, Abtastskizze>,
+}
+
+/// Ein innerer Block einer Abtastfunktion mit Stelle (`top(S, a)`): Er hat keinen Fall
+/// außerhalb der Skizze oder in einer Lücke zwischen Konturen.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Abtastblock {
+    /// Die Funktion mit Argumenten, wie sie dasteht.
+    pub(crate) ausdruck: String,
+    /// Name der Skizze.
+    pub(crate) skizze: String,
+    /// Einheit der Skizze.
+    pub(crate) einheit: String,
+    /// Ausdehnung der Zeichnung auf der Laufachse.
+    pub(crate) von: f64,
+    pub(crate) bis: f64,
+}
+
+/// Eine gelesene Skizze für die Abtastfunktionen (`top(S, x)`): ihre Geometrie und die
+/// inneren Größen ihrer Punkte.
+#[derive(Debug, Clone)]
+pub(crate) struct Abtastskizze {
+    /// Die Skizze.
+    pub(crate) skizze: crate::werkzeug::Skizze,
+    /// Die inneren Größen nach Endung (`B.x`).
+    pub(crate) innen: HashMap<String, GroesseId>,
+    /// Einheit der Skizze.
+    pub(crate) einheit: String,
 }
 
 impl ModellBauer {
@@ -2242,6 +2297,11 @@ impl ModellBauer {
     #[must_use]
     pub fn groesse_id(&self, name: &str) -> Option<GroesseId> {
         self.modell.groesse_id(name)
+    }
+
+    /// Merkt eine Skizze zum Abtasten.
+    pub(crate) fn abtastbar(&mut self, name: &str, skizze: Abtastskizze) {
+        self.abtastbare.insert(gefaltet(name).into_owned(), skizze);
     }
 
     /// Legt eine Größe an.
@@ -3689,6 +3749,8 @@ impl ModellBauer {
         mut bis: Ausdruck,
     ) -> Result<LaufId, ModellFehler> {
         let lauf_name = self.pruefe_kennung(groesse)?.name.clone();
+        self.abtasten_in(&mut von)?;
+        self.abtasten_in(&mut bis)?;
         let laeufe = &self.modell.laeufe;
         let groessen = &self.modell.groessen;
         let name_im_text = |g: GroesseId| groessen.get(g).map(|g| g.name.as_str());
@@ -3886,6 +3948,9 @@ pub struct Modell<E: Ebene = Modellebene> {
     werkzeug_je_block: HashMap<BlockId<E>, usize>,
     /// Innere Blöcke abgesenkter Kennzahlen und laufender Integrale (`absenken`).
     abgesenkt: std::collections::HashSet<BlockId<E>>,
+    /// Innere Blöcke abgesenkter Abtastfunktionen mit dem, was die Meldung außerhalb der
+    /// Skizze braucht.
+    abtastbloecke: HashMap<BlockId<E>, Abtastblock>,
     /// Die Blöcke mit mehreren Zeilen ([`crate::gruppe`]) in der Reihenfolge des Texts.
     gruppen: Vec<Gruppe<E>>,
     /// Zu jedem Block einer Gruppe deren Platz in `gruppen`.
@@ -4767,6 +4832,11 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn groesse_id(&self, name: &str) -> Option<GroesseId<E>> {
         self.groesse_namen.get(gefaltet(name).as_ref()).copied()
+    }
+
+    /// Der Block, der eine Abtastfunktion mit Stelle absenkt (`top(S, a)`).
+    pub(crate) fn abtastblock(&self, block: BlockId<E>) -> Option<&Abtastblock> {
+        self.abtastbloecke.get(&block)
     }
 
     /// Kennung des Blocks mit diesem Namen.

@@ -620,8 +620,8 @@ pub(crate) fn namen_in(text: &str) -> Vec<&str> {
     let mut anfang = None;
     // Je offene Klammer: ob sie zu einer Funktion mit Bezugspunkt gehört, und das wievielte
     // Argument gerade läuft.
-    let mut klammern: Vec<(bool, usize)> = Vec::new();
-    let mut bezug_folgt = false;
+    let mut klammern: Vec<(Option<usize>, usize)> = Vec::new();
+    let mut bezug_folgt = None;
     for (i, z) in text
         .char_indices()
         .chain(std::iter::once((text.len(), ' ')))
@@ -633,11 +633,20 @@ pub(crate) fn namen_in(text: &str) -> Vec<&str> {
             let aufruf = text
                 .get(i..)
                 .is_some_and(|danach| danach.trim_start().starts_with('('));
-            bezug_folgt = aufruf && crate::werkzeug::MIT_BEZUGSPUNKT.contains(&wort);
+            bezug_folgt = if !aufruf {
+                None
+            } else if crate::werkzeug::MIT_BEZUGSPUNKT.contains(&wort) {
+                Some(1)
+            } else {
+                // `top(S, x, P)`: der Punkt ist das dritte Argument.
+                crate::werkzeug::abtasten::Abtastart::aus_name(wort)
+                    .filter(|a| a.hat_stelle())
+                    .map(|_| 2)
+            };
             let punkt_der_skizze = !wort.contains('.')
                 && klammern
                     .last()
-                    .is_some_and(|&(bezug, argument)| bezug && argument == 1);
+                    .is_some_and(|&(bezug, argument)| bezug == Some(argument));
             // `w(L)`: der Wert eines Verlaufs an einer Stelle nennt `w`.
             if !(aufruf && ist_funktionsname(wort) || punkt_der_skizze)
                 && wort.starts_with(char::is_alphabetic)
@@ -651,7 +660,7 @@ pub(crate) fn namen_in(text: &str) -> Vec<&str> {
                     anfang = Some(i);
                 }
             }
-            '(' => klammern.push((std::mem::take(&mut bezug_folgt), 0)),
+            '(' => klammern.push((bezug_folgt.take(), 0)),
             ')' => {
                 klammern.pop();
             }

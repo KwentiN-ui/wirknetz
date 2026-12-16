@@ -168,7 +168,7 @@ fn anfangswerte(
 }
 
 /// Die Formeln eines Blockinhalts zum Ändern.
-fn formeln_mut(inhalt: &mut Inhalt) -> Vec<&mut Ausdruck> {
+pub(super) fn formeln_mut(inhalt: &mut Inhalt) -> Vec<&mut Ausdruck> {
     match inhalt {
         Inhalt::Gleichung { links, rechts } | Inhalt::Ungleichung { links, rechts } => {
             vec![links, rechts]
@@ -334,6 +334,7 @@ fn feste_verlaeufe(modell: &Modell, offen: &[LaufId]) -> HashSet<GroesseId> {
 fn zeitlich(modell: &Modell, offen: &[LaufId]) -> Modell {
     let mut bauer = ModellBauer {
         modell: modell.clone(),
+        ..ModellBauer::default()
     };
     bauer.modell.zeit = None;
     let fest = feste_verlaeufe(modell, offen);
