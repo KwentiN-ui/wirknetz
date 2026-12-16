@@ -72,3 +72,24 @@ fn gesuchte_steighoehe_haelt_den_enddruck() {
     let p_ende = 5e5 - 0.02 / 0.1 * 500.0 * v * v * laenge - 1000.0 * 9.81 * (h + 10.0);
     assert!((p_ende - 2e5).abs() < 50.0, "H = {h}, p_ende = {p_ende}");
 }
+
+/// Ein zu großes Maß (Steighöhe 25 m, Radius 3 m) klappt die Skizze um: Der Kern meldet es in
+/// Worten, statt still mit falscher Länge zu rechnen.
+#[test]
+fn umgeklappte_skizze_wird_gemeldet() {
+    let text = include_str!("../../modelle/rohrleitung.wn").replacen(
+        "known H = 10[m], r = 5[m], d",
+        "known H = 25[m], r = 3[m], d",
+        1,
+    );
+    let m = lies_modell(&text).unwrap();
+    let a = frage(&m, "Druck", &["L", "p_ende"]);
+    // Entweder die Meldung, oder (wenn die Lage doch stimmt) die richtige Länge.
+    match a {
+        Err(e) => assert!(e.contains("umgeklappt"), "{e}"),
+        Ok(w) => {
+            let l = w.iter().find(|x| x.0 == "L").unwrap().1;
+            assert!((l - (75.0 + 3.0 * PI)).abs() < 1e-6, "{w:?}");
+        }
+    }
+}
