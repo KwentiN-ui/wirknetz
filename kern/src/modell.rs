@@ -2318,6 +2318,9 @@ pub(crate) struct Strahlpruefung<E: Ebene = Modellebene> {
     pub(crate) abschnitte: Vec<Option<crate::werkzeug::strahl::Treffer>>,
     /// Bezeichnung der Grenzen (Punktname oder Tangente) für Meldungen.
     pub(crate) namen: Vec<String>,
+    /// Kreise und Bögen mit einer Tangente als Grenze: Name der Mitte, Mitte und Randpunkt.
+    /// `P` muss außerhalb bleiben.
+    pub(crate) kreise: Vec<(String, crate::werkzeug::PunktNr, crate::werkzeug::PunktNr)>,
 }
 
 impl<E: Ebene> Strahlpruefung<E> {
@@ -2331,6 +2334,7 @@ impl<E: Ebene> Strahlpruefung<E> {
                 .collect(),
             abschnitte: self.abschnitte,
             namen: self.namen,
+            kreise: self.kreise,
         }
     }
 }

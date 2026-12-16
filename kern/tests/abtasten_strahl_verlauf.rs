@@ -250,3 +250,45 @@ fn laufgroesse_von_minus_pi_bis_pi() {
     let (fl, fs) = (wert(&los, m, "Flaeche"), wert(&los, m, "Flaeche2"));
     assert!((fl / fs - 1.0).abs() < 1e-7, "{fl} {fs}");
 }
+
+/// Halbkreis links, Rechteck rechts; P bei x = 25 mm, wandert mit `p`.
+const HALBKREIS: &str = "\
+sketch H [mm] \"Halbkreis mit Rechteck\"
+    point M 0, 0
+    point T 0, 10
+    point U 0, -10
+    point V 40, -10
+    point W 40, 10
+    point P 25, 0
+    arc M T U
+    line U V
+    line V W
+    line W T
+    vertical M T
+    fix T = 0, 10
+    fix U = 0, -10
+    fix V = 40, -10
+    fix W = 40, 10
+    horizontal M P
+    distance_x M P = p
+end
+domain phi [rad] 0..2*pi \"Winkel\"
+quantity p [m] \"Lage von P\"
+quantity s(phi) [m] \"Abstand\"
+quantity Smax [m] \"größter Abstand\"
+block S: s = ray(H, P, phi)
+block Maxwert: Smax = max(s)
+";
+
+#[test]
+fn verlauf_mit_punkt_im_kreis_oder_ausserhalb_meldet_schnell() {
+    let m = modell(HALBKREIS);
+    let los = loese(m, &[("p", 0.025)], &["Smax"]).unwrap();
+    assert!(wert(&los, m, "Smax") > 0.0);
+    for (p, wort) in [(0.005, "Kreis"), (0.045, "Fläche")] {
+        let start = std::time::Instant::now();
+        let e = loese(m, &[("p", p)], &["Smax"]).err().unwrap();
+        assert!(e.contains(wort), "{p}: {e}");
+        assert!(start.elapsed().as_secs() < 5, "{p}: zu langsam");
+    }
+}

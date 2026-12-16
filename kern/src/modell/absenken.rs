@@ -540,6 +540,7 @@ impl ModellBauer {
                 .collect(),
             abschnitte: v.abschnitte,
             namen: v.grenzen.into_iter().map(|(_, _, n)| n).collect(),
+            kreise: v.kreise,
         });
         let grenzpunkte: Vec<(f64, Option<(String, GroesseId)>)> = zerlegung
             .as_ref()
@@ -814,6 +815,7 @@ impl ModellBauer {
         // Die Grenzen als innere Größen `Winkel = atan(…)`.
         let mut grenzen: Vec<GroesseId> = Vec::new();
         let mut vermerk = Vec::new();
+        let mut kreise = Vec::new();
         for (i, &(ziel, quelle)) in zerlegung.grenzen.iter().enumerate() {
             let Some(winkel) = strahl::grenzwinkel(quelle, ziel, nr, skizze, punkt) else {
                 return Err(ModellFehler::ZuVieleEintraege);
@@ -844,6 +846,17 @@ impl ModellBauer {
                     )
                 }
             };
+            if let strahl::Winkelquelle::Tangente { mitte, rand, .. } = quelle
+                && !kreise
+                    .iter()
+                    .any(|k: &(String, PunktNr, PunktNr)| k.1 == mitte)
+            {
+                let m = skizze
+                    .punkt(mitte)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default();
+                kreise.push((m, mitte, rand));
+            }
             vermerk.push((ziel, id, bezeichnung));
         }
         let n = grenzen.len();
@@ -908,6 +921,7 @@ impl ModellBauer {
                 zentrum: nr,
                 grenzen: vermerk,
                 abschnitte: zerlegung.abschnitte,
+                kreise,
             },
         ))
     }
@@ -919,4 +933,5 @@ struct Strahlvermerk {
     /// Gezeichneter Winkel, innere Größe und Bezeichnung je Grenze.
     grenzen: Vec<(f64, GroesseId, String)>,
     abschnitte: Vec<Option<strahl::Treffer>>,
+    kreise: Vec<(String, PunktNr, PunktNr)>,
 }

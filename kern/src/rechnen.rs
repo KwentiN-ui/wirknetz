@@ -503,6 +503,11 @@ pub enum StrahlGrund {
     /// Der Strahl trifft in einem Abschnitt keine Kante mehr oder rückwärts: Der Punkt liegt
     /// nicht mehr in der Fläche.
     AusserhalbDerFlaeche,
+    /// Der Punkt liegt jetzt im Kreis (oder Bogen), an den gezeichnet eine Tangente ging.
+    ImKreis {
+        /// Der Mittelpunkt des Kreises.
+        mitte: String,
+    },
 }
 
 /// Inhalt von [`RechenFehler::AbtastungVermutet`].
@@ -754,6 +759,15 @@ impl fmt::Display for RechenFehler {
                 f,
                 "Punkt {punkt} liegt nicht mehr in der Fläche der Skizze {skizze} (oder ein Strahl trifft keine Kontur); ray misst nur von innen. Das Maß, das ihn hinausschiebt, enger fassen",
                 "point {punkt} no longer lies in the area of sketch {skizze} (or a ray hits no contour); ray measures from inside only. Limit the dimension that pushes it out"
+            ),
+            Self::AbtastungStrahl {
+                skizze,
+                punkt,
+                grund: StrahlGrund::ImKreis { mitte },
+            } => schreibe!(
+                f,
+                "Punkt {punkt} liegt jetzt im Kreis um {mitte} der Skizze {skizze}; gezeichnet lag er außerhalb, und die Tangenten von {punkt} an diesen Kreis gibt es nicht mehr. Das Maß, das ihn hineinschiebt, enger fassen oder die Skizze für diese Lage neu zeichnen",
+                "point {punkt} now lies inside the circle about {mitte} of sketch {skizze}; as drawn it was outside, and the tangents from {punkt} to this circle no longer exist. Limit the dimension that pushes it in or redraw the sketch for this position"
             ),
             Self::AbtastungVermutet(a) => {
                 let AbtastVermutet {
@@ -2166,6 +2180,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
             starts.push(start);
             geloest.extend(teil.groessen());
+            // Stimmen die Abschnitte von `ray` nicht mehr, nicht erst den Verlaufslöser quälen.
+            self.pruefe_strahlen(Some(&geloest))?;
         }
         // Verläufe ohne Bedingung im Ausschnitt (nur algebraisch) rechnen für sich.
         if let Some(r) = &rechnung {
@@ -2208,7 +2224,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
         }
         self.pruefe_abtastreihenfolge()?;
-        self.pruefe_strahlen()?;
+        self.pruefe_strahlen(None)?;
         Ok(Loesung {
             ort: self,
             empfindlichkeit,
@@ -2222,17 +2238,46 @@ impl<'f, 'm> Ort<'f, 'm> {
 
     /// `ray(S, P, phi)`: Die Grenzen der Abschnitte müssen in der gezeichneten Reihenfolge um
     /// `P` liegen, und in jedem Abschnitt muss der Strahl vorwärts eine Kante treffen.
-    fn pruefe_strahlen(&self) -> Result<(), RechenFehler> {
+    fn pruefe_strahlen(&self, geloest: Option<&HashSet<GroesseId>>) -> Result<(), RechenFehler> {
         use crate::werkzeug::strahl::strahlwert;
         for abtastung in self.frage.modell().abtastungen() {
             let Some(strahl) = abtastung.strahl() else {
                 continue;
             };
+            // Zwischendurch nur prüfen, was schon gerechnet ist.
+            let fertig = |g: GroesseId| geloest.is_none_or(|s| s.contains(&g));
+            if !abtastung
+                .grenzen()
+                .iter()
+                .all(|(_, g)| g.is_some_and(fertig))
+                || !strahl
+                    .punkte
+                    .iter()
+                    .flatten()
+                    .all(|p| p.iter().all(|&g| fertig(g)))
+            {
+                continue;
+            }
             let fehler = |grund| RechenFehler::AbtastungStrahl {
                 skizze: abtastung.skizze().to_owned(),
                 punkt: abtastung.bezugspunkt().unwrap_or_default().to_owned(),
                 grund,
             };
+            let punkt_wert = |q: crate::werkzeug::PunktNr| -> Option<[f64; 2]> {
+                let [x, y] = (*strahl.punkte.get(q.nummer())?)?;
+                Some([self.wert(x)?, self.wert(y)?])
+            };
+            if let Some(z) = punkt_wert(strahl.zentrum) {
+                for (name, mitte, rand) in &strahl.kreise {
+                    if let (Some(m), Some(r)) = (punkt_wert(*mitte), punkt_wert(*rand))
+                        && (z[0] - m[0]).hypot(z[1] - m[1]) < (r[0] - m[0]).hypot(r[1] - m[1])
+                    {
+                        return Err(fehler(StrahlGrund::ImKreis {
+                            mitte: name.clone(),
+                        }));
+                    }
+                }
+            }
             let winkel: Vec<f64> = abtastung
                 .grenzen()
                 .iter()

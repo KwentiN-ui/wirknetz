@@ -62,27 +62,35 @@ pub(crate) struct Strahlzerlegung {
     pub(crate) abschnitte: Vec<Option<Treffer>>,
 }
 
-/// Die Richtung `d` als Winkel im Bereich von `atan2`, ohne `atan2`: je nach Quadrant der
-/// Zeichnung `atan(dy/dx)` oder `atan(dx/dy)`; der Zweig bleibt beim Rechnen der gezeichnete.
-fn richtung<T: Zahlwerk>(d: &[T; 2], g: [f64; 2]) -> T {
-    let (dx, dy) = (d[0].clone(), d[1].clone());
-    if g[0].abs() >= g[1].abs() {
-        let basis = dy.durch(dx).atan();
-        if g[0] >= 0.0 {
-            basis
-        } else if g[1] >= 0.0 {
-            basis.plus(T::pi())
-        } else {
-            basis.minus(T::pi())
-        }
+/// Die Richtung `d` als Winkel, ohne `atan2`: gedreht aus der gezeichneten Richtung `g`
+/// (`θ = θ₀ + 2·atan(u₀ × d / (|d| + u₀ · d))`, `u₀ = g/|g|`). Das bleibt für jede Lage glatt,
+/// außer wenn `d` genau gegen die gezeichnete Richtung zeigt. Mit einem Boden (einer kleinen
+/// Länge) bleibt der Nenner positiv, auch wenn `d` verschwindet.
+fn richtung<T: Zahlwerk>(d: &[T; 2], g: [f64; 2], boden: Option<&T>) -> T {
+    let laenge = g[0].hypot(g[1]);
+    let (u, theta0) = if laenge > 0.0 {
+        ([g[0] / laenge, g[1] / laenge], g[1].atan2(g[0]))
     } else {
-        let basis = dx.durch(dy).atan();
-        if g[1] > 0.0 {
-            T::pi().mal_zahl(0.5).minus(basis)
-        } else {
-            T::pi().mal_zahl(-0.5).minus(basis)
-        }
-    }
+        ([1.0, 0.0], 0.0)
+    };
+    let (dx, dy) = (d[0].clone(), d[1].clone());
+    let zaehler = dy.clone().mal_zahl(u[0]).minus(dx.clone().mal_zahl(u[1]));
+    let nenner = dx
+        .clone()
+        .quadrat()
+        .plus(dy.clone().quadrat())
+        .wurzel()
+        .plus(dx.mal_zahl(u[0]))
+        .plus(dy.mal_zahl(u[1]));
+    let nenner = match boden {
+        Some(b) => nenner.max(b.clone()),
+        None => nenner,
+    };
+    zaehler
+        .durch(nenner)
+        .atan()
+        .mal_zahl(2.0)
+        .plus(T::zahl(theta0))
 }
 
 /// Der Winkel einer Grenze ohne Verschiebung um Vielfache von `2π`.
@@ -101,19 +109,19 @@ fn roh<T: Zahlwerk>(
         Winkelquelle::Null => Some(T::zahl(0.0)),
         Winkelquelle::Punkt(q) => {
             let (d, g) = von(q)?;
-            Some(richtung(&d, g))
+            Some(richtung(&d, g, None))
         }
         Winkelquelle::Tangente { mitte, rand, plus } => {
             let (d, g) = von(mitte)?;
             let r2 = betrag_quadrat(&differenz(&punkt(rand)?, &punkt(mitte)?));
             let abstand2 = betrag_quadrat(&d);
             // Der Winkel zwischen Mitte und Tangente: atan(r / Tangentenlänge).
-            let halb = r2
-                .clone()
-                .wurzel()
-                .durch(abstand2.minus(r2).wurzel())
-                .atan();
-            let mitte_winkel = richtung(&d, g);
+            // Liegt `P` im Kreis, gibt es keine Tangente; der Rest bleibt knapp positiv, damit
+            // die Rechnung weiterläuft und die Prüfung nach dem Lösen es in Worten meldet.
+            let tangente = abstand2.minus(r2.clone()).max(r2.clone().mal_zahl(1e-12));
+            let halb = r2.clone().wurzel().durch(tangente.wurzel()).atan();
+            let boden = r2.clone().wurzel().mal_zahl(1e-9);
+            let mitte_winkel = richtung(&d, g, Some(&boden));
             Some(if plus {
                 mitte_winkel.plus(halb)
             } else {
