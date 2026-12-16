@@ -813,7 +813,11 @@ fn skizzenstreifen(
             continue;
         }
         let funktion = a.funktion().name().to_owned();
-        if let Some(s) = aus.iter_mut().find(|s| s.name == a.skizze()) {
+        let bezug = a.bezugspunkt().map(str::to_owned);
+        if let Some(s) = aus
+            .iter_mut()
+            .find(|s| s.name == a.skizze() && s.bezug == bezug)
+        {
             if !s.funktionen.contains(&funktion) {
                 s.funktionen.push(funktion);
             }
@@ -859,6 +863,7 @@ fn skizzenstreifen(
         let nach = |p: [f64; 2]| [(p[0] - null) * faktor, p[1] * faktor];
         aus.push(protokoll::Laufskizze {
             name: a.skizze().to_owned(),
+            bezug,
             umriss: crate::werkzeug::skizzenzuege(skizze, &lagen)
                 .into_iter()
                 .map(|z| z.into_iter().map(nach).collect())

@@ -41,6 +41,10 @@ pub struct Laufbild {
 pub struct Laufskizze {
     /// Name der Skizze.
     pub name: String,
+    /// Der Bezugspunkt, ab dem `z` zählt (`None`: Ursprung der Skizze). Dieselbe Skizze mit
+    /// zwei Bezugspunkten ergibt zwei Streifen.
+    #[serde(default)]
+    pub bezug: Option<String>,
     /// Die Linienzüge der Elemente ohne Hilfslinien (Bögen und Kreise in Stücken).
     pub umriss: Vec<Vec<[f64; 2]>>,
     /// Die benannten Punkte der Skizze mit ihrer Stelle `z`.

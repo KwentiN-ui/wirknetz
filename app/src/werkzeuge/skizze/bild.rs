@@ -578,11 +578,12 @@ pub(crate) fn lineale(
     breite: f64,
     hoehe: f64,
     einheit: &str,
+    vorschau: Option<&protokoll::Skizzenabtastung>,
 ) -> Element {
     use protokoll::Skizzenachse as A;
-    let eintraege: Vec<(String, String, f64, f64, f64, f64, A)> = b
-        .abtastungen
-        .iter()
+    let alle: Vec<&protokoll::Skizzenabtastung> = b.abtastungen.iter().chain(vorschau).collect();
+    let eintraege: Vec<(String, String, f64, f64, f64, f64, A)> = alle
+        .into_iter()
         .enumerate()
         .map(|(i, a)| {
             let koord = |p: &Skizzenlage| match a.achse {

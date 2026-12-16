@@ -777,6 +777,27 @@ fn Skizzenflaeche() -> Element {
     let k = s
         .kamera
         .unwrap_or_else(|| geometrie::eingepasst(&b, &l, w, h));
+    let vorschau = super::abgreifen::VORSCHAU
+        .read()
+        .clone()
+        .map(|(lauf, achse, bezug)| {
+            let nullpunkt = bezug.as_ref().and_then(|n| {
+                let i = b.punkte.iter().position(|p| &p.name == n)?;
+                let p = l.get(i)?;
+                Some(match achse {
+                    protokoll::Skizzenachse::X => p[0],
+                    protokoll::Skizzenachse::Y => p[1],
+                })
+            });
+            protokoll::Skizzenabtastung {
+                lauf,
+                achse,
+                bezug,
+                nullpunkt: nullpunkt.or(Some(0.0)),
+                spanne: None,
+                funktionen: vec![t!("Vorschau", "preview").to_owned()],
+            }
+        });
     let schirm: Vec<Schirmpunkt> = l.iter().map(|p| geometrie::zum_schirm(k, *p)).collect();
     let raster = geometrie::raster(k, w, h);
     let (masse, marken) = bild::bedingungsorte(&b, &l, k);
@@ -1091,7 +1112,7 @@ fn Skizzenflaeche() -> Element {
                     if s.ergebnisse_zeigen {
                         {bild::schwerpunkt(&b, &l, k)}
                     }
-                    {bild::lineale(&b, &l, k, w, h, stand.kopf.einheit.as_deref().unwrap_or_default())}
+                    {bild::lineale(&b, &l, k, w, h, stand.kopf.einheit.as_deref().unwrap_or_default(), vorschau.as_ref())}
                     {bild::bedingungen(&b, &masse, &marken, &gewaehlt, jetzt_ueber)}
                     {bild::punkte(&b, &schirm, &gewaehlt, jetzt_ueber)}
                     {entwurf}

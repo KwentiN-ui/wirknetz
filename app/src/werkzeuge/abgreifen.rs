@@ -12,6 +12,11 @@ use protokoll::{Befehl, Ebenenwahl, Groessenangaben, Laufrolle};
 use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 
+/// Was das offene Formular abgreifen will, für die Vorschau im Sketcher: Name der Laufgröße,
+/// Achse und Bezugspunkt. `None`, wenn das Formular zu ist.
+pub static VORSCHAU: GlobalSignal<Option<(String, protokoll::Skizzenachse, Option<String>)>> =
+    Signal::global(|| None);
+
 /// In welcher Richtung die Skizze abgegriffen wird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Richtung {
@@ -416,6 +421,25 @@ fn Formular(
             let _ = schliesse(fenster);
         })
     };
+    // Die Vorschau im Sketcher folgt dem Formular und endet mit ihm.
+    {
+        let (lauf, achse, bezug) = (
+            wahl.lauf.clone(),
+            if wahl.richtung.achse() == 'y' {
+                protokoll::Skizzenachse::Y
+            } else {
+                protokoll::Skizzenachse::X
+            },
+            wahl.bezug.clone(),
+        );
+        use_effect(move || {
+            let neu = Some((lauf.clone(), achse, bezug.clone()));
+            if *VORSCHAU.peek() != neu {
+                *VORSCHAU.write() = neu;
+            }
+        });
+    }
+    use_drop(|| *VORSCHAU.write() = None);
     let optionen = richtung().optionen();
     rsx! {
         div { class: "bilddialog werkzeug-binden werkzeug-abgreifen", role: "dialog",
