@@ -90,6 +90,16 @@ const GENAUIGKEIT: f64 = 1e-8;
 const HOECHSTE_INTERVALLE: usize = 100_000;
 /// Höchstzahl der Runden der Netzanpassung.
 const HOECHSTE_ANPASSUNGEN: usize = 12;
+/// Intervalle schmaler als dieser Anteil der Spanne einer Laufgröße zählen als aufgelöst: An
+/// einer Wurzelstelle (senkrechte Tangente eines Kreisastes) ändert sich der Wert dort um
+/// mehr als das Ziel, wenn sich die Stelle um die Rundung der Zahl ändert; schmaler zu teilen
+/// bringt nichts mehr und trägt zu keinem Integral und keinem Wert bei, der sich noch
+/// unterscheiden lässt.
+const AUFLOESUNG: f64 = 1e-14;
+/// Ab dieser Runde der Netzanpassung zerfällt ein noch zu ungenaues Intervall nach der
+/// Ordnung ½ des Fehlers statt nach der Ordnung vier: Was nach drei Runden noch zu ungenau
+/// ist, hat meist eine Wurzelstelle am Rand (Kreisast mit senkrechter Tangente).
+const WURZEL_AB_RUNDE: usize = 3;
 /// Stellen je Intervall, an denen der Rest der Kollokation die Genauigkeit schätzt (an den
 /// Kollokationsstellen ist er null, an den Rändern am größten).
 const PRUEFSTELLEN: [f64; 4] = [0.0, 0.27, 0.73, 1.0];
@@ -434,13 +444,13 @@ impl Netz {
 
     /// Teilt jedes Intervall, dessen geschätzter Fehler über dem Ziel liegt, in gleiche
     /// Teile; ihre Zahl folgt aus der Ordnung vier des Fehlers zwischen den Knoten.
-    fn verfeinere(&self, fehler: &[f64]) -> Option<Self> {
+    fn verfeinere(&self, fehler: &[f64], wurzel: bool) -> Option<Self> {
         let mut anteile = Vec::with_capacity(self.anteile.len());
         for k in 0..self.anteile.len() {
             let mut a = vec![0.0];
             for i in self.knoten(k)?..self.knoten(k + 1)? {
                 let &(_, t0, dt) = self.flach.get(i)?;
-                let teile = teilung(*fehler.get(i)?);
+                let teile = teilung(*fehler.get(i)?, wurzel);
                 for j in 1..=teile {
                     a.push(if j == teile {
                         t0 + dt
@@ -463,11 +473,13 @@ impl Netz {
     }
 }
 
-/// In wie viele Teile ein Intervall mit dem geschätzten Fehler `e` zerfällt.
-fn teilung(e: f64) -> usize {
+/// In wie viele Teile ein Intervall mit dem geschätzten Fehler `e` zerfällt; `wurzel` nach
+/// der Ordnung ½ statt vier ([`WURZEL_AB_RUNDE`]).
+fn teilung(e: f64, wurzel: bool) -> usize {
     if e.is_nan() || e > GENAUIGKEIT {
         let ziel = if e.is_finite() {
-            1.2 * (e / GENAUIGKEIT).powf(0.25)
+            let ordnung = if wurzel { 2.0 } else { 0.25 };
+            1.2 * (e / GENAUIGKEIT).powf(ordnung)
         } else {
             anzahl(HOECHSTE_TEILUNG)
         };
@@ -3032,10 +3044,15 @@ impl Rechner<'_> {
         let wahl = plan.waehle(geo, &mut werte, &mut stapel)?;
         let n = geo.intervalle();
         let mut aus = Vec::with_capacity(n);
+        let aufgeloest = AUFLOESUNG * geo.spanne();
         for i in 0..n {
             let iv = geo.intervall(i)?;
             let h = iv.h;
             let mut e = 0.0_f64;
+            if h <= aufgeloest {
+                aus.push(0.0);
+                continue;
+            }
             for &t in geo.netz.verfahren.pruefstellen() {
                 let punkt = plan.punkt(geo, gitter, i, t)?;
                 for s in 0..plan.ny() {
@@ -4559,7 +4576,7 @@ impl Ort<'_, '_> {
                 if groesster > GENAUIGKEIT {
                     let netz = lage
                         .netz
-                        .verfeinere(&fehler)
+                        .verfeinere(&fehler, runde >= WURZEL_AB_RUNDE)
                         .ok_or(RechenFehler::intern())?;
                     if runde == HOECHSTE_ANPASSUNGEN || netz.intervalle() > HOECHSTE_INTERVALLE {
                         return Err(RechenFehler::Verlauf(Verlaufsgrund::Ungenau {
