@@ -82,7 +82,10 @@ impl Fensterlage {
 pub fn beim_start(fenster: WindowBuilder, lage: Option<Fensterlage>) -> WindowBuilder {
     let fenster = fenster.with_min_inner_size(LogicalSize::new(KLEINSTE.0, KLEINSTE.1));
     match lage {
-        None => fenster.with_inner_size(LogicalSize::new(ERSTE.0, ERSTE.1)),
+        // Erster Start: maximiert; die erste Größe gilt, wenn man das Maximieren aufhebt.
+        None => fenster
+            .with_inner_size(LogicalSize::new(ERSTE.0, ERSTE.1))
+            .with_maximized(true),
         Some(l) => fenster
             .with_inner_size(LogicalSize::new(l.breite, l.hoehe))
             .with_position(LogicalPosition::new(l.x, l.y))

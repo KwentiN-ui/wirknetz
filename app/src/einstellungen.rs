@@ -54,7 +54,7 @@ impl Einstellungen {
                 }
                 // Der Wert bleibt roh: Pfade dürfen mit Leerzeichen enden.
                 "ordner" if !wert.is_empty() => e.merke_hinten(PathBuf::from(wert)),
-                "fenster" => e.fenster = Fensterlage::aus_text(wert),
+                "fensterlage" => e.fenster = Fensterlage::aus_text(wert),
                 "sitzung" => {
                     if let Some(s) = Sitzung::aus_text(wert)
                         && !e.sitzungen.iter().any(|a| a.ordner == s.ordner)
@@ -79,7 +79,7 @@ impl Einstellungen {
             self.thema.kuerzel()
         );
         if let Some(lage) = &self.fenster {
-            text.push_str("fenster=");
+            text.push_str("fensterlage=");
             text.push_str(&lage.als_text());
             text.push('\n');
         }
