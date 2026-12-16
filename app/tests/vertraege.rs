@@ -592,18 +592,21 @@ fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
     let e = befehl(&o.0, &ziel, wahl(Was::Axial, "I", false).befehl());
     assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
     // Der Text ist ausgerichtet; Leerraum zählt nicht.
-    let t = platz
+    let text = platz
         .text("w.wn")
         .lines()
         .map(|z| z.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(t.contains("quantity L_z [mm] = max_x(Welle)"), "{t}");
-    assert!(t.contains("domain z [mm] 0..L_z"), "{t}");
-    assert!(t.contains("quantity d(z) [mm] = 2*top(Welle, z)"), "{t}");
+    assert!(text.contains("quantity L_z [mm] = max_x(Welle)"), "{text}");
+    assert!(text.contains("domain z [mm] 0..L_z"), "{text}");
     assert!(
-        t.contains("quantity I(z) [mm^4] = revolve_inertia(Welle, z)"),
-        "{t}"
+        text.contains("quantity d(z) [mm] = 2*top(Welle, z)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("quantity I(z) [mm^4] = revolve_inertia(Welle, z)"),
+        "{text}"
     );
     // Die Skizze weiß, über welcher Laufgröße sie abgetastet wird (für das Lineal).
     let anfrage = WerkzeugAnfrage {
@@ -616,26 +619,26 @@ fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
     };
     let Werkzeuginhalt::Skizze(bild) = &stand.inhalt;
     assert_eq!(bild.abtastungen.len(), 1, "{:?}", bild.abtastungen);
-    let a = &bild.abtastungen[0];
-    assert_eq!(a.lauf, "z");
-    assert_eq!(a.achse, protokoll::Skizzenachse::X);
-    assert_eq!(a.bezug, None);
-    assert_eq!(a.nullpunkt, Some(0.0));
-    assert!(a.funktionen.contains(&"top".to_owned()), "{a:?}");
+    let abt = &bild.abtastungen[0];
+    assert_eq!(abt.lauf, "z");
+    assert_eq!(abt.achse, protokoll::Skizzenachse::X);
+    assert_eq!(abt.bezug, None);
+    assert_eq!(abt.nullpunkt, Some(0.0));
+    assert!(abt.funktionen.contains(&"top".to_owned()), "{abt:?}");
     assert!(
-        a.funktionen.contains(&"revolve_inertia".to_owned()),
-        "{a:?}"
+        abt.funktionen.contains(&"revolve_inertia".to_owned()),
+        "{abt:?}"
     );
     // Die Spanne `0..L_z` hängt an der Skizze selbst und lässt sich ohne Lösung des Modells
     // nicht bilden; das Lineal zeigt dann die Ausdehnung der Skizze.
-    assert_eq!(a.spanne, None, "{a:?}");
+    assert_eq!(abt.spanne, None, "{abt:?}");
     // Was das Werkzeug schreibt, lädt der Kern fehlerfrei.
-    let d =
+    let dateiinfo =
         o.0.bestand()
             .uebersicht(&protokoll::UebersichtAnfrage {
                 datei: datei("w.wn"),
                 unter: None,
             })
             .unwrap();
-    assert!(d.groessen.iter().any(|g| g.name.to_string() == "I"));
+    assert!(dateiinfo.groessen.iter().any(|g| g.name.to_string() == "I"));
 }
