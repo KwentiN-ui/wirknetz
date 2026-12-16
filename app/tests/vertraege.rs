@@ -703,3 +703,35 @@ end
             .any(|(n, z)| n == "B" && (z - 0.04).abs() < 1e-9)
     );
 }
+
+#[test]
+fn streifen_folgt_den_bekannten_massen_der_frage() {
+    // „Live“: Ein Regler der Frage (hier l1) ändert die Lage der Skizze in der Antwort; der
+    // Streifen über den Kurven folgt, ohne dass die Skizze gezogen wird.
+    let platz = Projektplatz::mit_modellen(&["welle.wn"]);
+    let ordner = platz.oeffne();
+    let mut stand = gespeicherte_frage(&ordner, "welle.wn", "Durchbiegung");
+    let punkt_b = |stand: &Fragestand| {
+        let antwort = daten::antwort((ordner.clone(), stand.frage.clone(), ordner.0.stand()))
+            .unwrap()
+            .unwrap();
+        let bild = antwort.laeufe.first().expect("Verlauf über z");
+        let skizze = bild.skizzen.first().expect("abgetastete Skizze");
+        skizze
+            .punkte
+            .iter()
+            .find(|(n, _)| n == "B")
+            .map(|(_, z)| *z)
+            .expect("Punkt B")
+    };
+    let vorher = punkt_b(&stand);
+    // Der Regler setzt den Wert des bekannten l1.
+    for e in &mut stand.frage.groessen {
+        if e.groesse == g("l1") {
+            e.rolle = Rolle::Bekannt("60[mm]".to_owned());
+        }
+    }
+    let nachher = punkt_b(&stand);
+    assert!((vorher - 0.04).abs() < 1e-9, "{vorher}");
+    assert!((nachher - 0.06).abs() < 1e-9, "{nachher}");
+}

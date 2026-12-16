@@ -320,6 +320,10 @@ pub struct Bedingung {
     pub wert_fest: bool,
     /// Die Formeln.
     pub text: Text,
+    /// Die Formeln vollständig (Tooltip), auch wenn der Text bei Überlappung fehlt.
+    pub voll: String,
+    /// Pixelbereich des Texts (für den Vorrang des Fadenkreuzes).
+    pub breite: (f64, f64),
 }
 
 /// Eine Marke auf einer Kurve (Kennzahl, ungünstigste Stelle, Sprung).
@@ -414,8 +418,10 @@ pub struct Laufszene {
 /// die Höhe nicht mehr reicht; dann ist y gestaucht).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skizzenstreifen {
-    /// Titel: Name der Skizze und was über ihr abtastet.
+    /// Titel: Name der Skizze (und ab welchem Punkt `z` zählt).
     pub titel: String,
+    /// Name der Skizze (zum Öffnen).
+    pub skizze: String,
     /// Erklärung zum Titel (Tooltip), auch ob y gestaucht ist.
     pub erklaerung: String,
     /// Oberkante.
@@ -699,6 +705,29 @@ fn punktnamen(
     aus
 }
 
+/// Der Tooltip des Skizzenstreifens: was über der Laufgröße abtastet und ob y gestaucht ist.
+fn erklaerung(
+    k: &protokoll::Laufskizze,
+    lauf: &GroesseName,
+    einheit: &str,
+    gestaucht: bool,
+) -> String {
+    let mut text = format!(
+        "{}: {} über {} ({})",
+        k.name,
+        k.funktionen.join(", "),
+        lauf,
+        einheit
+    );
+    if gestaucht {
+        text.push_str(t!(
+            ". Höhe nicht maßstäblich: y ist gestaucht, damit die Skizze in den Streifen passt.",
+            ". Height not to scale: y is compressed so that the sketch fits the strip."
+        ));
+    }
+    text
+}
+
 /// Die Skizzen über den Kurven, untereinander zwischen Bedingungen und Kurven.
 fn skizzenstreifen(
     bild: &Laufbild,
@@ -720,10 +749,14 @@ fn skizzenstreifen(
             let oben = unten;
             let hoehe = if zu { SKIZZE_ZU } else { SKIZZE };
             unten += hoehe + LUECKE;
-            let titel = k.name.clone();
+            let titel = match &k.bezug {
+                Some(b) => format!("{} ({} {b})", k.name, t!("ab", "from")),
+                None => k.name.clone(),
+            };
             if zu {
                 return Skizzenstreifen {
                     titel,
+                    skizze: k.name.clone(),
                     erklaerung: String::new(),
                     oben,
                     hoehe,
@@ -781,21 +814,10 @@ fn skizzenstreifen(
                 .filter_map(|n| n.stelle)
                 .map(&px)
                 .collect();
-            let mut erklaerung = format!(
-                "{}: {} über {} ({})",
-                k.name,
-                k.funktionen.join(", "),
-                bild.lauf,
-                einheit
-            );
-            if gestaucht {
-                erklaerung.push_str(t!(
-                    ". Die Höhe ist gestaucht, damit die Skizze in den Streifen passt.",
-                    ". The height is compressed so that the sketch fits the strip."
-                ));
-            }
+            let erklaerung = erklaerung(k, &bild.lauf, einheit, gestaucht);
             Skizzenstreifen {
                 titel,
+                skizze: k.name.clone(),
                 erklaerung,
                 oben,
                 hoehe,
@@ -822,6 +844,7 @@ fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> Vec<Bedi
             None => gruppen.push((b.stelle, vec![b])),
         }
     }
+    gruppen.sort_by(|a, b| a.0.total_cmp(&b.0));
     gruppen
         .into_iter()
         .map(|(stelle, liste)| {
@@ -841,18 +864,37 @@ fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> Vec<Bedi
             } else {
                 ("end", x - 2.0)
             };
+            let voll = formeln.join(", ");
+            let w = 6.0 * anzahl_f64(voll.chars().count());
+            let breite = if links { (tx, tx + w) } else { (tx - w, tx) };
             Bedingung {
                 x,
                 wert_fest: liste.iter().any(|b| b.ordnung == 0),
                 text: Text {
                     x: tx,
                     y: 50.0,
-                    inhalt: formeln.join(", "),
+                    inhalt: voll.clone(),
                     anker,
                 },
+                voll,
+                breite,
             }
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .fold(Vec::<Bedingung>::new(), |mut aus, mut b| {
+            // Überlappt der Text den vorigen gezeigten, bleibt nur die Marke (Text im Tooltip).
+            let belegt = aus
+                .iter()
+                .rev()
+                .find(|a| !a.text.inhalt.is_empty())
+                .is_some_and(|a| a.breite.1 + 4.0 > b.breite.0 && a.breite.0 < b.breite.1);
+            if belegt {
+                b.text.inhalt.clear();
+            }
+            aus.push(b);
+            aus
+        })
 }
 
 #[expect(

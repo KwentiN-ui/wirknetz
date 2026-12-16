@@ -423,6 +423,7 @@ pub fn Vorschau(antwort: Antwort) -> Element {
 #[component]
 fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
     let z = Fragelage::hole().zustand().lauf;
+    let fenster = use_context::<crate::fenster::Fensterzustand>();
     let mut zeiger = z.zeiger;
     let s = &szene;
     let kreuz = match &*zeiger.read() {
@@ -449,7 +450,13 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                         g { key: "{i}", class: if b.wert_fest { "lauf-bedingung wert-fest" } else { "lauf-bedingung" },
                             line { class: "bedingung-strich", x1: b.x, y1: 17, x2: b.x, y2: 35 }
                             circle { class: "bedingung-marke", cx: b.x, cy: 26, r: 5 }
-                            text { class: "bedingung-text", x: b.text.x, y: b.text.y, text_anchor: b.text.anker, "{b.text.inhalt}" }
+                            title { "{b.voll}" }
+                            // Die Beschriftung des Fadenkreuzes hat Vorrang.
+                            if !b.text.inhalt.is_empty()
+                                && kreuz.as_ref().is_none_or(|k| b.breite.1 < k.px - 70.0 || b.breite.0 > k.px + 70.0)
+                            {
+                                text { class: "bedingung-text", x: b.text.x, y: b.text.y, text_anchor: b.text.anker, "{b.text.inhalt}" }
+                            }
                         }
                     }
                 }
@@ -461,6 +468,16 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                             if k.zu { "▸ " } else { "▾ " } "{k.titel}"
                         }
                         if !k.zu {
+                            rect { class: "streifen-grund skizze-klick", x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe,
+                                onclick: {
+                                    let name = k.skizze.clone();
+                                    move |_| {
+                                        let mut v = fenster.vorwahl;
+                                        v.set(crate::fenster::Vorwahl::Bauen);
+                                        crate::werkzeuge::oeffne(fenster, protokoll::Werkzeugart::Skizze, name.clone());
+                                    }
+                                },
+                            }
                             rect { class: "streifen-grund", x: szene::LINKS, y: k.oben, width: (rechts - szene::LINKS).max(0.0), height: k.hoehe }
                             defs {
                                 clipPath { id: "skizze-{lauf}-{i}",
