@@ -4,7 +4,7 @@ members = ["einheit", "sprache", "kern", "protokoll", "dienst", "platte", "app"]
 
 [workspace.package]
 edition = "2024"
-version = "0.3.0"
+version = "0.3.1"
 license = "AGPL-3.0-only"
 publish = false
 rust-version = "1.97"
