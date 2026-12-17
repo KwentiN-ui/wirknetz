@@ -177,14 +177,12 @@ pub fn use_suche(lage: &Fragelage) {
                 return;
             }
             stand.set(Suchstand::Ruht);
-            match antwort {
-                Some(Ok(a)) => {
-                    z.voll_gesucht.clone().set(voll);
-                    letzte.set(Some(Box::new(a)));
-                }
-                // Löst die Frage nicht (etwa mitten im Ziehen jenseits des Erreichbaren): Das
-                // letzte Ergebnis bleibt blass stehen, die Antwort sagt selbst, was los ist.
-                Some(Err(_)) | None => {}
+            // Löst die Frage nicht (etwa mitten im Ziehen jenseits des Erreichbaren), bleibt das
+            // letzte Ergebnis blass stehen; die Antwort sagt selbst, was los ist.
+            if let Some(Ok(a)) = antwort {
+                let mut voll_gesucht = z.voll_gesucht;
+                voll_gesucht.set(voll);
+                letzte.set(Some(Box::new(a)));
             }
         });
     });
