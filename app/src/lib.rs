@@ -78,30 +78,67 @@ fn ohne_dmabuf() -> bool {
         && std::env::var_os("WIRKNETZ_DMABUF").is_none_or(|w| w != "1")
 }
 
-/// Startet das Programm noch einmal mit `WEBKIT_DISABLE_DMABUF_RENDERER=1`, wenn
-/// [`ohne_dmabuf`] es verlangt (die Umgebung des eigenen Prozesses lässt sich ohne `unsafe`
-/// nicht ändern), und gibt dann dessen Endcode zurück. `None`: hier weitermachen.
-#[must_use]
-pub fn neu_ohne_dmabuf() -> Option<i32> {
-    if !ohne_dmabuf() {
+/// In einer `AppImage` das Verzeichnis `usr/` des eingehängten Abbilds, wenn dort die
+/// mitgelieferten `WebKit`-Hilfsprozesse liegen und der Neustart dafür noch aussteht.
+///
+/// `WebKit` sucht `WebKitNetworkProcess` und `WebKitWebProcess` unter einem beim Bauen
+/// festgelegten Pfad (auf dem Bauserver `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1`), den es
+/// auf Arch & Co. nicht gibt („Unable to spawn a new child process“). Der Bau der `AppImage`
+/// (`.github/skripte/appimage_nachbessern.sh`) schreibt ihn in der mitgelieferten Bibliothek
+/// zu einem relativen Pfad um; der gilt, wenn das Arbeitsverzeichnis `usr/` des Abbilds ist.
+fn appimage_wurzel() -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "linux") || std::env::var_os("WIRKNETZ_IM_ABBILD").is_some() {
         return None;
     }
-    eprintln!(
-        "wirknetz: NVIDIA unter Wayland, starte mit WEBKIT_DISABLE_DMABUF_RENDERER=1 (WIRKNETZ_DMABUF=1 schaltet das ab)"
-    );
+    let wurzel = std::path::PathBuf::from(std::env::var_os("APPDIR")?).join("usr");
+    wurzel
+        .join("lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess")
+        .is_file()
+        .then_some(wurzel)
+}
+
+/// Startet das Programm noch einmal, wenn die Umgebung es verlangt: mit
+/// `WEBKIT_DISABLE_DMABUF_RENDERER=1`, wenn [`ohne_dmabuf`] es verlangt, und in einer
+/// `AppImage` mit deren `usr/` als Arbeitsverzeichnis (siehe [`appimage_wurzel`]; Pfade in
+/// den Argumenten werden vorher absolut gemacht). Die Umgebung des eigenen Prozesses lässt
+/// sich ohne `unsafe` nicht ändern. Gibt den Endcode des neuen Prozesses zurück. `None`:
+/// hier weitermachen.
+#[must_use]
+pub fn neu_starten() -> Option<i32> {
+    let dmabuf = ohne_dmabuf();
+    let abbild = appimage_wurzel();
+    if !dmabuf && abbild.is_none() {
+        return None;
+    }
+    if dmabuf {
+        eprintln!(
+            "wirknetz: NVIDIA unter Wayland, starte mit WEBKIT_DISABLE_DMABUF_RENDERER=1 (WIRKNETZ_DMABUF=1 schaltet das ab)"
+        );
+    }
     let programm = std::env::current_exe().ok()?;
-    let status = std::process::Command::new(programm)
-        .args(std::env::args_os().skip(1))
-        .env("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
-        .status()
-        .ok()?;
+    let mut befehl = std::process::Command::new(programm);
+    befehl.args(std::env::args_os().skip(1).map(|a| {
+        let pfad = std::path::PathBuf::from(&a);
+        if abbild.is_some() && pfad.exists() {
+            std::path::absolute(&pfad).map_or(a, std::path::PathBuf::into_os_string)
+        } else {
+            a
+        }
+    }));
+    if dmabuf {
+        befehl.env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+    if let Some(wurzel) = abbild {
+        befehl.current_dir(wurzel).env("WIRKNETZ_IM_ABBILD", "1");
+    }
+    let status = befehl.status().ok()?;
     Some(status.code().unwrap_or(1))
 }
 
 /// Startet die App: Einstellungen lesen, erstes Fenster öffnen. Kehrt erst zurück, wenn
 /// das letzte Fenster zu ist.
 pub fn starte() {
-    if let Some(code) = neu_ohne_dmabuf() {
+    if let Some(code) = neu_starten() {
         std::process::exit(code);
     }
     let einstellungen = einstellungen::lies();
