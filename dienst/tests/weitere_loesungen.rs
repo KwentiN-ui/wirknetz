@@ -1,9 +1,5 @@
 //! Weitere Lösungen (L1 Teil C) über das Protokoll: Nebenlösungen mit Werten und Fall, der
 //! Abbruch und die Meldung am Umkehrpunkt in der Antwort auf die Frage.
-#![expect(
-    clippy::unwrap_used,
-    reason = "Tests dürfen bei verletzter Annahme abbrechen"
-)]
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
