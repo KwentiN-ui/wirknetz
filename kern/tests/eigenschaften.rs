@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, RngSeed};
 use wirknetz_kern::formatieren::Ersetzung;
+use wirknetz_kern::metadaten::Metadaten;
 use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::{Inhalt, Modell, lies_modell_alles_mit};
 
@@ -190,8 +191,169 @@ fn quelle() -> &'static HashMap<String, String> {
     })
 }
 
+/// Entfernt aus einem Debug-Text die Stellen im Text (`Stelle { … }`, `Fundort { … }`), die sich
+/// beim Formatieren verschieben dürfen.
+fn ohne_stellen(text: &str) -> String {
+    let mut aus = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = [
+        "Stelle {",
+        "Fundort {",
+        "Textspanne {",
+        "Textort {",
+        "Spanne {",
+        "Zeilenort {",
+    ]
+    .iter()
+    .filter_map(|w| rest.find(w))
+    .min()
+    {
+        aus.push_str(rest.get(..i).unwrap());
+        let ab = rest.get(i..).unwrap();
+        let mut tiefe = 0_usize;
+        let mut ende = ab.len();
+        for (k, z) in ab.char_indices() {
+            match z {
+                '{' => tiefe += 1,
+                '}' => {
+                    tiefe -= 1;
+                    if tiefe == 0 {
+                        ende = k + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        rest = ab.get(ende..).unwrap();
+    }
+    aus.push_str(rest);
+    // Zeilennummern (`zeile: 18`) verschieben sich mit dem Text.
+    let mut ohne = String::with_capacity(aus.len());
+    let mut rest = aus.as_str();
+    while let Some(i) = rest.find("zeile: ") {
+        let (vor, nach) = rest.split_at(i + "zeile: ".len());
+        ohne.push_str(vor);
+        rest = nach.trim_start_matches(|z: char| z.is_ascii_digit());
+    }
+    ohne.push_str(rest);
+    // Ein fehlerhafter Eintrag einer gespeicherten Frage hält seinen Text in der Meldung
+    // (`hindernis: … { name: "…" }`); der ist Fehlertext und kein Modell: Er bleibt aus dem
+    // Vergleich, die Art des Hindernisses nicht.
+    let marke = "hindernis: ";
+    let mut fertig = String::with_capacity(ohne.len());
+    let mut rest = ohne.as_str();
+    while let Some(i) = rest.find(marke) {
+        let (vor, nach) = rest.split_at(i + marke.len());
+        fertig.push_str(vor);
+        let art_ende = nach.find(" {").unwrap_or(nach.len());
+        let (art, nach) = nach.split_at(art_ende);
+        fertig.push_str(art);
+        // Der Rest des Hindernisses reicht bis zur Klammer der Meldung davor: `} } }`.
+        rest = nach
+            .find(" } }")
+            .map_or("", |k| nach.get(k..).unwrap_or(""));
+    }
+    fertig.push_str(rest);
+    // Der Name eines Zusatzblocks ist die Zeile, wie sie steht; sein Leerraum darf sich ändern.
+    let marke = "Zusatzblock { name: \"";
+    let (mut aus, mut rest) = (String::with_capacity(fertig.len()), fertig.as_str());
+    while let Some(i) = rest.find(marke) {
+        let (vor, nach) = rest.split_at(i + marke.len());
+        aus.push_str(vor);
+        let ende = nach.find('"').unwrap_or(nach.len());
+        let (name, nach) = nach.split_at(ende);
+        aus.push_str(
+            &name
+                .replace("\\t", " ")
+                .replace("\\r", " ")
+                .replace("\\n", " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        rest = nach;
+    }
+    aus.push_str(rest);
+    // Ebenso sein Formeltext, den der Formatierer mit dem Leerraum der Regeln schreibt.
+    let marke = "formel: \"";
+    let (mut fertig, mut rest) = (String::with_capacity(aus.len()), aus.as_str());
+    while let Some(i) = rest.find(marke) {
+        let (vor, nach) = rest.split_at(i + marke.len());
+        fertig.push_str(vor);
+        let ende = nach.find('"').unwrap_or(nach.len());
+        let (text, nach) = nach.split_at(ende);
+        fertig.push_str(
+            &text
+                .replace("\\t", "")
+                .replace("\\r", "")
+                .replace("\\n", "")
+                .split_whitespace()
+                .collect::<String>(),
+        );
+        rest = nach;
+    }
+    fertig.push_str(rest);
+    fertig
+}
+
+/// Die Umgebung des ersten Unterschieds zweier Texte, kurz.
+fn unterschied(a: &str, b: &str) -> String {
+    let k = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    let um = |g: &str| -> String { g.chars().skip(k.saturating_sub(80)).take(200).collect() };
+    format!("{:?} gegen {:?}", um(a), um(b))
+}
+
+/// Sortiert die Einträge von Abbildungen und Mengen im Debug-Text (`{G1: 2, G0: 3}`), deren
+/// Reihenfolge nicht festliegt. Strukturen (`Name { … }`) bleiben, wie sie sind.
+fn geordnet(text: &str) -> String {
+    let z: Vec<char> = text.chars().collect();
+    let mut aus = String::new();
+    let mut i = 0;
+    while let Some(&c) = z.get(i) {
+        let struktur = i >= 2
+            && z.get(i - 1) == Some(&' ')
+            && z.get(i - 2)
+                .is_some_and(|v| v.is_alphanumeric() || *v == '_');
+        if c != '{' || struktur || z.get(i + 1) == Some(&'}') {
+            aus.push(c);
+            i += 1;
+            continue;
+        }
+        let (mut tiefe, mut j, mut in_text, mut anfang) = (0_i32, i, false, i + 1);
+        let mut eintraege: Vec<String> = Vec::new();
+        while let Some(&d) = z.get(j) {
+            match d {
+                '\\' if in_text => j += 1,
+                '"' => in_text = !in_text,
+                '{' | '[' | '(' if !in_text => tiefe += 1,
+                '}' | ']' | ')' if !in_text => {
+                    tiefe -= 1;
+                    if tiefe == 0 {
+                        eintraege.push(z.get(anfang..j).unwrap().iter().collect());
+                        break;
+                    }
+                }
+                ',' if !in_text && tiefe == 1 => {
+                    eintraege.push(z.get(anfang..j).unwrap().iter().collect());
+                    anfang = j + 1;
+                }
+                _ => {}
+            }
+            j += 1;
+        }
+        let mut eintraege: Vec<String> = eintraege.iter().map(|e| geordnet(e.trim())).collect();
+        eintraege.sort();
+        aus.push('{');
+        aus.push_str(&eintraege.join(", "));
+        aus.push('}');
+        i = j + 1;
+    }
+    aus
+}
+
 /// Ein Modell als Vergleichstext ohne Stellen (wie in `formatieren.rs`).
-fn gestalt(m: &Modell) -> String {
+fn gestalt(m: &Modell, meta: &Metadaten) -> String {
     let mut s = String::new();
     for (_, g) in m.groessen().iter() {
         writeln!(s, "{g:?}").unwrap();
@@ -220,9 +382,63 @@ fn gestalt(m: &Modell) -> String {
         writeln!(s, "{d:?}").unwrap();
     }
     writeln!(s, "{:?}", m.kataloge()).unwrap();
+    // Fragen, Werkzeuge, Anschlüsse, Teile und was sonst der Quelltext je Element hält.
+    writeln!(s, "{:?}", m.fragen()).unwrap();
+    writeln!(s, "{:?}", m.werkzeuge()).unwrap();
+    writeln!(s, "{:?}", m.anschlussarten()).unwrap();
+    writeln!(s, "{:?}", m.buendel()).unwrap();
+    writeln!(s, "{:?}", m.gruppen()).unwrap();
+    writeln!(s, "{:?}", m.ketten()).unwrap();
+    // Die Beschreibung eines Skizzenplatzes ist die Zeile, wie sie steht; ihr Leerraum
+    // darf sich ändern.
+    let plaetze = format!("{:?}", m.skizzenplaetze())
+        .replace("\\t", " ")
+        .replace("\\r", " ")
+        .replace("\\n", " ");
+    writeln!(
+        s,
+        "{}",
+        plaetze.split_whitespace().collect::<Vec<_>>().join(" ")
+    )
+    .unwrap();
+    writeln!(s, "{:?}", m.abtastungen()).unwrap();
+    for (_, t) in m.teile().iter() {
+        writeln!(s, "{t:?}").unwrap();
+    }
+    // Platz, Metadaten und Blöcke der Behälter, ohne die Zeile; in einer festen Reihenfolge,
+    // denn der Formatierer ordnet die Blöcke neu.
+    let mut anhaenge: Vec<String> = meta
+        .knoten
+        .iter()
+        .map(|k| format!("{} {} {:?}", k.wort, k.name, k.anhang))
+        .collect();
+    // Ein leerer Block `{}` trägt nichts; der Formatierer lässt ihn weg.
+    anhaenge.extend(
+        meta.behaelter
+            .iter()
+            .map(|b| format!("Behälter {:?} {:?}", b.behaelter, b.block))
+            .filter(|t| !t.ends_with("Block { paare: [] }")),
+    );
+    anhaenge.sort();
+    writeln!(s, "{anhaenge:#?}").unwrap();
     for (_, b) in m.bausteine().iter() {
         let innen = b.beschreibung();
-        writeln!(s, "component {}", b.name()).unwrap();
+        writeln!(
+            s,
+            "component {} {:?} {:?}",
+            b.name(),
+            b.symbol(),
+            b.beispiele()
+        )
+        .unwrap();
+        for t in innen.teile().iter() {
+            writeln!(s, "  {t:?}").unwrap();
+        }
+        for (_, a) in innen.auswahlen().iter() {
+            writeln!(s, "  {a:?}").unwrap();
+        }
+        writeln!(s, "  {:?}", innen.kataloge()).unwrap();
+        writeln!(s, "  {:?}", innen.punkte()).unwrap();
         for (_, g) in innen.groessen().iter() {
             writeln!(s, "  {g:?}").unwrap();
         }
@@ -230,7 +446,14 @@ fn gestalt(m: &Modell) -> String {
             writeln!(s, "  {}", b.name()).unwrap();
         }
     }
-    s
+    // `-0` und `0` sind dieselbe Zahl; der Block schreibt `0`.
+    let s = ["-0.0)", "-0.0,", "-0.0]", "-0.0 ", "-0.0}"]
+        .iter()
+        .fold(s, |s, w| s.replace(w, &w.replacen("-0.0", "0.0", 1)));
+    // Der Name einer Formel ohne eigenen Namen ist ihr Text (`L= 0`); der Formatierer setzt
+    // darin den Leerraum um `=`.
+    let s = s.replace(" = ", "=").replace("= ", "=").replace(" =", "=");
+    geordnet(&ohne_stellen(&s))
 }
 
 /// Byte eines Orts (Zeile und Spalte ab 1, in Zeichen) im Text; `None` für einen Ort, den es
@@ -319,20 +542,15 @@ fn pruefe(text: &str) -> Result<(), TestCaseError> {
     }
     prop_assert_eq!(vorher.modell.is_some(), nachher.modell.is_some());
     if let (Some(a), Some(b)) = (&vorher.modell, &nachher.modell) {
-        let (ga, gb) = (gestalt(a), gestalt(b));
+        let (ga, gb) = (
+            gestalt(a, &vorher.metadaten),
+            gestalt(b, &nachher.metadaten),
+        );
         if ga != gb {
-            let k = ga
-                .chars()
-                .zip(gb.chars())
-                .take_while(|(x, y)| x == y)
-                .count();
-            let um =
-                |g: &str| -> String { g.chars().skip(k.saturating_sub(60)).take(160).collect() };
             prop_assert!(
                 false,
-                "Modell nach dem Formatieren, erster Unterschied: {:?} gegen {:?}",
-                um(&ga),
-                um(&gb)
+                "Modell nach dem Formatieren, erster Unterschied: {}",
+                unterschied(&ga, &gb)
             );
         }
     }
@@ -475,7 +693,8 @@ fn unveraenderte_dateien() {
         let b = lies_modell_alles_mit(&q.schreibe(), quelle());
         assert_eq!(a.fehler.len(), b.fehler.len(), "{pfad}");
         if let (Some(x), Some(y)) = (&a.modell, &b.modell) {
-            assert_eq!(gestalt(x), gestalt(y), "{pfad}");
+            let (gx, gy) = (gestalt(x, &a.metadaten), gestalt(y, &b.metadaten));
+            assert!(gx == gy, "{pfad}: {}", unterschied(&gx, &gy));
         }
         if let Err(e) = pruefe(text) {
             panic!("{pfad}: {e}");
@@ -638,5 +857,21 @@ fn kopf_mit_komma_am_ende_bleibt() {
     pruefe(text).unwrap();
     let text =
         "variants W: E [GPa] 0.. \"E\",\nblock  rho [kg/m^3] 0.. \"d\"\n    Stahl: 210, 7850\n";
+    pruefe(text).unwrap();
+}
+
+/// Fund (Lauf mit erweitertem Vergleich): `checks Nachweis  Beulen` (zwei Leerzeichen) wurde
+/// zu `Nachweis Beulen` und fand danach die Gruppe, die es vorher nicht fand.
+#[test]
+fn nachweisname_behaelt_seinen_leerraum() {
+    let text = "quantity a [1] \"a\"\nquantity b [1] \"b\"\nblock Nachweis Beulen: a <= b\nquestion F\n    known a = 1[1]\n    checks Nachweis  Beulen\nend\n";
+    pruefe(text).unwrap();
+}
+
+/// Fund (Lauf mit erweitertem Vergleich): Im Symbol wurde `1e-100` beim Formatieren zu `0`.
+#[test]
+fn kleine_zahl_im_symbol_bleibt() {
+    let text =
+        "component A\n    quantity T [K] \"a\"\n\n    {symbol: [line(1e-100, 0, 5, 0)]}\nend\n";
     pruefe(text).unwrap();
 }
