@@ -2,7 +2,8 @@
 //! `app/pruefung/themafoto.sh`): öffnet die Datei aus dem ersten Argument im Thema aus
 //! `THEMA` (`hell`/`dunkel`) und zeigt nacheinander Ebene, Code, Skizze (das erste Werkzeug
 //! der Datei, `THEMAFOTO_SKIZZE`), die erste gespeicherte Frage und den Verlauf über
-//! `THEMAFOTO_VERLAUF`. Vor jedem Foto meldet sie `BILD <name>` und
+//! `THEMAFOTO_VERLAUF`; mit `THEMAFOTO_WEITERE` danach die aufgeklappte Tabelle der weiteren
+//! Lösungen. Vor jedem Foto meldet sie `BILD <name>` und
 //! wartet zwei Sekunden; am Ende endet sie mit 0.
 
 use std::io::Write as _;
@@ -123,6 +124,12 @@ async fn ablauf(f: &Fensterzustand) {
     vorwahl.set(Vorwahl::Fragen);
     warte(5000).await;
     foto("fragen").await;
+    if std::env::var("THEMAFOTO_WEITERE").is_ok() {
+        // Die Tabelle der weiteren Lösungen aufklappen.
+        let _ = dioxus::document::eval("document.querySelector('details.weitere').open = true;");
+        warte(1000).await;
+        foto("weitere").await;
+    }
     if let Ok(g) = std::env::var("THEMAFOTO_VERLAUF") {
         lage.aendere(move |s| s.waehle_verlauf(protokoll::GroesseName::neu(&g)));
         warte(5000).await;

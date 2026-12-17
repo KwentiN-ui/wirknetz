@@ -33,8 +33,11 @@ impl Bestand {
         let loesung = Ort::neu(&geprueft, &belegung)
             .and_then(Ort::loese)
             .map_err(|f| rechen_fehler(&f))?;
+        let grenze = anfrage
+            .laeufe
+            .map_or_else(Suchgrenze::default, |n| Suchgrenze { laeufe: n as usize });
         let auskunft = loesung
-            .weitere_loesungen(Suchgrenze::default(), &mut || abbruch())
+            .weitere_loesungen(grenze, &mut || abbruch())
             .map_err(|f| rechen_fehler(&f))?;
         let mut t = Uebersetzer::neu(geladen, &geprueft);
         let werte = |t: &mut Uebersetzer<'_>,
@@ -82,6 +85,8 @@ impl Bestand {
                     .iter()
                     .map(|&g| t.g(g))
                     .collect::<Result<_, _>>()?,
+                jetzt: jetzt(&mut t, &loesung, teil.unbekannte.iter().copied())?,
+                jetzt_gesucht: jetzt(&mut t, &loesung, geprueft.gesucht().iter().copied())?,
                 nebenloesungen: neben,
                 mehr: teil.mehr,
             });
@@ -104,4 +109,20 @@ impl Bestand {
             verzeichnis: t.verzeichnis(),
         })
     }
+}
+
+/// Die Werte der Größen `ids` bei der Lösung der Frage.
+fn jetzt(
+    t: &mut Uebersetzer<'_>,
+    loesung: &wirknetz_kern::Loesung<'_, '_>,
+    ids: impl Iterator<Item = GroesseId>,
+) -> Result<Vec<Groessenwert>, FrageFehler> {
+    ids.filter_map(|g| loesung.wert(g).map(|w| (g, w)))
+        .map(|(g, wert)| {
+            Ok(Groessenwert {
+                groesse: t.g(g)?,
+                wert,
+            })
+        })
+        .collect()
 }

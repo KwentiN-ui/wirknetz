@@ -46,6 +46,7 @@ fn nebenloesung_mit_werten_ueber_das_protokoll() {
     let b = bestand(RECHTECK);
     let anfrage = WeitereLoesungenAnfrage {
         frage: frage(&[("A", "16[m^2]")], &["x", "z"]),
+        laeufe: None,
     };
     let a = b.weitere_loesungen(&anfrage, &|| false).unwrap();
     assert_eq!(a.teile.len(), 1, "{a:?}");
@@ -66,6 +67,7 @@ fn abbruch_wird_gemeldet() {
     let b = bestand(RECHTECK);
     let anfrage = WeitereLoesungenAnfrage {
         frage: frage(&[("A", "16[m^2]")], &["x"]),
+        laeufe: None,
     };
     let a = b.weitere_loesungen(&anfrage, &|| true).unwrap();
     assert!(
