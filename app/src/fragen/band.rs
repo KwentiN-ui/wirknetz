@@ -120,15 +120,22 @@ pub fn guete_satz(band: &Zielband, alle: &Kastenbaender) -> String {
             )
         );
     }
-    if let Some((_, n)) = &alle.anderer_ast {
+    if let Some((erste, n)) = &alle.anderer_ast {
+        let wo = erste
+            .werte
+            .iter()
+            .filter(|(g, _)| erste.wirkende.contains(g))
+            .map(|(g, w)| format!("{g} = {}", crate::format::kurz(*w)))
+            .collect::<Vec<_>>()
+            .join(", ");
         let _ = t!(
             write!(
                 s,
-                " Der Bereich reicht über den Umkehrpunkt hinaus: {n} Stelle(n) lösen nur auf einem anderen Lösungsast und zählen nicht mit, das Band gilt nur bis dort."
+                " {n} Stelle(n) waren vom Arbeitspunkt aus nicht ohne neuen Anlauf lösbar (womöglich anderer Lösungsast) und zählen nicht mit, die erste bei {wo}; das Band kann dort größer sein."
             ),
             write!(
                 s,
-                " The range reaches beyond the turning point: {n} point(s) solve only on another solution branch and are left out, the band holds only up to there."
+                " {n} point(s) could not be solved from the working point without a new attempt (possibly another solution branch) and are left out, the first at {wo}; the band may be larger there."
             )
         );
     }
