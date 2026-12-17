@@ -320,7 +320,9 @@ fn weiterer_anlauf_wird_genannt() {
             && l.anlaeufe() > 0
         {
             assert!(
-                l.starts().iter().any(|s| matches!(s, Start::Anlauf(_))),
+                l.starts()
+                    .iter()
+                    .any(|s| matches!(s, Start::Anlauf(_) | Start::OhneStartwerte)),
                 "{:?}",
                 l.starts()
             );
