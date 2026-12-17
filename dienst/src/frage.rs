@@ -1715,7 +1715,32 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
                 .chain(erreichbar.iter().map(|e| &e.groesse))
                 .collect();
             let b: Vec<&Blockname> = bloecke.iter().collect();
-            rechnen(&g, &b)
+            match (rechnen(&g, &b), erreichbar) {
+                (FrageFehler::Rechnen { betroffen, text }, Some(e)) => {
+                    FrageFehler::NichtErreichbar {
+                        betroffen,
+                        text,
+                        erreichbar: Box::new(protokoll::Erreichbarkeit {
+                            verlangt: protokoll::Einheitswert {
+                                groesse: GroesseName::neu(&e.groesse),
+                                wert: e.verlangt,
+                                einheit: e.einheit.clone(),
+                            },
+                            erreichbar: e.erreichbar,
+                            bei: e
+                                .bei
+                                .iter()
+                                .map(|(n, w, einheit)| protokoll::Einheitswert {
+                                    groesse: GroesseName::neu(n),
+                                    wert: *w,
+                                    einheit: einheit.clone(),
+                                })
+                                .collect(),
+                        }),
+                    }
+                }
+                (anders, _) => anders,
+            }
         }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
         RechenFehler::Verlauf(_)

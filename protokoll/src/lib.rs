@@ -54,6 +54,7 @@ mod tabellen;
 mod teilform;
 mod varianten;
 mod verlauf;
+mod weitere;
 mod werkzeug;
 
 pub use abgleich::{
@@ -166,6 +167,10 @@ pub use verlauf::{
     Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde,
     VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL, Wahlpunkt, Wahlstand, WahlverlaufAnfrage,
     WahlverlaufAntwort,
+};
+pub use weitere::{
+    Einheitswert, Erreichbarkeit, Groessenwert, Nebenloesung, TeilNebenloesungen, Vollstaendigkeit,
+    WeitereLoesungenAnfrage, WeitereLoesungenAntwort,
 };
 pub use werkzeug::{
     Bestimmtheit, Masswert, Skizzenabtastung, Skizzenachse, Skizzenbedingung, Skizzenbefehl,

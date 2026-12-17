@@ -121,6 +121,16 @@ pub enum FrageFehler {
         #[serde(default)]
         fehlt: Vec<Fehlt>,
     },
+    /// Das Rechnen scheiterte, weil ein bekannter Wert über das Erreichbare hinausgeht; der
+    /// Kern nennt, bis wohin er noch lösbar ist.
+    NichtErreichbar {
+        /// Betroffene Größen und Blöcke.
+        betroffen: Betroffen,
+        /// Meldung des Kerns.
+        text: String,
+        /// Das Erreichbare als Daten, etwa für "auf diesen Wert setzen".
+        erreichbar: Box<crate::Erreichbarkeit>,
+    },
     /// Das Rechnen am Ort scheiterte.
     Rechnen {
         /// Betroffene Größen und Blöcke.
@@ -267,6 +277,7 @@ impl FrageFehler {
             Self::KeinFall { werte, .. } => werte.eintraege().iter().any(|b| &b.groesse == name),
             Self::OhneBezug { fehlend, .. } => fehlend.eintraege().contains(name),
             Self::Struktur { betroffen, .. }
+            | Self::NichtErreichbar { betroffen, .. }
             | Self::Rechnen { betroffen, .. }
             | Self::Abgleich { betroffen, .. } => betroffen.groessen.eintraege().contains(name),
             Self::UnbekannteKennung(
@@ -295,6 +306,7 @@ impl FrageFehler {
         match self {
             Self::UnbekannteKennung(Kennung::Block(b)) => b == name,
             Self::Struktur { betroffen, .. }
+            | Self::NichtErreichbar { betroffen, .. }
             | Self::Rechnen { betroffen, .. }
             | Self::Abgleich { betroffen, .. } => betroffen
                 .bloecke
@@ -491,6 +503,7 @@ impl fmt::Display for FrageFehler {
             ),
             Self::DiskretImAbgleich { text }
             | Self::Struktur { text, .. }
+            | Self::NichtErreichbar { text, .. }
             | Self::Rechnen { text, .. }
             | Self::Abgleich { text, .. }
             | Self::Intern { text } => f.write_str(text),
