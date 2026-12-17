@@ -962,3 +962,5 @@ table.weitere-tabelle { border-collapse: collapse; font-size: 12px; margin: 0.4r
 table.weitere-tabelle th, table.weitere-tabelle td { border-bottom: 1px solid var(--linie-leise); padding: 0.15rem 0.6rem; text-align: left; font-weight: normal; }
 table.weitere-tabelle thead th { font-weight: 600; }
 table.weitere-tabelle td { font-variant-numeric: tabular-nums; }
+.weitere-formular { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.4rem 0; }
+.weitere-formular input { width: 9rem; }

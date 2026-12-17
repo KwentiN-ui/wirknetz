@@ -685,6 +685,10 @@ pub struct Startauskunft {
     pub bei_eins: usize,
     /// Teile, die erst ein weiterer Anlauf gelöst hat.
     pub nach_anlauf: usize,
+    /// Teile, die der Kern erst ohne die Startwerte der Belegung gelöst hat (der gewählte
+    /// Startpunkt hat sie nicht erreicht; die gezeigte Lösung kann eine andere sein).
+    #[serde(default)]
+    pub ohne_startwerte: usize,
     /// Weitere Anläufe über alle Teile.
     pub anlaeufe: u32,
 }

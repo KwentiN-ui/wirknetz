@@ -129,6 +129,17 @@ async fn ablauf(f: &Fensterzustand) {
         let _ = dioxus::document::eval("document.querySelector('details.weitere').open = true;");
         warte(1000).await;
         foto("weitere").await;
+        // „diese nehmen“ und „Bereich einengen“: die Formulare darunter.
+        let _ = dioxus::document::eval(
+            "document.querySelector('table.weitere-tabelle thead th button').click();",
+        );
+        warte(1000).await;
+        foto("weitere_nehmen").await;
+        let _ = dioxus::document::eval(
+            "document.querySelector('table.weitere-tabelle tbody td button').click();",
+        );
+        warte(1000).await;
+        foto("weitere_engen").await;
     }
     if let Ok(g) = std::env::var("THEMAFOTO_VERLAUF") {
         lage.aendere(move |s| s.waehle_verlauf(protokoll::GroesseName::neu(&g)));

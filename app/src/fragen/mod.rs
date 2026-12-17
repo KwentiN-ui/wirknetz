@@ -280,6 +280,24 @@ impl Fragelage {
         };
         crate::aendern::fuehre_dann(self.fenster, ziel, befehl, erfolg, danach);
     }
+
+    /// Wie [`Fragelage::befehl`]; `danach` bekommt, was der Dienst als gewählt meldet
+    /// (`punkt:Name` beim Anlegen eines Punkts).
+    pub fn befehl_mit_wahl(
+        self,
+        befehl: protokoll::Befehl,
+        erfolg: String,
+        danach: impl FnOnce(Option<String>) + 'static,
+    ) {
+        let Some(o) = self.offen() else {
+            return;
+        };
+        let ziel = crate::aendern::Ziel {
+            datei: o.datei,
+            ebene: protokoll::Ebenenwahl::Oberste,
+        };
+        crate::aendern::fuehre_dann_mit_wahl(self.fenster, ziel, befehl, erfolg, danach);
+    }
 }
 
 /// Die Felder der Vorwahl Fragen (ohne Hooks; `fenster.rs` ruft das bedingt).

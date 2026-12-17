@@ -168,8 +168,22 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
             )
         )),
     };
+    // Verlangt die Frage einen Startpunkt und kam der Kern nur über einen weiteren Anlauf oder
+    // ohne dessen Startwerte zur Lösung, ist die gezeigte nicht die gewählte.
+    let s = &a.start_auskunft;
+    let start_verfehlt = a
+        .start
+        .as_ref()
+        .filter(|_| s.ohne_startwerte > 0 || s.nach_anlauf > 0)
+        .map(|p| {
+            t!(
+                format!("Startpunkt {p} wurde nicht erreicht, gezeigt ist eine andere Lösung."),
+                format!("Start point {p} was not reached; a different solution is shown.")
+            )
+        });
     rsx! {
         if let Some(t) = altstand { p { class: "meldung hinweis", "{t}" } }
+        if let Some(t) = start_verfehlt { p { class: "meldung hinweis start-verfehlt", "{t}" } }
         super::band::BereichKopf {}
         // Ergebnisse, Vorschau der Verläufe und Nachweise als eine Reihe Karten.
         div { class: "antwort-reihe",
@@ -490,6 +504,56 @@ fn Fehleranzeige(fehler: FrageFehler, stand: Fragestand) -> Element {
                 }
             })
         }
+        FrageFehler::NichtErreichbar { erreichbar, .. } => {
+            // Der Umkehrpunkt (wo die Unbekannten stehen, wenn es nicht weitergeht) und ein
+            // Knopf, der den bekannten Wert auf das Erreichbare setzt.
+            let e = (**erreichbar).clone();
+            let einheit = e.verlangt.einheit.clone();
+            let wert = if einheit.is_empty() || einheit == "1" {
+                super::zustand::rund(e.erreichbar)
+            } else {
+                format!("{}[{einheit}]", super::zustand::rund(e.erreichbar))
+            };
+            let bei = e
+                .bei
+                .iter()
+                .map(|w| {
+                    format!(
+                        "{} = {}",
+                        w.groesse,
+                        crate::format::mit_einheit(w.wert, &w.einheit, 4)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ziel = e.verlangt.groesse.clone();
+            let knopf_text = t!(
+                format!(
+                    "{} auf {} setzen",
+                    e.verlangt.groesse,
+                    crate::format::mit_einheit(e.erreichbar, &einheit, 4)
+                ),
+                format!(
+                    "set {} to {}",
+                    e.verlangt.groesse,
+                    crate::format::mit_einheit(e.erreichbar, &einheit, 4)
+                )
+            );
+            Some(rsx! {
+                if !bei.is_empty() {
+                    p { class: "leise", {t!(format!("Umkehrpunkt bei {bei}"), format!("Turning point at {bei}"))} }
+                }
+                button {
+                    r#type: "button",
+                    title: t!("Setzt den bekannten Wert auf den größten Wert, bei dem die Frage noch lösbar ist", "Sets the known value to the largest value at which the question is still solvable"),
+                    onclick: move |_| {
+                        let (g, w) = (ziel.clone(), wert.clone());
+                        lage.aendere(move |s| s.setze_wert(&g, w));
+                    },
+                    "{knopf_text}"
+                }
+            })
+        }
         FrageFehler::NichtInMenge { .. } => {
             Some(rsx! { super::diskret::NaechsteWerte { fehler: fehler.clone() } })
         }
@@ -590,6 +654,9 @@ pub fn Rechnungsangaben(antwort: Antwort) -> Element {
                 )}
                 if s.anlaeufe > 0 {
                     {t!(format!(" · {} weitere Anläufe", s.anlaeufe), format!(" · {} further attempts", s.anlaeufe))}
+                }
+                if s.ohne_startwerte > 0 {
+                    {t!(format!(" · {} Teile ohne die Startwerte gelöst", s.ohne_startwerte), format!(" · {} parts solved without the start values", s.ohne_startwerte))}
                 }
             }
             if let Some(b) = &a.bezug {

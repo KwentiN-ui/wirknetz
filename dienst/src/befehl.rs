@@ -2153,7 +2153,7 @@ fn eins(
                         .map_err(|f| aus_kern(&f))?;
                 }
             }
-            Ok(einzeln(q, None))
+            Ok(einzeln(q, Some(format!("punkt:{name}"))))
         }
         Befehl::FrageSpeichern {
             name,

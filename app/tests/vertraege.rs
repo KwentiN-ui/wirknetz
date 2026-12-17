@@ -867,3 +867,108 @@ fn weitere_loesung_wird_gefunden_und_die_suche_laesst_sich_abbrechen() {
     let a = suche(schluessel, None, &griff).unwrap();
     assert!(a.abgebrochen && a.teile.is_empty(), "{a:?}");
 }
+
+#[test]
+fn diese_nehmen_macht_die_andere_loesung_zur_antwort() {
+    use app::arbeit::Fortschritt;
+    use app::fragen::weitere::{punkt_befehl, suche};
+    let platz = Projektplatz::neu(&[("rechteck.wn", RECHTECK)]);
+    let o = platz.oeffne();
+    let mut stand = rechteck_frage();
+    let erste = suche(
+        (o.clone(), stand.frage.clone(), o.0.stand()),
+        None,
+        &Fortschritt::default(),
+    )
+    .unwrap();
+    assert!((zahl(&o, &stand, "x").unwrap() - 2.0).abs() < 1e-6);
+    // Ein Punkt mit den Werten der Nebenlösung, in einem Befehl.
+    let ziel = app::aendern::Ziel {
+        datei: datei("rechteck.wn"),
+        ebene: Ebenenwahl::Oberste,
+    };
+    let anlegen = punkt_befehl(
+        "Loesung_2",
+        &erste.teile[0].nebenloesungen[0],
+        &erste.verzeichnis,
+    );
+    let Befehlsergebnis::Gespeichert { waehle, .. } = befehl(&o.0, &ziel, anlegen) else {
+        panic!("Punkt nicht gespeichert");
+    };
+    // Der Dienst nennt den Namen, den der Punkt bekam; ihn trägt die App als Startpunkt ein.
+    assert_eq!(waehle.as_deref(), Some("punkt:Loesung_2"));
+    stand.frage.start = Some(protokoll::PunktName::neu("Loesung_2"));
+    assert!((zahl(&o, &stand, "x").unwrap() - 8.0).abs() < 1e-6);
+    // Die bisherige Lösung erscheint jetzt als Nebenlösung.
+    let a = suche(
+        (o.clone(), stand.frage.clone(), o.0.stand()),
+        None,
+        &Fortschritt::default(),
+    )
+    .unwrap();
+    let teil = &a.teile[0];
+    let wert = |l: &[protokoll::Groessenwert]| l.iter().find(|w| w.groesse == g("x")).unwrap().wert;
+    assert!((wert(&teil.jetzt) - 8.0).abs() < 1e-6);
+    assert!((wert(&teil.nebenloesungen[0].belegung) - 2.0).abs() < 1e-6);
+}
+
+#[test]
+fn startpunkt_der_nicht_erreicht_wird_steht_in_der_antwort() {
+    let platz = Projektplatz::neu(&[("rechteck.wn", RECHTECK)]);
+    let o = platz.oeffne();
+    let mut stand = rechteck_frage();
+    let ziel = app::aendern::Ziel {
+        datei: datei("rechteck.wn"),
+        ebene: Ebenenwahl::Oberste,
+    };
+    // x = 5 m ist der Scheitel der Parabel: Von dort kommt Newton nicht zu A = 16 m².
+    befehl(
+        &o.0,
+        &ziel,
+        Befehl::PunktAnlegen {
+            name: "Scheitel".into(),
+            werte: vec![("x".into(), "5[m]".into())],
+            wahlen: Vec::new(),
+            ersetzen: false,
+        },
+    );
+    stand.frage.start = Some(protokoll::PunktName::neu("Scheitel"));
+    let antwort = daten::antwort((o.clone(), stand.frage.clone(), o.0.stand()))
+        .unwrap()
+        .unwrap();
+    let s = antwort.start_auskunft;
+    assert!(s.ohne_startwerte + s.nach_anlauf > 0, "{s:?}");
+    assert_eq!(antwort.start, stand.frage.start);
+}
+
+#[test]
+fn bereich_einengen_schreibt_den_bereich_und_die_frage_bleibt_bei_einer_loesung() {
+    use app::arbeit::Fortschritt;
+    use app::fragen::weitere::{engen_ein, suche};
+    let platz = Projektplatz::neu(&[("rechteck.wn", RECHTECK)]);
+    let o = platz.oeffne();
+    let stand = rechteck_frage();
+    let angaben =
+        daten::angaben((o.clone(), daten::Gestalt::von(&stand.frage), o.0.stand())).unwrap();
+    let info = angaben.groessen.iter().find(|i| i.name == g("x")).unwrap();
+    let ziel = app::aendern::Ziel {
+        datei: datei("rechteck.wn"),
+        ebene: Ebenenwahl::Oberste,
+    };
+    // Grenze 5 m, die größere Hälfte behalten: Aus 0.1..9.9 wird 5..9.9; die Suche findet
+    // keine weitere Lösung mehr, die Antwort ist x = 8 m.
+    let b = engen_ein(info, 5.0, false).unwrap();
+    assert!(matches!(
+        befehl(&o.0, &ziel, b),
+        Befehlsergebnis::Gespeichert { .. }
+    ));
+    assert!(platz.text("rechteck.wn").contains("5..9.9"));
+    let a = suche(
+        (o.clone(), stand.frage.clone(), o.0.stand()),
+        None,
+        &Fortschritt::default(),
+    )
+    .unwrap();
+    assert!(a.teile.is_empty(), "{a:?}");
+    assert!((zahl(&o, &stand, "x").unwrap() - 8.0).abs() < 1e-6);
+}
