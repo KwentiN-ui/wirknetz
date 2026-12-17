@@ -450,6 +450,9 @@ fn gestalt(m: &Modell, meta: &Metadaten) -> String {
     let s = ["-0.0)", "-0.0,", "-0.0]", "-0.0 ", "-0.0}"]
         .iter()
         .fold(s, |s, w| s.replace(w, &w.replacen("-0.0", "0.0", 1)));
+    // Der Name einer Formel ohne eigenen Namen ist ihr Text (`L= 0`); der Formatierer setzt
+    // darin den Leerraum um `=`.
+    let s = s.replace(" = ", "=").replace("= ", "=").replace(" =", "=");
     geordnet(&ohne_stellen(&s))
 }
 
