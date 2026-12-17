@@ -55,11 +55,13 @@ impl Bruch {
         if nenner == 0 {
             return None;
         }
-        let teiler = ggt(zaehler.checked_abs()?, nenner.checked_abs()?).max(1);
+        // In `i128`, damit auch `i64::MIN` ohne Überlauf gekürzt wird.
+        let (zaehler, nenner) = (i128::from(zaehler), i128::from(nenner));
+        let teiler = ggt(zaehler.abs(), nenner.abs()).max(1);
         let vorzeichen = if nenner < 0 { -1 } else { 1 };
         Some(Self {
-            zaehler: i16::try_from(zaehler.checked_mul(vorzeichen)? / teiler).ok()?,
-            nenner: i16::try_from(nenner.checked_mul(vorzeichen)? / teiler).ok()?,
+            zaehler: i16::try_from(zaehler * vorzeichen / teiler).ok()?,
+            nenner: i16::try_from(nenner * vorzeichen / teiler).ok()?,
         })
     }
 
@@ -140,7 +142,7 @@ impl fmt::Display for Bruch {
     }
 }
 
-fn ggt(mut a: i64, mut b: i64) -> i64 {
+fn ggt(mut a: i128, mut b: i128) -> i128 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
@@ -848,7 +850,9 @@ impl Leser {
 // Prüfen und Umrechnen von Formeln
 // ---------------------------------------------------------------------------------------
 
-/// Längster Ausschnitt einer Formel in einer Meldung.
+#[cfg(test)]
+mod eigenschaften;
+
 #[cfg(test)]
 mod tests {
     use super::*;
