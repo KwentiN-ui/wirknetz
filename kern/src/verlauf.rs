@@ -769,6 +769,9 @@ pub enum VerlaufFehler {
         /// Die verlangte Zahl.
         punkte: u32,
     },
+    /// Der Ort löst nicht auf dem verlangten Ast einer Nebenlösung (anderer Wert oder nur
+    /// mit weiterem Anlauf).
+    NichtAufDemAst,
     /// Der Ort selbst ist nicht lösbar.
     Ort(RechenFehler),
     /// Der Aufrufer hat die Rechnung abgebrochen ([`wahlverlauf_mit`]).
@@ -834,6 +837,11 @@ impl fmt::Display for VerlaufFehler {
                 "not solvable at the location: {fehler}"
             ),
             Self::Abgebrochen => schreibe!(f, "abgebrochen", "cancelled"),
+            Self::NichtAufDemAst => schreibe!(
+                f,
+                "Der Ort löst nicht auf dem Ast der anderen Lösung (anderer Wert oder nur mit weiterem Anlauf); dieser Ast wird nicht gezeigt",
+                "the point does not solve on the branch of the other solution (different value or only with another attempt); this branch is not shown"
+            ),
             Self::Intern(stelle) => schreibe!(
                 f,
                 "innerer Fehler des Verlaufs: eine Annahme im Programm hielt nicht (an {stelle}). Das liegt an wirknetz, nicht am Modell; bitte mit dem Modell melden",
@@ -853,6 +861,7 @@ impl Error for VerlaufFehler {
             | Self::WerteUngueltig { .. }
             | Self::SpanneUnpassend { .. }
             | Self::Punktzahl { .. }
+            | Self::NichtAufDemAst
             | Self::Abgebrochen
             | Self::Intern(_) => None,
         }
@@ -1495,6 +1504,30 @@ pub fn verlauf(
     belegung: &Belegung,
     auftrag: &Verlaufsfrage,
 ) -> Result<Verlauf, VerlaufFehler> {
+    verlauf_mit_erwartung(frage, belegung, auftrag, &[])
+}
+
+/// Der Verlauf auf dem Ast einer Nebenlösung ([`crate::Nebenloesung`]): `belegung` trägt
+/// deren Werte als Start; der Ort muss sie ohne weiteren Anlauf treffen, sonst gibt es
+/// [`VerlaufFehler::NichtAufDemAst`]. Der Rechner bleibt dann wie sonst auf diesem Ast.
+///
+/// # Errors
+/// Wie [`verlauf`], dazu [`VerlaufFehler::NichtAufDemAst`].
+pub fn verlauf_auf_ast(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    auftrag: &Verlaufsfrage,
+    erwartet: &[(GroesseId, f64)],
+) -> Result<Verlauf, VerlaufFehler> {
+    verlauf_mit_erwartung(frage, belegung, auftrag, erwartet)
+}
+
+fn verlauf_mit_erwartung(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    auftrag: &Verlaufsfrage,
+    erwartet: &[(GroesseId, f64)],
+) -> Result<Verlauf, VerlaufFehler> {
     let ueber = auftrag.ueber;
     let name = || frage.name_oder_kennung(ueber);
     if !frage.bekannt().contains(&ueber) {
@@ -1517,6 +1550,22 @@ pub fn verlauf(
     let loesung = Ort::neu(frage, belegung)
         .and_then(Ort::loese)
         .map_err(VerlaufFehler::Ort)?;
+    if !erwartet.is_empty() {
+        let trifft = erwartet.iter().all(|&(g, soll)| {
+            loesung
+                .wert(g)
+                .is_some_and(|ist| (ist - soll).abs() <= 1e-6 * soll.abs().max(ist.abs()) + 1e-12)
+        });
+        let anlauf = loesung.starts().iter().any(|s| {
+            matches!(
+                s,
+                crate::rechnen::Start::Anlauf(_) | crate::rechnen::Start::OhneStartwerte
+            )
+        });
+        if !trifft || anlauf {
+            return Err(VerlaufFehler::NichtAufDemAst);
+        }
+    }
     let x0 = loesung.wert(ueber).ok_or(VerlaufFehler::intern())?;
     let weite = weite(auftrag, frage.groesse(ueber), &name, x0)?;
     let achse = weite.achse;

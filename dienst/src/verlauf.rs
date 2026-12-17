@@ -1,9 +1,9 @@
 //! Verlauf (Meilenstein 7): die gesuchten Größen über einer bekannten Größe.
 
 use protokoll::{
-    AmRand, Betroffen, Blockkennung, FallName, Fallwechsel, FrageFehler, Kennung, Kreuzung, Liste,
-    Nachweiswert, Spanne, Stelle, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE,
-    VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
+    AmRand, Betroffen, Blockkennung, FallName, Fallwechsel, FrageFehler, Groessenwert, Kennung,
+    Kreuzung, Liste, Nachweiswert, NebenastAnfrage, Spanne, Stelle, Tragweite, Tragweitengrenze,
+    Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
 };
 use wirknetz_kern::{Ende, GroesseId, Modell, VerlaufFehler, Verlaufsfrage, lies_zahl};
 
@@ -20,14 +20,37 @@ impl Bestand {
     /// Einfluss (Struktur), Spanne unlesbar, ungültig oder nicht zur Wertart passend
     /// (Eingabe).
     pub fn verlauf(&self, anfrage: &VerlaufAnfrage) -> Result<VerlaufAntwort, FrageFehler> {
+        self.verlauf_mit_ast(anfrage, &[])
+    }
+
+    /// Der Verlauf auf dem Ast einer Nebenlösung ([`Bestand::weitere_loesungen`]): Die Werte
+    /// der Unbekannten der Nebenlösung sind der Start des Orts. Löst der Ort nicht auf
+    /// diesem Ast (anderer Wert oder nur mit weiterem Anlauf), ist das ein Fehler der
+    /// Rechnung; der Ast fehlt dann im Bild.
+    ///
+    /// # Errors
+    /// Wie [`Bestand::verlauf`], dazu `Rechnung`, wenn der Ort den Ast nicht trifft.
+    pub fn verlauf_auf_ast(
+        &self,
+        anfrage: &NebenastAnfrage,
+    ) -> Result<VerlaufAntwort, FrageFehler> {
+        self.verlauf_mit_ast(&anfrage.verlauf, &anfrage.belegung)
+    }
+
+    fn verlauf_mit_ast(
+        &self,
+        anfrage: &VerlaufAnfrage,
+        ast: &[Groessenwert],
+    ) -> Result<VerlaufAntwort, FrageFehler> {
         let (
             Vorbereitet {
                 geladen,
                 geprueft,
-                belegung,
+                mut belegung,
             },
             weggelassen,
         ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
+        let erwartet = setze_ast(geladen.modell(), &mut belegung, ast)?;
         let ueber = geladen
             .modell()
             .groesse_id(anfrage.ueber.als_str())
@@ -38,15 +61,15 @@ impl Bestand {
             Verlaufsfrage::neu(ueber).mit_punkten(VERLAUF_PUNKTE),
             spanne(anfrage)?,
         );
-        let erster = wirknetz_kern::verlauf(&geprueft, &belegung, &auftrag)
-            .map_err(|f| verlauf_fehler(&f, anfrage))?;
+        let rechne = |auftrag: &Verlaufsfrage| {
+            wirknetz_kern::verlauf_auf_ast(&geprueft, &belegung, auftrag, &erwartet)
+        };
+        let erster = rechne(&auftrag).map_err(|f| verlauf_fehler(&f, anfrage))?;
         // Endet eine Seite vor dem verlangten Rand, trifft das Raster den gelösten Bereich
         // nur mit wenigen Punkten: ein zweiter Lauf über genau diesen Bereich, mit derselben
         // Punktzahl. Die Enden (Art und Meldung) bleiben die des ersten Laufs.
-        let zweiter =
-            feiner_bereich(&erster, geladen.modell(), ueber, auftrag.spanne()).and_then(|s| {
-                wirknetz_kern::verlauf(&geprueft, &belegung, &mit_spanne(auftrag, s)).ok()
-            });
+        let zweiter = feiner_bereich(&erster, geladen.modell(), ueber, auftrag.spanne())
+            .and_then(|s| rechne(&mit_spanne(auftrag, s)).ok());
         let enden = (erster.ende_unten().clone(), erster.ende_oben().clone());
         let verlauf = zweiter.unwrap_or(erster);
 
@@ -124,6 +147,24 @@ impl Bestand {
             verzeichnis: t.verzeichnis(),
         })
     }
+}
+
+/// Schreibt die Werte einer Nebenlösung in die Belegung; gibt sie als erwarteten Stand des
+/// Orts zurück.
+fn setze_ast(
+    modell: &Modell,
+    belegung: &mut wirknetz_kern::Belegung,
+    ast: &[Groessenwert],
+) -> Result<Vec<(GroesseId, f64)>, FrageFehler> {
+    ast.iter()
+        .map(|w| {
+            let id = modell.groesse_id(w.groesse.als_str()).ok_or_else(|| {
+                FrageFehler::UnbekannteKennung(Kennung::Groesse(w.groesse.clone()))
+            })?;
+            belegung.setze(id, w.wert);
+            Ok((id, w.wert))
+        })
+        .collect()
 }
 
 /// Fallblöcke des Verlaufs, der Fall je Punkt und Fallblock, die Fallwechsel.
@@ -288,9 +329,10 @@ fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
             text,
         },
         VerlaufFehler::Ort(r) => rechen_fehler(r),
-        VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Abgebrochen | VerlaufFehler::Intern(_) => {
-            FrageFehler::Intern { text }
-        }
+        VerlaufFehler::NichtAufDemAst
+        | VerlaufFehler::Punktzahl { .. }
+        | VerlaufFehler::Abgebrochen
+        | VerlaufFehler::Intern(_) => FrageFehler::Intern { text },
     }
 }
 

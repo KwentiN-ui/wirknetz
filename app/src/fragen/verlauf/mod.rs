@@ -74,6 +74,12 @@ pub struct YGeste {
 pub struct Verlaufszustand {
     /// Der Verlauf der offenen Frage (`None`: kein Verlauf gewählt).
     pub rechnung: Rechnung<Option<Result<VerlaufAntwort, FrageFehler>>>,
+    /// Die Verläufe auf den Ästen anderer Lösungen (gestrichelt), im Hintergrund nachgeladen,
+    /// wenn die Suche am Ort weitere Lösungen fand.
+    pub aeste: Rechnung<Option<Vec<(String, VerlaufAntwort)>>>,
+    /// Die letzten Äste, die gerechnet waren: blass stehen sie, bis neue da sind (beim Ziehen
+    /// am Schieber), und werden erst geleert, wenn die Suche nichts mehr findet.
+    pub aeste_gut: Signal<Vec<(String, VerlaufAntwort)>>,
     /// Der letzte gültige Verlauf; scheitert ein neuer, bleibt er blass stehen.
     pub gut: Signal<Option<VerlaufAntwort>>,
     /// Der Verlauf beim Beginn der letzten Geste am Schieber, blass hinter dem neuen.
@@ -109,6 +115,8 @@ impl Verlaufszustand {
     pub fn neu() -> Self {
         Self {
             rechnung: Rechnung::neu(),
+            aeste: Rechnung::neu(),
+            aeste_gut: Signal::new(Vec::new()),
             gut: Signal::new(None),
             blass: Signal::new(None),
             linear: Signal::new(false),
@@ -124,6 +132,28 @@ impl Verlaufszustand {
             y_vorschau: Signal::new(None),
         }
     }
+}
+
+/// Höchstzahl der Äste anderer Lösungen im Verlauf.
+const AESTE_HOECHSTENS: usize = 3;
+
+/// Die Nebenlösungen, deren Ast der Verlauf zeigt: vollständig durchgerechnete, benannt wie in
+/// der Tabelle der weiteren Lösungen ("Lösung 2" …), mit ihrer Belegung als Start.
+fn aeste_der_suche(
+    a: &protokoll::WeitereLoesungenAntwort,
+) -> Vec<(String, Vec<protokoll::Groessenwert>)> {
+    a.teile
+        .iter()
+        .flat_map(|teil| teil.nebenloesungen.iter().enumerate())
+        .filter(|(_, n)| n.vollstaendig == protokoll::Vollstaendigkeit::Vollstaendig)
+        .take(AESTE_HOECHSTENS)
+        .map(|(i, n)| {
+            (
+                t!(format!("Lösung {}", i + 2), format!("Solution {}", i + 2)),
+                n.belegung.clone(),
+            )
+        })
+        .collect()
 }
 
 /// Gleichmäßig verteilte Stellen eines Verlaufs für den Streubereich.
@@ -180,6 +210,47 @@ pub fn VerlaufUnten() -> Element {
         daten::verlauf,
         z.rechnung,
     );
+    // Äste anderer Lösungen: erst, wenn die Suche ruht und am Ort weitere Lösungen kennt;
+    // ändert sich die Frage, fällt der Schlüssel weg und die Äste verschwinden.
+    use_rechnung_in(
+        move || {
+            let o = lage.offen()?;
+            let s = lage.stand()?;
+            let w = s.verlaufswahl()?.clone();
+            let spanne = s.verlaufsspanne();
+            if (fz.weitere.stand)() != super::weitere::Suchstand::Ruht {
+                return None;
+            }
+            let antwort = fz.weitere.letzte.read();
+            let aeste = aeste_der_suche(antwort.as_deref()?);
+            if aeste.is_empty() || !s.frage.sucht_etwas() {
+                return None;
+            }
+            let verlauf = VerlaufAnfrage {
+                frage: s.frage,
+                ueber: w.ueber,
+                spanne,
+            };
+            Some((
+                o.ordner,
+                aeste
+                    .into_iter()
+                    .map(|(n, belegung)| {
+                        (
+                            n,
+                            protokoll::NebenastAnfrage {
+                                verlauf: verlauf.clone(),
+                                belegung,
+                            },
+                        )
+                    })
+                    .collect(),
+                lage.ordnerstand(),
+            ))
+        },
+        daten::verlauf_aeste,
+        z.aeste,
+    );
     use_rechnung_in(
         move || {
             if !(z.schlauch_an)() {
@@ -202,6 +273,26 @@ pub fn VerlaufUnten() -> Element {
         daten::schlauch,
         z.schlauch,
     );
+    // Gerechnete Äste merken; leeren, wenn die Suche ruht und keine Nebenlösung mehr kennt.
+    use_effect(move || {
+        let mut gut = z.aeste_gut;
+        if let Abfrage::Da(Some(v)) = &*z.aeste.ergebnis.read() {
+            gut.set(v.clone());
+        }
+    });
+    use_effect(move || {
+        let mut gut = z.aeste_gut;
+        let ruht = (fz.weitere.stand)() == super::weitere::Suchstand::Ruht;
+        let keine = fz
+            .weitere
+            .letzte
+            .read()
+            .as_deref()
+            .is_none_or(|a| aeste_der_suche(a).is_empty());
+        if ruht && keine && !gut.peek().is_empty() {
+            gut.set(Vec::new());
+        }
+    });
     // Jeden gültigen Verlauf merken.
     use_effect(move || {
         let mut gut = z.gut;
@@ -417,6 +508,20 @@ fn Streifen() -> Element {
         }
         _ => None,
     };
+    let aeste_ergebnis = z.aeste.ergebnis.read();
+    let aeste_gut = z.aeste_gut.read();
+    // Frisch nur, wenn die Suche ruht und der Ast zu dieser Frage gerechnet ist; sonst
+    // stehen die letzten Äste blass da.
+    let ruht = (fz.weitere.stand)() == super::weitere::Suchstand::Ruht;
+    let (aeste, aeste_blass): (Vec<(String, &VerlaufAntwort)>, bool) = match &*aeste_ergebnis {
+        Abfrage::Da(Some(a)) if ruht && !a.is_empty() => {
+            (a.iter().map(|(n, a)| (n.clone(), a)).collect(), false)
+        }
+        _ => (
+            aeste_gut.iter().map(|(n, a)| (n.clone(), a)).collect(),
+            true,
+        ),
+    };
     let schlauch = z.schlauch.ergebnis.read();
     let schlauch: Option<&Schlauchantwort> = match (&*schlauch, (z.schlauch_an)()) {
         (Abfrage::Da(Some(Ok(s))), true) if s.ueber == v.ueber => Some(s),
@@ -456,6 +561,8 @@ fn Streifen() -> Element {
             };
             let beiwerk = Beiwerk {
                 blass: blass.as_ref(),
+                aeste: aeste.clone(),
+                aeste_blass,
                 bereich,
                 schlauch: schlauch
                     .map(|s| {
@@ -923,6 +1030,11 @@ fn StreifenSvg(
                 for (i, p) in b.stuecke.iter().enumerate() {
                     polyline { key: "k{i}", class: "modell", points: "{p}" }
                 }
+                for (j, a) in b.aeste.iter().enumerate() {
+                    for (i, p) in a.stuecke.iter().enumerate() {
+                        polyline { key: "a{j}-{i}", class: if a.blass { "modell ast blass-ast" } else { "modell ast" }, points: "{p}" }
+                    }
+                }
                 if !b.stufen.is_empty() {
                     polyline { class: "stufenlinie", points: crate::diagramm::punkte(b.stufen.iter().copied()) }
                     for (i, (sx, sy)) in b.stufen.iter().enumerate() {
@@ -933,15 +1045,45 @@ fn StreifenSvg(
             if (links - 0.5..=rechts + 0.5).contains(&b.ort.0) {
                 circle { class: "ort", cx: b.ort.0, cy: b.ort.1, r: 5 }
             }
+            for (j, a) in b.aeste.iter().enumerate() {
+                if (links - 0.5..=rechts + 0.5).contains(&a.ort.0) {
+                    g { key: "ao{j}", class: "ast-ort",
+                        title { "{a.name}" }
+                        circle { cx: a.ort.0, cy: a.ort.1, r: 3.5 }
+                        text { x: a.ort.0 + 6.0, y: a.ort.1 - 6.0, "{a.name}" }
+                    }
+                }
+            }
+            for (i, u) in b.umkehr.iter().enumerate() {
+                g { key: "u{i}", class: "umkehr",
+                    title { "{u.titel}" }
+                    circle { cx: u.px.0, cy: u.px.1, r: 4 }
+                    text {
+                        x: if u.oben { u.px.0 + 8.0 } else { u.px.0 - 8.0 },
+                        y: oben + 14.0,
+                        text_anchor: if u.oben { "start" } else { "end" },
+                        "{u.text}"
+                    }
+                }
+            }
             if let Some((x, (px, py, y))) = kreuz {
                 line { class: "kreuz", x1: px, x2: px, y1: oben, y2: unten }
                 circle { class: if zieht { "zug" } else { "kreuz" }, cx: px, cy: py, r: 5 }
                 {
-                    let text = format!(
+                    let mut text = format!(
                         "{} → {}",
                         crate::format::mit_einheit(x, &einheit_x, 4),
                         crate::format::mit_einheit(y, &einheit_y, 4)
                     );
+                    // Die anderen Lösungen an derselben Stelle (nur, wo ihr Ast reicht).
+                    if !b.lage.aeste.is_empty() {
+                        text.push_str(t!(" (Lösung 1)", " (solution 1)"));
+                        for (n, w) in &b.lage.aeste {
+                            if let Some(y2) = crate::diagramm::auf_kurve(w, x, b.lage.mx, b.lage.my) {
+                                text.push_str(&[" · ", n.as_str(), ": ", &crate::format::mit_einheit(y2, &einheit_y, 4)].concat());
+                            }
+                        }
+                    }
                     let w = crate::diagramm::textbreite(&text);
                     let tx = if px + 8.0 + w > rechts { px - 8.0 - w } else { px + 8.0 };
                     // Unten an der Linie, wo keine Marke steht; mit hellem Grund lesbar über

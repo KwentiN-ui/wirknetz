@@ -4,7 +4,7 @@
 
 use protokoll::{
     Fallwechsel, GroesseName, Kreuzung, Nachweiswert, Stelle, Tragweitengrenze, VerlaufAntwort,
-    Verzeichnis, Wertart,
+    VerlaufEnde, Verlaufspunkt, Verzeichnis, Wertart,
 };
 
 use super::saetze::{
@@ -241,6 +241,8 @@ pub struct Lage {
     pub my: Mass,
     /// Die Kurve, aufsteigend in x.
     pub kurve: Vec<(f64, f64)>,
+    /// Die Kurven der anderen Lösungen (Name, Punkte aufsteigend in x).
+    pub aeste: Vec<(String, Vec<(f64, f64)>)>,
     /// Über einer Wertemenge rastet der Punkt auf die Werte der Kurve.
     pub rastet: bool,
     /// Rechte Kante der Zeichenfläche.
@@ -352,6 +354,10 @@ pub fn begrenzt(
 pub struct Beiwerk<'a> {
     /// Die Kurve vor dem Verstellen einer anderen Größe (blass).
     pub blass: Option<&'a VerlaufAntwort>,
+    /// Die Verläufe auf den Ästen anderer Lösungen (Name, Verlauf), gestrichelt gezeichnet.
+    pub aeste: Vec<(String, &'a VerlaufAntwort)>,
+    /// Die Äste sind die letzten gerechneten, nicht die zur jetzigen Frage (blass zeichnen).
+    pub aeste_blass: bool,
     /// Bereich der Frage über x: von, bis, schlechteste Stelle.
     pub bereich: Option<(f64, f64, Option<f64>)>,
     /// Schlauch der unsicheren Größen: je Stelle (x, kleinster, größter).
@@ -387,6 +393,10 @@ pub struct Streifenbild {
     pub blass: Option<String>,
     /// Kurzform durch den Ort.
     pub kurzform: Option<String>,
+    /// Die Äste anderer Lösungen (gestrichelt).
+    pub aeste: Vec<Astbild>,
+    /// Wo Haupt- und Nebenast zusammenlaufen und enden.
+    pub umkehr: Vec<Umkehr>,
     /// Die Kurve in Stücken (an Sprüngen unterbrochen).
     pub stuecke: Vec<String>,
     /// Über einer Wertemenge: je erlaubtem Wert ein Punkt.
@@ -403,6 +413,36 @@ pub struct Streifenbild {
     pub y_titel: Groessentitel,
     /// Zeigerlogik.
     pub lage: Lage,
+}
+
+/// Ein Ast mit Name, Verlauf und seiner Kurve der gezeigten Gesuchten.
+type Astkurve<'a> = (&'a str, &'a VerlaufAntwort, Vec<(f64, f64)>);
+
+/// Der Ast einer anderen Lösung in einem Streifen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Astbild {
+    /// Name ("Lösung 2").
+    pub name: String,
+    /// Blass: nicht zur jetzigen Frage gerechnet.
+    pub blass: bool,
+    /// Die Kurve in Stücken (an Sprüngen unterbrochen).
+    pub stuecke: Vec<String>,
+    /// Pixel des Ortes dieses Astes (x, y), wenn er im Bild liegt.
+    pub ort: (f64, f64),
+}
+
+/// Eine Stelle, an der zwei Äste am selben Punkt enden: der Umkehrpunkt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Umkehr {
+    /// Lage (x, y) in Pixeln.
+    pub px: (f64, f64),
+    /// Kurze Beschriftung mit dem Wert.
+    pub text: String,
+    /// Der Satz dazu.
+    pub titel: String,
+    /// Ob der Umkehrpunkt am oberen Ende der Achse liegt (die Beschriftung steht dann rechts
+    /// des Punkts, in der leeren Fläche dahinter).
+    pub oben: bool,
 }
 
 /// Warum neben der Kurve keine Lösung steht: in der Mitte der leeren Fläche einer Seite,
@@ -475,6 +515,10 @@ fn blasse_kurve(
 /// Das Bild der k-ten Gesuchten. `None`, wenn die Werte nicht auf die Achsen passen (etwa
 /// nicht positiv bei logarithmischen Achsen); dann zeigt die Ansicht nur die Zahlen.
 #[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "ein Streifen setzt sich aus vielen Teilen zusammen, die dieselben Achsen teilen"
+)]
 pub fn streifenbild(
     v: &VerlaufAntwort,
     k: usize,
@@ -492,7 +536,21 @@ pub fn streifenbild(
     };
     let werte = kurve(v, k, mx, my);
     let blass = blasse_kurve(v, gesucht, (mx, my), beiwerk);
-    let alle = || werte.iter().chain(blass.iter().flatten());
+    let ast_kurven: Vec<Astkurve<'_>> = beiwerk
+        .aeste
+        .iter()
+        .filter(|(_, a)| a.ueber == v.ueber)
+        .filter_map(|(n, a)| {
+            let j = a.gesucht.iter().position(|h| h == gesucht)?;
+            Some((n.as_str(), *a, kurve(a, j, mx, my)))
+        })
+        .collect();
+    let alle = || {
+        werte
+            .iter()
+            .chain(blass.iter().flatten())
+            .chain(ast_kurven.iter().flat_map(|(_, _, w)| w.iter()))
+    };
     let (x0, y0) = v
         .punkte
         .get(v.ort)
@@ -544,7 +602,16 @@ pub fn streifenbild(
     staffeln(&mut marken, r.rechts());
 
     let schlauch = schlauch(&beiwerk.schlauch, lx, ly);
-    let leer = leerhinweise(v, lx, &werte, r);
+    let aeste = astbilder(&ast_kurven, gesucht, (mx, my), px, beiwerk.aeste_blass);
+    let umkehr = umkehrpunkte(v, k, &ast_kurven, (mx, my), (lx, ly), r);
+    let leer = leerhinweise(v, lx, &werte, r, &umkehr);
+    // Am Umkehrpunkt sagt dessen Marke alles; die Marke "nicht lösbar" daneben entfällt.
+    marken.retain(|m| {
+        m.art != Markenart::Ende
+            || umkehr
+                .iter()
+                .all(|u| (m.x - u.px.0).abs() > UMKEHR_MARKE_NAEHE)
+    });
 
     Some(Streifenbild {
         rahmen: r,
@@ -557,6 +624,8 @@ pub fn streifenbild(
         schlauch,
         blass: blass.map(|b| punkte(b.into_iter().map(px))),
         kurzform: (!menge).then_some(gerade),
+        aeste: if menge { Vec::new() } else { aeste },
+        umkehr: if menge { Vec::new() } else { umkehr },
         stuecke: if menge {
             Vec::new()
         } else {
@@ -584,10 +653,149 @@ pub fn streifenbild(
             mx,
             my,
             kurve: werte,
+            aeste: ast_kurven
+                .into_iter()
+                .map(|(n, _, w)| (n.to_owned(), w))
+                .collect(),
             rastet: menge,
             rechts: r.rechts(),
         },
     })
+}
+
+/// Wie nah (in Pixeln) eine Marke "Ende der Seite" an einem Umkehrpunkt liegen muss, um
+/// durch dessen Marke ersetzt zu werden.
+const UMKEHR_MARKE_NAEHE: f64 = 14.0;
+
+/// Wie weit (in Anteilen der Breite der x-Achse) die Enden zweier Äste auseinanderliegen
+/// dürfen und noch derselbe Umkehrpunkt sind.
+const UMKEHR_NAEHE: f64 = 0.02;
+
+/// Die gestrichelten Bilder der Äste in Pixeln.
+fn astbilder(
+    aeste: &[Astkurve<'_>],
+    gesucht: &GroesseName,
+    (mx, my): (Mass, Mass),
+    px: impl Fn((f64, f64)) -> (f64, f64) + Copy,
+    blass: bool,
+) -> Vec<Astbild> {
+    aeste
+        .iter()
+        .map(|(name, ast, werte)| {
+            let j = ast.gesucht.iter().position(|h| h == gesucht);
+            Astbild {
+                name: (*name).to_owned(),
+                blass,
+                stuecke: j
+                    .map(|j| kurvenstuecke(ast, j, werte, px))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|stueck| !stueck.is_empty())
+                    .map(punkte)
+                    .collect(),
+                ort: ast
+                    .punkte
+                    .get(ast.ort)
+                    .and_then(|p| Some((p.x, *p.werte.get(j?)?)))
+                    .filter(|(x, y)| mx.gilt(*x) && my.gilt(*y))
+                    .map_or((f64::NAN, f64::NAN), px),
+            }
+        })
+        .collect()
+}
+
+/// Ob eine Seite vor ihrem Rand endet (Ast endet oder nicht lösbar).
+fn endet_vorzeitig(e: &VerlaufEnde) -> bool {
+    matches!(
+        e,
+        VerlaufEnde::AstEndet { .. } | VerlaufEnde::NichtLoesbar { .. }
+    )
+}
+
+/// Die Umkehrpunkte: Enden Haupt- und Nebenast auf derselben Seite an derselben Stelle,
+/// laufen beide dort zusammen; dahinter ist nichts lösbar.
+fn umkehrpunkte(
+    haupt: &VerlaufAntwort,
+    nr: usize,
+    aeste: &[Astkurve<'_>],
+    (mx, my): (Mass, Mass),
+    (lx, ly): (Achse, Achse),
+    rahmen: Rahmen,
+) -> Vec<Umkehr> {
+    let (Some(gesucht), Some(erster), Some(letzter)) = (
+        haupt.gesucht.get(nr),
+        haupt.punkte.first(),
+        haupt.punkte.last(),
+    ) else {
+        return Vec::new();
+    };
+    let breite = (mx.hin(letzter.x) - mx.hin(erster.x)).abs();
+    let mut aus = Vec::new();
+    for oben in [false, true] {
+        fn ende(a: &VerlaufAntwort, oben: bool) -> &VerlaufEnde {
+            if oben { &a.ende_oben } else { &a.ende_unten }
+        }
+        fn rand(a: &VerlaufAntwort, oben: bool) -> Option<&Verlaufspunkt> {
+            if oben {
+                a.punkte.last()
+            } else {
+                a.punkte.first()
+            }
+        }
+        if !endet_vorzeitig(ende(haupt, oben)) {
+            continue;
+        }
+        let Some(spitze) = rand(haupt, oben) else {
+            continue;
+        };
+        for (_, a, _) in aeste {
+            let Some(j) = a.gesucht.iter().position(|h| h == gesucht) else {
+                continue;
+            };
+            let (Some(p), true) = (rand(a, oben), endet_vorzeitig(ende(a, oben))) else {
+                continue;
+            };
+            if !(mx.gilt(p.x) && mx.gilt(spitze.x))
+                || (mx.hin(p.x) - mx.hin(spitze.x)).abs() > UMKEHR_NAEHE * breite
+            {
+                continue;
+            }
+            let (Some(&y1), Some(&y2)) = (spitze.werte.get(nr), p.werte.get(j)) else {
+                continue;
+            };
+            let y = 0.5 * (y1 + y2);
+            if !my.gilt(y) {
+                continue;
+            }
+            let einheit = |n: &GroesseName| {
+                haupt
+                    .verzeichnis
+                    .groesse(n)
+                    .map_or(String::new(), |g| g.einheit.clone())
+            };
+            let wert = crate::format::mit_einheit(y, &einheit(gesucht), 3);
+            let bei = crate::format::mit_einheit(spitze.x, &einheit(&haupt.ueber), 3);
+            let achse = haupt.ueber.als_str();
+            let (px, py) = (lx.px(spitze.x), ly.px(y));
+            if (LINKS - 0.5..=rahmen.rechts() + 0.5).contains(&px)
+                && !aus.iter().any(|u: &Umkehr| (u.px.0 - px).abs() < 1.0)
+            {
+                aus.push(Umkehr {
+                    px: (px, py),
+                    text: t!(
+                        format!("Umkehrpunkt bei {achse} = {bei}"),
+                        format!("turning point at {achse} = {bei}")
+                    ),
+                    titel: t!(
+                        format!("Umkehrpunkt bei {} = {bei}: {} = {wert}. Beide Lösungen laufen hier zusammen, dahinter ist nichts lösbar.", haupt.ueber, gesucht),
+                        format!("Turning point at {} = {bei}: {} = {wert}. Both solutions meet here, beyond it nothing is solvable.", haupt.ueber, gesucht)
+                    ),
+                    oben,
+                });
+            }
+        }
+    }
+    aus
 }
 
 /// Zusätzliche x-Werte für die Achse: Endet eine Seite vorzeitig, ihr Spiegelbild der
@@ -627,6 +835,7 @@ fn leerhinweise(
     lx: Achse,
     werte: &[(f64, f64)],
     r: Rahmen,
+    umkehr: &[Umkehr],
 ) -> Vec<Leerhinweis> {
     let (Some(erster), Some(letzter)) = (werte.first(), werte.last()) else {
         return Vec::new();
@@ -643,7 +852,16 @@ fn leerhinweise(
     ]
     .into_iter()
     .filter_map(|(ende, a, b, oben)| {
-        let grund = ende_kurz(v, ende)?;
+        let nach_umkehr = umkehr.iter().any(|u| u.oben == oben);
+        let grund = if nach_umkehr {
+            t!(
+                "Jenseits des Umkehrpunkts keine Lösung",
+                "No solution beyond the turning point"
+            )
+            .to_owned()
+        } else {
+            ende_kurz(v, ende)?
+        };
         let breite = b - a;
         if breite < LEER_MIN {
             return None;
@@ -660,7 +878,11 @@ fn leerhinweise(
             x: f64::midpoint(a, b),
             y: mitte_y - 0.5 * hoehe + 11.0,
             zeilen,
-            titel: ende_text(v, ende, oben).unwrap_or(grund),
+            titel: if nach_umkehr {
+                grund.clone()
+            } else {
+                ende_text(v, ende, oben).unwrap_or(grund)
+            },
         })
     })
     .collect()
@@ -1033,6 +1255,42 @@ pub(in crate::fragen) mod tests {
             fallwechsel: Vec::new(),
             verzeichnis,
         }
+    }
+
+    /// Zwei Äste, die am oberen Ende zusammenlaufen: gestrichelter Nebenast und eine Marke
+    /// "Umkehrpunkt" mit dem Wert; auf dem Fadenkreuz stehen beide Kurven.
+    #[test]
+    fn zweiter_ast_und_umkehrpunkt() {
+        let ende = || VerlaufEnde::AstEndet {
+            stelle: Stelle::Faktor(2.1),
+            erreicht: Stelle::Faktor(2.0),
+            am_rand: Vec::new(),
+        };
+        let mut haupt = beispiel();
+        haupt.ende_oben = ende();
+        let mut neben = haupt.clone();
+        for p in &mut neben.punkte {
+            p.werte = vec![32.0 - p.x * p.x];
+        }
+        let r = Rahmen {
+            breite: 600.0,
+            hoehe: 140.0,
+            x_beschriftet: true,
+        };
+        let beiwerk = Beiwerk {
+            aeste: vec![("Lösung 2".to_owned(), &neben)],
+            ..Beiwerk::default()
+        };
+        let b = streifenbild(&haupt, 0, r, true, &beiwerk).unwrap();
+        assert_eq!(b.aeste.len(), 1);
+        assert!(!b.aeste[0].stuecke.is_empty());
+        assert_eq!(b.umkehr.len(), 1, "{:?}", b.umkehr);
+        assert!(b.umkehr[0].text.contains("x = 4"), "{}", b.umkehr[0].text);
+        assert!(b.umkehr[0].titel.contains("16"), "{}", b.umkehr[0].titel);
+        assert_eq!(b.lage.aeste.len(), 1);
+        // Ohne Nebenast keine Marke.
+        let ohne = streifenbild(&haupt, 0, r, true, &Beiwerk::default()).unwrap();
+        assert!(ohne.aeste.is_empty() && ohne.umkehr.is_empty());
     }
 
     #[test]

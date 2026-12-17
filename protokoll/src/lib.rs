@@ -163,10 +163,10 @@ pub use varianten::{
     Variantenergebnis, Variantennachweis, Variantenumfang, Variantenzeile,
 };
 pub use verlauf::{
-    AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,
-    Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde,
-    VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL, Wahlpunkt, Wahlstand, WahlverlaufAnfrage,
-    WahlverlaufAntwort,
+    AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, NebenastAnfrage, Spanne,
+    Stelle, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort,
+    VerlaufEnde, VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL, Wahlpunkt, Wahlstand,
+    WahlverlaufAnfrage, WahlverlaufAntwort,
 };
 pub use weitere::{
     Einheitswert, Erreichbarkeit, Groessenwert, Nebenloesung, TeilNebenloesungen, Vollstaendigkeit,

@@ -97,3 +97,62 @@ fn die_antwort_auf_die_frage_nennt_das_erreichbare() {
         "{text}"
     );
 }
+
+fn x_am_ende(a: &protokoll::VerlaufAntwort) -> Option<(f64, f64)> {
+    let p = a.punkte.last()?;
+    Some((p.x, *p.werte.first()?))
+}
+
+/// Rechteck über A: Haupt- und Nebenast laufen bei A = 25 m² bei x = 5 m zusammen; mit der
+/// Belegung der Nebenlösung als Start sind die Äste vertauscht.
+#[test]
+fn rechteck_zeigt_beide_aeste_bis_zum_umkehrpunkt() {
+    let b = bestand(RECHTECK);
+    let fr = frage(&[("A", "16[m^2]")], &["x"]);
+    let weitere = b
+        .weitere_loesungen(
+            &WeitereLoesungenAnfrage {
+                frage: fr.clone(),
+                laeufe: None,
+            },
+            &|| false,
+        )
+        .unwrap();
+    let neben = &weitere.teile[0].nebenloesungen[0];
+    let haupt_x = weitere.teile[0].jetzt[0].wert;
+    let neben_x = neben.belegung[0].wert;
+    assert!((haupt_x - neben_x).abs() > 1.0);
+
+    let anfrage = protokoll::VerlaufAnfrage {
+        frage: fr,
+        ueber: GroesseName::neu("A"),
+        spanne: None,
+    };
+    let haupt = b.verlauf(&anfrage).unwrap();
+    let ast = b
+        .verlauf_auf_ast(&protokoll::NebenastAnfrage {
+            verlauf: anfrage.clone(),
+            belegung: neben.belegung.clone(),
+        })
+        .unwrap();
+    // Beide enden am Umkehrpunkt A ~ 25 bei x ~ 5.
+    for v in [&haupt, &ast] {
+        let (a_ende, x_ende) = x_am_ende(v).unwrap();
+        assert!((a_ende - 25.0).abs() < 0.5, "{a_ende}");
+        assert!((x_ende - 5.0).abs() < 0.5, "{x_ende}");
+    }
+    // Am Ort liegen die Äste auf verschiedenen Seiten von x = 5.
+    let am_ort = |v: &protokoll::VerlaufAntwort| v.punkte[v.ort].werte[0];
+    assert!((am_ort(&haupt) - haupt_x).abs() < 1e-6);
+    assert!((am_ort(&ast) - neben_x).abs() < 1e-6);
+
+    // Ein Start, der den Ast nicht trifft, wird abgelehnt statt still zu wechseln.
+    let falsch = b.verlauf_auf_ast(&protokoll::NebenastAnfrage {
+        verlauf: anfrage,
+        belegung: vec![protokoll::Groessenwert {
+            groesse: GroesseName::neu("z"),
+            wert: 1.0,
+        }],
+    });
+    assert!(falsch.is_err());
+}
