@@ -864,3 +864,11 @@ fn nachweisname_behaelt_seinen_leerraum() {
     let text = "quantity a [1] \"a\"\nquantity b [1] \"b\"\nblock Nachweis Beulen: a <= b\nquestion F\n    known a = 1[1]\n    checks Nachweis  Beulen\nend\n";
     pruefe(text).unwrap();
 }
+
+/// Fund (Lauf mit erweitertem Vergleich): Im Symbol wurde `1e-100` beim Formatieren zu `0`.
+#[test]
+fn kleine_zahl_im_symbol_bleibt() {
+    let text =
+        "component A\n    quantity T [K] \"a\"\n\n    {symbol: [line(1e-100, 0, 5, 0)]}\nend\n";
+    pruefe(text).unwrap();
+}

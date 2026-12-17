@@ -161,8 +161,9 @@ pub(super) fn trenne(text: &str) -> Option<Getrennt> {
 fn zahl(z: f64) -> String {
     #[expect(clippy::cast_possible_truncation, reason = "nur wenn ganz")]
     let i = z as i64;
-    #[expect(clippy::cast_precision_loss, reason = "Vergleich")]
-    if (i as f64 - z).abs() < f64::EPSILON && z.abs() < 1e15 {
+    // Genau gleich: `1e-100` ist keine ganze Zahl, auch wenn es näher an 0 liegt als EPSILON.
+    #[expect(clippy::cast_precision_loss, clippy::float_cmp, reason = "Vergleich")]
+    if i as f64 == z && z.abs() < 1e15 {
         i.to_string()
     } else {
         z.to_string()
