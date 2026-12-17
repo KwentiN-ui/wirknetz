@@ -94,6 +94,8 @@ proptest! {
         prop_assert_eq!(ist, soll(i128::from(z), i128::from(n)), "neu({}, {})", z, n);
         if let Some((zz, nn)) = ist {
             prop_assert!(nn > 0);
+            // Wertgleich ohne ggT: zz/nn = z/n, also zz*n = z*nn.
+            prop_assert_eq!(i128::from(zz) * i128::from(n), i128::from(z) * i128::from(nn));
             prop_assert!(zz == 0 && nn == 1 || zz != 0 && ggt128(i128::from(zz), i128::from(nn)) == 1);
         }
     }

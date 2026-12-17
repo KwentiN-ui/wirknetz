@@ -45,6 +45,8 @@ use crate::zusatz::{Blockkennung, Blockname};
 
 mod feldloeser;
 mod treppe;
+#[cfg(test)]
+mod vergleich_formeln;
 
 pub use feldloeser::{
     Einflussgrund, Feldkurve, KNAPPER_BUCKEL, Kennort, Knappesextrem, Nachweisableitung,

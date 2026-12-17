@@ -486,7 +486,13 @@ impl<E: Ebene> Ausdruck<E> {
                 innen,
                 faktor,
                 versatz,
-            } => faktor * innen.wert(belegung)? + versatz,
+            } => {
+                let w = faktor * innen.wert(belegung)?;
+                // Ohne Versatz nichts addieren: `-0.0 + 0.0` wäre `+0.0` und kehrte das
+                // Vorzeichen eines unendlichen Kehrwerts um; das Programm in `rechnen`
+                // addiert auch nichts.
+                if *versatz == 0.0 { w } else { w + versatz }
+            }
             // Ein Teil über Verläufe hat ohne gelösten Verlauf keinen Wert.
             Feld(_) => return None,
         })
