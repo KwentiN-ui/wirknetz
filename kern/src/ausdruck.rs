@@ -524,12 +524,20 @@ impl Ausdruck {
             }
             Pot(a, b) => {
                 let da = a.ableitung(nach);
-                if let Zahl(n) = **b {
-                    // (a^n)' = n * a^(n-1) * a'
-                    mul(mul(Zahl(n), pot((**a).clone(), Zahl(n - 1.0))), da)
+                let db = b.ableitung(nach);
+                if matches!(db, Zahl(d) if ist(d, 0.0)) {
+                    // Der Exponent hängt nicht von `nach` ab (eine Zahl oder eine andere
+                    // Größe): (a^b)' = b * a^(b-1) * a'. Das ist an a = 0 endlich (b >= 1)
+                    // und teilt nicht durch a.
+                    mul(
+                        mul(
+                            (**b).clone(),
+                            pot((**a).clone(), sub((**b).clone(), Zahl(1.0))),
+                        ),
+                        da,
+                    )
                 } else {
                     // (a^b)' = a^b * (b' * ln a + b * a'/a)
-                    let db = b.ableitung(nach);
                     let innen = add(
                         mul(db, Fkt(Funktion::Ln, a.clone())),
                         mul((**b).clone(), div(da, (**a).clone())),
@@ -2118,6 +2126,22 @@ mod tests {
     fn ableitung_vereinfacht_konstanten() {
         assert_eq!(lies_test("3*y").ableitung(id(0)), Zahl(0.0));
         assert_eq!(lies_test("x + 1").ableitung(id(0)), Zahl(1.0));
+    }
+
+    /// Potenz mit einem Exponenten, der keine Zahl ist, aber nicht von der Ableitungsgröße
+    /// abhängt: Potenzregel `y * x^(y-1)`, auch an `x = 0` endlich (nicht `0 * 1/0`).
+    #[test]
+    fn ableitung_potenz_mit_exponent_als_groesse() {
+        let d = lies_test("x^y").ableitung(id(0));
+        assert_eq!(wert(&d, &[0.0, 2.0]), 0.0);
+        assert_eq!(wert(&d, &[-2.0, 3.0]), 12.0);
+        assert_eq!(wert(&d, &[3.0, 2.0]), 6.0);
+        // Nach dem Exponenten selbst gilt weiter `x^y * ln(x)`.
+        let dy = lies_test("x^y").ableitung(id(1));
+        assert!((wert(&dy, &[2.0, 3.0]) - 8.0 * 2f64.ln()).abs() < 1e-14);
+        // Hängt der Exponent von der Größe ab, bleibt die allgemeine Regel.
+        let dxx = lies_test("x^x").ableitung(id(0));
+        assert!((wert(&dxx, &[2.0]) - 4.0 * (2f64.ln() + 1.0)).abs() < 1e-14);
     }
 
     #[test]
