@@ -5354,6 +5354,9 @@ dependencies = [
 [[package]]
 name = "wirknetz-einheit"
 version = "0.2.1"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "wirknetz-kern"
