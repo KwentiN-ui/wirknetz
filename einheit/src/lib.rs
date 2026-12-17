@@ -850,7 +850,6 @@ impl Leser {
 // Prüfen und Umrechnen von Formeln
 // ---------------------------------------------------------------------------------------
 
-/// Längster Ausschnitt einer Formel in einer Meldung.
 #[cfg(test)]
 mod eigenschaften;
 
