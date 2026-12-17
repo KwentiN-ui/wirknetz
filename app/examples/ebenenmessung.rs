@@ -32,7 +32,7 @@ fn main() {
     };
     // Dieselbe Webview wie die App (Wayland nativ, NVIDIA ohne DMA-BUF), damit die Messung
     // auf dem eigenen Rechner zeigt, was die App erlebt.
-    if let Some(code) = app::neu_ohne_dmabuf() {
+    if let Some(code) = app::neu_starten() {
         std::process::exit(code);
     }
     let umgebung = [
