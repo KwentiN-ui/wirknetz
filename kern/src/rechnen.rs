@@ -47,12 +47,17 @@ mod feldloeser;
 mod treppe;
 #[cfg(test)]
 mod vergleich_formeln;
+mod weitere;
 
 pub use feldloeser::{
     Einflussgrund, Feldkurve, KNAPPER_BUCKEL, Kennort, Knappesextrem, Nachweisableitung,
     Verlaufsableitung,
 };
 use treppe::Treppe;
+pub use weitere::{
+    Auskunft, Fallnennung, GRENZE_NEBENLOESUNGEN, Nebenloesung, Suchgrenze, TeilNebenloesungen,
+    Unvollstaendig,
+};
 
 /// Höchstzahl der Newton-Schritte je Teil.
 const HOECHSTE_SCHRITTE: usize = 200;
@@ -2201,6 +2206,27 @@ impl<'f, 'm> Ort<'f, 'm> {
         None
     }
 
+    /// Die übersetzten Zeilen je Teil; leer für Teile mit Verläufen.
+    fn zeilen_der_teile(
+        &self,
+        rechnung: Option<&std::sync::Arc<feldloeser::Feldrechnung>>,
+    ) -> Result<Vec<Vec<Zeile>>, RechenFehler> {
+        let frage = self.frage;
+        let mut zeilen: Vec<Vec<Zeile>> = Vec::with_capacity(frage.teile().len());
+        for (nr, teil) in frage.teile().iter().enumerate() {
+            if rechnung.is_some_and(|r| r.hat_teil(nr)) {
+                zeilen.push(Vec::new());
+                continue;
+            }
+            zeilen.push(
+                teil.bloecke()
+                    .map(|b| self.zeile(b))
+                    .collect::<Result<_, _>>()?,
+            );
+        }
+        Ok(zeilen)
+    }
+
     fn loese_innen(mut self) -> Result<Loesung<'f, 'm>, RechenFehler> {
         LOESUNGEN.with(|zahl| zahl.set(zahl.get().saturating_add(1)));
         let frage = self.frage;
@@ -2213,19 +2239,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 &|a| self.wahl(a),
             )?))
         };
-        let mit_feld = |nr: usize| rechnung.as_ref().is_some_and(|r| r.hat_teil(nr));
-        let mut zeilen: Vec<Vec<Zeile>> = Vec::with_capacity(frage.teile().len());
-        for (nr, teil) in frage.teile().iter().enumerate() {
-            if mit_feld(nr) {
-                zeilen.push(Vec::new());
-                continue;
-            }
-            zeilen.push(
-                teil.bloecke()
-                    .map(|b| self.zeile(b))
-                    .collect::<Result<_, _>>()?,
-            );
-        }
+        let zeilen = self.zeilen_der_teile(rechnung.as_ref())?;
         let lage0 = self.lage_zeichen();
         let werte0 = self.werte.clone();
         let direkt = self
