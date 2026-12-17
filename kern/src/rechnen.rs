@@ -703,7 +703,13 @@ impl fmt::Display for RechenFehler {
                 erreichbar,
             } => {
                 if let Some(erreichbar) = erreichbar {
-                    write!(f, "{erreichbar}; ")?;
+                    // Ist das Erreichbare bekannt, hilft weder ein Bereich noch ein Startwert.
+                    let kurz = if bloecke.len() > 3 {
+                        format!("{}, …", namen(bloecke.get(..3).unwrap_or(bloecke)))
+                    } else {
+                        namen(bloecke)
+                    };
+                    return write!(f, "{erreichbar} (in: {kurz})");
                 }
                 schreibe_keine_loesung(
                     f,

@@ -10,7 +10,7 @@ use super::{
     Blockkennung, Blockname, GroesseId, Loesung, Mass, Ort, RechenFehler, Segmentwahl, Seiten,
     Teil, Teilart, Zeile,
 };
-use crate::bestes::mehrstart::einheitsraster;
+use crate::bestes::mehrstart::einheitsraster_dicht;
 
 /// Höchstzahl der Nebenlösungen, die die Auskunft je Teil aufzählt.
 pub const GRENZE_NEBENLOESUNGEN: usize = 8;
@@ -232,7 +232,7 @@ impl Loesung<'_, '_> {
             // Das Raster.
             let mut funde: Vec<Fund> = Vec::new();
             let mut mehr = false;
-            for punkt in einheitsraster(achsen.len()) {
+            for punkt in einheitsraster_dicht(achsen.len()) {
                 if abbruch() {
                     auskunft.abgebrochen = true;
                     break;
@@ -242,11 +242,14 @@ impl Loesung<'_, '_> {
                     break;
                 }
                 auskunft.laeufe += 1;
-                let start: Vec<f64> = achsen
+                let Some(start) = achsen
                     .iter()
                     .zip(&punkt)
-                    .map(|(&(mass, u0, u1), t)| mass.x(u0 + t * (u1 - u0)))
-                    .collect();
+                    .map(|(achse, &t)| achse.x(t))
+                    .collect::<Option<Vec<f64>>>()
+                else {
+                    continue;
+                };
                 setze(&mut ort, &start);
                 if ort
                     .newton_art(teil, &Teilart::Gewoehnlich(zeilen_teil))
@@ -264,12 +267,9 @@ impl Loesung<'_, '_> {
                 let wahl = wahl_der_zeilen(zeilen_teil, &ort.werte, &mut stapel);
                 let verschieden = |a: &[f64], a_wahl: &[Option<usize>]| {
                     a_wahl != wahl.as_slice()
-                        || a.iter()
-                            .zip(&werte)
-                            .zip(&achsen)
-                            .any(|((x, y), (mass, ..))| {
-                                (mass.u(*x) - mass.u(*y)).abs() > GLEICH_ORT
-                            })
+                        || a.iter().zip(&werte).zip(&achsen).any(|((x, y), achse)| {
+                            (achse.mass.u(*x) - achse.mass.u(*y)).abs() > GLEICH_ORT
+                        })
                 };
                 if !verschieden(&haupt, &haupt_wahl)
                     || funde.iter().any(|f| !verschieden(&f.werte, &f.wahl))
@@ -364,47 +364,86 @@ impl Loesung<'_, '_> {
     }
 }
 
+/// Wie eine Unbekannte abgesucht wird.
+#[derive(Debug, Clone, Copy)]
+struct Achse {
+    mass: Mass,
+    art: Achsenart,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Achsenart {
+    /// Beide Grenzen endlich (in `u`): gleichmäßig im Maß.
+    Geschlossen { u0: f64, u1: f64 },
+    /// Positive Größe von 0 bis `hoch`: die eine Hälfte der Punkte gleichmäßig in `x`, die
+    /// andere gleichmäßig in `ln x` von `tief` bis `hoch`.
+    VonNull { hoch: f64, tief: f64 },
+    /// Eine Seite offen: Streuung um die Lösung `u0` in `u` (logarithmisch ±3 Dekaden, mit
+    /// Vorzeichen als Faktor wie bei den weiteren Anläufen), Punkte außerhalb der Grenzen
+    /// entfallen.
+    Offen { u0: f64, unten: f64, oben: f64 },
+}
+
+impl Achse {
+    /// Der Wert der Unbekannten zum Rasterpunkt `t` in `(0, 1)`; `None`, wenn er außerhalb
+    /// der Grenzen läge.
+    fn x(&self, t: f64) -> Option<f64> {
+        let mass = self.mass;
+        match self.art {
+            Achsenart::Geschlossen { u0, u1 } => Some(mass.x(u0 + t * (u1 - u0))),
+            Achsenart::VonNull { hoch, tief } => Some(if t < 0.5 {
+                hoch * 2.0 * t
+            } else {
+                let t = 2.0 * t - 1.0;
+                (tief.ln() + t * (hoch.ln() - tief.ln())).exp()
+            }),
+            Achsenart::Offen { u0, unten, oben } => {
+                let s = (2.0 * t - 1.0) * DEKADEN_OHNE_BEREICH * std::f64::consts::LN_10;
+                let schritt = match mass {
+                    Mass::Log => s,
+                    Mass::Linear { .. } => s.signum() * s.abs().exp_m1(),
+                };
+                let u = u0 + schritt;
+                (u >= unten && u <= oben).then(|| mass.x(u))
+            }
+        }
+    }
+}
+
 impl Ort<'_, '_> {
-    /// Das Raster eines Teils: je Unbekannte Maß und Grenzen in `u`. Eine Unbekannte ohne
-    /// beidseitigen Bereich reicht ±3 Dekaden um ihren jetzigen Wert (in den vorhandenen
-    /// Grenzen); sie steht in der zweiten Liste.
-    #[expect(
-        clippy::type_complexity,
-        reason = "Achsen und Namen in einem Durchgang"
-    )]
+    /// Das Raster eines Teils: je Unbekannte, wie sie abgesucht wird. Die zweite Liste nennt
+    /// die Unbekannten, denen in `x` eine Grenze fehlt (`0..`, `..50`, kein Bereich); das
+    /// Raster reicht dort nur ±3 Dekaden um die Lösung. Ein Bereich `0..10` ist beidseitig.
     fn achsen(
         &self,
         teil: &Teil,
         unbekannt: &[usize],
-    ) -> Result<(Vec<(Mass, f64, f64)>, Vec<GroesseId>), RechenFehler> {
+    ) -> Result<(Vec<Achse>, Vec<GroesseId>), RechenFehler> {
         let mut achsen = Vec::with_capacity(unbekannt.len());
         let mut ohne = Vec::new();
         for (g, &i) in teil.groessen().zip(unbekannt) {
             let mass = *self.masse.get(i).ok_or(RechenFehler::intern())?;
             let x = *self.werte.get(i).ok_or(RechenFehler::intern())?;
             let grenzen = self.grenzen.get(i).copied().ok_or(RechenFehler::intern())?;
-            match grenzen {
-                Some((unten, oben)) if unten.is_finite() && oben.is_finite() => {
-                    achsen.push((mass, unten, oben));
+            let (unten, oben) = grenzen.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+            let art = if unten.is_finite() && oben.is_finite() {
+                Achsenart::Geschlossen {
+                    u0: unten,
+                    u1: oben,
                 }
-                _ => {
-                    let weite = match mass {
-                        Mass::Log => DEKADEN_OHNE_BEREICH * std::f64::consts::LN_10,
-                        // Wie bei den weiteren Anläufen: ±3 Dekaden sind ±999 Maßbreiten.
-                        Mass::Linear { .. } => {
-                            (DEKADEN_OHNE_BEREICH * std::f64::consts::LN_10).exp_m1()
-                        }
-                    };
-                    let u = mass.u(x);
-                    let (mut von, mut bis) = (u - weite, u + weite);
-                    if let Some((unten, oben)) = grenzen {
-                        von = von.max(unten);
-                        bis = bis.min(oben);
-                    }
-                    achsen.push((mass, von, bis));
-                    ohne.push(g);
+            } else if mass == Mass::Log && oben.is_finite() && unten == f64::NEG_INFINITY {
+                let hoch = mass.x(oben);
+                let tief = (x * 1e-3).min(hoch * 1e-3);
+                Achsenart::VonNull { hoch, tief }
+            } else {
+                ohne.push(g);
+                Achsenart::Offen {
+                    u0: mass.u(x),
+                    unten,
+                    oben,
                 }
-            }
+            };
+            achsen.push(Achse { mass, art });
         }
         Ok((achsen, ohne))
     }

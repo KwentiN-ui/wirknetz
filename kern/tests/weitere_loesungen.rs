@@ -3,6 +3,7 @@
 #![expect(
     clippy::unwrap_used,
     clippy::many_single_char_names,
+    clippy::indexing_slicing,
     reason = "Tests: Abbruch bei verletzter Annahme; Formelzeichen wie im Modell"
 )]
 use wirknetz_kern::{
@@ -273,14 +274,17 @@ fn meldung_nennt_das_erreichbare() {
         panic!("Erreichbares erwartet");
     };
     assert_eq!(e.groesse, "A");
-    assert!((e.erreichbar - 25.0).abs() < 0.01, "{e:?}");
+    assert!(e.erreichbar <= 25.0 && e.erreichbar > 24.9, "{e:?}");
     assert!((e.bei[0].1 - 5.0).abs() < 0.2, "{e:?}");
     let text = e.to_string();
     assert!(
         text.contains("A = 25.1[m^2] ist nicht erreichbar"),
         "{text}"
     );
-    assert!(text.contains("bis etwa 25"), "{text}");
+    assert!(
+        text.contains("bis etwa 24.9") || text.contains("bis etwa 25"),
+        "{text}"
+    );
     assert!(text.contains("(bei x = "), "{text}");
 }
 
@@ -303,5 +307,155 @@ fn meldung_ohne_hilfreiche_ruecknahme_bleibt_wie_heute() {
             }
         ),
         "{f}"
+    );
+}
+
+/// Alle weiteren Lösungen der ersten Unbekannten, sortiert.
+fn weitere(text: &str, bekannt: &[(&str, f64)], gesucht: &str, start: f64) -> (Vec<f64>, Auskunft) {
+    let (a, _) = kurz(text, bekannt, &[gesucht], &[(gesucht, start)]);
+    let mut w: Vec<f64> = a
+        .teile
+        .iter()
+        .flat_map(|t| t.nebenloesungen.iter().map(|n| n.belegung[0].1))
+        .collect();
+    w.sort_by(f64::total_cmp);
+    (w, a)
+}
+
+fn nahe(ist: &[f64], soll: &[f64]) {
+    assert_eq!(ist.len(), soll.len(), "{ist:?} gegen {soll:?}");
+    for (a, b) in ist.iter().zip(soll) {
+        assert!(
+            (a - b).abs() < 1e-5 * b.abs().max(1.0),
+            "{ist:?} gegen {soll:?}"
+        );
+    }
+}
+
+#[test]
+fn bereich_von_null_bis_zehn_findet_die_obere_haelfte() {
+    let text = "quantity x [m] 0..10\nquantity A [m^2] 0..\nblock F: A = x*(10[m] - x)\n";
+    let (w, a) = weitere(text, &[("A", 16.0)], "x", 1.0);
+    nahe(&w, &[8.0]);
+    assert!(a.ohne_bereich.is_empty(), "0..10 ist beidseitig: {a:?}");
+}
+
+#[test]
+fn kubik_in_drei_schreibweisen() {
+    for bereich in ["0.1..10", "", "0.."] {
+        let text = format!(
+            "quantity x [1] {bereich}\nquantity c [1]\nblock K: c = x^3 - 6*x^2 + 11*x - 6\n"
+        );
+        let (w, _) = weitere(&text, &[("c", 0.0)], "x", 1.0);
+        // Die gefundene Lösung ist die zu Start 1; die anderen beiden sind die Nebenlösungen.
+        nahe(&w, &[2.0, 3.0]);
+    }
+}
+
+#[test]
+fn sinus_mit_bereich_findet_alle_anderen() {
+    let text = "quantity phi [rad] 0..20\nquantity h [1]\nblock S: h = sin(phi)\n";
+    let (w, a) = weitere(text, &[("h", 0.5)], "phi", 9.0);
+    assert!(a.ohne_bereich.is_empty());
+    let soll: Vec<f64> = (0..4)
+        .flat_map(|k| {
+            let k = f64::from(k) * std::f64::consts::TAU;
+            [0.5f64.asin() + k, std::f64::consts::PI - 0.5f64.asin() + k]
+        })
+        .filter(|x| *x <= 20.0)
+        .collect();
+    // 9.0 liegt bei 8.8 (0.5236 + 2*2pi... ) in der Nähe einer Lösung: die gefundene fehlt.
+    assert_eq!(w.len(), soll.len() - 1, "{w:?} gegen {soll:?}");
+}
+
+#[test]
+fn kreis_und_gerade_nennen_das_erreichbare_trotz_singulaerem_start() {
+    use wirknetz_kern::RechenFehler;
+    let text = "quantity x [1]\nquantity y [1]\nquantity s [1]\n\
+block K: x^2 + y^2 = 25\nblock G: x + y = s\n";
+    let RechenFehler::KeineLoesung {
+        erreichbar: Some(e),
+        ..
+    } = fehler(text, &[("s", 7.2)], &["x", "y"])
+    else {
+        panic!("Erreichbares erwartet");
+    };
+    // Bis 5*sqrt(2) = 7,0711: Der genannte Wert liegt auf der lösbaren Seite.
+    assert!(e.erreichbar <= 7.0711 && e.erreichbar > 7.0, "{e:?}");
+}
+
+#[test]
+fn meldung_nennt_nur_gesuchte_und_keinen_rat_zu_bereich() {
+    use wirknetz_kern::RechenFehler;
+    let f = fehler(RECHTECK, &[("A", 25.1)], &["x"]);
+    let RechenFehler::KeineLoesung {
+        erreichbar: Some(e),
+        ..
+    } = &f
+    else {
+        panic!("Erreichbares erwartet");
+    };
+    // Die lösbare Seite: darunter, abgerundet.
+    assert!(e.erreichbar <= 25.0, "{e:?}");
+    let text = f.to_string();
+    assert!(
+        !text.contains("Startwert") && !text.contains("Bereich"),
+        "{text}"
+    );
+    assert!(text.ends_with("(in: Flaeche)"), "{text}");
+}
+
+#[test]
+#[ignore = "Messung für den PR-Text"]
+fn messung_der_erklaerten_meldung() {
+    use std::time::Instant;
+    let text = include_str!("../../modelle/wellennachweis.wn");
+    for sicherheit in [3, 30] {
+        let text = text.replace("S_D = 4", &format!("S_D = {sicherheit}"));
+        let modell = lies_modell(&text).unwrap();
+        let f = modell
+            .fragen()
+            .iter()
+            .find(|f| f.name() == "Ausrundung")
+            .unwrap();
+        let s = f.stellung().unwrap();
+        let frage = Struktur::neu(&modell).pruefe(s.frage()).unwrap();
+        let t = Instant::now();
+        let a = Ort::neu(&frage, s.belegung())
+            .unwrap()
+            .loese()
+            .err()
+            .unwrap();
+        let t_loese = t.elapsed();
+        let t = Instant::now();
+        let b = Ort::neu(&frage, s.belegung())
+            .unwrap()
+            .loese_erklaert()
+            .err()
+            .unwrap();
+        println!(
+            "S_D = {sicherheit}: loese {t_loese:?}, erklaert {:?}\n  {b}",
+            t.elapsed()
+        );
+        drop(a);
+    }
+    let modell = lies_modell(RECHTECK).unwrap();
+    let frage = Struktur::neu(&modell)
+        .pruefe(&Frage::aus_namen(&modell, &["A"], &["x"]).unwrap())
+        .unwrap();
+    let mut b = Belegung::neu();
+    b.setze(modell.groesse_id("A").unwrap(), 25.1);
+    let t = Instant::now();
+    let _ = Ort::neu(&frage, &b).unwrap().loese().err();
+    let t_loese = t.elapsed();
+    let t = Instant::now();
+    let m = Ort::neu(&frage, &b)
+        .unwrap()
+        .loese_erklaert()
+        .err()
+        .unwrap();
+    println!(
+        "Rechteck: loese {t_loese:?}, erklaert {:?}\n  {m}",
+        t.elapsed()
     );
 }
