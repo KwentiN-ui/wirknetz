@@ -77,6 +77,9 @@ pub struct Verlaufszustand {
     /// Die Verläufe auf den Ästen anderer Lösungen (gestrichelt), im Hintergrund nachgeladen,
     /// wenn die Suche am Ort weitere Lösungen fand.
     pub aeste: Rechnung<Option<Vec<(String, VerlaufAntwort)>>>,
+    /// Die letzten Äste, die gerechnet waren: blass stehen sie, bis neue da sind (beim Ziehen
+    /// am Schieber), und werden erst geleert, wenn die Suche nichts mehr findet.
+    pub aeste_gut: Signal<Vec<(String, VerlaufAntwort)>>,
     /// Der letzte gültige Verlauf; scheitert ein neuer, bleibt er blass stehen.
     pub gut: Signal<Option<VerlaufAntwort>>,
     /// Der Verlauf beim Beginn der letzten Geste am Schieber, blass hinter dem neuen.
@@ -113,6 +116,7 @@ impl Verlaufszustand {
         Self {
             rechnung: Rechnung::neu(),
             aeste: Rechnung::neu(),
+            aeste_gut: Signal::new(Vec::new()),
             gut: Signal::new(None),
             blass: Signal::new(None),
             linear: Signal::new(false),
@@ -269,6 +273,26 @@ pub fn VerlaufUnten() -> Element {
         daten::schlauch,
         z.schlauch,
     );
+    // Gerechnete Äste merken; leeren, wenn die Suche ruht und keine Nebenlösung mehr kennt.
+    use_effect(move || {
+        let mut gut = z.aeste_gut;
+        if let Abfrage::Da(Some(v)) = &*z.aeste.ergebnis.read() {
+            gut.set(v.clone());
+        }
+    });
+    use_effect(move || {
+        let mut gut = z.aeste_gut;
+        let ruht = (fz.weitere.stand)() == super::weitere::Suchstand::Ruht;
+        let keine = fz
+            .weitere
+            .letzte
+            .read()
+            .as_deref()
+            .is_none_or(|a| aeste_der_suche(a).is_empty());
+        if ruht && keine && !gut.peek().is_empty() {
+            gut.set(Vec::new());
+        }
+    });
     // Jeden gültigen Verlauf merken.
     use_effect(move || {
         let mut gut = z.gut;
@@ -485,9 +509,18 @@ fn Streifen() -> Element {
         _ => None,
     };
     let aeste_ergebnis = z.aeste.ergebnis.read();
-    let aeste: Vec<(String, &VerlaufAntwort)> = match &*aeste_ergebnis {
-        Abfrage::Da(Some(a)) => a.iter().map(|(n, a)| (n.clone(), a)).collect(),
-        _ => Vec::new(),
+    let aeste_gut = z.aeste_gut.read();
+    // Frisch nur, wenn die Suche ruht und der Ast zu dieser Frage gerechnet ist; sonst
+    // stehen die letzten Äste blass da.
+    let ruht = (fz.weitere.stand)() == super::weitere::Suchstand::Ruht;
+    let (aeste, aeste_blass): (Vec<(String, &VerlaufAntwort)>, bool) = match &*aeste_ergebnis {
+        Abfrage::Da(Some(a)) if ruht && !a.is_empty() => {
+            (a.iter().map(|(n, a)| (n.clone(), a)).collect(), false)
+        }
+        _ => (
+            aeste_gut.iter().map(|(n, a)| (n.clone(), a)).collect(),
+            true,
+        ),
     };
     let schlauch = z.schlauch.ergebnis.read();
     let schlauch: Option<&Schlauchantwort> = match (&*schlauch, (z.schlauch_an)()) {
@@ -529,6 +562,7 @@ fn Streifen() -> Element {
             let beiwerk = Beiwerk {
                 blass: blass.as_ref(),
                 aeste: aeste.clone(),
+                aeste_blass,
                 bereich,
                 schlauch: schlauch
                     .map(|s| {
@@ -998,7 +1032,7 @@ fn StreifenSvg(
                 }
                 for (j, a) in b.aeste.iter().enumerate() {
                     for (i, p) in a.stuecke.iter().enumerate() {
-                        polyline { key: "a{j}-{i}", class: "modell ast", points: "{p}" }
+                        polyline { key: "a{j}-{i}", class: if a.blass { "modell ast blass-ast" } else { "modell ast" }, points: "{p}" }
                     }
                 }
                 if !b.stufen.is_empty() {
@@ -1025,9 +1059,9 @@ fn StreifenSvg(
                     title { "{u.titel}" }
                     circle { cx: u.px.0, cy: u.px.1, r: 4 }
                     text {
-                        x: if u.links { u.px.0 - 8.0 } else { u.px.0 + 8.0 },
-                        y: u.px.1 + 18.0,
-                        text_anchor: if u.links { "end" } else { "start" },
+                        x: if u.oben { u.px.0 + 8.0 } else { u.px.0 - 8.0 },
+                        y: oben + 14.0,
+                        text_anchor: if u.oben { "start" } else { "end" },
                         "{u.text}"
                     }
                 }

@@ -491,6 +491,7 @@ svg.verlauf-svg .achse { stroke: var(--linie); }
 svg.verlauf-svg .null { stroke: var(--blass); stroke-dasharray: 2 3; }
 svg.verlauf-svg .modell { fill: none; stroke: var(--akzent); stroke-width: 2; }
 svg.verlauf-svg .modell.ast { stroke-width: 1.6; stroke-dasharray: 6 4; opacity: 0.6; }
+svg.verlauf-svg .modell.ast.blass-ast { opacity: 0.3; }
 svg.verlauf-svg .ast-ort circle { fill: var(--grund); stroke: var(--akzent); stroke-width: 1.5; opacity: 0.8; }
 svg.verlauf-svg .ast-ort text { fill: var(--akzent); }
 svg.verlauf-svg .umkehr circle { fill: var(--grund); stroke: var(--warnung); stroke-width: 2; }

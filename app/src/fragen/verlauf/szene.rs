@@ -356,6 +356,8 @@ pub struct Beiwerk<'a> {
     pub blass: Option<&'a VerlaufAntwort>,
     /// Die Verläufe auf den Ästen anderer Lösungen (Name, Verlauf), gestrichelt gezeichnet.
     pub aeste: Vec<(String, &'a VerlaufAntwort)>,
+    /// Die Äste sind die letzten gerechneten, nicht die zur jetzigen Frage (blass zeichnen).
+    pub aeste_blass: bool,
     /// Bereich der Frage über x: von, bis, schlechteste Stelle.
     pub bereich: Option<(f64, f64, Option<f64>)>,
     /// Schlauch der unsicheren Größen: je Stelle (x, kleinster, größter).
@@ -421,6 +423,8 @@ type Astkurve<'a> = (&'a str, &'a VerlaufAntwort, Vec<(f64, f64)>);
 pub struct Astbild {
     /// Name ("Lösung 2").
     pub name: String,
+    /// Blass: nicht zur jetzigen Frage gerechnet.
+    pub blass: bool,
     /// Die Kurve in Stücken (an Sprüngen unterbrochen).
     pub stuecke: Vec<String>,
     /// Pixel des Ortes dieses Astes (x, y), wenn er im Bild liegt.
@@ -436,9 +440,9 @@ pub struct Umkehr {
     pub text: String,
     /// Der Satz dazu.
     pub titel: String,
-    /// Ob der Umkehrpunkt am oberen Ende der Achse liegt (die Beschriftung steht dann links
-    /// des Punkts).
-    pub links: bool,
+    /// Ob der Umkehrpunkt am oberen Ende der Achse liegt (die Beschriftung steht dann rechts
+    /// des Punkts, in der leeren Fläche dahinter).
+    pub oben: bool,
 }
 
 /// Warum neben der Kurve keine Lösung steht: in der Mitte der leeren Fläche einer Seite,
@@ -598,9 +602,16 @@ pub fn streifenbild(
     staffeln(&mut marken, r.rechts());
 
     let schlauch = schlauch(&beiwerk.schlauch, lx, ly);
-    let aeste = astbilder(&ast_kurven, gesucht, (mx, my), px);
+    let aeste = astbilder(&ast_kurven, gesucht, (mx, my), px, beiwerk.aeste_blass);
     let umkehr = umkehrpunkte(v, k, &ast_kurven, (mx, my), (lx, ly), r);
     let leer = leerhinweise(v, lx, &werte, r, &umkehr);
+    // Am Umkehrpunkt sagt dessen Marke alles; die Marke "nicht lösbar" daneben entfällt.
+    marken.retain(|m| {
+        m.art != Markenart::Ende
+            || umkehr
+                .iter()
+                .all(|u| (m.x - u.px.0).abs() > UMKEHR_MARKE_NAEHE)
+    });
 
     Some(Streifenbild {
         rahmen: r,
@@ -652,6 +663,10 @@ pub fn streifenbild(
     })
 }
 
+/// Wie nah (in Pixeln) eine Marke "Ende der Seite" an einem Umkehrpunkt liegen muss, um
+/// durch dessen Marke ersetzt zu werden.
+const UMKEHR_MARKE_NAEHE: f64 = 14.0;
+
 /// Wie weit (in Anteilen der Breite der x-Achse) die Enden zweier Äste auseinanderliegen
 /// dürfen und noch derselbe Umkehrpunkt sind.
 const UMKEHR_NAEHE: f64 = 0.02;
@@ -662,6 +677,7 @@ fn astbilder(
     gesucht: &GroesseName,
     (mx, my): (Mass, Mass),
     px: impl Fn((f64, f64)) -> (f64, f64) + Copy,
+    blass: bool,
 ) -> Vec<Astbild> {
     aeste
         .iter()
@@ -669,6 +685,7 @@ fn astbilder(
             let j = ast.gesucht.iter().position(|h| h == gesucht);
             Astbild {
                 name: (*name).to_owned(),
+                blass,
                 stuecke: j
                     .map(|j| kurvenstuecke(ast, j, werte, px))
                     .unwrap_or_default()
@@ -758,18 +775,22 @@ fn umkehrpunkte(
             };
             let wert = crate::format::mit_einheit(y, &einheit(gesucht), 3);
             let bei = crate::format::mit_einheit(spitze.x, &einheit(&haupt.ueber), 3);
+            let achse = haupt.ueber.als_str();
             let (px, py) = (lx.px(spitze.x), ly.px(y));
             if (LINKS - 0.5..=rahmen.rechts() + 0.5).contains(&px)
                 && !aus.iter().any(|u: &Umkehr| (u.px.0 - px).abs() < 1.0)
             {
                 aus.push(Umkehr {
                     px: (px, py),
-                    text: t!(format!("Umkehrpunkt {wert}"), format!("turning point {wert}")).to_owned(),
+                    text: t!(
+                        format!("Umkehrpunkt bei {achse} = {bei}"),
+                        format!("turning point at {achse} = {bei}")
+                    ),
                     titel: t!(
                         format!("Umkehrpunkt bei {} = {bei}: {} = {wert}. Beide Lösungen laufen hier zusammen, dahinter ist nichts lösbar.", haupt.ueber, gesucht),
                         format!("Turning point at {} = {bei}: {} = {wert}. Both solutions meet here, beyond it nothing is solvable.", haupt.ueber, gesucht)
                     ),
-                    links: oben,
+                    oben,
                 });
             }
         }
@@ -831,7 +852,7 @@ fn leerhinweise(
     ]
     .into_iter()
     .filter_map(|(ende, a, b, oben)| {
-        let nach_umkehr = umkehr.iter().any(|u| u.links == oben);
+        let nach_umkehr = umkehr.iter().any(|u| u.oben == oben);
         let grund = if nach_umkehr {
             t!(
                 "Jenseits des Umkehrpunkts keine Lösung",
@@ -1264,7 +1285,8 @@ pub(in crate::fragen) mod tests {
         assert_eq!(b.aeste.len(), 1);
         assert!(!b.aeste[0].stuecke.is_empty());
         assert_eq!(b.umkehr.len(), 1, "{:?}", b.umkehr);
-        assert!(b.umkehr[0].text.contains("16"), "{}", b.umkehr[0].text);
+        assert!(b.umkehr[0].text.contains("x = 4"), "{}", b.umkehr[0].text);
+        assert!(b.umkehr[0].titel.contains("16"), "{}", b.umkehr[0].titel);
         assert_eq!(b.lage.aeste.len(), 1);
         // Ohne Nebenast keine Marke.
         let ohne = streifenbild(&haupt, 0, r, true, &Beiwerk::default()).unwrap();
