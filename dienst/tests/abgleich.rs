@@ -12,7 +12,7 @@ use protokoll::{
     ModellName, Rand, ReiheName, SpaltenRolle, Stand,
 };
 
-const FELD: &str = include_str!("../../modelle/messgeraet_feld.wn");
+const FELD: &str = include_str!("../../pruefung/modelle/messgeraet_feld.wn");
 const FEST: [(&str, &str); 5] = [
     ("L", "0.2"),
     ("c", "0.01"),

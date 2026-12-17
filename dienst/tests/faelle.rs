@@ -17,7 +17,7 @@ use protokoll::{
     Vergleichsart, VerlaufAnfrage,
 };
 
-const TABELLEN: &str = include_str!("../../modelle/getriebestufe_tabellen.wn");
+const TABELLEN: &str = include_str!("../../pruefung/modelle/getriebestufe_tabellen.wn");
 const FALLSPRUNG: &str = include_str!("../../pruefung/modelle/fallsprung.wn");
 const FEDER: &str = include_str!("../../pruefung/modelle/feder.wn");
 const STUFEN: &str = include_str!("../../pruefung/modelle/stufen.wn");

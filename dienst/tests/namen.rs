@@ -4,7 +4,7 @@
 use dienst::{Bestand, Quelle};
 use protokoll::{BlockName, Frage, GroesseName, ModellName, SuchAnfrage, VerlaufWahl};
 
-const UMLAUTE: &str = include_str!("../../modelle/messgerät_umlaute.wn");
+const UMLAUTE: &str = include_str!("../../pruefung/modelle/messgerät_umlaute.wn");
 const NACHWEISE: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
 
 fn bestand() -> Bestand {

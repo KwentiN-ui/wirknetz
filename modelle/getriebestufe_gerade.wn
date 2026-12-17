@@ -1,8 +1,8 @@
 # Stirnradstufe, geradverzahnt, mit Profilverschiebung: Geometrie und Flankennachweis.
 # Herausgelesen aus KwentiN-ui/Beleg_Antriebselemente (beleg/getriebestufe.py), dort nur gelesen.
-# Stand: Was der Prototyp heute rechnen kann. Nicht enthalten: Schrägverzahnung (beta = 0 ist
-# im Kern kein zulässiger Wert), Fußnachweis (braucht Größen mit Vorzeichen), Tabellen
-# (Dynamikfaktor, Werkstoff) und ganzzahlige Zähnezahlen als Wahl.
+# Die Grundstufe: Schrägverzahnung, Fußnachweis, Tabellen (Dynamikfaktor, Werkstoff) und
+# ganzzahlige Zähnezahlen als Wahl folgen in den Ausbaustufen pruefung/modelle/
+# getriebestufe_vorzeichen.wn, _tabellen.wn und _diskret.wn.
 # Einheiten wie im alten Rechengang: Längen in m, Spannungen in MPa, ZE in sqrt(MPa)/1000.
 
 quantity T        [N*m] 0..      "Drehmoment am Ritzel"

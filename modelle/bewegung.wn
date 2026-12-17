@@ -1,0 +1,19 @@
+# Gleichmäßig beschleunigte Bewegung: der einfachste Verlauf über der Zeit.
+# Die Beschleunigung a ist konstant, die Geschwindigkeit v(t) und der Ort x(t) folgen daraus
+# als Ableitungen über der Zeit (`der`). Anfangswerte stehen als Randwerte bei t = 0.
+# Ausprobieren: Frage "Weg" rechnen, dann a oder t_max ändern und den Verlauf ansehen.
+
+quantity t_max  [s]                          "Ende von t"
+domain   t      [s]      0..t_max            "Zeit"
+quantity x(t)   [m]                          "Ort"
+quantity v(t)   [m/s]              = der(x)  "Geschwindigkeit"
+quantity a      [m/s^2]            = der(v)  "Beschleunigung"
+quantity v0     [m/s]              = v(0)    "Randwert v(0)"
+quantity x0     [m]                = x(0)    "Randwert x(0)"
+
+point Punkt: t_max = 10[s], a = 1[m/s^2], v0 = 0[m/s], x0 = 0[m]
+
+question Weg "Wie weit und wie schnell ist der Körper nach 10 s?"
+    known t_max = 10[s], a = 1[m/s^2], v0 = 0[m/s], x0 = 0[m]
+    find  x, v
+end

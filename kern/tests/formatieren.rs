@@ -151,12 +151,12 @@ fn alle_modelle_gleich_und_idempotent() {
 fn abnahme_gleich_und_idempotent() {
     let wurzel = env!("CARGO_MANIFEST_DIR");
     for name in [
-        "getriebe_kette.wn",
-        "kran_frueh.wn",
-        "messgeraet_nachweise.wn",
-        "kran_katalog.wn",
+        "modelle/getriebe_kette.wn",
+        "pruefung/modelle/kran_frueh.wn",
+        "modelle/messgeraet_nachweise.wn",
+        "modelle/kran_katalog.wn",
     ] {
-        let text = std::fs::read_to_string(format!("{wurzel}/../modelle/{name}")).unwrap();
+        let text = std::fs::read_to_string(format!("{wurzel}/../{name}")).unwrap();
         let f = Quelltext::lies(&text).formatiert();
         let vorher = wirknetz_kern::lies_modell(&text).unwrap();
         let nachher = wirknetz_kern::lies_modell(&f.text).unwrap();

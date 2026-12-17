@@ -13,7 +13,7 @@ use wirknetz_kern::{
     Kastensuche, Modell, Ort, Struktur, bereichsantwort,
 };
 
-const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_zahlen.wn");
 
 fn modell(text: &str) -> Modell {
     let gelesen = Quelltext::lies(text).modell();

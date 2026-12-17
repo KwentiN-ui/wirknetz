@@ -14,7 +14,7 @@ use protokoll::{
     BlockName, Eintrag, Frage, GroesseName, ModellName, Optimiert, PunktName, Rolle, Zielrichtung,
 };
 
-const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_zahlen.wn");
 const KRAN_KATALOG: &str = include_str!("../../modelle/kran_katalog.wn");
 const GETRIEBE: &str = include_str!("../../pruefung/modelle/getriebe_bereiche.wn");
 const GETRIEBE_OHNE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");

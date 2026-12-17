@@ -21,7 +21,7 @@ use wirknetz_kern::verzeichnis::{Sichtbereich, Ziel};
 use wirknetz_kern::{Hinweisursache, Modell};
 
 const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
-const STUFE: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
+const STUFE: &str = include_str!("../../pruefung/modelle/getriebestufe_diskret.wn");
 
 /// Das Modell eines Quelltexts ohne Fehler; Schreiben und Lesen geben dasselbe.
 fn modell(q: &Quelltext) -> Modell {

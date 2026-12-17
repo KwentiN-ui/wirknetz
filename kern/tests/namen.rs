@@ -12,7 +12,7 @@ use wirknetz_kern::{
 };
 
 const ASCII: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
-const UMLAUTE: &str = include_str!("../../modelle/messgerät_umlaute.wn");
+const UMLAUTE: &str = include_str!("../../pruefung/modelle/messgerät_umlaute.wn");
 
 /// Frage A mit Nachweis, in den Namen des jeweiligen Modells.
 fn antwort_a(modell: &Modell, namen: &[&str; 12]) -> Antwort {

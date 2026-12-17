@@ -17,7 +17,7 @@ use wirknetz_kern::{
 };
 
 const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
-const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
+const GETRIEBE: &str = include_str!("../../pruefung/modelle/getriebestufe_diskret.wn");
 
 fn id(modell: &Modell, name: &str) -> GroesseId {
     modell
@@ -601,7 +601,7 @@ fn abnahme_5_getriebe_diskret() {
     let l = loese(&f, &b).unwrap();
     // Dieselbe Zahl wie in M12 (getriebestufe_tabellen.wn).
     relativ(l.wert(sig).unwrap(), 1221.78, 1e-4, "sigH1");
-    let alt = lies_modell(include_str!("../../modelle/getriebestufe_tabellen.wn")).unwrap();
+    let alt = lies_modell(include_str!("../../pruefung/modelle/getriebestufe_tabellen.wn")).unwrap();
     relativ(
         l.wert(sig).unwrap(),
         {
@@ -1100,7 +1100,7 @@ fn abnahme_11_stufentabelle_je_qualitaet() {
     let gesucht = ["KV", "sigH1", "linienlast", "v", "u", "z1"];
     let f = frage(&struktur, &bekannt, &gesucht[..5]);
     let l = loese(&f, &b).unwrap();
-    let alt = lies_modell(include_str!("../../modelle/getriebestufe_tabellen.wn")).unwrap();
+    let alt = lies_modell(include_str!("../../pruefung/modelle/getriebestufe_tabellen.wn")).unwrap();
     let alt_struktur = Struktur::neu(&alt);
     let (alt_namen, alt_b) = getriebe_punkt(&alt, &[]);
     let alt_bekannt: Vec<&str> = alt_namen.iter().map(String::as_str).collect();
@@ -1293,7 +1293,7 @@ fn abnahme_13_verlauf_ueber_auswahl() {
 fn abnahme_14_verlauf_ueber_stetige_groesse_wie_m12() {
     use wirknetz_kern::{Verlaufsfrage, verlauf};
     let neu = lies_modell(GETRIEBE).unwrap();
-    let alt = lies_modell(include_str!("../../modelle/getriebestufe_tabellen.wn")).unwrap();
+    let alt = lies_modell(include_str!("../../pruefung/modelle/getriebestufe_tabellen.wn")).unwrap();
     let verlauf_von = |modell: &Modell| {
         let struktur = Struktur::neu(modell);
         let (namen, b) = getriebe_punkt(modell, &[]);

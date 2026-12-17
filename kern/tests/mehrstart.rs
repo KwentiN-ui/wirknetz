@@ -133,7 +133,7 @@ fn einzeln_getrieben_wie_loese_und_bitgleich() {
     assert!(sofort.bestes.ort().ziel().is_finite());
 }
 
-const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_zahlen.wn");
 
 #[test]
 fn kran_wie_die_einzelne_suche() {

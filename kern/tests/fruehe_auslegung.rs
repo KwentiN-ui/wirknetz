@@ -14,7 +14,7 @@ use wirknetz_kern::{
     Ort, RechenFehler, Richtung, Struktur, Tendenz, Wissensform, Zusatzblock, lies_modell,
 };
 
-const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_frueh.wn");
 const VORGABE: [&str; 6] = ["Q", "L", "HK", "v_h", "H_max", "R_zul"];
 const ENTWURF: [&str; 8] = ["h", "b", "t_w", "t_f", "a", "sig_y", "n_R", "D_R"];
 

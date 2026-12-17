@@ -1,6 +1,6 @@
 # Kurvenscheibe mit Spitzenstößel: Die Kontur ist eine Skizze (Grundkreis, zwei flankierende
 # Bögen, Spitzenkreis, alle tangential und bemaßt). Der Hub über dem Drehwinkel ist der Abstand
-# der Kontur vom Drehpunkt M unter dem Winkel phi minus dem Grundkreisradius (A4, `ray`);
+# der Kontur vom Drehpunkt M unter dem Winkel phi minus dem Grundkreisradius (`ray`);
 # Geschwindigkeit und Beschleunigung des Stößels sind die Ableitungen des Hubs nach dem
 # Winkel mal Winkelgeschwindigkeit.
 

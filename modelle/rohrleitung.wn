@@ -1,6 +1,6 @@
 # Rohrleitung mit Höhenprofil: Die Leitung ist ein Weg in einer Skizze (Strecke, Viertelkreis,
 # Steigung, Viertelkreis, Strecke). Über der Bogenlänge s liest die Gleichung die Höhe h(s)
-# des Wegs ab; der Druck folgt aus Reibung und Höhenunterschied (A5, `y_at` und `der` einer
+# des Wegs ab; der Druck folgt aus Reibung und Höhenunterschied (`y_at` und `der` einer
 # Formel): der Druck fällt durch Reibung und beim Steigen, und steigt beim Gefälle.
 
 domain s [m] 0..length(Leitung.Weg) "Bogenlänge entlang der Leitung"
