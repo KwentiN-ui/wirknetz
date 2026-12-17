@@ -11,9 +11,9 @@
 #
 # Alle Jobs gehen vom selben Commit aus (github.sha) und erhöhen die Version mit demselben
 # Skript, bauen also denselben Stand, der am Ende als Commit gepusht wird; die Version in
-# MSI und AppImage ist die des Arbeitsbereichs. Ist main inzwischen weitergelaufen, schlägt
-# der Push fehl und es entsteht kein Release; dann den Workflow einfach neu starten. Pushes
-# mit GITHUB_TOKEN lösen die anderen Workflows nicht aus.
+# MSI und AppImage ist die des Arbeitsbereichs. Ist main inzwischen weitergelaufen, wird der
+# Versions-Commit auf das neue main neu aufgesetzt (siehe Schritt „Version erhöhen, Commit
+# und Tag auf main“). Pushes mit GITHUB_TOKEN lösen die anderen Workflows nicht aus.
 name: Release
 
 on:
@@ -115,15 +115,35 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      # Während der Bauten läuft main oft weiter (andere PRs). Dann den Versions-Commit nicht
+      # abbrechen lassen, sondern auf das aktuelle main neu aufsetzen: main holen, die Version
+      # dort mit demselben Skript erhöhen (muss dieselbe Version ergeben, sonst Abbruch),
+      # committen, taggen, pushen; bis zu fünf Versuche. Der Tag liegt dann auf einem Stand mit
+      # den neueren Commits, die gebauten Dateien tragen aber dieselbe Version.
       - name: Version erhöhen, Commit und Tag auf main
         run: |
           rustup toolchain install
-          test "$(.github/skripte/version_erhoehen.sh '${{ inputs.stufe }}')" = "$VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Version $VERSION"
-          git tag -a "v$VERSION" -m "wirknetz $VERSION"
-          git push --atomic origin HEAD:main "v$VERSION"
+          for versuch in 1 2 3 4 5; do
+            git fetch --quiet origin main
+            git reset --quiet --hard origin/main
+            git tag -d "v$VERSION" 2>/dev/null || true
+            neu=$(.github/skripte/version_erhoehen.sh '${{ inputs.stufe }}')
+            if [ "$neu" != "$VERSION" ]; then
+              echo "main hat inzwischen die Version $neu statt $VERSION; Release neu starten." >&2
+              exit 1
+            fi
+            git commit -am "Version $VERSION"
+            git tag -a "v$VERSION" -m "wirknetz $VERSION"
+            if git push --atomic origin HEAD:main "v$VERSION"; then
+              exit 0
+            fi
+            echo "Push abgelehnt (Versuch $versuch), main neu holen" >&2
+            sleep 5
+          done
+          echo "Push nach fünf Versuchen nicht möglich" >&2
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           path: pakete
