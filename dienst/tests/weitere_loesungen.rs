@@ -77,15 +77,21 @@ fn abbruch_wird_gemeldet() {
 #[test]
 fn die_antwort_auf_die_frage_nennt_das_erreichbare() {
     let b = bestand(RECHTECK);
-    let FrageFehler::Rechnen { text, .. } = b
+    let FrageFehler::NichtErreichbar {
+        text, erreichbar, ..
+    } = b
         .frage(&frage(&[("A", "25.1[m^2]")], &["x"]))
         .err()
         .unwrap()
     else {
-        panic!("Rechenfehler erwartet");
+        panic!("NichtErreichbar erwartet");
     };
+    assert_eq!(erreichbar.verlangt.groesse.als_str(), "A");
+    assert!((erreichbar.verlangt.wert - 25.1).abs() < 1e-9);
+    assert!(erreichbar.erreichbar <= 25.0 && erreichbar.erreichbar > 24.9);
+    assert_eq!(erreichbar.bei[0].einheit, "m");
     assert!(
-        text.contains("nicht erreichbar") && text.contains("bis etwa 25"),
+        text.contains("nicht erreichbar") && text.contains("bis etwa 24.9"),
         "{text}"
     );
 }

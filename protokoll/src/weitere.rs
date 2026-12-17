@@ -90,3 +90,25 @@ pub struct WeitereLoesungenAntwort {
     /// Angaben zu den genannten Größen und Blöcken (Einheit, Herkunft).
     pub verzeichnis: Verzeichnis,
 }
+
+/// Ein Wert mit der Einheit seiner Größe.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Einheitswert {
+    /// Die Größe.
+    pub groesse: GroesseName,
+    /// Der Wert in der Einheit der Größe.
+    pub wert: f64,
+    /// Die Einheit wie in der Zeile `quantity`.
+    pub einheit: String,
+}
+
+/// Bis wohin ein bekannter Wert lösbar ist (aus der Meldung "nicht erreichbar").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Erreichbarkeit {
+    /// Die bekannte Größe mit dem verlangten Wert.
+    pub verlangt: Einheitswert,
+    /// Ein nahe liegender Wert, der sicher lösbar ist (zur lösbaren Seite gerundet).
+    pub erreichbar: f64,
+    /// Die Unbekannten des gescheiterten Teils an diesem Punkt.
+    pub bei: Vec<Einheitswert>,
+}

@@ -169,8 +169,8 @@ pub use verlauf::{
     WahlverlaufAntwort,
 };
 pub use weitere::{
-    Groessenwert, Nebenloesung, TeilNebenloesungen, Vollstaendigkeit, WeitereLoesungenAnfrage,
-    WeitereLoesungenAntwort,
+    Einheitswert, Erreichbarkeit, Groessenwert, Nebenloesung, TeilNebenloesungen, Vollstaendigkeit,
+    WeitereLoesungenAnfrage, WeitereLoesungenAntwort,
 };
 pub use werkzeug::{
     Bestimmtheit, Masswert, Skizzenabtastung, Skizzenachse, Skizzenbedingung, Skizzenbefehl,
