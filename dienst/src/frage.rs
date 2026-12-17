@@ -1600,7 +1600,7 @@ pub(crate) fn loese<'v>(
             Some(vorlage) => ort.mit_vorlage(vorlage),
             None => ort,
         })
-        .and_then(Ort::loese)
+        .and_then(Ort::loese_erklaert)
         .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), v))?;
     if let Some(s) = schluessel
         && let Ok(mut gemerkt) = v.geladen.vorlage.lock()
@@ -1696,6 +1696,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             bloecke,
             ohne_bereich,
             erster,
+            erreichbar,
             ..
         } => {
             // Trifft am ersten Start kein Fall zu, springt ein Fall oder liegt eine Größe
@@ -1709,7 +1710,10 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             ) {
                 return rechen_fehler(erster);
             }
-            let g: Vec<&String> = ohne_bereich.iter().collect();
+            let g: Vec<&String> = ohne_bereich
+                .iter()
+                .chain(erreichbar.iter().map(|e| &e.groesse))
+                .collect();
             let b: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&g, &b)
         }

@@ -496,14 +496,32 @@ fn primzahlen(n: usize) -> Vec<usize> {
 
 /// Rasterpunkte in `(0, 1)^d`.
 pub(crate) fn einheitsraster(d: usize) -> Vec<Vec<f64>> {
-    let n = punkte_je_groesse(d);
+    raster_mit(d, punkte_je_groesse(d))
+}
+
+/// Dichteres Raster für kleine Teile der Suche nach weiteren Lösungen: Das Budget von
+/// [`GRENZE_STARTS`] Punkten wird ausgeschöpft (eine Größe 32 Punkte, zwei 8 je Achse, drei
+/// 4 je Achse, darüber Halton).
+pub(crate) fn einheitsraster_dicht(d: usize) -> Vec<Vec<f64>> {
+    let n = match d {
+        1 => GRENZE_STARTS / 2,
+        2 => 8,
+        3 => 4,
+        _ => 1,
+    };
+    raster_mit(d, n)
+}
+
+/// Raster mit `n` Punkten je Achse auf den Mitten gleich breiter Zellen; mit `n < 2` die
+/// ersten [`GRENZE_STARTS`] Punkte einer Halton-Folge.
+fn raster_mit(d: usize, n: usize) -> Vec<Vec<f64>> {
     if n < 2 {
         let basen = primzahlen(d);
         return (1..=GRENZE_STARTS)
             .map(|k| basen.iter().map(|&b| radikalinverse(k, b)).collect())
             .collect();
     }
-    #[expect(clippy::cast_precision_loss, reason = "höchstens fünf Punkte je Größe")]
+    #[expect(clippy::cast_precision_loss, reason = "höchstens 32 Punkte je Größe")]
     let mitte = |i: usize| (i as f64 + 0.5) / n as f64;
     let mut punkte = vec![Vec::with_capacity(d)];
     for _ in 0..d {

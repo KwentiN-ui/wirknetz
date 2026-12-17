@@ -165,9 +165,11 @@ pub use rechengang::{
     Schritt, Term, Weg,
 };
 pub use rechnen::{
-    Abweichung, Belegung, Einflussgrund, Feldkurve, HOECHSTE_ANLAEUFE, KNAPPER_BUCKEL, Kennort,
-    Knappesextrem, Loesung, Nachweisableitung, Nachweisanteile, Ort, RechenFehler, Start,
-    StrahlGrund, Verlaufsableitung, Vorlage, Widerspruch, loesungen_im_thread,
+    Abweichung, Auskunft, Belegung, Einflussgrund, Fallnennung, Feldkurve, GRENZE_NEBENLOESUNGEN,
+    HOECHSTE_ANLAEUFE, KNAPPER_BUCKEL, Kennort, Knappesextrem, Loesung, Nachweisableitung,
+    Nachweisanteile, Nebenloesung, Ort, RechenFehler, Start, StrahlGrund, Suchgrenze,
+    TeilNebenloesungen, Unvollstaendig, Verlaufsableitung, Vorlage, Widerspruch,
+    loesungen_im_thread,
 };
 pub use struktur::{
     Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,
