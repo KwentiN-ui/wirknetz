@@ -11,12 +11,14 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 use protokoll::{
-    Frage, FrageFehler, GroesseName, Groessenwert, Nebenloesung, Ordnerstand, TeilNebenloesungen,
-    Verzeichnis, Vollstaendigkeit, WeitereLoesungenAnfrage, WeitereLoesungenAntwort,
+    Befehl, Frage, FrageFehler, GroesseName, Groessenwert, Nebenloesung, Ordnerstand, PunktName,
+    TeilNebenloesungen, Verzeichnis, Vollstaendigkeit, WeitereLoesungenAnfrage,
+    WeitereLoesungenAntwort,
 };
 
 use super::{Fragelage, lesen};
 use crate::arbeit::{Folge, Fortschritt, im_hintergrund};
+use crate::feld::Eingabefeld;
 use crate::projekt::OrdnerZeiger;
 
 /// Pause der Frage, bevor gesucht wird (beim Ziehen eines Schiebers nicht für jeden
@@ -64,6 +66,8 @@ pub struct Weiterezustand {
     herkunft: Signal<Option<Herkunft>>,
     /// Ob die Tabelle aufgeklappt ist (bleibt über neue Ergebnisse hinweg).
     pub offen: Signal<bool>,
+    /// Der Punkt, den „diese nehmen“ zuletzt anlegte, und der Startpunkt davor.
+    genommen: Signal<Option<(PunktName, Option<PunktName>)>>,
     /// Für welchen Schlüssel die große Suche verlangt ist.
     voll: Signal<Option<Schluessel>>,
     /// Der Griff der laufenden Suche (Abbruch, Fortschritt).
@@ -82,6 +86,7 @@ impl Weiterezustand {
             voll_gesucht: Signal::new(false),
             herkunft: Signal::new(None),
             offen: Signal::new(false),
+            genommen: Signal::new(None),
             voll: Signal::new(None),
             fortschritt: Signal::new(Fortschritt::default()),
             laeufe: Signal::new(0),
@@ -119,6 +124,19 @@ pub fn use_suche(lage: &Fragelage) {
         }
         let herkunft = (o.ordner.clone(), o.datei, s.gespeichert.clone());
         Some(((o.ordner, s.frage, lage.ordnerstand()), herkunft))
+    });
+    // Strg+Z nach „diese nehmen“ nimmt den Punkt aus der Datei; die Frage geht dann auf den
+    // Startpunkt von vorher zurück, statt mit einer Fehlermeldung auf den fehlenden zu zeigen.
+    use_effect(move || {
+        let (Some(f), Some(s)) = (lage.fehler(), lage.stand()) else {
+            return;
+        };
+        let genommen = z.genommen.peek().clone();
+        if let Some(vorher) = startpunkt_zurueck(s.frage.start.as_ref(), &f, genommen.as_ref()) {
+            let mut g = z.genommen;
+            g.set(None);
+            lage.aendere(move |s| s.frage.start = vorher);
+        }
     });
     let folge = use_hook(Folge::default);
     use_effect(move || {
@@ -318,14 +336,176 @@ fn zeilen(teil: &TeilNebenloesungen) -> Vec<(GroesseName, Option<f64>, Vec<Optio
     aus
 }
 
+/// Ein Wert als Text für Punkt und Bereich: sechs geltende Stellen, mit Einheit in eckigen
+/// Klammern (eine einheitenlose Größe bleibt ohne).
+fn wert_mit_einheit(x: f64, info: Option<&protokoll::GroesseInfo>) -> String {
+    let zahl = super::zustand::rund(x);
+    match info.map(|i| i.einheit.as_str()) {
+        Some(e) if !e.is_empty() && e != "1" => format!("{zahl}[{e}]"),
+        _ => zahl,
+    }
+}
+
+/// Eine Grenze zwischen zwei Werten: die Mitte, so grob gerundet, wie es zwischen den Werten
+/// bleibt (aus 2 und 8 wird 5, nicht 5,000001).
+fn grenze_vorschlag(a: f64, b: f64) -> f64 {
+    let (klein, gross) = (a.min(b), a.max(b));
+    let mitte = f64::midpoint(klein, gross);
+    (0..=6)
+        .filter_map(|stellen| format!("{mitte:.stellen$e}").parse::<f64>().ok())
+        .find(|r| *r > klein && *r < gross)
+        .unwrap_or(mitte)
+}
+
+/// Der Befehl, der den Bereich einer Größe auf eine Seite von `grenze` einengt: `bis` behält
+/// die Werte darunter (obere Grenze wird `grenze`), sonst die darüber. `None`, wo die Angaben
+/// der Größe nicht reichen (etwa eine Laufgröße).
+#[must_use]
+pub fn engen_ein(info: &protokoll::GroesseInfo, grenze: f64, darunter: bool) -> Option<Befehl> {
+    if info.name.als_str().contains('.') || info.lauf != protokoll::Laufrolle::Keine {
+        return None;
+    }
+    let (unten, oben) = info.bereich.map_or((None, None), |b| (b.unten, b.oben));
+    // Die neue Grenze auf sechs Stellen, die unveränderte genau (ohne Rundung).
+    let exakt = |x: Option<f64>| x.map(|x| format!("{x}")).unwrap_or_default();
+    let neu = |x: f64| super::zustand::rund(x);
+    let name = info.name.to_string();
+    let bereich = if darunter {
+        format!("{}..{}", exakt(unten), neu(grenze))
+    } else {
+        format!("{}..{}", neu(grenze), exakt(oben))
+    };
+    Some(Befehl::GroesseAendern {
+        name: name.clone(),
+        angaben: protokoll::Groessenangaben {
+            name,
+            einheit: info.einheit.clone(),
+            bereich,
+            beschreibung: info.beschreibung.clone(),
+            anschluss: info.anschluss,
+            lauf: info.lauf.clone(),
+            menge: Some(info.menge.clone()),
+        },
+    })
+}
+
+/// Der Befehl, der aus den Werten der Unbekannten einer Nebenlösung einen Punkt anlegt.
+#[must_use]
+pub fn punkt_befehl(name: &str, n: &Nebenloesung, v: &Verzeichnis) -> Befehl {
+    let werte = n
+        .belegung
+        .iter()
+        .map(|w| {
+            (
+                w.groesse.to_string(),
+                wert_mit_einheit(w.wert, v.groesse(&w.groesse)),
+            )
+        })
+        .collect();
+    Befehl::PunktAnlegen {
+        name: name.trim().replace(char::is_whitespace, "_"),
+        werte,
+        wahlen: Vec::new(),
+        ersetzen: false,
+    }
+}
+
+/// Der Wert, auf den „auf erreichbaren Wert setzen“ die bekannte Größe stellt: genau der Wert
+/// des Kerns (er ist zur lösbaren Seite gerundet; eine weitere Rundung könnte ihn über den
+/// Umkehrpunkt heben), mit Einheit.
+#[must_use]
+pub fn erreichbar_text(e: &protokoll::Erreichbarkeit) -> String {
+    let einheit = e.verlangt.einheit.as_str();
+    if einheit.is_empty() || einheit == "1" {
+        format!("{}", e.erreichbar)
+    } else {
+        format!("{}[{einheit}]", e.erreichbar)
+    }
+}
+
+/// Nach Rückgängig ist der Punkt, den „diese nehmen“ anlegte, aus der Datei, die Frage zeigt
+/// aber noch auf ihn: Dann gilt wieder der Startpunkt von vorher (`Some(vorher)`).
+#[must_use]
+pub fn startpunkt_zurueck(
+    start: Option<&PunktName>,
+    fehler: &FrageFehler,
+    genommen: Option<&(PunktName, Option<PunktName>)>,
+) -> Option<Option<PunktName>> {
+    let (neu, vorher) = genommen?;
+    match fehler {
+        FrageFehler::UnbekannteKennung(protokoll::Kennung::Punkt(p))
+            if p == neu && start == Some(neu) =>
+        {
+            Some(vorher.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Eine Nebenlösung zur Frage nehmen: legt einen Punkt mit den Werten der Unbekannten an
+/// (ein Schritt zum Rückgängigmachen) und macht ihn zum Startpunkt der Frage.
+fn nimm(lage: &Fragelage, name: &str, n: &Nebenloesung, v: &Verzeichnis) {
+    let lage = *lage;
+    let vorher = lage.stand().and_then(|s| s.frage.start);
+    let befehl = punkt_befehl(name, n, v);
+    lage.befehl_mit_wahl(
+        befehl,
+        t!(
+            "Punkt angelegt, als Startpunkt gesetzt.",
+            "Point created and set as start point."
+        )
+        .to_owned(),
+        move |wahl| {
+            // Der Dienst nennt den Namen, den der Punkt wirklich bekam (ein vergebener Name
+            // wird zum nächsten freien).
+            if let Some(p) = wahl.as_deref().and_then(|w| w.strip_prefix("punkt:")) {
+                let p = PunktName::neu(p);
+                let mut genommen = lage.zustand().weitere.genommen;
+                genommen.set(Some((p.clone(), vorher)));
+                lage.aendere(move |s| s.frage.start = Some(p));
+            }
+        },
+    );
+}
+
 /// Die Tabelle eines Teils: Zeilen sind die Größen, die sich unterscheiden.
 #[component]
 fn Teiltabelle(teil: TeilNebenloesungen, verzeichnis: Verzeichnis) -> Element {
+    let lage = Fragelage::hole();
     let v = &verzeichnis;
     let zeilen = zeilen(&teil);
+    let mut nehmen = use_signal(|| None::<usize>);
+    let mut punktname = use_signal(String::new);
+    // Eingrenzen: die Größe und die Grenze im Eingabefeld.
+    let mut engen = use_signal(|| None::<GroesseName>);
+    let grenze = use_signal(String::new);
     let text = |x: Option<f64>, g: &GroesseName| {
         x.map_or_else(|| "–".to_owned(), |x| lesen::wert_text(x, v.groesse(g)))
     };
+    // Genau zwei Lösungen: Dann trennt eine Grenze zwischen den Werten einer Unbekannten
+    // eindeutig. Bei mehr Lösungen bietet die Tabelle es nicht an.
+    let zwei = teil.nebenloesungen.len() == 1 && !teil.mehr;
+    let trennbare: Vec<(GroesseName, f64, f64)> = if zwei {
+        teil.jetzt
+            .iter()
+            .filter_map(|w| {
+                let neben = finde(&teil.nebenloesungen.first()?.belegung, &w.groesse)?;
+                (verschieden(w.wert, neben)
+                    && v.groesse(&w.groesse)
+                        .is_some_and(|i| engen_ein(i, 0.0, true).is_some()))
+                .then(|| (w.groesse.clone(), w.wert, neben))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let trennbar = |g: &GroesseName| {
+        trennbare
+            .iter()
+            .find(|(n, ..)| n == g)
+            .map(|&(_, a, b)| (a, b))
+    };
+    let gewaehlt = nehmen().and_then(|i| teil.nebenloesungen.get(i).map(|n| (i, n.clone())));
     rsx! {
         table { class: "weitere-tabelle",
             thead {
@@ -336,8 +516,20 @@ fn Teiltabelle(teil: TeilNebenloesungen, verzeichnis: Verzeichnis) -> Element {
                         th { key: "{i}", title: unvollstaendig(&n.vollstaendig),
                             {t!(format!("Lösung {}", i + 2), format!("Solution {}", i + 2))}
                             if n.vollstaendig != Vollstaendigkeit::Vollstaendig { " *" }
+                            button {
+                                r#type: "button",
+                                class: "klein",
+                                title: t!("Legt einen Punkt mit diesen Werten an und setzt ihn als Startpunkt der Frage", "Creates a point with these values and sets it as the start point of the question"),
+                                onclick: move |_| {
+                                    punktname.set(format!("{}_{}", t!("Loesung", "Solution"), i + 2));
+                                    engen.set(None);
+                                    nehmen.set(Some(i));
+                                },
+                                {t!("diese nehmen", "take this")}
+                            }
                         }
                     }
+                    th {}
                 }
             }
             tbody {
@@ -347,6 +539,26 @@ fn Teiltabelle(teil: TeilNebenloesungen, verzeichnis: Verzeichnis) -> Element {
                         td { {text(jetzt, &g)} }
                         for (i, x) in neben.into_iter().enumerate() {
                             td { key: "{i}", {text(x, &g)} }
+                        }
+                        td {
+                            if trennbar(&g).is_some() {
+                                button {
+                                    r#type: "button",
+                                    class: "klein",
+                                    title: t!("Den Bereich der Größe zwischen die beiden Werte einengen, sodass nur eine Lösung bleibt", "Narrow the range of the quantity between the two values so only one solution remains"),
+                                    onclick: {
+                                        let g = g.clone();
+                                        let (a, b) = trennbar(&g).unwrap_or_default();
+                                        move |_| {
+                                            let mut grenze = grenze;
+                                            grenze.set(super::zustand::rund(grenze_vorschlag(a, b)));
+                                            nehmen.set(None);
+                                            engen.set(Some(g.clone()));
+                                        }
+                                    },
+                                    {t!("Bereich einengen", "narrow range")}
+                                }
+                            }
                         }
                     }
                 }
@@ -358,6 +570,73 @@ fn Teiltabelle(teil: TeilNebenloesungen, verzeichnis: Verzeichnis) -> Element {
                             td { key: "{i}",
                                 {n.faelle.iter().map(|f| format!("{}: {}", f.block, f.fall)).collect::<Vec<_>>().join(", ")}
                             }
+                        }
+                        td {}
+                    }
+                }
+            }
+        }
+        if let Some((i, n)) = gewaehlt {
+            div { class: "weitere-formular",
+                span { {t!(format!("Lösung {} als Punkt", i + 2), format!("Solution {} as point", i + 2))} }
+                Eingabefeld { wert: punktname, fokus: true }
+                button {
+                    r#type: "button",
+                    class: "primaer",
+                    onclick: {
+                        let v = verzeichnis.clone();
+                        move |_| {
+                            nimm(&lage, &punktname.peek(), &n, &v);
+                            nehmen.set(None);
+                        }
+                    },
+                    {t!("nehmen", "take")}
+                }
+                button { r#type: "button", onclick: move |_| nehmen.set(None), {t!("abbrechen", "cancel")} }
+            }
+        }
+        if let Some(g) = engen() {
+            if let (Some((jetzt, neben)), Some(info)) = (trennbar(&g), v.groesse(&g).cloned()) {
+                {
+                    let einheit = info.einheit.clone();
+                    let behalte = {
+                        let g = g.clone();
+                        let info = info.clone();
+                        move |darunter: bool| {
+                            // Die Grenze steht im Feld; eine unlesbare lässt es bleiben.
+                            let Some(x) = protokoll::dezimalpunkt(&grenze.peek()).trim().parse::<f64>().ok() else {
+                                return;
+                            };
+                            if let Some(b) = engen_ein(&info, x, darunter) {
+                                lage.befehl(
+                                    b,
+                                    t!(format!("Bereich von {g} eingeengt."), format!("Range of {g} narrowed.")),
+                                    || {},
+                                );
+                            }
+                        }
+                    };
+                    let klein_ist_jetzt = jetzt < neben;
+                    let (wert_a, wert_b) = (lesen::wert_text(jetzt, Some(&info)), lesen::wert_text(neben, Some(&info)));
+                    rsx! {
+                        div { class: "weitere-formular",
+                            span { {t!(format!("Grenze für {} ({einheit})", lesen::im_satz(&g, v)), format!("Bound for {} ({einheit})", lesen::im_satz(&g, v)))} }
+                            Eingabefeld { wert: grenze, fokus: true }
+                            button {
+                                r#type: "button",
+                                class: "primaer",
+                                onclick: {
+                                    let behalte = behalte.clone();
+                                    move |_| { behalte(klein_ist_jetzt); engen.set(None); }
+                                },
+                                {t!(format!("jetzt behalten ({wert_a})"), format!("keep now ({wert_a})"))}
+                            }
+                            button {
+                                r#type: "button",
+                                onclick: move |_| { behalte(!klein_ist_jetzt); engen.set(None); },
+                                {t!(format!("Lösung 2 behalten ({wert_b})"), format!("keep solution 2 ({wert_b})"))}
+                            }
+                            button { r#type: "button", onclick: move |_| engen.set(None), {t!("abbrechen", "cancel")} }
                         }
                     }
                 }
@@ -462,6 +741,14 @@ mod tests {
             groesse: GroesseName::neu(g),
             wert: x,
         }
+    }
+
+    #[test]
+    fn grenze_ist_grob_gerundet_und_liegt_dazwischen() {
+        assert!((grenze_vorschlag(2.0, 8.0) - 5.0).abs() < 1e-12);
+        assert!((grenze_vorschlag(8.0, 2.0) - 5.0).abs() < 1e-12);
+        let g = grenze_vorschlag(2.0, 2.2);
+        assert!(g > 2.0 && g < 2.2, "{g}");
     }
 
     #[test]

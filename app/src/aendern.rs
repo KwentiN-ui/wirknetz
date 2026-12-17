@@ -289,6 +289,29 @@ pub fn fuehre_dann(
         Richtung::Neu,
         erledigt.into(),
         false,
+        Some(Box::new(move |_| danach())),
+    );
+}
+
+/// Wie [`fuehre_dann`]; `danach` bekommt dazu, was der Dienst als gewählt meldet (`art:name`),
+/// etwa den Namen des eben angelegten Punkts (`punkt:Name`).
+pub fn fuehre_dann_mit_wahl(
+    fenster: Fensterzustand,
+    ziel: Ziel,
+    befehl: Befehl,
+    erledigt: impl Into<String>,
+    danach: impl FnOnce(Option<String>) + 'static,
+) {
+    if gesperrt(&fenster) {
+        return;
+    }
+    sende_dann(
+        &fenster,
+        ziel,
+        befehl,
+        Richtung::Neu,
+        erledigt.into(),
+        false,
         Some(Box::new(danach)),
     );
 }
@@ -646,7 +669,7 @@ fn sende(
 }
 
 /// Was nach einem gespeicherten Befehl noch laufen soll.
-type Danach = Option<Box<dyn FnOnce()>>;
+type Danach = Option<Box<dyn FnOnce(Option<String>)>>;
 
 fn sende_dann(
     fenster: &Fensterzustand,
@@ -695,6 +718,7 @@ fn sende_dann(
             })) => {
                 let protokoll::Nachsatz { hinweis, angebote } = *nachsatz;
                 stand.set(neu);
+                let gewaehlt_text = waehle.clone();
                 if let Some(g) = waehle.as_deref().and_then(Gewaehlt::aus_wahl) {
                     auswahl.set(Auswahl::nur(g));
                 }
@@ -714,7 +738,7 @@ fn sende_dann(
                     }
                 });
                 if let Some(d) = danach {
-                    d();
+                    d(gewaehlt_text);
                 }
             }
             Some(Ok(Befehlsergebnis::Veraltet { stand: neu })) => {
