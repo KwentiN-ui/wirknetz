@@ -120,6 +120,9 @@ pub struct Kastenbaender {
     pub nachweise: Vec<(Blockkennung, Zielband)>,
     /// Erste Stelle, an der die Frage nicht rechenbar war, mit dem Grund in Worten.
     pub nicht_rechenbar: Option<(Kastenstelle, String)>,
+    /// Erste Stelle, deren Lösung nur mit weiterem Anlauf zustande kam (womöglich ein anderer
+    /// Lösungsast), und wie viele es waren. Sie zählen nicht ins Band.
+    pub anderer_ast: Option<(Kastenstelle, u32)>,
     /// Die Obergrenze der Rechnungen hat die Suche beendet: das bisher Beste.
     pub abgebrochen: bool,
     /// So oft wurde gerechnet.

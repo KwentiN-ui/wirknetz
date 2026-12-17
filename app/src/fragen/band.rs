@@ -120,6 +120,18 @@ pub fn guete_satz(band: &Zielband, alle: &Kastenbaender) -> String {
             )
         );
     }
+    if let Some((_, n)) = &alle.anderer_ast {
+        let _ = t!(
+            write!(
+                s,
+                " Der Bereich reicht über den Umkehrpunkt hinaus: {n} Stelle(n) lösen nur auf einem anderen Lösungsast und zählen nicht mit, das Band gilt nur bis dort."
+            ),
+            write!(
+                s,
+                " The range reaches beyond the turning point: {n} point(s) solve only on another solution branch and are left out, the band holds only up to there."
+            )
+        );
+    }
     if let Some((_, grund)) = &alle.nicht_rechenbar {
         let _ = t!(
             write!(
@@ -665,6 +677,7 @@ mod tests {
                 ),
             ],
             nicht_rechenbar: None,
+            anderer_ast: None,
             abgebrochen: false,
             rechnungen: 4,
         };

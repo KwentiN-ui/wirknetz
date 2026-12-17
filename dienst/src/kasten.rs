@@ -301,6 +301,10 @@ pub(crate) fn baender(
             Some((s, f)) => Some((stelle(t, s)?, f.to_string())),
             None => None,
         },
+        anderer_ast: match e.anderer_ast() {
+            Some((s, n)) => Some((stelle(t, s)?, u32::try_from(*n).unwrap_or(u32::MAX))),
+            None => None,
+        },
         abgebrochen: e.abgebrochen(),
         rechnungen: e.rechnungen(),
     })
