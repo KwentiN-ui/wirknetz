@@ -23,19 +23,19 @@ use crate::projekt::OrdnerZeiger;
 /// Zwischenwert).
 const RUHE: Duration = Duration::from_millis(300);
 
-/// Lösungsläufe je Teil der automatischen Suche: das Raster eines Teils mit wenigen
-/// Unbekannten und die Läufe, mit denen seine Funde zu Ende gerechnet werden. Teile mit
-/// vielen Unbekannten brauchen mehr und warten auf den Knopf.
+/// Lösungsläufe je Teil der automatischen Suche (der Kern zählt je Teil): Das Raster eines
+/// Teils mit wenigen Unbekannten kommt damit aus; Teile mit vielen Unbekannten brauchen mehr
+/// und warten auf den Knopf.
 const AUTO_LAEUFE: u32 = 128;
 
 /// Schlüssel der Suche: Ordner, Frage und Stand des Ordners.
 type Schluessel = (OrdnerZeiger, Frage, Ordnerstand);
 
-/// Wie weit die Suche ist.
-#[derive(Debug, Clone, PartialEq)]
+/// Was die Suche gerade tut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Suchstand {
-    /// Die Frage sucht nichts oder ist nicht lösbar: es gibt nichts zu zeigen.
-    Aus,
+    /// Nichts: Die Frage sucht nichts oder die Suche ist fertig.
+    Ruht,
     /// Die Frage ändert sich noch; die Suche wartet auf Ruhe.
     Wartet,
     /// Die Suche läuft; `voll` ist die große, mit Fortschritt.
@@ -43,26 +43,32 @@ pub enum Suchstand {
         /// Die große Suche.
         voll: bool,
     },
-    /// Fertig.
-    Fertig {
-        /// Die große Suche.
-        voll: bool,
-        /// Was sie fand.
-        antwort: Box<WeitereLoesungenAntwort>,
-    },
 }
+
+/// Woher das letzte Ergebnis stammt: Ordner, Datei und gespeicherte Frage. Wechselt eines,
+/// gilt es nicht mehr und wird sofort geleert.
+type Herkunft = (OrdnerZeiger, protokoll::DateiPfad, Option<String>);
 
 /// Zustand der Suche im Fenster (Signale gehören dem Fenster, damit die Antwort einen
 /// Neuaufbau der Ansicht überlebt).
 #[derive(Clone, Copy)]
 pub struct Weiterezustand {
-    /// Wie weit die Suche ist.
+    /// Was die Suche gerade tut.
     pub stand: Signal<Suchstand>,
+    /// Das Ergebnis der letzten fertigen Suche; es bleibt (blass) stehen, bis das der
+    /// nächsten da ist, damit der Hinweis beim Ziehen eines Schiebers nicht flackert.
+    pub letzte: Signal<Option<Box<WeitereLoesungenAntwort>>>,
+    /// Ob es auf die große Suche zurückgeht.
+    voll_gesucht: Signal<bool>,
+    /// Woher `letzte` stammt.
+    herkunft: Signal<Option<Herkunft>>,
+    /// Ob die Tabelle aufgeklappt ist (bleibt über neue Ergebnisse hinweg).
+    pub offen: Signal<bool>,
     /// Für welchen Schlüssel die große Suche verlangt ist.
     voll: Signal<Option<Schluessel>>,
     /// Der Griff der laufenden Suche (Abbruch, Fortschritt).
     fortschritt: Signal<Fortschritt>,
-    /// Bisherige Läufe der großen Suche.
+    /// Bisherige Schritte der großen Suche.
     laeufe: Signal<usize>,
 }
 
@@ -71,7 +77,11 @@ impl Weiterezustand {
     #[must_use]
     pub fn neu() -> Self {
         Self {
-            stand: Signal::new(Suchstand::Aus),
+            stand: Signal::new(Suchstand::Ruht),
+            letzte: Signal::new(None),
+            voll_gesucht: Signal::new(false),
+            herkunft: Signal::new(None),
+            offen: Signal::new(false),
             voll: Signal::new(None),
             fortschritt: Signal::new(Fortschritt::default()),
             laeufe: Signal::new(0),
@@ -107,22 +117,32 @@ pub fn use_suche(lage: &Fragelage) {
         if !s.frage.sucht_etwas() {
             return None;
         }
-        Some((o.ordner, s.frage, lage.ordnerstand()))
+        let herkunft = (o.ordner.clone(), o.datei, s.gespeichert.clone());
+        Some(((o.ordner, s.frage, lage.ordnerstand()), herkunft))
     });
     let folge = use_hook(Folge::default);
     use_effect(move || {
         let k = schluessel();
-        let voll = k.is_some() && *z.voll.read() == k;
         let mut stand = z.stand;
         let mut fortschritt = z.fortschritt;
         let mut laeufe = z.laeufe;
+        let mut letzte = z.letzte;
+        let mut herkunft_alt = z.herkunft;
         // Was noch läuft, ist veraltet: abbrechen, Ergebnis verwerfen.
         fortschritt.peek().brich_ab();
         let marke = folge.neu();
-        let Some(k) = k else {
-            stand.set(Suchstand::Aus);
+        let Some((k, herkunft)) = k else {
+            stand.set(Suchstand::Ruht);
+            letzte.set(None);
+            herkunft_alt.set(None);
             return;
         };
+        // Ein anderes Modell oder eine andere gespeicherte Frage: das alte Ergebnis gilt nicht.
+        if herkunft_alt.peek().as_ref() != Some(&herkunft) {
+            letzte.set(None);
+            herkunft_alt.set(Some(herkunft));
+        }
+        let voll = *z.voll.read() == Some(k.clone());
         let griff = Fortschritt::default();
         fortschritt.set(griff.clone());
         laeufe.set(0);
@@ -132,7 +152,7 @@ pub fn use_suche(lage: &Fragelage) {
                 stand.set(Suchstand::Sucht { voll });
             } else {
                 stand.set(Suchstand::Wartet);
-                im_hintergrund(|| std::thread::sleep(RUHE)).await;
+                tokio::time::sleep(RUHE).await;
                 if !folge.ist_neueste(marke) {
                     return;
                 }
@@ -156,13 +176,15 @@ pub fn use_suche(lage: &Fragelage) {
             if !folge.ist_neueste(marke) {
                 return;
             }
+            stand.set(Suchstand::Ruht);
             match antwort {
-                Some(Ok(a)) => stand.set(Suchstand::Fertig {
-                    voll,
-                    antwort: Box::new(a),
-                }),
-                // Löst die Frage nicht, sagt es die Antwort selbst.
-                Some(Err(_)) | None => stand.set(Suchstand::Aus),
+                Some(Ok(a)) => {
+                    z.voll_gesucht.clone().set(voll);
+                    letzte.set(Some(Box::new(a)));
+                }
+                // Löst die Frage nicht (etwa mitten im Ziehen jenseits des Erreichbaren): Das
+                // letzte Ergebnis bleibt blass stehen, die Antwort sagt selbst, was los ist.
+                Some(Err(_)) | None => {}
             }
         });
     });
@@ -174,71 +196,89 @@ fn anzahl(a: &WeitereLoesungenAntwort) -> usize {
 }
 
 /// Der Hinweis bei der Antwort: weitere Lösungen (aufklappbar zur Tabelle), „nicht geprüft“
-/// mit Knopf, oder die laufende große Suche.
+/// mit Knopf, oder die laufende große Suche. Das letzte Ergebnis bleibt blass stehen, solange
+/// eine neue Suche wartet oder läuft.
 #[component]
 pub fn Hinweis() -> Element {
     let lage = Fragelage::hole();
     let z = lage.zustand().weitere;
-    let stand = z.stand.read().clone();
-    match stand {
-        Suchstand::Aus | Suchstand::Wartet | Suchstand::Sucht { voll: false } => rsx! {},
-        Suchstand::Sucht { voll: true } => {
-            let n = (z.laeufe)();
-            rsx! {
-                p { class: "weitere leise",
-                    {t!(format!("Suche weitere Lösungen … {n} Läufe"), format!("Searching further solutions … {n} runs"))}
-                    button {
-                        r#type: "button",
-                        class: "klein",
-                        onclick: move |_| z.fortschritt.peek().brich_ab(),
-                        {t!("Abbrechen", "Cancel")}
+    let stand = (z.stand)();
+    let Some(antwort) = z.letzte.read().clone() else {
+        return match stand {
+            Suchstand::Sucht { voll: true } => rsx! { Laeuft {} },
+            Suchstand::Ruht | Suchstand::Wartet | Suchstand::Sucht { voll: false } => rsx! {},
+        };
+    };
+    let voll_gesucht = (z.voll_gesucht)();
+    let blass = stand != Suchstand::Ruht;
+    let n = anzahl(&antwort);
+    let begrenzt = antwort.begrenzt && !voll_gesucht;
+    let mut offen = z.offen;
+    rsx! {
+        if let Suchstand::Sucht { voll: true } = stand { Laeuft {} }
+        if n > 0 {
+            details {
+                class: if blass { "weitere hinweis blass" } else { "weitere hinweis" },
+                open: offen(),
+                summary {
+                    // Der Zustand liegt im Fenster, nicht im DOM: Er bleibt über neue
+                    // Ergebnisse hinweg.
+                    onclick: move |e| {
+                        e.prevent_default();
+                        offen.set(!offen());
+                    },
+                    {if n == 1 {
+                        t!("Es gibt mindestens eine weitere Lösung.", "There is at least one further solution.").to_owned()
+                    } else {
+                        t!(format!("Es gibt mindestens {n} weitere Lösungen."), format!("There are at least {n} further solutions."))
+                    }}
+                }
+                for (i, teil) in antwort.teile.iter().enumerate() {
+                    if !teil.nebenloesungen.is_empty() {
+                        Teiltabelle { key: "{i}", teil: teil.clone(), verzeichnis: antwort.verzeichnis.clone() }
                     }
                 }
             }
         }
-        Suchstand::Fertig { voll, antwort } => {
-            let n = anzahl(&antwort);
-            let begrenzt = antwort.begrenzt && !voll;
-            rsx! {
-                if n > 0 {
-                    details { class: "weitere hinweis",
-                        summary {
-                            {if n == 1 {
-                                t!("Es gibt mindestens eine weitere Lösung.", "There is at least one further solution.").to_owned()
-                            } else {
-                                t!(format!("Es gibt mindestens {n} weitere Lösungen."), format!("There are at least {n} further solutions."))
-                            }}
-                        }
-                        for (i, teil) in antwort.teile.iter().enumerate() {
-                            if !teil.nebenloesungen.is_empty() {
-                                Teiltabelle { key: "{i}", teil: teil.clone(), verzeichnis: antwort.verzeichnis.clone() }
-                            }
-                        }
-                    }
+        if !blass && (begrenzt || (antwort.abgebrochen && voll_gesucht)) {
+            p { class: "weitere leise",
+                {if antwort.abgebrochen {
+                    t!("Die Suche nach weiteren Lösungen wurde abgebrochen.", "The search for further solutions was cancelled.").to_owned()
+                } else {
+                    t!("Weitere Lösungen nicht vollständig geprüft.", "Further solutions not fully checked.").to_owned()
+                }}
+                button {
+                    r#type: "button",
+                    class: "klein",
+                    onclick: move |_| {
+                        let k = {
+                            let Some(o) = lage.offen() else { return };
+                            let Some(s) = lage.stand() else { return };
+                            (o.ordner, s.frage, lage.ordnerstand())
+                        };
+                        let mut voll = z.voll;
+                        voll.set(Some(k));
+                    },
+                    {if antwort.abgebrochen { t!("Nochmal suchen", "Search again") } else { t!("Jetzt suchen", "Search now") }}
                 }
-                if begrenzt || (antwort.abgebrochen && voll) {
-                    p { class: "weitere leise",
-                        {if antwort.abgebrochen {
-                            t!("Die Suche nach weiteren Lösungen wurde abgebrochen.", "The search for further solutions was cancelled.").to_owned()
-                        } else {
-                            t!("Weitere Lösungen nicht vollständig geprüft.", "Further solutions not fully checked.").to_owned()
-                        }}
-                        button {
-                            r#type: "button",
-                            class: "klein",
-                            onclick: move |_| {
-                                let k = {
-                                    let Some(o) = lage.offen() else { return };
-                                    let Some(s) = lage.stand() else { return };
-                                    (o.ordner, s.frage, lage.ordnerstand())
-                                };
-                                let mut voll = z.voll;
-                                voll.set(Some(k));
-                            },
-                            {if antwort.abgebrochen { t!("Nochmal suchen", "Search again") } else { t!("Jetzt suchen", "Search now") }}
-                        }
-                    }
-                }
+            }
+        }
+    }
+}
+
+/// Die laufende große Suche: Schritte und Abbrechen.
+#[component]
+fn Laeuft() -> Element {
+    let z = Fragelage::hole().zustand().weitere;
+    let n = (z.laeufe)();
+    rsx! {
+        p { class: "weitere leise",
+            {t!(format!("Suche weitere Lösungen … {n} Schritte"), format!("Searching further solutions … {n} steps"))}
+            button {
+                r#type: "button",
+                class: "klein",
+                onclick: move |_| z.fortschritt.peek().brich_ab(),
+                {t!("Abbrechen", "Cancel")}
             }
         }
     }
@@ -361,7 +401,7 @@ fn unvollstaendig(v: &Vollstaendigkeit) -> String {
 #[component]
 pub fn Angaben() -> Element {
     let lage = Fragelage::hole();
-    let Suchstand::Fertig { antwort, .. } = lage.zustand().weitere.stand.read().clone() else {
+    let Some(antwort) = lage.zustand().weitere.letzte.read().clone() else {
         return rsx! {};
     };
     let v = &antwort.verzeichnis;

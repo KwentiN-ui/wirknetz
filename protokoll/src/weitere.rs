@@ -16,9 +16,9 @@ use crate::kennung::GroesseName;
 pub struct WeitereLoesungenAnfrage {
     /// Die Frage.
     pub frage: Frage,
-    /// Höchstzahl der Lösungsläufe je Teil; `None` die volle Suche. Mit einer kleinen Grenze
-    /// bleibt die Suche für die Hintergrundsuche billig; sie meldet dann `begrenzt`, wenn sie
-    /// nicht zu Ende kam.
+    /// Höchstzahl der Lösungsläufe je Teil; `None` die Standardgrenze des Kerns (die große
+    /// Suche, 1024). Mit einer kleinen Grenze bleibt die Suche billig; sie meldet dann
+    /// `begrenzt`, wenn sie nicht zu Ende kam.
     #[serde(default)]
     pub laeufe: Option<u32>,
 }
