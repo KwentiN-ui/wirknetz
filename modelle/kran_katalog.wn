@@ -1,4 +1,4 @@
-# Brückenkran der frühen Auslegung mit diskreten Größen: wie kran_frueh.wn, dazu der
+# Brückenkran der frühen Auslegung mit diskreten Größen: wie pruefung/modelle/kran_frueh.wn, dazu der
 # Werkstoff als Katalog (Streckgrenze und Preis je Sorte), die Zahl der Räder als ganze
 # Zahl und die Kosten als Formel mit dem Preis. Die Radlast ist als Formel nachgewiesen.
 # Spielzeugmodell zur Probe der Methode, keine Kranberechnung nach Norm; die Preise sind

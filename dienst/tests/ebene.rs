@@ -17,7 +17,7 @@ use protokoll::{
 };
 
 const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
-const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_frueh.wn");
 const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 const KETTE_NUTZE: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn");
 

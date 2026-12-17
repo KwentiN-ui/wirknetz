@@ -13,7 +13,7 @@ use wirknetz_kern::{
     lies_modell, verlauf,
 };
 
-const VORZEICHEN: &str = include_str!("../../modelle/getriebestufe_vorzeichen.wn");
+const VORZEICHEN: &str = include_str!("../../pruefung/modelle/getriebestufe_vorzeichen.wn");
 
 fn id(modell: &Modell, name: &str) -> GroesseId {
     modell

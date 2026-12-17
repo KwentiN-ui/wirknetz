@@ -13,7 +13,7 @@ use wirknetz_kern::{
 
 const DRUCKFEDER: &str = include_str!("../../pruefung/modelle/druckfeder.wn");
 const MESSGERAET: &str = include_str!("../../modelle/messgeraet.wn");
-const KRAN_FRUEH: &str = include_str!("../../modelle/kran_frueh.wn");
+const KRAN_FRUEH: &str = include_str!("../../pruefung/modelle/kran_frueh.wn");
 const KRAN_KATALOG: &str = include_str!("../../modelle/kran_katalog.wn");
 const GETRIEBE_KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
 

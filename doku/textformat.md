@@ -1184,8 +1184,8 @@ row Test: 200, 0.0041±0.0002
 
 ## Examples
 
-The folder [`modelle/`](../modelle) contains example models (bridge crane, rope-force meter,
-gear stages and a chain of gear stages). Smaller models for individual forms are in
+The folder [`modelle/`](../modelle) contains example models, sorted from simple to demanding
+(see [`modelle/README.md`](../modelle/README.md)). Smaller models for individual forms are in
 [`pruefung/modelle/`](../pruefung/modelle).
 
 The complete and binding description is in the comments of the core, above all in

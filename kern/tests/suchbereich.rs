@@ -246,7 +246,7 @@ fn suchbereich_doppelt() {
 
 // ---------------------------------------------------------------- Kran
 
-const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_zahlen.wn");
 const KRAN_NACHWEISE: [&str; 4] = [
     "Nachweis Spannung",
     "Nachweis Durchbiegung",

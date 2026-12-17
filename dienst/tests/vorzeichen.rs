@@ -13,7 +13,7 @@ use protokoll::{
     VerlaufAntwort, VerlaufEnde, Wertart, Wirkform, Zustand,
 };
 
-const MODELL: &str = include_str!("../../modelle/getriebestufe_vorzeichen.wn");
+const MODELL: &str = include_str!("../../pruefung/modelle/getriebestufe_vorzeichen.wn");
 
 fn bestand() -> Bestand {
     Bestand::aus_quellen([(ModellName::neu("vz"), Quelle::Text(MODELL.into()))])

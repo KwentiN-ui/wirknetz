@@ -12,7 +12,7 @@ use wirknetz_kern::{
     Nachweisteilung, Ort, Struktur, Zusatzblock, lies_modell,
 };
 
-const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_frueh.wn");
 const BEKANNT: [&str; 14] = [
     "Q", "L", "HK", "v_h", "H_max", "R_zul", "h", "b", "t_w", "t_f", "a", "sig_y", "n_R", "D_R",
 ];

@@ -15,7 +15,7 @@ use wirknetz_kern::{
 };
 
 const GERADE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
-const VORZEICHEN: &str = include_str!("../../modelle/getriebestufe_vorzeichen.wn");
+const VORZEICHEN: &str = include_str!("../../pruefung/modelle/getriebestufe_vorzeichen.wn");
 
 const ALPHA: f64 = 0.349_065_850_398_865_9;
 

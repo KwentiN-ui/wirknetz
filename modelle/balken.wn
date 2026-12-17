@@ -1,6 +1,6 @@
 # Balken, links eingespannt, rechts gelenkig gelagert, mit Streckenlast q und Einzellast F
 # bei a. Statisch unbestimmt: Die Lagerkraft rechts folgt erst aus der Verformung.
-# Der Verlauf über x wird im Kern per Kollokation gelöst (Konzept konzept_dgl.md, 2.3).
+# Der Verlauf über x wird per Kollokation gelöst.
 
 domain x [m] 0..L "Ort entlang des Balkens"
 

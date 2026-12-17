@@ -19,7 +19,7 @@ use wirknetz_kern::{
     Stufengrenze, Verlaufsfrage, Zusatzblock, Zustand, gleiche_ab, lies_modell, verlauf,
 };
 
-const TABELLEN: &str = include_str!("../../modelle/getriebestufe_tabellen.wn");
+const TABELLEN: &str = include_str!("../../pruefung/modelle/getriebestufe_tabellen.wn");
 
 fn id(modell: &Modell, name: &str) -> GroesseId {
     modell

@@ -1,4 +1,4 @@
-# Fahrprofil (A3): Die Geschwindigkeit v(t) ist ein gezeichnetes Trapez über der Zeit, die
+# Fahrprofil: Die Geschwindigkeit v(t) ist ein gezeichnetes Trapez über der Zeit, die
 # Skizze hat die Einheiten [s] für x und [m/s] für y. Beschleunigen und Bremsen dauern gleich
 # lang (rampe). Der Weg ist das Integral der Geschwindigkeit, die Fläche unter der Kurve.
 

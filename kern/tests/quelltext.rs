@@ -31,7 +31,7 @@ fn dateien() -> Vec<(String, String)> {
     dateien
 }
 
-const DISKRET: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
+const DISKRET: &str = include_str!("../../pruefung/modelle/getriebestufe_diskret.wn");
 const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
 
 /// Eine Datei mit `\r\n`, Tabulatoren, Umlauten und Kommentaren an jeder Art von Stelle.

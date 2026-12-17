@@ -17,7 +17,7 @@ use protokoll::{
 };
 
 const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
-const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
+const GETRIEBE: &str = include_str!("../../pruefung/modelle/getriebestufe_diskret.wn");
 
 /// Fall über eine Auswahl: Kasten oder offen.
 const BAUART: &str = "quantity h [1] 0..\nquantity A [1] 0..\nvariants Bauart\n    Kasten\n    Offen\n\

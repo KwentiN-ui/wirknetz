@@ -15,7 +15,7 @@ use wirknetz_kern::{
     Rand, Rolle, Stand, Struktur, Vergleich, Vorgabe, gleiche_ab, lies_modell,
 };
 
-const MODELL: &str = include_str!("../../modelle/messgeraet_feld.wn");
+const MODELL: &str = include_str!("../../pruefung/modelle/messgeraet_feld.wn");
 
 const FEST: [(&str, f64); 5] = [
     ("L", 0.2),

@@ -15,7 +15,7 @@ use protokoll::{
     Wissensform,
 };
 
-const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_frueh.wn");
 
 /// Kleines Modell mit jeder Tendenz: `z` aus einer Waage über `a` (andere Seite) und `c`
 /// (dieselbe Seite), `y` aus einer Abhängigkeit über `d`.

@@ -450,7 +450,7 @@ fn abnahme_9_probepunkte_ohne_loesung() {
 
 // ---------------------------------------------------------------- Kran
 
-const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_zahlen.wn");
 const KRAN_NACHWEISE: [&str; 4] = [
     "Nachweis Spannung",
     "Nachweis Durchbiegung",
@@ -576,7 +576,7 @@ fn abnahme_7_groesste_dehnung() {
 // ---------------------------------------------------------------- Tabellenmodell
 
 fn tabellen(bw: &str) -> Modell {
-    let text = include_str!("../../modelle/getriebestufe_tabellen.wn").replace(
+    let text = include_str!("../../pruefung/modelle/getriebestufe_tabellen.wn").replace(
         "quantity bw       [m] 0..",
         &format!("quantity bw       [m] {bw}"),
     );

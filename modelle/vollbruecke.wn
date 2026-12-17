@@ -1,3 +1,8 @@
+# Vollbrücke aus vier gleichen Widerständen an einer Spannungsquelle.
+# Die Bauteile kommen aus der mitgelieferten Bibliothek (`@std`), die Teile sind über ihre
+# Anschlüsse verbunden. Bei gleichen Widerständen ist die Brücke abgeglichen: Die
+# Brückenspannung U_b ist null.
+
 import "@std/elektrik/gleichstrom.wn": Ground, Resistor, VoltageSource, VoltageSensor
 part ground: Ground
 part resistor: Resistor (p = ground.p)

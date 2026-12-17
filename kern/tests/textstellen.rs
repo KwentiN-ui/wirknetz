@@ -758,11 +758,11 @@ fn pruefe_stellen(text: &str, modell: &Modell) -> usize {
 #[test]
 fn stellen_aller_elemente_beginnen_mit_ihrem_namen() {
     for datei in [
-        "getriebestufe_diskret.wn",
-        "getriebe_kette.wn",
-        "messgerät_umlaute.wn",
+        "pruefung/modelle/getriebestufe_diskret.wn",
+        "modelle/getriebe_kette.wn",
+        "pruefung/modelle/messgerät_umlaute.wn",
     ] {
-        let pfad = format!("{}/../modelle/{datei}", env!("CARGO_MANIFEST_DIR"));
+        let pfad = format!("{}/../{datei}", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&pfad).unwrap();
         let modell = lies_modell(&text).unwrap();
         let zahl = pruefe_stellen(&text, &modell);

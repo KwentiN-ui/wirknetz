@@ -1,5 +1,5 @@
 # Stufenwelle auf zwei Lagern mit Einzellast: Die Kontur ist eine Skizze, aus ihr kommt der
-# Durchmesser d(z) und das Flächenmoment I(z) der Biegelinie (A1, Skizze an einer Stelle
+# Durchmesser d(z) und das Flächenmoment I(z) der Biegelinie (Skizze an einer Stelle
 # abtasten). Die Skizze ist einseitig über der Drehachse gezeichnet; die Maße der Skizze sind
 # Größen des Modells; auch die Lagerstellen (LA, LB) und der Lastort (K) sind Punkte der
 # Skizze. Die Welle steht über die Lager über, die Momente an den Enden sind null.

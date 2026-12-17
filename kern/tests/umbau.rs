@@ -20,7 +20,7 @@ use wirknetz_kern::{
 
 const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
 const MESSGERAET: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
-const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
+const KRAN: &str = include_str!("../../pruefung/modelle/kran_frueh.wn");
 const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 const MIT_NUTZE: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn");
 

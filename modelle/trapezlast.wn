@@ -1,4 +1,4 @@
-# Balken mit gezeichneter Streckenlast (A3): Die Last q(x) ist ein offener Linienzug, ein
+# Balken mit gezeichneter Streckenlast: Die Last q(x) ist ein offener Linienzug, ein
 # Trapez mit Rampen links und rechts. Die Skizze hat zwei Einheiten, [m] für x und [N/m] für y;
 # ihre Maße (Plateauhöhe, Rampenlänge, Plateaulänge) sind Größen des Modells, nach denen man
 # fragen kann. Die Fläche unter der Kurve ist die Gesamtlast. Der Balken ist wie in

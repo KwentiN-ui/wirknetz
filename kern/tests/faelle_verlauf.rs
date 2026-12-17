@@ -12,7 +12,7 @@ use wirknetz_kern::{
     verlauf,
 };
 
-const TABELLEN: &str = include_str!("../../modelle/getriebestufe_tabellen.wn");
+const TABELLEN: &str = include_str!("../../pruefung/modelle/getriebestufe_tabellen.wn");
 
 fn id(modell: &Modell, name: &str) -> GroesseId {
     modell.groesse_id(name).unwrap()
