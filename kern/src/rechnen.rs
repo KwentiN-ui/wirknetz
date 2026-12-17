@@ -45,6 +45,7 @@ use crate::zusatz::{Blockkennung, Blockname};
 
 mod feldloeser;
 mod treppe;
+mod umkehr;
 #[cfg(test)]
 mod vergleich_formeln;
 mod weitere;
@@ -54,6 +55,7 @@ pub use feldloeser::{
     Verlaufsableitung,
 };
 use treppe::Treppe;
+pub use umkehr::Erreichbar;
 pub use weitere::{
     Auskunft, Fallnennung, GRENZE_NEBENLOESUNGEN, Nebenloesung, Suchgrenze, TeilNebenloesungen,
     Unvollstaendig,
@@ -235,6 +237,8 @@ pub enum RechenFehler {
         /// Bereich noch Startwert: Die Gleichungen des Teils widersprechen sich oder hängen
         /// voneinander ab. `ohne_bereich` ist dann leer.
         immer_singulaer: bool,
+        /// Bis wohin ein bekannter Wert lösbar ist; nur von [`Ort::loese_erklaert`] gefüllt.
+        erreichbar: Option<Box<Erreichbar>>,
     },
     /// Ein Block des Ausschnitts ist keine Gleichung.
     KeineGleichung {
@@ -696,14 +700,20 @@ impl fmt::Display for RechenFehler {
                 ohne_bereich,
                 erster,
                 immer_singulaer,
-            } => schreibe_keine_loesung(
-                f,
-                bloecke,
-                *anlaeufe,
-                ohne_bereich,
-                erster,
-                *immer_singulaer,
-            ),
+                erreichbar,
+            } => {
+                if let Some(erreichbar) = erreichbar {
+                    write!(f, "{erreichbar}; ")?;
+                }
+                schreibe_keine_loesung(
+                    f,
+                    bloecke,
+                    *anlaeufe,
+                    ohne_bereich,
+                    erster,
+                    *immer_singulaer,
+                )
+            }
             Self::KeineGleichung { block } => schreibe!(
                 f,
                 "{block} ist keine Gleichung",
@@ -2902,6 +2912,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             ohne_bereich,
             erster: Box::new(erster),
             immer_singulaer,
+            erreichbar: None,
         })
     }
 

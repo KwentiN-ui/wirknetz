@@ -243,3 +243,65 @@ fn gespiegelte_skizze_ist_keine_weitere_loesung() {
         .unwrap();
     assert!(a.teile.is_empty(), "{a:?}");
 }
+
+fn fehler(text: &str, bekannt: &[(&str, f64)], gesucht: &[&str]) -> wirknetz_kern::RechenFehler {
+    let modell = lies_modell(text).unwrap();
+    let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
+    let struktur = Struktur::neu(&modell);
+    let frage = struktur
+        .pruefe(&Frage::aus_namen(&modell, &namen, gesucht).unwrap())
+        .unwrap();
+    let mut b = Belegung::neu();
+    for (n, w) in bekannt {
+        b.setze(modell.groesse_id(n).unwrap(), *w);
+    }
+    Ort::neu(&frage, &b)
+        .unwrap()
+        .loese_erklaert()
+        .err()
+        .unwrap()
+}
+
+#[test]
+fn meldung_nennt_das_erreichbare() {
+    use wirknetz_kern::RechenFehler;
+    let RechenFehler::KeineLoesung {
+        erreichbar: Some(e),
+        ..
+    } = fehler(RECHTECK, &[("A", 25.1)], &["x"])
+    else {
+        panic!("Erreichbares erwartet");
+    };
+    assert_eq!(e.groesse, "A");
+    assert!((e.erreichbar - 25.0).abs() < 0.01, "{e:?}");
+    assert!((e.bei[0].1 - 5.0).abs() < 0.2, "{e:?}");
+    let text = e.to_string();
+    assert!(
+        text.contains("A = 25.1[m^2] ist nicht erreichbar"),
+        "{text}"
+    );
+    assert!(text.contains("bis etwa 25"), "{text}");
+    assert!(text.contains("(bei x = "), "{text}");
+}
+
+#[test]
+fn meldung_ohne_hilfreiche_ruecknahme_bleibt_wie_heute() {
+    use wirknetz_kern::RechenFehler;
+    let f = fehler(
+        "quantity x [1] 0..\nquantity y [1] 0..\nblock P: x*x + y = -1\n",
+        &[("y", 1.0)],
+        &["x"],
+    );
+    // y = 1 ist nicht lösbar, aber nahe y = 0.9 genauso wenig: Rücknahme von y hilft nicht,
+    // denn die rechte Seite -1 bleibt negativ.
+    assert!(
+        matches!(
+            f,
+            RechenFehler::KeineLoesung {
+                erreichbar: None,
+                ..
+            }
+        ),
+        "{f}"
+    );
+}
