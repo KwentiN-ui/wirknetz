@@ -144,6 +144,11 @@ async fn ablauf(f: &Fensterzustand) {
     if let Ok(g) = std::env::var("THEMAFOTO_VERLAUF") {
         lage.aendere(move |s| s.waehle_verlauf(protokoll::GroesseName::neu(&g)));
         warte(5000).await;
+        // Das untere Feld höher stellen, damit die Streifen ganz auf dem Bild sind.
+        let _ = dioxus::document::eval(
+            "const w = document.querySelector('.werkbank'); if (w) { w.style.gridTemplateRows = 'minmax(0, 1fr) 1px 560px'; }",
+        );
+        warte(800).await;
         foto("verlauf").await;
     }
     std::process::exit(0);

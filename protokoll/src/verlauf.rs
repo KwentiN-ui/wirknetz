@@ -75,6 +75,16 @@ pub struct VerlaufAnfrage {
     pub spanne: Option<Spanne>,
 }
 
+/// Anfrage des Verlaufs auf dem Ast einer Nebenlösung: dieselbe Frage und Spanne, der Ort
+/// startet bei den Werten der Nebenlösung ([`crate::Nebenloesung::belegung`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NebenastAnfrage {
+    /// Der Verlauf wie für den Hauptast.
+    pub verlauf: VerlaufAnfrage,
+    /// Die Unbekannten der Nebenlösung mit ihren Werten.
+    pub belegung: Vec<crate::Groessenwert>,
+}
+
 /// Stelle auf der Achse eines Verlaufs.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Stelle {

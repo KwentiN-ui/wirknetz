@@ -166,6 +166,27 @@ pub fn verlauf(k: VerlaufSchluessel) -> Option<Result<protokoll::VerlaufAntwort,
     Some(ordner.0.bestand().verlauf(&anfrage))
 }
 
+/// Schlüssel der Verläufe auf den Ästen anderer Lösungen: je Ast sein Name und die Anfrage.
+pub type Aeste = Option<(
+    OrdnerZeiger,
+    Vec<(String, protokoll::NebenastAnfrage)>,
+    Ordnerstand,
+)>;
+
+/// Die Verläufe auf den Ästen anderer Lösungen. Ein Ast, dessen Ort die Nebenlösung nicht
+/// trifft (anderer Wert, nur mit Anlauf), fehlt: Er wird nicht gezeigt, statt auf einen
+/// anderen Ast zu springen.
+#[must_use]
+pub fn verlauf_aeste(k: Aeste) -> Option<Vec<(String, protokoll::VerlaufAntwort)>> {
+    let (ordner, aeste, _) = k?;
+    Some(
+        aeste
+            .into_iter()
+            .filter_map(|(n, a)| Some((n, ordner.0.bestand().verlauf_auf_ast(&a).ok()?)))
+            .collect(),
+    )
+}
+
 /// Schlüssel des Streubereichs um einen Verlauf.
 pub type SchlauchSchluessel = Option<(OrdnerZeiger, protokoll::SchlauchAnfrage, Ordnerstand)>;
 
