@@ -237,29 +237,53 @@ fn ohne_stellen(text: &str) -> String {
         rest = nach.trim_start_matches(|z: char| z.is_ascii_digit());
     }
     ohne.push_str(rest);
-    // Ein fehlerhafter Eintrag einer gespeicherten Frage hält seinen Text in der Meldung; sein
-    // Leerraum darf sich ändern.
+    // Ein fehlerhafter Eintrag einer gespeicherten Frage hält seinen Text in der Meldung
+    // (`hindernis: … { name: "…" }`); der ist Fehlertext und kein Modell: Er bleibt aus dem
+    // Vergleich, die Art des Hindernisses nicht.
     let marke = "hindernis: ";
     let mut fertig = String::with_capacity(ohne.len());
     let mut rest = ohne.as_str();
     while let Some(i) = rest.find(marke) {
         let (vor, nach) = rest.split_at(i + marke.len());
         fertig.push_str(vor);
-        let name = "name: \"";
-        let Some(k) = nach.find(name).filter(|k| *k < 40) else {
-            rest = nach;
-            continue;
-        };
-        let (kopf, nach) = nach.split_at(k + name.len());
-        fertig.push_str(kopf);
-        // Das Ende des Texts: ein `"`, das kein `\"` ist.
-        let ende = nach
-            .char_indices()
-            .zip(std::iter::once(' ').chain(nach.chars()))
-            .find(|((_, z), davor)| *z == '"' && *davor != '\\')
-            .map_or(nach.len(), |((i, _), _)| i);
+        let art_ende = nach.find(" {").unwrap_or(nach.len());
+        let (art, nach) = nach.split_at(art_ende);
+        fertig.push_str(art);
+        // Der Rest des Hindernisses reicht bis zur Klammer der Meldung davor: `} } }`.
+        rest = nach
+            .find(" } }")
+            .map_or("", |k| nach.get(k..).unwrap_or(""));
+    }
+    fertig.push_str(rest);
+    // Der Name eines Zusatzblocks ist die Zeile, wie sie steht; sein Leerraum darf sich ändern.
+    let marke = "Zusatzblock { name: \"";
+    let (mut aus, mut rest) = (String::with_capacity(fertig.len()), fertig.as_str());
+    while let Some(i) = rest.find(marke) {
+        let (vor, nach) = rest.split_at(i + marke.len());
+        aus.push_str(vor);
+        let ende = nach.find('"').unwrap_or(nach.len());
+        let (name, nach) = nach.split_at(ende);
+        aus.push_str(
+            &name
+                .replace("\\t", " ")
+                .replace("\\r", " ")
+                .replace("\\n", " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        rest = nach;
+    }
+    aus.push_str(rest);
+    // Ebenso sein Formeltext, den der Formatierer mit dem Leerraum der Regeln schreibt.
+    let marke = "formel: \"";
+    let (mut fertig, mut rest) = (String::with_capacity(aus.len()), aus.as_str());
+    while let Some(i) = rest.find(marke) {
+        let (vor, nach) = rest.split_at(i + marke.len());
+        fertig.push_str(vor);
+        let ende = nach.find('"').unwrap_or(nach.len());
         let (text, nach) = nach.split_at(ende);
-        fertig.push_str(&text.split_whitespace().collect::<Vec<_>>().join(" "));
+        fertig.push_str(&text.split_whitespace().collect::<String>());
         rest = nach;
     }
     fertig.push_str(rest);
@@ -358,7 +382,18 @@ fn gestalt(m: &Modell, meta: &Metadaten) -> String {
     writeln!(s, "{:?}", m.buendel()).unwrap();
     writeln!(s, "{:?}", m.gruppen()).unwrap();
     writeln!(s, "{:?}", m.ketten()).unwrap();
-    writeln!(s, "{:?}", m.skizzenplaetze()).unwrap();
+    // Die Beschreibung eines Skizzenplatzes ist die Zeile, wie sie steht; ihr Leerraum
+    // darf sich ändern.
+    let plaetze = format!("{:?}", m.skizzenplaetze())
+        .replace("\\t", " ")
+        .replace("\\r", " ")
+        .replace("\\n", " ");
+    writeln!(
+        s,
+        "{}",
+        plaetze.split_whitespace().collect::<Vec<_>>().join(" ")
+    )
+    .unwrap();
     writeln!(s, "{:?}", m.abtastungen()).unwrap();
     for (_, t) in m.teile().iter() {
         writeln!(s, "{t:?}").unwrap();
