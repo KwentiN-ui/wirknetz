@@ -27,6 +27,7 @@ mod spalte;
 mod tabellenkarten;
 mod varianten;
 mod verlauf;
+pub mod weitere;
 mod werkzeuge;
 mod zahlfeld;
 mod zeit;
@@ -86,6 +87,8 @@ pub struct Fragenzustand {
     pub geleert: Signal<Option<(DateiPfad, Fragestand)>>,
     /// Die Frage im Ebenenbild unter der Antwort.
     pub bild: bild::Bildzustand,
+    /// Die Suche nach weiteren Lösungen.
+    pub weitere: weitere::Weiterezustand,
 }
 
 impl Fragenzustand {
@@ -111,6 +114,7 @@ impl Fragenzustand {
             spalte: Signal::new(abschnitt::Spaltenzustand::default()),
             geleert: Signal::new(None),
             bild: bild::Bildzustand::neu(),
+            weitere: weitere::Weiterezustand::neu(),
         }
     }
 

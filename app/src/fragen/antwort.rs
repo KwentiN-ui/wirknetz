@@ -29,6 +29,7 @@ pub fn AntwortMitte() -> Element {
     );
     super::band::use_nachladen(&lage);
     super::bestes::use_suche(&lage);
+    super::weitere::use_suche(&lage);
     // Jede gültige Antwort merken: Scheitert die nächste, bleibt sie blass stehen.
     use_effect(move || {
         let mut gute = z.gute;
@@ -249,6 +250,7 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
             }
         }
         }
+        super::weitere::Hinweis {}
         super::faelle::Faelle { antwort: antwort.clone() }
         Hinweise { antwort: antwort.clone() }
         ul { class: "hinweise", super::band::OhneWert {} }
@@ -599,6 +601,7 @@ pub fn Rechnungsangaben(antwort: Antwort) -> Element {
                 dd { {a.wahlen.iter().map(|w| format!("{}: {}", w.auswahl, w.zeile)).collect::<Vec<_>>().join(", ")} }
             }
         }
+        super::weitere::Angaben {}
         if !heben.is_empty() {
             h3 { {t!("Was fehlt für Zahlen", "What is missing for numbers")} }
             p { class: "leise", {t!("Diese Blöcke müssten mindestens eine Stärke sein, damit jede gesuchte Größe eine Zahl bekommt:", "These blocks would need to be at least a scaling for every sought quantity to get a number:")} }

@@ -951,3 +951,14 @@ ul.gewaehlt li.nachweisgruppe { display: flex; align-items: flex-start; }
 .lauf-svg .lauf-skizze-flaeche, .lauf-svg .lauf-skizze-kontur, .lauf-svg .lauf-skizze-stelle { pointer-events: none; }
 .lauf-flaeche .skizze-klick, .lauf-flaeche .skizze-kopf, .lauf-flaeche .bedingung-marke { pointer-events: auto; }
 .lauf-svg .lauf-skizze-weg { fill: none; stroke: var(--akzent); stroke-width: 3; stroke-opacity: 0.55; stroke-linejoin: round; pointer-events: none; }
+
+/* Weitere Lösungen */
+.weitere { margin: 0.4rem 0; font-size: 13px; }
+details.weitere { border: 1px solid var(--linie-leise); border-radius: var(--r-klein); background: var(--flaeche); padding: 0.25rem 0.6rem; }
+details.weitere summary { cursor: pointer; }
+details.weitere.blass { opacity: 0.55; }
+.weitere button { margin-left: 0.5rem; }
+table.weitere-tabelle { border-collapse: collapse; font-size: 12px; margin: 0.4rem 0; }
+table.weitere-tabelle th, table.weitere-tabelle td { border-bottom: 1px solid var(--linie-leise); padding: 0.15rem 0.6rem; text-align: left; font-weight: normal; }
+table.weitere-tabelle thead th { font-weight: 600; }
+table.weitere-tabelle td { font-variant-numeric: tabular-nums; }

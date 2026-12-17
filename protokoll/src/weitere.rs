@@ -16,6 +16,11 @@ use crate::kennung::GroesseName;
 pub struct WeitereLoesungenAnfrage {
     /// Die Frage.
     pub frage: Frage,
+    /// Höchstzahl der Lösungsläufe je Teil; `None` die Standardgrenze des Kerns (die große
+    /// Suche, 1024). Mit einer kleinen Grenze bleibt die Suche billig; sie meldet dann
+    /// `begrenzt`, wenn sie nicht zu Ende kam.
+    #[serde(default)]
+    pub laeufe: Option<u32>,
 }
 
 /// Der Wert einer Größe in der Einheit ihrer Zeile `quantity`.
@@ -62,6 +67,10 @@ pub struct Nebenloesung {
 pub struct TeilNebenloesungen {
     /// Die Unbekannten des Teils.
     pub unbekannte: Vec<GroesseName>,
+    /// Die Unbekannten des Teils mit ihren Werten bei der Lösung der Frage ("jetzt").
+    pub jetzt: Vec<Groessenwert>,
+    /// Die gesuchten Größen der Frage mit ihren Werten bei der Lösung der Frage.
+    pub jetzt_gesucht: Vec<Groessenwert>,
     /// Die Nebenlösungen, höchstens acht, in der Reihenfolge ihres Fundes.
     pub nebenloesungen: Vec<Nebenloesung>,
     /// Es gab mehr, als aufgezählt sind.

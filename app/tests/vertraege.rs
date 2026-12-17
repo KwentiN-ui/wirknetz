@@ -836,3 +836,34 @@ fn streifen_zeigt_den_weg_mit_stuetzen_in_der_einheit_der_laufgroesse() {
     assert!((letzte.1[0] - 60.0).abs() < 1e-9 && (letzte.1[1] - 20.0).abs() < 1e-9);
     assert!(weg.stuetzen.windows(2).all(|p| p[0].0 <= p[1].0));
 }
+
+const RECHTECK: &str = "quantity x [m] 0.1..9.9\nquantity A [m^2] 0..\n\
+block Flaeche: A = x*(10[m] - x)\n";
+
+fn rechteck_frage() -> Fragestand {
+    let mut stand = Fragestand::leer(datei("rechteck.wn").modell());
+    stand.nimm_auf(g("A"), Rolle::Bekannt("16[m^2]".to_owned()));
+    stand.nimm_auf(g("x"), Rolle::Gesucht);
+    stand
+}
+
+#[test]
+fn weitere_loesung_wird_gefunden_und_die_suche_laesst_sich_abbrechen() {
+    use app::arbeit::Fortschritt;
+    use app::fragen::weitere::suche;
+    let platz = Projektplatz::neu(&[("rechteck.wn", RECHTECK)]);
+    let o = platz.oeffne();
+    let stand = rechteck_frage();
+    let schluessel = (o.clone(), stand.frage.clone(), o.0.stand());
+    let a = suche(schluessel.clone(), Some(128), &Fortschritt::default()).unwrap();
+    let wert = |l: &[protokoll::Groessenwert]| l.iter().find(|w| w.groesse == g("x")).unwrap().wert;
+    assert_eq!(a.teile.len(), 1, "{a:?}");
+    assert!((wert(&a.teile[0].jetzt) - 2.0).abs() < 1e-6);
+    assert!((wert(&a.teile[0].nebenloesungen[0].belegung) - 8.0).abs() < 1e-6);
+    assert!(!a.begrenzt && !a.abgebrochen);
+    // Ein Griff, der schon abgebrochen ist, beendet die Suche vor dem ersten Lauf.
+    let griff = Fortschritt::default();
+    griff.brich_ab();
+    let a = suche(schluessel, None, &griff).unwrap();
+    assert!(a.abgebrochen && a.teile.is_empty(), "{a:?}");
+}

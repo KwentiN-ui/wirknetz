@@ -211,6 +211,8 @@ impl Loesung<'_, '_> {
             if !ast && Ort::teil_affin(zeilen_teil, &unbekannt) {
                 continue;
             }
+            // Die Grenze zählt je Teil (Raster und Zuendrechnen seiner Funde).
+            let teil_beginn = auskunft.laeufe;
             let (achsen, ohne_bereich) = ort.achsen(teil, &unbekannt)?;
             for g in ohne_bereich {
                 if !auskunft.ohne_bereich.contains(&g) {
@@ -237,7 +239,7 @@ impl Loesung<'_, '_> {
                     auskunft.abgebrochen = true;
                     break;
                 }
-                if auskunft.laeufe >= grenze.laeufe {
+                if auskunft.laeufe - teil_beginn >= grenze.laeufe {
                     auskunft.begrenzt = true;
                     break;
                 }
