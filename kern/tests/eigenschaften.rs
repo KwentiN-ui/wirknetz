@@ -283,7 +283,14 @@ fn ohne_stellen(text: &str) -> String {
         fertig.push_str(vor);
         let ende = nach.find('"').unwrap_or(nach.len());
         let (text, nach) = nach.split_at(ende);
-        fertig.push_str(&text.split_whitespace().collect::<String>());
+        fertig.push_str(
+            &text
+                .replace("\\t", "")
+                .replace("\\r", "")
+                .replace("\\n", "")
+                .split_whitespace()
+                .collect::<String>(),
+        );
         rest = nach;
     }
     fertig.push_str(rest);
@@ -405,10 +412,12 @@ fn gestalt(m: &Modell, meta: &Metadaten) -> String {
         .iter()
         .map(|k| format!("{} {} {:?}", k.wort, k.name, k.anhang))
         .collect();
+    // Ein leerer Block `{}` trägt nichts; der Formatierer lässt ihn weg.
     anhaenge.extend(
         meta.behaelter
             .iter()
-            .map(|b| format!("Behälter {:?} {:?}", b.behaelter, b.block)),
+            .map(|b| format!("Behälter {:?} {:?}", b.behaelter, b.block))
+            .filter(|t| !t.ends_with("Block { paare: [] }")),
     );
     anhaenge.sort();
     writeln!(s, "{anhaenge:#?}").unwrap();
