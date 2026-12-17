@@ -1260,6 +1260,12 @@ impl<'g> Uebersetzer<'g> {
                     .collect()
             })
             .unwrap_or_default();
+        // Die Werte des Startpunkts, um zu sehen, ob die Lösung bei ihnen angekommen ist.
+        let punkt = frage
+            .start
+            .as_ref()
+            .and_then(|p| self.modell().punkt(p.als_str()))
+            .map(Belegung::aus_punkt);
         let ueberzaehlig = self.ueberzaehlig(voll, geloest.map(|(l, _)| l))?;
         self.merke_ausschnitt(voll);
         let ungenutzte_zusatzbloecke = self.ungenutzte(voll);
@@ -1272,7 +1278,9 @@ impl<'g> Uebersetzer<'g> {
                 bloecke: voll.anzahl_bloecke(),
                 schritte: geloest.map_or(0, |(l, _)| l.schritte()),
             },
-            start_auskunft: geloest.map_or_else(Startauskunft::default, |(l, _)| startauskunft(l)),
+            start_auskunft: geloest.map_or_else(Startauskunft::default, |(l, _)| {
+                startauskunft(l, punkt.as_ref())
+            }),
             start: frage.start.clone(),
             ergebnisse,
             bezug,
@@ -1409,18 +1417,37 @@ pub(crate) fn wissensform(f: wirknetz_kern::Wissensform) -> Wissensform {
     }
 }
 
-fn startauskunft(loesung: &wirknetz_kern::Loesung<'_, '_>) -> Startauskunft {
+fn startauskunft(
+    loesung: &wirknetz_kern::Loesung<'_, '_>,
+    punkt: Option<&Belegung>,
+) -> Startauskunft {
     let mut auskunft = Startauskunft {
         anlaeufe: loesung.anlaeufe(),
         ..Startauskunft::default()
     };
-    for start in loesung.starts() {
+    let teile = loesung.ort().frage().teile();
+    for (teil, start) in teile.iter().zip(loesung.starts()) {
         match start {
             Start::Belegung => auskunft.aus_werten += 1,
             Start::Bereichsmitte => auskunft.bereichsmitte += 1,
             Start::Eins => auskunft.bei_eins += 1,
-            Start::Anlauf(_) => auskunft.nach_anlauf += 1,
-            Start::OhneStartwerte => auskunft.ohne_startwerte += 1,
+            Start::Anlauf(_) | Start::OhneStartwerte => {
+                if matches!(start, Start::Anlauf(_)) {
+                    auskunft.nach_anlauf += 1;
+                }
+                // Verfehlt ist der Startpunkt nur, wo er eine Unbekannte des Teils belegt und
+                // die Lösung deutlich anderswo liegt.
+                let verfehlt = punkt.is_some_and(|b| {
+                    teil.groessen().any(|g| {
+                        b.wert(g).zip(loesung.wert(g)).is_some_and(|(p, x)| {
+                            (p - x).abs() > 1e-6 * p.abs().max(x.abs()).max(f64::MIN_POSITIVE)
+                        })
+                    })
+                });
+                if verfehlt {
+                    auskunft.start_verfehlt += 1;
+                }
+            }
         }
     }
     auskunft

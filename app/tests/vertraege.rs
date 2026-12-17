@@ -937,7 +937,7 @@ fn startpunkt_der_nicht_erreicht_wird_steht_in_der_antwort() {
         .unwrap()
         .unwrap();
     let s = antwort.start_auskunft;
-    assert!(s.ohne_startwerte + s.nach_anlauf > 0, "{s:?}");
+    assert!(s.start_verfehlt + s.nach_anlauf > 0, "{s:?}");
     assert_eq!(antwort.start, stand.frage.start);
 }
 
@@ -971,4 +971,73 @@ fn bereich_einengen_schreibt_den_bereich_und_die_frage_bleibt_bei_einer_loesung(
     .unwrap();
     assert!(a.teile.is_empty(), "{a:?}");
     assert!((zahl(&o, &stand, "x").unwrap() - 8.0).abs() < 1e-6);
+}
+
+#[test]
+fn rueckgaengig_nach_diese_nehmen_geht_auf_den_vorigen_startpunkt_zurueck() {
+    use app::arbeit::Fortschritt;
+    use app::fragen::weitere::{punkt_befehl, startpunkt_zurueck, suche};
+    let platz = Projektplatz::neu(&[("rechteck.wn", RECHTECK)]);
+    let o = platz.oeffne();
+    let mut stand = rechteck_frage();
+    let erste = suche(
+        (o.clone(), stand.frage.clone(), o.0.stand()),
+        None,
+        &Fortschritt::default(),
+    )
+    .unwrap();
+    let ziel = app::aendern::Ziel {
+        datei: datei("rechteck.wn"),
+        ebene: Ebenenwahl::Oberste,
+    };
+    let anlegen = punkt_befehl(
+        "Loesung_2",
+        &erste.teile[0].nebenloesungen[0],
+        &erste.verzeichnis,
+    );
+    let Befehlsergebnis::Gespeichert { aenderungen, .. } = befehl(&o.0, &ziel, anlegen) else {
+        panic!("Punkt nicht gespeichert");
+    };
+    let mut geschichte = Geschichte::default();
+    geschichte.gespeichert(Richtung::Neu, aenderungen);
+    let neu = protokoll::PunktName::neu("Loesung_2");
+    stand.frage.start = Some(neu.clone());
+    let genommen = (neu, None);
+    // Rückgängig: Der Punkt ist weg, die Frage zeigt noch auf ihn.
+    let schritt = geschichte.nimm_zurueck().and_then(Schritt::befehl).unwrap();
+    let ziel = ziel_des_schritts(&schritt).unwrap();
+    befehl(&o.0, &ziel, schritt);
+    let fehler = daten::antwort((o.clone(), stand.frage.clone(), o.0.stand()))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        startpunkt_zurueck(stand.frage.start.as_ref(), &fehler, Some(&genommen)),
+        Some(None)
+    );
+    // Ohne den Vermerk, oder bei einem anderen Fehler, bleibt die Frage, wie sie ist.
+    assert_eq!(
+        startpunkt_zurueck(stand.frage.start.as_ref(), &fehler, None),
+        None
+    );
+    stand.frage.start = None;
+    assert!(zahl(&o, &stand, "x").is_some());
+}
+
+#[test]
+fn auf_erreichbaren_wert_setzen_loest_die_frage() {
+    use app::fragen::weitere::erreichbar_text;
+    let platz = Projektplatz::neu(&[("rechteck.wn", RECHTECK)]);
+    let o = platz.oeffne();
+    let mut stand = rechteck_frage();
+    stand.setze_wert(&g("A"), "25.1[m^2]".to_owned());
+    let fehler = daten::antwort((o.clone(), stand.frage.clone(), o.0.stand()))
+        .unwrap()
+        .unwrap_err();
+    let protokoll::FrageFehler::NichtErreichbar { erreichbar, .. } = fehler else {
+        panic!("{fehler:?}");
+    };
+    assert!(erreichbar.erreichbar <= 25.0 + 1e-9, "{erreichbar:?}");
+    stand.setze_wert(&g("A"), erreichbar_text(&erreichbar));
+    let x = zahl(&o, &stand, "x").unwrap();
+    assert!((x - 5.0).abs() < 0.2, "x = {x}");
 }

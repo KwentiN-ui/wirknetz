@@ -174,11 +174,11 @@ fn Antwortinhalt(antwort: Antwort) -> Element {
     let start_verfehlt = a
         .start
         .as_ref()
-        .filter(|_| s.ohne_startwerte > 0 || s.nach_anlauf > 0)
+        .filter(|_| s.start_verfehlt > 0)
         .map(|p| {
             t!(
-                format!("Startpunkt {p} wurde nicht erreicht, gezeigt ist eine andere Lösung."),
-                format!("Start point {p} was not reached; a different solution is shown.")
+                format!("Vom Startpunkt {p} aus ließ sich nicht lösen; gezeigt ist die Lösung ohne seine Startwerte, das kann eine andere sein."),
+                format!("Could not solve from start point {p}; the solution shown is found without its start values and may be a different one.")
             )
         });
     rsx! {
@@ -509,11 +509,7 @@ fn Fehleranzeige(fehler: FrageFehler, stand: Fragestand) -> Element {
             // Knopf, der den bekannten Wert auf das Erreichbare setzt.
             let e = (**erreichbar).clone();
             let einheit = e.verlangt.einheit.clone();
-            let wert = if einheit.is_empty() || einheit == "1" {
-                super::zustand::rund(e.erreichbar)
-            } else {
-                format!("{}[{einheit}]", super::zustand::rund(e.erreichbar))
-            };
+            let wert = super::weitere::erreichbar_text(&e);
             let bei = e
                 .bei
                 .iter()
@@ -545,7 +541,7 @@ fn Fehleranzeige(fehler: FrageFehler, stand: Fragestand) -> Element {
                 }
                 button {
                     r#type: "button",
-                    title: t!("Setzt den bekannten Wert auf den größten Wert, bei dem die Frage noch lösbar ist", "Sets the known value to the largest value at which the question is still solvable"),
+                    title: t!("Setzt den bekannten Wert auf den nächsten Wert, bei dem die Frage noch lösbar ist", "Sets the known value to the nearest value at which the question is still solvable"),
                     onclick: move |_| {
                         let (g, w) = (ziel.clone(), wert.clone());
                         lage.aendere(move |s| s.setze_wert(&g, w));
@@ -655,8 +651,8 @@ pub fn Rechnungsangaben(antwort: Antwort) -> Element {
                 if s.anlaeufe > 0 {
                     {t!(format!(" · {} weitere Anläufe", s.anlaeufe), format!(" · {} further attempts", s.anlaeufe))}
                 }
-                if s.ohne_startwerte > 0 {
-                    {t!(format!(" · {} Teile ohne die Startwerte gelöst", s.ohne_startwerte), format!(" · {} parts solved without the start values", s.ohne_startwerte))}
+                if s.start_verfehlt > 0 {
+                    {t!(format!(" · Startpunkt in {} Teilen nicht erreicht", s.start_verfehlt), format!(" · start point not reached in {} parts", s.start_verfehlt))}
                 }
             }
             if let Some(b) = &a.bezug {

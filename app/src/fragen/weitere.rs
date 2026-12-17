@@ -66,6 +66,8 @@ pub struct Weiterezustand {
     herkunft: Signal<Option<Herkunft>>,
     /// Ob die Tabelle aufgeklappt ist (bleibt über neue Ergebnisse hinweg).
     pub offen: Signal<bool>,
+    /// Der Punkt, den „diese nehmen“ zuletzt anlegte, und der Startpunkt davor.
+    genommen: Signal<Option<(PunktName, Option<PunktName>)>>,
     /// Für welchen Schlüssel die große Suche verlangt ist.
     voll: Signal<Option<Schluessel>>,
     /// Der Griff der laufenden Suche (Abbruch, Fortschritt).
@@ -84,6 +86,7 @@ impl Weiterezustand {
             voll_gesucht: Signal::new(false),
             herkunft: Signal::new(None),
             offen: Signal::new(false),
+            genommen: Signal::new(None),
             voll: Signal::new(None),
             fortschritt: Signal::new(Fortschritt::default()),
             laeufe: Signal::new(0),
@@ -121,6 +124,19 @@ pub fn use_suche(lage: &Fragelage) {
         }
         let herkunft = (o.ordner.clone(), o.datei, s.gespeichert.clone());
         Some(((o.ordner, s.frage, lage.ordnerstand()), herkunft))
+    });
+    // Strg+Z nach „diese nehmen“ nimmt den Punkt aus der Datei; die Frage geht dann auf den
+    // Startpunkt von vorher zurück, statt mit einer Fehlermeldung auf den fehlenden zu zeigen.
+    use_effect(move || {
+        let (Some(f), Some(s)) = (lage.fehler(), lage.stand()) else {
+            return;
+        };
+        let genommen = z.genommen.peek().clone();
+        if let Some(vorher) = startpunkt_zurueck(s.frage.start.as_ref(), &f, genommen.as_ref()) {
+            let mut g = z.genommen;
+            g.set(None);
+            lage.aendere(move |s| s.frage.start = vorher);
+        }
     });
     let folge = use_hook(Folge::default);
     use_effect(move || {
@@ -350,19 +366,21 @@ pub fn engen_ein(info: &protokoll::GroesseInfo, grenze: f64, darunter: bool) -> 
         return None;
     }
     let (unten, oben) = info.bereich.map_or((None, None), |b| (b.unten, b.oben));
-    let (unten, oben) = if darunter {
-        (unten, Some(grenze))
-    } else {
-        (Some(grenze), oben)
-    };
-    let text = |x: Option<f64>| x.map(super::zustand::rund).unwrap_or_default();
+    // Die neue Grenze auf sechs Stellen, die unveränderte genau (ohne Rundung).
+    let exakt = |x: Option<f64>| x.map(|x| format!("{x}")).unwrap_or_default();
+    let neu = |x: f64| super::zustand::rund(x);
     let name = info.name.to_string();
+    let bereich = if darunter {
+        format!("{}..{}", exakt(unten), neu(grenze))
+    } else {
+        format!("{}..{}", neu(grenze), exakt(oben))
+    };
     Some(Befehl::GroesseAendern {
         name: name.clone(),
         angaben: protokoll::Groessenangaben {
             name,
             einheit: info.einheit.clone(),
-            bereich: format!("{}..{}", text(unten), text(oben)),
+            bereich,
             beschreibung: info.beschreibung.clone(),
             anschluss: info.anschluss,
             lauf: info.lauf.clone(),
@@ -392,10 +410,43 @@ pub fn punkt_befehl(name: &str, n: &Nebenloesung, v: &Verzeichnis) -> Befehl {
     }
 }
 
+/// Der Wert, auf den „auf erreichbaren Wert setzen“ die bekannte Größe stellt: genau der Wert
+/// des Kerns (er ist zur lösbaren Seite gerundet; eine weitere Rundung könnte ihn über den
+/// Umkehrpunkt heben), mit Einheit.
+#[must_use]
+pub fn erreichbar_text(e: &protokoll::Erreichbarkeit) -> String {
+    let einheit = e.verlangt.einheit.as_str();
+    if einheit.is_empty() || einheit == "1" {
+        format!("{}", e.erreichbar)
+    } else {
+        format!("{}[{einheit}]", e.erreichbar)
+    }
+}
+
+/// Nach Rückgängig ist der Punkt, den „diese nehmen“ anlegte, aus der Datei, die Frage zeigt
+/// aber noch auf ihn: Dann gilt wieder der Startpunkt von vorher (`Some(vorher)`).
+#[must_use]
+pub fn startpunkt_zurueck(
+    start: Option<&PunktName>,
+    fehler: &FrageFehler,
+    genommen: Option<&(PunktName, Option<PunktName>)>,
+) -> Option<Option<PunktName>> {
+    let (neu, vorher) = genommen?;
+    match fehler {
+        FrageFehler::UnbekannteKennung(protokoll::Kennung::Punkt(p))
+            if p == neu && start == Some(neu) =>
+        {
+            Some(vorher.clone())
+        }
+        _ => None,
+    }
+}
+
 /// Eine Nebenlösung zur Frage nehmen: legt einen Punkt mit den Werten der Unbekannten an
 /// (ein Schritt zum Rückgängigmachen) und macht ihn zum Startpunkt der Frage.
 fn nimm(lage: &Fragelage, name: &str, n: &Nebenloesung, v: &Verzeichnis) {
     let lage = *lage;
+    let vorher = lage.stand().and_then(|s| s.frage.start);
     let befehl = punkt_befehl(name, n, v);
     lage.befehl_mit_wahl(
         befehl,
@@ -409,6 +460,8 @@ fn nimm(lage: &Fragelage, name: &str, n: &Nebenloesung, v: &Verzeichnis) {
             // wird zum nächsten freien).
             if let Some(p) = wahl.as_deref().and_then(|w| w.strip_prefix("punkt:")) {
                 let p = PunktName::neu(p);
+                let mut genommen = lage.zustand().weitere.genommen;
+                genommen.set(Some((p.clone(), vorher)));
                 lage.aendere(move |s| s.frage.start = Some(p));
             }
         },
@@ -469,6 +522,7 @@ fn Teiltabelle(teil: TeilNebenloesungen, verzeichnis: Verzeichnis) -> Element {
                                 title: t!("Legt einen Punkt mit diesen Werten an und setzt ihn als Startpunkt der Frage", "Creates a point with these values and sets it as the start point of the question"),
                                 onclick: move |_| {
                                     punktname.set(format!("{}_{}", t!("Loesung", "Solution"), i + 2));
+                                    engen.set(None);
                                     nehmen.set(Some(i));
                                 },
                                 {t!("diese nehmen", "take this")}
@@ -498,6 +552,7 @@ fn Teiltabelle(teil: TeilNebenloesungen, verzeichnis: Verzeichnis) -> Element {
                                         move |_| {
                                             let mut grenze = grenze;
                                             grenze.set(super::zustand::rund(grenze_vorschlag(a, b)));
+                                            nehmen.set(None);
                                             engen.set(Some(g.clone()));
                                         }
                                     },
