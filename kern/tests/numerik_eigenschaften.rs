@@ -29,8 +29,8 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, RngSeed, TestRunner};
 use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::{
-    Ausdruck, Belegung, Blockkennung, GepruefteFrage, GroesseId, Inhalt, Loesung, Modell, Ort,
-    Struktur, Wirkform,
+    Ausdruck, Belegung, Blockkennung, GepruefteFrage, Groesse, GroesseId, Inhalt, Loesung, Modell,
+    Ort, Struktur, Wirkform,
 };
 
 /// Eine gespeicherte Frage eines Modells, geprüft, mit ihrem Arbeitspunkt.
@@ -459,4 +459,94 @@ fn geloeste_belegung_erfuellt_die_gleichungen() {
         Zaehler::lies(&RESTE.null_oder_fehlt),
     );
     assert!(gleichungen >= 200, "nur {gleichungen} Gleichungen geprüft");
+}
+
+static STARTWERT: Zaehler = Zaehler::neu();
+
+/// Ein Startwert für eine Unbekannte macht die Lösung nie schlechter findbar als kein
+/// Startwert: Fragen, die ohne Startwert lösbar sind, lösen sich auch mit dem Wert einer
+/// zufälligen Unbekannten, mit `exp(±3 s)` verschoben (der Löser setzt ihn in den Bereich).
+///
+/// Eine andere Lösung als ohne Startwert ist erlaubt (Stoff für "mehrere Lösungen"), sie wird
+/// gezählt (`sprung`) und gemeldet.
+#[expect(clippy::many_single_char_names, reason = "Formelzeichen wie im Modell")]
+fn pruefe_startwert(fall: &Fall, welche: usize, s: f64) -> Result<(), TestCaseError> {
+    let Some(ohne) = loese(fall, &fall.belegung) else {
+        Zaehler::zaehle(&STARTWERT.ohne_loesung);
+        return Ok(());
+    };
+    let unbekannt: Vec<GroesseId> = fall
+        .frage
+        .groessen_im_ausschnitt()
+        .filter(|g| !fall.bekannt.contains(g))
+        // Ein Teil mit gezeichneter Skizze sucht nur vom Startwert aus (Ast-Treue): ein anderer
+        // Startwert wählt dort den Ast und ist keine Störung.
+        .filter(|&g| {
+            !fall.frage.teile().iter().any(|t| {
+                t.groessen().any(|x| x == g)
+                    && t.groessen()
+                        .any(|x| fall.modell.groesse(x).is_some_and(Groesse::ist_ast_treu))
+            })
+        })
+        .collect();
+    let Some(&g) = unbekannt.get(welche % unbekannt.len().max(1)) else {
+        return Ok(());
+    };
+    let Some(w) = ohne.wert(g).filter(|w| w.is_finite() && *w != 0.0) else {
+        Zaehler::zaehle(&STARTWERT.null_oder_fehlt);
+        return Ok(());
+    };
+    let start = w * (3.0 * s).exp();
+    let mut b = fall.belegung.clone();
+    b.setze(g, start);
+    Zaehler::zaehle(&STARTWERT.getestet);
+    let Some(mit) = loese(fall, &b) else {
+        let fehler = Ort::neu(fall.frage, &b)
+            .and_then(Ort::loese)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        return Err(TestCaseError::fail(format!(
+            "{}: keine Lösung mit Startwert {start:e} für {}; ohne Startwert gelöst: {}",
+            fall.name,
+            fall.modell.groesse(g).map_or("?", |x| x.name()),
+            fehler.chars().take(300).collect::<String>()
+        )));
+    };
+    let gleich = fall
+        .ziele
+        .iter()
+        .all(|&z| match (ohne.wert(z), mit.wert(z)) {
+            (Some(a), Some(c)) => (a - c).abs() <= 1e-6 * a.abs().max(c.abs()).max(1e-300),
+            _ => true,
+        });
+    if !gleich {
+        Zaehler::zaehle(&STARTWERT.sprung);
+        eprintln!(
+            "andere Lösung: {} mit Startwert {start:e} für {}",
+            fall.name,
+            fall.modell.groesse(g).map_or("?", |x| x.name())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn startwert_macht_die_loesung_nicht_schlechter_findbar() {
+    let faelle: Vec<&Fall> = faelle_aller_modelle()
+        .iter()
+        .filter(|f| !f.verlauf && !f.bekannt.is_empty())
+        .collect();
+    let strategie = (0..faelle.len(), 0usize..4096, -1.0f64..1.0);
+    melde(runner(120, "WN_FAELLE").run(&strategie, |(i, welche, s)| {
+        pruefe_startwert(faelle[i], welche, s)
+    }));
+    let getestet = Zaehler::lies(&STARTWERT.getestet);
+    eprintln!(
+        "Startwert: {getestet} Fälle gelöst; ausgenommen: {} ohne Lösung ohne Startwert, {} Wert null oder fehlt; andere Lösung als ohne Startwert: {}",
+        Zaehler::lies(&STARTWERT.ohne_loesung),
+        Zaehler::lies(&STARTWERT.null_oder_fehlt),
+        Zaehler::lies(&STARTWERT.sprung),
+    );
+    assert!(getestet >= 60, "nur {getestet} Fälle geprüft");
 }

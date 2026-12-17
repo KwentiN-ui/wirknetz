@@ -1419,7 +1419,7 @@ fn startauskunft(loesung: &wirknetz_kern::Loesung<'_, '_>) -> Startauskunft {
             Start::Belegung => auskunft.aus_werten += 1,
             Start::Bereichsmitte => auskunft.bereichsmitte += 1,
             Start::Eins => auskunft.bei_eins += 1,
-            Start::Anlauf(_) => auskunft.nach_anlauf += 1,
+            Start::Anlauf(_) | Start::OhneStartwerte => auskunft.nach_anlauf += 1,
         }
     }
     auskunft

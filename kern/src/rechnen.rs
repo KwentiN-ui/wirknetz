@@ -95,6 +95,10 @@ pub enum Start {
     Eins,
     /// Der erste Start scheiterte; gelöst hat der n-te weitere Anlauf (ab 1).
     Anlauf(u32),
+    /// Der erste Start scheiterte; gelöst hat der Anlauf, der die Startwerte aus der Belegung
+    /// durch den Start ohne Wert ersetzt (Bereichsmitte oder 1), als hätte die Belegung keinen
+    /// Wert für diese Unbekannten.
+    OhneStartwerte,
 }
 
 /// Werte für einige Größen, etwa aus einem Punkt oder einer früheren Lösung.
@@ -1610,6 +1614,8 @@ pub struct Ort<'f, 'm> {
     grenzen: Vec<Option<(f64, f64)>>,
     /// Herkunft des Startwerts jeder Größe (bekannte: `Belegung`).
     herkunft: Vec<Start>,
+    /// Je Unbekannte mit Startwert aus der Belegung der Start ohne Wert (Mitte des Bereichs oder 1).
+    ohne_start: Vec<Option<f64>>,
     /// Gewählte Zeile jeder Auswahl des Ausschnitts.
     wahlen: Vec<(AuswahlId, usize)>,
     /// Abweichende Werte von Katalogspalten ([`Belegung::setze_katalogwert`]).
@@ -1650,6 +1656,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         let mut masse = Vec::with_capacity(groessen.len());
         let mut grenzen = Vec::with_capacity(groessen.len());
         let mut herkunft = Vec::with_capacity(groessen.len());
+        let mut ohne_start = Vec::with_capacity(groessen.len());
         for (position, &g) in groessen.iter().enumerate() {
             let name = || modell.name_oder_kennung(g);
             let groesse = modell.groesse(g);
@@ -1696,12 +1703,14 @@ impl<'f, 'm> Ort<'f, 'm> {
                         darueber,
                     });
                 }
+                ohne_start.push(None);
                 (wert, Start::Belegung)
             } else {
                 // Ohne Wert startet die innere Größe eines Werkzeugs in der Zeichenlage.
                 let wert = belegung
                     .wert(g)
                     .or_else(|| groesse.and_then(Groesse::start));
+                ohne_start.push(wert.map(|_| bereich.map_or(1.0, |b| b.mitte())));
                 match (wert, bereich) {
                     (Some(wert), Some(b)) => (b.begrenze(pruefe(wert)?), Start::Belegung),
                     (Some(wert), None) => (pruefe(wert)?, Start::Belegung),
@@ -1740,6 +1749,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             masse,
             grenzen,
             herkunft,
+            ohne_start,
             wahlen,
             katalogwerte: belegung.katalogwerte.clone(),
             gitter: HashMap::new(),
@@ -2323,8 +2333,10 @@ impl<'f, 'm> Ort<'f, 'm> {
             };
             let (s, start) = self.loese_teil(teil, &art)?;
             schritte += s;
-            if let Start::Anlauf(n) = start {
-                anlaeufe += n;
+            match start {
+                Start::Anlauf(n) => anlaeufe += n,
+                Start::OhneStartwerte => anlaeufe += 1,
+                Start::Belegung | Start::Bereichsmitte | Start::Eins => {}
             }
             starts.push(start);
             geloest.extend(teil.groessen());
@@ -2796,7 +2808,10 @@ impl<'f, 'm> Ort<'f, 'm> {
             {
                 Start::Eins => start = Start::Eins,
                 Start::Bereichsmitte if start == Start::Belegung => start = Start::Bereichsmitte,
-                Start::Bereichsmitte | Start::Belegung | Start::Anlauf(_) => {}
+                Start::Bereichsmitte
+                | Start::Belegung
+                | Start::Anlauf(_)
+                | Start::OhneStartwerte => {}
             }
         }
         let erster = match self.newton_art(teil, art) {
@@ -2823,6 +2838,21 @@ impl<'f, 'm> Ort<'f, 'm> {
         // Der erste Sprung zwischen Fällen; scheitern alle Anläufe, ist er die Meldung.
         let mut sprung = matches!(erster, RechenFehler::Fallsprung { .. }).then(|| erster.clone());
         let mut immer_singulaer = matches!(erster, RechenFehler::Singulaer { .. });
+        // Der Rückfall: ein Anlauf, als hätte die Belegung für diese Unbekannten keinen Wert.
+        // Ein Startwert macht die Lösung so nie schlechter findbar als keiner, auch wenn er mit
+        // den übrigen Unbekannten (bei 1) in einem anderen Einzugsgebiet liegt.
+        if self.setze_ohne_startwerte(&unbekannt, &erster_start)? {
+            match self.newton_art(teil, art) {
+                Ok(s) => return Ok((s, Start::OhneStartwerte)),
+                Err(f) if wiederholbar(&f) => {
+                    immer_singulaer &= matches!(f, RechenFehler::Singulaer { .. });
+                    if sprung.is_none() && matches!(f, RechenFehler::Fallsprung { .. }) {
+                        sprung = Some(f);
+                    }
+                }
+                Err(f) => return Err(f),
+            }
+        }
         for n in 1..=HOECHSTE_ANLAEUFE {
             for ((j, &i), &x0) in unbekannt.iter().enumerate().zip(&erster_start) {
                 let basis = HALTON_BASEN
@@ -2851,8 +2881,21 @@ impl<'f, 'm> Ort<'f, 'm> {
         if let Some(sprung) = sprung {
             return Err(sprung);
         }
+        let ohne_bereich = self.ohne_bereich_namen(&unbekannt, immer_singulaer);
+        Err(RechenFehler::KeineLoesung {
+            bloecke: self.blocknamen(teil),
+            anlaeufe: HOECHSTE_ANLAEUFE,
+            ohne_bereich,
+            erster: Box::new(erster),
+            immer_singulaer,
+        })
+    }
+
+    /// Namen der Unbekannten ohne Bereich mit beiden Grenzen (leer, wenn alle Anläufe singulär
+    /// waren: dann hilft kein Bereich).
+    fn ohne_bereich_namen(&self, unbekannt: &[usize], immer_singulaer: bool) -> Vec<String> {
         let modell = self.frage;
-        let ohne_bereich = unbekannt
+        unbekannt
             .iter()
             .filter(|_| !immer_singulaer)
             .filter(|&&i| match self.grenzen.get(i) {
@@ -2862,14 +2905,27 @@ impl<'f, 'm> Ort<'f, 'm> {
             })
             .filter_map(|&i| self.groessen.get(i))
             .map(|&g| modell.name_oder_kennung(g))
-            .collect();
-        Err(RechenFehler::KeineLoesung {
-            bloecke: self.blocknamen(teil),
-            anlaeufe: HOECHSTE_ANLAEUFE,
-            ohne_bereich,
-            erster: Box::new(erster),
-            immer_singulaer,
-        })
+            .collect()
+    }
+
+    /// Setzt die Unbekannten auf den ersten Start, die mit Startwert aus der Belegung auf den
+    /// Start ohne Wert. `true`, wenn sich dadurch ein Wert vom ersten Start unterscheidet.
+    fn setze_ohne_startwerte(
+        &mut self,
+        unbekannt: &[usize],
+        erster_start: &[f64],
+    ) -> Result<bool, RechenFehler> {
+        let mut anders = false;
+        for (&i, &x0) in unbekannt.iter().zip(erster_start) {
+            // Das gescheiterte Newton-Verfahren lässt die Werte am letzten Stand: zurück zum Start.
+            let w = match self.ohne_start.get(i).copied() {
+                Some(Some(w)) => w,
+                _ => x0,
+            };
+            anders |= w.to_bits() != x0.to_bits();
+            *self.werte.get_mut(i).ok_or(RechenFehler::intern())? = w;
+        }
+        Ok(anders)
     }
 
     /// Ein Teil, der allein aus einer Kennlinie `x` aus bekanntem `y` bestimmt: Liegt `y`
