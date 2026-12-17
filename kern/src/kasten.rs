@@ -25,7 +25,7 @@ use crate::antwort::nachweismass;
 use crate::bestes::mehrstart::einheitsraster;
 use crate::id::GroesseId;
 use crate::modell::{Groesse, Wertemenge};
-use crate::rechnen::{Belegung, Loesung, Ort, RechenFehler, Vorlage};
+use crate::rechnen::{Belegung, Loesung, Ort, RechenFehler, Start, Vorlage};
 use crate::struktur::{GepruefteFrage, Seiten, Teil};
 use crate::verlauf::{Nachweiswert, nachweiswert};
 use crate::zusatz::Blockkennung;
@@ -411,6 +411,7 @@ pub struct Kastenergebnis {
     groessen: Vec<Kastengroesse>,
     ohne_wirkung: Vec<GroesseId>,
     nicht_rechenbar: Option<(Kastenstelle, RechenFehler)>,
+    anderer_ast: Option<(Kastenstelle, usize)>,
     abgebrochen: bool,
     rechnungen: u64,
 }
@@ -459,6 +460,14 @@ impl Kastenergebnis {
     #[must_use]
     pub fn nicht_rechenbar(&self) -> Option<&(Kastenstelle, RechenFehler)> {
         self.nicht_rechenbar.as_ref()
+    }
+
+    /// Die erste Stelle im Kasten, deren Lösung nicht mehr auf dem Ast des Arbeitspunkts
+    /// liegt (sie löste nur mit weiterem Anlauf), und wie viele es waren. Solche Stellen
+    /// zählen nicht ins Band: Es gilt nur für den Teil des Kastens, den dieser Ast erreicht.
+    #[must_use]
+    pub fn anderer_ast(&self) -> Option<&(Kastenstelle, usize)> {
+        self.anderer_ast.as_ref()
     }
 
     /// `true`, wenn die Obergrenze der Rechnungen oder [`Kastensuche::abbrechen`] die
@@ -561,6 +570,11 @@ pub struct Kastensuche<'f, 'm> {
     starts: usize,
     ecken_fertig: bool,
     nicht_rechenbar: Option<(Kastenstelle, RechenFehler)>,
+    /// Die Lösung am Arbeitspunkt als Start jeder Stelle: Jeder Ort startet von dort, nicht
+    /// kalt, und bleibt so auf dem Ast des Arbeitspunkts.
+    warm: Option<Belegung>,
+    /// Erste Stelle, die nur mit weiterem Anlauf löste (anderer Ast), und ihre Zahl.
+    anderer_ast: Option<(Kastenstelle, usize)>,
     abgebrochen: bool,
 }
 
@@ -647,6 +661,8 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
             starts: 0,
             ecken_fertig: false,
             nicht_rechenbar: None,
+            warm: None,
+            anderer_ast: None,
             abgebrochen: false,
         };
         let nahegelegt = suche.rechne_arbeitspunkt();
@@ -808,6 +824,15 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         if loesung.hat_verlaeufe() {
             self.vorlage = Some(loesung.vorlage());
         }
+        // Jede Stelle startet bei der Lösung des Arbeitspunkts: Was die Frage vorgibt, bleibt,
+        // die gelösten Werte der übrigen Größen sind der Start.
+        let mut warm = self.arbeitspunkt.clone();
+        for (g, w) in loesung.belegung().iter() {
+            if warm.wert(g).is_none() {
+                warm.setze(g, w);
+            }
+        }
+        self.warm = Some(warm);
         let stetig: Vec<GroesseId> = self
             .achsen
             .iter()
@@ -998,9 +1023,17 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         }
         self.rechnungen += 1;
         let stelle = self.stelle(punkt);
-        let belegung = stelle.in_belegung(&self.arbeitspunkt);
+        let belegung = stelle.in_belegung(self.warm.as_ref().unwrap_or(&self.arbeitspunkt));
         let frage = self.frage;
         match self.loese_an(&belegung) {
+            Ok(loesung) if self.warm.is_some() && ausser_ast(&loesung) => {
+                // Von der Lösung des Arbeitspunkts aus ohne Anlauf nicht erreichbar: Die
+                // Lösung liegt womöglich auf einem anderen Ast und zählt nicht mit.
+                match &mut self.anderer_ast {
+                    Some((_, n)) => *n += 1,
+                    None => self.anderer_ast = Some((stelle, 1)),
+                }
+            }
             Ok(loesung) => {
                 self.merke_wirkungen(&loesung);
                 let werte: Vec<Option<f64>> = self
@@ -1228,6 +1261,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
             groessen: self.groessen.clone(),
             ohne_wirkung: self.ohne_wirkung.clone(),
             nicht_rechenbar: self.nicht_rechenbar.clone(),
+            anderer_ast: self.anderer_ast.clone(),
             abgebrochen: self.abgebrochen || !matches!(self.phase, Phase::Fertig),
             rechnungen: self.rechnungen,
         }
@@ -1289,6 +1323,14 @@ fn achse(groesse: Option<&Groesse>, kg: Kastengroesse) -> Option<Achse> {
         }
     };
     (!werte.is_empty()).then_some(Achse::Werte(werte))
+}
+
+/// Ob eine Lösung nur mit weiterem Anlauf oder ohne die Startwerte zustande kam.
+fn ausser_ast(loesung: &Loesung<'_, '_>) -> bool {
+    loesung
+        .starts()
+        .iter()
+        .any(|s| matches!(s, Start::Anlauf(_) | Start::OhneStartwerte))
 }
 
 /// Die Extreme aller Ziele der Frage über dem Kasten, mit [`GRENZE_RECHNUNGEN`].

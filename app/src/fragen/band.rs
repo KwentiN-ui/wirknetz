@@ -120,6 +120,25 @@ pub fn guete_satz(band: &Zielband, alle: &Kastenbaender) -> String {
             )
         );
     }
+    if let Some((erste, n)) = &alle.anderer_ast {
+        let wo = erste
+            .werte
+            .iter()
+            .filter(|(g, _)| erste.wirkende.contains(g))
+            .map(|(g, w)| format!("{g} = {}", crate::format::kurz(*w)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = t!(
+            write!(
+                s,
+                " {n} Stelle(n) waren vom Arbeitspunkt aus nicht ohne neuen Anlauf lösbar (womöglich anderer Lösungsast) und zählen nicht mit, die erste bei {wo}; das Band kann dort größer sein."
+            ),
+            write!(
+                s,
+                " {n} point(s) could not be solved from the working point without a new attempt (possibly another solution branch) and are left out, the first at {wo}; the band may be larger there."
+            )
+        );
+    }
     if let Some((_, grund)) = &alle.nicht_rechenbar {
         let _ = t!(
             write!(
@@ -665,6 +684,7 @@ mod tests {
                 ),
             ],
             nicht_rechenbar: None,
+            anderer_ast: None,
             abgebrochen: false,
             rechnungen: 4,
         };
