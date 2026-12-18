@@ -15,7 +15,7 @@ quantity s_max [m]            "größter Hub aus der Kontur"
 quantity v_max [m/s]          "größte Geschwindigkeit des Stößels"
 quantity a_max [m/s^2]        "größte Beschleunigung des Stößels"
 
-quantity s(phi) [m] = (ray(Nocke, M, phi) - rg) "Hub des Stößels"
+quantity s(phi) [m] = (Nocke.ray(M, phi) - rg) "Hub des Stößels"
 quantity v(phi) [m/s] = omega*der(s) "Geschwindigkeit des Stößels"
 quantity a(phi) [m/s^2] = omega^2*der(s, 2) "Beschleunigung des Stößels"
 

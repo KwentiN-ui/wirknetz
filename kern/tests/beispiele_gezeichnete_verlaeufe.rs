@@ -37,9 +37,9 @@ fn trapezlast_gezeichnet_gleich_formel() {
     let (kopf, rest) = TRAPEZ.split_once("sketch Last").unwrap();
     let (_, nach) = rest.split_once("\nend\n").unwrap();
     let formel = format!("{kopf}{nach}")
-        .replace("top(Last, x)", "(q0*min(min(1, x/rampe), (L - x)/rampe))")
-        .replace("max_x(Last)", "(2*rampe + plateau)")
-        .replace(" = area(Last)", "")
+        .replace("Last.top(x)", "(q0*min(min(1, x/rampe), (L - x)/rampe))")
+        .replace("Last.max_x()", "(2*rampe + plateau)")
+        .replace(" = Last.area()", "")
         .replace("find  f, F_ges, w, q", "find  f, w, q");
     nahe(gezeichnet, wert(&formel, "Durchbiegung", "f"), 1e-5);
     // Die Fläche unter der Kurve ist die Gesamtlast: q0 * (Plateau + Rampe) = 15 kN.
@@ -64,7 +64,7 @@ quantity w0 [N/m] 0.. \"Spitze\"
 quantity E [Pa] 0.. \"E-Modul\"
 quantity I [m^4] 0.. \"Flächenmoment\"
 quantity f [m] 0.. \"größte Durchbiegung\"
-quantity q(x) [N/m] = top(Last, x) \"Last\"
+quantity q(x) [N/m] = Last.top(x) \"Last\"
 quantity w(x) [m] \"Durchbiegung\"
 quantity phi(x) [1] \"Neigung\"
 quantity M(x) [N*m] \"Moment\"

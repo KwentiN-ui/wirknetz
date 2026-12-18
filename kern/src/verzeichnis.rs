@@ -633,29 +633,31 @@ pub(crate) fn namen_in(text: &str) -> Vec<&str> {
             let aufruf = text
                 .get(i..)
                 .is_some_and(|danach| danach.trim_start().starts_with('('));
-            bezug_folgt = if !aufruf {
-                None
-            } else if crate::werkzeug::MIT_BEZUGSPUNKT.contains(&wort) {
-                Some(1)
-            } else {
-                // `top(S, x, P)`: der Punkt ist das dritte Argument.
-                // `ray(S, P, phi)`: der Punkt ist das zweite.
-                crate::werkzeug::abtasten::Abtastart::aus_name(wort)
+            // Methodenform `S.inertia_x(P)`, `S.top(x, P)`, `S.ray(P, phi)`: Das Objekt vor
+            // dem Punkt ist der Name, der Punkt der Skizze ist das erste oder zweite Argument.
+            let methode = aufruf
+                .then(|| wort.rsplit_once('.'))
+                .flatten()
+                .filter(|(_, f)| {
+                    crate::werkzeug::ist_ergebnisfunktion(f)
+                        || crate::werkzeug::abtasten::Abtastart::aus_name(f).is_some()
+                });
+            bezug_folgt = match methode {
+                Some((_, f)) if crate::werkzeug::MIT_BEZUGSPUNKT.contains(&f) => Some(0),
+                // `S.top(x, P)`: der Punkt ist das zweite Argument; `S.ray(P, phi)` das erste.
+                Some((_, f)) => crate::werkzeug::abtasten::Abtastart::aus_name(f)
                     .filter(|a| a.hat_stelle())
-                    .map(|a| {
-                        if a == crate::werkzeug::abtasten::Abtastart::Ray {
-                            1
-                        } else {
-                            2
-                        }
-                    })
+                    .map(|a| usize::from(a != crate::werkzeug::abtasten::Abtastart::Ray)),
+                None => None,
             };
             let punkt_der_skizze = !wort.contains('.')
                 && klammern
                     .last()
                     .is_some_and(|&(bezug, argument)| bezug == Some(argument));
             // `w(L)`: der Wert eines Verlaufs an einer Stelle nennt `w`.
-            if !(aufruf && ist_funktionsname(wort) || punkt_der_skizze)
+            if let Some((objekt, _)) = methode {
+                woerter.push(objekt);
+            } else if !(aufruf && ist_funktionsname(wort) || punkt_der_skizze)
                 && wort.starts_with(char::is_alphabetic)
             {
                 woerter.push(wort);

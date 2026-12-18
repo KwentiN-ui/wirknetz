@@ -136,7 +136,7 @@ domain phi [rad] 0..2*pi \"Winkel\"
 quantity s(phi) [m] \"Abstand\"
 quantity v(phi) [m] \"erste Ableitung\"
 quantity a(phi) [m] \"zweite Ableitung\"
-block S: s = ray(K, M, phi)
+block S: s = K.ray(M, phi)
 block V: v = der(s)
 block A: a = der(s, 2)
 {KENN}"
@@ -227,7 +227,7 @@ domain x [m] 0..0.16 \"Ort\"
 quantity r(x) [m] \"Radius\"
 quantity v(x) [1] \"Steigung\"
 quantity Vmax [1] \"größte Steigung\"
-block R: r = top(Welle, x)
+block R: r = Welle.top(x)
 block V: v = der(r)
 block V1: Vmax = max(abs(v))
 "

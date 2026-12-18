@@ -36,7 +36,7 @@ end
 domain z [m] 0..0.12 \"Ort\"
 quantity l2 [mm] 0..200 \"Länge des Bunds\"
 quantity y(z) [m] \"Oberkante\"
-block Kante: y = top(S, z)
+block Kante: y = S.top(z)
 ";
 
 fn antwort(l2: &str) -> protokoll::Antwort {

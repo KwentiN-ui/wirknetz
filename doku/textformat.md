@@ -270,7 +270,7 @@ What a block is follows from its formula:
 - An inequality with a field (`abs(M)/W <= sig_zul`) is a check at every place.
 
 A field that one formula gives (`s = 0.5[m]*sin(2*phi)`, `cases` with a formula in each case,
-`top(S, x)`, `ray(S, P, phi)`) needs no condition for its derivative: `der(s)` and `der(s, 2)`
+`S.top(x)`, `S.ray(P, phi)`) needs no condition for its derivative: `der(s)` and `der(s, 2)`
 are the formula differentiated with respect to the domain, case by case (other fields in the
 formula by the chain rule). At the boundary of two cases the derivative may jump (a kink);
 if the field itself jumps there (a step in a contour under `top`), the answer says so in words,
@@ -459,8 +459,8 @@ cell of every row names a sketch of the Ebene. The place may stand in formulas w
 sketch name may stand, and means the sketch of the chosen row:
 
 ```text
-quantity A [mm^2] 0.. = area(Profile)       "Area"
-quantity I [mm^4] 0.. = inertia_x(Profile)  "Second moment of area"
+quantity A [mm^2] 0.. = Profile.area()       "Area"
+quantity I [mm^4] 0.. = Profile.inertia_x()  "Second moment of area"
 
 variants Shape: sketch Profile "Sketch of the beam", k "Coefficient"
     Rectangle: Rectangle, 1.5
@@ -475,11 +475,11 @@ variants Shape: sketch Profile "Sketch of the beam", k "Coefficient"
 - Read errors with a correction: a cell names no sketch (the correction offers the sketches of
   the file), the place is named like a quantity or sketch, and a sketch of the column lacks the
   point that the formula names via the place (such as the reference point in
-  `inertia_x(Profile, P)`); the message names the sketch.
+  `Profile.inertia_x(P)`); the message names the sketch.
 - Sketch and place can be renamed; cells and formulas follow.
 - Method form: every function that takes a sketch also reads as a method of the sketch,
-  `Profile.inertia_x(P)` for `inertia_x(Profile, P)`, `Profile.area()` for `area(Profile)`,
-  `Wave.top(z)` for `top(Wave, z)`. Autofill offers the sketch, then its points (`Profile.P.x`,
+  `Profile.inertia_x(P)` for `Profile.inertia_x(P)`, `Profile.area()` for `Profile.area()`,
+  `Wave.top(z)` for `Wave.top(z)`. Autofill offers the sketch, then its points (`Profile.P.x`,
   `.y`) and its methods after the dot.
 
 **Scattering cells.** A number in a number column may scatter: `210±5` (deviation in the unit of
@@ -553,9 +553,9 @@ dimensions of the chosen one:
 
 ```text
 variants Shape: A [mm^2] 0.., I [mm^4] 0..
-    Rectangle: area(Rectangle), inertia_x(Rectangle)
-    Tube:      area(Tube),      inertia_x(Tube)
-    Circle:    area(Circle),    inertia_x(Circle)
+    Rectangle: Rectangle.area(), Rectangle.inertia_x()
+    Tube:      Tube.area(),      Tube.inertia_x()
+    Circle:    Circle.area(),    Circle.inertia_x()
 ```
 
 - A column may mix numbers and formulas. A bare number counts in the unit of the quantity
@@ -893,7 +893,7 @@ back `@`, `rotate`, `mirror`) and `PlatzFesthalten` (writes the places currently
 selection or the whole Ebene. `TeilAnlegen` optionally takes a place along.
 
 A tool such as a sketch is one node in the picture, connected with the quantities that its
-constraints name and the blocks that use its results (`area(Profile)`) or coordinates
+constraints name and the blocks that use its results (`Profile.area()`) or coordinates
 (`Profile.C.y`). Its inner quantities and blocks do not appear individually.
 
 ## Saved questions
@@ -1023,23 +1023,23 @@ hint at its line.
 What closed contours enclose is area; a contour inside another is a hole (even/odd).
 Auxiliary elements (`construction`) do not count. An open chain is a hint and does not count
 towards the area, as when drawing; without a closed contour the sketch has no results, and
-`area(Profile)` is then an error at the formula. A point with more than two edges and crossing
+`Profile.area()` is then an error at the formula. A point with more than two edges and crossing
 contours are errors. The section values are exact (boundary integrals over segments and arcs)
 and stand as functions in formulas, in the unit of the sketch to the matching power:
 
 | Function | Meaning |
 | --- | --- |
-| `area(S)`, `perimeter(S)` | area, perimeter of all contours |
-| `centroid_x(S)`, `centroid_y(S)` | centroid |
-| `inertia_x(S)`, `inertia_y(S)`, `inertia_xy(S)` | second moments of area about the centroid (`inertia_x` = ∫y² dA) |
-| `inertia_1(S)`, `inertia_2(S)` | principal moments of inertia |
-| `section_modulus_x(S)`, `section_modulus_y(S)` | section moduli to the outermost fibre |
-| `distance(S.A, S.B)` | distance of two points |
+| `S.area()`, `S.perimeter()` | area, perimeter of all contours |
+| `S.centroid_x()`, `S.centroid_y()` | centroid |
+| `S.inertia_x()`, `S.inertia_y()`, `S.inertia_xy()` | second moments of area about the centroid (`inertia_x` = ∫y² dA) |
+| `S.inertia_1()`, `S.inertia_2()` | principal moments of inertia |
+| `S.section_modulus_x()`, `S.section_modulus_y()` | section moduli to the outermost fibre |
+| `S.A.distance(S.B)` | distance of two points |
 
 Centroid and second moments of area take a point of the sketch as a second argument and then
-apply about it instead of about the centroid: `inertia_x(S, A)` is the second moment of area
-about the horizontal axis through `A` (Steiner), `centroid_x(S, A)` the distance of the
-centroid from `A` in x, `inertia_1(S, A)`, `inertia_2(S, A)` the principal moments about `A`.
+apply about it instead of about the centroid: `S.inertia_x(A)` is the second moment of area
+about the horizontal axis through `A` (Steiner), `S.centroid_x(A)` the distance of the
+centroid from `A` in x, `S.inertia_1(A)`, `S.inertia_2(A)` the principal moments about `A`.
 The point may also be written `S.A`. Section moduli, area and perimeter take no point.
 
 Point coordinates are called `S.A.x`, `S.A.y`. The direction of the question is free: given
@@ -1057,16 +1057,16 @@ correction where one exists: `distance` (use `distance_x` / `distance_y`), `angl
 `diameter`, `tangent`, `perpendicular` (use `horizontal` / `vertical`), arcs and circles, and
 `equal` or `symmetric` on lines that are not parallel to an axis (`equal` only for pieces of the
 same axis). `fix`, `coincident`, `on`, `midpoint`, `horizontal`, `vertical`, `distance_x`,
-`distance_y` and `parallel` work. Of the section values only `area(S)` (unit product: area under
-a load curve is the total load), `centroid_x(S)` and `centroid_y(S)` exist; `perimeter` and the
+`distance_y` and `parallel` work. Of the section values only `S.area()` (unit product: area under
+a load curve is the total load), `S.centroid_x()` and `S.centroid_y()` exist; `perimeter` and the
 second moments are errors at the formula, and so are `revolve_*` and `ray`. A sketch with only
 an open chain has them too, with one unit as well: the area lies between the chain and the `x` axis, positive above it
 (independent of the direction in which the chain is drawn).
 
-`top(S, x)` and `bottom(S, x)` give the unit of `y`, and the place counts in the unit of `x`
-(a place with another dimension gets a message with the right unit); `cut_x(S, y)` is the other
+`S.top(x)` and `S.bottom(x)` give the unit of `y`, and the place counts in the unit of `x`
+(a place with another dimension gets a message with the right unit); `S.cut_x(y)` is the other
 way round; `min_x`/`max_x` have the unit of `x`, `min_y`/`max_y` that of `y`.
-`area(S) = integral(top(S, x))` for a drawn graph. Without a closed contour the area between an open chain and the `x` axis is also available in a sketch with one unit.
+`S.area() = integral(S.top(x))` for a drawn graph. Without a closed contour the area between an open chain and the `x` axis is also available in a sketch with one unit.
 
 ### Sampling a sketch
 
@@ -1076,27 +1076,27 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
 
 | Function | Meaning | Unit |
 | --- | --- | --- |
-| `top(S, x)`, `bottom(S, x)` | uppermost / lowest edge of the area at the place `x` | length |
-| `cut_y(S, x)` | length of the vertical cut through the area at `x` (holes do not count) | length |
-| `cut_x(S, y)` | the same horizontally at `y` | length |
-| `min_x(S)`, `max_x(S)`, `min_y(S)`, `max_y(S)` | extent of the contours | length |
-| `revolve_area(S, x)` | area of the body of revolution about the `x` axis, cut at `x` | length² |
-| `revolve_inertia(S, x)`, `revolve_polar(S, x)` | axial / polar second moment of that cut | length⁴ |
-| `revolve_volume(S)` | volume of the whole body of revolution | length³ |
-| `ray(S, P, phi)` | distance from the sketch point `P` to the outermost contour at the angle `phi` | length |
-| `length(S.Weg)` | length of the path `Weg` of the sketch | length |
-| `x_at(S.Weg, s)`, `y_at(S.Weg, s)` | position at the arc length `s` | length |
-| `angle_at(S.Weg, s)` | direction of the tangent at `s` (counter-clockwise from the `x` axis, continued, never folded to ±π) | 1 |
-| `curvature_at(S.Weg, s)` | curvature at `s`: 0 on lines, ±1/r on arcs, left positive | 1/length |
+| `S.top(x)`, `S.bottom(x)` | uppermost / lowest edge of the area at the place `x` | length |
+| `S.cut_y(x)` | length of the vertical cut through the area at `x` (holes do not count) | length |
+| `S.cut_x(y)` | the same horizontally at `y` | length |
+| `S.min_x()`, `S.max_x()`, `S.min_y()`, `S.max_y()` | extent of the contours | length |
+| `S.revolve_area(x)` | area of the body of revolution about the `x` axis, cut at `x` | length² |
+| `S.revolve_inertia(x)`, `S.revolve_polar(x)` | axial / polar second moment of that cut | length⁴ |
+| `S.revolve_volume()` | volume of the whole body of revolution | length³ |
+| `S.ray(P, phi)` | distance from the sketch point `P` to the outermost contour at the angle `phi` | length |
+| `S.Weg.length()` | length of the path `Weg` of the sketch | length |
+| `S.Weg.x_at(s)`, `S.Weg.y_at(s)` | position at the arc length `s` | length |
+| `S.Weg.angle_at(s)` | direction of the tangent at `s` (counter-clockwise from the `x` axis, continued, never folded to ±π) | 1 |
+| `S.Weg.curvature_at(s)` | curvature at `s`: 0 on lines, ±1/r on arcs, left positive | 1/length |
 
 - **Reference point.** A sketch point as last argument counts the place from that point:
-  `top(S, z, A)` reads at `S.A.x + z`. Without a point the place counts from the origin of the
+  `S.top(z, A)` reads at `S.A.x + z`. Without a point the place counts from the origin of the
   sketch.
 - **Axis of revolution** is the `x` axis of the sketch. As in CAD only the half contour above
   the axis is drawn; a bore is a contour that does not touch the axis. A contour that crosses
   the axis is an error at the formula; whoever draws the whole longitudinal section takes
   `cut_y`.
-- **Open chains as drawn graphs.** `top(S, x)` and `bottom(S, x)` also sample open chains of
+- **Open chains as drawn graphs.** `S.top(x)` and `S.bottom(x)` also sample open chains of
   lines and arcs (no `construction`): the uppermost / lowest edge of all elements at the place,
   so a chain drawn from left to right is a function graph (load trapezoid, height profile,
   characteristic curve). A sketch with only one open chain gives the same value for both. Its
@@ -1113,22 +1113,22 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   corners that swap places are not handled: the drawn order holds.
 - Sought dimensions of the sketch are ordinary quantities: `range`, `optimize`, `uncertain`
   and influences work without a special path.
-- **A domain as the place gives a field.** With a domain quantity as place (`top(S, z)`,
-  `revolve_inertia(S, z)`) the result is a field over that domain, piecewise by the corners of
+- **A domain as the place gives a field.** With a domain quantity as place (`S.top(z)`,
+  `S.revolve_inertia(z)`) the result is a field over that domain, piecewise by the corners of
   the contour (the corners are mesh points; arcs with a vertical tangent get denser points
   towards that end). It is used like any field: `der(phi) = -M/(E*I)` with
-  `block I = revolve_inertia(Welle, z)`. The short form `quantity d(z) = 2*top(Welle, z)`
+  `block I = Welle.revolve_inertia(z)`. The short form `quantity d(z) = 2*Welle.top(z)`
   works too.
 - **Sketch place.** With a sketch place (`sketch Profil` in a variant table) as the first
-  argument, the function is read per row like `area(Profil)`, with a number or a domain
-  quantity as the place (`I(z) = revolve_inertia(Profil, z)` is a field per row). A question
+  argument, the function is read per row like `Profil.area()`, with a number or a domain
+  quantity as the place (`I(z) = Profil.revolve_inertia(z)` is a field per row). A question
   that fixes the row (`known Form = Kreis`) needs only the dimensions of that row's sketch;
   `range Form` solves every row.
 - **Points on the same station.** Two corners that lie on the same station in the drawing
   (the two ends of a shoulder) count as one section boundary. If a dimension pulls them apart
   after solving, the answer carries a hint naming both points: the section between them is
   missing. Pin them with `vertical B C` (`horizontal B C` for `cut_x`) and the hint is gone.
-- **Polar: `ray(S, P, phi)`.** The distance from `P` to the contour in the direction `phi`
+- **Polar: `S.ray(P, phi)`.** The distance from `P` to the contour in the direction `phi`
   (counter-clockwise from the `x` axis of the sketch, in `[rad]` or `[deg]`; a unit that is
   not an angle gets its own message). The ray hits the outermost contour: the value is the
   largest distance at which it leaves the material; holes and inner contours do not count.
@@ -1148,10 +1148,10 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   `B (M) C` then picks the arc around `M`. The path is a name of the sketch: `S.Weg` is the
   first argument of `length`, `x_at`, `y_at`, `angle_at` and `curvature_at`. The place `s`
   counts the arc length from the first point in the unit of the sketch; a number gives a
-  number, a domain alone gives a field over it (a place outside `0..length(S.Weg)` is an error
+  number, a domain alone gives a field over it (a place outside `0..S.Weg.length()` is an error
   in words). The path points are the section boundaries and mesh points of the field. The
   angle starts with the drawn direction of the first piece and is continued steadily
-  (corners add the angle between the two directions), so `integral(cos(angle_at(S.Weg, s)))`
+  (corners add the angle between the two directions), so `integral(cos(S.Weg.angle_at(s)))`
   over the whole length is the difference of the `x` positions of the ends. Sketches with two
   units have no paths of this kind (arcs and lengths mix the axes).
   In the app the tool ↝ (G) of the sketcher draws a path by clicking existing points one after
@@ -1162,7 +1162,7 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   the undistorted sketch with a mark on the path at the crosshair. A chain of lines and arcs that
   a path runs from end to end gets no "contour open" hint. Example:
   [`modelle/rohrleitung.wn`](../modelle/rohrleitung.wn), the pressure along a pipe with a height
-  profile (friction and `-rho*g*der(h)` with `h = y_at(Leitung.Weg, s)`).
+  profile (friction and `-rho*g*der(h)` with `h = Leitung.Weg.y_at(s)`).
 - **Order of the corners.** The sections of a sketch hold only while its corners stay in the
   drawn order along the run axis. If a dimension moves one corner past the next, the
   calculation fails with a message naming both points (`range` and `optimize` treat it like
@@ -1172,7 +1172,7 @@ A sketch can also be sampled at one place or measured as a whole, with the same 
   a `range` over a length of the sketch.
 - A second example, [`modelle/wellennachweis.wn`](../modelle/wellennachweis.wn): shaft proof at a
   shoulder (DIN 743 fatigue and yield safety); the diameters before and after the shoulder come
-  from the sketch with `top(Welle, l1 - 1[mm])`.
+  from the sketch with `Welle.top(l1 - 1[mm])`.
 
 ## Measurement data
 

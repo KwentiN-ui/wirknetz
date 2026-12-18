@@ -261,7 +261,7 @@ fn offene_funktion(davor: &str) -> Option<&str> {
 }
 
 /// Die innerste offene Funktion vor der Marke mit ihren Argumenten bis dahin (das letzte
-/// ist das, in dem die Marke steht): `inertia_x(S, P` gibt `("inertia_x", ["S", " P"])`.
+/// ist das, in dem die Marke steht): `S.inertia_x(P` gibt `("inertia_x", ["S", " P"])`.
 fn offene_argumente(davor: &str) -> Option<(&str, Vec<&str>)> {
     let funktion = offene_funktion(davor)?;
     let mut tiefe = 0usize;
@@ -274,6 +274,17 @@ fn offene_argumente(davor: &str) -> Option<(&str, Vec<&str>)> {
             '(' => {
                 argumente.push(davor.get(i + 1..ende)?);
                 argumente.reverse();
+                // Methodenform: das Objekt vor dem Punkt ist das erste Argument.
+                let name_ab = funktion.as_ptr() as usize - davor.as_ptr() as usize;
+                if let Some(vorne) = davor.get(..name_ab).and_then(|v| v.strip_suffix('.')) {
+                    let anfang = vorne
+                        .char_indices()
+                        .rev()
+                        .take_while(|(_, z)| ist_wortzeichen(*z) || *z == '.')
+                        .last()
+                        .map_or(vorne.len(), |(i, _)| i);
+                    argumente.insert(0, vorne.get(anfang..)?);
+                }
                 return Some((funktion, argumente));
             }
             ',' if tiefe == 0 => {
@@ -698,7 +709,7 @@ impl Verzeichnis {
                     .iter()
                     .any(|p| gefaltet(&p.text) == gefaltet(punkt.trim()));
                 da.then(|| {
-                    [
+                    let mut liste: Vec<Vorschlag> = [
                         ("x", "x-Koordinate", "x coordinate"),
                         ("y", "y-Koordinate", "y coordinate"),
                     ]
@@ -707,7 +718,13 @@ impl Verzeichnis {
                         beschreibung: Some(t!(de, en).to_owned()),
                         ..Vorschlag::wort(Vorschlagsart::Groesse, n)
                     })
-                    .collect()
+                    .collect();
+                    // Der Abstand zu einem anderen Punkt: `Skizze.A.distance(Skizze.B)`.
+                    liste.push(Vorschlag::wort(
+                        Vorschlagsart::Funktion,
+                        crate::werkzeug::ABSTAND,
+                    ));
+                    liste
                 })
             }
             _ => None,
@@ -717,16 +734,10 @@ impl Verzeichnis {
     /// Die Funktionen, die eine Skizze als erstes Argument nehmen.
     fn skizzenfunktionen() -> Vec<&'static str> {
         let mut namen: Vec<&str> = Vec::new();
-        for f in Werkzeugart::Skizze
-            .ergebnisse()
-            .iter()
-            .chain(abstand_von(Werkzeugart::Skizze))
-            .copied()
-            .chain(
-                crate::werkzeug::abtasten::Abtastart::ALLE
-                    .map(crate::werkzeug::abtasten::Abtastart::name),
-            )
-        {
+        for f in Werkzeugart::Skizze.ergebnisse().iter().copied().chain(
+            crate::werkzeug::abtasten::Abtastart::ALLE
+                .map(crate::werkzeug::abtasten::Abtastart::name),
+        ) {
             if !namen.contains(&f) {
                 namen.push(f);
             }
@@ -1286,10 +1297,11 @@ impl Verzeichnis {
             if let Some(liste) = pfad.and_then(|p| self.skizzenglieder(bereich, p)) {
                 return mit(liste);
             }
-            // In `area(…)`, `distance(…)`: die Werkzeuge, die die Funktion liefern.
+            // In `P.distance(…)`: die Skizzen, deren Punkte infrage kommen.
             if pfad.is_none()
-                && let Some(liste) =
-                    offene_funktion(davor).and_then(|f| self.werkzeuge_fuer(bereich, f))
+                && let Some(liste) = offene_funktion(davor)
+                    .filter(|f| *f == crate::werkzeug::ABSTAND)
+                    .and_then(|f| self.werkzeuge_fuer(bereich, f))
             {
                 return mit(liste);
             }

@@ -1072,6 +1072,14 @@ pub enum FormelFehler {
         /// Der Name.
         name: String,
     },
+    /// Eine Funktion einer Skizze steht in der alten Form `f(Skizze, …)`; sie heißt jetzt
+    /// `Skizze.f(…)`.
+    FunktionsformVeraltet {
+        /// Beginn des Namens.
+        stelle: usize,
+        /// Der Name der Funktion.
+        name: String,
+    },
     /// Eine Zahl ist nicht endlich, etwa `1e400`, oder ein Wert aus [`lies_zahl`] ergibt
     /// keine endliche Zahl, etwa `1/0`.
     ZahlNichtEndlich {
@@ -1182,6 +1190,7 @@ impl FormelFehler {
             | Self::ZahlNichtEndlich { stelle, .. }
             | Self::ZuTief { stelle }
             | Self::UnbekannteFunktion { stelle, .. }
+            | Self::FunktionsformVeraltet { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. }
             | Self::GroesseImWert { stelle, .. }
             | Self::ZusammengesetztesZeichen { stelle, .. }
@@ -1218,6 +1227,7 @@ impl FormelFehler {
             | Self::ZahlNichtEndlich { stelle, .. }
             | Self::ZuTief { stelle }
             | Self::UnbekannteFunktion { stelle, .. }
+            | Self::FunktionsformVeraltet { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. }
             | Self::GroesseImWert { stelle, .. }
             | Self::ZusammengesetztesZeichen { stelle, .. }
@@ -1310,6 +1320,11 @@ impl fmt::Display for FormelFehler {
                 "unbekannte Funktion \"{name}\"; bekannt sind z. B. sqrt, exp, ln, sin, cos, tan, abs, min, max",
                 "unknown function \"{name}\"; known are e.g. sqrt, exp, ln, sin, cos, tan, abs, min, max"
             ),
+            Self::FunktionsformVeraltet { name, .. } => schreibe!(
+                f,
+                "{name}(Skizze, …) gibt es nicht mehr; die Funktion steht hinter der Skizze: Skizze.{name}(…), z. B. Profil.{name}()",
+                "{name}(sketch, …) no longer exists; the function follows the sketch: sketch.{name}(…), e.g. Profile.{name}()"
+            ),
             Self::UnbekannteGroesse { name, .. } => {
                 schreibe!(
                     f,
@@ -1353,8 +1368,8 @@ impl fmt::Display for FormelFehler {
             ),
             Self::OhneBezugspunkt { funktion, .. } => schreibe!(
                 f,
-                "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. inertia_x(S, P)",
-                "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. inertia_x(S, P)"
+                "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. S.inertia_x(P)",
+                "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. S.inertia_x(P)"
             ),
             Self::ErgebnisGemischt { funktion, .. } => schreibe!(
                 f,
@@ -1363,8 +1378,8 @@ impl fmt::Display for FormelFehler {
             ),
             Self::AbtastargumenteFalsch { funktion, .. } if funktion == "ray" => schreibe!(
                 f,
-                "ray braucht die Skizze, einen Punkt der Skizze und einen Winkel: ray(Skizze, Punkt, phi)",
-                "ray needs the sketch, a point of the sketch and an angle: ray(sketch, point, phi)"
+                "ray braucht die Skizze, einen Punkt der Skizze und einen Winkel: Skizze.ray(Punkt, phi)",
+                "ray needs the sketch, a point of the sketch and an angle: sketch.ray(point, phi)"
             ),
             Self::AbtastargumenteFalsch {
                 funktion,
@@ -1808,7 +1823,10 @@ where
         if self.naechstes() == Some(b'(') {
             let Some(funktion) = Funktion::aus_name(&name) else {
                 if crate::werkzeug::ist_ergebnisfunktion(&name) {
-                    return self.werkzeugfunktion(name, start, None);
+                    return Err(FormelFehler::FunktionsformVeraltet {
+                        stelle: start,
+                        name,
+                    });
                 }
                 return Err(FormelFehler::UnbekannteFunktion {
                     stelle: start,

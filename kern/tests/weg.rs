@@ -33,9 +33,9 @@ end
 
 fn werte(text: &str, formel: &str) -> Result<f64, String> {
     // Winkel und Krümmung ohne Länge: mit einer Länge malnehmen, damit `y` [m] stimmt.
-    let formel = if formel.starts_with("angle_at") {
+    let formel = if formel.contains("angle_at") {
         format!("{formel} * 1[m]")
-    } else if formel.starts_with("curvature_at") {
+    } else if formel.contains("curvature_at") {
         format!("{formel} * 1[m^2]")
     } else {
         formel.to_owned()
@@ -68,11 +68,11 @@ fn nahe(a: f64, b: f64) {
 #[test]
 fn laenge_ist_strecken_plus_bogenlaenge() {
     nahe(
-        werte(BAHN, "length(S.Weg)").unwrap(),
+        werte(BAHN, "S.Weg.length()").unwrap(),
         0.2 + 0.05 * FRAC_PI_2,
     );
     nahe(
-        werte(BAHN, "length(S.Rueck)").unwrap(),
+        werte(BAHN, "S.Rueck.length()").unwrap(),
         0.2 + 0.05 * FRAC_PI_2,
     );
 }
@@ -82,33 +82,33 @@ fn lage_richtung_und_kruemmung_in_jedem_stueck() {
     let ende_bogen = 0.1 + 0.05 * FRAC_PI_2;
     let mitte = 0.1 + 0.05 * FRAC_PI_4;
     // Erste Strecke.
-    nahe(werte(BAHN, "x_at(S.Weg, 50[mm])").unwrap(), 0.05);
-    nahe(werte(BAHN, "y_at(S.Weg, 50[mm])").unwrap(), 0.0);
-    nahe(werte(BAHN, "angle_at(S.Weg, 50[mm])").unwrap(), 0.0);
-    nahe(werte(BAHN, "curvature_at(S.Weg, 50[mm])").unwrap(), 0.0);
+    nahe(werte(BAHN, "S.Weg.x_at(50[mm])").unwrap(), 0.05);
+    nahe(werte(BAHN, "S.Weg.y_at(50[mm])").unwrap(), 0.0);
+    nahe(werte(BAHN, "S.Weg.angle_at(50[mm])").unwrap(), 0.0);
+    nahe(werte(BAHN, "S.Weg.curvature_at(50[mm])").unwrap(), 0.0);
     // Mitte des Bogens: 45 Grad weiter.
     let s = format!("{mitte}[m]");
     let w = 0.05 * FRAC_PI_4.cos();
-    nahe(werte(BAHN, &format!("x_at(S.Weg, {s})")).unwrap(), 0.1 + w);
-    nahe(werte(BAHN, &format!("y_at(S.Weg, {s})")).unwrap(), 0.05 - w);
+    nahe(werte(BAHN, &format!("S.Weg.x_at({s})")).unwrap(), 0.1 + w);
+    nahe(werte(BAHN, &format!("S.Weg.y_at({s})")).unwrap(), 0.05 - w);
     nahe(
-        werte(BAHN, &format!("angle_at(S.Weg, {s})")).unwrap(),
+        werte(BAHN, &format!("S.Weg.angle_at({s})")).unwrap(),
         FRAC_PI_4,
     );
     nahe(
-        werte(BAHN, &format!("curvature_at(S.Weg, {s})")).unwrap(),
+        werte(BAHN, &format!("S.Weg.curvature_at({s})")).unwrap(),
         20.0,
     );
     // Zweite Strecke, 10 mm nach dem Bogen.
     let s = format!("{}[m]", ende_bogen + 0.01);
-    nahe(werte(BAHN, &format!("x_at(S.Weg, {s})")).unwrap(), 0.15);
-    nahe(werte(BAHN, &format!("y_at(S.Weg, {s})")).unwrap(), 0.06);
+    nahe(werte(BAHN, &format!("S.Weg.x_at({s})")).unwrap(), 0.15);
+    nahe(werte(BAHN, &format!("S.Weg.y_at({s})")).unwrap(), 0.06);
     nahe(
-        werte(BAHN, &format!("angle_at(S.Weg, {s})")).unwrap(),
+        werte(BAHN, &format!("S.Weg.angle_at({s})")).unwrap(),
         FRAC_PI_2,
     );
     nahe(
-        werte(BAHN, &format!("curvature_at(S.Weg, {s})")).unwrap(),
+        werte(BAHN, &format!("S.Weg.curvature_at({s})")).unwrap(),
         0.0,
     );
 }
@@ -117,25 +117,19 @@ fn lage_richtung_und_kruemmung_in_jedem_stueck() {
 fn umgekehrt_durchlaufen_dreht_den_winkel_stetig_fort() {
     // C nach B: nach unten (-π/2); der Bogen im Uhrzeigersinn: Krümmung negativ, Winkel
     // sinkt; die letzte Strecke zeigt nach links: -π, nicht +π.
-    nahe(
-        werte(BAHN, "angle_at(S.Rueck, 50[mm])").unwrap(),
-        -FRAC_PI_2,
-    );
+    nahe(werte(BAHN, "S.Rueck.angle_at(50[mm])").unwrap(), -FRAC_PI_2);
     let s = format!("{}[m]", 0.1 + 0.05 * FRAC_PI_4);
     nahe(
-        werte(BAHN, &format!("angle_at(S.Rueck, {s})")).unwrap(),
+        werte(BAHN, &format!("S.Rueck.angle_at({s})")).unwrap(),
         -FRAC_PI_2 - FRAC_PI_4,
     );
     nahe(
-        werte(BAHN, &format!("curvature_at(S.Rueck, {s})")).unwrap(),
+        werte(BAHN, &format!("S.Rueck.curvature_at({s})")).unwrap(),
         -20.0,
     );
     let s = format!("{}[m]", 0.1 + 0.05 * FRAC_PI_2 + 0.05);
-    nahe(
-        werte(BAHN, &format!("angle_at(S.Rueck, {s})")).unwrap(),
-        -PI,
-    );
-    nahe(werte(BAHN, &format!("x_at(S.Rueck, {s})")).unwrap(), 0.05);
+    nahe(werte(BAHN, &format!("S.Rueck.angle_at({s})")).unwrap(), -PI);
+    nahe(werte(BAHN, &format!("S.Rueck.x_at({s})")).unwrap(), 0.05);
 }
 
 #[test]
@@ -148,11 +142,11 @@ quantity c(s) [1] \"cos der Richtung\"
 quantity sn(s) [1] \"sin der Richtung\"
 quantity dx [m] \"Unterschied x\"
 quantity dy [m] \"Unterschied y\"
-block C: c = cos(angle_at(S.Weg, s))
-block SN: sn = sin(angle_at(S.Weg, s))
+block C: c = cos(S.Weg.angle_at(s))
+block SN: sn = sin(S.Weg.angle_at(s))
 block DX: dx = integral(c, 0[m], L)
 block DY: dy = integral(sn, 0[m], L)
-block LL: L = length(S.Weg)
+block LL: L = S.Weg.length()
 "
     );
     let m = lies_modell(&format!("{text}\nquestion F\n    find dx, dy\nend\n")).unwrap();
@@ -168,12 +162,12 @@ block LL: L = length(S.Weg)
 
 #[test]
 fn lesefehler_in_worten() {
-    let ohne_weg = werte(BAHN, "x_at(S.Nirgends, 10[mm])").unwrap_err();
+    let ohne_weg = werte(BAHN, "S.Nirgends.x_at(10[mm])").unwrap_err();
     assert!(
         ohne_weg.contains("keinen Weg") || ohne_weg.contains("has no path"),
         "{ohne_weg}"
     );
-    let ausserhalb = werte(BAHN, "x_at(S.Weg, 500[mm])").unwrap_err();
+    let ausserhalb = werte(BAHN, "S.Weg.x_at(500[mm])").unwrap_err();
     assert!(!ausserhalb.is_empty());
     let getrennt = BAHN.replace("path Weg O A B C", "path Weg O B");
     let e = lies_modell(&getrennt).map(|_| ()).unwrap_err().to_string();
@@ -230,7 +224,7 @@ end
 ";
     // Der Halbkreis hat die Länge π·50 mm; mit Klammer ist der Weg eindeutig.
     let nur_halb = text.replace("    path Flach A B (N) A\n", "");
-    nahe(werte(&nur_halb, "length(S.Halb)").unwrap(), PI * 0.05);
+    nahe(werte(&nur_halb, "S.Halb.length()").unwrap(), PI * 0.05);
     // Die Klammer nennt den Mittelpunkt eines Bogens, der es nicht gibt.
     let falsch = nur_halb
         .replace("A (M) B", "A (O) B")
@@ -259,7 +253,7 @@ sketch S [mm] \"Bahn\"
 end
 quantity a [mm] 0.. \"Länge der Strecke\"
 quantity y [m] \"Weglänge\"
-block Y: y = length(S.Weg)
+block Y: y = S.Weg.length()
 ";
     let m = lies_modell(text).unwrap();
     let frage = Frage::aus_namen(&m, &["y"], &["a"]).unwrap();
@@ -326,8 +320,8 @@ quantity g [mm] 0..
 quantity r [mm] 0..
 quantity Lw [m] \"Weglänge\"
 quantity ende [1] \"Endwinkel\"
-block LL: Lw = length(S.Weg)
-block EE: ende = angle_at(S.Weg, Lw)
+block LL: Lw = S.Weg.length()
+block EE: ende = S.Weg.angle_at(Lw)
 ";
     let m = lies_modell(text).unwrap();
     let frage = Frage::aus_namen(&m, &["g", "r"], &["ende"]).unwrap();
@@ -365,7 +359,7 @@ end
 quantity g [mm] 0..
 quantity r [mm] 0..
 quantity Lw [m] \"Weglänge\"
-block LL: Lw = length(S.Weg)
+block LL: Lw = S.Weg.length()
 ";
 
 fn weglaenge(g: f64, r: f64) -> Result<f64, String> {

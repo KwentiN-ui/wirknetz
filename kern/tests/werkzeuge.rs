@@ -135,19 +135,23 @@ fn ergebnisfunktionen_vorschlagen() {
     assert!(woerter.iter().any(|w| w == "sqrt"), "{woerter:?}");
     assert!(!woerter.iter().any(|w| w == "area"), "{woerter:?}");
     let methoden = texte(&vorschlag("block X: b = Profil."));
-    for f in ["area", "inertia_x", "section_modulus_y", "distance"] {
+    for f in ["area", "inertia_x", "section_modulus_y"] {
         assert!(methoden.iter().any(|w| w == f), "{f} fehlt: {methoden:?}");
     }
-    let klammer = vorschlag("block X: b = 2*inertia_x(Pro");
-    assert_eq!(texte(&klammer), ["Profil"]);
-    assert_eq!(klammer.ersetzt.laenge, 3);
-    assert_eq!(klammer.liste[0].art, Vorschlagsart::Werkzeug);
+    // In der Klammer der Methode: die Punkte der Skizze als Bezugspunkt.
+    let klammer = vorschlag("block X: b = 2*Profil.inertia_x(");
+    assert!(
+        texte(&klammer).iter().any(|w| w == "A"),
+        "{:?}",
+        texte(&klammer)
+    );
+    assert_eq!(klammer.liste[0].art, Vorschlagsart::Punkt);
     assert_eq!(
-        texte(&vorschlag("block X: b = distance(Profil.A, ")),
+        texte(&vorschlag("block X: b = Profil.A.distance(")),
         ["Profil"]
     );
     // Hinter der geschlossenen Klammer wieder Größen und Funktionen.
-    assert!(texte(&vorschlag("block X: b = area(Profil)/")).len() > 1);
+    assert!(texte(&vorschlag("block X: b = Profil.area()/")).len() > 1);
     // Ohne Skizze keine Skizze in der Liste.
     let ohne = Verzeichnis::neu("", "quantity b [mm] 0.. \"B\"\nblock X: b = ", &KeineQuelle)
         .vorschlaege(
@@ -163,10 +167,10 @@ fn ergebnisfunktionen_vorschlagen() {
         texte(&ohne)
     );
 
-    let text = format!("{SKIZZE}quantity A [mm^2] \"A\"\nblock F: A = area(Profil)\n");
+    let text = format!("{SKIZZE}quantity A [mm^2] \"A\"\nblock F: A = Profil.area()\n");
     let auskunft = Verzeichnis::neu("", &text, &KeineQuelle).auskunft(Textort {
         zeile: text.lines().count(),
-        spalte: 14,
+        spalte: 22,
     });
     assert!(
         matches!(&auskunft, wirknetz_kern::verzeichnis::Auskunft::Funktion { name, .. } if name == "area"),
@@ -469,10 +473,10 @@ quantity A [mm^2] 0.. \"Fläche\"
 quantity I [mm^4] 0.. \"Flächenmoment\"
 quantity Iz [mm^4] 0.. \"Flächenmoment z\"
 quantity e [mm] 0.. \"Diagonale\"
-block Flaeche: A = area(Profil)
-block Moment: I = inertia_x(Profil)
-block Moment_z: Iz = inertia_y(Profil)
-block Diagonale: e = distance(Profil.A, Profil.C)
+block Flaeche: A = Profil.area()
+block Moment: I = Profil.inertia_x()
+block Moment_z: Iz = Profil.inertia_y()
+block Diagonale: e = Profil.A.distance(Profil.C)
 "
     )
 }
@@ -1071,8 +1075,8 @@ fn werkzeug_umbenennen() {
         let neu = benenne_um(&dateien, &n.ziel, "Rohr").unwrap();
         let neu = &neu.dateien.first().unwrap().text;
         assert!(neu.contains("sketch Rohr [mm] \"Rechteckrohr\""), "{neu}");
-        assert!(neu.contains("I = inertia_x(Rohr)"), "{neu}");
-        assert!(neu.contains("A = area(Rohr)"), "{neu}");
+        assert!(neu.contains("I = Rohr.inertia_x()"), "{neu}");
+        assert!(neu.contains("A = Rohr.area()"), "{neu}");
         assert!(neu.contains("zc = Rohr.C.y"), "{neu}");
         assert_eq!(neu.matches("Profil").count(), 1, "{neu}"); // nur im Kommentar
         let gelesen = lies_modell_alles(neu);
@@ -1120,13 +1124,13 @@ sketch R [mm]
     distance A B = b
     distance B C = h
 end
-block Fläche: A = area(R)
-block Um_A: IyA = inertia_x(R, A)
-block Um_A_z: IzA = inertia_y(R, A)
-block Um_B: IyzB = inertia_xy(R, B)
-block Abstand: cyA = centroid_x(R, A)
-block Haupt: I1A = inertia_1(R, A)
-block Um_C: IyC = inertia_x(R, R.C)
+block Fläche: A = R.area()
+block Um_A: IyA = R.inertia_x(A)
+block Um_A_z: IzA = R.inertia_y(A)
+block Um_B: IyzB = R.inertia_xy(B)
+block Abstand: cyA = R.centroid_x(A)
+block Haupt: I1A = R.inertia_1(A)
+block Um_C: IyC = R.inertia_x(R.C)
 ";
     let modell = lies_modell(text).unwrap();
     let (b, h) = (60.0_f64, 8.0_f64);
@@ -1149,8 +1153,8 @@ block Um_C: IyC = inertia_x(R, R.C)
 
     // Fehler: ein Widerstandsmoment nimmt keinen Punkt; ein unbekannter Punkt.
     for (zeile, teil) in [
-        ("W = section_modulus_y(R, A)", "section_modulus_y"),
-        ("W = inertia_x(R, X)", "R.X"),
+        ("W = R.section_modulus_y(A)", "section_modulus_y"),
+        ("W = R.inertia_x(X)", "R.X"),
     ] {
         let falsch = format!("{text}quantity W [mm^3] \"W\"\nblock Falsch: {zeile}\n");
         let gelesen = lies_modell_alles(&falsch);
@@ -1174,14 +1178,14 @@ block Um_C: IyC = inertia_x(R, R.C)
     };
     let neu = benenne_um(&dateien, &n.ziel, "Fl").unwrap();
     let neu = &neu.dateien.first().unwrap().text;
-    assert!(neu.contains("Fl = area(R)"), "{neu}");
-    assert!(neu.contains("IyA = inertia_x(R, A)"), "{neu}");
+    assert!(neu.contains("Fl = R.area()"), "{neu}");
+    assert!(neu.contains("IyA = R.inertia_x(A)"), "{neu}");
     assert!(neu.contains("point A 0, 0"), "{neu}");
     let gelesen = lies_modell_alles(neu);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
 
     // Vorschläge im zweiten Argument: die Punkte der Skizze.
-    let zeile = "block X: IyA = inertia_x(R, ";
+    let zeile = "block X: IyA = R.inertia_x(";
     let mit = format!("{text}{zeile}");
     let vorschlaege = Verzeichnis::neu("", &mit, &KeineQuelle).vorschlaege(
         Textort {

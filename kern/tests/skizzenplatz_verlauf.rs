@@ -92,7 +92,7 @@ block Ende: f = w(L)
 /// Mit Skizzenplatz.
 fn mit_platz() -> String {
     kopf(
-        "variants Form: sketch Profil \"Skizze\"\n    Zylinder: Zylinder\n    Stufe: Stufe\n\nquantity I(z) [m^4] = revolve_inertia(Profil, z)\n",
+        "variants Form: sketch Profil \"Skizze\"\n    Zylinder: Zylinder\n    Stufe: Stufe\n\nquantity I(z) [m^4] = Profil.revolve_inertia(z)\n",
     )
     .replace("quantity I(z) [m^4] \"Flächenmoment\"\n", "")
 }
@@ -100,7 +100,7 @@ fn mit_platz() -> String {
 /// Direkt mit einer Skizze.
 fn direkt(skizze: &str) -> String {
     kopf(&format!(
-        "block Flächenmoment: I = revolve_inertia({skizze}, z)\n"
+        "block Flächenmoment: I = {skizze}.revolve_inertia(z)\n"
     ))
 }
 
@@ -199,7 +199,7 @@ fn range_rechnet_jede_zeile_wie_die_skizze_allein() {
 #[test]
 fn zahl_als_stelle_rechnet_je_zeile() {
     let text = mit_platz()
-        + "\nquantity H [m] 0.. = top(Profil, 10[mm])\nquestion T\n    known r1 = 15[mm], r2 = 20[mm], l1 = 80[mm], L = 160[mm], Form = Stufe\n    find H\nend\n";
+        + "\nquantity H [m] 0.. = Profil.top(10[mm])\nquestion T\n    known r1 = 15[mm], r2 = 20[mm], l1 = 80[mm], L = 160[mm], Form = Stufe\n    find H\nend\n";
     let m = modell(&text);
     let l = frage_loese(m, "T").unwrap();
     let h = l.wert(m.groesse_id("H").unwrap()).unwrap();

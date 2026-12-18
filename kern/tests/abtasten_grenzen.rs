@@ -49,7 +49,7 @@ end
 domain z [m] 0..0.12 \"Ort\"
 quantity l2 [mm] 0..200 \"Länge des Bunds\"
 quantity y(z) [m] \"Oberkante\"
-block Kante: y = top(S, z)
+block Kante: y = S.top(z)
 
 question F
     known l2 = {l2}[mm]

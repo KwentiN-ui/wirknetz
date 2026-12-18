@@ -272,12 +272,12 @@ impl Wahl {
                 Was::WegKruemmung => "curvature_at",
                 _ => "y_at",
             };
-            return format!("{f}({s}.{}, {l})", self.weg.clone().unwrap_or_default());
+            return format!("{s}.{}.{f}({l})", self.weg.clone().unwrap_or_default());
         }
         if self.richtung == Richtung::Um {
             // Der Punkt, von dem die Strahlen ausgehen, steht vor dem Winkel.
             let p = self.bezug.clone().unwrap_or_default();
-            return format!("ray({s}, {p}, {l})");
+            return format!("{s}.ray({p}, {l})");
         }
         let (f, doppelt) = match (self.richtung, self.was) {
             (Richtung::Waagerecht, _) => ("cut_x", false),
@@ -293,7 +293,7 @@ impl Wahl {
                 ("y_at", false)
             }
         };
-        let aufruf = format!("{f}({s}, {l}{bezug})");
+        let aufruf = format!("{s}.{f}({l}{bezug})");
         if doppelt {
             format!("2*{aufruf}")
         } else {
@@ -323,7 +323,7 @@ impl Wahl {
             .as_ref()
             .map(|p| format!(" - {}.{p}.{a}", self.skizze))
             .unwrap_or_default();
-        format!("max_{a}({}){versatz}", self.skizze)
+        format!("{}.max_{a}(){versatz}", self.skizze)
     }
 
     /// Die Grenzen einer neuen Laufgröße: von 0 bis zur Länge der Skizze.
@@ -331,7 +331,7 @@ impl Wahl {
     pub fn grenzen(&self) -> (String, String) {
         if self.richtung == Richtung::Weg {
             let weg = self.weg.clone().unwrap_or_default();
-            return ("0".to_owned(), format!("length({}.{weg})", self.skizze));
+            return ("0".to_owned(), format!("{}.{weg}.length()", self.skizze));
         }
         if self.richtung == Richtung::Um {
             return ("0".to_owned(), "2*pi".to_owned());
@@ -794,23 +794,23 @@ mod tests {
     fn formeln_der_funktionen() {
         assert_eq!(
             wahl(Richtung::Dreh, Was::Durchmesser).formel(),
-            "2*top(Welle, z)"
+            "2*Welle.top(z)"
         );
         assert_eq!(
             wahl(Richtung::Senkrecht, Was::KanteUnten).formel(),
-            "bottom(Welle, z)"
+            "Welle.bottom(z)"
         );
         assert_eq!(
             wahl(Richtung::Senkrecht, Was::Schnitt).formel(),
-            "cut_y(Welle, z)"
+            "Welle.cut_y(z)"
         );
         assert_eq!(
             wahl(Richtung::Waagerecht, Was::Schnitt).formel(),
-            "cut_x(Welle, z)"
+            "Welle.cut_x(z)"
         );
         assert_eq!(
             wahl(Richtung::Dreh, Was::Axial).formel(),
-            "revolve_inertia(Welle, z)"
+            "Welle.revolve_inertia(z)"
         );
     }
 
@@ -819,7 +819,7 @@ mod tests {
         let mut w = wahl(Richtung::Um, Was::Abstand);
         w.bezug = Some("M".into());
         w.lauf = "phi".into();
-        assert_eq!(w.formel(), "ray(Welle, M, phi)");
+        assert_eq!(w.formel(), "Welle.ray(M, phi)");
         assert_eq!(w.grenzen(), ("0".into(), "2*pi".into()));
         let Befehl::Mehrere(v) = w.befehl() else {
             panic!("ein Schritt aus mehreren Befehlen");
@@ -833,12 +833,12 @@ mod tests {
     fn bezugspunkt_und_grenzen() {
         let mut w = wahl(Richtung::Dreh, Was::Polar);
         assert_eq!(w.grenzen(), ("0".into(), "L_z".into()));
-        assert_eq!(w.ende_formel(), "max_x(Welle)");
+        assert_eq!(w.ende_formel(), "Welle.max_x()");
         w.bezug = Some("A".into());
-        assert_eq!(w.formel(), "revolve_polar(Welle, z, A)");
-        assert_eq!(w.ende_formel(), "max_x(Welle) - Welle.A.x");
+        assert_eq!(w.formel(), "Welle.revolve_polar(z, A)");
+        assert_eq!(w.ende_formel(), "Welle.max_x() - Welle.A.x");
         let h = wahl(Richtung::Waagerecht, Was::Schnitt);
-        assert_eq!(h.ende_formel(), "max_y(Welle)");
+        assert_eq!(h.ende_formel(), "Welle.max_y()");
     }
 
     #[test]
@@ -855,7 +855,7 @@ mod tests {
         };
         assert_eq!(v.len(), 5);
         assert!(
-            matches!(&v[4], Befehl::Groessenformel { formel, .. } if formel == "2*top(Welle, z)")
+            matches!(&v[4], Befehl::Groessenformel { formel, .. } if formel == "2*Welle.top(z)")
         );
         let mut vorhanden = wahl(Richtung::Dreh, Was::Durchmesser);
         vorhanden.lauf_neu = false;
@@ -879,7 +879,7 @@ mod tests {
         );
         assert_eq!(
             wahl(Richtung::Senkrecht, Was::Kurve).formel(),
-            "top(Welle, z)"
+            "Welle.top(z)"
         );
     }
 

@@ -11,7 +11,7 @@ quantity v_max   [m/s] 0..                  "Höchstgeschwindigkeit"
 quantity weg     [m] 0.. = integral(v, 0[s], T) "zurückgelegter Weg"
 quantity a_max   [m/s^2] 0.. = max(a)       "größte Beschleunigung"
 
-quantity v(t)    [m/s] = top(Profil, t)     "Geschwindigkeit"
+quantity v(t)    [m/s] = Profil.top(t)     "Geschwindigkeit"
 quantity a(t)    [m/s^2] = der(v)           "Beschleunigung"
 
 sketch Profil [s, m/s] "Gezeichnetes Geschwindigkeitsprofil"
@@ -31,7 +31,7 @@ sketch Profil [s, m/s] "Gezeichnetes Geschwindigkeitsprofil"
     distance_x B C = rampe
 end
 
-block Dauer: T = max_x(Profil)
+block Dauer: T = Profil.max_x()
 
 question Weg "Wie weit kommt das Fahrzeug mit diesem Profil?"
     known v_max = 6[m/s], rampe = 4[s], plateau = 12[s]

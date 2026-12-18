@@ -43,8 +43,8 @@ sketch Profil [mm] "Rechteckrohr"
     distance D A, H E = t
 end
 
-block Flächenmoment:         I = inertia_x(Profil)
-block Fläche:                A = area(Profil)
+block Flächenmoment:         I = Profil.inertia_x()
+block Fläche:                A = Profil.area()
 block Biegung:               f = F*L^3/(3*E*I)
 block Masse:                 m = rho*A*L
 block Nachweis Durchbiegung: f <= f_zul

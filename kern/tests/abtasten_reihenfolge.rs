@@ -44,8 +44,8 @@ domain z [m] 0..0.1 \"Ort\"
 quantity l2 [mm] 0..200 \"Länge des Bunds\"
 quantity y(z) [m] \"Oberkante\"
 quantity h [m] \"Höhe bei 10 mm\"
-block Kante: y = top(S, z)
-block Hoehe: h = top(S, 10[mm])
+block Kante: y = S.top(z)
+block Hoehe: h = S.top(10[mm])
 
 question F
     known l2 = {l2}[mm]

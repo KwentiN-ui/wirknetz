@@ -456,29 +456,37 @@ pub(super) fn schreibe<'a, E: Ebene>(
     }
 }
 
-/// `top(S, x)`, `top(S, x, P)`, `min_x(S)` und `ray(S, P, phi)`.
+/// `S.top(x)`, `S.top(x, P)`, `S.min_x()` und `S.ray(P, phi)`.
 fn schreibe_abtastung<'a, E: Ebene>(
     f: &mut fmt::Formatter<'_>,
     (art, skizze, bezug): (Abtastart, &str, Option<&str>),
     stelle: Option<&'a Ausdruck<E>>,
     teil: &dyn Fn(&mut fmt::Formatter<'_>, &'a Ausdruck<E>) -> fmt::Result,
 ) -> fmt::Result {
-    write!(f, "{}({skizze}", art.name())?;
-    // `ray(S, P, phi)`: erst der Punkt, dann der Winkel.
+    write!(f, "{skizze}.{}(", art.name())?;
+    // `S.ray(P, phi)`: erst der Punkt, dann der Winkel.
     let (vor, nach) = if art == Abtastart::Ray {
         (bezug, None)
     } else {
         (None, bezug)
     };
+    let mut erstes = true;
+    let mut komma = |f: &mut fmt::Formatter<'_>| {
+        let r = if erstes { Ok(()) } else { write!(f, ", ") };
+        erstes = false;
+        r
+    };
     if let Some(bezug) = vor {
-        write!(f, ", {bezug}")?;
+        komma(f)?;
+        write!(f, "{bezug}")?;
     }
     if let Some(stelle) = stelle {
-        write!(f, ", ")?;
+        komma(f)?;
         teil(f, stelle)?;
     }
     if let Some(bezug) = nach {
-        write!(f, ", {bezug}")?;
+        komma(f)?;
+        write!(f, "{bezug}")?;
     }
     write!(f, ")")
 }
@@ -603,7 +611,10 @@ where
                 (Feldknoten::Sprung { feld, an }, t)
             }
             _ if Abtastart::aus_name(name).is_some() && (self.finde)(name).is_none() => {
-                return self.abtastung(name, None).map(Some);
+                return Err(FormelFehler::FunktionsformVeraltet {
+                    stelle: vor.saturating_sub(name.len()),
+                    name: name.to_owned(),
+                });
             }
             _ => {
                 // `w(L)`: eine Größe mit Klammer ist ihr Wert an einer Stelle. Ob sie ein

@@ -146,7 +146,7 @@ fn auch_aus_einer_importierten_datei() {
 }
 
 const MIT_SKIZZE: &str = "quantity z [mm] 0..
-quantity d [mm] = 2*top(Welle, z)
+quantity d [mm] = 2*Welle.top(z)
 
 sketch Welle [mm]
     point O 0, 0
@@ -183,7 +183,7 @@ fn hinter_skizzenname_punkte_und_funktionen() {
 fn hinter_skizzenpunkt_koordinaten() {
     let v = skizze_nach("quantity a [mm] = Welle.K.");
     let namen: Vec<_> = v.liste.iter().map(|x| x.text.as_str()).collect();
-    assert_eq!(namen, ["x", "y"]);
+    assert_eq!(namen, ["x", "y", "distance"]);
     assert!(skizze_nach("quantity a [mm] = Welle.Q.").liste.is_empty());
 }
 

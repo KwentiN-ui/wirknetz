@@ -808,18 +808,20 @@ fn Seitenfeld() -> Element {
     let hilfe = if zwei {
         t!(
             format!(
-                "In Formeln: area({n}), centroid_x({n}), centroid_y({n}), top({n}, x), bottom({n}, x) … (Name der Funktion beim Überfahren einer Zeile)"
+                "In Formeln: {n}.area(), {n}.centroid_x(), {n}.centroid_y(), {n}.top(x), {n}.bottom(x) … (Name der Funktion beim Überfahren einer Zeile)"
             ),
             format!(
-                "In formulas: area({n}), centroid_x({n}), centroid_y({n}), top({n}, x), bottom({n}, x) … (function name when hovering a row)"
+                "In formulas: {n}.area(), {n}.centroid_x(), {n}.centroid_y(), {n}.top(x), {n}.bottom(x) … (function name when hovering a row)"
             )
         )
     } else {
         t!(
             format!(
-                "In Formeln: area({n}), inertia_x({n}) … (Name der Funktion beim Überfahren einer Zeile)"
+                "In Formeln: {n}.area(), {n}.inertia_x() … (Name der Funktion beim Überfahren einer Zeile)"
             ),
-            format!("In formulas: area({n}), inertia_x({n}) … (function name when hovering a row)")
+            format!(
+                "In formulas: {n}.area(), {n}.inertia_x() … (function name when hovering a row)"
+            )
         )
     };
     let wert = |w: Option<f64>, einheit: &str| {
@@ -852,7 +854,7 @@ fn Seitenfeld() -> Element {
                     table { class: "werkzeug-tabelle",
                         tbody {
                             for (name, laenge) in wege.iter() {
-                                tr { key: "{name}", title: "length({n}.{name})",
+                                tr { key: "{name}", title: "{n}.{name}.length()",
                                     td { class: "beschreibung", {t!("Länge des Wegs", "Length of path")} " {name}" }
                                     td { class: "zeichen", "L" }
                                     td { class: "wert", "{wert(Some(*laenge), &einheit)}" }
@@ -862,8 +864,8 @@ fn Seitenfeld() -> Element {
                     }
                     p { class: "leise klein",
                         {t!(
-                            format!("In Formeln: length({n}.{w}), x_at({n}.{w}, s), y_at({n}.{w}, s), angle_at, curvature_at", w = wege.first().map(|w| w.0.as_str()).unwrap_or_default()),
-                            format!("In formulas: length({n}.{w}), x_at({n}.{w}, s), y_at({n}.{w}, s), angle_at, curvature_at", w = wege.first().map(|w| w.0.as_str()).unwrap_or_default())
+                            format!("In Formeln: {n}.{w}.length(), {n}.{w}.x_at(s), {n}.{w}.y_at(s), angle_at, curvature_at", w = wege.first().map(|w| w.0.as_str()).unwrap_or_default()),
+                            format!("In formulas: {n}.{w}.length(), {n}.{w}.x_at(s), {n}.{w}.y_at(s), angle_at, curvature_at", w = wege.first().map(|w| w.0.as_str()).unwrap_or_default())
                         )}
                     }
                 }
@@ -872,12 +874,12 @@ fn Seitenfeld() -> Element {
                 p { class: "leise klein",
                     {match &punkt {
                         Some(p) => t!(
-                            format!("Um den gewählten Punkt {p}: inertia_x({n}, {p}), inertia_y({n}, {p}), inertia_xy({n}, {p}), centroid_x({n}, {p}) …"),
-                            format!("About the selected point {p}: inertia_x({n}, {p}), inertia_y({n}, {p}), inertia_xy({n}, {p}), centroid_x({n}, {p}) …")
+                            format!("Um den gewählten Punkt {p}: {n}.inertia_x({p}), {n}.inertia_y({p}), {n}.inertia_xy({p}), {n}.centroid_x({p}) …"),
+                            format!("About the selected point {p}: {n}.inertia_x({p}), {n}.inertia_y({p}), {n}.inertia_xy({p}), {n}.centroid_x({p}) …")
                         ),
                         None => t!(
-                            format!("Um einen Punkt der Skizze: inertia_x({n}, A) … (einen Punkt wählen)"),
-                            format!("About a sketch point: inertia_x({n}, A) … (select a point)")
+                            format!("Um einen Punkt der Skizze: {n}.A.inertia_x() … (einen Punkt wählen)"),
+                            format!("About a sketch point: {n}.A.inertia_x() … (select a point)")
                         ),
                     }}
                 }

@@ -599,14 +599,14 @@ fn verlauf_abgreifen_schreibt_gueltigen_text_in_einem_schritt() {
         .map(|z| z.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("quantity L_z [mm] = max_x(Welle)"), "{text}");
+    assert!(text.contains("quantity L_z [mm] = Welle.max_x()"), "{text}");
     assert!(text.contains("domain z [mm] 0..L_z"), "{text}");
     assert!(
-        text.contains("quantity d(z) [mm] = 2*top(Welle, z)"),
+        text.contains("quantity d(z) [mm] = 2*Welle.top(z)"),
         "{text}"
     );
     assert!(
-        text.contains("quantity I(z) [mm^4] = revolve_inertia(Welle, z)"),
+        text.contains("quantity I(z) [mm^4] = Welle.revolve_inertia(z)"),
         "{text}"
     );
     // Die Skizze weiß, über welcher Laufgröße sie abgetastet wird (für das Lineal).
@@ -660,7 +660,7 @@ quantity phi(z) [1] \"Neigung\"
 quantity M(z) [N*m] \"Biegemoment\"
 quantity V(z) [N] \"Querkraft\"
 
-block Flächenmoment: I = revolve_inertia(Welle, z)
+block Flächenmoment: I = Welle.revolve_inertia(z)
 block Balken:
     Biegelinie: der(w) = phi
     Krümmung: der(phi) = -M/(E*I)
@@ -779,7 +779,7 @@ fn weg_abgreifen_zeigt_wege_marken_und_stuetzen() {
         groesse_einheit: Was::WegHoehe.einheit("mm"),
         beschreibung: String::new(),
     };
-    assert_eq!(wahl.formel(), "y_at(Bahn.Weg, s)");
+    assert_eq!(wahl.formel(), "Bahn.Weg.y_at(s)");
     let e = befehl(&o.0, &ziel, wahl.befehl());
     assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
     let text = platz
@@ -788,9 +788,12 @@ fn weg_abgreifen_zeigt_wege_marken_und_stuetzen() {
         .map(|z| z.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("domain s [mm] 0..length(Bahn.Weg)"), "{text}");
     assert!(
-        text.contains("quantity h(s) [mm] = y_at(Bahn.Weg, s)"),
+        text.contains("domain s [mm] 0..Bahn.Weg.length()"),
+        "{text}"
+    );
+    assert!(
+        text.contains("quantity h(s) [mm] = Bahn.Weg.y_at(s)"),
         "{text}"
     );
     // Die Skizze nennt Weg und Abtastung: Marken statt Lineal.

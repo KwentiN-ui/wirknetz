@@ -67,76 +67,76 @@ fn nahe(a: f64, b: f64) {
 #[test]
 fn kanten_und_schnitte_an_einer_zahl() {
     // Bei 20 mm (30 mm Durchmesser) und bei 80 mm (40 mm).
-    nahe(werte(WELLE, "m", "top(Welle, 20[mm])").unwrap(), 0.015);
-    nahe(werte(WELLE, "m", "top(Welle, 80[mm])").unwrap(), 0.020);
-    nahe(werte(WELLE, "m", "bottom(Welle, 80[mm])").unwrap(), 0.0);
-    nahe(werte(WELLE, "m", "cut_y(Welle, 80[mm])").unwrap(), 0.020);
+    nahe(werte(WELLE, "m", "Welle.top(20[mm])").unwrap(), 0.015);
+    nahe(werte(WELLE, "m", "Welle.top(80[mm])").unwrap(), 0.020);
+    nahe(werte(WELLE, "m", "Welle.bottom(80[mm])").unwrap(), 0.0);
+    nahe(werte(WELLE, "m", "Welle.cut_y(80[mm])").unwrap(), 0.020);
     // Am Absatz gilt rechts der Wert rechts davon, am rechten Ende der Wert links.
-    nahe(werte(WELLE, "m", "top(Welle, 40[mm])").unwrap(), 0.020);
-    nahe(werte(WELLE, "m", "top(Welle, 160[mm])").unwrap(), 0.015);
+    nahe(werte(WELLE, "m", "Welle.top(40[mm])").unwrap(), 0.020);
+    nahe(werte(WELLE, "m", "Welle.top(160[mm])").unwrap(), 0.015);
     // Waagerechter Schnitt bei y = 17,5 mm: nur der dicke Teil, 80 mm lang.
-    nahe(werte(WELLE, "m", "cut_x(Welle, 17.5[mm])").unwrap(), 0.080);
+    nahe(werte(WELLE, "m", "Welle.cut_x(17.5[mm])").unwrap(), 0.080);
 }
 
 #[test]
 fn drehkoerper_an_einer_zahl() {
     let r: f64 = 0.020;
     nahe(
-        werte(WELLE, "m^2", "revolve_area(Welle, 80[mm])").unwrap(),
+        werte(WELLE, "m^2", "Welle.revolve_area(80[mm])").unwrap(),
         PI * r * r,
     );
     nahe(
-        werte(WELLE, "m^4", "revolve_inertia(Welle, 80[mm])").unwrap(),
+        werte(WELLE, "m^4", "Welle.revolve_inertia(80[mm])").unwrap(),
         PI / 4.0 * r.powi(4),
     );
     nahe(
-        werte(WELLE, "m^4", "revolve_polar(Welle, 80[mm])").unwrap(),
+        werte(WELLE, "m^4", "Welle.revolve_polar(80[mm])").unwrap(),
         PI / 2.0 * r.powi(4),
     );
 }
 
 #[test]
 fn ganze_skizze() {
-    nahe(werte(WELLE, "m", "max_x(Welle)").unwrap(), 0.160);
-    nahe(werte(WELLE, "m", "min_x(Welle)").unwrap(), 0.0);
-    nahe(werte(WELLE, "m", "max_y(Welle)").unwrap(), 0.020);
-    nahe(werte(WELLE, "m", "min_y(Welle)").unwrap(), 0.0);
+    nahe(werte(WELLE, "m", "Welle.max_x()").unwrap(), 0.160);
+    nahe(werte(WELLE, "m", "Welle.min_x()").unwrap(), 0.0);
+    nahe(werte(WELLE, "m", "Welle.max_y()").unwrap(), 0.020);
+    nahe(werte(WELLE, "m", "Welle.min_y()").unwrap(), 0.0);
     let v = PI * (0.015f64.powi(2) * 0.040 + 0.020f64.powi(2) * 0.080 + 0.015f64.powi(2) * 0.040);
-    nahe(werte(WELLE, "m^3", "revolve_volume(Welle)").unwrap(), v);
+    nahe(werte(WELLE, "m^3", "Welle.revolve_volume()").unwrap(), v);
 }
 
 #[test]
 fn bezugspunkt_zaehlt_die_stelle_ab_dem_punkt() {
     // Ab B (x = 40 mm): 10 mm sind 50 mm von O, also im dicken Teil.
-    nahe(werte(WELLE, "m", "top(Welle, 10[mm], B)").unwrap(), 0.020);
-    nahe(werte(WELLE, "m", "top(Welle, -10[mm], B)").unwrap(), 0.015);
+    nahe(werte(WELLE, "m", "Welle.top(10[mm], B)").unwrap(), 0.020);
+    nahe(werte(WELLE, "m", "Welle.top(-10[mm], B)").unwrap(), 0.015);
     nahe(
-        werte(WELLE, "m", "top(Welle, 10[mm], Welle.B)").unwrap(),
+        werte(WELLE, "m", "Welle.top(10[mm], Welle.B)").unwrap(),
         0.020,
     );
 }
 
 #[test]
 fn meldungen_in_worten() {
-    let aussen = werte(WELLE, "m", "top(Welle, 200[mm])").unwrap_err();
+    let aussen = werte(WELLE, "m", "Welle.top(200[mm])").unwrap_err();
     assert!(!aussen.is_empty(), "{aussen}");
     let achse = werte(
         &WELLE
             .replace("point O 0, 0", "point O 0, -5")
             .replace("fix O = 0, 0", "fix O = 0, -5"),
         "m^2",
-        "revolve_area(Welle, 20[mm])",
+        "Welle.revolve_area(20[mm])",
     )
     .unwrap_err();
     assert!(
         achse.contains("Drehachse") || achse.contains("axis"),
         "{achse}"
     );
-    let unbekannt = werte(WELLE, "m", "top(Gibtsnicht, 20[mm])").unwrap_err();
+    let unbekannt = werte(WELLE, "m", "Gibtsnicht.top(20[mm])").unwrap_err();
     assert!(unbekannt.contains("Gibtsnicht"), "{unbekannt}");
-    let punkt = werte(WELLE, "m", "top(Welle, 20[mm], Z)").unwrap_err();
+    let punkt = werte(WELLE, "m", "Welle.top(20[mm], Z)").unwrap_err();
     assert!(punkt.contains('Z'), "{punkt}");
-    let args = werte(WELLE, "m", "top(Welle)").unwrap_err();
+    let args = werte(WELLE, "m", "Welle.top()").unwrap_err();
     assert!(args.contains("top"), "{args}");
 }
 
@@ -174,17 +174,17 @@ fn ausrundung_rechnet_auf_uebliche_genauigkeit() {
     // Auf dem Viertelkreis: y = 18 − √(9 − (x − 37)²).
     for x in [37.5, 38.5, 39.0, 39.9] {
         let soll = 18.0 - (9.0 - (x - 37.0f64).powi(2)).sqrt();
-        let ist = werte(WELLE_RUND, "m", &format!("top(Welle, {x}[mm])")).unwrap();
+        let ist = werte(WELLE_RUND, "m", &format!("Welle.top({x}[mm])")).unwrap();
         assert!((ist - soll * 1e-3).abs() < 1e-12, "{x}: {ist} {soll}");
     }
     // Davor die Welle, danach der dicke Teil.
-    nahe(werte(WELLE_RUND, "m", "top(Welle, 20[mm])").unwrap(), 0.015);
-    nahe(werte(WELLE_RUND, "m", "top(Welle, 40[mm])").unwrap(), 0.020);
+    nahe(werte(WELLE_RUND, "m", "Welle.top(20[mm])").unwrap(), 0.015);
+    nahe(werte(WELLE_RUND, "m", "Welle.top(40[mm])").unwrap(), 0.020);
     // Volumen: π (15²·37 + (990 − 81π) + 20²·80) mm³ (die Ausrundung ist ∫ (18 − s)² du mit
     // s = √(9 − u²) über 0..3).
     let soll = PI * (225.0 * 37.0 + (990.0 - 81.0 * PI) + 400.0 * 80.0) * 1e-9;
     nahe(
-        werte(WELLE_RUND, "m^3", "revolve_volume(Welle)").unwrap(),
+        werte(WELLE_RUND, "m^3", "Welle.revolve_volume()").unwrap(),
         soll,
     );
 }
@@ -192,17 +192,17 @@ fn ausrundung_rechnet_auf_uebliche_genauigkeit() {
 #[test]
 fn korrekturen_aus_der_pruefung() {
     // Stelle ohne Länge: eigene Meldung mit Korrektur.
-    let e = werte(WELLE, "m", "top(Welle, 20[N])").unwrap_err();
+    let e = werte(WELLE, "m", "Welle.top(20[N])").unwrap_err();
     assert!(e.contains("Welle"), "{e}");
-    let e = werte(WELLE, "m", "top(Welle, 20)").unwrap_err();
+    let e = werte(WELLE, "m", "Welle.top(20)").unwrap_err();
     assert!(e.contains("[mm]"), "{e}");
     // Außerhalb der Skizze: eigene Meldung statt 16 Neustarts.
-    let e = werte(WELLE, "m", "top(Welle, 500[mm])").unwrap_err();
+    let e = werte(WELLE, "m", "Welle.top(500[mm])").unwrap_err();
     assert!(e.contains("außerhalb") || e.contains("outside"), "{e}");
     assert!(!e.contains("Neustart"), "{e}");
     // In einem Fallblock (und nicht nur in einer einfachen Gleichung).
     let text = format!(
-        "{WELLE}\nquantity a [mm]\nquantity y [mm]\nblock A: a = 10[mm]\ncases Y:\n  if a < 20[mm]: y = top(Welle, 20[mm])\n  else: y = 0[mm]\n\nquestion F\n    find y\nend\n"
+        "{WELLE}\nquantity a [mm]\nquantity y [mm]\nblock A: a = 10[mm]\ncases Y:\n  if a < 20[mm]: y = Welle.top(20[mm])\n  else: y = 0[mm]\n\nquestion F\n    find y\nend\n"
     );
     let m = lies_modell(&text).unwrap();
     let f = m.fragen().iter().find(|f| f.name() == "F").unwrap();
@@ -214,7 +214,8 @@ fn korrekturen_aus_der_pruefung() {
 
 #[test]
 fn grenze_der_laufgroesse_aus_der_skizze_in_jeder_reihenfolge() {
-    let domain = "domain z [mm] 0..max_x(Welle)\nquantity w(z) [m] -1..1\nblock B: der(w) = 0[1]\n";
+    let domain =
+        "domain z [mm] 0..Welle.max_x()\nquantity w(z) [m] -1..1\nblock B: der(w) = 0[1]\n";
     for text in [format!("{domain}{WELLE}"), format!("{WELLE}{domain}")] {
         assert!(
             lies_modell(&text).is_ok(),
@@ -228,15 +229,15 @@ fn grenze_der_laufgroesse_aus_der_skizze_in_jeder_reihenfolge() {
 #[test]
 fn methodenform_wie_funktionsform() {
     for (methode, funktion, einheit) in [
-        ("Welle.top(20[mm])", "top(Welle, 20[mm])", "m"),
+        ("Welle.top(20[mm])", "Welle.top(20[mm])", "m"),
         (
             "Welle.revolve_area(80[mm])",
-            "revolve_area(Welle, 80[mm])",
+            "Welle.revolve_area(80[mm])",
             "m^2",
         ),
-        ("Welle.area()", "area(Welle)", "m^2"),
-        ("Welle.inertia_x(O)", "inertia_x(Welle, O)", "m^4"),
-        ("Welle.max_x()", "max_x(Welle)", "m"),
+        ("Welle.area()", "Welle.area()", "m^2"),
+        ("Welle.inertia_x(O)", "Welle.inertia_x(O)", "m^4"),
+        ("Welle.max_x()", "Welle.max_x()", "m"),
     ] {
         nahe(
             werte(WELLE, einheit, methode).unwrap(),

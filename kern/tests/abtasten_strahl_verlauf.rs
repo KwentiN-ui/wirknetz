@@ -101,14 +101,14 @@ fn wert(los: &Loesung<'_, '_>, m: &Modell, name: &str) -> f64 {
 fn kreis_text() -> String {
     text(
         KREIS,
-        "block Skizze: s = ray(K, M, phi)\nblock Flächeskizze: Flaeche2 = area(K)",
+        "block Skizze: s = K.ray(M, phi)\nblock Flächeskizze: Flaeche2 = K.area()",
     )
 }
 
 fn rechteck_text() -> String {
     text(
         RECHTECK,
-        "block Skizze: s = ray(R, M, phi)\nblock Flächeskizze: Flaeche2 = area(R)",
+        "block Skizze: s = R.ray(M, phi)\nblock Flächeskizze: Flaeche2 = R.area()",
     )
 }
 
@@ -178,7 +178,7 @@ fn einfluss_gegen_differenzenquotient() {
 #[test]
 fn winkel_als_verlauf_ueber_einer_anderen_laufgroesse_meldet_in_worten() {
     let t = format!(
-        "{}\ndomain t [s] 0..1 \"Zeit\"\nquantity w(t) [rad] \"Winkel\"\nquantity h(t) [m] \"Hub\"\nblock W: w = 3*t*1[rad/s]\nblock H: h = ray(K, M, w)\n",
+        "{}\ndomain t [s] 0..1 \"Zeit\"\nquantity w(t) [rad] \"Winkel\"\nquantity h(t) [m] \"Hub\"\nblock W: w = 3*t*1[rad/s]\nblock H: h = K.ray(M, w)\n",
         kreis_text()
     );
     let g = Quelltext::lies(&t).modell();
@@ -218,7 +218,7 @@ fn ecke_am_winkel_null_wandert_als_netzpunkt_mit() {
         for v in [-0.002, 0.0, 0.002] {
             let t = text(
                 &raute(gezeichnet),
-                "block Skizze: s = ray(Q, M, phi)\nblock Flächeskizze: Flaeche2 = area(Q)",
+                "block Skizze: s = Q.ray(M, phi)\nblock Flächeskizze: Flaeche2 = Q.area()",
             );
             let m = modell(&t);
             let los = loese(m, &[("v", v)], &["Flaeche", "Flaeche2"]).unwrap();
@@ -276,7 +276,7 @@ domain phi [rad] 0..2*pi \"Winkel\"
 quantity p [m] \"Lage von P\"
 quantity s(phi) [m] \"Abstand\"
 quantity Smax [m] \"größter Abstand\"
-block S: s = ray(H, P, phi)
+block S: s = H.ray(P, phi)
 block Maxwert: Smax = max(s)
 ";
 

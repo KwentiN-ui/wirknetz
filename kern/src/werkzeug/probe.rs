@@ -9,7 +9,7 @@
 //! end
 //! ```
 //!
-//! `at` ist die Zeichenlage (Startwert von `P.x`), `length = …` die Bedingung, `double(P)`
+//! `at` ist die Zeichenlage (Startwert von `P.x`), `length = …` die Bedingung, `P.double()`
 //! das Ergebnis `2·P.x`.
 
 use std::fmt;

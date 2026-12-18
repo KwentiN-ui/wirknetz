@@ -53,7 +53,7 @@ fn lauf(skizze: &str, bekannt: bool) -> Result<(f64, f64), String> {
     let breite = if bekannt {
         ""
     } else {
-        "block Breite: L = max_x(S)"
+        "block Breite: L = S.max_x()"
     };
     let text = format!(
         "{skizze}
@@ -63,8 +63,8 @@ quantity A(x) [m] \"Schnittlänge\"
 quantity V1 [m^2] \"Fläche\"
 quantity V2 [m^2] \"Integral\"
 {breite}
-block Schnitt: A = cut_y(S, x)
-block V1: V1 = area(S)
+block Schnitt: A = S.cut_y(x)
+block V1: V1 = S.area()
 block V2: V2 = integral(A, 0[m], L)
 "
     );
@@ -110,7 +110,7 @@ fn rohr_integral_gleich_flaeche() {
     pruefe(ROHR, ROHR_FLAECHE, true);
 }
 
-/// `L = max_x(S)` unbekannt, wie es das Werkzeug "Verlauf abgreifen" der App schreibt: Das
+/// `L = S.max_x()` unbekannt, wie es das Werkzeug "Verlauf abgreifen" der App schreibt: Das
 /// Gebietsende liegt eine Rundung hinter dem Scheitel des Kreises, ohne dass die Rechnung
 /// scheitert (die Wurzel dort hat keine endliche Ableitung).
 #[test]
