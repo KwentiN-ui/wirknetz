@@ -977,3 +977,9 @@ table.weitere-tabelle td { font-variant-numeric: tabular-nums; }
 .rechenanzeige .rechenstreifen::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 2px; background: var(--akzent); animation: rechnen-lauf 1.1s ease-in-out infinite; }
 @keyframes rechnen-ein { to { opacity: 1; } }
 @keyframes rechnen-lauf { 0% { left: -40%; } 100% { left: 100%; } }
+.update-knopf { margin-right: 0.5rem; font-weight: 600; background: var(--akzent-leise); color: var(--text); border: 1px solid var(--akzent); }
+.update-dialog { width: min(40rem, 90vw); max-height: 80vh; margin-top: -2rem; display: flex; flex-direction: column; gap: 0.5rem; background: var(--grund); border: 1px solid var(--linie); border-radius: var(--r); box-shadow: 0 10px 32px var(--schleier); padding: 0.9rem 1rem; }
+.update-dialog h3, .update-dialog h4, .update-dialog p { margin: 0; }
+.update-dialog .zeile { display: flex; gap: 0.5rem; justify-content: flex-end; }
+.update-notizen { margin: 0; overflow: auto; white-space: pre-wrap; font-family: inherit; font-size: 13px; background: var(--flaeche-2); border-radius: var(--r-klein); padding: 0.5rem 0.65rem; min-height: 4rem; }
+.update-fehler { color: var(--fehler); }
