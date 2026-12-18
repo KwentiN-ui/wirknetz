@@ -280,6 +280,21 @@ pub fn use_rechnung_in<K, T>(
     K: PartialEq + Clone + Send + 'static,
     T: Clone + Send + 'static,
 {
+    use_rechnung_in_wenn(schluessel, arbeit, ziel, |_, _| true);
+}
+
+/// Wie [`use_rechnung_in`], aber `vollstaendig(schluessel, ergebnis)` entscheidet, ob ein
+/// Ergebnis in die Ablage darf: Abgebrochene Teilergebnisse gehören nicht hinein, sonst käme
+/// bei gleichem Schlüssel wieder das Bruchstück statt einer neuen Rechnung.
+pub fn use_rechnung_in_wenn<K, T>(
+    schluessel: impl FnMut() -> K + 'static,
+    arbeit: fn(K) -> T,
+    ziel: Rechnung<T>,
+    vollstaendig: fn(&K, &T) -> bool,
+) where
+    K: PartialEq + Clone + Send + 'static,
+    T: Clone + Send + 'static,
+{
     let schluessel = use_memo(schluessel);
     let Rechnung {
         mut ergebnis,
@@ -305,7 +320,9 @@ pub fn use_rechnung_in<K, T>(
                     let k2 = k.clone();
                     let neu = im_hintergrund(move || arbeit(k2)).await;
                     drop(wachter);
-                    if let Some(t) = &neu {
+                    if let Some(t) = &neu
+                        && vollstaendig(&k, t)
+                    {
                         ablegen(arbeit, k, t.clone());
                     }
                     neu

@@ -24,7 +24,7 @@ use protokoll::{
 
 use self::tabelle::{Klasse, Sortierung, Spalte};
 use super::{Fragelage, Fragestand};
-use crate::arbeit::{Abfrage, Fortschritt, Rechnung, use_abfrage, use_rechnung_in};
+use crate::arbeit::{Abfrage, Fortschritt, Rechnung, use_abfrage, use_rechnung_in_wenn};
 use crate::format;
 use crate::projekt::OrdnerZeiger;
 
@@ -276,7 +276,7 @@ pub fn Variantentabelle() -> Element {
         umfang,
     );
     let griff = fortschritt.clone();
-    use_rechnung_in(
+    use_rechnung_in_wenn(
         move || {
             let o = lage.offen()?;
             let a = anfrage(&lage.stand()?)?;
@@ -290,6 +290,7 @@ pub fn Variantentabelle() -> Element {
         },
         rechne,
         v.rechnung,
+        |k, _| k.as_ref().is_none_or(|k| !k.3.abgebrochen()),
     );
     // Die gewählte (oder beste) Zeile ist Arbeitspunkt: ihre Werte in die Frage.
     use_effect(move || {
