@@ -66,12 +66,18 @@ impl PartialEq for Felder {
 
 impl Felder {
     fn merke(&self, schluessel: String, feld: Rc<MountedData>) {
-        self.0.borrow_mut().insert(schluessel, feld);
+        if let Ok(mut felder) = self.0.try_borrow_mut() {
+            felder.insert(schluessel, feld);
+        }
     }
 
     /// Setzt den Fokus auf das Feld `schluessel`, wenn es da ist.
     fn fokus(&self, schluessel: &str) {
-        let feld = self.0.borrow().get(schluessel).cloned();
+        let feld = self
+            .0
+            .try_borrow()
+            .ok()
+            .and_then(|felder| felder.get(schluessel).cloned());
         if let Some(f) = feld {
             spawn(async move {
                 let _ = f.set_focus(true).await;

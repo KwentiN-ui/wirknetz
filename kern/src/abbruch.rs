@@ -7,7 +7,7 @@
 //! durch die Rechnung: Ihr Zwischenstand verfällt, nichts davon wird weiterverwendet.
 //! Fäden, die der Kern selbst startet, übernehmen das Flag ([`Flagge`]).
 
-use std::cell::RefCell;
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +23,7 @@ pub struct Abgebrochen;
 struct Signal;
 
 thread_local! {
-    static FLAG: RefCell<Option<Abbruchflag>> = const { RefCell::new(None) };
+    static FLAG: Cell<Option<Abbruchflag>> = const { Cell::new(None) };
 }
 
 /// Führt `rechnung` aus; setzt jemand `flag`, bricht sie ab und das Ergebnis ist
@@ -34,7 +34,7 @@ thread_local! {
 pub fn mit_abbruch<T>(flag: &Abbruchflag, rechnung: impl FnOnce() -> T) -> Result<T, Abgebrochen> {
     let vorher = FLAG.with(|f| f.replace(Some(Arc::clone(flag))));
     let ergebnis = catch_unwind(AssertUnwindSafe(rechnung));
-    FLAG.with(|f| *f.borrow_mut() = vorher);
+    FLAG.with(|f| f.set(vorher));
     match ergebnis {
         Ok(t) => Ok(t),
         Err(nutzlast) if nutzlast.is::<Signal>() => Err(Abgebrochen),
@@ -45,9 +45,12 @@ pub fn mit_abbruch<T>(flag: &Abbruchflag, rechnung: impl FnOnce() -> T) -> Resul
 /// Prüfstelle: Ist das Flag der laufenden Rechnung gesetzt, geht der Abbruch los.
 pub(crate) fn pruefe() {
     let gesetzt = FLAG.with(|f| {
-        f.borrow()
+        let flag = f.take();
+        let gesetzt = flag
             .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+            .is_some_and(|flag| flag.load(Ordering::Relaxed));
+        f.set(flag);
+        gesetzt
     });
     if gesetzt {
         resume_unwind(Box::new(Signal));
@@ -56,7 +59,11 @@ pub(crate) fn pruefe() {
 
 /// Das Flag der laufenden Rechnung, zum Mitgeben an einen Faden des Kerns.
 pub(crate) fn flagge() -> Option<Abbruchflag> {
-    FLAG.with(|f| f.borrow().clone())
+    FLAG.with(|f| {
+        let flag = f.take();
+        f.set(flag.clone());
+        flag
+    })
 }
 
 /// Führt `rechnung` in einem Faden aus, der das Flag von [`flagge`] übernimmt. Ein Abbruch
@@ -64,7 +71,7 @@ pub(crate) fn flagge() -> Option<Abbruchflag> {
 pub(crate) fn mit_flagge<T>(flagge: Option<&Abbruchflag>, rechnung: impl FnOnce() -> T) -> T {
     let vorher = FLAG.with(|f| f.replace(flagge.cloned()));
     let ergebnis = catch_unwind(AssertUnwindSafe(rechnung));
-    FLAG.with(|f| *f.borrow_mut() = vorher);
+    FLAG.with(|f| f.set(vorher));
     match ergebnis {
         Ok(t) => t,
         Err(nutzlast) => resume_unwind(nutzlast),
