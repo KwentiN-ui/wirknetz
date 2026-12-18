@@ -983,3 +983,21 @@ table.weitere-tabelle td { font-variant-numeric: tabular-nums; }
 .update-dialog .zeile { display: flex; gap: 0.5rem; justify-content: flex-end; }
 .update-notizen { margin: 0; overflow: auto; white-space: pre-wrap; font-family: inherit; font-size: 13px; background: var(--flaeche-2); border-radius: var(--r-klein); padding: 0.5rem 0.65rem; min-height: 4rem; }
 .update-fehler { color: var(--fehler); }
+
+/* Parametrisches Feld unter den Streifen einer Laufgröße. */
+.parametrisch { margin: 0.6rem 0 0; }
+.parametrisch h4 { margin: 0.2rem 0; font-size: 0.9rem; }
+.parametrisch label { display: inline-flex; align-items: center; gap: 0.3rem; }
+.parametrisch select { max-width: 16rem; min-height: 22px; font-size: 12px; }
+.para-svg { display: block; font-size: 13px; }
+.para-svg text { fill: var(--text); }
+.para-svg .streifen-grund { fill: var(--grund-2); stroke: var(--linie); stroke-width: 0.6; }
+.para-svg .skala { fill: var(--leise); font-size: 11px; }
+.para-svg .achse-titel { fill: var(--leise); }
+.para-svg .gitter { stroke: var(--linie); stroke-width: 0.5; stroke-opacity: 0.7; }
+.para-svg .null { stroke: var(--leise); stroke-width: 0.8; }
+.para-svg .para-kurve { fill: none; stroke: var(--akzent); stroke-width: 2; stroke-linejoin: round; }
+.para-svg .para-start { fill: var(--akzent); }
+.para-svg .para-ende { fill: var(--grund); stroke: var(--akzent); stroke-width: 2; }
+.para-svg .para-marke { fill: var(--grund); stroke: var(--text); stroke-width: 2; }
+.para-svg .para-marke-text { font-size: 12.5px; font-weight: 600; paint-order: stroke; stroke: var(--grund); stroke-width: 3px; }

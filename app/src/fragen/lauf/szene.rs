@@ -205,6 +205,8 @@ pub struct Beiwerk<'a> {
     pub stationaer: &'a [(GroesseName, f64)],
     /// Die Skizzenstreifen sind eingeklappt.
     pub skizze_zu: bool,
+    /// Der gezoomte Ausschnitt der x-Achse (von, bis); `None` zeigt den ganzen Bereich.
+    pub sicht: Option<(f64, f64)>,
 }
 
 /// Ein Band (Stellen, unten, oben; skaliert wie der Streifen).
@@ -251,22 +253,47 @@ struct Reihe {
     stelle: Option<f64>,
     /// Stationärer Wert (skaliert wie die Kurve).
     stationaer: Option<f64>,
+    /// Die Stellen der Kurve.
+    x: Vec<f64>,
+    /// Der gezoomte Ausschnitt der x-Achse: die Skala richtet sich nur nach dem, was darin
+    /// zu sehen ist.
+    fenster: Option<(f64, f64)>,
+}
+
+/// Die Werte `w` an den Stellen `x`, die im Ausschnitt `f` zu sehen sind (samt den Werten
+/// an den Rändern); ohne Ausschnitt alle.
+fn im_fenster(stellen: &[f64], werte: &[f64], ausschnitt: Option<(f64, f64)>) -> Vec<f64> {
+    let Some((von, bis)) = ausschnitt else {
+        return werte.to_vec();
+    };
+    let mut aus: Vec<f64> = stellen
+        .iter()
+        .zip(werte)
+        .filter(|(x, _)| **x >= von && **x <= bis)
+        .map(|(_, w)| *w)
+        .collect();
+    aus.extend(an_stelle(stellen, werte, von));
+    aus.extend(an_stelle(stellen, werte, bis));
+    aus
 }
 
 impl Reihe {
     /// Skala: Kurve, Kurve vor der Geste, Grenze und Band (Geister nicht: die Skala springt
     /// nicht beim Überfahren). Geht das Band eines Nachweises über die Grenze, Luft darüber.
     fn spanne(&self) -> (f64, f64) {
+        let f = self.fenster;
+        let kurve = im_fenster(&self.x, &self.werte, f);
+        let alt = self.alt.as_deref().map(|a| im_fenster(&self.x, a, f));
+        let band = self
+            .band
+            .as_ref()
+            .map(|b| (im_fenster(&b.x, &b.unten, f), im_fenster(&b.x, &b.oben, f)));
         let (lo, hi) = spanne(
-            std::iter::once(self.werte.as_slice())
-                .chain(self.alt.as_deref())
+            std::iter::once(kurve.as_slice())
+                .chain(alt.as_deref())
                 .chain(self.grenze.as_ref().map(std::slice::from_ref))
                 .chain(self.stationaer.as_ref().map(std::slice::from_ref))
-                .chain(
-                    self.band
-                        .iter()
-                        .flat_map(|b| [b.unten.as_slice(), b.oben.as_slice()]),
-                ),
+                .chain(band.iter().flat_map(|(u, o)| [u.as_slice(), o.as_slice()])),
         );
         match (self.grenze, &self.band) {
             (Some(g), Some(b)) if self.einheit == "%" => {
@@ -341,6 +368,50 @@ pub struct Marke {
     pub verletzt: bool,
 }
 
+impl Marke {
+    /// Die Pixelspalte der Marke.
+    #[must_use]
+    pub fn x(&self) -> Option<f64> {
+        self.punkt.map(|p| p.0).or(self.linie.map(|l| l.0))
+    }
+}
+
+/// Der Ausschnitt `(von, bis)` nach Verschieben um `dx` Pixel (nach rechts, der Inhalt folgt)
+/// im ganzen Bereich `ganz`: Die Breite bleibt, der Ausschnitt bleibt im Bereich.
+#[must_use]
+pub fn sicht_verschoben(sicht: (f64, f64), innen: f64, dx: f64, ganz: (f64, f64)) -> (f64, f64) {
+    let breite = sicht.1 - sicht.0;
+    let d = -dx / innen.max(1.0) * breite;
+    let von = (sicht.0 + d).clamp(ganz.0, (ganz.1 - breite).max(ganz.0));
+    (von, von + breite)
+}
+
+/// Der Ausschnitt nach Zoomen um `faktor` (> 1 hinein) um die Stelle `x`, begrenzt auf den
+/// ganzen Bereich `ganz`; `None`, wenn nichts mehr zu sehen bleibt (zu klein) oder der ganze
+/// Bereich wieder gezeigt wird.
+#[must_use]
+pub fn sicht_gezoomt(
+    sicht: (f64, f64),
+    x: f64,
+    faktor: f64,
+    ganz: (f64, f64),
+) -> Option<(f64, f64)> {
+    let breite_ganz = ganz.1 - ganz.0;
+    if !(faktor.is_finite() && faktor > 0.0 && breite_ganz > 0.0) {
+        return None;
+    }
+    let breite = ((sicht.1 - sicht.0) / faktor).min(breite_ganz);
+    if breite >= breite_ganz * (1.0 - 1e-9) {
+        return None;
+    }
+    if breite < breite_ganz * 1e-6 {
+        return Some(sicht);
+    }
+    let anteil = (x - sicht.0) / (sicht.1 - sicht.0);
+    let von = (x - anteil * breite).clamp(ganz.0, ganz.1 - breite);
+    Some((von, von + breite))
+}
+
 /// Ein Streifen in Pixeln.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Streifen {
@@ -412,6 +483,7 @@ pub struct Laufszene {
     pub achsentitel: Groessentitel,
     x0: f64,
     x1: f64,
+    ganz: (f64, f64),
     lauf: GroesseName,
     lauf_einheit: String,
     reihen: Vec<Kreuzreihe>,
@@ -585,6 +657,18 @@ impl Laufszene {
                 / (self.x1 - self.x0).max(f64::MIN_POSITIVE)
     }
 
+    /// Der gezeigte Ausschnitt der x-Achse (von, bis).
+    #[must_use]
+    pub fn bereich(&self) -> (f64, f64) {
+        (self.x0, self.x1)
+    }
+
+    /// Der ganze Bereich der Daten (von, bis), auch wenn gezoomt ist.
+    #[must_use]
+    pub fn ganzer_bereich(&self) -> (f64, f64) {
+        self.ganz
+    }
+
     /// Die Stelle unter der Pixelspalte, `None` außerhalb des Bereichs.
     #[must_use]
     pub fn stelle_bei(&self, px: f64) -> Option<f64> {
@@ -692,6 +776,8 @@ fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
                     .find(|(n, _)| *n == k.feld)
                     .map(|(_, w)| w * faktor)
                     .filter(|w| w.is_finite()),
+                x: bild.x.clone(),
+                fenster: b.sicht,
             }
         })
         .collect();
@@ -726,6 +812,8 @@ fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
             feld: None,
             stelle: n.stelle,
             stationaer: None,
+            x: bild.x.clone(),
+            fenster: b.sicht,
         });
     }
     aus
@@ -735,7 +823,8 @@ fn reihen(bild: &Laufbild, v: &Verzeichnis, b: &Beiwerk<'_>) -> Vec<Reihe> {
 #[must_use]
 pub fn laufszene(bild: &Laufbild, v: &Verzeichnis, breite: f64, b: &Beiwerk<'_>) -> Laufszene {
     let breite = breite.max(BREITE_MIN);
-    let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
+    let ganz = bild.bereich().unwrap_or((0.0, 1.0));
+    let (x0, x1) = b.sicht.unwrap_or(ganz);
     let innen = breite - LINKS - RECHTS;
     let px = move |x: f64| LINKS + innen * (x - x0) / (x1 - x0).max(f64::MIN_POSITIVE);
     let reihen = reihen(bild, v, b);
@@ -769,6 +858,7 @@ pub fn laufszene(bild: &Laufbild, v: &Verzeichnis, breite: f64, b: &Beiwerk<'_>)
         achsentitel,
         x0,
         x1,
+        ganz,
         lauf: bild.lauf.clone(),
         lauf_einheit,
         reihen: reihen
@@ -1546,6 +1636,45 @@ mod tests {
         // Gegen den Uhrzeiger: 90° geht nach oben, auf dem Schirm kleineres y.
         let (oben, _) = p.strahl(std::f64::consts::FRAC_PI_2).unwrap();
         assert!(oben.1 < 100.0);
+    }
+
+    #[test]
+    fn zoomen_und_verschieben() {
+        let ganz = (0.0, 10.0);
+        // Hineinzoomen um 5 hält die Stelle fest und bleibt im Bereich.
+        let z = sicht_gezoomt(ganz, 5.0, 2.0, ganz).expect("Ausschnitt");
+        assert!((z.0 - 2.5).abs() < 1e-9 && (z.1 - 7.5).abs() < 1e-9);
+        // Am Rand wird der Ausschnitt in den Bereich geschoben.
+        let r = sicht_gezoomt(ganz, 0.0, 4.0, ganz).expect("Ausschnitt");
+        assert!(r.0 >= 0.0 && (r.1 - r.0 - 2.5).abs() < 1e-9);
+        // Hinauszoomen bis zum Ganzen hebt den Ausschnitt auf.
+        assert!(sicht_gezoomt(z, 5.0, 0.5, ganz).is_none());
+        // Verschieben nach rechts zeigt Früheres, bleibt aber im Bereich.
+        let v = sicht_verschoben((2.0, 4.0), 100.0, 1000.0, ganz);
+        assert_eq!(v, (0.0, 2.0));
+        let v = sicht_verschoben((2.0, 4.0), 100.0, -10.0, ganz);
+        assert!((v.0 - 2.2).abs() < 1e-9 && (v.1 - 4.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn skala_folgt_dem_ausschnitt() {
+        // Eine Parabel: im Ausschnitt rechts ist die Skala deutlich höher als im ganzen Bild.
+        let x: Vec<f64> = (0..=10).map(f64::from).collect();
+        let w: Vec<f64> = x.iter().map(|x| x * x).collect();
+        let mut bild = bild();
+        bild.x = x;
+        bild.kurven[0].werte = w;
+        let v = Verzeichnis::default();
+        let ganz = laufszene(&bild, &v, 800.0, &Beiwerk::default());
+        let auf = Beiwerk {
+            sicht: Some((0.0, 3.0)),
+            ..Beiwerk::default()
+        };
+        let nah = laufszene(&bild, &v, 800.0, &auf);
+        assert_eq!(nah.bereich(), (0.0, 3.0));
+        assert_eq!(ganz.bereich(), nah.ganzer_bereich());
+        assert!(!nah.streifen[0].skala.is_empty());
+        assert!(nah.reihen[0].spanne.1 < ganz.reihen[0].spanne.1 / 4.0);
     }
 
     #[test]
