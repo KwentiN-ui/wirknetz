@@ -1453,7 +1453,7 @@ probe P [mm] \"Punkt\"
     at 2000   # Zeichenlage
     length = d
 end
-block Ergebnis: y = double(P)
+block Ergebnis: y = P.double()
 ";
 
     fn loese(modell: &crate::Modell, bekannt: &[(&str, f64)], gesucht: &str) -> f64 {
@@ -1554,7 +1554,7 @@ component Halter
         at 1
         length = d
     end
-    block Ergebnis: y = double(P)
+    block Ergebnis: y = P.double()
 end
 part h1: Halter
 part h2: Halter

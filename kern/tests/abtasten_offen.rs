@@ -71,24 +71,24 @@ fn nahe(a: f64, b: f64) {
 
 #[test]
 fn trapez_an_zahlen() {
-    nahe(werte(TRAPEZ, "top(Last, 0.5[m])").unwrap(), 1.0);
-    nahe(werte(TRAPEZ, "top(Last, 2[m])").unwrap(), 2.0);
-    nahe(werte(TRAPEZ, "top(Last, 3.5[m])").unwrap(), 1.0);
+    nahe(werte(TRAPEZ, "Last.top(0.5[m])").unwrap(), 1.0);
+    nahe(werte(TRAPEZ, "Last.top(2[m])").unwrap(), 2.0);
+    nahe(werte(TRAPEZ, "Last.top(3.5[m])").unwrap(), 1.0);
     // Mit einem einzigen Zug sind oben und unten gleich.
-    nahe(werte(TRAPEZ, "bottom(Last, 3.5[m])").unwrap(), 1.0);
+    nahe(werte(TRAPEZ, "Last.bottom(3.5[m])").unwrap(), 1.0);
 }
 
 #[test]
 fn senkrechtes_stueck_ist_ein_sprung() {
-    nahe(werte(TREPPE, "top(Last, 1[m])").unwrap(), 1.0);
-    nahe(werte(TREPPE, "top(Last, 3[m])").unwrap(), 3.0);
+    nahe(werte(TREPPE, "Last.top(1[m])").unwrap(), 1.0);
+    nahe(werte(TREPPE, "Last.top(3[m])").unwrap(), 3.0);
     // An der Stufe gilt der Wert rechts davon.
-    nahe(werte(TREPPE, "top(Last, 2[m])").unwrap(), 3.0);
+    nahe(werte(TREPPE, "Last.top(2[m])").unwrap(), 3.0);
 }
 
 #[test]
 fn ausserhalb_ist_ein_fehler_in_worten() {
-    let f = werte(TRAPEZ, "top(Last, 5[m])").unwrap_err();
+    let f = werte(TRAPEZ, "Last.top(5[m])").unwrap_err();
     assert!(f.contains("top") && f.contains("außerhalb"), "{f}");
 }
 
@@ -103,7 +103,7 @@ fn offener_zug_ist_kein_hinweis_mehr_wenn_er_abgegriffen_wird() {
         "{:?}",
         g.hinweise
     );
-    let mit = "quantity y [m] \"y\"\nblock Y: y = top(Last, 2[m])\n";
+    let mit = "quantity y [m] \"y\"\nblock Y: y = Last.top(2[m])\n";
     let g = wirknetz_kern::quelltext::Quelltext::lies(&format!("{TRAPEZ}{mit}")).modell();
     assert!(
         g.fehler.is_empty()
@@ -121,7 +121,7 @@ fn offener_zug_ist_kein_hinweis_mehr_wenn_er_abgegriffen_wird() {
 fn verlauf_ueber_laufgroesse() {
     // Fläche unter dem Trapez: 1/2*1*2 + 2*2 + 1/2*1*2 = 6.
     let skizze = format!(
-        "{TRAPEZ}\ndomain x [m] 0..4 \"Ort\"\nquantity q(x) [m] \"Höhe\"\nblock Q: q = top(Last, x)\n"
+        "{TRAPEZ}\ndomain x [m] 0..4 \"Ort\"\nquantity q(x) [m] \"Höhe\"\nblock Q: q = Last.top(x)\n"
     );
     nahe(
         werte(&skizze, "integral(q, 0[m], 4[m]) / 1[m]").unwrap(),
@@ -133,7 +133,7 @@ fn verlauf_ueber_laufgroesse() {
 fn flaeche_unter_einem_offenen_zug_auch_mit_einer_einheit() {
     // Trapez [m]: 1/2*1*2 + 2*2 + 1/2*1*2 = 6 m².
     let text = format!(
-        "{TRAPEZ}\nquantity y [m^2] \"A\"\nblock Y: y = area(Last)\nquantity c [m] \"c\"\nblock C: c = centroid_x(Last)\n\nquestion F\n    find y, c\nend\n"
+        "{TRAPEZ}\nquantity y [m^2] \"A\"\nblock Y: y = Last.area()\nquantity c [m] \"c\"\nblock C: c = Last.centroid_x()\n\nquestion F\n    find y, c\nend\n"
     );
     let m = lies_modell(&text).unwrap();
     let f = m.fragen().iter().find(|f| f.name() == "F").unwrap();

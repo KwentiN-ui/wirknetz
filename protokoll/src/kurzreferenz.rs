@@ -282,26 +282,26 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Fläche und Umfang", "Area and perimeter"),
                 satz: zwei!(
-                    "area(S), perimeter(S): aus den geschlossenen Konturen der Skizze S (offene Linien zählen nicht).",
-                    "area(S), perimeter(S): from the closed contours of sketch S (open lines do not count)."
+                    "S.area(), S.perimeter(): aus den geschlossenen Konturen der Skizze S (offene Linien zählen nicht).",
+                    "S.area(), S.perimeter(): from the closed contours of sketch S (open lines do not count)."
                 ),
-                text: "block Fläche: A = area(Profil)",
+                text: "block Fläche: A = Profil.area()",
             },
             Eintrag {
                 titel: zwei!("Schwerpunkt", "Centroid"),
                 satz: zwei!(
-                    "centroid_x(S), centroid_y(S): Lage des Flächenschwerpunkts.",
-                    "centroid_x(S), centroid_y(S): position of the centroid."
+                    "S.centroid_x(), S.centroid_y(): Lage des Flächenschwerpunkts.",
+                    "S.centroid_x(), S.centroid_y(): position of the centroid."
                 ),
-                text: "block Schwerpunkt: e = centroid_y(Profil)",
+                text: "block Schwerpunkt: e = Profil.centroid_y()",
             },
             Eintrag {
                 titel: zwei!("Flächenmomente", "Second moments of area"),
                 satz: zwei!(
-                    "inertia_x(S), inertia_y(S), inertia_xy(S) um den Schwerpunkt; inertia_1(S), inertia_2(S): größtes und kleinstes Hauptmoment.",
-                    "inertia_x(S), inertia_y(S), inertia_xy(S) about the centroid; inertia_1(S), inertia_2(S): largest and smallest principal moment."
+                    "S.inertia_x(), S.inertia_y(), S.inertia_xy() um den Schwerpunkt; S.inertia_1(), S.inertia_2(): größtes und kleinstes Hauptmoment.",
+                    "S.inertia_x(), S.inertia_y(), S.inertia_xy() about the centroid; S.inertia_1(), S.inertia_2(): largest and smallest principal moment."
                 ),
-                text: "block Flächenmoment: I = inertia_x(Profil)",
+                text: "block Flächenmoment: I = Profil.inertia_x()",
             },
             Eintrag {
                 titel: zwei!("Um einen Punkt", "About a point"),
@@ -309,31 +309,31 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Schwerpunkt und Flächenmomente nehmen als zweites Argument einen Punkt der Skizze: Dann gelten sie um diesen Punkt statt um den Schwerpunkt (Steiner).",
                     "Centroid and second moments take a point of the sketch as second argument: then they hold about that point instead of the centroid (parallel axis)."
                 ),
-                text: "block Um die Kante: I_A = inertia_x(Profil, A)",
+                text: "block Um die Kante: I_A = Profil.inertia_x(A)",
             },
             Eintrag {
                 titel: zwei!("Widerstandsmoment", "Section modulus"),
                 satz: zwei!(
-                    "section_modulus_x(S), section_modulus_y(S): Flächenmoment durch den Abstand der äußersten Faser.",
-                    "section_modulus_x(S), section_modulus_y(S): second moment of area divided by the distance of the outermost fibre."
+                    "S.section_modulus_x(), S.section_modulus_y(): Flächenmoment durch den Abstand der äußersten Faser.",
+                    "S.section_modulus_x(), S.section_modulus_y(): second moment of area divided by the distance of the outermost fibre."
                 ),
-                text: "block Widerstandsmoment: W = section_modulus_x(Profil)",
+                text: "block Widerstandsmoment: W = Profil.section_modulus_x()",
             },
             Eintrag {
                 titel: zwei!("Skizze abtasten", "Sampling a sketch"),
                 satz: zwei!(
-                    "top(S, x), bottom(S, x), cut_y(S, x), cut_x(S, y): Kante und Schnittlänge an einer Stelle; revolve_area(S, x), revolve_inertia(S, x), revolve_polar(S, x), revolve_volume(S): Drehkörper um die x-Achse (nur die Hälfte über der Achse zeichnen); min_x(S), max_x(S), min_y(S), max_y(S): Ausdehnung; ray(S, P, phi): Abstand vom Punkt P zur äußersten Kontur unter dem Winkel phi; Weg path Weg A B C: length(S.Weg), x_at/y_at/angle_at/curvature_at(S.Weg, s) über der Bogenlänge s. Ein Skizzenpunkt als letztes Argument zählt die Stelle ab ihm.",
-                    "top(S, x), bottom(S, x), cut_y(S, x), cut_x(S, y): edge and cut length at a place; revolve_area(S, x), revolve_inertia(S, x), revolve_polar(S, x), revolve_volume(S): body of revolution about the x axis (draw only the half above the axis); min_x(S), max_x(S), min_y(S), max_y(S): extent; ray(S, P, phi): distance from point P to the outermost contour at the angle phi; path `path Path A B C`: length(S.Path), x_at/y_at/angle_at/curvature_at(S.Path, s) over the arc length s. A sketch point as last argument counts the place from it."
+                    "S.top(x), S.bottom(x), S.cut_y(x), S.cut_x(y): Kante und Schnittlänge an einer Stelle; S.revolve_area(x), S.revolve_inertia(x), S.revolve_polar(x), S.revolve_volume(): Drehkörper um die x-Achse (nur die Hälfte über der Achse zeichnen); S.min_x(), S.max_x(), S.min_y(), S.max_y(): Ausdehnung; S.ray(P, phi): Abstand vom Punkt P zur äußersten Kontur unter dem Winkel phi; Weg path Weg A B C: S.Weg.length(), x_at/y_at/angle_at/S.Weg.curvature_at(s) über der Bogenlänge s. Ein Skizzenpunkt als letztes Argument zählt die Stelle ab ihm.",
+                    "S.top(x), S.bottom(x), S.cut_y(x), S.cut_x(y): edge and cut length at a place; S.revolve_area(x), S.revolve_inertia(x), S.revolve_polar(x), S.revolve_volume(): body of revolution about the x axis (draw only the half above the axis); S.min_x(), S.max_x(), S.min_y(), S.max_y(): extent; S.ray(P, phi): distance from point P to the outermost contour at the angle phi; path `path Path A B C`: S.Path.length(), x_at/y_at/angle_at/S.Path.curvature_at(s) over the arc length s. A sketch point as last argument counts the place from it."
                 ),
-                text: "block Durchmesser: d = 2*top(Welle, 20[mm])",
+                text: "block Durchmesser: d = 2*Welle.top(20[mm])",
             },
             Eintrag {
                 titel: zwei!("Abstand und Koordinate", "Distance and coordinate"),
                 satz: zwei!(
-                    "distance(S.A, S.B): Abstand zweier Punkte; S.A.x, S.A.y: Koordinate eines Punkts.",
-                    "distance(S.A, S.B): distance between two points; S.A.x, S.A.y: coordinate of a point."
+                    "S.A.distance(S.B): Abstand zweier Punkte; S.A.x, S.A.y: Koordinate eines Punkts.",
+                    "S.A.distance(S.B): distance between two points; S.A.x, S.A.y: coordinate of a point."
                 ),
-                text: "block Diagonale: d = distance(Profil.A, Profil.C)",
+                text: "block Diagonale: d = Profil.A.distance(Profil.C)",
             },
         ],
     ),
@@ -445,7 +445,7 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Eine Zelle darf eine Formel sein; die gewählte Zeile setzt Spalte = Zelle.",
                     "A cell may be a formula; the chosen row sets column = cell."
                 ),
-                text: "variants Form: A [mm^2] 0.., I [mm^4] 0..\n  Rohr: area(Rohr), inertia_x(Rohr)\n  Kreis: area(Kreis), inertia_x(Kreis)",
+                text: "variants Form: A [mm^2] 0.., I [mm^4] 0..\n  Rohr: Rohr.area(), Rohr.inertia_x()\n  Kreis: Kreis.area(), Kreis.inertia_x()",
             },
             Eintrag {
                 titel: zwei!("Tabelle als Spalte", "Table as a column"),

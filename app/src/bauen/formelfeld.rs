@@ -106,15 +106,10 @@ pub fn eingesetzt(
     marke: usize,
     vorschlag: &Editorvorschlag,
 ) -> (String, usize) {
-    let start = start.saturating_sub(vorschlag.davor);
     let vorne: String = text.chars().take(start).collect();
     let hinten: String = text.chars().skip(marke.max(start)).collect();
     let mut neu = format!("{vorne}{}", vorschlag.text);
     let mut neue_marke = neu.chars().count();
-    if vorschlag.davor > 0 {
-        // Der Aufruf steht fertig da, die Marke vor der letzten Klammer.
-        neue_marke -= 1;
-    }
     if vorschlag.klammer && !hinten.trim_start().starts_with('(') {
         neu.push_str("()");
         neue_marke += 1;
@@ -446,7 +441,6 @@ mod tests {
             art: String::new(),
             info: String::new(),
             klammer: false,
-            davor: 0,
         }
     }
 
@@ -473,7 +467,6 @@ mod tests {
     fn funktion_mit_klammern_und_marke_dazwischen() {
         let der = Editorvorschlag {
             klammer: true,
-            davor: 0,
             ..v("der")
         };
         assert_eq!(
@@ -496,25 +489,5 @@ mod tests {
     fn marke_in_utf16() {
         assert_eq!(zeichen_bis("ä𝜑b", 3), 2);
         assert_eq!(utf16_bis("ä𝜑b", 2), 3);
-    }
-}
-
-#[cfg(test)]
-mod davor_tests {
-    use super::*;
-
-    #[test]
-    fn aufruf_ersetzt_den_pfad_mit() {
-        let v = Editorvorschlag {
-            text: "top(Welle, )".into(),
-            art: String::new(),
-            info: String::new(),
-            klammer: false,
-            davor: 6,
-        };
-        // `d = Welle.to`: das Wort `to` steht ab 10; der Aufruf ersetzt `Welle.to`.
-        let (neu, marke) = eingesetzt("d = Welle.to", 10, 12, &v);
-        assert_eq!(neu, "d = top(Welle, )");
-        assert_eq!(marke, neu.chars().count() - 1);
     }
 }

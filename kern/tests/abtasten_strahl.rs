@@ -95,7 +95,7 @@ fn kreis_um_den_mittelpunkt_ist_der_radius() {
         .replace("fix M = 0, 0", "fix M = 10, 5");
     for grad in [0.0, 17.0, 90.0, 123.0, 200.0, 359.0] {
         nahe(
-            werte(&kreis, &format!("ray(K, M, {grad}[deg])")).unwrap(),
+            werte(&kreis, &format!("K.ray(M, {grad}[deg])")).unwrap(),
             0.025,
         );
     }
@@ -109,7 +109,7 @@ fn exzentrischer_kreis_gegen_die_handformel() {
         let b = -10.0 * phi.cos() - 5.0 * phi.sin();
         let soll = -b + (b * b - (125.0 - 625.0)).sqrt();
         nahe(
-            werte(KREIS, &format!("ray(K, M, {grad}[deg])")).unwrap(),
+            werte(KREIS, &format!("K.ray(M, {grad}[deg])")).unwrap(),
             soll * 1e-3,
         );
     }
@@ -118,27 +118,27 @@ fn exzentrischer_kreis_gegen_die_handformel() {
 #[test]
 fn rechteck_gegen_die_handrechnung() {
     // Aus der Mitte: x-Seite bei 20 mm, y-Seite bei 10 mm.
-    nahe(werte(RECHTECK, "ray(R, M, 0[deg])").unwrap(), 0.020);
-    nahe(werte(RECHTECK, "ray(R, M, 90[deg])").unwrap(), 0.010);
-    nahe(werte(RECHTECK, "ray(R, M, 180[deg])").unwrap(), 0.020);
-    nahe(werte(RECHTECK, "ray(R, M, 270[deg])").unwrap(), 0.010);
+    nahe(werte(RECHTECK, "R.ray(M, 0[deg])").unwrap(), 0.020);
+    nahe(werte(RECHTECK, "R.ray(M, 90[deg])").unwrap(), 0.010);
+    nahe(werte(RECHTECK, "R.ray(M, 180[deg])").unwrap(), 0.020);
+    nahe(werte(RECHTECK, "R.ray(M, 270[deg])").unwrap(), 0.010);
     nahe(
-        werte(RECHTECK, "ray(R, M, 20[deg])").unwrap(),
+        werte(RECHTECK, "R.ray(M, 20[deg])").unwrap(),
         0.020 / 20f64.to_radians().cos(),
     );
     // 30° und 45°: die Ecke liegt bei atan(10/20) ≈ 26,6°, darüber trifft der Strahl die obere
     // Seite.
     nahe(
-        werte(RECHTECK, "ray(R, M, 30[deg])").unwrap(),
+        werte(RECHTECK, "R.ray(M, 30[deg])").unwrap(),
         0.010 / 30f64.to_radians().sin(),
     );
     nahe(
-        werte(RECHTECK, "ray(R, M, 45[deg])").unwrap(),
+        werte(RECHTECK, "R.ray(M, 45[deg])").unwrap(),
         0.010 / 45f64.to_radians().sin(),
     );
     // Direkt auf die Ecke.
     nahe(
-        werte(RECHTECK, "ray(R, M, 26.565051177077986[deg])").unwrap(),
+        werte(RECHTECK, "R.ray(M, 26.565051177077986[deg])").unwrap(),
         0.020_f64.hypot(0.010),
     );
 }
@@ -146,44 +146,44 @@ fn rechteck_gegen_die_handrechnung() {
 #[test]
 fn winkel_zaehlt_modulo_zwei_pi() {
     nahe(
-        werte(RECHTECK, "ray(R, M, 390[deg])").unwrap(),
-        werte(RECHTECK, "ray(R, M, 30[deg])").unwrap(),
+        werte(RECHTECK, "R.ray(M, 390[deg])").unwrap(),
+        werte(RECHTECK, "R.ray(M, 30[deg])").unwrap(),
     );
     nahe(
-        werte(RECHTECK, "ray(R, M, -330[deg])").unwrap(),
-        werte(RECHTECK, "ray(R, M, 30[deg])").unwrap(),
+        werte(RECHTECK, "R.ray(M, -330[deg])").unwrap(),
+        werte(RECHTECK, "R.ray(M, 30[deg])").unwrap(),
     );
     nahe(
-        werte(RECHTECK, &format!("ray(R, M, {})", 2.0 * PI + 0.5)).unwrap(),
-        werte(RECHTECK, "ray(R, M, 0.5)").unwrap(),
+        werte(RECHTECK, &format!("R.ray(M, {})", 2.0 * PI + 0.5)).unwrap(),
+        werte(RECHTECK, "R.ray(M, 0.5)").unwrap(),
     );
 }
 
 #[test]
 fn loecher_zaehlen_nicht() {
     // Das Loch (Radius 10 mm) liegt vor der Außenkontur: der Wert ist der äußere Abstand.
-    nahe(werte(MIT_LOCH, "ray(L, M, 0[deg])").unwrap(), 0.030);
+    nahe(werte(MIT_LOCH, "L.ray(M, 0[deg])").unwrap(), 0.030);
     nahe(
-        werte(MIT_LOCH, "ray(L, M, 45[deg])").unwrap(),
+        werte(MIT_LOCH, "L.ray(M, 45[deg])").unwrap(),
         0.030 / 45f64.to_radians().cos(),
     );
 }
 
 #[test]
 fn meldungen_in_worten() {
-    let einheit = werte(RECHTECK, "ray(R, M, 30[mm])").unwrap_err();
+    let einheit = werte(RECHTECK, "R.ray(M, 30[mm])").unwrap_err();
     assert!(
         einheit.contains("Winkel") || einheit.contains("angle"),
         "{einheit}"
     );
-    let punkt = werte(RECHTECK, "ray(R, Z, 30[deg])").unwrap_err();
+    let punkt = werte(RECHTECK, "R.ray(Z, 30[deg])").unwrap_err();
     assert!(punkt.contains('Z'), "{punkt}");
-    let args = werte(RECHTECK, "ray(R, M)").unwrap_err();
+    let args = werte(RECHTECK, "R.ray(M)").unwrap_err();
     assert!(args.contains("ray"), "{args}");
-    let skizze = werte(RECHTECK, "ray(Gibtsnicht, M, 30[deg])").unwrap_err();
+    let skizze = werte(RECHTECK, "Gibtsnicht.ray(M, 30[deg])").unwrap_err();
     assert!(skizze.contains("Gibtsnicht"), "{skizze}");
     // Der Name der Abtastung in der Meldung nennt den Punkt vor dem Winkel.
-    assert!(einheit.contains("ray(R, M, 30"), "{einheit}");
+    assert!(einheit.contains("R.ray(M, 30"), "{einheit}");
 }
 
 /// Hand: Abstand vom Ursprung (in mm) zur äußersten Kante eines Polygons unter `phi`.
@@ -260,7 +260,7 @@ fn ecke_am_winkel_null_zaehlt_zyklisch() {
             for grad in [0.0f64, 1.0, 359.0, 10.0, 350.0, 90.0, 200.0] {
                 let ist = werte_mit(
                     &raute(gezeichnet),
-                    &format!("ray(Q, M, {grad}[deg])"),
+                    &format!("Q.ray(M, {grad}[deg])"),
                     &[("v", v * 1e-3)],
                 )
                 .unwrap();
@@ -305,7 +305,7 @@ fn bewegter_punkt_und_aus_der_flaeche() {
     for grad in [10.0f64, 45.0, 100.0, 200.0, 300.0] {
         let ist = werte_mit(
             MIT_BEWEGLICHEM_PUNKT,
-            &format!("ray(R, M, {grad}[deg])"),
+            &format!("R.ray(M, {grad}[deg])"),
             &[("d", 0.015)],
         )
         .unwrap();
@@ -313,12 +313,7 @@ fn bewegter_punkt_und_aus_der_flaeche() {
         assert!((ist - soll * 1e-3).abs() < 1e-9, "{grad}°: {ist} {soll}");
     }
     // Außerhalb: M liegt 25 mm unter der oberen Kante, also 5 mm unter der unteren.
-    let aus = werte_mit(
-        MIT_BEWEGLICHEM_PUNKT,
-        "ray(R, M, 350[deg])",
-        &[("d", 0.025)],
-    )
-    .unwrap_err();
+    let aus = werte_mit(MIT_BEWEGLICHEM_PUNKT, "R.ray(M, 350[deg])", &[("d", 0.025)]).unwrap_err();
     assert!(
         aus.contains('M') && (aus.contains("Fläche") || aus.contains("area")),
         "{aus}"
@@ -352,17 +347,17 @@ quantity p [m] \"Lage von P\"
 
 #[test]
 fn punkt_im_kreis_und_ausserhalb_melden_sich_schnell_in_worten() {
-    let ok = werte_mit(HALBKREIS, "ray(H, P, 90[deg])", &[("p", 0.025)]).unwrap();
+    let ok = werte_mit(HALBKREIS, "H.ray(P, 90[deg])", &[("p", 0.025)]).unwrap();
     assert!((ok - 0.010).abs() < 1e-9, "{ok}");
     for p in [0.005, 0.0, -0.005] {
         let start = std::time::Instant::now();
-        let e = werte_mit(HALBKREIS, "ray(H, P, 90[deg])", &[("p", p)]).unwrap_err();
+        let e = werte_mit(HALBKREIS, "H.ray(P, 90[deg])", &[("p", p)]).unwrap_err();
         assert!(e.contains("Kreis") || e.contains("circle"), "{p}: {e}");
         assert!(!e.contains("Anläufe"), "{e}");
         assert!(start.elapsed().as_secs() < 5, "zu langsam");
     }
     let start = std::time::Instant::now();
-    let e = werte_mit(HALBKREIS, "ray(H, P, 90[deg])", &[("p", 0.045)]).unwrap_err();
+    let e = werte_mit(HALBKREIS, "H.ray(P, 90[deg])", &[("p", 0.045)]).unwrap_err();
     assert!(e.contains("Fläche") || e.contains("area"), "{e}");
     assert!(start.elapsed().as_secs() < 5, "zu langsam");
 }

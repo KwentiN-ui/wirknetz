@@ -19,17 +19,17 @@ fn mit_platz() -> String {
 fn mit_formelspalten() -> String {
     let ohne = FORMEN
         .replace(
-            "quantity A [mm^2] 0.. = area(Profil)       \"Fläche\"\n",
+            "quantity A [mm^2] 0.. = Profil.area()       \"Fläche\"\n",
             "",
         )
         .replace(
-            "quantity I [mm^4] 0.. = inertia_x(Profil)  \"Flächenmoment\"\n",
+            "quantity I [mm^4] 0.. = Profil.inertia_x()  \"Flächenmoment\"\n",
             "",
         );
     let kopf = ohne.find("variants Form:").unwrap();
     let ende = ohne.get(kopf..).unwrap().find("\n\n").unwrap() + kopf;
     format!(
-        "{}variants Form: A [mm^2] 0.. \"Fläche\", I [mm^4] 0.. \"Flächenmoment\"\n    Rechteck: area(Rechteck), inertia_x(Rechteck)\n    Rohr:     area(Rohr),     inertia_x(Rohr)\n    Kreis:    area(Kreis),    inertia_x(Kreis){}",
+        "{}variants Form: A [mm^2] 0.. \"Fläche\", I [mm^4] 0.. \"Flächenmoment\"\n    Rechteck: Rechteck.area(), Rechteck.inertia_x()\n    Rohr:     Rohr.area(),     Rohr.inertia_x()\n    Kreis:    Kreis.area(),    Kreis.inertia_x(){}",
         ohne.get(..kopf).unwrap(),
         ohne.get(ende..).unwrap()
     )
@@ -163,7 +163,7 @@ mod meldungen {
 
     #[test]
     fn bezugspunkt_fehlt_in_einer_skizze_der_spalte() {
-        let text = mit_platz().replace("inertia_x(Profil)  ", "inertia_x(Profil, A)");
+        let text = mit_platz().replace("Profil.inertia_x()  ", "Profil.inertia_x(A)");
         let f = lies_modell(&text).unwrap_err();
         let meldung = f.ursache.to_string();
 
@@ -213,7 +213,7 @@ fn umbenennen_von_skizze_und_platz_zieht_zellen_und_formeln_nach() {
         "{neu}"
     );
     assert!(
-        neu.contains("area(Form_a)") && neu.contains("inertia_x(Form_a)"),
+        neu.contains("Form_a.area()") && neu.contains("Form_a.inertia_x()"),
         "{neu}"
     );
     lies_modell(neu).unwrap();

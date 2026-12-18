@@ -146,7 +146,7 @@ fn auch_aus_einer_importierten_datei() {
 }
 
 const MIT_SKIZZE: &str = "quantity z [mm] 0..
-quantity d [mm] = 2*top(Welle, z)
+quantity d [mm] = 2*Welle.top(z)
 
 sketch Welle [mm]
     point O 0, 0
@@ -174,9 +174,8 @@ fn hinter_skizzenname_punkte_und_funktionen() {
             .find(|x| x.text == t || x.text.starts_with(&format!("{t}(")))
     };
     assert!(text("O").is_some() && text("K").is_some(), "{:?}", v.liste);
-    let top = text("top").unwrap();
-    assert_eq!((top.text.as_str(), top.davor), ("top(Welle, )", 6));
-    assert!(text("area").is_some_and(|a| a.text == "area(Welle)"));
+    assert!(text("top").is_some_and(|t| t.art == Vorschlagsart::Funktion));
+    assert!(text("area").is_some());
     assert!(text("revolve_inertia").is_some());
 }
 
@@ -184,6 +183,12 @@ fn hinter_skizzenname_punkte_und_funktionen() {
 fn hinter_skizzenpunkt_koordinaten() {
     let v = skizze_nach("quantity a [mm] = Welle.K.");
     let namen: Vec<_> = v.liste.iter().map(|x| x.text.as_str()).collect();
-    assert_eq!(namen, ["x", "y"]);
+    assert_eq!(namen, ["x", "y", "distance"]);
     assert!(skizze_nach("quantity a [mm] = Welle.Q.").liste.is_empty());
+}
+
+#[test]
+fn skizze_selbst_wird_vorgeschlagen() {
+    let v = skizze_nach("quantity a [mm] = Dre");
+    assert!(v.liste.iter().any(|x| x.text == "Welle"), "{:?}", v.liste);
 }

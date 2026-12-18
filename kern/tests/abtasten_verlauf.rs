@@ -113,7 +113,7 @@ block Durchbiegung: f = w(a)
     )
 }
 
-const AUS_DER_SKIZZE: &str = "block Flächenmoment: I = revolve_inertia(Welle, z)";
+const AUS_DER_SKIZZE: &str = "block Flächenmoment: I = Welle.revolve_inertia(z)";
 
 fn modell(text: &str) -> &'static Modell {
     let gelesen = Quelltext::lies(text).modell();
@@ -232,7 +232,7 @@ fn einfluss_eines_skizzenmasses_gegen_differenzenquotient() {
 #[test]
 fn volumen_ist_das_integral_der_flaeche() {
     let text = format!(
-        "{}\nquantity A(z) [m^2] \"Fläche\"\nquantity V1 [m^3] \"Volumen\"\nquantity V2 [m^3] \"Integral\"\nblock Fläche: A = revolve_area(Welle, z)\nblock V1: V1 = revolve_volume(Welle)\nblock V2: V2 = integral(A, 0[m], L)\n",
+        "{}\nquantity A(z) [m^2] \"Fläche\"\nquantity V1 [m^3] \"Volumen\"\nquantity V2 [m^3] \"Integral\"\nblock Fläche: A = Welle.revolve_area(z)\nblock V1: V1 = Welle.revolve_volume()\nblock V2: V2 = integral(A, 0[m], L)\n",
         modell_text(AUS_DER_SKIZZE)
     );
     let m = modell(&text);
@@ -283,8 +283,8 @@ quantity A(z) [m^2] \"Fläche\"
 quantity V1 [m^3] \"Volumen\"
 quantity V2 [m^3] \"Integral\"
 quantity A38 [m^2] \"Fläche bei 38 mm\"
-block Fläche: A = revolve_area(Welle, z)
-block V1: V1 = revolve_volume(Welle)
+block Fläche: A = Welle.revolve_area(z)
+block V1: V1 = Welle.revolve_volume()
 block V2: V2 = integral(A, 0[m], L)
 block Probe: A38 = A(38[mm])
 "
@@ -303,7 +303,7 @@ block Probe: A38 = A(38[mm])
 #[test]
 fn abfrage_welche_groesse_welche_skizze_abtastet() {
     let m = modell(&modell_text(
-        "block Flächenmoment: I = revolve_inertia(Welle, z)",
+        "block Flächenmoment: I = Welle.revolve_inertia(z)",
     ));
     let a = m.abtastungen();
     assert_eq!(a.len(), 1, "{a:?}");
@@ -320,7 +320,7 @@ fn abfrage_welche_groesse_welche_skizze_abtastet() {
     assert!(a.grenzen().iter().all(|g| g.1.is_some()));
     assert_eq!(
         m.groesse(a.groesse()).unwrap().name(),
-        "revolve_inertia(Welle, z)"
+        "Welle.revolve_inertia(z)"
     );
 }
 
@@ -330,7 +330,7 @@ fn mit_laenge_aus_skizze() -> String {
         .replace("    distance O G = L\n", "    distance E F = l3\n")
         .replace(
             "quantity L [m] 0..10 \"Länge\"",
-            "quantity l3 [m] 0.. \"Länge 3\"\nquantity L [m] 0..10 = max_x(Welle) \"Länge\"",
+            "quantity l3 [m] 0.. \"Länge 3\"\nquantity L [m] 0..10 = Welle.max_x() \"Länge\"",
         )
 }
 
@@ -397,7 +397,7 @@ fn versuche(text: &str, l: f64) -> Result<(), String> {
 fn laufgroesse_ueber_die_skizze_hinaus_wird_gemeldet() {
     // Die Skizze ist 160 mm lang, das Gebiet reicht bis 200 mm. Vorher steht eine
     // Abtastung ohne Laufgröße: Sie darf die Prüfung nicht abbrechen.
-    let i = "quantity Lm [m]\nblock Länge Skizze: Lm = max_x(Welle)\nblock Flächenmoment: I = pi/4*top(Welle, z)^4";
+    let i = "quantity Lm [m]\nblock Länge Skizze: Lm = Welle.max_x()\nblock Flächenmoment: I = pi/4*Welle.top(z)^4";
     let text = modell_mit(VOLLWELLE, i);
     assert!(versuche(&text, 0.16).is_ok());
     let e = versuche(&text, 0.2).unwrap_err();
@@ -408,16 +408,13 @@ fn laufgroesse_ueber_die_skizze_hinaus_wird_gemeldet() {
         "{e}"
     );
     // Mit Bezugspunkt C (bei 160 mm) zählt die Stelle ab C: schon 0..100 mm ist zu weit.
-    let mit_bezug = modell_mit(
-        VOLLWELLE,
-        "block Flächenmoment: I = pi/4*top(Welle, z, C)^4",
-    );
+    let mit_bezug = modell_mit(VOLLWELLE, "block Flächenmoment: I = pi/4*Welle.top(z, C)^4");
     assert!(
         versuche(&mit_bezug, 0.1)
             .unwrap_err()
             .contains("vermutlich")
     );
-    let ohne = modell_mit(VOLLWELLE, "block Flächenmoment: I = pi/4*top(Welle, z)^4");
+    let ohne = modell_mit(VOLLWELLE, "block Flächenmoment: I = pi/4*Welle.top(z)^4");
     assert!(versuche(&ohne, 0.1).is_ok());
 }
 
@@ -490,9 +487,9 @@ sketch Drehskizze [mm]
     angle B C, H I = -45[deg]
     distance C D = 20[mm]
 end
-quantity L_z [mm] = max_x(Drehskizze) \"Ende von Drehskizze\"
+quantity L_z [mm] = Drehskizze.max_x() \"Ende von Drehskizze\"
 domain z [mm] 0..L_z
-quantity d(z) [mm] = 2*top(Drehskizze, z)
+quantity d(z) [mm] = 2*Drehskizze.top(z)
 ";
 
 #[test]

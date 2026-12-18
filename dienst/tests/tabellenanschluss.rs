@@ -135,7 +135,7 @@ fn eingaben_von_formelzellen_kommen_je_spalte_an_ihrer_zeile_an() {
 }
 
 /// Der Skizzenplatz `Profil` der Tabelle `Form` hat eine Zeile im Knoten; die Linien der
-/// Größen mit `area(Profil)` und zu den drei Skizzen beginnen dort.
+/// Größen mit `Profil.area()` und zu den drei Skizzen beginnen dort.
 #[test]
 fn skizzenplatz_hat_eine_zeile_und_seine_linien_beginnen_dort() {
     const KRAGARM: &str = include_str!("../../modelle/kragarm_formen.wn");

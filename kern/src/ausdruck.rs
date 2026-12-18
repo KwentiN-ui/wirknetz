@@ -1072,6 +1072,14 @@ pub enum FormelFehler {
         /// Der Name.
         name: String,
     },
+    /// Eine Funktion einer Skizze steht in der alten Form `f(Skizze, …)`; sie heißt jetzt
+    /// `Skizze.f(…)`.
+    FunktionsformVeraltet {
+        /// Beginn des Namens.
+        stelle: usize,
+        /// Der Name der Funktion.
+        name: String,
+    },
     /// Eine Zahl ist nicht endlich, etwa `1e400`, oder ein Wert aus [`lies_zahl`] ergibt
     /// keine endliche Zahl, etwa `1/0`.
     ZahlNichtEndlich {
@@ -1182,6 +1190,7 @@ impl FormelFehler {
             | Self::ZahlNichtEndlich { stelle, .. }
             | Self::ZuTief { stelle }
             | Self::UnbekannteFunktion { stelle, .. }
+            | Self::FunktionsformVeraltet { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. }
             | Self::GroesseImWert { stelle, .. }
             | Self::ZusammengesetztesZeichen { stelle, .. }
@@ -1218,6 +1227,7 @@ impl FormelFehler {
             | Self::ZahlNichtEndlich { stelle, .. }
             | Self::ZuTief { stelle }
             | Self::UnbekannteFunktion { stelle, .. }
+            | Self::FunktionsformVeraltet { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. }
             | Self::GroesseImWert { stelle, .. }
             | Self::ZusammengesetztesZeichen { stelle, .. }
@@ -1310,6 +1320,11 @@ impl fmt::Display for FormelFehler {
                 "unbekannte Funktion \"{name}\"; bekannt sind z. B. sqrt, exp, ln, sin, cos, tan, abs, min, max",
                 "unknown function \"{name}\"; known are e.g. sqrt, exp, ln, sin, cos, tan, abs, min, max"
             ),
+            Self::FunktionsformVeraltet { name, .. } => schreibe!(
+                f,
+                "{name}(Skizze, …) gibt es nicht mehr; die Funktion steht hinter der Skizze: Skizze.{name}(…), z. B. Profil.{name}()",
+                "{name}(sketch, …) no longer exists; the function follows the sketch: sketch.{name}(…), e.g. Profile.{name}()"
+            ),
             Self::UnbekannteGroesse { name, .. } => {
                 schreibe!(
                     f,
@@ -1353,8 +1368,8 @@ impl fmt::Display for FormelFehler {
             ),
             Self::OhneBezugspunkt { funktion, .. } => schreibe!(
                 f,
-                "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. inertia_x(S, P)",
-                "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. inertia_x(S, P)"
+                "{funktion} nimmt keinen Punkt als zweites Argument; einen Bezugspunkt nehmen nur Schwerpunkt und Flächenmomente, z. B. S.inertia_x(P)",
+                "{funktion} takes no point as second argument; only centroid and second moments take a reference point, e.g. S.inertia_x(P)"
             ),
             Self::ErgebnisGemischt { funktion, .. } => schreibe!(
                 f,
@@ -1363,8 +1378,8 @@ impl fmt::Display for FormelFehler {
             ),
             Self::AbtastargumenteFalsch { funktion, .. } if funktion == "ray" => schreibe!(
                 f,
-                "ray braucht die Skizze, einen Punkt der Skizze und einen Winkel: ray(Skizze, Punkt, phi)",
-                "ray needs the sketch, a point of the sketch and an angle: ray(sketch, point, phi)"
+                "ray braucht die Skizze, einen Punkt der Skizze und einen Winkel: Skizze.ray(Punkt, phi)",
+                "ray needs the sketch, a point of the sketch and an angle: sketch.ray(point, phi)"
             ),
             Self::AbtastargumenteFalsch {
                 funktion,
@@ -1691,27 +1706,41 @@ where
 
     /// Liest die Argumente einer Ergebnisfunktion eines Werkzeugs, etwa `area(Profil)`
     /// ([`crate::werkzeug`]); `self.pos` steht auf `(`. Argumente sind Namen oder Pfade.
-    fn werkzeugfunktion(&mut self, name: String, start: usize) -> Result<Knoten<E>, FormelFehler> {
+    fn werkzeugfunktion(
+        &mut self,
+        name: String,
+        start: usize,
+        objekt: Option<&str>,
+    ) -> Result<Knoten<E>, FormelFehler> {
         self.pos += 1;
         let mut argumente: Vec<(usize, usize)> = Vec::new();
-        loop {
-            self.leerraum();
-            let anfang = self.pos;
-            while self
-                .zeichen()
-                .is_some_and(|z| ist_namenszeichen(z) || z == '.')
-            {
-                self.pos += self.zeichen().map_or(1, char::len_utf8);
-            }
-            argumente.push((anfang, self.pos));
-            if !self.nimm(b',') {
-                break;
+        // `S.area()`: keine weiteren Argumente.
+        let leer = objekt.is_some() && self.naechstes() == Some(b')');
+        if !leer {
+            loop {
+                self.leerraum();
+                let anfang = self.pos;
+                while self
+                    .zeichen()
+                    .is_some_and(|z| ist_namenszeichen(z) || z == '.')
+                {
+                    self.pos += self.zeichen().map_or(1, char::len_utf8);
+                }
+                argumente.push((anfang, self.pos));
+                if !self.nimm(b',') {
+                    break;
+                }
             }
         }
         self.klammer_zu()?;
-        let texte: Vec<&str> = argumente
-            .iter()
-            .map(|&(a, b)| self.text.get(a..b).unwrap_or_default())
+        let versatz = usize::from(objekt.is_some());
+        let texte: Vec<&str> = objekt
+            .into_iter()
+            .chain(
+                argumente
+                    .iter()
+                    .map(|&(a, b)| self.text.get(a..b).unwrap_or_default()),
+            )
             .collect();
         let finde = |n: &str| (self.finde)(n);
         match crate::werkzeug::formelfunktion(&name, &texte, &finde) {
@@ -1720,7 +1749,10 @@ where
                 name: voll,
                 argument,
             })) => Err(FormelFehler::UnbekannteGroesse {
-                stelle: argumente.get(argument).map_or(start, |a| a.0),
+                stelle: argument
+                    .checked_sub(versatz)
+                    .and_then(|i| argumente.get(i))
+                    .map_or(start, |a| a.0),
                 name: voll,
             }),
             Some(Err(crate::werkzeug::Funktionsfehler::Gemischt)) => {
@@ -1731,7 +1763,7 @@ where
             }
             Some(Err(crate::werkzeug::Funktionsfehler::OhneBezugspunkt)) => {
                 Err(FormelFehler::OhneBezugspunkt {
-                    stelle: argumente.get(1).map_or(start, |a| a.0),
+                    stelle: argumente.get(1 - versatz).map_or(start, |a| a.0),
                     funktion: name,
                 })
             }
@@ -1770,6 +1802,20 @@ where
             self.pos += 1;
         }
         let name = self.stueck(start).to_owned();
+        // Methodenform: `Skizze.top(z)` heißt `top(Skizze, z)`, `Skizze.area()` `area(Skizze)`.
+        if self.naechstes() == Some(b'(')
+            && let Some((objekt, funktion)) = name.rsplit_once('.')
+            && (crate::werkzeug::ist_ergebnisfunktion(funktion)
+                || (crate::werkzeug::abtasten::Abtastart::aus_name(funktion).is_some()
+                    && (self.finde)(&name).is_none()))
+        {
+            let (objekt, funktion) = (objekt.to_owned(), funktion.to_owned());
+            return if crate::werkzeug::abtasten::Abtastart::aus_name(&funktion).is_some() {
+                self.abtastung(&funktion, Some(objekt))
+            } else {
+                self.werkzeugfunktion(funktion, start, Some(&objekt))
+            };
+        }
         // Verläufe (`der(w)`, `w(L)`, `max(w)` …) und `min`/`max` mit zwei Werten.
         if let Some(knoten) = self.feldteil(&name)? {
             return Ok(knoten);
@@ -1777,7 +1823,10 @@ where
         if self.naechstes() == Some(b'(') {
             let Some(funktion) = Funktion::aus_name(&name) else {
                 if crate::werkzeug::ist_ergebnisfunktion(&name) {
-                    return self.werkzeugfunktion(name, start);
+                    return Err(FormelFehler::FunktionsformVeraltet {
+                        stelle: start,
+                        name,
+                    });
                 }
                 return Err(FormelFehler::UnbekannteFunktion {
                     stelle: start,

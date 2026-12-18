@@ -456,29 +456,37 @@ pub(super) fn schreibe<'a, E: Ebene>(
     }
 }
 
-/// `top(S, x)`, `top(S, x, P)`, `min_x(S)` und `ray(S, P, phi)`.
+/// `S.top(x)`, `S.top(x, P)`, `S.min_x()` und `S.ray(P, phi)`.
 fn schreibe_abtastung<'a, E: Ebene>(
     f: &mut fmt::Formatter<'_>,
     (art, skizze, bezug): (Abtastart, &str, Option<&str>),
     stelle: Option<&'a Ausdruck<E>>,
     teil: &dyn Fn(&mut fmt::Formatter<'_>, &'a Ausdruck<E>) -> fmt::Result,
 ) -> fmt::Result {
-    write!(f, "{}({skizze}", art.name())?;
-    // `ray(S, P, phi)`: erst der Punkt, dann der Winkel.
+    write!(f, "{skizze}.{}(", art.name())?;
+    // `S.ray(P, phi)`: erst der Punkt, dann der Winkel.
     let (vor, nach) = if art == Abtastart::Ray {
         (bezug, None)
     } else {
         (None, bezug)
     };
+    let mut erstes = true;
+    let mut komma = |f: &mut fmt::Formatter<'_>| {
+        let r = if erstes { Ok(()) } else { write!(f, ", ") };
+        erstes = false;
+        r
+    };
     if let Some(bezug) = vor {
-        write!(f, ", {bezug}")?;
+        komma(f)?;
+        write!(f, "{bezug}")?;
     }
     if let Some(stelle) = stelle {
-        write!(f, ", ")?;
+        komma(f)?;
         teil(f, stelle)?;
     }
     if let Some(bezug) = nach {
-        write!(f, ", {bezug}")?;
+        komma(f)?;
+        write!(f, "{bezug}")?;
     }
     write!(f, ")")
 }
@@ -603,7 +611,10 @@ where
                 (Feldknoten::Sprung { feld, an }, t)
             }
             _ if Abtastart::aus_name(name).is_some() && (self.finde)(name).is_none() => {
-                return self.abtastung(name).map(Some);
+                return Err(FormelFehler::FunktionsformVeraltet {
+                    stelle: vor.saturating_sub(name.len()),
+                    name: name.to_owned(),
+                });
             }
             _ => {
                 // `w(L)`: eine Größe mit Klammer ist ihr Wert an einer Stelle. Ob sie ein
@@ -626,17 +637,26 @@ where
 
     /// `top(S, x)`, `top(S, x, P)` und `min_x(S)`: Argumente einer Abtastfunktion; `self.pos`
     /// steht auf `(`. Die Skizze und der Punkt sind Namen oder Pfade, die Stelle eine Formel.
-    fn abtastung(&mut self, name: &str) -> Result<Knoten<E>, FormelFehler> {
+    pub(super) fn abtastung(
+        &mut self,
+        name: &str,
+        objekt: Option<String>,
+    ) -> Result<Knoten<E>, FormelFehler> {
         let art = Abtastart::aus_name(name).unwrap_or(Abtastart::Top);
         let start = self.pos;
         self.pos += 1;
-        let skizze = self.pfad()?;
+        // Methodenform `S.top(x)`: Die Skizze steht schon da, das erste Komma fehlt.
+        let mut methode = objekt.is_some() && self.naechstes() != Some(b')');
+        let skizze = match objekt {
+            Some(o) => o,
+            None => self.pfad()?,
+        };
         let mut stelle = None;
         let mut bezug = None;
         let mut tiefe = 1;
         if art == Abtastart::Ray {
             // `ray(S, P, phi)`: erst der Punkt, dann der Winkel.
-            if self.nimm(b',') {
+            if std::mem::take(&mut methode) || self.nimm(b',') {
                 bezug = Some(self.pfad()?);
                 if self.nimm(b',') {
                     let (s, t) = self.tiefer(Self::summe)?;
@@ -653,7 +673,7 @@ where
                 });
             }
         } else {
-            if self.nimm(b',') {
+            if std::mem::take(&mut methode) || self.nimm(b',') {
                 let (s, t) = self.tiefer(Self::summe)?;
                 tiefe = t;
                 stelle = Some(s);

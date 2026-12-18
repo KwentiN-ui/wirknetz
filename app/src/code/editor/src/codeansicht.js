@@ -312,17 +312,6 @@ export function erzeuge(gast, umgebung) {
     if (!folgt) setTimeout(() => startCompletion(v), 0);
   };
 
-  // Ein Aufruf aus `Skizze.`: der Pfad samt Punkt wird zum Aufruf `top(Skizze, )`, die Marke
-  // steht vor der letzten Klammer.
-  const alsAufruf = (davor, text) => (v, vorschlag, from, to) => {
-    const ab = Math.max(0, from - davor);
-    v.dispatch({
-      changes: { from: ab, to, insert: text },
-      selection: { anchor: ab + text.length - 1 },
-      userEvent: "input.complete",
-    });
-  };
-
   // Vorschläge des Kerns an der Schreibmarke; CodeMirror filtert sie nach dem Wort.
   const vorschlaege = async (ctx) => {
     const datei = gast.dataset.datei;
@@ -355,10 +344,10 @@ export function erzeuge(gast, umgebung) {
     return {
       from: zeile.from + utf16Bis(zeile.text, antwort.spalte - 1),
       options: liste.map((v, i) => ({
-        label: v.davor ? v.text.split("(")[0] : v.text,
+        label: v.text,
         detail: v.info,
-        type: v.klammer || v.davor ? "function" : TYPEN[v.art] ?? "text",
-        ...(v.davor ? { apply: alsAufruf(v.davor, v.text) } : v.klammer ? { apply: mitKlammern } : {}),
+        type: v.klammer ? "function" : TYPEN[v.art] ?? "text",
+        ...(v.klammer ? { apply: mitKlammern } : {}),
         // Reihenfolge des Kerns (Namen der Ebene zuerst) bei gleicher Tippnähe.
         boost: -Math.min(i, 99) / 100,
       })),

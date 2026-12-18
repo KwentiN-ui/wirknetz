@@ -1566,6 +1566,7 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
     match fehler {
         FormelFehler::UnbekannteGroesse { name, .. }
         | FormelFehler::UnbekannteFunktion { name, .. }
+        | FormelFehler::FunktionsformVeraltet { name, .. }
         | FormelFehler::GroesseImWert { name, .. } => name.chars().count(),
         FormelFehler::KeineZahl { text, .. } | FormelFehler::ZahlNichtEndlich { text, .. } => {
             text.chars().count()

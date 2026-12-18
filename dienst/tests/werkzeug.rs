@@ -401,7 +401,7 @@ fn umbenennen() {
     );
     let t = text(&ord);
     assert!(t.contains("sketch Querschnitt [mm]"), "{t}");
-    assert!(t.contains("inertia_x(Querschnitt)"), "{t}");
+    assert!(t.contains("Querschnitt.inertia_x()"), "{t}");
     assert!(
         !t.contains("(Profil)") && !t.contains("sketch Profil"),
         "{t}"

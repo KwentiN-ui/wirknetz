@@ -41,6 +41,6 @@ sketch Drehskizze [mm]
     angle B C, H I = -45[deg]
     distance C D = 20[mm]
 end
-quantity L_z [mm] = max_x(Drehskizze) "Ende von Drehskizze"
+quantity L_z [mm] = Drehskizze.max_x() "Ende von Drehskizze"
 domain z [mm] 0..L_z
-quantity d(z) [mm] = 2*top(Drehskizze, z)
+quantity d(z) [mm] = 2*Drehskizze.top(z)

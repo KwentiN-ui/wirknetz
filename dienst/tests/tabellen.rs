@@ -435,7 +435,7 @@ fn skizzenplatz_ist_eine_spalte_mit_skizzenwahl() {
         )
     };
     let text = format!(
-        "quantity b [mm] 0..\nquantity A [mm^2] 0.. = area(Profil)\n\n{}{}variants Form: sketch Profil \"Form\"\n    Eins: S1\n    Zwei: S2\n",
+        "quantity b [mm] 0..\nquantity A [mm^2] 0.. = Profil.area()\n\n{}{}variants Form: sketch Profil \"Form\"\n    Eins: S1\n    Zwei: S2\n",
         sk("S1"),
         sk("S2")
     );

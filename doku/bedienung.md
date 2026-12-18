@@ -52,7 +52,7 @@ sketches) and saved questions. In the middle are four views of the same file:
   opens the table in Variants). Inputs that only some rows need (such as `d` for the circle)
   are grey in points whose row does not need them.
 - **Variants**: the variant tables of the Ebene (materials, shapes, standard parts). A row is
-  a variant, a cell is a number, a formula (`area(Rohr)`) or the row of another table. **+
+  a variant, a cell is a number, a formula (`Rohr.area()`) or the row of another table. **+
   Variant table** creates one, **+ Column** adds a quantity or another table as a column (the
   cells of a table column are selection lists; an existing quantity moves into the head of the
   table with its unit, range and description, because the head explains the columns), **from

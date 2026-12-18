@@ -3,7 +3,7 @@
 # des Wegs ab; der Druck folgt aus Reibung und Höhenunterschied (`y_at` und `der` einer
 # Formel): der Druck fällt durch Reibung und beim Steigen, und steigt beim Gefälle.
 
-domain s [m] 0..length(Leitung.Weg) "Bogenlänge entlang der Leitung"
+domain s [m] 0..Leitung.Weg.length() "Bogenlänge entlang der Leitung"
 
 quantity d      [m]     0.01..0.5   "Innendurchmesser"
 quantity Q      [m^3/s] 0..         "Volumenstrom"
@@ -19,7 +19,7 @@ quantity L      [m]                 "Länge der Leitung"
 quantity H      [m]     0..         "Steighöhe der geraden Steigung"
 quantity r      [m]     0..         "Radius der beiden Bögen"
 
-quantity h(s) [m]  = y_at(Leitung.Weg, s) "Höhe über dem Anfang"
+quantity h(s) [m]  = Leitung.Weg.y_at(s) "Höhe über dem Anfang"
 quantity p(s) [Pa]                         "Druck entlang der Leitung"
 
 sketch Leitung [m] "Verlauf der Leitung"
@@ -53,7 +53,7 @@ sketch Leitung [m] "Verlauf der Leitung"
 end
 
 block Geschwindigkeit: v = 4*Q/(pi*d^2)
-block Länge:           L = length(Leitung.Weg)
+block Länge:           L = Leitung.Weg.length()
 block Druckverlauf:
     Reibung und Höhe: der(p) = -lambda/d*rho/2*v^2 - rho*g*der(h)
     Anfang:           p(0) = p0

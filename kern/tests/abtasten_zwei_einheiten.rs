@@ -61,25 +61,25 @@ fn meldungen(skizze: &str, formel: &str) -> String {
 
 #[test]
 fn werte_haben_die_einheit_der_y_achse() {
-    nahe(werte(LAST, "N/m", "top(Last, 0.5[m])").unwrap(), 1.0);
-    nahe(werte(LAST, "N/m", "top(Last, 2[m])").unwrap(), 2.0);
-    nahe(werte(LAST, "N/m", "bottom(Last, 3.5[m])").unwrap(), 1.0);
-    nahe(werte(LAST, "m", "max_x(Last)").unwrap(), 4.0);
-    nahe(werte(LAST, "N/m", "max_y(Last)").unwrap(), 2.0);
+    nahe(werte(LAST, "N/m", "Last.top(0.5[m])").unwrap(), 1.0);
+    nahe(werte(LAST, "N/m", "Last.top(2[m])").unwrap(), 2.0);
+    nahe(werte(LAST, "N/m", "Last.bottom(3.5[m])").unwrap(), 1.0);
+    nahe(werte(LAST, "m", "Last.max_x()").unwrap(), 4.0);
+    nahe(werte(LAST, "N/m", "Last.max_y()").unwrap(), 2.0);
 }
 
 #[test]
 fn flaeche_unter_der_kurve_ist_die_gesamtlast() {
     // 1/2*1*2 + 2*2 + 1/2*1*2 = 6 N.
-    nahe(werte(LAST, "N", "area(Last)").unwrap(), 6.0);
+    nahe(werte(LAST, "N", "Last.area()").unwrap(), 6.0);
     // Schwerpunkt der symmetrischen Last bei 2 m.
-    nahe(werte(LAST, "m", "centroid_x(Last)").unwrap(), 2.0);
+    nahe(werte(LAST, "m", "Last.centroid_x()").unwrap(), 2.0);
 }
 
 #[test]
 fn flaeche_gleich_integral_des_verlaufs() {
     let skizze = format!(
-        "{LAST}\ndomain x [m] 0..4 \"Ort\"\nquantity q(x) [N/m] \"Last\"\nblock Q: q = top(Last, x)\n"
+        "{LAST}\ndomain x [m] 0..4 \"Ort\"\nquantity q(x) [N/m] \"Last\"\nblock Q: q = Last.top(x)\n"
     );
     nahe(werte(&skizze, "N", "integral(q, 0[m], 4[m])").unwrap(), 6.0);
 }
@@ -92,37 +92,37 @@ fn die_x_einheit_darf_eine_zeit_sein() {
         .replace("[m, N/m]", "[s, m/s]")
         .replace("[N/m]", "[m/s]")
         .replace("[m]", "[s]");
-    nahe(werte(&fahrt, "m/s", "top(Fahrt, 2[s])").unwrap(), 2.0);
+    nahe(werte(&fahrt, "m/s", "Fahrt.top(2[s])").unwrap(), 2.0);
     // Der Weg: Fläche unter der Kurve.
-    nahe(werte(&fahrt, "m", "area(Fahrt)").unwrap(), 6.0);
+    nahe(werte(&fahrt, "m", "Fahrt.area()").unwrap(), 6.0);
 }
 
 #[test]
 fn stelle_mit_falscher_einheit_wird_gemeldet() {
-    let m = meldungen(LAST, "top(Last, 2[s])");
+    let m = meldungen(LAST, "Last.top(2[s])");
     assert!(m.contains("[m]") && m.contains("top"), "{m}");
 }
 
 #[test]
 fn mischende_bedingungen_und_funktionen_haben_meldungen() {
     let mit = |zeile: &str| LAST.replace("end\n", &format!("    {zeile}\nend\n"));
-    let m = meldungen(&mit("distance O A = 1[m]"), "area(Last)");
+    let m = meldungen(&mit("distance O A = 1[m]"), "Last.area()");
     assert!(m.contains("distance_x"), "{m}");
-    let m = meldungen(&mit("angle O A, A B = 10[deg]"), "area(Last)");
+    let m = meldungen(&mit("angle O A, A B = 10[deg]"), "Last.area()");
     assert!(m.contains("angle") && m.contains("beide Achsen"), "{m}");
-    let m = meldungen(&mit("perpendicular O A, A B"), "area(Last)");
+    let m = meldungen(&mit("perpendicular O A, A B"), "Last.area()");
     assert!(m.contains("horizontal"), "{m}");
-    let m = meldungen(&mit("equal O A, B C"), "area(Last)");
+    let m = meldungen(&mit("equal O A, B C"), "Last.area()");
     assert!(m.contains("distance_x"), "{m}");
     // Bögen und Kreise.
-    let m = meldungen(&mit("circle O A"), "area(Last)");
+    let m = meldungen(&mit("circle O A"), "Last.area()");
     assert!(m.contains("circle"), "{m}");
     // Funktionen, die beide Achsen mischen.
-    let m = meldungen(LAST, "perimeter(Last)");
+    let m = meldungen(LAST, "Last.perimeter()");
     assert!(m.contains("perimeter") && m.contains("beide Achsen"), "{m}");
-    let m = meldungen(LAST, "inertia_x(Last)");
+    let m = meldungen(LAST, "Last.inertia_x()");
     assert!(m.contains("inertia_x"), "{m}");
-    let m = meldungen(LAST, "revolve_area(Last, 1[m])");
+    let m = meldungen(LAST, "Last.revolve_area(1[m])");
     assert!(m.contains("revolve_area"), "{m}");
 }
 
@@ -130,7 +130,7 @@ fn mischende_bedingungen_und_funktionen_haben_meldungen() {
 fn achsparallele_gleichheit_und_symmetrie_gehen() {
     let mit = |zeile: &str| LAST.replace("end\n", &format!("    {zeile}\nend\n"));
     // A B liegt waagerecht, O C ebenso: gleiche Achse.
-    let m = meldungen(&mit("equal A B, O C"), "area(Last)");
+    let m = meldungen(&mit("equal A B, O C"), "Last.area()");
     assert!(!m.contains("mischt"), "{m}");
 }
 
@@ -149,7 +149,7 @@ sketch Dreieck [m] \"Dreieck\"
     fix B = 0, 4
 end
 ";
-    let m = meldungen(dreieck, "perimeter(Dreieck)/1[m]*1[N]");
+    let m = meldungen(dreieck, "Dreieck.perimeter()/1[m]*1[N]");
     assert!(m.is_empty(), "{m}");
 }
 
@@ -187,7 +187,7 @@ quantity ra [m] 0.. \"Länge der Rampe\"
 quantity p [m] 0.. \"Länge des Plateaus\"
 quantity q0 [N/m] 0.. \"Höhe der Last\"
 quantity F [N] \"Gesamtlast\"
-block Gesamt: F = area(Last)
+block Gesamt: F = Last.area()
 ";
     let m = lies_modell(text).unwrap();
     let frage = wirknetz_kern::Frage::aus_namen(&m, &["F", "ra", "q0"], &["p"]).unwrap();
@@ -203,7 +203,7 @@ block Gesamt: F = area(Last)
 #[test]
 fn formatieren_kennt_den_kopf() {
     let q = Quelltext::lies(&format!(
-        "{LAST}\nquantity F [N] \"Last\"\nblock G: F = area(Last)\n"
+        "{LAST}\nquantity F [N] \"Last\"\nblock G: F = Last.area()\n"
     ));
     let neu = q.formatiert();
     assert!(neu.text.contains("sketch Last [m, N/m]"), "{}", neu.text);
