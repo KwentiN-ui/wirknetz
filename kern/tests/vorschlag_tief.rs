@@ -144,3 +144,46 @@ fn auch_aus_einer_importierten_datei() {
     assert_eq!(texte(&v), ["v", "i"]);
     assert_eq!(v.liste[0].einheit.as_deref(), Some("V"));
 }
+
+const MIT_SKIZZE: &str = "quantity z [mm] 0..
+quantity d [mm] = 2*top(Welle, z)
+
+sketch Welle [mm]
+    point O 0, 0
+    point K 80, 15
+    line O K
+end
+";
+
+fn skizze_nach(zeile: &str) -> Vorschlaege {
+    let text = format!("{MIT_SKIZZE}{zeile}");
+    let ort = Textort {
+        zeile: MIT_SKIZZE.lines().count() + 1,
+        spalte: zeile.chars().count() + 1,
+    };
+    let dateien = HashMap::<String, String>::new();
+    Verzeichnis::neu("modell.wn", &text, &dateien).vorschlaege(ort, &dateien)
+}
+
+#[test]
+fn hinter_skizzenname_punkte_und_funktionen() {
+    let v = skizze_nach("quantity a [mm] = Welle.");
+    let text = |t: &str| {
+        v.liste
+            .iter()
+            .find(|x| x.text == t || x.text.starts_with(&format!("{t}(")))
+    };
+    assert!(text("O").is_some() && text("K").is_some(), "{:?}", v.liste);
+    let top = text("top").unwrap();
+    assert_eq!((top.text.as_str(), top.davor), ("top(Welle, )", 6));
+    assert!(text("area").is_some_and(|a| a.text == "area(Welle)"));
+    assert!(text("revolve_inertia").is_some());
+}
+
+#[test]
+fn hinter_skizzenpunkt_koordinaten() {
+    let v = skizze_nach("quantity a [mm] = Welle.K.");
+    let namen: Vec<_> = v.liste.iter().map(|x| x.text.as_str()).collect();
+    assert_eq!(namen, ["x", "y"]);
+    assert!(skizze_nach("quantity a [mm] = Welle.Q.").liste.is_empty());
+}

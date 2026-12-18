@@ -187,7 +187,9 @@ fn formelfeld_vorschlaege_der_ebene() {
             ebene,
             block: block.map(str::to_owned),
             text: text.into(),
+            zeile: 1,
             spalte: text.chars().count() + 1,
+            ganz: false,
         })
     };
     let rohr = || Ebenenwahl::Baustein(BausteinName::neu("Rohr"));

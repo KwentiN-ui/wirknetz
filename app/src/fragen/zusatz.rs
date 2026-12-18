@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use protokoll::{Befehl, FrageFehler};
 
 use super::{Fragelage, Fragestand};
-use crate::feld::{Eingabefeld, Feldart};
+use crate::bauen::formelfeld::{Formelfeld, Formelstelle};
 
 /// Der Befehl, der einen Zusatzblock aus einer Zeile als Block in die Datei schreibt: eine
 /// Ungleichung als Nachweis, sonst als Formelblock. `None` für einen Block aus mehreren
@@ -82,19 +82,22 @@ fn Zusatzbloecke(stand: Fragestand) -> Element {
                 }
             }
         }
-        Eingabefeld {
-            wert: eingabe,
-            art: Feldart::Mehrzeilig(if protokoll::zusatz_ist_mehrzeilig(&eingabe()) { 5 } else { 2 }),
-            class: "zusatz",
-            platzhalter: t!("Name: Formel, z. B. Verhaeltnis: h = 0.175*b; Ungleichung mit <= wird Nachweis; mehrzeilig wie in der Datei: cases, steps oder curve …", "Name: formula, e.g. Ratio: h = 0.175*b; an inequality with <= can be a check; several lines as in the file: cases, steps or curve …"),
-            onkeydown: move |e: KeyboardEvent| {
-                // Eingabe legt an; in einem Block aus mehreren Zeilen erst Strg+Eingabe.
-                let mehrzeilig = protokoll::zusatz_ist_mehrzeilig(&eingabe.peek());
-                if e.key() == Key::Enter && (e.modifiers().ctrl() || !mehrzeilig) {
-                    e.prevent_default();
-                    hinzu();
-                }
-            },
+        if let Some(o) = lage.offen() {
+            Formelfeld {
+                wert: eingabe,
+                stelle: Formelstelle { datei: o.datei, ebene: protokoll::Ebenenwahl::Oberste, block: None },
+                zeilen: if protokoll::zusatz_ist_mehrzeilig(&eingabe()) { 5 } else { 2 },
+                los: move |()| {},
+                platzhalter: t!("Name: Formel, z. B. Verhaeltnis: h = 0.175*b; Ungleichung mit <= wird Nachweis; mehrzeilig wie in der Datei: cases, steps oder curve …", "Name: formula, e.g. Ratio: h = 0.175*b; an inequality with <= can be a check; several lines as in the file: cases, steps or curve …").to_owned(),
+                onkeydown: move |e: KeyboardEvent| {
+                    // Eingabe legt an; in einem Block aus mehreren Zeilen erst Strg+Eingabe.
+                    let mehrzeilig = protokoll::zusatz_ist_mehrzeilig(&eingabe.peek());
+                    if e.key() == Key::Enter && (e.modifiers().ctrl() || !mehrzeilig) {
+                        e.prevent_default();
+                        hinzu();
+                    }
+                },
+            }
         }
         button {
             r#type: "button",

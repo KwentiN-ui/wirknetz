@@ -8,7 +8,6 @@ use protokoll::{Befehl, GroesseInfo, Groessenangaben, Katalogaenderung, Laufroll
 use super::eigenschaften::{Feld, Karte, Namensfeld, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
 use super::stufen::{Mengenwahl, Rollenwahl, braucht_formel, verlauf_vorschlag};
-use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 
 /// Die Stelle eines Formelfelds für einen neuen Block auf der Ebene der Karte.
@@ -387,14 +386,8 @@ pub fn GroesseBearbeiten(karte: Karte, g: GroesseInfo) -> Element {
                 span { {t!("Nachweis", "Check")} }
                 span { class: "formel-zeile",
                     span { class: "name", "{name}" } " ≤ "
-                    Eingabefeld { wert: rechts, class: "mono", platzhalter: t!("Grenze, z. B. tau_zul", "Limit, e.g. tau_zul"),
-                        onkeydown: move |e: KeyboardEvent| {
-                            if e.key() == Key::Enter {
-                                e.prevent_default();
-                                nachweis2();
-                            }
-                        },
-                    }
+                    Formelfeld { wert: rechts, stelle: neue_stelle(&karte), los: move |()| nachweis2(),
+                        platzhalter: t!("Grenze, z. B. tau_zul", "Limit, e.g. tau_zul").to_owned() }
                     button { r#type: "button", onclick: move |_| nachweis3(), {t!("anlegen", "create")} }
                 }
             }

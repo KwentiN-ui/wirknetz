@@ -18,7 +18,7 @@ use protokoll::{
 };
 
 use crate::arbeit::{Folge, im_hintergrund};
-use crate::feld::Eingabefeld;
+use crate::feld::{Eingabefeld, Feldart};
 use crate::fenster::Fensterzustand;
 
 /// Höchstens so viele Vorschläge in der Liste.
@@ -62,7 +62,8 @@ impl Hilfe {
 pub fn passende(v: &Editorvorschlaege, text: &str, marke: usize) -> (usize, Vec<Editorvorschlag>) {
     let zeichen: Vec<char> = text.chars().collect();
     let marke = marke.min(zeichen.len());
-    let start = v.spalte.saturating_sub(1).min(marke);
+    let (_, zeilenanfang) = zeile_und_anfang(&zeichen, marke);
+    let start = (zeilenanfang + v.spalte.saturating_sub(1)).min(marke);
     let wort: String = zeichen
         .get(start..marke)
         .map(|w| w.iter().collect())
@@ -71,11 +72,28 @@ pub fn passende(v: &Editorvorschlaege, text: &str, marke: usize) -> (usize, Vec<
     let liste = v
         .liste
         .iter()
-        .filter(|x| x.text != wort && x.text.to_lowercase().starts_with(&wort_klein))
+        // Ein Aufruf `top(Skizze, )` wird nach seinem Namen gefunden.
+        .filter(|x| {
+            x.text != wort
+                && x.text
+                    .split('(')
+                    .next()
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .starts_with(&wort_klein)
+        })
         .take(HOECHSTENS)
         .cloned()
         .collect();
     (start, liste)
+}
+
+/// Die Zeile (ab 1) der Stelle `marke` und die Stelle (in Zeichen), an der diese Zeile beginnt.
+fn zeile_und_anfang(zeichen: &[char], marke: usize) -> (usize, usize) {
+    let vor = zeichen.get(..marke).unwrap_or(zeichen);
+    let zeile = vor.iter().filter(|&&z| z == '\n').count() + 1;
+    let anfang = vor.iter().rposition(|&z| z == '\n').map_or(0, |i| i + 1);
+    (zeile, anfang)
 }
 
 /// `text` mit dem angefangenen Wort zwischen `start` und `marke` (in Zeichen) durch
@@ -88,10 +106,15 @@ pub fn eingesetzt(
     marke: usize,
     vorschlag: &Editorvorschlag,
 ) -> (String, usize) {
+    let start = start.saturating_sub(vorschlag.davor);
     let vorne: String = text.chars().take(start).collect();
     let hinten: String = text.chars().skip(marke.max(start)).collect();
     let mut neu = format!("{vorne}{}", vorschlag.text);
     let mut neue_marke = neu.chars().count();
+    if vorschlag.davor > 0 {
+        // Der Aufruf steht fertig da, die Marke vor der letzten Klammer.
+        neue_marke -= 1;
+    }
     if vorschlag.klammer && !hinten.trim_start().starts_with('(') {
         neu.push_str("()");
         neue_marke += 1;
@@ -169,6 +192,15 @@ pub fn Formelfeld(
     /// Beim Einhängen fokussieren und den ganzen Text markieren (Überschreiben ohne Löschen).
     #[props(default)]
     alles_markieren: bool,
+    /// Mehrzeilig (Textfeld mit so vielen Zeilen): Eingabe macht eine neue Zeile.
+    zeilen: Option<u32>,
+    /// Der Text ist der ganze Block samt Kopfzeile (siehe [`FormelOrt::ganz`]).
+    #[props(default)]
+    ganz: bool,
+    /// Zusätzliche Tasten vor der Vorschlagsliste (zum Beispiel Strg+Eingabe).
+    onkeydown: Option<EventHandler<KeyboardEvent>>,
+    /// Jede Eingabe (nach dem Tippen).
+    oneingabe: Option<EventHandler<String>>,
 ) -> Element {
     let fenster = use_context::<Fensterzustand>();
     let id = use_hook(|| {
@@ -204,12 +236,16 @@ pub fn Formelfeld(
                         .await
                         .unwrap_or_else(|| text.chars().count()),
                 };
+                let zeichen: Vec<char> = text.chars().collect();
+                let (zeile, anfang) = zeile_und_anfang(&zeichen, marke);
                 let ort = FormelOrt {
                     datei: stelle.datei.clone(),
                     ebene: stelle.ebene.clone(),
                     block: stelle.block.clone(),
-                    spalte: marke + 1,
+                    zeile,
+                    spalte: marke.min(zeichen.len()) - anfang + 1,
                     text: text.clone(),
+                    ganz,
                 };
                 let antwort =
                     im_hintergrund(move || ordner.bestand().formel_vorschlaege(&ort)).await;
@@ -245,9 +281,19 @@ pub fn Formelfeld(
             frage.call((neu, Some(marke)));
         }
     });
-    let eingabe = use_callback(move |v: String| frage.call((v, None)));
+    let eingabe = use_callback(move |v: String| {
+        if let Some(h) = oneingabe {
+            h.call(v.clone());
+        }
+        frage.call((v, None));
+    });
     let taste = use_callback(move |e: KeyboardEvent| {
         let offen = !hilfe.peek().liste.is_empty();
+        // Eingabe und Tab gehören der Liste, solange sie offen ist.
+        let der_liste = offen && matches!(e.key(), Key::Enter | Key::Tab);
+        if let (Some(h), false) = (onkeydown, der_liste) {
+            h.call(e.clone());
+        }
         let n = hilfe.peek().liste.len();
         let jetzt = *markiert.peek();
         match e.key() {
@@ -273,12 +319,17 @@ pub fn Formelfeld(
                     a.call(());
                 }
             }
-            Key::Enter => {
+            Key::Enter if zeilen.is_none() => {
                 e.prevent_default();
                 los.call(());
             }
             // Die Marke wandert: Signatur und Liste gelten für die neue Stelle.
-            Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End => {
+            Key::ArrowLeft
+            | Key::ArrowRight
+            | Key::ArrowUp
+            | Key::ArrowDown
+            | Key::Home
+            | Key::End => {
                 frage.call((wert.peek().clone(), None));
             }
             _ => {}
@@ -314,6 +365,7 @@ pub fn Formelfeld(
     rsx! {
         span { class: "formelfeld",
             Eingabefeld { wert, id: id.clone(), class: "mono", platzhalter, fokus,
+                art: zeilen.map_or(Feldart::Text, Feldart::Mehrzeilig),
                 oneingabe: eingabe, onkeydown: taste, onblur: verlassen, onchange: geaendert }
             if signatur.is_some() || !gezeigt.is_empty() {
                 div { class: "formelhilfe",
@@ -394,6 +446,7 @@ mod tests {
             art: String::new(),
             info: String::new(),
             klammer: false,
+            davor: 0,
         }
     }
 
@@ -420,6 +473,7 @@ mod tests {
     fn funktion_mit_klammern_und_marke_dazwischen() {
         let der = Editorvorschlag {
             klammer: true,
+            davor: 0,
             ..v("der")
         };
         assert_eq!(
@@ -442,5 +496,25 @@ mod tests {
     fn marke_in_utf16() {
         assert_eq!(zeichen_bis("ä𝜑b", 3), 2);
         assert_eq!(utf16_bis("ä𝜑b", 2), 3);
+    }
+}
+
+#[cfg(test)]
+mod davor_tests {
+    use super::*;
+
+    #[test]
+    fn aufruf_ersetzt_den_pfad_mit() {
+        let v = Editorvorschlag {
+            text: "top(Welle, )".into(),
+            art: String::new(),
+            info: String::new(),
+            klammer: false,
+            davor: 6,
+        };
+        // `d = Welle.to`: das Wort `to` steht ab 10; der Aufruf ersetzt `Welle.to`.
+        let (neu, marke) = eingesetzt("d = Welle.to", 10, 12, &v);
+        assert_eq!(neu, "d = top(Welle, )");
+        assert_eq!(marke, neu.chars().count() - 1);
     }
 }
