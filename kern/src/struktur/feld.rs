@@ -49,8 +49,12 @@ pub enum Verlaufsfehler {
     IndexHoeher {
         /// Die Laufgröße.
         lauf: String,
-        /// Die betroffenen Verläufe.
+        /// Die Verläufe, deren höchste Ableitung keine Gleichung festlegt.
         felder: Vec<String>,
+        /// Die Gleichungen, die stattdessen eine Größe ohne Ableitung festlegen.
+        bloecke: Vec<String>,
+        /// Die Größen, die diese Gleichungen ohne Ableitung festlegen.
+        festgelegt: Vec<String>,
     },
     /// `jump` an einem Verlauf ohne Ableitung.
     SprungOhneZustand {
@@ -156,11 +160,18 @@ impl fmt::Display for Verlaufsfehler {
                 "over {lauf} there are more equations for all positions than fields: {} too many",
                 aufzaehlung(bloecke)
             ),
-            Self::IndexHoeher { lauf, felder } => schreibe!(
+            Self::IndexHoeher {
+                lauf,
+                felder,
+                bloecke,
+                festgelegt,
+            } => schreibe!(
                 f,
-                "über {lauf} legen die Gleichungen {} nur über eine Bindung fest, die man ableiten müsste (Index über 1); schreibe die Ableitung als eigene Gleichung",
-                "over {lauf} the equations fix {} only through a constraint that would have to be differentiated (index above 1); write the derivative as an equation of its own",
-                aufzaehlung(felder)
+                "über {lauf} gibt es keine eigene Gleichung für {0}: \"{1}\" legt {2} schon ohne Ableitung fest, deshalb wäre {0} erst durch Ableiten dieser Gleichung bestimmt (Index über 1). Schreibe die abgeleitete Gleichung selbst hin, sodass {0} darin vorkommt, und lasse \"{1}\" weg oder ersetze sie",
+                "over {lauf} no equation of its own determines {0}: \"{1}\" already fixes {2} without a derivative, so {0} would only be determined by differentiating that equation (index above 1). Write the differentiated equation yourself so that {0} appears in it, and drop or replace \"{1}\"",
+                aufzaehlung(felder),
+                aufzaehlung(bloecke),
+                aufzaehlung(festgelegt)
             ),
             Self::SprungOhneZustand { lauf, feld, block } => schreibe!(
                 f,
@@ -431,9 +442,18 @@ pub(super) fn pruefe_systeme(
                     .map(|b| modell.blockname_oder_kennung(*b))
                     .collect(),
             },
-            Systemfehler::IndexHoeher { felder } => Verlaufsfehler::IndexHoeher {
+            Systemfehler::IndexHoeher {
+                felder,
+                bloecke,
+                festgelegt,
+            } => Verlaufsfehler::IndexHoeher {
                 lauf,
                 felder: namen(felder),
+                bloecke: bloecke
+                    .iter()
+                    .map(|b| modell.blockname_oder_kennung(*b))
+                    .collect(),
+                festgelegt: namen(festgelegt),
             },
             Systemfehler::SprungOhneZustand { feld, block } => Verlaufsfehler::SprungOhneZustand {
                 lauf,

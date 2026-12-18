@@ -2196,8 +2196,8 @@ impl fmt::Display for StrukturFehler {
             }
             Self::Ueberzaehlig { bloecke } => schreibe!(
                 f,
-                "überzählig, diese Blöcke legen bereits bestimmte Größen erneut fest: {}",
-                "overdetermined, these blocks fix already determined quantities again: {}",
+                "überzählig: {} legt Größen noch einmal fest, die die übrigen Gleichungen schon bestimmen (z. B. ein Start- oder Randwert wie a_x(0) für eine Größe, die ihre Gleichungen schon festlegen). Streiche den zugehörigen bekannten Wert oder den Block",
+                "overdetermined: {} fixes quantities again that the other equations already determine (e.g. a start or boundary value such as a_x(0) for a quantity its equations already fix). Remove the corresponding known value or the block",
                 bloecke
                     .iter()
                     .map(ToString::to_string)
