@@ -555,8 +555,11 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
             let Some(g) = geste.take() else {
                 return;
             };
+            // Erst herausnehmen: Ein `peek` in der Bedingung bliebe im Block geliehen, und
+            // `uebernehmen` schreibt dasselbe Signal.
+            let ausschnitt = vorschau.peek().clone();
             if g.bewegt
-                && let Some((l, b)) = vorschau.peek().clone()
+                && let Some((l, b)) = ausschnitt
                 && l == lauf
             {
                 uebernehmen(Some(b));
