@@ -1298,7 +1298,7 @@ fn streifen(
     }
     // Beschriftung links in Zeilen.
     // Höchstens vier Zeilen; bei Platzmangel wird nur die Beschreibung gekürzt.
-    let (titelzeilen, titel_voll) = titelzeilen(&reihe.beschreibung, &reihe.titel, 15, 4);
+    let (titelzeilen, titel_voll) = titelzeilen(&reihe.beschreibung, &reihe.titel, 14, 4);
     let n = titelzeilen.len();
     let mitte = oben + STREIFEN / 2.0 - (anzahl_f64(n) - 1.0) * 7.5;
     let titel = titelzeilen
