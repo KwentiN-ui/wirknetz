@@ -16,7 +16,7 @@ use protokoll::{
 };
 
 use super::{Fragelage, daten};
-use crate::arbeit::{Abfrage, Fortschritt, Rechnung, use_abfrage, use_rechnung_in};
+use crate::arbeit::{Abfrage, Fortschritt, Rechnung, use_abfrage, use_rechnung_in_wenn};
 use crate::format::knapp;
 use crate::sprache::dezimal;
 
@@ -280,7 +280,7 @@ pub fn WahlverlaufUnten(auswahl: AuswahlName) -> Element {
         });
     }
     let griff = fortschritt.clone();
-    use_rechnung_in(
+    use_rechnung_in_wenn(
         move || {
             let s = lage.stand()?;
             if !s.frage.sucht_etwas() {
@@ -300,6 +300,7 @@ pub fn WahlverlaufUnten(auswahl: AuswahlName) -> Element {
         },
         daten::wahlverlauf,
         z.wahlverlauf,
+        |k, _| k.as_ref().is_none_or(|k| !k.3.abgebrochen()),
     );
     let ergebnis = z.wahlverlauf.ergebnis.read();
     let rechnet = (z.wahlverlauf.rechnet)();

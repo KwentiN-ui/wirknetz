@@ -29,6 +29,184 @@ pub async fn im_hintergrund<T: Send + 'static>(
     empfangen.await.ok()
 }
 
+/// Wie viele Rechnungen gerade auf Arbeitsfäden laufen (Wahrheit; das Signal spiegelt es).
+static LAUFENDE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Wie viele Rechnungen gerade laufen, für die Anzeige in der Kopfleiste ([`Rechenanzeige`]).
+pub static BESCHAEFTIGT: GlobalSignal<usize> = Signal::global(|| 0);
+
+/// Meldet eine laufende Rechnung, solange der Wächter lebt. Fällt er weg (auch wenn die
+/// Ansicht die Rechnung fallen lässt), ist sie abgemeldet.
+struct Beschaeftigt;
+
+impl Beschaeftigt {
+    fn neu() -> Self {
+        let n = LAUFENDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        Self::spiegeln(n);
+        Self
+    }
+
+    fn spiegeln(n: usize) {
+        // Außerhalb der Laufzeit (Abbau) bleibt die Anzeige stehen; die nächste Meldung stellt sie.
+        let mut signal = BESCHAEFTIGT.resolve();
+        if let Ok(mut b) = signal.try_write() {
+            *b = n;
+        }
+    }
+}
+
+impl Drop for Beschaeftigt {
+    fn drop(&mut self) {
+        let n = LAUFENDE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) - 1;
+        Self::spiegeln(n);
+    }
+}
+
+/// Wie viel Arbeitsspeicher die Ablage höchstens belegt (geschätzt), in Megabyte; Standard
+/// 500, mit `WIRKNETZ_ABLAGE_MB` änderbar (0 schaltet sie aus).
+const ABLAGE_MB: usize = 500;
+
+fn ablage_grenze() -> usize {
+    static GRENZE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *GRENZE.get_or_init(|| {
+        std::env::var("WIRKNETZ_ABLAGE_MB")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .unwrap_or(ABLAGE_MB)
+            .saturating_mul(1024 * 1024)
+    })
+}
+
+/// Ein gemerktes Ergebnis.
+struct Eintrag {
+    /// Rechenart (die Rechenfunktion).
+    art: usize,
+    /// Wann zuletzt benutzt (größer = jünger).
+    zuletzt: u64,
+    /// Geschätzte Größe in Bytes.
+    bytes: usize,
+    /// `(K, T)`.
+    daten: Box<dyn std::any::Any>,
+}
+
+#[derive(Default)]
+struct Speicher {
+    eintraege: Vec<Eintrag>,
+    tick: u64,
+    summe: usize,
+}
+
+thread_local! {
+    /// Fertige Ergebnisse aller Rechenarten, begrenzt nach geschätzter Größe: Ist die Grenze
+    /// überschritten, fliegt das am längsten unbenutzte raus. Hin- und herspringen zwischen
+    /// Ständen rechnet so nicht jedes Mal neu.
+    static ABLAGE: std::cell::RefCell<Speicher> = std::cell::RefCell::new(Speicher::default());
+}
+
+/// Zählt Bytes, schreibt nichts.
+struct Zaehler(usize);
+
+impl std::io::Write for Zaehler {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0 += b.len();
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Grobe Größe eines Ergebnisses im Speicher: die Länge seiner JSON-Darstellung (eher zu
+/// groß als zu klein) plus ein Aufschlag für den Schlüssel.
+fn schaetze<T: serde::Serialize>(t: &T) -> usize {
+    let mut z = Zaehler(0);
+    let _ = serde_json::to_writer(&mut z, t);
+    z.0 + 1024
+}
+
+/// Das gemerkte Ergebnis für `k`, das dabei als jüngst benutzt gilt.
+fn nachschlagen<K: PartialEq + 'static, T: Clone + 'static>(
+    arbeit: fn(K) -> T,
+    k: &K,
+) -> Option<T> {
+    ABLAGE.with(|a| {
+        let mut a = a.borrow_mut();
+        let art = arbeit as usize;
+        let tick = a.tick + 1;
+        let e = a.eintraege.iter_mut().find(|e| {
+            e.art == art
+                && e.daten
+                    .downcast_ref::<(K, T)>()
+                    .is_some_and(|(k2, _)| k2 == k)
+        })?;
+        e.zuletzt = tick;
+        let t = e.daten.downcast_ref::<(K, T)>()?.1.clone();
+        a.tick = tick;
+        Some(t)
+    })
+}
+
+/// Merkt das Ergebnis für `k`; die am längsten unbenutzten fliegen raus, bis es in die
+/// Speichergrenze passt.
+fn ablegen<K: PartialEq + 'static, T: 'static>(arbeit: fn(K) -> T, k: K, t: T, bytes: usize) {
+    let grenze = ablage_grenze();
+    if bytes > grenze {
+        return;
+    }
+    ABLAGE.with(|a| {
+        let mut a = a.borrow_mut();
+        let a = &mut *a;
+        let art = arbeit as usize;
+        a.eintraege.retain(|e| {
+            let gleich = e.art == art
+                && e.daten
+                    .downcast_ref::<(K, T)>()
+                    .is_some_and(|(k2, _)| *k2 == k);
+            if gleich {
+                a.summe -= e.bytes;
+            }
+            !gleich
+        });
+        while a.summe + bytes > grenze {
+            let Some((i, _)) = a
+                .eintraege
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, e)| e.zuletzt)
+            else {
+                break;
+            };
+            a.summe -= a.eintraege.remove(i).bytes;
+        }
+        a.tick += 1;
+        a.summe += bytes;
+        a.eintraege.push(Eintrag {
+            art,
+            zuletzt: a.tick,
+            bytes,
+            daten: Box::new((k, t)),
+        });
+    });
+}
+
+/// Die Anzeige „rechnet“ in der Kopfleiste: ein laufender Streifen, der erst nach einer
+/// Weile erscheint (kurze Rechnungen flackern nicht).
+#[component]
+pub fn Rechenanzeige() -> Element {
+    if BESCHAEFTIGT() == 0 {
+        return rsx! {};
+    }
+    rsx! {
+        div {
+            class: "rechenanzeige",
+            title: t!("Das Modell wird gerechnet …", "The model is being solved …"),
+            span { class: "rechenstreifen" }
+            span { class: "rechentext", {t!("rechnet …", "solving …")} }
+        }
+    }
+}
+
 /// Die Folge der Anfragen einer Art: zählt, welche die neueste ist.
 #[derive(Debug, Clone, Default)]
 pub struct Folge(Rc<Cell<u64>>);
@@ -84,7 +262,9 @@ where
         let marke = folge.neu();
         let folge = folge.clone();
         spawn(async move {
+            let wachter = Beschaeftigt::neu();
             let antwort = im_hintergrund(move || arbeit(k)).await;
+            drop(wachter);
             if folge.ist_neueste(marke) {
                 ergebnis.set(antwort.map_or(Abfrage::Ausgefallen, Abfrage::Da));
             }
@@ -170,7 +350,8 @@ impl<T> Rechnung<T> {
 /// Wie [`use_abfrage`], aber für teure Rechnungen, die schnell hintereinander angefragt
 /// werden (Tippen, Ziehen), und mit dem Ergebnis in `ziel` (Signale, die länger leben
 /// dürfen als das Bauteil): Je Rechnung läuft höchstens ein Arbeitsfaden, dazu wartet die
-/// neueste Anfrage ([`Schlange`]). Jedes fertige Ergebnis wird gezeigt (beim Ziehen läuft
+/// neueste Anfrage ([`Schlange`]). Die letzten Ergebnisse bleiben gemerkt (LRU nach
+/// Speicher, [`ABLAGE_MB`]): Kehrt der Schlüssel wieder, kommt die Antwort sofort. Jedes fertige Ergebnis wird gezeigt (beim Ziehen läuft
 /// die Antwort mit); das letzte gehört zur neuesten Anfrage.
 pub fn use_rechnung_in<K, T>(
     schluessel: impl FnMut() -> K + 'static,
@@ -178,7 +359,48 @@ pub fn use_rechnung_in<K, T>(
     ziel: Rechnung<T>,
 ) where
     K: PartialEq + Clone + Send + 'static,
-    T: Send + 'static,
+    T: Clone + serde::Serialize + Send + 'static,
+{
+    use_rechnung_in_wenn(schluessel, arbeit, ziel, |_, _| true);
+}
+
+/// Wie [`use_rechnung_in`] für Ergebnisse, die sich nicht serialisieren lassen (also nicht
+/// abgelegt werden): Die Rechnung kommt immer frisch.
+pub fn use_rechnung_in_frisch<K, T>(
+    schluessel: impl FnMut() -> K + 'static,
+    arbeit: fn(K) -> T,
+    ziel: Rechnung<T>,
+) where
+    K: PartialEq + Clone + Send + 'static,
+    T: Clone + Send + 'static,
+{
+    rechnung_kern(schluessel, arbeit, ziel, |_, _| true, None);
+}
+
+/// Wie [`use_rechnung_in`], aber `vollstaendig(schluessel, ergebnis)` entscheidet, ob ein
+/// Ergebnis in die Ablage darf: Abgebrochene Teilergebnisse gehören nicht hinein, sonst käme
+/// bei gleichem Schlüssel wieder das Bruchstück statt einer neuen Rechnung.
+pub fn use_rechnung_in_wenn<K, T>(
+    schluessel: impl FnMut() -> K + 'static,
+    arbeit: fn(K) -> T,
+    ziel: Rechnung<T>,
+    vollstaendig: fn(&K, &T) -> bool,
+) where
+    K: PartialEq + Clone + Send + 'static,
+    T: Clone + serde::Serialize + Send + 'static,
+{
+    rechnung_kern(schluessel, arbeit, ziel, vollstaendig, Some(schaetze::<T>));
+}
+
+fn rechnung_kern<K, T>(
+    schluessel: impl FnMut() -> K + 'static,
+    arbeit: fn(K) -> T,
+    ziel: Rechnung<T>,
+    vollstaendig: fn(&K, &T) -> bool,
+    groesse: Option<fn(&T) -> usize>,
+) where
+    K: PartialEq + Clone + Send + 'static,
+    T: Clone + Send + 'static,
 {
     let schluessel = use_memo(schluessel);
     let Rechnung {
@@ -198,7 +420,20 @@ pub fn use_rechnung_in<K, T>(
         spawn(async move {
             let mut k = k;
             loop {
-                let antwort = im_hintergrund(move || arbeit(k)).await;
+                let antwort = if let Some(t) = groesse.and_then(|_| nachschlagen(arbeit, &k)) {
+                    Some(t)
+                } else {
+                    let wachter = Beschaeftigt::neu();
+                    let k2 = k.clone();
+                    let neu = im_hintergrund(move || arbeit(k2)).await;
+                    drop(wachter);
+                    if let (Some(t), Some(groesse)) = (&neu, groesse)
+                        && vollstaendig(&k, t)
+                    {
+                        ablegen(arbeit, k, t.clone(), groesse(t));
+                    }
+                    neu
+                };
                 ergebnis.set(antwort.map_or(Abfrage::Ausgefallen, Abfrage::Da));
                 match schlange.fertig() {
                     Some(naechste) => k = naechste,
@@ -222,6 +457,32 @@ mod tests {
         let b = f.neu();
         assert!(!f.ist_neueste(a));
         assert!(f.ist_neueste(b));
+    }
+
+    #[test]
+    fn ablage_wirft_das_aelteste_raus() {
+        fn rechne(k: u32) -> String {
+            k.to_string()
+        }
+        ablegen(rechne, 0, rechne(0), 10);
+        ablegen(rechne, 1, rechne(1), 10);
+        assert_eq!(nachschlagen(rechne, &0).as_deref(), Some("0"));
+        // Das älteste (1) wegnehmen, wie es bei Speichermangel geschähe.
+        ABLAGE.with(|a| {
+            let mut a = a.borrow_mut();
+            let Some((i, _)) = a
+                .eintraege
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, e)| e.zuletzt)
+            else {
+                return;
+            };
+            let weg = a.eintraege.remove(i);
+            a.summe -= weg.bytes;
+        });
+        assert_eq!(nachschlagen(rechne, &1), None);
+        assert_eq!(nachschlagen(rechne, &0).as_deref(), Some("0"));
     }
 
     #[test]
