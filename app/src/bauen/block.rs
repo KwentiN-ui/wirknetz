@@ -560,6 +560,7 @@ pub fn Blocktext(
             }
         });
     });
+    let karte_feld = karte.clone();
     let uebernehmen = {
         let name = name.clone();
         move || {
@@ -627,15 +628,32 @@ pub fn Blocktext(
                 if veraltet() {
                     p { class: "rest", {t!("Das Bild ist älter als die Datei; das Element nach dem Speichern neu wählen.", "The picture is older than the file; pick the element again after saving.")} }
                 }
-                Eingabefeld { wert: text, art: Feldart::Mehrzeilig(7), class: "mono",
-                    oneingabe: move |_| angefasst.set(true),
-                    onkeydown: move |e: KeyboardEvent| {
+                {
+                    let onkeydown = move |e: KeyboardEvent| {
                         let m = e.modifiers();
                         if e.key() == Key::Enter && (m.ctrl() || m.meta()) {
                             e.prevent_default();
                             u2();
                         }
-                    },
+                    };
+                    let oneingabe = move |_: String| angefasst.set(true);
+                    if auswahl {
+                        rsx! {
+                            Eingabefeld { wert: text, art: Feldart::Mehrzeilig(7), class: "mono",
+                                oneingabe, onkeydown }
+                        }
+                    } else {
+                        // Wie ein Formelfeld: Größen, Funktionen und Skizzenglieder vorschlagen.
+                        let stelle = Formelstelle {
+                            datei: karte_feld.datei(),
+                            ebene: karte_feld.ebene(),
+                            block: Some(name.clone()),
+                        };
+                        rsx! {
+                            Formelfeld { wert: text, stelle, los: move |()| {}, zeilen: 7, ganz: true,
+                                oneingabe, onkeydown }
+                        }
+                    }
                 }
                 div { class: "blocktext-fuss",
                     span { class: "rest",

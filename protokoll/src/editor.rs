@@ -32,10 +32,14 @@ pub struct FormelOrt {
     /// Doppelpunkt seiner Kopfzeile. Ohne Block (oder wenn es ihn dort nicht gibt) ist das
     /// Feld ein neuer Block `Name: Formel` am Ende der Ebene.
     pub block: Option<String>,
-    /// Die Zeile des Felds, in der die Schreibmarke steht.
+    /// Der Text des Felds (bei mehrzeiligen Feldern alle Zeilen).
     pub text: String,
-    /// Spalte der Schreibmarke in `text`, ab 1, in Zeichen.
+    /// Zeile der Schreibmarke in `text`, ab 1.
+    pub zeile: usize,
+    /// Spalte der Schreibmarke in dieser Zeile, ab 1, in Zeichen.
     pub spalte: usize,
+    /// `text` ist der ganze Block samt Kopfzeile (`block Name: …`) und ersetzt ihn.
+    pub ganz: bool,
 }
 
 /// Ein Vorschlag zum Vervollständigen.
@@ -50,6 +54,11 @@ pub struct Editorvorschlag {
     /// Eine Funktion: Der Editor setzt die Klammern mit ein, die Marke dazwischen.
     #[serde(default)]
     pub klammer: bool,
+    /// So viele Zeichen vor dem angefangenen Wort ersetzt der Vorschlag mit (der Pfad
+    /// samt Punkt: `Skizze.` wird zu `top(Skizze, )`); die Marke steht dann vor der
+    /// letzten Klammer. 0: nur das Wort.
+    #[serde(default)]
+    pub davor: usize,
 }
 
 /// Die Vorschläge an einem Ort.

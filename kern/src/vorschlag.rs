@@ -144,6 +144,9 @@ pub struct Vorschlag {
     /// Für Größen, Auswahlen, Kataloge und Teile: wo sie festgelegt sind (die Ebene der
     /// Datei oder ein Baustein, auch einer genutzten Datei).
     pub herkunft: Option<Sichtbereich>,
+    /// So viele Zeichen vor dem angefangenen Wort ersetzt der Vorschlag mit (der Pfad samt
+    /// Punkt): `Skizze.` wird zum Aufruf `top(Skizze, )`. 0: nur das Wort.
+    pub davor: usize,
 }
 
 impl Vorschlag {
@@ -155,6 +158,7 @@ impl Vorschlag {
             einheit: None,
             baustein: None,
             herkunft: None,
+            davor: 0,
         }
     }
 }
@@ -663,7 +667,13 @@ impl Verzeichnis {
             }
             _ => return None,
         };
-        let gesucht = gefaltet(werkzeug.trim());
+        self.punkte_der_skizze(bereich, werkzeug)
+    }
+
+    /// Die Punkte der Skizze `name`, wie sie in ihren `point`-Zeilen stehen; `None`, wenn es
+    /// im Sichtbereich keine Skizze dieses Namens gibt.
+    fn punkte_der_skizze(&self, bereich: usize, name: &str) -> Option<Vec<Vorschlag>> {
+        let gesucht = gefaltet(name.trim());
         let (eintrag, _) = self
             .werkzeuge(bereich)
             .into_iter()
@@ -685,6 +695,69 @@ impl Verzeichnis {
             }
         }
         Some(punkte)
+    }
+
+    /// Hinter `Skizze.` die Punkte der Skizze und die Funktionen, die sie nehmen (angenommen
+    /// als Aufruf `f(Skizze, …)`); hinter `Skizze.P.` die Koordinaten `x` und `y`. `None`,
+    /// wenn `pfad` nicht in eine Skizze führt.
+    fn skizzenglieder(&self, bereich: usize, pfad: &str) -> Option<Vec<Vorschlag>> {
+        let glieder: Vec<&str> = pfad.split('.').collect();
+        let punkte = self.punkte_der_skizze(bereich, glieder.first()?)?;
+        match glieder.as_slice() {
+            [skizze] => {
+                let mut liste = punkte;
+                let davor = skizze.chars().count() + 1;
+                for f in Self::skizzenfunktionen() {
+                    let zwei = Signaturhilfe::neu(f, 0)
+                        .and_then(|h| h.formen.first().map(|f| f.argumente.len()))
+                        .is_some_and(|n| n > 1);
+                    let text = format!("{f}({skizze}{})", if zwei { ", " } else { "" });
+                    let mut v = Vorschlag::wort(Vorschlagsart::Funktion, f);
+                    v.text = text;
+                    v.davor = davor;
+                    liste.push(v);
+                }
+                Some(liste)
+            }
+            [_, punkt] => {
+                let da = punkte
+                    .iter()
+                    .any(|p| gefaltet(&p.text) == gefaltet(punkt.trim()));
+                da.then(|| {
+                    [
+                        ("x", "x-Koordinate", "x coordinate"),
+                        ("y", "y-Koordinate", "y coordinate"),
+                    ]
+                    .into_iter()
+                    .map(|(n, de, en)| Vorschlag {
+                        beschreibung: Some(t!(de, en).to_owned()),
+                        ..Vorschlag::wort(Vorschlagsart::Groesse, n)
+                    })
+                    .collect()
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Die Funktionen, die eine Skizze als erstes Argument nehmen.
+    fn skizzenfunktionen() -> Vec<&'static str> {
+        let mut namen: Vec<&str> = Vec::new();
+        for f in Werkzeugart::Skizze
+            .ergebnisse()
+            .iter()
+            .chain(abstand_von(Werkzeugart::Skizze))
+            .copied()
+            .chain(
+                crate::werkzeug::abtasten::Abtastart::ALLE
+                    .map(crate::werkzeug::abtasten::Abtastart::name),
+            )
+        {
+            if !namen.contains(&f) {
+                namen.push(f);
+            }
+        }
+        namen
     }
 
     /// Die Einheiten aller Größen, die häufigste zuerst, bei Gleichstand die frühere.
@@ -1233,6 +1306,10 @@ impl Verzeichnis {
             if pfad.is_none()
                 && let Some(liste) = self.bezugspunkte(bereich, davor)
             {
+                return mit(liste);
+            }
+            // Hinter `Skizze.`: ihre Punkte und Funktionen, hinter `Skizze.P.` x und y.
+            if let Some(liste) = pfad.and_then(|p| self.skizzenglieder(bereich, p)) {
                 return mit(liste);
             }
             // In `area(…)`, `distance(…)`: die Werkzeuge, die die Funktion liefern.

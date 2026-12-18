@@ -83,7 +83,8 @@ impl Bestand {
                 .map(|x| {
                     let info = match (&x.beschreibung, &x.einheit, &x.baustein) {
                         _ if x.art == Vorschlagsart::Funktion => {
-                            funktionstext(&x.text).unwrap_or_default()
+                            funktionstext(x.text.split('(').next().unwrap_or_default())
+                                .unwrap_or_default()
                         }
                         _ if x.art == Vorschlagsart::Werkzeug => {
                             t!("Werkzeug im Modell", "tool in the model").to_owned()
@@ -107,7 +108,8 @@ impl Bestand {
                         (None, None, None) => String::new(),
                     };
                     Editorvorschlag {
-                        klammer: x.art == Vorschlagsart::Funktion,
+                        klammer: x.art == Vorschlagsart::Funktion && x.davor == 0,
+                        davor: x.davor,
                         text: x.text,
                         art: vorschlagsart(x.art).to_owned(),
                         info,
@@ -126,11 +128,16 @@ impl Bestand {
         let Some((text, zeile, kopf)) = self.formel_im_text(ort) else {
             return Editorvorschlaege::default();
         };
-        let vorne = kopf.chars().count();
+        // Der Kopf steht nur vor der ersten Zeile des Felds.
+        let vorne = if ort.zeile <= 1 {
+            kopf.chars().count()
+        } else {
+            0
+        };
         let mut v = self.editor_vorschlaege(&EditorOrt {
             datei: ort.datei.clone(),
             text,
-            zeile,
+            zeile: zeile + ort.zeile.max(1) - 1,
             spalte: vorne + ort.spalte.max(1),
         });
         v.spalte = v.spalte.saturating_sub(vorne).max(1);
@@ -140,8 +147,10 @@ impl Bestand {
     /// Der Text der Datei mit dem Feld an seinem Platz, die Zeile des Felds (ab 1) und der
     /// Text vor dem Feld in dieser Zeile.
     fn formel_im_text(&self, ort: &FormelOrt) -> Option<(String, usize, String)> {
-        // Nur die Zeile der Schreibmarke; ein Zeilenende im Feld zählt nicht.
-        let feld = ort.text.lines().next().unwrap_or_default();
+        let feld = ort.text.trim_end_matches(['\n', '\r']);
+        // Zeilenenden des Felds wie die der Datei.
+        let feld = feld.replace("\r\n", "\n");
+        let feld = feld.as_str();
         let texte = self.texte();
         let text = texte.get(&ort.datei).copied()?;
         let wurzel = Ordnerquelle {
@@ -171,8 +180,17 @@ impl Bestand {
         let block = ort.block.as_deref().and_then(|b| {
             let p = q.finde(Elementart::Block, b, ebene)?;
             let z = einzug(q.stueck(p)?.text());
-            Some((p.nummer(), format!("{z}block {}: ", b.trim())))
+            // Das Feld ist der ganze Block: Kopfzeile steht schon im Feld.
+            let kopf = if ort.ganz {
+                String::new()
+            } else {
+                format!("{z}block {}: ", b.trim())
+            };
+            Some((p.nummer(), kopf))
         });
+        if ort.ganz && block.is_none() {
+            return None;
+        }
         // Ersetzt das Stück `von..bis` durch die Zeile des Felds.
         let (von, bis, kopf) = if let Some((i, kopf)) = block {
             (i, i + 1, kopf)
@@ -213,7 +231,7 @@ impl Bestand {
         }
         let zeile = neu.matches('\n').count() + 1;
         neu.push_str(&kopf);
-        neu.push_str(feld);
+        neu.push_str(&feld.replace('\n', nl));
         neu.push_str(nl);
         for s in stuecke.iter().skip(bis) {
             neu.push_str(s.text());

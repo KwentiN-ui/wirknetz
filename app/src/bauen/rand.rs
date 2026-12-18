@@ -14,7 +14,6 @@ use protokoll::{Befehl, BlockInfo, Blockstufe, GroesseInfo, Groessenangaben, Lau
 use super::eigenschaften::{Karte, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
 use crate::auswahl::{Auswahl, Gewaehlt};
-use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
 
 /// So hohe Ableitungen bietet die neue Zeile an.
@@ -550,9 +549,11 @@ fn NeueRandbedingung(
                     option { value: "andere", selected: stellenwahl() == Stellenwahl::Andere, {t!("Stelle …", "point …")} }
                 }
                 if stellenwahl() == Stellenwahl::Andere {
-                    Eingabefeld { wert: andere, class: "mono kurz", groesse: 6, fokus: true,
-                        platzhalter: t!("z. B. L/2", "e.g. L/2"),
-                        titel: t!("Die Stelle als Formel in der Einheit der Laufgröße", "The point as a formula in the unit of the domain"),
+                    span { title: t!("Die Stelle als Formel in der Einheit der Laufgröße", "The point as a formula in the unit of the domain"),
+                        Formelfeld { wert: andere, fokus: true,
+                            stelle: Formelstelle { datei: karte.datei(), ebene: karte.ebene(), block: Some(String::new()) },
+                            los: move |()| {},
+                            platzhalter: t!("z. B. L/2", "e.g. L/2").to_owned() }
                     }
                 }
                 span { class: "mono", ") =" }
