@@ -29,6 +29,103 @@ pub async fn im_hintergrund<T: Send + 'static>(
     empfangen.await.ok()
 }
 
+/// Wie viele Rechnungen gerade auf Arbeitsfäden laufen (Wahrheit; das Signal spiegelt es).
+static LAUFENDE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Wie viele Rechnungen gerade laufen, für die Anzeige in der Kopfleiste ([`Rechenanzeige`]).
+pub static BESCHAEFTIGT: GlobalSignal<usize> = Signal::global(|| 0);
+
+/// Meldet eine laufende Rechnung, solange der Wächter lebt. Fällt er weg (auch wenn die
+/// Ansicht die Rechnung fallen lässt), ist sie abgemeldet.
+struct Beschaeftigt;
+
+impl Beschaeftigt {
+    fn neu() -> Self {
+        let n = LAUFENDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        Self::spiegeln(n);
+        Self
+    }
+
+    fn spiegeln(n: usize) {
+        // Außerhalb der Laufzeit (Abbau) bleibt die Anzeige stehen; die nächste Meldung stellt sie.
+        let mut signal = BESCHAEFTIGT.resolve();
+        if let Ok(mut b) = signal.try_write() {
+            *b = n;
+        }
+    }
+}
+
+impl Drop for Beschaeftigt {
+    fn drop(&mut self) {
+        let n = LAUFENDE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) - 1;
+        Self::spiegeln(n);
+    }
+}
+
+/// Wie viele Ergebnisse je Rechenart gemerkt bleiben (die jüngst benutzten).
+const ABLAGE_GROESSE: usize = 8;
+
+type Ablage = std::collections::HashMap<usize, Box<dyn std::any::Any>>;
+
+thread_local! {
+    /// Fertige Ergebnisse je Rechenart (Schlüssel: die Rechenfunktion), jüngst benutzte
+    /// hinten. Hin- und herspringen zwischen Ständen rechnet so nicht jedes Mal neu.
+    static ABLAGE: std::cell::RefCell<Ablage> = std::cell::RefCell::new(Ablage::new());
+}
+
+/// Das gemerkte Ergebnis für `k`, das dabei als jüngst benutzt gilt.
+fn nachschlagen<K: PartialEq + 'static, T: Clone + 'static>(
+    arbeit: fn(K) -> T,
+    k: &K,
+) -> Option<T> {
+    ABLAGE.with(|a| {
+        let mut a = a.borrow_mut();
+        let liste = a
+            .get_mut(&(arbeit as usize))?
+            .downcast_mut::<Vec<(K, T)>>()?;
+        let i = liste.iter().position(|(k2, _)| k2 == k)?;
+        let eintrag = liste.remove(i);
+        let t = eintrag.1.clone();
+        liste.push(eintrag);
+        Some(t)
+    })
+}
+
+/// Merkt das Ergebnis für `k`; das am längsten unbenutzte fliegt raus.
+fn ablegen<K: PartialEq + 'static, T: 'static>(arbeit: fn(K) -> T, k: K, t: T) {
+    ABLAGE.with(|a| {
+        let mut a = a.borrow_mut();
+        let eintrag = a
+            .entry(arbeit as usize)
+            .or_insert_with(|| Box::new(Vec::<(K, T)>::new()));
+        let Some(liste) = eintrag.downcast_mut::<Vec<(K, T)>>() else {
+            return;
+        };
+        liste.retain(|(k2, _)| *k2 != k);
+        if liste.len() >= ABLAGE_GROESSE {
+            liste.remove(0);
+        }
+        liste.push((k, t));
+    });
+}
+
+/// Die Anzeige „rechnet“ in der Kopfleiste: ein laufender Streifen, der erst nach einer
+/// Weile erscheint (kurze Rechnungen flackern nicht).
+#[component]
+pub fn Rechenanzeige() -> Element {
+    if BESCHAEFTIGT() == 0 {
+        return rsx! {};
+    }
+    rsx! {
+        div {
+            class: "rechenanzeige",
+            title: t!("Das Modell wird gerechnet …", "The model is being solved …"),
+            span { class: "rechenstreifen" }
+            span { class: "rechentext", {t!("rechnet …", "solving …")} }
+        }
+    }
+}
+
 /// Die Folge der Anfragen einer Art: zählt, welche die neueste ist.
 #[derive(Debug, Clone, Default)]
 pub struct Folge(Rc<Cell<u64>>);
@@ -84,7 +181,9 @@ where
         let marke = folge.neu();
         let folge = folge.clone();
         spawn(async move {
+            let wachter = Beschaeftigt::neu();
             let antwort = im_hintergrund(move || arbeit(k)).await;
+            drop(wachter);
             if folge.ist_neueste(marke) {
                 ergebnis.set(antwort.map_or(Abfrage::Ausgefallen, Abfrage::Da));
             }
@@ -170,7 +269,8 @@ impl<T> Rechnung<T> {
 /// Wie [`use_abfrage`], aber für teure Rechnungen, die schnell hintereinander angefragt
 /// werden (Tippen, Ziehen), und mit dem Ergebnis in `ziel` (Signale, die länger leben
 /// dürfen als das Bauteil): Je Rechnung läuft höchstens ein Arbeitsfaden, dazu wartet die
-/// neueste Anfrage ([`Schlange`]). Jedes fertige Ergebnis wird gezeigt (beim Ziehen läuft
+/// neueste Anfrage ([`Schlange`]). Die letzten Ergebnisse bleiben gemerkt (LRU je
+/// Rechenart, [`ABLAGE_GROESSE`]): Kehrt der Schlüssel wieder, kommt die Antwort sofort. Jedes fertige Ergebnis wird gezeigt (beim Ziehen läuft
 /// die Antwort mit); das letzte gehört zur neuesten Anfrage.
 pub fn use_rechnung_in<K, T>(
     schluessel: impl FnMut() -> K + 'static,
@@ -178,7 +278,7 @@ pub fn use_rechnung_in<K, T>(
     ziel: Rechnung<T>,
 ) where
     K: PartialEq + Clone + Send + 'static,
-    T: Send + 'static,
+    T: Clone + Send + 'static,
 {
     let schluessel = use_memo(schluessel);
     let Rechnung {
@@ -198,7 +298,18 @@ pub fn use_rechnung_in<K, T>(
         spawn(async move {
             let mut k = k;
             loop {
-                let antwort = im_hintergrund(move || arbeit(k)).await;
+                let antwort = if let Some(t) = nachschlagen(arbeit, &k) {
+                    Some(t)
+                } else {
+                    let wachter = Beschaeftigt::neu();
+                    let k2 = k.clone();
+                    let neu = im_hintergrund(move || arbeit(k2)).await;
+                    drop(wachter);
+                    if let Some(t) = &neu {
+                        ablegen(arbeit, k, t.clone());
+                    }
+                    neu
+                };
                 ergebnis.set(antwort.map_or(Abfrage::Ausgefallen, Abfrage::Da));
                 match schlange.fertig() {
                     Some(naechste) => k = naechste,
@@ -222,6 +333,22 @@ mod tests {
         let b = f.neu();
         assert!(!f.ist_neueste(a));
         assert!(f.ist_neueste(b));
+    }
+
+    #[test]
+    fn ablage_ist_lru() {
+        fn rechne(k: u32) -> String {
+            k.to_string()
+        }
+        for k in 0..8_u32 {
+            ablegen(rechne, k, rechne(k));
+        }
+        // 0 benutzen, dann kommt 1 als ältestes raus.
+        assert_eq!(nachschlagen(rechne, &0).as_deref(), Some("0"));
+        ablegen(rechne, 100, rechne(100));
+        assert_eq!(nachschlagen(rechne, &1), None);
+        assert_eq!(nachschlagen(rechne, &0).as_deref(), Some("0"));
+        assert_eq!(nachschlagen(rechne, &100).as_deref(), Some("100"));
     }
 
     #[test]

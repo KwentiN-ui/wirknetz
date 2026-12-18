@@ -370,6 +370,7 @@ fn Kopfleiste(dateien_auf: Signal<bool>, finder_auf: Signal<bool>) -> Element {
                 }
             }
             span { class: "kopf-rest" }
+            crate::arbeit::Rechenanzeige {}
             if offen.is_some() {
                 crate::finder::FinderKnopf { offen: finder_auf }
             }
