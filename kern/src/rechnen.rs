@@ -2149,6 +2149,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// [`RechenFehler::Singulaer`], wenn die Exponenten am gelösten Ort nicht bestimmbar sind;
     /// sonst [`RechenFehler`] für Formeln, die sich nicht übersetzen lassen.
     pub fn loese(self) -> Result<Loesung<'f, 'm>, RechenFehler> {
+        crate::abbruch::pruefe();
         // Scheitert die Rechnung, sagt die Meldung, wenn eine Laufgröße über die Skizze
         // hinausreicht, die `top`/`bottom` über ihr abtasten (dort gibt es keinen Wert).
         let grund = self.abtastung_ueber_die_skizze_hinaus();
