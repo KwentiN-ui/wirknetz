@@ -210,6 +210,56 @@ pub(crate) fn punkte(
     }
 }
 
+/// Die Anmerkungen an Punkten: der Text steht auf der Seite des Punkts, die der Anker nennt.
+pub(crate) fn anmerkungen(b: &Skizzenbild, s: &[Schirmpunkt]) -> Element {
+    let liste = b.anmerkungen.iter().enumerate().filter_map(|(i, a)| {
+        let q = *s.get(a.punkt)?;
+        let (x, y, aus, basis) = anmerkungsstelle(q, &a.anker);
+        Some((i, x, y, aus, basis, a.text.clone()))
+    });
+    rsx! {
+        for (i, x, y, aus, basis, text) in liste {
+            text {
+                key: "{i}",
+                class: "skizze-anmerkung",
+                x,
+                y,
+                text_anchor: aus,
+                dominant_baseline: basis,
+                "{text}"
+            }
+        }
+    }
+}
+
+/// Abstand zwischen Punkt und Anmerkung in Bildpunkten.
+const ANMERKUNGSABSTAND: f64 = 8.0;
+
+/// Wo der Text einer Anmerkung steht: `x`, `y`, `text-anchor` und `dominant-baseline`.
+/// Der Anker nennt die Seite des Punkts (`ne` = rechts oberhalb, `center` = auf dem Punkt).
+#[must_use]
+pub fn anmerkungsstelle(q: Schirmpunkt, anker: &str) -> (f64, f64, &'static str, &'static str) {
+    let d = ANMERKUNGSABSTAND;
+    let kompass = if anker == "center" { "" } else { anker };
+    let (rechts, links) = (kompass.contains('e'), kompass.contains('w'));
+    let (oben, unten) = (kompass.contains('n'), kompass.contains('s'));
+    let (x, aus) = if rechts {
+        (q.x + d, "start")
+    } else if links {
+        (q.x - d, "end")
+    } else {
+        (q.x, "middle")
+    };
+    let (y, basis) = if oben {
+        (q.y - d, "text-after-edge")
+    } else if unten {
+        (q.y + d, "text-before-edge")
+    } else {
+        (q.y, "central")
+    };
+    (x, y, aus, basis)
+}
+
 /// Schwerpunkt als Kreuz, Hauptachsen als Linien.
 pub(crate) fn schwerpunkt(b: &Skizzenbild, l: &[Skizzenlage], k: Kamera) -> Element {
     let Some(c) = b.schwerpunkt else {
@@ -797,5 +847,25 @@ fn winkelbogen(
             line { class: "skizze-lineal", x1: jx, y1: jy, x2: ex, y2: ey }
         }
         text { class: "skizze-lineal-text", x: c.x + r + 6.0, y: c.y - 6.0, "{beschriftung}" }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anker_nennt_die_seite_des_punkts() {
+        let q = Schirmpunkt { x: 100.0, y: 50.0 };
+        let (x, y, aus, _) = anmerkungsstelle(q, "ne");
+        assert!(x > 100.0 && y < 50.0 && aus == "start");
+        let (x, y, aus, _) = anmerkungsstelle(q, "sw");
+        assert!(x < 100.0 && y > 50.0 && aus == "end");
+        let (x, y, aus, _) = anmerkungsstelle(q, "center");
+        assert!((x - 100.0).abs() < 1e-9 && (y - 50.0).abs() < 1e-9 && aus == "middle");
+        let (x, _, aus, _) = anmerkungsstelle(q, "n");
+        assert!((x - 100.0).abs() < 1e-9 && aus == "middle");
+        let (x, y, ..) = anmerkungsstelle(q, "se");
+        assert!(x > 100.0 && y > 50.0);
     }
 }

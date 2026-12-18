@@ -58,7 +58,9 @@ pub use ziehen::{Gezogen, Skizzenzug};
 pub use bedingung::{Bedingung, Bedingungsart, Bedingungsfehler, Bezug};
 pub use flaeche::{Klappung, Kontur, Konturfehler, OffeneKette};
 pub use freiheit::Werkzeugfreiheit;
-pub use skizze::{Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, Skizzenpunkt};
+pub use skizze::{
+    Anker, Anmerkung, Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, Skizzenpunkt,
+};
 pub use weg::Wegstelle;
 
 /// Die Werkzeuge, die es gibt: die geschlossene Liste. Jedes hat ein Schlüsselwort, mit dem

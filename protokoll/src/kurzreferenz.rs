@@ -256,6 +256,14 @@ pub const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "    construction line A C",
             },
             Eintrag {
+                titel: zwei!("Anmerkung", "Note"),
+                satz: zwei!(
+                    "note P \"Text\" ne: Text am Punkt P; der Anker (n, ne, e, se, s, sw, w, nw, center) nennt die Seite des Punkts.",
+                    "note P \"text\" ne: text at point P; the anchor (n, ne, e, se, s, sw, w, nw, center) names the side of the point."
+                ),
+                text: "    note A \"Festlager\" sw",
+            },
+            Eintrag {
                 titel: zwei!("Lagebedingungen", "Geometric constraints"),
                 satz: zwei!(
                     "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; midpoint P, A B; fix P = x, y.",

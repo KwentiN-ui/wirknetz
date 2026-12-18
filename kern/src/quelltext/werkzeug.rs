@@ -57,7 +57,7 @@ fn gruppe(wort: &str) -> u8 {
     match wort {
         "point" => 0,
         "line" | "arc" | "circle" | "construction" => 1,
-        "path" => 2,
+        "path" | "note" => 2,
         _ => 3,
     }
 }

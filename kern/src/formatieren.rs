@@ -747,6 +747,28 @@ fn woerter(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Wie [`woerter`], aber Text in Anführungszeichen bleibt zeichengenau (`note P "a  b" ne`).
+fn woerter_mit_text(text: &str) -> String {
+    let mut aus = String::new();
+    for (i, teil) in text.split('"').enumerate() {
+        if i % 2 == 1 {
+            aus.push('"');
+            aus.push_str(teil);
+            aus.push('"');
+        } else {
+            let w = woerter(teil);
+            if teil.starts_with(char::is_whitespace) && !aus.is_empty() {
+                aus.push(' ');
+            }
+            aus.push_str(&w);
+            if teil.ends_with(char::is_whitespace) && !w.is_empty() {
+                aus.push(' ');
+            }
+        }
+    }
+    aus.trim().to_owned()
+}
+
 /// Ein Stück, das ein Zeilenname in Anführungszeichen sein kann ([`crate::zeilenname`]):
 /// Der Name bleibt zeichengenau und behält die Anführungszeichen genau dann, wenn er sie
 /// braucht (`"M12"` wird `M12`, `"IPE  200"` bleibt). Alles andere wie [`woerter`].
@@ -1119,7 +1141,7 @@ fn forme_werkzeug<'a>(
         }
         davor_leer = false;
         let tiefe = usize::from(erstes_wort(inhalt).0 != "end");
-        fertig.push(Zeile::ganz(tiefe, woerter(inhalt), kommentar));
+        fertig.push(Zeile::ganz(tiefe, woerter_mit_text(inhalt), kommentar));
     }
     Form::Zeilen(fertig)
 }

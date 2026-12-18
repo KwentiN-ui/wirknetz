@@ -173,11 +173,11 @@ pub use weitere::{
     WeitereLoesungenAnfrage, WeitereLoesungenAntwort,
 };
 pub use werkzeug::{
-    Bestimmtheit, Masswert, Skizzenabtastung, Skizzenachse, Skizzenbedingung, Skizzenbefehl,
-    Skizzenbezug, Skizzenbild, Skizzenelement, Skizzenform, Skizzenkontur, Skizzenpunkt,
-    Skizzenweg, WerkzeugAnfrage, WerkzeugEintrag, Werkzeugart, Werkzeugbefehl, Werkzeugbindung,
-    Werkzeugeigen, Werkzeugergebnis, Werkzeuggriff, Werkzeuginhalt, Werkzeugkopf, Werkzeuglage,
-    Werkzeugmeldung, Werkzeugstand, Wertquelle, ZiehAnfrage, ZiehAntwort,
+    Bestimmtheit, Masswert, Skizzenabtastung, Skizzenachse, Skizzenanmerkung, Skizzenbedingung,
+    Skizzenbefehl, Skizzenbezug, Skizzenbild, Skizzenelement, Skizzenform, Skizzenkontur,
+    Skizzenpunkt, Skizzenweg, WerkzeugAnfrage, WerkzeugEintrag, Werkzeugart, Werkzeugbefehl,
+    Werkzeugbindung, Werkzeugeigen, Werkzeugergebnis, Werkzeuggriff, Werkzeuginhalt, Werkzeugkopf,
+    Werkzeuglage, Werkzeugmeldung, Werkzeugstand, Wertquelle, ZiehAnfrage, ZiehAntwort,
 };
 
 /// Höchstzahl der Einträge einer Liste. Keine Liste, deren Länge mit dem Modell wächst,
