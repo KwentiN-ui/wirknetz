@@ -605,7 +605,13 @@ fn schreibe_werte(f: &mut fmt::Formatter<'_>, werte: &[(String, f64)]) -> fmt::R
     if werte.is_empty() {
         return Ok(());
     }
-    let werte: Vec<String> = werte.iter().map(|(n, w)| format!("{n} = {w}")).collect();
+    let werte: Vec<String> = werte
+        .iter()
+        .map(|(n, w)| {
+            let w = crate::modell::zahl_gekuerzt(*w, 6).unwrap_or_else(|| w.to_string());
+            format!("{n} = {w}")
+        })
+        .collect();
     schreibe!(f, " bei {}", " at {}", werte.join(", "))
 }
 
@@ -1531,13 +1537,24 @@ struct Rest {
     rauschen: f64,
 }
 
+/// Kleinste Skala eines Rests; Werte darunter (Wurzel des kleinsten normalen `f64`, etwa
+/// 1.5e-154) sind für den Rest null.
+const KLEINSTE_SKALA: f64 = 1.491_668_146_240_041_3e-154;
+
 impl Rest {
     /// Rest aus beiden Seiten `l`, `r` und den Beträgen ihrer Summanden `bl`, `br`; mit
     /// `vorzeichen` immer in der Form [`Form::Skaliert`].
     fn aus(l: f64, r: f64, bl: f64, br: f64, vorzeichen: bool) -> Option<Self> {
         let quotient = l / r;
         let groesste = bl.max(br).max(l.abs()).max(r.abs());
-        let skala = if groesste > 0.0 { groesste } else { 1.0 };
+        // Unter KLEINSTE_SKALA gelten beide Seiten als null: Eine so kleine Skala ließe die
+        // Ableitungen `dl / skala` unendlich werden, etwa wenn Newton `y = 0` bis auf
+        // 1e-309 trifft, und die Zeile hieße dann fälschlich „ohne Wert“.
+        let skala = if groesste >= KLEINSTE_SKALA {
+            groesste
+        } else {
+            1.0
+        };
         let differenz = l - r;
         let rest = if !vorzeichen && quotient > 0.0 && quotient.is_finite() {
             Self {

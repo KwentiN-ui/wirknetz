@@ -442,3 +442,64 @@ fn keine_vermutung_wenn_die_grenze_unbekannt_ist() {
         assert!(!e.contains("vermutlich"), "{e}");
     }
 }
+
+/// Eine voll bestimmte Drehskizze, deren Punkt O neben dem fixierten Ursprung gezeichnet
+/// ist: Newton trifft `O.y = 0` bis auf etwa 1e-309, und der Rest durfte daran nicht als
+/// „Formeln ohne Wert“ scheitern (Quentin, 2026-12-18).
+const DREHSKIZZE: &str = "\
+sketch Drehskizze [mm]
+    point O 0, -0.000001
+    point A 0, 19.999999
+    point B 45, 19.999999
+    point C 50, 24.999999
+    point D 68.098333, 24.999999
+    point E 73.098333, 19.999999
+    point F 83.098333, 19.999999
+    point G 83.098333, -0.000002
+    point H 45, 19.999999
+    point I 73.098333, 19.999999
+    point J 59.049166, 24.999999
+    point K 59.049166, 19.999999
+    line O A
+    line A B
+    line B C
+    line C D
+    line D E
+    line E F
+    line F G
+    construction line H I
+    line O G
+    construction line J K
+    fix O = 0[mm], 0[mm]
+    vertical O A
+    horizontal A B
+    horizontal C D
+    horizontal E F
+    vertical F G
+    horizontal G O
+    distance O A = 10[mm]
+    distance A B = 45[mm]
+    distance E F = 10[mm]
+    horizontal H I
+    coincident H B
+    coincident I E
+    midpoint J, C D
+    midpoint K, H I
+    vertical J K
+    distance J K = 5[mm]
+    angle B C, H I = -45[deg]
+    distance C D = 20[mm]
+end
+quantity L_z [mm] = max_x(Drehskizze) \"Ende von Drehskizze\"
+domain z [mm] 0..L_z
+quantity d(z) [mm] = 2*top(Drehskizze, z)
+";
+
+#[test]
+fn fixpunkt_fast_auf_null_loest() {
+    let m = modell(DREHSKIZZE);
+    let los = loese(m, &[], &["d"]);
+    // C liegt 5 mm über B, D 20 mm rechts von C; E spiegelt B um die Mitte von C D (60
+    // mm), F 10 mm dahinter. L_z steht in seiner Einheit mm.
+    assert!((wert(&los, m, "L_z") - 85.0).abs() < 1e-9);
+}
