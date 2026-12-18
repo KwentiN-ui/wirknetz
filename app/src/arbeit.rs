@@ -158,7 +158,7 @@ fn nachschlagen<K: PartialEq + 'static, T: Clone + 'static>(
     k: &K,
 ) -> Option<T> {
     ABLAGE.with(|a| {
-        let mut a = a.borrow_mut();
+        let mut a = a.try_borrow_mut().ok()?;
         let art = arbeit as usize;
         let tick = a.tick + 1;
         let e = a.eintraege.iter_mut().find(|e| {
@@ -182,7 +182,9 @@ fn ablegen<K: PartialEq + 'static, T: 'static>(arbeit: fn(K) -> T, k: K, t: T, b
         return;
     }
     ABLAGE.with(|a| {
-        let mut a = a.borrow_mut();
+        let Ok(mut a) = a.try_borrow_mut() else {
+            return;
+        };
         let a = &mut *a;
         let art = arbeit as usize;
         a.eintraege.retain(|e| {
@@ -286,12 +288,15 @@ where
     let folge = use_hook(Folge::default);
     // Das Flag der laufenden Rechnung: Ein neuer Schlüssel oder das Ende des Bauteils
     // lässt sie aufhören.
-    let flag = use_hook(|| Rc::new(std::cell::RefCell::new(neues_flag())));
+    let flag = use_hook(|| Rc::new(std::cell::Cell::new(Some(neues_flag()))));
     {
         let flag = Rc::clone(&flag);
         use_drop(move || {
-            flag.borrow()
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            let altes = flag.take();
+            if let Some(f) = &altes {
+                f.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            flag.set(altes);
         });
     }
     use_effect(move || {
@@ -299,8 +304,9 @@ where
         let marke = folge.neu();
         let folge = folge.clone();
         let mein_flag = neues_flag();
-        flag.replace(std::sync::Arc::clone(&mein_flag))
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(altes) = flag.replace(Some(std::sync::Arc::clone(&mein_flag))) {
+            altes.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         spawn(async move {
             let wachter = Beschaeftigt::neu();
             let antwort = im_hintergrund_abbrechbar(mein_flag, move || arbeit(k)).await;
@@ -584,7 +590,7 @@ mod tests {
         assert_eq!(nachschlagen(rechne, &0).as_deref(), Some("0"));
         // Das älteste (1) wegnehmen, wie es bei Speichermangel geschähe.
         ABLAGE.with(|a| {
-            let mut a = a.borrow_mut();
+            let mut a = a.try_borrow_mut().unwrap();
             let Some((i, _)) = a
                 .eintraege
                 .iter()

@@ -19,8 +19,8 @@ thread_local! {
     /// Bis wann der nächste Block in den Eigenschaften seine Formel mit Fokus öffnet, mit
     /// der Vorlage dafür (nach „Block mit ihr anlegen“ oder einem Block zwischen Verläufen;
     /// bis das neue Bild da ist, baut sich die Karte mehrmals auf).
-    static FORMEL_FOKUS: std::cell::RefCell<Option<(std::time::Instant, String)>> =
-        const { std::cell::RefCell::new(None) };
+    static FORMEL_FOKUS: std::cell::Cell<Option<(std::time::Instant, String)>> =
+        const { std::cell::Cell::new(None) };
     /// Bis wann der nächste Block den Fokus in sein Namensfeld legt (nach „+ Block“).
     static NAME_FOKUS: std::cell::Cell<Option<std::time::Instant>> =
         const { std::cell::Cell::new(None) };
@@ -33,22 +33,25 @@ const FOKUS_SEKUNDEN: f64 = 4.0;
 /// seinen Größen).
 pub fn formel_fokus_setzen(vorlage: String) {
     NAME_FOKUS.with(|f| f.set(None));
-    FORMEL_FOKUS.with(|f| *f.borrow_mut() = Some((std::time::Instant::now(), vorlage)));
+    FORMEL_FOKUS.with(|f| f.set(Some((std::time::Instant::now(), vorlage))));
 }
 
 /// Ob ein neuer Block seine Formel gleich mit Fokus öffnen soll, mit der Vorlage.
 fn formel_fokus_gewuenscht() -> Option<String> {
     FORMEL_FOKUS.with(|f| {
-        f.borrow()
+        let wunsch = f.take();
+        let gilt = wunsch
             .as_ref()
             .filter(|(t, _)| t.elapsed().as_secs_f64() < FOKUS_SEKUNDEN)
-            .map(|(_, v)| v.clone())
+            .map(|(_, v)| v.clone());
+        f.set(wunsch);
+        gilt
     })
 }
 
 /// Der nächste Block legt den Fokus in sein Namensfeld, der Name ist markiert.
 pub fn name_fokus_setzen() {
-    FORMEL_FOKUS.with(|f| *f.borrow_mut() = None);
+    FORMEL_FOKUS.with(|f| f.set(None));
     NAME_FOKUS.with(|f| f.set(Some(std::time::Instant::now())));
 }
 

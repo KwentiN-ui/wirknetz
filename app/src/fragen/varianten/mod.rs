@@ -568,14 +568,17 @@ pub(crate) fn Tabelle(antwort: Variantenantwort, ziel: Option<String>) -> Elemen
     // je Zeile und Zelle zu kopieren oder zu vergleichen.
     let geteilt = {
         let ablage = use_hook(|| Rc::new(RefCell::new(None::<Geteilt>)));
-        let mut ablage = ablage.borrow_mut();
-        match &*ablage {
-            Some(g) if *g.0 == antwort => g.clone(),
-            _ => {
-                let g = Geteilt(Rc::new(antwort.clone()));
-                *ablage = Some(g.clone());
-                g
-            }
+        // Ist die Ablage gerade belegt, gibt es eine frische Kopie statt eines Absturzes.
+        match ablage.try_borrow_mut() {
+            Ok(mut ablage) => match &*ablage {
+                Some(g) if *g.0 == antwort => g.clone(),
+                _ => {
+                    let g = Geteilt(Rc::new(antwort.clone()));
+                    *ablage = Some(g.clone());
+                    g
+                }
+            },
+            Err(_) => Geteilt(Rc::new(antwort.clone())),
         }
     };
     let alle_spalten = tabelle::spalten(a, ziel.as_deref());
