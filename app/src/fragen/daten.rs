@@ -156,14 +156,27 @@ pub fn bereich(k: NachSchluessel) -> Option<Result<protokoll::Bereichsantwort, S
     )
 }
 
-/// Schlüssel eines Verlaufs: die Frage mit der Wahl des Verlaufs.
-pub type VerlaufSchluessel = Option<(OrdnerZeiger, protokoll::VerlaufAnfrage, Ordnerstand)>;
+/// Schlüssel eines Verlaufs: die Frage mit der Wahl des Verlaufs und der Griff, über den der Verlauf sich Stück für Stück aufbaut (und abbrechen lässt).
+pub type VerlaufSchluessel = Option<(
+    OrdnerZeiger,
+    protokoll::VerlaufAnfrage,
+    Ordnerstand,
+    crate::arbeit::Zwischen<protokoll::VerlaufAntwort>,
+)>;
 
-/// Der Verlauf einer Frage über einer bekannten Größe.
+/// Der Verlauf einer Frage über einer bekannten Größe, schrittweise: Jeder Stand geht an den
+/// Griff, damit die Ansicht ihn schon zeigt. Nach einem Abbruch ist das Ergebnis der letzte
+/// Stand.
 #[must_use]
 pub fn verlauf(k: VerlaufSchluessel) -> Option<Result<protokoll::VerlaufAntwort, FrageFehler>> {
-    let (ordner, anfrage, _) = k?;
-    Some(ordner.0.bestand().verlauf(&anfrage))
+    let (ordner, anfrage, _, zwischen) = k?;
+    zwischen.beginne();
+    Some(
+        ordner
+            .0
+            .bestand()
+            .verlauf_schrittweise(&anfrage, &mut |v| zwischen.melde(v.clone())),
+    )
 }
 
 /// Schlüssel der Verläufe auf den Ästen anderer Lösungen: je Ast sein Name und die Anfrage.

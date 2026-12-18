@@ -37,10 +37,35 @@ impl Bestand {
         self.verlauf_mit_ast(&anfrage.verlauf, &anfrage.belegung)
     }
 
+    /// Wie [`Bestand::verlauf`], aber schrittweise: erst grob, dann mit mehr Punkten dort,
+    /// wo die Kurven sich am stärksten ändern (auf mehreren Fäden zugleich). Nach jeder
+    /// Runde ruft sie `melde` mit dem Verlauf bis dahin auf; `false` bricht ab, und das
+    /// Ergebnis ist der letzte gemeldete Verlauf. [`VERLAUF_PUNKTE`] ist die Höchstzahl der
+    /// Punkte; ist der Verlauf glatt, genügen weniger.
+    ///
+    /// # Errors
+    /// Wie [`Bestand::verlauf`].
+    pub fn verlauf_schrittweise(
+        &self,
+        anfrage: &VerlaufAnfrage,
+        melde: &mut dyn FnMut(&VerlaufAntwort) -> bool,
+    ) -> Result<VerlaufAntwort, FrageFehler> {
+        self.verlauf_mit_ast_und_melden(anfrage, &[], Some(melde))
+    }
+
     fn verlauf_mit_ast(
         &self,
         anfrage: &VerlaufAnfrage,
         ast: &[Groessenwert],
+    ) -> Result<VerlaufAntwort, FrageFehler> {
+        self.verlauf_mit_ast_und_melden(anfrage, ast, None)
+    }
+
+    fn verlauf_mit_ast_und_melden(
+        &self,
+        anfrage: &VerlaufAnfrage,
+        ast: &[Groessenwert],
+        melde: Option<&mut dyn FnMut(&VerlaufAntwort) -> bool>,
     ) -> Result<VerlaufAntwort, FrageFehler> {
         let (
             Vorbereitet {
@@ -61,6 +86,50 @@ impl Bestand {
             Verlaufsfrage::neu(ueber).mit_punkten(VERLAUF_PUNKTE),
             spanne(anfrage)?,
         );
+        if let Some(melde) = melde {
+            let mut letzte: Option<VerlaufAntwort> = None;
+            let mut fehler: Option<FrageFehler> = None;
+            let ergebnis = wirknetz_kern::verlauf_schrittweise(
+                &geprueft,
+                &belegung,
+                &auftrag,
+                &erwartet,
+                &mut |v| match antwort_aus(
+                    self,
+                    anfrage,
+                    geladen,
+                    &geprueft,
+                    &weggelassen,
+                    v,
+                    &(v.ende_unten().clone(), v.ende_oben().clone()),
+                ) {
+                    Ok(a) => {
+                        let weiter = melde(&a);
+                        letzte = Some(a);
+                        weiter
+                    }
+                    Err(f) => {
+                        fehler = Some(f);
+                        false
+                    }
+                },
+            );
+            return match ergebnis {
+                Ok(v) => {
+                    let enden = (v.ende_unten().clone(), v.ende_oben().clone());
+                    antwort_aus(self, anfrage, geladen, &geprueft, &weggelassen, &v, &enden)
+                }
+                Err(wirknetz_kern::VerlaufFehler::Abgebrochen) => match (fehler, letzte) {
+                    (Some(f), _) => Err(f),
+                    (None, Some(a)) => Ok(a),
+                    (None, None) => Err(verlauf_fehler(
+                        &wirknetz_kern::VerlaufFehler::Abgebrochen,
+                        anfrage,
+                    )),
+                },
+                Err(f) => Err(verlauf_fehler(&f, anfrage)),
+            };
+        }
         let rechne = |auftrag: &Verlaufsfrage| {
             wirknetz_kern::verlauf_auf_ast(&geprueft, &belegung, auftrag, &erwartet)
         };
@@ -72,81 +141,101 @@ impl Bestand {
             .and_then(|s| rechne(&mit_spanne(auftrag, s)).ok());
         let enden = (erster.ende_unten().clone(), erster.ende_oben().clone());
         let verlauf = zweiter.unwrap_or(erster);
-
-        let mut t = Uebersetzer::neu(geladen, &geprueft);
-        let ende_unten = ende(&mut t, &enden.0)?;
-        let ende_oben = ende(&mut t, &enden.1)?;
-        let (fallbloecke, namen, fallwechsel) = faelle(&mut t, &verlauf)?;
-        let ueber = t.g(verlauf.ueber())?;
-        let gesucht = geprueft
-            .gesucht_einzeln()
-            .iter()
-            .map(|id| t.g(*id))
-            .collect::<Result<Vec<_>, _>>()?;
-        let nachweise = geprueft
-            .nachweise()
-            .iter()
-            .map(|id| t.b(*id))
-            .collect::<Result<Vec<_>, _>>()?;
-        let nicht_bewertet = weggelassen.auf_leitung(&mut t)?;
-        let punkte = verlauf
-            .punkte()
-            .iter()
-            .zip(namen)
-            .map(|(p, faelle)| Verlaufspunkt {
-                stelle: stelle(p.stelle()),
-                x: p.x(),
-                werte: p
-                    .werte()
-                    .iter()
-                    .map(wirknetz_kern::Punktwert::wert)
-                    .collect(),
-                einfluesse: p.werte().iter().map(|w| einfluss(w.einfluss())).collect(),
-                nachweise: p.nachweise().iter().map(nachweiswert).collect(),
-                faelle,
-            })
-            .collect();
-        let tragweiten = verlauf
-            .tragweiten()
-            .iter()
-            .map(|w| {
-                Ok(Tragweite {
-                    gesucht: t.g(w.gesucht())?,
-                    einfluss: einfluss(w.einfluss()),
-                    unten: grenze(w.unten()),
-                    oben: grenze(w.oben()),
-                })
-            })
-            .collect::<Result<Vec<_>, FrageFehler>>()?;
-        let uebergaenge = verlauf
-            .uebergaenge()
-            .iter()
-            .map(|u| {
-                Ok(Uebergang {
-                    block: t.b(u.block())?,
-                    unten: kreuzung(u.unten()),
-                    oben: kreuzung(u.oben()),
-                    erste_ordnung: u.erste_ordnung().map(abstand),
-                })
-            })
-            .collect::<Result<Vec<_>, FrageFehler>>()?;
-        Ok(VerlaufAntwort {
-            rechenstand: self.rechenstand(&anfrage.frage.modell),
-            ueber,
-            gesucht,
-            nachweise,
-            nicht_bewertet,
-            punkte,
-            ort: verlauf.ort_index(),
-            ende_unten,
-            ende_oben,
-            tragweiten,
-            uebergaenge,
-            fallbloecke,
-            fallwechsel,
-            verzeichnis: t.verzeichnis(),
-        })
+        antwort_aus(
+            self,
+            anfrage,
+            geladen,
+            &geprueft,
+            &weggelassen,
+            &verlauf,
+            &enden,
+        )
     }
+}
+
+/// Der Verlauf als Antwort der Leitung.
+fn antwort_aus(
+    bestand: &Bestand,
+    anfrage: &VerlaufAnfrage,
+    geladen: &crate::bestand::Geladen,
+    geprueft: &wirknetz_kern::GepruefteFrage<'_>,
+    weggelassen: &crate::frage::Weggelassen,
+    verlauf: &wirknetz_kern::Verlauf,
+    enden: &(Ende, Ende),
+) -> Result<VerlaufAntwort, FrageFehler> {
+    let mut t = Uebersetzer::neu(geladen, geprueft);
+    let ende_unten = ende(&mut t, &enden.0)?;
+    let ende_oben = ende(&mut t, &enden.1)?;
+    let (fallbloecke, namen, fallwechsel) = faelle(&mut t, verlauf)?;
+    let ueber = t.g(verlauf.ueber())?;
+    let gesucht = geprueft
+        .gesucht_einzeln()
+        .iter()
+        .map(|id| t.g(*id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let nachweise = geprueft
+        .nachweise()
+        .iter()
+        .map(|id| t.b(*id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let nicht_bewertet = weggelassen.auf_leitung(&mut t)?;
+    let punkte = verlauf
+        .punkte()
+        .iter()
+        .zip(namen)
+        .map(|(p, faelle)| Verlaufspunkt {
+            stelle: stelle(p.stelle()),
+            x: p.x(),
+            werte: p
+                .werte()
+                .iter()
+                .map(wirknetz_kern::Punktwert::wert)
+                .collect(),
+            einfluesse: p.werte().iter().map(|w| einfluss(w.einfluss())).collect(),
+            nachweise: p.nachweise().iter().map(nachweiswert).collect(),
+            faelle,
+        })
+        .collect();
+    let tragweiten = verlauf
+        .tragweiten()
+        .iter()
+        .map(|w| {
+            Ok(Tragweite {
+                gesucht: t.g(w.gesucht())?,
+                einfluss: einfluss(w.einfluss()),
+                unten: grenze(w.unten()),
+                oben: grenze(w.oben()),
+            })
+        })
+        .collect::<Result<Vec<_>, FrageFehler>>()?;
+    let uebergaenge = verlauf
+        .uebergaenge()
+        .iter()
+        .map(|u| {
+            Ok(Uebergang {
+                block: t.b(u.block())?,
+                unten: kreuzung(u.unten()),
+                oben: kreuzung(u.oben()),
+                erste_ordnung: u.erste_ordnung().map(abstand),
+            })
+        })
+        .collect::<Result<Vec<_>, FrageFehler>>()?;
+    Ok(VerlaufAntwort {
+        rechenstand: bestand.rechenstand(&anfrage.frage.modell),
+        ueber,
+        gesucht,
+        nachweise,
+        nicht_bewertet,
+        punkte,
+        ort: verlauf.ort_index(),
+        ende_unten,
+        ende_oben,
+        tragweiten,
+        uebergaenge,
+        fallbloecke,
+        fallwechsel,
+        verzeichnis: t.verzeichnis(),
+    })
 }
 
 /// Schreibt die Werte einer Nebenlösung in die Belegung; gibt sie als erwarteten Stand des

@@ -17,7 +17,7 @@ use dioxus::prelude::*;
 use protokoll::{FrageFehler, GroesseName, Schlauchantwort, VerlaufAnfrage, VerlaufAntwort};
 
 use super::{Fragelage, daten};
-use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
+use crate::arbeit::{Abfrage, Rechnung, Zwischen, use_rechnung_in, use_rechnung_in_abbrechbar};
 use crate::diagramm::Achse;
 use szene::{Beiwerk, Rahmen, Streifenbild};
 
@@ -80,6 +80,10 @@ pub struct Verlaufszustand {
     /// Die letzten Äste, die gerechnet waren: blass stehen sie, bis neue da sind (beim Ziehen
     /// am Schieber), und werden erst geleert, wenn die Suche nichts mehr findet.
     pub aeste_gut: Signal<Vec<(String, VerlaufAntwort)>>,
+    /// Griff der laufenden Rechnung des Verlaufs: Zwischenstände und Abbruch.
+    pub zwischen: Signal<Zwischen<VerlaufAntwort>>,
+    /// Der Verlauf, wie er sich gerade aufbaut (nur, solange er rechnet).
+    pub teil: Signal<Option<VerlaufAntwort>>,
     /// Der letzte gültige Verlauf; scheitert ein neuer, bleibt er blass stehen.
     pub gut: Signal<Option<VerlaufAntwort>>,
     /// Der Verlauf beim Beginn der letzten Geste am Schieber, blass hinter dem neuen.
@@ -117,6 +121,8 @@ impl Verlaufszustand {
             rechnung: Rechnung::neu(),
             aeste: Rechnung::neu(),
             aeste_gut: Signal::new(Vec::new()),
+            zwischen: Signal::new(Zwischen::default()),
+            teil: Signal::new(None),
             gut: Signal::new(None),
             blass: Signal::new(None),
             linear: Signal::new(false),
@@ -189,7 +195,9 @@ pub fn VerlaufUnten() -> Element {
     let lage = Fragelage::hole();
     let fz = lage.zustand();
     let z = fz.verlauf;
-    use_rechnung_in(
+    // Der Verlauf baut sich auf: erst grob, dann feiner, wo er sich stark ändert. Jeder
+    // Zwischenstand kommt über den Griff in `teil`; eine neue Anfrage bricht die laufende ab.
+    use_rechnung_in_abbrechbar(
         move || {
             let o = lage.offen()?;
             let s = lage.stand()?;
@@ -204,12 +212,28 @@ pub fn VerlaufUnten() -> Element {
                         spanne,
                     },
                     lage.ordnerstand(),
+                    z.zwischen.peek().clone(),
                 )
             })
         },
         daten::verlauf,
         z.rechnung,
+        // Ein abgebrochener Verlauf ist ein Bruchstück und gehört nicht in die Ablage.
+        |k, _| k.as_ref().is_none_or(|k| !k.3.abgebrochen()),
+        |k| {
+            if let Some(k) = k {
+                k.3.brich_ab();
+            }
+        },
     );
+    use_future(move || async move {
+        let mut teil = z.teil;
+        let mut empfaenger = z.zwischen.peek().empfaenger();
+        while empfaenger.changed().await.is_ok() {
+            let stand = empfaenger.borrow_and_update().clone();
+            teil.set(stand);
+        }
+    });
     // Äste anderer Lösungen: erst, wenn die Suche ruht und am Ort weitere Lösungen kennt;
     // ändert sich die Frage, fällt der Schlüssel weg und die Äste verschwinden.
     use_rechnung_in(
@@ -461,7 +485,12 @@ fn Streifen() -> Element {
     let z = fz.verlauf;
     let ergebnis = z.rechnung.ergebnis.read();
     let gut = z.gut.read();
+    // Solange er rechnet, zeigt der Plot den Stand, den die Rechnung bisher hat.
+    let teil = z.teil.read();
+    let rechnet = (z.rechnung.rechnet)();
+    let baut_auf = rechnet && teil.is_some();
     let (fehler, v): (Option<FrageFehler>, Option<&VerlaufAntwort>) = match &*ergebnis {
+        _ if baut_auf => (None, teil.as_ref()),
         Abfrage::Da(Some(Ok(v))) => (None, Some(v)),
         Abfrage::Da(Some(Err(f))) => (Some(f.clone()), gut.as_ref()),
         Abfrage::Da(None) | Abfrage::Laeuft => (None, gut.as_ref()),
@@ -725,9 +754,18 @@ fn Streifen() -> Element {
         .verzeichnis
         .groesse(&v.ueber)
         .map_or(String::new(), |g| g.einheit.clone());
+    let punkte_jetzt = v.punkte.len();
     rsx! {
         if let Some(f) = &fehler {
             p { class: "meldung fehler", "{f}" }
+        }
+        if baut_auf {
+            p { class: "leise",
+                {t!(
+                    format!("Der Verlauf baut sich auf ({punkte_jetzt} Punkte bisher) …"),
+                    format!("The curve is being built up ({punkte_jetzt} points so far) …")
+                )}
+            }
         }
         div {
             class: "{klasse}",
