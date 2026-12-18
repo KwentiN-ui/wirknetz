@@ -402,6 +402,31 @@ pub fn vorschau_ausfuehren(fenster: Fensterzustand, befehl: Option<Befehl>) {
     );
 }
 
+/// Wie [`vorschau_ausfuehren`], aber die Karte bleibt stehen, bis der Befehl gespeichert ist:
+/// bei einer Ablehnung bleibt sie mit der Eingabe (etwa dem Namen) offen, die Meldung steht
+/// in ihr.
+pub fn vorschau_bestaetigen(fenster: Fensterzustand, befehl: Option<Befehl>) {
+    if gesperrt(&fenster) {
+        return;
+    }
+    let mut aendern = fenster.aendern;
+    let Some(v) = aendern.peek().vorschau.clone() else {
+        return;
+    };
+    if aendern.peek().laeuft {
+        return;
+    }
+    sende_dann(
+        &fenster,
+        v.ziel,
+        befehl.unwrap_or(v.befehl),
+        Richtung::Neu,
+        v.erledigt,
+        false,
+        Some(Box::new(move |_| aendern.with_mut(|a| a.vorschau = None))),
+    );
+}
+
 /// Macht den letzten Befehl rückgängig.
 pub fn rueckgaengig(fenster: Fensterzustand) {
     // Vor dem Herausnehmen aus der Geschichte: Gesperrt bleibt der Schritt drin.

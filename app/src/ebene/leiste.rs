@@ -433,7 +433,7 @@ pub fn Vorschaukarte() -> Element {
                 }
                 _ => None,
             };
-            aendern::vorschau_ausfuehren(fenster, neu);
+            aendern::vorschau_bestaetigen(fenster, neu);
             crate::tasten::fokus_zurueck();
         }
     };
@@ -460,6 +460,9 @@ pub fn Vorschaukarte() -> Element {
                         },
                     }
                 }
+            }
+            if let Some(m) = fenster.aendern.read().meldung.as_ref().filter(|m| m.fehler) {
+                p { class: "fehler-satz", role: "alert", "{m.text}" }
             }
             div { class: "knoepfe",
                 button { r#type: "button", class: "haupt", onclick: { let ja = ja.clone(); move |_| ja() }, {ja_text(&v.befehl)} }
@@ -504,12 +507,12 @@ pub fn Rueckmeldung() -> Element {
     let Some(m) = aendern_s.read().meldung.clone() else {
         return rsx! {};
     };
-    // Eine Ablehnung beim Anlegen einer Größe steht im offenen Formular.
+    // Eine Ablehnung steht im offenen Formular oder in der offenen Vorschaukarte.
     if m.fehler
-        && matches!(
+        && (matches!(
             fenster.ebene.read().dialog,
             Some(aktion::Dialog::NeueGroesse(_))
-        )
+        ) || aendern_s.read().vorschau.is_some())
     {
         return rsx! {};
     }
