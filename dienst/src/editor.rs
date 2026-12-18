@@ -83,8 +83,7 @@ impl Bestand {
                 .map(|x| {
                     let info = match (&x.beschreibung, &x.einheit, &x.baustein) {
                         _ if x.art == Vorschlagsart::Funktion => {
-                            funktionstext(x.text.split('(').next().unwrap_or_default())
-                                .unwrap_or_default()
+                            funktionstext(&x.text).unwrap_or_default()
                         }
                         _ if x.art == Vorschlagsart::Werkzeug => {
                             t!("Werkzeug im Modell", "tool in the model").to_owned()
@@ -108,8 +107,7 @@ impl Bestand {
                         (None, None, None) => String::new(),
                     };
                     Editorvorschlag {
-                        klammer: x.art == Vorschlagsart::Funktion && x.davor == 0,
-                        davor: x.davor,
+                        klammer: x.art == Vorschlagsart::Funktion,
                         text: x.text,
                         art: vorschlagsart(x.art).to_owned(),
                         info,

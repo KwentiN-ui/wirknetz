@@ -477,6 +477,10 @@ variants Shape: sketch Profile "Sketch of the beam", k "Coefficient"
   point that the formula names via the place (such as the reference point in
   `inertia_x(Profile, P)`); the message names the sketch.
 - Sketch and place can be renamed; cells and formulas follow.
+- Method form: every function that takes a sketch also reads as a method of the sketch,
+  `Profile.inertia_x(P)` for `inertia_x(Profile, P)`, `Profile.area()` for `area(Profile)`,
+  `Wave.top(z)` for `top(Wave, z)`. Autofill offers the sketch, then its points (`Profile.P.x`,
+  `.y`) and its methods after the dot.
 
 **Scattering cells.** A number in a number column may scatter: `210±5` (deviation in the unit of
 the cell, otherwise of the head), `210±2%` or, as typed, `210+-5`. The deviation applies upwards

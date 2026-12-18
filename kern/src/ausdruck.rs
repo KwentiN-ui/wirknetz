@@ -1691,27 +1691,41 @@ where
 
     /// Liest die Argumente einer Ergebnisfunktion eines Werkzeugs, etwa `area(Profil)`
     /// ([`crate::werkzeug`]); `self.pos` steht auf `(`. Argumente sind Namen oder Pfade.
-    fn werkzeugfunktion(&mut self, name: String, start: usize) -> Result<Knoten<E>, FormelFehler> {
+    fn werkzeugfunktion(
+        &mut self,
+        name: String,
+        start: usize,
+        objekt: Option<&str>,
+    ) -> Result<Knoten<E>, FormelFehler> {
         self.pos += 1;
         let mut argumente: Vec<(usize, usize)> = Vec::new();
-        loop {
-            self.leerraum();
-            let anfang = self.pos;
-            while self
-                .zeichen()
-                .is_some_and(|z| ist_namenszeichen(z) || z == '.')
-            {
-                self.pos += self.zeichen().map_or(1, char::len_utf8);
-            }
-            argumente.push((anfang, self.pos));
-            if !self.nimm(b',') {
-                break;
+        // `S.area()`: keine weiteren Argumente.
+        let leer = objekt.is_some() && self.naechstes() == Some(b')');
+        if !leer {
+            loop {
+                self.leerraum();
+                let anfang = self.pos;
+                while self
+                    .zeichen()
+                    .is_some_and(|z| ist_namenszeichen(z) || z == '.')
+                {
+                    self.pos += self.zeichen().map_or(1, char::len_utf8);
+                }
+                argumente.push((anfang, self.pos));
+                if !self.nimm(b',') {
+                    break;
+                }
             }
         }
         self.klammer_zu()?;
-        let texte: Vec<&str> = argumente
-            .iter()
-            .map(|&(a, b)| self.text.get(a..b).unwrap_or_default())
+        let versatz = usize::from(objekt.is_some());
+        let texte: Vec<&str> = objekt
+            .into_iter()
+            .chain(
+                argumente
+                    .iter()
+                    .map(|&(a, b)| self.text.get(a..b).unwrap_or_default()),
+            )
             .collect();
         let finde = |n: &str| (self.finde)(n);
         match crate::werkzeug::formelfunktion(&name, &texte, &finde) {
@@ -1720,7 +1734,10 @@ where
                 name: voll,
                 argument,
             })) => Err(FormelFehler::UnbekannteGroesse {
-                stelle: argumente.get(argument).map_or(start, |a| a.0),
+                stelle: argument
+                    .checked_sub(versatz)
+                    .and_then(|i| argumente.get(i))
+                    .map_or(start, |a| a.0),
                 name: voll,
             }),
             Some(Err(crate::werkzeug::Funktionsfehler::Gemischt)) => {
@@ -1731,7 +1748,7 @@ where
             }
             Some(Err(crate::werkzeug::Funktionsfehler::OhneBezugspunkt)) => {
                 Err(FormelFehler::OhneBezugspunkt {
-                    stelle: argumente.get(1).map_or(start, |a| a.0),
+                    stelle: argumente.get(1 - versatz).map_or(start, |a| a.0),
                     funktion: name,
                 })
             }
@@ -1770,6 +1787,20 @@ where
             self.pos += 1;
         }
         let name = self.stueck(start).to_owned();
+        // Methodenform: `Skizze.top(z)` heißt `top(Skizze, z)`, `Skizze.area()` `area(Skizze)`.
+        if self.naechstes() == Some(b'(')
+            && let Some((objekt, funktion)) = name.rsplit_once('.')
+            && (crate::werkzeug::ist_ergebnisfunktion(funktion)
+                || (crate::werkzeug::abtasten::Abtastart::aus_name(funktion).is_some()
+                    && (self.finde)(&name).is_none()))
+        {
+            let (objekt, funktion) = (objekt.to_owned(), funktion.to_owned());
+            return if crate::werkzeug::abtasten::Abtastart::aus_name(&funktion).is_some() {
+                self.abtastung(&funktion, Some(objekt))
+            } else {
+                self.werkzeugfunktion(funktion, start, Some(&objekt))
+            };
+        }
         // Verläufe (`der(w)`, `w(L)`, `max(w)` …) und `min`/`max` mit zwei Werten.
         if let Some(knoten) = self.feldteil(&name)? {
             return Ok(knoten);
@@ -1777,7 +1808,7 @@ where
         if self.naechstes() == Some(b'(') {
             let Some(funktion) = Funktion::aus_name(&name) else {
                 if crate::werkzeug::ist_ergebnisfunktion(&name) {
-                    return self.werkzeugfunktion(name, start);
+                    return self.werkzeugfunktion(name, start, None);
                 }
                 return Err(FormelFehler::UnbekannteFunktion {
                     stelle: start,

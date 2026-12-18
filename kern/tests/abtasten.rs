@@ -223,3 +223,24 @@ fn grenze_der_laufgroesse_aus_der_skizze_in_jeder_reihenfolge() {
         );
     }
 }
+
+/// Methodenform: `Welle.f(…)` heißt `f(Welle, …)`.
+#[test]
+fn methodenform_wie_funktionsform() {
+    for (methode, funktion, einheit) in [
+        ("Welle.top(20[mm])", "top(Welle, 20[mm])", "m"),
+        (
+            "Welle.revolve_area(80[mm])",
+            "revolve_area(Welle, 80[mm])",
+            "m^2",
+        ),
+        ("Welle.area()", "area(Welle)", "m^2"),
+        ("Welle.inertia_x(O)", "inertia_x(Welle, O)", "m^4"),
+        ("Welle.max_x()", "max_x(Welle)", "m"),
+    ] {
+        nahe(
+            werte(WELLE, einheit, methode).unwrap(),
+            werte(WELLE, einheit, funktion).unwrap(),
+        );
+    }
+}

@@ -127,12 +127,17 @@ fn ergebnisfunktionen_vorschlagen() {
     let texte = |v: &wirknetz_kern::vorschlag::Vorschlaege| -> Vec<String> {
         v.liste.iter().map(|v| v.text.clone()).collect()
     };
+    // Lose Ergebnisfunktionen gibt es nicht mehr im Vorschlag: Die Skizze selbst steht da,
+    // ihre Funktionen kommen hinter dem Punkt (`Profil.area`).
     let formel = vorschlag("block X: b = ");
     let woerter = texte(&formel);
-    for f in ["area", "inertia_x", "section_modulus_y", "distance", "sqrt"] {
-        assert!(woerter.iter().any(|w| w == f), "{f} fehlt: {woerter:?}");
+    assert!(woerter.iter().any(|w| w == "Profil"), "{woerter:?}");
+    assert!(woerter.iter().any(|w| w == "sqrt"), "{woerter:?}");
+    assert!(!woerter.iter().any(|w| w == "area"), "{woerter:?}");
+    let methoden = texte(&vorschlag("block X: b = Profil."));
+    for f in ["area", "inertia_x", "section_modulus_y", "distance"] {
+        assert!(methoden.iter().any(|w| w == f), "{f} fehlt: {methoden:?}");
     }
-    assert!(!woerter.iter().any(|w| w == "Profil"), "{woerter:?}");
     let klammer = vorschlag("block X: b = 2*inertia_x(Pro");
     assert_eq!(texte(&klammer), ["Profil"]);
     assert_eq!(klammer.ersetzt.laenge, 3);
@@ -143,7 +148,7 @@ fn ergebnisfunktionen_vorschlagen() {
     );
     // Hinter der geschlossenen Klammer wieder Größen und Funktionen.
     assert!(texte(&vorschlag("block X: b = area(Profil)/")).len() > 1);
-    // Ohne Skizze keine Ergebnisfunktionen.
+    // Ohne Skizze keine Skizze in der Liste.
     let ohne = Verzeichnis::neu("", "quantity b [mm] 0.. \"B\"\nblock X: b = ", &KeineQuelle)
         .vorschlaege(
             Textort {
@@ -153,7 +158,7 @@ fn ergebnisfunktionen_vorschlagen() {
             &KeineQuelle,
         );
     assert!(
-        !texte(&ohne).iter().any(|w| w == "area"),
+        !texte(&ohne).iter().any(|w| w == "Profil"),
         "{:?}",
         texte(&ohne)
     );

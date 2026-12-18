@@ -54,11 +54,6 @@ pub struct Editorvorschlag {
     /// Eine Funktion: Der Editor setzt die Klammern mit ein, die Marke dazwischen.
     #[serde(default)]
     pub klammer: bool,
-    /// So viele Zeichen vor dem angefangenen Wort ersetzt der Vorschlag mit (der Pfad
-    /// samt Punkt: `Skizze.` wird zu `top(Skizze, )`); die Marke steht dann vor der
-    /// letzten Klammer. 0: nur das Wort.
-    #[serde(default)]
-    pub davor: usize,
 }
 
 /// Die Vorschläge an einem Ort.
