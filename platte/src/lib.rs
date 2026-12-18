@@ -182,10 +182,7 @@ fn lies_datei(pfad: &Path) -> Quelle {
 pub fn lade_ordner(wurzel: &Path) -> std::io::Result<Ordner> {
     let lage = lies_projekt(wurzel);
     let bestand = Bestand::aus_dateien(lies_ordner(wurzel)?).mit_projekt(lage.datei);
-    Ok(Ordner::aus_bestand(
-        bestand,
-        Box::new(Platte::neu(wurzel.to_path_buf())),
-    ))
+    Ok(Ordner::aus_bestand(bestand, Box::new(Platte::neu(wurzel.to_path_buf()))).mit_autoformat())
 }
 
 /// Die Ablage auf der Platte unter dem Modellordner.

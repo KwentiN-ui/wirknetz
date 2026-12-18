@@ -208,6 +208,15 @@ pub fn aufnahme(f: &Fund) -> Option<Aufnahme> {
         return None;
     };
     match element.as_ref() {
+        // Eine Laufgröße (Domain) ist weder gegeben noch gesucht.
+        Ebenenelement::Groesse(g)
+            if matches!(
+                g.lauf,
+                protokoll::Laufrolle::Laufgroesse { .. } | protokoll::Laufrolle::Geteilt
+            ) =>
+        {
+            None
+        }
         Ebenenelement::Groesse(g) => {
             name_in_der_frage(ebene.as_ref(), ort.as_ref(), g.name.als_str()).map(Aufnahme::Groesse)
         }
@@ -277,9 +286,6 @@ fn gehe(fenster: &Fensterzustand, ziel: Ziel, in_code: bool) {
                 };
                 // Auf der Ebene suchen nur Bauen (Ebene, Code) und Fragen (Bild unter der
                 // Antwort); in Fragen bleibt man, solange man nicht in den Code will.
-                if in_code {
-                    f.vorwahl.set(Vorwahl::Bauen);
-                }
                 crate::ebene::gehe_zu(f, ort);
                 if let Some(e) = element {
                     f.auswahl.set(Auswahl::nur(e.clone()));
@@ -287,9 +293,13 @@ fn gehe(fenster: &Fensterzustand, ziel: Ziel, in_code: bool) {
                 }
                 match (in_code, zeile) {
                     (true, Some(z)) => crate::code::springe(f, z),
-                    (true, None) => f.code.ansicht.set(crate::code::Mittelansicht::Code),
+                    (true, None) => f.vorwahl.set(Vorwahl::Code),
                     (false, _) => {
-                        if *f.vorwahl.peek() == Vorwahl::Bauen {
+                        let v = *f.vorwahl.peek();
+                        if v == Vorwahl::Code {
+                            f.vorwahl.set(Vorwahl::Bauen);
+                        }
+                        if v != Vorwahl::Fragen {
                             f.code.ansicht.set(crate::code::Mittelansicht::Ebene);
                         }
                     }

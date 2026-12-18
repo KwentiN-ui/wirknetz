@@ -355,6 +355,22 @@ pub struct Skizzenbild {
     /// Die Skizze hat einen offenen Linienzug (ein gezeichneter Graph).
     #[serde(default)]
     pub offen: bool,
+    /// Die Anmerkungen an Punkten (`note P "Text" ne`).
+    #[serde(default)]
+    pub anmerkungen: Vec<Skizzenanmerkung>,
+}
+
+/// Eine Anmerkung an einem Punkt der Skizze.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Skizzenanmerkung {
+    /// Der Punkt (Platz in [`Skizzenbild::punkte`]).
+    pub punkt: usize,
+    /// Der Text.
+    pub text: String,
+    /// Der Anker: `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw` oder `center`.
+    pub anker: String,
+    /// Zeile im Abschnitt.
+    pub zeile: usize,
 }
 
 /// Ein benannter Weg der Skizze: Punkte der Reihe nach, dazwischen je ein Element.

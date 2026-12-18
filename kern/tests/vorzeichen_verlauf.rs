@@ -326,7 +326,9 @@ fn spanne_passt_zur_wertart() {
             ..
         }
     ));
-    let fehler = verlaufe(
+    // Über eine positive Größe geht auch eine Spanne in Werten (lineare Achse): der Kern
+    // rechnet sie in Faktoren um den Ort um.
+    let v = verlaufe(
         &modell,
         &[("p".to_owned(), 2.0)],
         &["s"],
@@ -334,14 +336,10 @@ fn spanne_passt_zur_wertart() {
         |p| Verlaufsfrage::neu(p).mit_werten(1.0, 3.0),
         "p",
     )
-    .unwrap_err();
-    assert!(matches!(
-        fehler,
-        VerlaufFehler::SpanneUnpassend {
-            wertart: Wertart::Positiv,
-            ..
-        }
-    ));
+    .unwrap();
+    let (erste, letzte) = (v.punkte().first().unwrap(), v.punkte().last().unwrap());
+    relativ(faktor(erste), 0.5, 1e-9, "unterer Faktor");
+    relativ(faktor(letzte), 1.5, 1e-9, "oberer Faktor");
     for (von, bis) in [(-2.0, 0.5), (0.1, 0.5), (-0.5, f64::NAN)] {
         let fehler = verlaufe(
             &modell,

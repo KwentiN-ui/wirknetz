@@ -445,6 +445,7 @@ mod tests {
             umgeklappt: None,
             abtastungen: Vec::new(),
             offen: false,
+            anmerkungen: Vec::new(),
             wege: vec![Skizzenweg {
                 name: "Weg".into(),
                 zeile: 0,

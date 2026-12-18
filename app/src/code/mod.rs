@@ -25,7 +25,7 @@ use dioxus::prelude::*;
 use protokoll::DateiPfad;
 
 use crate::ebene::Ebenenansicht;
-use crate::fenster::Fensterzustand;
+use crate::fenster::{Felderinhalt, Fensterzustand, Vorwahl};
 use crate::projekt::Projekt;
 use sitzung::{Entwurf, Entwurfsfund, Sitzung};
 
@@ -35,8 +35,6 @@ pub enum Mittelansicht {
     /// Das Bild der Ebene.
     #[default]
     Ebene,
-    /// Der Text der Datei.
-    Code,
     /// Die Punkte der Datei als Tabelle.
     Punkte,
     /// Die Variantentabellen der Ebene.
@@ -45,14 +43,13 @@ pub enum Mittelansicht {
 
 impl Mittelansicht {
     /// Alle in der Reihenfolge der Reiter.
-    pub const ALLE: [Self; 4] = [Self::Ebene, Self::Code, Self::Punkte, Self::Varianten];
+    pub const ALLE: [Self; 3] = [Self::Ebene, Self::Punkte, Self::Varianten];
 
     /// Name auf dem Reiter.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Ebene => t!("Ebene", "Level"),
-            Self::Code => t!("Code", "Code"),
             Self::Punkte => t!("Punkte", "Points"),
             Self::Varianten => t!("Varianten", "Variants"),
         }
@@ -161,39 +158,45 @@ impl Codestand {
 
 /// Zeigt den Code und springt zur Zeile `zeile` (ab 1), etwa von einer Meldung aus.
 pub fn springe(fenster: Fensterzustand, zeile: usize) {
-    let Codestand {
-        mut ansicht,
-        mut sprung,
-        ..
-    } = fenster.code;
+    let mut sprung = fenster.code.sprung;
+    let mut vorwahl = fenster.vorwahl;
     sprung.set(Some(zeile));
-    ansicht.set(Mittelansicht::Code);
+    vorwahl.set(Vorwahl::Code);
 }
 
-/// Wechselt die Mitte von Bauen zu `nach`. Zum Code: Die Schreibmarke steht an der Zeile
-/// des zuerst gewählten Elements der Ebene. Vom Code zurück zur Ebene: Das Element an der
-/// Schreibmarke wird gewählt (nur, wenn der Text gespeichert ist; sonst passen die Zeilen
-/// des Bilds nicht).
+/// Wechselt zum Arbeitsbereich Code: Die Schreibmarke steht an der Zeile des zuerst
+/// gewählten Elements der Ebene.
+pub fn zum_code(fenster: Fensterzustand) {
+    let mut vorwahl = fenster.vorwahl;
+    if *vorwahl.peek() == Vorwahl::Code {
+        return;
+    }
+    // Nur Bewegungen der Schreibmarke ab jetzt zählen beim Zurückwechseln.
+    let mut marke = fenster.code.marke;
+    marke.set(None);
+    if let Some(z) = zeile_der_auswahl(&fenster) {
+        springe(fenster, z);
+        return;
+    }
+    vorwahl.set(Vorwahl::Code);
+}
+
+/// Wechselt die Mitte von Bauen zu `nach` (und aus dem Arbeitsbereich Code nach Bauen). Vom
+/// Code zur Ebene: Das Element an der Schreibmarke wird gewählt (nur, wenn der Text
+/// gespeichert ist; sonst passen die Zeilen des Bilds nicht).
 pub fn wechsle(fenster: Fensterzustand, nach: Mittelansicht) {
     let Codestand {
         mut ansicht,
-        mut marke,
+        marke,
         sitzung,
         ..
     } = fenster.code;
-    let vorher = *ansicht.peek();
-    if vorher == nach {
+    let mut vorwahl = fenster.vorwahl;
+    let aus_code = *vorwahl.peek() == Vorwahl::Code;
+    if !aus_code && *ansicht.peek() == nach {
         return;
     }
-    if nach == Mittelansicht::Code {
-        // Nur Bewegungen der Schreibmarke ab jetzt zählen beim Zurückwechseln.
-        marke.set(None);
-        if let Some(z) = zeile_der_auswahl(&fenster) {
-            springe(fenster, z);
-            return;
-        }
-    }
-    if vorher == Mittelansicht::Code && nach == Mittelansicht::Ebene {
+    if aus_code && nach == Mittelansicht::Ebene {
         let gespeichert = sitzung
             .peek()
             .as_ref()
@@ -206,6 +209,9 @@ pub fn wechsle(fenster: Fensterzustand, nach: Mittelansicht) {
         }
     }
     ansicht.set(nach);
+    if aus_code {
+        vorwahl.set(Vorwahl::Bauen);
+    }
 }
 
 /// Die Zeile des zuerst gewählten Elements, das im gezeigten Bild der offenen Ebene liegt.
@@ -236,13 +242,6 @@ pub fn BauenMitte() -> Element {
     let fenster = use_context::<Fensterzustand>();
     let ansicht = fenster.code.ansicht;
     let jetzt = ansicht();
-    // Ein Punkt am Reiter Code, solange dort Text nicht gespeichert ist.
-    let ungespeichert = fenster
-        .code
-        .sitzung
-        .read()
-        .as_ref()
-        .is_some_and(|s| !s.zustand.gut() || s.ungespeichert());
     let bibliothek = crate::bauen::standard::offene_bibliotheksdatei(&fenster);
     let bearbeiten = bibliothek.is_none();
     rsx! {
@@ -259,23 +258,12 @@ pub fn BauenMitte() -> Element {
                         "aria-selected": a == jetzt,
                         onclick: move |_| wechsle(fenster, a),
                         {a.name()}
-                        if a == Mittelansicht::Code && ungespeichert {
-                            span {
-                                class: "ungespeichert",
-                                title: t!("Text nicht gespeichert", "Text not saved"),
-                                " •"
-                            }
-                        }
                     }
                 }
             }
             div { class: "mitte-inhalt",
                 match jetzt {
                     Mittelansicht::Ebene => rsx! { Ebenenansicht { bearbeiten } },
-                    Mittelansicht::Code => rsx! {
-                        folge::Eigenschaftenfolge { bearbeiten }
-                        ansicht::Codeansicht {}
-                    },
                     Mittelansicht::Punkte => rsx! {
                         crate::bauen::punkte::Punkteansicht {}
                     },
@@ -283,6 +271,31 @@ pub fn BauenMitte() -> Element {
                         crate::bauen::varianten::Variantenansicht {}
                     },
                 }
+            }
+        }
+    }
+}
+
+/// Der Arbeitsbereich Code: links Modell und Bibliothek, in der Mitte der Text, rechts die
+/// Eigenschaften, unten die Meldungen. So lässt sich im Text bauen und nebenbei
+/// auswählen, ohne die Ebene zu zeigen.
+#[must_use]
+pub fn felder() -> Felderinhalt {
+    let mut f = crate::bauen::felder();
+    f.mitte = rsx! { CodeMitte {} };
+    f
+}
+
+/// Die Mitte des Arbeitsbereichs Code.
+#[component]
+fn CodeMitte() -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let bearbeiten = crate::bauen::standard::offene_bibliotheksdatei(&fenster).is_none();
+    rsx! {
+        div { class: "bauen-mitte",
+            div { class: "mitte-inhalt",
+                folge::Eigenschaftenfolge { bearbeiten }
+                ansicht::Codeansicht {}
             }
         }
     }

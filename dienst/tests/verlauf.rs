@@ -438,3 +438,37 @@ fn schrittweise_waechst_und_trifft_den_verlauf() {
     let grob = bestand.verlauf_schrittweise(&a, &mut |_| false).unwrap();
     assert_eq!(grob.punkte.len(), zahlen[0]);
 }
+
+/// Ein gesetztes Abbruchflag beendet die Rechnung an der nächsten Prüfstelle: Sie gibt
+/// `Abgebrochen` zurück, statt alle Punkte zu rechnen.
+#[test]
+fn abbruchflag_beendet_den_verlauf() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let bestand = bestand();
+    let a = anfrage("S", None);
+    // Schon vor dem Start gesetzt.
+    let flag = Arc::new(AtomicBool::new(true));
+    assert!(
+        dienst::mit_abbruch(&flag, || bestand.verlauf_schrittweise(&a, &mut |_| true)).is_err()
+    );
+    // Nach dem groben Stand gesetzt: kein weiterer Stand mehr.
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut staende = 0;
+    let r = dienst::mit_abbruch(&flag, || {
+        bestand.verlauf_schrittweise(&a, &mut |_| {
+            staende += 1;
+            flag.store(true, Ordering::Relaxed);
+            true
+        })
+    });
+    assert!(r.is_err());
+    assert_eq!(staende, 1);
+    // Ohne Flag rechnet es wie sonst.
+    let flag = Arc::new(AtomicBool::new(false));
+    assert!(
+        dienst::mit_abbruch(&flag, || bestand.verlauf_schrittweise(&a, &mut |_| true))
+            .unwrap()
+            .is_ok()
+    );
+}

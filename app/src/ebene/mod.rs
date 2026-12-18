@@ -626,8 +626,8 @@ fn LeereEbene() -> Element {
                 button {
                     r#type: "button",
                     onclick: move |_| {
-                        let mut a = fenster.code.ansicht;
-                        a.set(crate::code::Mittelansicht::Code);
+                        let mut v = fenster.vorwahl;
+                        v.set(crate::fenster::Vorwahl::Code);
                     },
                     {t!("Im Code beginnen", "Start in code")}
                 }

@@ -793,6 +793,7 @@ mod tests {
             abtastungen: Vec::new(),
             wege: Vec::new(),
             offen: false,
+            anmerkungen: Vec::new(),
         }
     }
 

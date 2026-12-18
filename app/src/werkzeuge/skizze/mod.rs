@@ -930,6 +930,100 @@ fn Wegname(nr: usize, name: String, laenge: f64, einheit: String) -> Element {
     }
 }
 
+/// Die Anker einer Anmerkung, wie im Text: Wort und Pfeil.
+const ANKER: [(&str, &str); 9] = [
+    ("nw", "↖"),
+    ("n", "↑"),
+    ("ne", "↗"),
+    ("w", "←"),
+    ("center", "●"),
+    ("e", "→"),
+    ("sw", "↙"),
+    ("s", "↓"),
+    ("se", "↘"),
+];
+
+/// Die Zeile `note P "Text" anker` (ohne Anführungszeichen im Text, ohne Zeilenwechsel).
+fn anmerkungszeile(punkt: &str, text: &str, anker: &str) -> String {
+    let text: String = text
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\n' | '\r'))
+        .collect();
+    format!("note {punkt} \"{}\" {anker}", text.trim())
+}
+
+/// Die Leiste des gewählten Punkts: Anmerkung (Text und Anker) setzen, ändern, entfernen.
+#[component]
+fn Anmerkungsleiste(punkt: String, anmerkung: Option<protokoll::Skizzenanmerkung>) -> Element {
+    let fenster = use_context::<Fensterzustand>();
+    let alt_text = anmerkung
+        .as_ref()
+        .map(|a| a.text.clone())
+        .unwrap_or_default();
+    let alt_anker = anmerkung
+        .as_ref()
+        .map_or_else(|| "ne".to_owned(), |a| a.anker.clone());
+    let zeile = anmerkung.as_ref().map(|a| a.zeile);
+    let text = use_signal(|| alt_text.clone());
+    let mut anker = use_signal(|| alt_anker.clone());
+    // Schreibt Text und Anker: leer entfernt die Anmerkung, sonst ersetzt oder fügt sie ein.
+    let uebernehmen = {
+        let (punkt, alt_text, alt_anker) = (punkt.clone(), alt_text.clone(), alt_anker.clone());
+        move |()| {
+            let neu = text.peek().replace(['"', '\n', '\r'], "").trim().to_owned();
+            let wahl = anker.peek().clone();
+            if neu == alt_text && wahl == alt_anker {
+                return;
+            }
+            let befehl = match (zeile, neu.is_empty()) {
+                (None, true) => return,
+                (Some(z), true) => Werkzeugbefehl::Entfernen(vec![z]),
+                (Some(z), false) => {
+                    Werkzeugbefehl::ZeilenErsetzen(vec![(z, anmerkungszeile(&punkt, &neu, &wahl))])
+                }
+                (None, false) => {
+                    Werkzeugbefehl::ZeilenEinfuegen(vec![anmerkungszeile(&punkt, &neu, &wahl)])
+                }
+            };
+            sende(fenster, befehl, t!("Anmerkung geändert", "Note changed"));
+        }
+    };
+    let beim_text = uebernehmen.clone();
+    let beim_anker = uebernehmen;
+    rsx! {
+        div { class: "skizze-weg-leiste skizze-anmerkung-leiste",
+            span { class: "leise", "{t!(\"Anmerkung an\", \"Note at\")} {punkt}" }
+            crate::feld::Eingabefeld {
+                wert: text,
+                class: "skizze-anmerkung-feld",
+                titel: t!(
+                    "Text der Anmerkung (Enter übernimmt, leer entfernt sie)",
+                    "Note text (Enter applies, empty removes it)"
+                ),
+                onchange: move |()| beim_text(()),
+            }
+            div { class: "skizze-anker", role: "group",
+                for (wort, pfeil) in ANKER {
+                    button {
+                        key: "{wort}",
+                        r#type: "button",
+                        class: if *anker.read() == wort { "skizze-anker-knopf aktiv" } else { "skizze-anker-knopf" },
+                        title: "{t!(\"Anker\", \"Anchor\")} {wort}",
+                        onclick: {
+                            let beim_anker = beim_anker.clone();
+                            move |_| {
+                                anker.set(wort.to_owned());
+                                beim_anker(());
+                            }
+                        },
+                        "{pfeil}"
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Was der Zeiger gerade zieht.
 #[derive(Debug, Clone, PartialEq)]
 enum Zug {
@@ -1343,6 +1437,7 @@ fn Skizzenflaeche() -> Element {
                     {bild::lineale(&b, &l, k, w, h, (stand.kopf.einheit.as_deref().unwrap_or_default(), stand.kopf.einheit_y.as_deref().or(stand.kopf.einheit.as_deref()).unwrap_or_default()), vorschau.as_ref())}
                     {bild::bedingungen(&b, &masse, &marken, &gewaehlt, jetzt_ueber)}
                     {bild::punkte(&b, &schirm, &gewaehlt, jetzt_ueber)}
+                    {bild::anmerkungen(&b, &schirm)}
                     {entwurf}
                     if let Some((a, e)) = rahmen {
                         rect {
@@ -1357,6 +1452,15 @@ fn Skizzenflaeche() -> Element {
             }
             if let Some(u) = b.umgeklappt.clone() {
                 p { class: "meldung fehler skizze-umgeklappt", "{u}" }
+            }
+            if let [Teil::Punkt(nr)] = gewaehlt.as_slice()
+                && let Some(p) = b.punkte.get(*nr)
+            {
+                Anmerkungsleiste {
+                    key: "{p.name}",
+                    punkt: p.name.clone(),
+                    anmerkung: b.anmerkungen.iter().find(|a| a.punkt == *nr).cloned(),
+                }
             }
             if let [Teil::Weg(nr)] = gewaehlt.as_slice()
                 && let Some(w) = b.wege.get(*nr)

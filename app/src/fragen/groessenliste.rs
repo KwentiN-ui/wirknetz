@@ -428,7 +428,8 @@ fn Modelltreffer(text: Signal<String>) -> Element {
             div { class: "modelltreffer",
                 p { class: "leise", {t!("Aus dem Modell aufnehmen:", "Add from the model:")} }
                 ul { class: "treffer",
-                    for g in l.eintraege().iter().cloned() {
+                    // Eine Laufgröße (Domain) ist weder gegeben noch gesucht: Die Frage gibt ihre Spanne.
+                    for g in l.eintraege().iter().filter(|g| matches!(g.lauf, protokoll::Laufrolle::Keine | protokoll::Laufrolle::Verlauf { .. })).cloned() {
                         li { key: "{g.name}",
                             span { class: "treffer-name", title: "{g.beschreibung} ({g.name})",
                                 if !g.beschreibung.is_empty() { "{g.beschreibung} " }

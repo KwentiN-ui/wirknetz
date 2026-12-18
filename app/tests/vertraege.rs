@@ -200,8 +200,8 @@ fn grosses_modell_bleibt_begrenzt() {
     assert_eq!(angaben.groessen.len(), 2);
 }
 
-const A: &str = "quantity x [m] 0.. \"Erste\"\nquantity y [m] 0.. \"Zweite\"\n";
-const B: &str = "quantity u [m] 0.. \"Dritte\"\nquantity v [m] 0.. \"Vierte\"\n";
+const A: &str = "quantity x  [m]  0..  \"Erste\"\nquantity y  [m]  0..  \"Zweite\"\n";
+const B: &str = "quantity u  [m]  0..  \"Dritte\"\nquantity v  [m]  0..  \"Vierte\"\n";
 
 #[test]
 fn rueckgaengig_ueber_dateien() {
@@ -1043,4 +1043,24 @@ fn auf_erreichbaren_wert_setzen_loest_die_frage() {
     stand.setze_wert(&g("A"), erreichbar_text(&erreichbar));
     let x = zahl(&o, &stand, "x").unwrap();
     assert!((x - 5.0).abs() < 0.2, "x = {x}");
+}
+
+#[test]
+fn befehle_aus_dem_bild_formatieren_die_geschriebene_datei() {
+    let platz = Projektplatz::neu(&[(
+        "a.wn",
+        "quantity x [m] 0.. \"Erste\"\nquantity yy [mm] 0.. \"Zweite\"\nquantity z [m] \"Dritte\"\n",
+    )]);
+    let o = platz.oeffne();
+    let ziel = app::aendern::Ziel {
+        datei: datei("a.wn"),
+        ebene: Ebenenwahl::Oberste,
+    };
+    let e = befehl(&o.0, &ziel, Befehl::Entfernen(vec!["groesse:z".to_owned()]));
+    assert!(matches!(e, Befehlsergebnis::Gespeichert { .. }), "{e:?}");
+    // Die Spalten der übrigen Zeilen sind ausgerichtet, obwohl der Befehl sie nicht anfasst.
+    assert_eq!(
+        platz.text("a.wn"),
+        "quantity x   [m]   0..  \"Erste\"\nquantity yy  [mm]  0..  \"Zweite\"\n"
+    );
 }

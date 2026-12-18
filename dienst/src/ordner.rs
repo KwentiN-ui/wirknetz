@@ -94,6 +94,8 @@ pub struct Ordner {
     /// Hält Änderungen nacheinander; Anfragen nehmen sie nie.
     aendern: Mutex<()>,
     zugang: Zugang,
+    /// Befehle aus dem Bild formatieren die Dateien, die sie schreiben.
+    autoformat: bool,
 }
 
 impl Ordner {
@@ -112,6 +114,18 @@ impl Ordner {
             aktuell: RwLock::new(Arc::new(bestand)),
             aendern: Mutex::new(()),
             zugang: Zugang::Schreiben(ablage),
+            autoformat: false,
+        }
+    }
+
+    /// Derselbe Ordner, in dem [`Ordner::befehl`] jede Datei, die es schreibt, gleich
+    /// formatiert (Einrückung, Spalten wie beim Formatieren im Editor; Stücke mit Lesefehler
+    /// bleiben). Ohne das bleibt der Text zeichengenau, wie ihn der Befehl ändert.
+    #[must_use]
+    pub fn mit_autoformat(self) -> Self {
+        Self {
+            autoformat: true,
+            ..self
         }
     }
 
@@ -258,7 +272,14 @@ impl Ordner {
                 .and_then(|d| d.text().map(ToString::to_string))
                 .unwrap_or_default();
             if vorher != *text {
-                geaendert.push((pfad.clone(), vorher, text.clone()));
+                let text = if self.autoformat {
+                    formatiere_geschrieben(pfad, text, &texte)
+                } else {
+                    text.clone()
+                };
+                if vorher != text {
+                    geaendert.push((pfad.clone(), vorher, text));
+                }
             }
         }
         if geaendert.is_empty() {
@@ -996,4 +1017,16 @@ fn anlegen_vorschlag(
         ),
         befehl: Befehl::Mehrere(befehle),
     })
+}
+
+/// Der Text `text` der Datei `pfad`, formatiert wie beim Formatieren im Editor.
+fn formatiere_geschrieben(
+    pfad: &DateiPfad,
+    text: &str,
+    texte: &BTreeMap<&DateiPfad, &str>,
+) -> String {
+    let wurzel = crate::lesen::Ordnerquelle { ordner: "", texte };
+    wirknetz_kern::quelltext::Quelltext::lies_in(pfad.als_str(), text, &wurzel)
+        .formatiert()
+        .text
 }
