@@ -46,6 +46,7 @@ impl Sitzung {
         let vorwahl = match self.vorwahl {
             Vorwahl::Bauen => "bauen",
             Vorwahl::Fragen => "fragen",
+            Vorwahl::Code => "code",
         };
         let ebene = match &self.ebene {
             Ebenenort::Baustein(b) if schreibbar(b.als_str()) => format!("@{b}"),
@@ -85,6 +86,7 @@ impl Sitzung {
         let vorwahl = match teile.next()? {
             "bauen" => Vorwahl::Bauen,
             "fragen" => Vorwahl::Fragen,
+            "code" => Vorwahl::Code,
             _ => return None,
         };
         let ebene = ebene_aus_text(teile.next()?)?;

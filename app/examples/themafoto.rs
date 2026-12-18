@@ -10,7 +10,6 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use app::code::Mittelansicht;
 use app::fenster::{Fenster, Fensterzustand, Start, Vorwahl};
 use app::projekt::Startziel;
 use app::thema::Thema;
@@ -83,11 +82,11 @@ async fn ablauf(f: &Fensterzustand) {
     warte(1500).await;
     foto("ebene").await;
 
-    let mut ansicht = f.code.ansicht;
-    ansicht.set(Mittelansicht::Code);
+    let mut vorwahl = f.vorwahl;
+    vorwahl.set(Vorwahl::Code);
     warte(2500).await;
     foto("code").await;
-    ansicht.set(Mittelansicht::Ebene);
+    vorwahl.set(Vorwahl::Bauen);
 
     let lage = app::fragen::Fragelage::von(*f);
     let Some(offen) = lage.offen() else {
