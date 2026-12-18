@@ -1001,3 +1001,15 @@ table.weitere-tabelle td { font-variant-numeric: tabular-nums; }
 .para-svg .para-ende { fill: var(--grund); stroke: var(--akzent); stroke-width: 2; }
 .para-svg .para-marke { fill: var(--grund); stroke: var(--text); stroke-width: 2; }
 .para-svg .para-marke-text { font-size: 12.5px; font-weight: 600; paint-order: stroke; stroke: var(--grund); stroke-width: 3px; }
+
+/* Trefferflächen der Achsen im Verlaufsbild (die Zeichnung nimmt keine Ereignisse an). */
+.lauf-flaeche { position: relative; }
+.lauf-flaeche .achsen-flaeche { position: absolute; pointer-events: auto; }
+.lauf-flaeche .achse-x { cursor: ew-resize; }
+.lauf-flaeche .achse-y { cursor: ns-resize; }
+.lauf-flaeche .achse-x:hover, .lauf-flaeche .achse-y:hover { background: var(--akzent-ring); }
+
+.para-flaeche { cursor: crosshair; user-select: none; }
+.para-flaeche * { pointer-events: none; }
+.para-svg .para-kreuz { stroke: var(--text); stroke-opacity: 0.45; stroke-width: 1; }
+.para-svg .para-punkt { fill: var(--text); }

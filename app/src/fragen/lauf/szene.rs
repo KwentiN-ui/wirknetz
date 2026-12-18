@@ -16,7 +16,7 @@ use crate::format::{anzahl_f64, mit_einheit};
 /// Rand links für die Beschriftung der Streifen.
 pub const LINKS: f64 = 150.0;
 /// Platz der Skala links vom Streifen.
-const SKALA: f64 = 44.0;
+pub const SKALA: f64 = 44.0;
 /// Rand rechts.
 pub const RECHTS: f64 = 64.0;
 /// Höhe eines Streifens.
@@ -26,7 +26,7 @@ const LUECKE: f64 = 14.0;
 /// Höhe der schematischen Linie oben.
 pub const SCHEMA: f64 = 66.0;
 /// Höhe der Achse unten.
-const ACHSE: f64 = 40.0;
+pub const ACHSE: f64 = 40.0;
 /// Höhe des Streifens mit der Skizze über den Kurven.
 pub const SKIZZE: f64 = 84.0;
 /// Höhe des Streifens mit einer Skizze um einen Punkt (Winkel als Laufgröße).
@@ -207,6 +207,8 @@ pub struct Beiwerk<'a> {
     pub skizze_zu: bool,
     /// Der gezoomte Ausschnitt der x-Achse (von, bis); `None` zeigt den ganzen Bereich.
     pub sicht: Option<(f64, f64)>,
+    /// Gezoomte y-Skalen einzelner Streifen: (Nummer des Streifens von oben, (unten, oben)).
+    pub y_sichten: &'a [(usize, (f64, f64))],
 }
 
 /// Ein Band (Stellen, unten, oben; skaliert wie der Streifen).
@@ -412,6 +414,28 @@ pub fn sicht_gezoomt(
     Some((von, von + breite))
 }
 
+/// Die y-Skala `(unten, oben)` eines Streifens nach Zoomen um `faktor` (> 1 hinein) um die
+/// Zeile `zeile` (Pixel ab Oberkante des Streifens): Der Wert dort bleibt stehen.
+#[must_use]
+pub fn y_gezoomt(spanne: (f64, f64), zeile: f64, faktor: f64) -> Option<(f64, f64)> {
+    if !(faktor.is_finite() && faktor > 0.0) {
+        return None;
+    }
+    let (lo, hi) = spanne;
+    let wert = hi - zeile.clamp(0.0, STREIFEN) / STREIFEN * (hi - lo);
+    let neu = (wert - (wert - lo) / faktor, wert + (hi - wert) / faktor);
+    // Nicht bis zur Ununterscheidbarkeit hinein.
+    let mass = hi.abs().max(lo.abs()).max(1e-300);
+    (neu.1 - neu.0 > 1e-9 * mass).then_some(neu)
+}
+
+/// Die y-Skala nach Verschieben des Inhalts um `dy` Pixel nach unten.
+#[must_use]
+pub fn y_verschoben(spanne: (f64, f64), dy: f64) -> (f64, f64) {
+    let d = dy / STREIFEN * (spanne.1 - spanne.0);
+    (spanne.0 + d, spanne.1 + d)
+}
+
 /// Ein Streifen in Pixeln.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Streifen {
@@ -447,6 +471,8 @@ pub struct Streifen {
     pub gesucht: bool,
     /// Marken.
     pub marken: Vec<Marke>,
+    /// Die y-Skala (unten, oben), auch wenn gezoomt ist.
+    pub spanne: (f64, f64),
 }
 
 /// Was das Fadenkreuz an einer Stelle zeigt.
@@ -832,10 +858,21 @@ pub fn laufszene(bild: &Laufbild, v: &Verzeichnis, breite: f64, b: &Beiwerk<'_>)
     let skizzen_platz: f64 = skizzen.iter().map(|k| k.hoehe + LUECKE).sum();
     let hoehe = SCHEMA + skizzen_platz + anzahl_f64(reihen.len()) * (STREIFEN + LUECKE) + ACHSE;
     let oben = |i: usize| SCHEMA + skizzen_platz + anzahl_f64(i) * (STREIFEN + LUECKE);
-    let streifen: Vec<Streifen> = reihen
+    let spannen: Vec<(f64, f64)> = reihen
         .iter()
         .enumerate()
-        .map(|(i, r)| streifen(r, oben(i), bild, v, breite, px))
+        .map(|(i, r)| {
+            b.y_sichten
+                .iter()
+                .find(|(k, _)| *k == i)
+                .map_or_else(|| r.spanne(), |(_, s)| *s)
+        })
+        .collect();
+    let streifen: Vec<Streifen> = reihen
+        .iter()
+        .zip(&spannen)
+        .enumerate()
+        .map(|(i, (r, sp))| streifen(r, *sp, oben(i), bild, v, breite, px))
         .collect();
     let achse = achsen::linear(x0, x1)
         .into_iter()
@@ -863,10 +900,11 @@ pub fn laufszene(bild: &Laufbild, v: &Verzeichnis, breite: f64, b: &Beiwerk<'_>)
         lauf_einheit,
         reihen: reihen
             .iter()
+            .zip(&spannen)
             .enumerate()
-            .map(|(i, r)| Kreuzreihe {
+            .map(|(i, (r, sp))| Kreuzreihe {
                 oben: oben(i),
-                spanne: r.spanne(),
+                spanne: *sp,
                 einheit: r.einheit.clone(),
                 band: r.band.clone(),
                 werte: r.werte.clone(),
@@ -1249,6 +1287,7 @@ fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> Vec<Bedi
 )]
 fn streifen(
     reihe: &Reihe,
+    spanne: (f64, f64),
     oben: f64,
     bild: &Laufbild,
     verz: &Verzeichnis,
@@ -1256,7 +1295,7 @@ fn streifen(
     px: impl Fn(f64) -> f64 + Copy,
 ) -> Streifen {
     let rechts = breite - RECHTS;
-    let (lo, hi) = reihe.spanne();
+    let (lo, hi) = spanne;
     let py = move |y: f64| oben + STREIFEN - STREIFEN * (y - lo) / (hi - lo);
     let kurve = pfad(&bild.x, &reihe.werte, px, py);
     let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
@@ -1456,6 +1495,7 @@ fn streifen(
         kurve,
         gesucht: reihe.gesucht,
         marken,
+        spanne,
     }
 }
 
@@ -1636,6 +1676,17 @@ mod tests {
         // Gegen den Uhrzeiger: 90° geht nach oben, auf dem Schirm kleineres y.
         let (oben, _) = p.strahl(std::f64::consts::FRAC_PI_2).unwrap();
         assert!(oben.1 < 100.0);
+    }
+
+    #[test]
+    fn y_zoomen() {
+        // Um die Mitte hinein: der Wert dort bleibt.
+        let z = y_gezoomt((0.0, 10.0), STREIFEN / 2.0, 2.0).expect("Skala");
+        assert!((z.0 - 2.5).abs() < 1e-9 && (z.1 - 7.5).abs() < 1e-9);
+        // Der Inhalt folgt dem Zeiger nach unten: die Skala wandert nach oben.
+        let v = y_verschoben((0.0, 10.0), STREIFEN / 10.0);
+        assert!((v.0 - 1.0).abs() < 1e-9 && (v.1 - 11.0).abs() < 1e-9);
+        assert!(y_gezoomt((0.0, 1.0), 10.0, f64::NAN).is_none());
     }
 
     #[test]

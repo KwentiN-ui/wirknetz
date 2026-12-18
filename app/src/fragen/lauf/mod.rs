@@ -45,6 +45,12 @@ pub struct Laufzustand {
     pub geste: Signal<Option<LaufGeste>>,
     /// Ob der laufende (oder eben beendete) Druck ein Ziehen war und kein Klick.
     pub gezogen: Signal<bool>,
+    /// Gezoomte y-Skalen einzelner Streifen: (Laufgröße, Nummer des Streifens, Skala).
+    pub y_sicht: Signal<Vec<YSicht>>,
+    /// Die y-Skala während eines Ziehens (noch nicht übernommen).
+    pub y_vorschau: Signal<Option<YSicht>>,
+    /// Ein Druck auf eine y-Achse.
+    pub y_geste: Signal<Option<YGeste>>,
     /// Die Wahl im Feld für parametrische Verläufe je Laufgröße: (Laufgröße, X, Y, gleicher
     /// Maßstab).
     pub parametrisch: Signal<Vec<Parawahl>>,
@@ -61,6 +67,28 @@ pub struct Parawahl {
     pub y: Option<GroesseName>,
     /// Gleicher Maßstab auf beiden Achsen.
     pub gleich: bool,
+}
+
+/// Eine y-Skala eines Streifens: Laufgröße, Nummer des Streifens von oben, (unten, oben).
+pub type YSicht = (GroesseName, usize, (f64, f64));
+
+/// Ein Druck auf die y-Achse eines Streifens.
+#[derive(Debug, Clone, PartialEq)]
+pub struct YGeste {
+    /// Die Laufgröße des Bilds.
+    pub lauf: GroesseName,
+    /// Nummer des Streifens von oben.
+    pub nr: usize,
+    /// Bildschirmzeile beim Drücken.
+    pub ab: f64,
+    /// Zeile im Streifen beim Drücken (Pixel ab Oberkante).
+    pub zeile: f64,
+    /// Die Skala beim Drücken.
+    pub spanne: (f64, f64),
+    /// Umschalt gedrückt: Ziehen verschiebt statt zu zoomen.
+    pub schiebt: bool,
+    /// Ob schon weiter als die Schwelle gezogen wurde.
+    pub bewegt: bool,
 }
 
 /// Ein Druck im Bild einer Laufgröße.
@@ -94,6 +122,9 @@ impl Laufzustand {
             sicht_vorschau: Signal::new(None),
             geste: Signal::new(None),
             gezogen: Signal::new(false),
+            y_sicht: Signal::new(Vec::new()),
+            y_vorschau: Signal::new(None),
+            y_geste: Signal::new(None),
             parametrisch: Signal::new(Vec::new()),
         }
     }
@@ -273,8 +304,10 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                         .and_then(|b| b.baender.as_ref().ok())
                         .and_then(|l| l.iter().find(|l| l.lauf == bild.lauf));
                     let sicht = sicht_von(&z, bild);
+                    let y_sichten = y_sichten_von(&z, &bild.lauf);
                     let beiwerk = Beiwerk {
                         sicht,
+                        y_sichten: &y_sichten,
                         alt: alt_bild,
                         geist: geist_bild,
                         band_kurven: lauf_band.map_or(&[], |l| l.kurven.as_slice()),
@@ -322,7 +355,7 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                             LaufSvg { szene: s, lauf: bild.lauf.clone() }
                             Parametrisch { bild: bild.clone(), verzeichnis: v.clone(), marke_t }
                             p { class: "spanne-zeile",
-                                if sicht.is_some() {
+                                if sicht.is_some() || !y_sichten.is_empty() {
                                     button {
                                         r#type: "button",
                                         class: "klein",
@@ -334,6 +367,10 @@ pub fn Laeufe(antwort: Antwort) -> Element {
                                                 l.write().retain(|(n, _)| *n != lauf);
                                                 let mut vs = z.sicht_vorschau;
                                                 vs.set(None);
+                                                let mut yl = z.y_sicht;
+                                                yl.write().retain(|(n, _, _)| *n != lauf);
+                                                let mut yv = z.y_vorschau;
+                                                yv.set(None);
                                             }
                                         },
                                         {t!("↺ ganzer Bereich", "↺ whole range")}
@@ -389,6 +426,25 @@ fn sicht_von(z: &Laufzustand, bild: &Laufbild) -> Option<(f64, f64)> {
         && bis <= b + 1e-12
         && bis - von < (b - a) * (1.0 - 1e-9))
         .then_some((von, bis))
+}
+
+/// Die gezoomten y-Skalen der Streifen dieser Laufgröße: Nummer und Skala; was gerade
+/// gezogen wird, hat Vorrang.
+fn y_sichten_von(z: &Laufzustand, lauf: &GroesseName) -> Vec<(usize, (f64, f64))> {
+    let mut aus: Vec<(usize, (f64, f64))> = z
+        .y_sicht
+        .read()
+        .iter()
+        .filter(|(l, _, _)| l == lauf)
+        .map(|(_, n, s)| (*n, *s))
+        .collect();
+    if let Some((l, n, s)) = (z.y_vorschau)()
+        && l == *lauf
+    {
+        aus.retain(|(k, _)| *k != n);
+        aus.push((n, s));
+    }
+    aus
 }
 
 /// Die Verläufe über der Laufgröße des Bilds, die die Frage nicht sucht (das Bild zeigt
@@ -535,6 +591,7 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
     let ist_gezoomt = aktuell.1 - aktuell.0 < (ganz.1 - ganz.0) * (1.0 - 1e-9);
     let (mut geste, mut vorschau, mut sicht, mut gezogen) =
         (z.geste, z.sicht_vorschau, z.sicht, z.gezogen);
+    let (mut y_geste, mut y_vorschau, mut y_sicht) = (z.y_geste, z.y_vorschau, z.y_sicht);
     // Den Ausschnitt dieser Laufgröße ersetzen (`None`: wieder alles zeigen).
     let uebernehmen = {
         let lauf = lauf.clone();
@@ -548,15 +605,38 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
             vorschau.set(None);
         }
     };
+    // Die y-Skala des Streifens `nr` ersetzen (`None`: wieder selbst skalieren).
+    let y_uebernehmen = {
+        let lauf = lauf.clone();
+        move |nr: usize, neu: Option<(f64, f64)>| {
+            let mut liste = y_sicht.peek().clone();
+            liste.retain(|(l, n, _)| !(*l == lauf && *n == nr));
+            if let Some(n) = neu {
+                liste.push((lauf.clone(), nr, n));
+            }
+            y_sicht.set(liste);
+            y_vorschau.set(None);
+        }
+    };
     let beenden = {
         let lauf = lauf.clone();
         let mut uebernehmen = uebernehmen.clone();
+        let mut y_uebernehmen = y_uebernehmen.clone();
         move || {
+            // Erst herausnehmen: Ein `peek` in der Bedingung bliebe im Block geliehen, und
+            // das Übernehmen schreibt dasselbe Signal.
+            let y = y_geste.take();
+            let y_ausschnitt = y_vorschau.peek().clone();
+            if let Some(g) = y
+                && g.bewegt
+                && let Some((l, n, b)) = y_ausschnitt
+                && l == lauf
+            {
+                y_uebernehmen(n, Some(b));
+            }
             let Some(g) = geste.take() else {
                 return;
             };
-            // Erst herausnehmen: Ein `peek` in der Bedingung bliebe im Block geliehen, und
-            // `uebernehmen` schreibt dasselbe Signal.
             let ausschnitt = vorschau.peek().clone();
             if g.bewegt
                 && let Some((l, b)) = ausschnitt
@@ -565,6 +645,27 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                 uebernehmen(Some(b));
             }
         }
+    };
+    let zoom_x = {
+        let mut uebernehmen = uebernehmen.clone();
+        move |e: &Event<WheelData>, px: f64| {
+            e.prevent_default();
+            let breite = aktuell.1 - aktuell.0;
+            let x = aktuell.0 + (px - szene::LINKS).clamp(0.0, innen) / innen * breite;
+            let f = crate::zeiger::radfaktor(crate::zeiger::radschritte(e.delta()));
+            uebernehmen(szene::sicht_gezoomt(aktuell, x, f, ganz));
+        }
+    };
+    let achse_titel = if ist_gezoomt {
+        t!(
+            "Rad zoomt, Ziehen zoomt, Doppelklick zeigt alles",
+            "Wheel zooms, dragging zooms, double-click shows everything"
+        )
+    } else {
+        t!(
+            "Rad zoomt, Ziehen zoomt (nach rechts hinein)",
+            "Wheel zooms, dragging zooms (to the right zooms in)"
+        )
     };
     rsx! {
         div {
@@ -580,7 +681,7 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                         ab: p.x,
                         sicht: aktuell,
                         bewegt: false,
-                        zoomt: p.y > unten,
+                        zoomt: false,
                     }));
                 }
             },
@@ -589,7 +690,30 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                 move |e: Event<PointerData>| {
                     let p = crate::zeiger::schirmpunkt(e.data().as_ref());
                     zeiger.set(Some((lauf.clone(), p.x)));
-                    let Some(mut g) = geste.peek().clone() else {
+                    // Ziehen an einer y-Achse: Vorschau der Skala bei Bildschirmzeile `y`.
+                    let y_lauft = y_geste.peek().clone();
+                    if let Some(mut g) = y_lauft {
+                        let y = e.client_coordinates().y;
+                        if !g.bewegt && (y - g.ab).abs() > crate::zeiger::ZIEH_SCHWELLE {
+                            g.bewegt = true;
+                            y_geste.set(Some(g.clone()));
+                            gezogen.set(true);
+                        }
+                        if g.bewegt {
+                            let dy = y - g.ab;
+                            let neu = if g.schiebt {
+                                Some(szene::y_verschoben(g.spanne, dy))
+                            } else {
+                                szene::y_gezoomt(g.spanne, g.zeile, (-dy / ZOOM_PIXEL).exp())
+                            };
+                            if let Some(n) = neu {
+                                y_vorschau.set(Some((g.lauf.clone(), g.nr, n)));
+                            }
+                        }
+                        return;
+                    }
+                    let laeuft = geste.peek().clone();
+                    let Some(mut g) = laeuft else {
                         return;
                     };
                     if g.lauf != lauf {
@@ -624,30 +748,17 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                     zeiger.set(None);
                 }
             },
-            ondoubleclick: {
-                let mut uebernehmen = uebernehmen.clone();
-                move |e: Event<MouseData>| {
-                    let p = crate::zeiger::schirmpunkt(e.data().as_ref());
-                    if p.y > unten {
-                        uebernehmen(None);
-                    }
-                }
-            },
             onwheel: {
-                let mut uebernehmen = uebernehmen.clone();
+                let mut zoom_x = zoom_x.clone();
                 move |e: Event<WheelData>| {
-                    let p = crate::zeiger::schirmpunkt(e.data().as_ref());
-                    if !(p.y > unten || e.modifiers().ctrl()) {
-                        return;
+                    // Ohne Strg scrollt das Rad die Seite.
+                    if e.modifiers().ctrl() {
+                        let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                        zoom_x(&e, p.x);
                     }
-                    e.prevent_default();
-                    let breite = aktuell.1 - aktuell.0;
-                    let x = aktuell.0 + (p.x - szene::LINKS).clamp(0.0, innen) / innen * breite;
-                    let f = crate::zeiger::radfaktor(crate::zeiger::radschritte(e.delta()));
-                    uebernehmen(szene::sicht_gezoomt(aktuell, x, f, ganz));
                 }
             },
-            title: if ist_gezoomt { t!("Ziehen verschiebt, Rad auf der Achse (oder Strg+Rad) zoomt, Doppelklick auf die Achse zeigt alles", "Drag pans, wheel on the axis (or Ctrl+wheel) zooms, double-click on the axis shows everything") } else { t!("Ziehen verschiebt, Rad auf der Achse (oder Strg+Rad) zoomt", "Drag pans, wheel on the axis (or Ctrl+wheel) zooms") },
+            title: t!("Ziehen verschiebt den Ausschnitt; Strg+Rad zoomt; zoomen geht auch auf den Achsen (Rad oder Ziehen)", "Drag pans; Ctrl+wheel zooms; the axes zoom too (wheel or dragging)"),
             svg { class: "lauf-svg", width: "{s.breite}", height: "{s.hoehe}", view_box: "0 0 {s.breite} {s.hoehe}",
                 g { class: "lauf-schema",
                     line { class: "schema-linie", x1: *sx0, y1: 26, x2: *sx1, y2: 26 }
@@ -805,7 +916,7 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                             path { class: "kurve geist minus", d: "{minus}", clip_path: "url(#streifen-{lauf}-{i})" }
                         }
                         path { class: "kurve", d: "{st.kurve}", clip_path: "url(#ausschnitt-{lauf}-{i})" }
-                        for (j, m) in st.marken.iter().enumerate().filter(|(_, m)| m.x().is_none_or(drin)) {
+                        for (j, m) in st.marken.iter().enumerate().filter(|(_, m)| m.x().is_none_or(drin) && m.punkt.is_none_or(|(_, y)| y >= st.oben - 2.0 && y <= st.oben + szene::STREIFEN + 2.0)) {
                             Markenbild { key: "m{j}", marke: m.clone() }
                         }
                     }
@@ -838,6 +949,91 @@ fn LaufSvg(szene: Laufszene, lauf: GroesseName) -> Element {
                     }
                 }
             }
+            // Die Trefferflächen der Achsen: eigene Elemente, damit sie die Ereignisse
+            // sicher bekommen (die Zeichnung selbst nimmt keine an).
+            div {
+                class: "achsen-flaeche achse-x",
+                style: "left: 0; top: {unten}px; width: {s.breite}px; height: {szene::ACHSE}px;",
+                title: "{achse_titel}",
+                onpointerdown: {
+                    let lauf = lauf.clone();
+                    move |e: Event<PointerData>| {
+                        e.stop_propagation();
+                        e.prevent_default();
+                        let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                        gezogen.set(false);
+                        geste.set(Some(LaufGeste {
+                            lauf: lauf.clone(),
+                            ab: p.x,
+                            sicht: aktuell,
+                            bewegt: false,
+                            zoomt: true,
+                        }));
+                    }
+                },
+                onwheel: {
+                    let mut zoom_x = zoom_x.clone();
+                    move |e: Event<WheelData>| {
+                        e.stop_propagation();
+                        let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                        zoom_x(&e, p.x);
+                    }
+                },
+                ondoubleclick: {
+                    let mut uebernehmen = uebernehmen.clone();
+                    move |e: Event<MouseData>| {
+                        e.stop_propagation();
+                        uebernehmen(None);
+                    }
+                },
+            }
+            for (i, st) in s.streifen.iter().enumerate() {
+                div {
+                    key: "ya{i}",
+                    class: "achsen-flaeche achse-y",
+                    style: "left: {szene::LINKS - szene::SKALA}px; top: {st.oben}px; width: {szene::SKALA}px; height: {szene::STREIFEN}px;",
+                    title: t!("y-Achse: Rad oder Ziehen zoomt, Umschalt+Ziehen verschiebt, Doppelklick stellt zurück", "y axis: wheel or dragging zooms, Shift+drag pans, double-click resets"),
+                    onpointerdown: {
+                        let lauf = lauf.clone();
+                        let spanne = st.spanne;
+                        move |e: Event<PointerData>| {
+                            e.stop_propagation();
+                            e.prevent_default();
+                            let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                            gezogen.set(false);
+                            y_geste.set(Some(YGeste {
+                                lauf: lauf.clone(),
+                                nr: i,
+                                ab: e.client_coordinates().y,
+                                zeile: p.y,
+                                spanne,
+                                schiebt: e.modifiers().shift(),
+                                bewegt: false,
+                            }));
+                        }
+                    },
+                    onwheel: {
+                        let mut y_uebernehmen = y_uebernehmen.clone();
+                        let spanne = st.spanne;
+                        move |e: Event<WheelData>| {
+                            e.stop_propagation();
+                            e.prevent_default();
+                            let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                            let f = crate::zeiger::radfaktor(crate::zeiger::radschritte(e.delta()));
+                            if let Some(n) = szene::y_gezoomt(spanne, p.y, f) {
+                                y_uebernehmen(i, Some(n));
+                            }
+                        }
+                    },
+                    ondoubleclick: {
+                        let mut y_uebernehmen = y_uebernehmen.clone();
+                        move |e: Event<MouseData>| {
+                            e.stop_propagation();
+                            y_uebernehmen(i, None);
+                        }
+                    },
+                }
+            }
         }
     }
 }
@@ -854,6 +1050,8 @@ fn Parametrisch(
     verzeichnis: protokoll::Verzeichnis,
     marke_t: Option<f64>,
 ) -> Element {
+    // Vor allen vorzeitigen Rückgaben, damit die Haken immer in gleicher Zahl laufen.
+    let mut zeiger = use_signal(|| None::<(f64, f64)>);
     let z = Fragelage::hole().zustand().lauf;
     let v = &verzeichnis;
     // Zur Wahl: die Laufgröße und die gesuchten Verläufe.
@@ -918,6 +1116,36 @@ fn Parametrisch(
     };
     let x_titel = titel(nx, breite - parametrisch::LINKS - parametrisch::RECHTS);
     let y_titel = titel(ny, hoehe - parametrisch::OBEN - parametrisch::UNTEN);
+    // Der Zeiger im Feld: der nächste Punkt der Kurve mit seinen Werten und der Stelle.
+    let fadenkreuz = s.as_ref().zip(zeiger()).and_then(|(s, (px, py))| {
+        let t = s.naechster(px, py, 40.0)?;
+        let (x0, x1) = (
+            *xs.get(t.index)?,
+            *xs.get(t.index + 1).unwrap_or(xs.get(t.index)?),
+        );
+        let (y0, y1) = (
+            *ys.get(t.index)?,
+            *ys.get(t.index + 1).unwrap_or(ys.get(t.index)?),
+        );
+        let (p0, p1) = (
+            *bild.x.get(t.index)?,
+            *bild.x.get(t.index + 1).unwrap_or(bild.x.get(t.index)?),
+        );
+        let lerp = |a: f64, b: f64| a + t.anteil * (b - a);
+        let mit = |n: &GroesseName, w: f64| {
+            format!(
+                "{n} = {}",
+                crate::format::mit_einheit(w, szene::einheit(v, n), 4)
+            )
+        };
+        let text = format!(
+            "{}, {}, {}",
+            mit(nx, lerp(x0, x1)),
+            mit(ny, lerp(y0, y1)),
+            mit(&bild.lauf, lerp(p0, p1))
+        );
+        Some((t.pixel, text))
+    });
     let marke = s.as_ref().zip(marke_t).and_then(|(s, t)| {
         let x = szene::an_stelle(&bild.x, xs, t)?;
         let y = szene::an_stelle(&bild.x, ys, t)?;
@@ -1009,6 +1237,13 @@ fn Parametrisch(
                 }
             }
             if let Some(s) = &s {
+                div {
+                    class: "para-flaeche",
+                    onpointermove: move |e| {
+                        let p = crate::zeiger::schirmpunkt(e.data().as_ref());
+                        zeiger.set(Some((p.x, p.y)));
+                    },
+                    onpointerleave: move |_| zeiger.set(None),
                 svg { class: "para-svg", width: "{s.breite}", height: "{s.hoehe}", view_box: "0 0 {s.breite} {s.hoehe}",
                     rect { class: "streifen-grund", x: parametrisch::LINKS, y: parametrisch::OBEN, width: (s.rechts() - parametrisch::LINKS).max(0.0), height: (s.unten() - parametrisch::OBEN).max(0.0) }
                     for (i, (y, t)) in s.y_achse.iter().enumerate() {
@@ -1032,7 +1267,19 @@ fn Parametrisch(
                     if let Some((a, b)) = s.ende {
                         circle { class: "para-ende", cx: a, cy: b, r: 3.5 }
                     }
-                    if let Some((a, b, text)) = &marke {
+                    if let Some(((a, b), text)) = &fadenkreuz {
+                        line { class: "para-kreuz", x1: parametrisch::LINKS, y1: *b, x2: s.rechts(), y2: *b }
+                        line { class: "para-kreuz", x1: *a, y1: parametrisch::OBEN, x2: *a, y2: s.unten() }
+                        circle { class: "para-punkt", cx: *a, cy: *b, r: 4 }
+                        text {
+                            class: "para-marke-text",
+                            x: if *a > s.breite * 0.6 { a - 8.0 } else { a + 8.0 },
+                            y: (b - 8.0).max(parametrisch::OBEN + 12.0),
+                            text_anchor: if *a > s.breite * 0.6 { "end" } else { "start" },
+                            "{text}"
+                        }
+                    }
+                    if fadenkreuz.is_none() && let Some((a, b, text)) = &marke {
                         circle { class: "para-marke", cx: *a, cy: *b, r: 5 }
                         text { class: "para-marke-text", x: a + 8.0, y: b - 8.0, "{text}" }
                     }
@@ -1045,8 +1292,9 @@ fn Parametrisch(
                         "{y_titel.kurz}"
                     }
                 }
+                }
                 p { class: "leise klein",
-                    {t!("● Beginn, ○ Ende der Kurve; das Fadenkreuz über den Streifen zeigt die Stelle hier.", "● start, ○ end of the curve; the crosshair over the strips shows its position here.")}
+                    {t!("● Beginn, ○ Ende der Kurve; der Zeiger im Feld zeigt die Werte an der nächsten Stelle der Kurve, der Zeiger über den Streifen markiert dort die Stelle.", "● start, ○ end of the curve; the pointer in the field shows the values at the nearest point of the curve, the pointer over the strips marks its position here.")}
                 }
             } else {
                 p { class: "leise", {t!("Keine endlichen Werte für diese Wahl.", "No finite values for this choice.")} }
