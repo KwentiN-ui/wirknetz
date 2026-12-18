@@ -616,16 +616,16 @@ pub fn block_mit_formel(fenster: Fensterzustand, groessen: &[String]) {
     );
 }
 
-/// Legt eine Größe an; `dann` folgt im selben Schritt.
+/// Legt eine Größe an; `dann` folgt im selben Schritt. Das Formular schließt erst nach dem
+/// Speichern.
 pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben, dann: Vec<Befehl>) {
     let Some(b) = gezeigt(&fenster) else {
         return;
     };
-    let mut ebene = fenster.ebene;
-    ebene.with_mut(|e| e.dialog = None);
-    crate::tasten::fokus_zurueck();
     let anlegen = Befehl::GroesseAnlegen { angaben };
-    aendern::fuehre(
+    // Das Formular bleibt offen, bis der Befehl gespeichert ist: bei einer Ablehnung steht
+    // die Meldung im Formular und die Eingabe bleibt erhalten.
+    aendern::fuehre_dann(
         fenster,
         ziel(&b.0),
         if dann.is_empty() {
@@ -634,6 +634,15 @@ pub fn groesse_anlegen(fenster: Fensterzustand, angaben: Groessenangaben, dann: 
             Befehl::Mehrere(std::iter::once(anlegen).chain(dann).collect())
         },
         t!("Größe angelegt", "Quantity created"),
+        move || {
+            let mut ebene = fenster.ebene;
+            ebene.with_mut(|e| {
+                if matches!(e.dialog, Some(Dialog::NeueGroesse(_))) {
+                    e.dialog = None;
+                }
+            });
+            crate::tasten::fokus_zurueck();
+        },
     );
 }
 
