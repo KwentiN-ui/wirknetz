@@ -9,6 +9,7 @@ use protokoll::{Befehl, BlockInfo, Blockzeile, Meldung};
 use super::eigenschaften::{Karte, Namensfeld, fuehre};
 use super::formelfeld::{Formelfeld, Formelstelle};
 use super::meldungen::{Meldungszeile, hole, korrekturen_zu};
+use crate::aendern::fuehre_dann;
 use crate::arbeit::{Abfrage, use_abfrage};
 use crate::feld::Eingabefeld;
 use crate::fenster::Fensterzustand;
@@ -244,12 +245,14 @@ pub fn ZeileNeu(karte: Karte, block: String, an: usize) -> Element {
         let (karte, block) = (karte.clone(), block.clone());
         move |()| {
             let f = formel.peek().trim().to_owned();
-            if f.is_empty() {
+            if f.is_empty() || !*offen.peek() || fenster.aendern.peek().laeuft {
                 return;
             }
-            fuehre(
+            // Bei einer Ablehnung bleibt die Eingabe stehen (samt Meldung darunter);
+            // nur ein gespeicherter Befehl schließt die Zeile.
+            fuehre_dann(
                 fenster,
-                &karte,
+                karte.ziel(),
                 Befehl::ZeileEinfuegen {
                     block: block.clone(),
                     an,
@@ -257,8 +260,8 @@ pub fn ZeileNeu(karte: Karte, block: String, an: usize) -> Element {
                     inhalt: f,
                 },
                 t!("Zeile hinzugefügt", "Line added"),
+                move || offen.set(false),
             );
-            offen.set(false);
         }
     });
     let stelle = Formelstelle {
@@ -266,15 +269,26 @@ pub fn ZeileNeu(karte: Karte, block: String, an: usize) -> Element {
         ebene: karte.ebene(),
         block: Some(block.clone()),
     };
+    // Eine Ablehnung zeigt sich hier, wo die Eingabe steht, nicht nur unter dem Bild.
+    let fehler = fenster
+        .aendern
+        .read()
+        .meldung
+        .as_ref()
+        .filter(|m| m.fehler)
+        .map(|m| m.text.clone());
     rsx! {
         if offen() {
             div { class: "zeilenkarte zeile-neu",
                 Eingabefeld { wert: name, class: "name-feld mono zeilenname-feld",
                     platzhalter: t!("Name", "Name") }
                 span { class: "formel-zeile",
-                    Formelfeld { wert: formel, stelle, los: move |()| senden.call(()), fokus: true,
+                    Formelfeld { wert: formel, stelle, los: move |()| senden.call(()), fokus: true, beim_verlassen: true,
                         abbruch: move |()| offen.set(false),
                         platzhalter: t!("z. B. y = 2*x", "e.g. y = 2*x").to_owned() }
+                }
+                if let Some(m) = fehler {
+                    p { class: "meldungen fehler", role: "alert", "{m}" }
                 }
             }
         } else {
@@ -285,6 +299,8 @@ pub fn ZeileNeu(karte: Karte, block: String, an: usize) -> Element {
                 ),
                 onclick: move |_| {
                     name.set(String::new());
+                    let mut a = fenster.aendern;
+                    a.with_mut(|a| a.meldung = None);
                     offen.set(true);
                 },
                 {t!("+ Formel", "+ formula")}
