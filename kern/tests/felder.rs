@@ -278,3 +278,25 @@ fn fehlende_gleichung_nennt_alle_kandidaten() {
     }
     assert!(fehler.contains("fehlen: 1"), "{fehler}");
 }
+
+/// Die Bewegungsgleichungen aus dem Feedback: Die zweite Gleichung legt `v_y` ohne
+/// Ableitung fest, `a_y` kommt in keiner Gleichung vor.
+#[test]
+fn index_meldung_nennt_block_und_groessen() {
+    let text = "domain t [s] 0..1[s]\nquantity g0 [m^2/s^2]\nquantity y(t) [m]\nquantity v_y(t) [m/s] = der(y)\n\
+                quantity a_y(t) [m/s^2] = der(v_y)\nquantity y0 [m] = y(0)\nquantity v_y0 [m/s] = v_y(0)\n\
+                block Gleichgewicht:\n    0 = v_y^2 - g0\n";
+    let m = modell(text);
+    let fehler = pruefe(&m, &["g0", "y0", "v_y0"], &["y"]).unwrap_err();
+    let text = fehler.to_string();
+    assert!(
+        matches!(&fehler, StrukturFehler::Verlauf(v) if matches!(**v, Verlaufsfehler::IndexHoeher { .. })),
+        "{text}"
+    );
+    assert!(
+        text.contains("Gleichgewicht: 0 = v_y^2 - g0")
+            && text.contains("a_y")
+            && text.contains("v_y"),
+        "{text}"
+    );
+}

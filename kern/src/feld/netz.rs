@@ -106,8 +106,12 @@ pub enum Systemfehler {
     /// Die Feldblöcke legen die höchsten Ableitungen nicht fest (Index über 1): Ein
     /// Verlauf ist nur über eine Bindung bestimmt, die man ableiten müsste.
     IndexHoeher {
-        /// Die betroffenen Verläufe.
+        /// Die Verläufe, deren höchste Ableitung kein Block festlegt.
         felder: Vec<GroesseId>,
+        /// Die Blöcke, die stattdessen einen Verlauf ohne Ableitung festlegen.
+        bloecke: Vec<BlockId>,
+        /// Die Verläufe, die diese Blöcke ohne Ableitung festlegen.
+        festgelegt: Vec<GroesseId>,
     },
     /// `jump` an einem Verlauf ohne Ableitung: Er hat keinen Zustand, der springen kann.
     SprungOhneZustand {
@@ -1226,9 +1230,44 @@ fn pruefe_index(
         .filter(|(i, _)| !hoechste.contains(&Some(*i)))
         .map(|(_, g)| *g)
         .collect();
-    Err(Systemfehler::IndexHoeher {
+    Err(index_fehler(
+        felder_hoeher,
+        &hoechste,
+        &kanten(false),
+        feldbloecke,
+        &felder,
+    ))
+}
+
+/// Der Indexfehler: die Blöcke, die keine höchste Ableitung festlegen, und die Verläufe,
+/// die sie ohne Ableitung festlegen.
+fn index_fehler(
+    felder_hoeher: Vec<GroesseId>,
+    hoechste: &[Option<usize>],
+    kanten: &[Vec<usize>],
+    feldbloecke: &[BlockId],
+    felder: &[GroesseId],
+) -> Systemfehler {
+    let mut bloecke = Vec::new();
+    let mut festgelegt: Vec<GroesseId> = Vec::new();
+    for (b, block) in feldbloecke.iter().enumerate() {
+        if hoechste.contains(&Some(b)) {
+            continue;
+        }
+        bloecke.push(*block);
+        for f in kanten.get(b).map_or(&[][..], Vec::as_slice) {
+            if let Some(g) = felder.get(*f)
+                && !festgelegt.contains(g)
+            {
+                festgelegt.push(*g);
+            }
+        }
+    }
+    Systemfehler::IndexHoeher {
         felder: felder_hoeher,
-    })
+        bloecke,
+        festgelegt,
+    }
 }
 
 /// Größte Zuordnung Block → Verlauf über erweiternde Pfade (klein, je Laufgröße).
