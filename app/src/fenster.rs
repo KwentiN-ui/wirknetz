@@ -19,16 +19,18 @@ use crate::zeiger::Kamera;
 /// Die zwei Vorwahlen der Werkbank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Vorwahl {
-    /// Das Modell bauen: Ebene, Code, Punkte.
+    /// Das Modell bauen: Ebene, Punkte, Varianten.
     #[default]
     Bauen,
     /// Fragen an das Modell stellen.
     Fragen,
+    /// Der Text der Datei: eigener Arbeitsbereich neben Bauen und Fragen.
+    Code,
 }
 
 impl Vorwahl {
     /// Alle in der Reihenfolge der Leiste.
-    pub const ALLE: [Self; 2] = [Self::Bauen, Self::Fragen];
+    pub const ALLE: [Self; 3] = [Self::Bauen, Self::Fragen, Self::Code];
 
     /// Name auf dem Knopf.
     #[must_use]
@@ -36,6 +38,7 @@ impl Vorwahl {
         match self {
             Self::Bauen => t!("Bauen", "Build"),
             Self::Fragen => t!("Fragen", "Ask"),
+            Self::Code => t!("Code", "Code"),
         }
     }
 }
@@ -202,8 +205,13 @@ pub fn Fenster() -> Element {
     let mut vorher = use_signal(|| *zustand.vorwahl.peek());
     use_effect(move || {
         let jetzt = (zustand.vorwahl)();
-        if *vorher.peek() != jetzt {
+        let davor = *vorher.peek();
+        if davor != jetzt {
             vorher.set(jetzt);
+            // Nur Fragen hat unten die Verläufe; Bauen und Code teilen sich die Meldungen.
+            if (davor == Vorwahl::Fragen) == (jetzt == Vorwahl::Fragen) {
+                return;
+            }
             let mut felder = zustand.felder;
             felder.with_mut(Felder::tausche_unten);
         }
@@ -303,6 +311,7 @@ pub fn Fenster() -> Element {
                         Vorwahl::Bauen if zustand.werkzeug.ist_offen() => crate::werkzeuge::felder(),
                         Vorwahl::Bauen => crate::bauen::felder(),
                         Vorwahl::Fragen => crate::fragen::felder(),
+                        Vorwahl::Code => crate::code::felder(),
                     };
                     rsx! {
                         Werkbank {
@@ -336,6 +345,13 @@ fn Kopfleiste(dateien_auf: Signal<bool>, finder_auf: Signal<bool>) -> Element {
     let mut projekt = fenster.projekt;
     let jetzt = vorwahl();
     let offen = projekt.read().offen().cloned();
+    // Ein Punkt am Reiter Code, solange dort Text nicht gespeichert ist.
+    let ungespeichert = fenster
+        .code
+        .sitzung
+        .read()
+        .as_ref()
+        .is_some_and(|s| !s.zustand.gut() || s.ungespeichert());
     rsx! {
         header { class: "kopf", role: "banner",
             span { class: "marke", Logo {} "wirknetz" }
@@ -363,8 +379,25 @@ fn Kopfleiste(dateien_auf: Signal<bool>, finder_auf: Signal<bool>) -> Element {
                         button {
                             r#type: "button",
                             class: if v == jetzt { "aktiv" },
-                            onclick: move |_| vorwahl.set(v),
+                            onclick: move |_| {
+                                if v == Vorwahl::Code {
+                                    crate::code::zum_code(fenster);
+                                } else if jetzt == Vorwahl::Code && v == Vorwahl::Bauen {
+                                    // Zurück nach Bauen wählt das Element an der Schreibmarke.
+                                    let ansicht = *fenster.code.ansicht.peek();
+                                    crate::code::wechsle(fenster, ansicht);
+                                } else {
+                                    vorwahl.set(v);
+                                }
+                            },
                             "{v.name()}"
+                            if v == Vorwahl::Code && ungespeichert {
+                                span {
+                                    class: "ungespeichert",
+                                    title: t!("Text nicht gespeichert", "Text not saved"),
+                                    " •"
+                                }
+                            }
                         }
                     }
                 }
