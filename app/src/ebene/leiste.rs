@@ -270,6 +270,11 @@ fn schliessen(fenster: &Fensterzustand) {
 #[component]
 fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
     let fenster = use_context::<Fensterzustand>();
+    // Eine alte Rückmeldung gehört nicht ins frisch geöffnete Formular.
+    use_hook(|| {
+        let mut a = fenster.aendern;
+        a.with_mut(|a| a.meldung = None);
+    });
     let name = use_signal(|| vorbelegt.name.clone());
     let dann = vorbelegt.dann;
     let lauf = vorbelegt.laufgroesse;
@@ -338,6 +343,9 @@ fn NeueGroesse(vorbelegt: aktion::Vorbelegt) -> Element {
                         Eingabefeld { wert: bis, class: "mono", platzhalter: "T", onkeydown: taste }
                     }
                 }
+            }
+            if let Some(m) = fenster.aendern.read().meldung.as_ref().filter(|m| m.fehler) {
+                p { class: "fehler-satz", role: "alert", "{m.text}" }
             }
             div { class: "knoepfe",
                 button { r#type: "button", class: "haupt",
@@ -496,6 +504,15 @@ pub fn Rueckmeldung() -> Element {
     let Some(m) = aendern_s.read().meldung.clone() else {
         return rsx! {};
     };
+    // Eine Ablehnung beim Anlegen einer Größe steht im offenen Formular.
+    if m.fehler
+        && matches!(
+            fenster.ebene.read().dialog,
+            Some(aktion::Dialog::NeueGroesse(_))
+        )
+    {
+        return rsx! {};
+    }
     rsx! {
         div { class: if m.fehler { "rueckmeldung fehler" } else { "rueckmeldung" }, role: "status",
             span { "{m.text}" }
