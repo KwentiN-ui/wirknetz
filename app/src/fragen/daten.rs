@@ -276,7 +276,7 @@ pub type WahlverlaufSchluessel = Option<(
 )>;
 
 /// Warum ein Verlauf über eine Auswahl nichts zeigt.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub enum Wahlfehler {
     /// Auf Bitten der Ansicht abgebrochen.
     Abgebrochen,

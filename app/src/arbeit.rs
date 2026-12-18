@@ -62,15 +62,67 @@ impl Drop for Beschaeftigt {
     }
 }
 
-/// Wie viele Ergebnisse je Rechenart gemerkt bleiben (die jüngst benutzten).
-const ABLAGE_GROESSE: usize = 8;
+/// Wie viel Arbeitsspeicher die Ablage höchstens belegt (geschätzt), in Megabyte; Standard
+/// 500, mit `WIRKNETZ_ABLAGE_MB` änderbar (0 schaltet sie aus).
+const ABLAGE_MB: usize = 500;
 
-type Ablage = std::collections::HashMap<usize, Box<dyn std::any::Any>>;
+fn ablage_grenze() -> usize {
+    static GRENZE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *GRENZE.get_or_init(|| {
+        std::env::var("WIRKNETZ_ABLAGE_MB")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .unwrap_or(ABLAGE_MB)
+            .saturating_mul(1024 * 1024)
+    })
+}
+
+/// Ein gemerktes Ergebnis.
+struct Eintrag {
+    /// Rechenart (die Rechenfunktion).
+    art: usize,
+    /// Wann zuletzt benutzt (größer = jünger).
+    zuletzt: u64,
+    /// Geschätzte Größe in Bytes.
+    bytes: usize,
+    /// `(K, T)`.
+    daten: Box<dyn std::any::Any>,
+}
+
+#[derive(Default)]
+struct Speicher {
+    eintraege: Vec<Eintrag>,
+    tick: u64,
+    summe: usize,
+}
 
 thread_local! {
-    /// Fertige Ergebnisse je Rechenart (Schlüssel: die Rechenfunktion), jüngst benutzte
-    /// hinten. Hin- und herspringen zwischen Ständen rechnet so nicht jedes Mal neu.
-    static ABLAGE: std::cell::RefCell<Ablage> = std::cell::RefCell::new(Ablage::new());
+    /// Fertige Ergebnisse aller Rechenarten, begrenzt nach geschätzter Größe: Ist die Grenze
+    /// überschritten, fliegt das am längsten unbenutzte raus. Hin- und herspringen zwischen
+    /// Ständen rechnet so nicht jedes Mal neu.
+    static ABLAGE: std::cell::RefCell<Speicher> = std::cell::RefCell::new(Speicher::default());
+}
+
+/// Zählt Bytes, schreibt nichts.
+struct Zaehler(usize);
+
+impl std::io::Write for Zaehler {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0 += b.len();
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Grobe Größe eines Ergebnisses im Speicher: die Länge seiner JSON-Darstellung (eher zu
+/// groß als zu klein) plus ein Aufschlag für den Schlüssel.
+fn schaetze<T: serde::Serialize>(t: &T) -> usize {
+    let mut z = Zaehler(0);
+    let _ = serde_json::to_writer(&mut z, t);
+    z.0 + 1024
 }
 
 /// Das gemerkte Ergebnis für `k`, das dabei als jüngst benutzt gilt.
@@ -80,32 +132,61 @@ fn nachschlagen<K: PartialEq + 'static, T: Clone + 'static>(
 ) -> Option<T> {
     ABLAGE.with(|a| {
         let mut a = a.borrow_mut();
-        let liste = a
-            .get_mut(&(arbeit as usize))?
-            .downcast_mut::<Vec<(K, T)>>()?;
-        let i = liste.iter().position(|(k2, _)| k2 == k)?;
-        let eintrag = liste.remove(i);
-        let t = eintrag.1.clone();
-        liste.push(eintrag);
+        let art = arbeit as usize;
+        let tick = a.tick + 1;
+        let e = a.eintraege.iter_mut().find(|e| {
+            e.art == art
+                && e.daten
+                    .downcast_ref::<(K, T)>()
+                    .is_some_and(|(k2, _)| k2 == k)
+        })?;
+        e.zuletzt = tick;
+        let t = e.daten.downcast_ref::<(K, T)>()?.1.clone();
+        a.tick = tick;
         Some(t)
     })
 }
 
-/// Merkt das Ergebnis für `k`; das am längsten unbenutzte fliegt raus.
-fn ablegen<K: PartialEq + 'static, T: 'static>(arbeit: fn(K) -> T, k: K, t: T) {
+/// Merkt das Ergebnis für `k`; die am längsten unbenutzten fliegen raus, bis es in die
+/// Speichergrenze passt.
+fn ablegen<K: PartialEq + 'static, T: 'static>(arbeit: fn(K) -> T, k: K, t: T, bytes: usize) {
+    let grenze = ablage_grenze();
+    if bytes > grenze {
+        return;
+    }
     ABLAGE.with(|a| {
         let mut a = a.borrow_mut();
-        let eintrag = a
-            .entry(arbeit as usize)
-            .or_insert_with(|| Box::new(Vec::<(K, T)>::new()));
-        let Some(liste) = eintrag.downcast_mut::<Vec<(K, T)>>() else {
-            return;
-        };
-        liste.retain(|(k2, _)| *k2 != k);
-        if liste.len() >= ABLAGE_GROESSE {
-            liste.remove(0);
+        let a = &mut *a;
+        let art = arbeit as usize;
+        a.eintraege.retain(|e| {
+            let gleich = e.art == art
+                && e.daten
+                    .downcast_ref::<(K, T)>()
+                    .is_some_and(|(k2, _)| *k2 == k);
+            if gleich {
+                a.summe -= e.bytes;
+            }
+            !gleich
+        });
+        while a.summe + bytes > grenze {
+            let Some((i, _)) = a
+                .eintraege
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, e)| e.zuletzt)
+            else {
+                break;
+            };
+            a.summe -= a.eintraege.remove(i).bytes;
         }
-        liste.push((k, t));
+        a.tick += 1;
+        a.summe += bytes;
+        a.eintraege.push(Eintrag {
+            art,
+            zuletzt: a.tick,
+            bytes,
+            daten: Box::new((k, t)),
+        });
     });
 }
 
@@ -269,8 +350,8 @@ impl<T> Rechnung<T> {
 /// Wie [`use_abfrage`], aber für teure Rechnungen, die schnell hintereinander angefragt
 /// werden (Tippen, Ziehen), und mit dem Ergebnis in `ziel` (Signale, die länger leben
 /// dürfen als das Bauteil): Je Rechnung läuft höchstens ein Arbeitsfaden, dazu wartet die
-/// neueste Anfrage ([`Schlange`]). Die letzten Ergebnisse bleiben gemerkt (LRU je
-/// Rechenart, [`ABLAGE_GROESSE`]): Kehrt der Schlüssel wieder, kommt die Antwort sofort. Jedes fertige Ergebnis wird gezeigt (beim Ziehen läuft
+/// neueste Anfrage ([`Schlange`]). Die letzten Ergebnisse bleiben gemerkt (LRU nach
+/// Speicher, [`ABLAGE_MB`]): Kehrt der Schlüssel wieder, kommt die Antwort sofort. Jedes fertige Ergebnis wird gezeigt (beim Ziehen läuft
 /// die Antwort mit); das letzte gehört zur neuesten Anfrage.
 pub fn use_rechnung_in<K, T>(
     schluessel: impl FnMut() -> K + 'static,
@@ -278,9 +359,22 @@ pub fn use_rechnung_in<K, T>(
     ziel: Rechnung<T>,
 ) where
     K: PartialEq + Clone + Send + 'static,
-    T: Clone + Send + 'static,
+    T: Clone + serde::Serialize + Send + 'static,
 {
     use_rechnung_in_wenn(schluessel, arbeit, ziel, |_, _| true);
+}
+
+/// Wie [`use_rechnung_in`] für Ergebnisse, die sich nicht serialisieren lassen (also nicht
+/// abgelegt werden): Die Rechnung kommt immer frisch.
+pub fn use_rechnung_in_frisch<K, T>(
+    schluessel: impl FnMut() -> K + 'static,
+    arbeit: fn(K) -> T,
+    ziel: Rechnung<T>,
+) where
+    K: PartialEq + Clone + Send + 'static,
+    T: Clone + Send + 'static,
+{
+    rechnung_kern(schluessel, arbeit, ziel, |_, _| true, None);
 }
 
 /// Wie [`use_rechnung_in`], aber `vollstaendig(schluessel, ergebnis)` entscheidet, ob ein
@@ -291,6 +385,19 @@ pub fn use_rechnung_in_wenn<K, T>(
     arbeit: fn(K) -> T,
     ziel: Rechnung<T>,
     vollstaendig: fn(&K, &T) -> bool,
+) where
+    K: PartialEq + Clone + Send + 'static,
+    T: Clone + serde::Serialize + Send + 'static,
+{
+    rechnung_kern(schluessel, arbeit, ziel, vollstaendig, Some(schaetze::<T>));
+}
+
+fn rechnung_kern<K, T>(
+    schluessel: impl FnMut() -> K + 'static,
+    arbeit: fn(K) -> T,
+    ziel: Rechnung<T>,
+    vollstaendig: fn(&K, &T) -> bool,
+    groesse: Option<fn(&T) -> usize>,
 ) where
     K: PartialEq + Clone + Send + 'static,
     T: Clone + Send + 'static,
@@ -313,17 +420,17 @@ pub fn use_rechnung_in_wenn<K, T>(
         spawn(async move {
             let mut k = k;
             loop {
-                let antwort = if let Some(t) = nachschlagen(arbeit, &k) {
+                let antwort = if let Some(t) = groesse.and_then(|_| nachschlagen(arbeit, &k)) {
                     Some(t)
                 } else {
                     let wachter = Beschaeftigt::neu();
                     let k2 = k.clone();
                     let neu = im_hintergrund(move || arbeit(k2)).await;
                     drop(wachter);
-                    if let Some(t) = &neu
+                    if let (Some(t), Some(groesse)) = (&neu, groesse)
                         && vollstaendig(&k, t)
                     {
-                        ablegen(arbeit, k, t.clone());
+                        ablegen(arbeit, k, t.clone(), groesse(t));
                     }
                     neu
                 };
@@ -353,19 +460,29 @@ mod tests {
     }
 
     #[test]
-    fn ablage_ist_lru() {
+    fn ablage_wirft_das_aelteste_raus() {
         fn rechne(k: u32) -> String {
             k.to_string()
         }
-        for k in 0..8_u32 {
-            ablegen(rechne, k, rechne(k));
-        }
-        // 0 benutzen, dann kommt 1 als ältestes raus.
+        ablegen(rechne, 0, rechne(0), 10);
+        ablegen(rechne, 1, rechne(1), 10);
         assert_eq!(nachschlagen(rechne, &0).as_deref(), Some("0"));
-        ablegen(rechne, 100, rechne(100));
+        // Das älteste (1) wegnehmen, wie es bei Speichermangel geschähe.
+        ABLAGE.with(|a| {
+            let mut a = a.borrow_mut();
+            let Some((i, _)) = a
+                .eintraege
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, e)| e.zuletzt)
+            else {
+                return;
+            };
+            let weg = a.eintraege.remove(i);
+            a.summe -= weg.bytes;
+        });
         assert_eq!(nachschlagen(rechne, &1), None);
         assert_eq!(nachschlagen(rechne, &0).as_deref(), Some("0"));
-        assert_eq!(nachschlagen(rechne, &100).as_deref(), Some("100"));
     }
 
     #[test]

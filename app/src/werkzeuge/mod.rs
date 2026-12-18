@@ -29,7 +29,7 @@ use protokoll::{
     Werkzeugbefehl, Werkzeugstand, Wertquelle, ZiehAnfrage, ZiehAntwort,
 };
 
-use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in};
+use crate::arbeit::{Abfrage, Rechnung, use_rechnung_in_frisch};
 use crate::feld::Eingabefeld;
 use crate::fenster::{Felderinhalt, Fensterzustand};
 use crate::format::mit_einheit;
@@ -429,7 +429,7 @@ fn Werkzeugansicht() -> Element {
     let z = fenster.werkzeug;
     let inhalt = use_werkzeuge();
     use_effect(move || umbenennung_pruefen(&fenster));
-    use_rechnung_in(
+    use_rechnung_in_frisch(
         move || {
             let projekt = fenster.projekt.read();
             let o = projekt.offen()?;
@@ -449,7 +449,7 @@ fn Werkzeugansicht() -> Element {
         z.stand,
     );
     // Ziehen: live lösen, ohne zu speichern.
-    use_rechnung_in(
+    use_rechnung_in_frisch(
         move || {
             let zug = z.zug.read().clone()?;
             let projekt = fenster.projekt.read();
