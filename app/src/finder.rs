@@ -208,6 +208,15 @@ pub fn aufnahme(f: &Fund) -> Option<Aufnahme> {
         return None;
     };
     match element.as_ref() {
+        // Eine Laufgröße (Domain) ist weder gegeben noch gesucht.
+        Ebenenelement::Groesse(g)
+            if matches!(
+                g.lauf,
+                protokoll::Laufrolle::Laufgroesse { .. } | protokoll::Laufrolle::Geteilt
+            ) =>
+        {
+            None
+        }
         Ebenenelement::Groesse(g) => {
             name_in_der_frage(ebene.as_ref(), ort.as_ref(), g.name.als_str()).map(Aufnahme::Groesse)
         }

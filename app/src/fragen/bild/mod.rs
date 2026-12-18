@@ -330,6 +330,25 @@ fn Schnellwahl() -> Element {
                 .is_some_and(|k| {
                     matches!(&k.element, protokoll::Ebenenelement::Groesse(i) if i.spalte.as_ref().is_some_and(|sp| !sp.formel))
                 });
+            // Eine Laufgröße (Domain) ist weder gegeben noch gesucht: keine Schnellwahl.
+            let ist_lauf = fenster
+                .ebene
+                .read()
+                .gezeigt
+                .as_ref()
+                .and_then(|l| {
+                    l.0.namen
+                        .iter()
+                        .position(|n| *n == Gewaehlt::Groesse(g.clone()))
+                        .and_then(|i| l.0.lage.knoten.get(i))
+                })
+                .is_some_and(|k| {
+                    matches!(&k.element, protokoll::Ebenenelement::Groesse(i)
+                        if matches!(i.lauf, protokoll::Laufrolle::Laufgroesse { .. } | protokoll::Laufrolle::Geteilt))
+                });
+            if ist_lauf {
+                return rsx! {};
+            }
             let gesucht = wahl == Some(Rollenwahl::Gesucht);
             let bekannt = matches!(
                 wahl,
