@@ -138,7 +138,7 @@ impl Bestand {
         let klein = alle <= GITTER_ALLE_BIS;
         let mut liste: Vec<Gitterzeile> = Vec::new();
         for (id, g) in m.groessen().iter() {
-            // Die innere Hilfsgröße einer Abtastung (`max_x(Skizze)`) ist nur der Weg zur
+            // Die innere Hilfsgröße einer Abtastung (`Skizze.max_x()`) ist nur der Weg zur
             // Zahl der Formel darüber: keine eigene Zeile.
             if g.ist_innen() && g.name().contains('(') {
                 werte.remove(&id);
