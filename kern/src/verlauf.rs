@@ -822,13 +822,13 @@ impl fmt::Display for VerlaufFehler {
             Self::SpanneUnpassend { name, wertart } => match wertart {
                 Wertart::Positiv => schreibe!(
                     f,
-                    "Größe \"{name}\" ist positiv, ihr Verlauf geht über Faktoren, nicht über Werte",
-                    "quantity \"{name}\" is positive, its plot goes over factors, not over values"
+                    "Größe \"{name}\" ist positiv: ihr Verlauf braucht eine Spanne in Faktoren um den Wert",
+                    "quantity \"{name}\" is positive: its plot needs a span in factors around the value"
                 ),
                 Wertart::MitVorzeichen => schreibe!(
                     f,
-                    "Größe \"{name}\" hat ein Vorzeichen, ihr Verlauf geht über Werte, nicht über Faktoren",
-                    "quantity \"{name}\" has a sign, its plot goes over values, not over factors"
+                    "Größe \"{name}\" hat ein Vorzeichen: ihr Verlauf braucht eine Spanne in Werten, keine Faktoren",
+                    "quantity \"{name}\" has a sign: its plot needs a span in values, not factors"
                 ),
             },
             Self::Ort(fehler) => schreibe!(
@@ -1431,12 +1431,19 @@ fn weite(
         wertart,
     };
     match (wertart, auftrag.spanne) {
-        (Wertart::Positiv, Spanne::Vorgabe | Spanne::Faktoren { .. }) => {
+        (Wertart::Positiv, Spanne::Vorgabe | Spanne::Faktoren { .. } | Spanne::Werte { .. }) => {
             let (unten, oben) = match auftrag.spanne {
                 Spanne::Faktoren { unten, oben } => (unten, oben),
-                Spanne::Vorgabe | Spanne::Werte { .. } => {
-                    (FAKTOR_UNTEN_VORGABE, FAKTOR_OBEN_VORGABE)
+                // Eine Spanne in Werten (lineare Achse) über eine positive Größe: Der Kern
+                // rechnet dennoch in Faktoren um den Ort; die Werte werden umgerechnet,
+                // ein Wert bis null oder darunter reicht so weit nach unten wie möglich.
+                Spanne::Werte { von, bis } => {
+                    if !(von.is_finite() && bis.is_finite() && bis > 0.0 && x0 > 0.0) {
+                        return Err(VerlaufFehler::WerteUngueltig { von, bis, ort: x0 });
+                    }
+                    ((von / x0).clamp(1e-3, 1.0), (bis / x0).max(1.0))
                 }
+                Spanne::Vorgabe => (FAKTOR_UNTEN_VORGABE, FAKTOR_OBEN_VORGABE),
             };
             let achse = Achse::Faktoren { x0 };
             let mut weite = Weite {
@@ -1484,8 +1491,7 @@ fn weite(
                 beschnitten_oben: false,
             })
         }
-        (Wertart::Positiv, Spanne::Werte { .. })
-        | (Wertart::MitVorzeichen, Spanne::Faktoren { .. }) => Err(unpassend()),
+        (Wertart::MitVorzeichen, Spanne::Faktoren { .. }) => Err(unpassend()),
     }
 }
 

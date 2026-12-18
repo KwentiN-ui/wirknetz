@@ -340,7 +340,11 @@ fn feiner_bereich(
         (St::Faktor(u), St::Faktor(o)) => {
             let (vu, vo) = match verlangt {
                 S::Faktoren { unten, oben } => (unten, oben),
-                S::Vorgabe | S::Werte { .. } => (FAKTOR_UNTEN_VORGABE, FAKTOR_OBEN_VORGABE),
+                S::Werte { von, bis } => {
+                    let x0 = v.ort()?.x();
+                    ((von / x0).clamp(1e-3, 1.0), (bis / x0).max(1.0))
+                }
+                S::Vorgabe => (FAKTOR_UNTEN_VORGABE, FAKTOR_OBEN_VORGABE),
             };
             let (u, o) = (u.min(1.0), o.max(1.0));
             let eng = (o / u).ln();
@@ -410,11 +414,11 @@ fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
         },
         VerlaufFehler::SpanneUnpassend { .. } => FrageFehler::EingabeUnlesbar {
             groesse: anfrage.ueber.clone(),
-            eingabe: anfrage
-                .spanne
-                .as_ref()
-                .map(|s| s.als_abfrage().1)
-                .unwrap_or_default(),
+            eingabe: match &anfrage.spanne {
+                Some(Spanne::Faktoren { unten, oben }) => format!("{unten} – {oben}"),
+                Some(Spanne::Werte { von, bis }) => format!("{von} – {bis}"),
+                None => String::new(),
+            },
             text,
         },
         VerlaufFehler::Ort(r) => rechen_fehler(r),
