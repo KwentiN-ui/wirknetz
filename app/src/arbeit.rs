@@ -374,7 +374,31 @@ pub fn use_rechnung_in_frisch<K, T>(
     K: PartialEq + Clone + Send + 'static,
     T: Clone + Send + 'static,
 {
-    rechnung_kern(schluessel, arbeit, ziel, |_, _| true, None);
+    rechnung_kern(schluessel, arbeit, ziel, |_, _| true, None, None);
+}
+
+/// Wie [`use_rechnung_in_wenn`], aber `abbrechen` läuft, sobald eine neue Anfrage hinter einer
+/// laufenden wartet: Die laufende Rechnung soll aufhören (ihr Griff, etwa [`Zwischen`]), statt
+/// die neue warten zu lassen. Ihr Teilergebnis zeigt die Ansicht, in die Ablage kommt es
+/// nicht (`vollstaendig`).
+pub fn use_rechnung_in_abbrechbar<K, T>(
+    schluessel: impl FnMut() -> K + 'static,
+    arbeit: fn(K) -> T,
+    ziel: Rechnung<T>,
+    vollstaendig: fn(&K, &T) -> bool,
+    abbrechen: impl Fn(&K) + 'static,
+) where
+    K: PartialEq + Clone + Send + 'static,
+    T: Clone + serde::Serialize + Send + 'static,
+{
+    rechnung_kern(
+        schluessel,
+        arbeit,
+        ziel,
+        vollstaendig,
+        Some(schaetze::<T>),
+        Some(Box::new(abbrechen)),
+    );
 }
 
 /// Wie [`use_rechnung_in`], aber `vollstaendig(schluessel, ergebnis)` entscheidet, ob ein
@@ -389,8 +413,18 @@ pub fn use_rechnung_in_wenn<K, T>(
     K: PartialEq + Clone + Send + 'static,
     T: Clone + serde::Serialize + Send + 'static,
 {
-    rechnung_kern(schluessel, arbeit, ziel, vollstaendig, Some(schaetze::<T>));
+    rechnung_kern(
+        schluessel,
+        arbeit,
+        ziel,
+        vollstaendig,
+        Some(schaetze::<T>),
+        None,
+    );
 }
+
+/// Was bei einer wartenden Anfrage die laufende Rechnung abbricht.
+type Abbruchhaken<K> = Box<dyn Fn(&K)>;
 
 fn rechnung_kern<K, T>(
     schluessel: impl FnMut() -> K + 'static,
@@ -398,11 +432,13 @@ fn rechnung_kern<K, T>(
     ziel: Rechnung<T>,
     vollstaendig: fn(&K, &T) -> bool,
     groesse: Option<fn(&T) -> usize>,
+    abbrechen: Option<Abbruchhaken<K>>,
 ) where
     K: PartialEq + Clone + Send + 'static,
     T: Clone + Send + 'static,
 {
     let schluessel = use_memo(schluessel);
+    let abbrechen = use_hook(|| Rc::new(abbrechen));
     let Rechnung {
         mut ergebnis,
         mut rechnet,
@@ -412,7 +448,11 @@ fn rechnung_kern<K, T>(
     use_drop(move || rechnet.set(false));
     use_effect(move || {
         let k = schluessel();
-        let Some(k) = schlange.anfrage(k) else {
+        let Some(k) = schlange.anfrage(k.clone()) else {
+            // Eine Rechnung läuft: Sie soll aufhören, damit die neue nicht wartet.
+            if let Some(abbrechen) = &*abbrechen {
+                abbrechen(&k);
+            }
             return;
         };
         rechnet.set(true);
@@ -574,6 +614,100 @@ impl Fortschritt {
     #[must_use]
     pub fn empfaenger(&self) -> tokio::sync::watch::Receiver<(usize, usize)> {
         self.0.stand.subscribe()
+    }
+}
+
+/// Zwischenstände und Abbruch einer langen Rechnung, die schon unterwegs etwas zu zeigen hat
+/// (ein Plot, der sich aufbaut): Der Arbeitsfaden meldet jeden Stand ([`Zwischen::melde`]),
+/// die Ansicht liest ihn über [`Zwischen::empfaenger`]. Gleich sind zwei Griffe, wenn sie
+/// dieselbe Rechnung meinen.
+pub struct Zwischen<T>(std::sync::Arc<ZwischenInnen<T>>);
+
+struct ZwischenInnen<T> {
+    abbrechen: std::sync::atomic::AtomicBool,
+    stand: tokio::sync::watch::Sender<Option<T>>,
+}
+
+impl<T> Clone for Zwischen<T> {
+    fn clone(&self) -> Self {
+        Self(std::sync::Arc::clone(&self.0))
+    }
+}
+
+impl<T> Default for Zwischen<T> {
+    fn default() -> Self {
+        Self(std::sync::Arc::new(ZwischenInnen {
+            abbrechen: std::sync::atomic::AtomicBool::new(false),
+            stand: tokio::sync::watch::Sender::new(None),
+        }))
+    }
+}
+
+impl<T> PartialEq for Zwischen<T> {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl<T> std::fmt::Debug for Zwischen<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Zwischen")
+    }
+}
+
+impl<T> Zwischen<T> {
+    /// Zu Beginn einer Rechnung: kein Abbruch, kein Stand.
+    pub fn beginne(&self) {
+        self.0
+            .abbrechen
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.0.stand.send_replace(None);
+    }
+
+    /// Meldet den Stand (Arbeitsfaden); `false` heißt: abbrechen.
+    #[must_use]
+    pub fn melde(&self, stand: T) -> bool {
+        self.0.stand.send_replace(Some(stand));
+        !self.abgebrochen()
+    }
+
+    /// Bittet die laufende Rechnung, aufzuhören.
+    pub fn brich_ab(&self) {
+        self.0
+            .abbrechen
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Ob um Abbruch gebeten ist.
+    #[must_use]
+    pub fn abgebrochen(&self) -> bool {
+        self.0.abbrechen.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Wartet auf den nächsten Stand (für die Ansicht).
+    #[must_use]
+    pub fn empfaenger(&self) -> tokio::sync::watch::Receiver<Option<T>> {
+        self.0.stand.subscribe()
+    }
+}
+
+#[cfg(test)]
+mod zwischen_tests {
+    use super::Zwischen;
+
+    #[test]
+    fn meldet_und_bricht_ab() {
+        let z = Zwischen::<u32>::default();
+        let g = z.clone();
+        assert_eq!(z, g);
+        assert_ne!(z, Zwischen::default());
+        assert!(g.melde(3));
+        assert_eq!(*z.empfaenger().borrow(), Some(3));
+        z.brich_ab();
+        assert!(!g.melde(4));
+        z.beginne();
+        assert!(g.melde(5));
+        assert_eq!(*g.empfaenger().borrow(), Some(5));
     }
 }
 

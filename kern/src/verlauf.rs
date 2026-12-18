@@ -1522,11 +1522,43 @@ pub fn verlauf_auf_ast(
     verlauf_mit_erwartung(frage, belegung, auftrag, erwartet)
 }
 
+/// Wie [`verlauf_auf_ast`] (mit leerer `erwartet` wie [`verlauf`]), aber schrittweise: Erst
+/// wenige Punkte grob, dann neue Punkte dort, wo sich die gesuchten Größen am stärksten
+/// krümmen, auf mehreren Fäden zugleich. Nach jeder Runde (erst mit dem groben Verlauf)
+/// ruft sie `melde` mit dem Verlauf bis dahin auf; `false` bricht ab
+/// ([`VerlaufFehler::Abgebrochen`]; der letzte gemeldete Verlauf ist dann das Ergebnis).
+///
+/// Die Punktzahl des Auftrags ist die Höchstzahl: Ist der Verlauf glatt, endet die
+/// Verfeinerung früher ([`GENAUIGKEIT_VERLAUF`]). Diskrete Größen rechnen wie sonst und
+/// melden nur das Ergebnis.
+///
+/// # Errors
+/// Wie [`verlauf_auf_ast`]; dazu [`VerlaufFehler::Abgebrochen`].
+pub fn verlauf_schrittweise(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    auftrag: &Verlaufsfrage,
+    erwartet: &[(GroesseId, f64)],
+    melde: &mut dyn FnMut(&Verlauf) -> bool,
+) -> Result<Verlauf, VerlaufFehler> {
+    verlauf_mit(frage, belegung, auftrag, erwartet, Some(melde))
+}
+
 fn verlauf_mit_erwartung(
     frage: &GepruefteFrage<'_>,
     belegung: &Belegung,
     auftrag: &Verlaufsfrage,
     erwartet: &[(GroesseId, f64)],
+) -> Result<Verlauf, VerlaufFehler> {
+    verlauf_mit(frage, belegung, auftrag, erwartet, None)
+}
+
+fn verlauf_mit(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    auftrag: &Verlaufsfrage,
+    erwartet: &[(GroesseId, f64)],
+    melde: Option<&mut dyn FnMut(&Verlauf) -> bool>,
 ) -> Result<Verlauf, VerlaufFehler> {
     let ueber = auftrag.ueber;
     let name = || frage.name_oder_kennung(ueber);
@@ -1581,7 +1613,17 @@ fn verlauf_mit_erwartung(
         && !groesse.wertemenge().ist_stetig()
     {
         let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::intern())?;
-        return diskreter_verlauf(&rechner, ort, &weite, groesse, auftrag.punkte, &antwort);
+        let verlauf = diskreter_verlauf(&rechner, &ort, &weite, groesse, auftrag.punkte, &antwort)?;
+        if let Some(melde) = melde
+            && !melde(&verlauf)
+        {
+            return Err(VerlaufFehler::Abgebrochen);
+        }
+        return Ok(verlauf);
+    }
+
+    if let Some(melde) = melde {
+        return schrittweise(&rechner, &ort, &weite, auftrag.punkte, &loesung, melde);
     }
 
     let (anzahl_unten, anzahl_oben) = aufteilung(auftrag.punkte - 1, -weite.t_unten, weite.t_oben);
@@ -1599,29 +1641,36 @@ fn verlauf_mit_erwartung(
     let tragweiten = tragweiten(&rechner, &ort, &unten_seite, &oben_seite)?;
     let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::intern())?;
     let uebergaenge = uebergaenge(&rechner, &ort, &unten_seite, &oben_seite, &antwort, false);
-    zusammen(ueber, ort, unten_seite, oben_seite, tragweiten, uebergaenge)
+    zusammen(
+        ueber,
+        &ort,
+        &unten_seite,
+        &oben_seite,
+        tragweiten,
+        uebergaenge,
+    )
 }
 
 /// Setzt den Verlauf aus Ort, beiden Seiten, Tragweiten und Übergängen zusammen.
 fn zusammen(
     ueber: GroesseId,
-    ort: Stand,
-    unten_seite: Seite,
-    oben_seite: Seite,
+    ort: &Stand,
+    unten_seite: &Seite,
+    oben_seite: &Seite,
     tragweiten: Vec<Tragweite>,
     uebergaenge: Vec<Uebergang>,
 ) -> Result<Verlauf, VerlaufFehler> {
-    let mut fallwechsel: Vec<Fallwechsel> = unten_seite.wechsel.into_iter().rev().collect();
-    fallwechsel.extend(oben_seite.wechsel);
+    let mut fallwechsel: Vec<Fallwechsel> = unten_seite.wechsel.iter().rev().copied().collect();
+    fallwechsel.extend(oben_seite.wechsel.iter().copied());
     let ort_index = unten_seite.staende.len();
     let mut punkte: Vec<Verlaufspunkt> = unten_seite
         .staende
-        .into_iter()
+        .iter()
         .rev()
-        .map(|s| s.punkt)
+        .map(|s| s.punkt.clone())
         .collect();
-    punkte.push(ort.punkt);
-    punkte.extend(oben_seite.staende.into_iter().map(|s| s.punkt));
+    punkte.push(ort.punkt.clone());
+    punkte.extend(oben_seite.staende.iter().map(|s| s.punkt.clone()));
     for w in &mut fallwechsel {
         let stelle = w.stelle.zahl();
         w.oben = punkte.partition_point(|p| p.zahl() < stelle);
@@ -1631,12 +1680,266 @@ fn zusammen(
         ueber,
         ort: ort_index,
         punkte,
-        unten: unten_seite.ende,
-        oben: oben_seite.ende,
+        unten: unten_seite.ende.clone(),
+        oben: oben_seite.ende.clone(),
         tragweiten,
         uebergaenge,
         fallwechsel,
     })
+}
+
+/// Zahl der Punkte (Ort eingeschlossen) des groben ersten Verlaufs der schrittweisen
+/// Rechnung.
+const PUNKTE_GROB: u32 = 9;
+/// Die schrittweise Rechnung hört auf, einen Abschnitt zu teilen, wenn die Kurve der Ziele
+/// darin höchstens so weit (gemessen an ihrer Spanne) von der Hermite-Kurve durch beide
+/// Enden abweicht.
+pub const GENAUIGKEIT_VERLAUF: f64 = 1e-3;
+/// Kein Abschnitt ist länger als dieser Anteil des Verlaufs, solange Punkte übrig sind.
+const ABSCHNITTE_HOECHSTENS: f64 = 24.0;
+/// Höchstzahl der Fäden, die zugleich Punkte lösen.
+const FAEDEN_HOECHSTENS: usize = 8;
+
+/// Löst `a` und `b` zugleich auf zwei Fäden.
+fn zugleich<A: Send, B: Send>(
+    a: impl FnOnce() -> A + Send,
+    b: impl FnOnce() -> B + Send,
+) -> (A, B) {
+    std::thread::scope(|s| {
+        let h = s.spawn(a);
+        let rb = b();
+        match h.join() {
+            Ok(ra) => (ra, rb),
+            Err(e) => std::panic::resume_unwind(e),
+        }
+    })
+}
+
+/// Ein Abschnitt einer Seite, der geteilt werden soll: seine Seite, der Index des äußeren
+/// Endpunkts in `staende` und die Dringlichkeit (ab 1 wird geteilt).
+struct Abschnitt {
+    oben: bool,
+    aussen: usize,
+    dringlich: f64,
+}
+
+/// Was das Teilen eines Abschnitts ergibt: neue Punkte und Wechsel, oder nichts, wenn die
+/// Mitte nicht auf dem Ast liegt.
+struct Teilung {
+    punkte: Vec<Stand>,
+    wechsel: Vec<Fallwechsel>,
+}
+
+/// Wie weit die Ziele eines Abschnitts von der Hermite-Kurve durch beide Enden abweichen,
+/// gemessen an `spannen` (je Ziel die Spanne seiner Werte).
+fn kruemmung(a: &Stand, b: &Stand, spannen: &[f64]) -> f64 {
+    let h = b.t - a.t;
+    a.ziele
+        .iter()
+        .zip(&b.ziele)
+        .zip(spannen)
+        .filter(|(_, s)| **s > 0.0)
+        .map(|(((ua, ea), (ub, eb)), s)| (ub - ua - 0.5 * (ea + eb) * h).abs() / s)
+        .fold(0.0, f64::max)
+}
+
+fn abstand_zum_ort(s: &Stand, ort: &Stand) -> f64 {
+    (s.t - ort.t).abs()
+}
+
+/// Die dringlichsten Abschnitte der beiden Seiten, höchstens `anzahl`, die geteilt werden
+/// sollen (Dringlichkeit ab 1): zu lang oder von den Kurven der Ziele zu stark gekrümmt.
+fn waehle_abschnitte(
+    ort: &Stand,
+    unten: &Seite,
+    oben: &Seite,
+    tot: &[(bool, u64)],
+    hoechstens: u32,
+    anzahl: usize,
+) -> Vec<Abschnitt> {
+    // Wie weit der Verlauf reicht und wie sich die Ziele über ihn bewegen.
+    let reicht = abstand_zum_ort(unten.staende.last().unwrap_or(ort), ort)
+        + abstand_zum_ort(oben.staende.last().unwrap_or(ort), ort);
+    if reicht <= 0.0 {
+        return Vec::new();
+    }
+    let kleinster = reicht / (4.0 * f64::from(hoechstens));
+    let spannen: Vec<f64> = (0..ort.ziele.len())
+        .map(|i| {
+            let (klein, gross) = std::iter::once(ort)
+                .chain(&unten.staende)
+                .chain(&oben.staende)
+                .filter_map(|s| s.ziele.get(i).map(|z| z.0))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(k, g), u| {
+                    (k.min(u), g.max(u))
+                });
+            gross - klein
+        })
+        .collect();
+    let mut abschnitte: Vec<Abschnitt> = Vec::new();
+    for (ist_oben, seite) in [(false, unten), (true, oben)] {
+        let mut innen = ort;
+        for (i, aussen) in seite.staende.iter().enumerate() {
+            let h = (aussen.t - innen.t).abs();
+            let schluessel = (ist_oben, innen.t.to_bits());
+            if h >= kleinster && !tot.contains(&schluessel) {
+                let dringlich = (h / reicht * ABSCHNITTE_HOECHSTENS)
+                    .max(kruemmung(innen, aussen, &spannen) / GENAUIGKEIT_VERLAUF);
+                if dringlich >= 1.0 {
+                    abschnitte.push(Abschnitt {
+                        oben: ist_oben,
+                        aussen: i,
+                        dringlich,
+                    });
+                }
+            }
+            innen = aussen;
+        }
+    }
+    abschnitte.sort_by(|a, b| b.dringlich.total_cmp(&a.dringlich));
+    abschnitte.truncate(anzahl);
+    abschnitte
+}
+
+/// Löst die Mitten der Abschnitte, je einen auf einem Faden.
+fn loese_teilungen(
+    rechner: &Rechner<'_, '_>,
+    ort: &Stand,
+    unten: &Seite,
+    oben: &Seite,
+    abschnitte: &[Abschnitt],
+) -> Vec<Option<Teilung>> {
+    std::thread::scope(|s| {
+        let faeden: Vec<_> = abschnitte
+            .iter()
+            .map(|ab| {
+                let seite = if ab.oben { oben } else { unten };
+                let innen = ab
+                    .aussen
+                    .checked_sub(1)
+                    .and_then(|i| seite.staende.get(i))
+                    .unwrap_or(ort);
+                let aussen = seite.staende.get(ab.aussen);
+                s.spawn(move || teile(rechner, innen, aussen?))
+            })
+            .collect();
+        faeden
+            .into_iter()
+            .map(|f| match f.join() {
+                Ok(t) => t,
+                Err(e) => std::panic::resume_unwind(e),
+            })
+            .collect()
+    })
+}
+
+/// Der Verlauf schrittweise: erst grob, dann wird dort geteilt, wo die Kurven sich am
+/// stärksten krümmen (siehe [`verlauf_schrittweise`]).
+fn schrittweise(
+    rechner: &Rechner<'_, '_>,
+    ort: &Stand,
+    weite: &Weite,
+    hoechstens: u32,
+    loesung: &Loesung<'_, '_>,
+    melde: &mut dyn FnMut(&Verlauf) -> bool,
+) -> Result<Verlauf, VerlaufFehler> {
+    let achse = weite.achse;
+    let ueber = rechner.ueber;
+    let grob = PUNKTE_GROB.min(hoechstens);
+    let (anzahl_unten, anzahl_oben) = aufteilung(grob - 1, -weite.t_unten, weite.t_oben);
+    let (mut unten, mut oben) = zugleich(
+        || {
+            rechner.seite(
+                ort,
+                &stellen(achse, weite.t_unten, anzahl_unten),
+                weite.beschnitten_unten,
+            )
+        },
+        || {
+            rechner.seite(
+                ort,
+                &stellen(achse, weite.t_oben, anzahl_oben),
+                weite.beschnitten_oben,
+            )
+        },
+    );
+    // Zwischenstände tragen weder Tragweiten noch Übergänge: Die brauchen weitere Lösungen
+    // und kommen erst zum Schluss, über die feinen Punkte.
+    let stand = |u: &Seite, o: &Seite| zusammen(ueber, ort, u, o, Vec::new(), Vec::new());
+    if !melde(&stand(&unten, &oben)?) {
+        return Err(VerlaufFehler::Abgebrochen);
+    }
+
+    let faeden = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .clamp(1, FAEDEN_HOECHSTENS);
+    // Abschnitte, deren Mitte nicht auf dem Ast lag: nicht noch einmal versuchen.
+    let mut tot: Vec<(bool, u64)> = Vec::new();
+    loop {
+        let vorhanden = 1 + unten.staende.len() + oben.staende.len();
+        let frei = (hoechstens as usize).saturating_sub(vorhanden);
+        if frei == 0 {
+            break;
+        }
+        let abschnitte = waehle_abschnitte(ort, &unten, &oben, &tot, hoechstens, faeden.min(frei));
+        if abschnitte.is_empty() {
+            break;
+        }
+        let teilungen = loese_teilungen(rechner, ort, &unten, &oben, &abschnitte);
+        for (ab, teilung) in abschnitte.iter().zip(teilungen) {
+            let seite = if ab.oben { &mut oben } else { &mut unten };
+            let innen_t = ab
+                .aussen
+                .checked_sub(1)
+                .and_then(|i| seite.staende.get(i))
+                .map_or(ort.t, |s| s.t);
+            match teilung {
+                Some(t) => {
+                    seite.staende.extend(t.punkte);
+                    seite.wechsel.extend(t.wechsel);
+                }
+                None => tot.push((ab.oben, innen_t.to_bits())),
+            }
+        }
+        for seite in [&mut unten, &mut oben] {
+            seite
+                .staende
+                .sort_by(|a, b| abstand_zum_ort(a, ort).total_cmp(&abstand_zum_ort(b, ort)));
+            seite.wechsel.sort_by(|a, b| {
+                let k = |w: &Fallwechsel| (achse.t(w.stelle.zahl()) - ort.t).abs();
+                k(a).total_cmp(&k(b))
+            });
+        }
+        if !melde(&stand(&unten, &oben)?) {
+            return Err(VerlaufFehler::Abgebrochen);
+        }
+    }
+    let antwort = Antwort::aus(loesung).map_err(|_| VerlaufFehler::intern())?;
+    let tragweiten = tragweiten(rechner, ort, &unten, &oben)?;
+    let uebergaenge = uebergaenge(rechner, ort, &unten, &oben, &antwort, false);
+    zusammen(ueber, ort, &unten, &oben, tragweiten, uebergaenge)
+}
+
+/// Löst die Mitte zwischen `innen` und `aussen` vom inneren Punkt aus (mit Fallwechseln auf
+/// dem Weg). Liegt `aussen` in einem anderen Fall als die Mitte, wird auch der Weg dorthin
+/// gesucht, damit kein Wechsel verloren geht.
+fn teile(rechner: &Rechner<'_, '_>, innen: &Stand, aussen: &Stand) -> Option<Teilung> {
+    let achse = rechner.achse;
+    let mitte = achse.stelle(0.5 * (innen.t + aussen.t));
+    let Schritt { stand, unterwegs } = rechner.schreite(innen, mitte, ImWechsel::Folgen).ok()?;
+    let mut punkte = unterwegs.staende;
+    let mut wechsel = unterwegs.wechsel;
+    if stand.punkt.faelle != aussen.punkt.faelle {
+        let weiter = rechner.schreite(&stand, achse.stelle(aussen.t), ImWechsel::Folgen);
+        let unterwegs = match weiter {
+            Ok(s) => s.unterwegs,
+            Err(a) => a.unterwegs,
+        };
+        punkte.extend(unterwegs.staende);
+        wechsel.extend(unterwegs.wechsel);
+    }
+    punkte.push(stand);
+    Some(Teilung { punkte, wechsel })
 }
 
 /// Erste Grenze einer Eigenschaft auf einer Seite: Vom Ort nach außen gilt sie bis zu
@@ -1804,7 +2107,7 @@ fn ausgeduennt(werte: Vec<f64>, anzahl: usize) -> Vec<f64> {
 /// Verlauf über eine Größe mit Menge: Punkte an den erlaubten Werten der Spanne.
 fn diskreter_verlauf(
     rechner: &Rechner<'_, '_>,
-    ort: Stand,
+    ort: &Stand,
     weite: &Weite,
     groesse: &Groesse,
     punkte: u32,
@@ -1841,14 +2144,14 @@ fn diskreter_verlauf(
             ausgeduennt(oben, zahl(n_oben)),
         )
     };
-    let unten_seite = rechner.diskrete_seite(&ort, &unten, weite.beschnitten_unten);
-    let oben_seite = rechner.diskrete_seite(&ort, &oben, weite.beschnitten_oben);
-    let uebergaenge = uebergaenge(rechner, &ort, &unten_seite, &oben_seite, antwort, true);
+    let unten_seite = rechner.diskrete_seite(ort, &unten, weite.beschnitten_unten);
+    let oben_seite = rechner.diskrete_seite(ort, &oben, weite.beschnitten_oben);
+    let uebergaenge = uebergaenge(rechner, ort, &unten_seite, &oben_seite, antwort, true);
     zusammen(
         rechner.ueber,
         ort,
-        unten_seite,
-        oben_seite,
+        &unten_seite,
+        &oben_seite,
         Vec::new(),
         uebergaenge,
     )

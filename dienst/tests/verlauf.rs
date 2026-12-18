@@ -398,3 +398,43 @@ block Kraefte: c*x = -m*ddx
     assert_eq!(v.gesucht, vec![GroesseName::neu("f0")]);
     assert!(v.punkte.len() > 150, "nur {} Punkte", v.punkte.len());
 }
+
+/// Der Verlauf schrittweise: Er meldet sich mehrmals, jeder Stand ist geordnet und
+/// wächst, der Ort bleibt, das Ergebnis liegt auf dem gleichmäßig gerechneten Verlauf, und
+/// ein Abbruch liefert den letzten gemeldeten Stand.
+#[test]
+fn schrittweise_waechst_und_trifft_den_verlauf() {
+    let bestand = bestand();
+    let a = anfrage("S", None);
+    let mut zahlen = Vec::new();
+    let v = bestand
+        .verlauf_schrittweise(&a, &mut |zwischen| {
+            // Zwischenstände tragen noch keine Übergänge, sonst gilt die Form.
+            assert!(zwischen.uebergaenge.is_empty() || zwischen.punkte.len() == 201);
+            assert!(zwischen.punkte.windows(2).all(|w| f(&w[0]) < f(&w[1])));
+            nahe(f(&zwischen.punkte[zwischen.ort]), 1.0, 1e-12, "Ort");
+            zahlen.push(zwischen.punkte.len());
+            true
+        })
+        .unwrap();
+    pruefe_form(&v);
+    assert!(zahlen.len() >= 2, "Zwischenstände: {zahlen:?}");
+    assert!(zahlen.windows(2).all(|w| w[0] <= w[1]), "{zahlen:?}");
+    assert!(zahlen[0] < v.punkte.len());
+    assert_eq!(v.ende_unten, VerlaufEnde::Vollstaendig);
+    assert_eq!(v.ende_oben, VerlaufEnde::Vollstaendig);
+    // Gleiche Kurve wie die gleichmäßige: dort, wo beide einen Punkt haben.
+    let gleichmaessig = verlauf("S", None);
+    for p in &v.punkte {
+        let q = gleichmaessig
+            .punkte
+            .iter()
+            .find(|q| (f(q) / f(p) - 1.0).abs() < 1e-6);
+        if let Some(q) = q {
+            relativ(p.werte[0], q.werte[0], "eps auf gleichem Punkt");
+        }
+    }
+    // Abbruch nach dem ersten Stand.
+    let grob = bestand.verlauf_schrittweise(&a, &mut |_| false).unwrap();
+    assert_eq!(grob.punkte.len(), zahlen[0]);
+}

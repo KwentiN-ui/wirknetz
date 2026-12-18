@@ -191,10 +191,11 @@ pub use varianten::{
 };
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
-    FAKTOR_UNTEN_VORGABE, Fallwechsel, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert,
-    PUNKTE_HOECHSTENS, PUNKTE_VORGABE, Punktwert, Spanne, Stelle, Tragweite, Tragweitengrenze,
-    Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, Wahlpunkt, Wahlstand,
-    Wahlverlauf, verlauf, verlauf_auf_ast, wahlverlauf, wahlverlauf_mit,
+    FAKTOR_UNTEN_VORGABE, Fallwechsel, GENAUIGKEIT_VERLAUF, KLEINSTER_SCHRITT, Kreuzung,
+    NAEHE_RAND, Nachweiswert, PUNKTE_HOECHSTENS, PUNKTE_VORGABE, Punktwert, Spanne, Stelle,
+    Tragweite, Tragweitengrenze, Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt,
+    Wahlpunkt, Wahlstand, Wahlverlauf, verlauf, verlauf_auf_ast, verlauf_schrittweise, wahlverlauf,
+    wahlverlauf_mit,
 };
 pub use verlaufsband::{
     GRENZE_BANDECKEN, Nachweisband, Verlaufsbaender, Verlaufsband, Verlaufsbandfehler,
