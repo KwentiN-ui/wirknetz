@@ -658,8 +658,16 @@ impl crate::modell::Modell {
     #[must_use]
     pub fn werkzeugkanten(&self, id: crate::id::WerkzeugId) -> Option<Werkzeugkanten> {
         let eintrag = self.werkzeug_nach_id(id)?;
-        let innen: std::collections::HashSet<GroesseId> =
+        let mut innen: std::collections::HashSet<GroesseId> =
             eintrag.groessen.iter().copied().collect();
+        // Die versteckten Größen der Abtastungen (`max_x(S)`, `top(S, z)` …) gehören zur
+        // Skizze: Blöcke, die sie verwenden, nutzen die Skizze.
+        innen.extend(
+            self.abtastungen()
+                .iter()
+                .filter(|a| a.skizze() == eintrag.kopf.name)
+                .map(crate::modell::Abtastung::groesse),
+        );
         let mut gebunden = std::collections::BTreeSet::new();
         for &b in &eintrag.bloecke {
             for g in self

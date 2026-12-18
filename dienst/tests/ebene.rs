@@ -895,6 +895,40 @@ fn laufgroesse_haengt_an_ihren_grenzen() {
     assert_eq!(an_t, ["k", "t_0", "t_end"]);
 }
 
+#[test]
+fn skizze_haengt_an_den_groessen_die_sie_abtasten() {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/gitter_drehskizze.wn"
+    ))
+    .unwrap();
+    let b = Bestand::aus_dateien([(p("dreh.wn"), Quelle::Text(text))]);
+    let bild = b.ebene(&anfrage("dreh.wn", Ebenenwahl::Oberste)).unwrap();
+    let l = lage(&bild);
+    let skizze = l
+        .knoten
+        .iter()
+        .position(|k| matches!(k.element, Ebenenelement::Werkzeug(..)))
+        .expect("Skizzenknoten");
+    let mut an: Vec<&str> = l
+        .verbindungen
+        .iter()
+        .filter_map(|v| {
+            let (a, b) = (v.a.stelle(), v.b.stelle());
+            let anderes = if a == skizze {
+                b
+            } else if b == skizze {
+                a
+            } else {
+                return None;
+            };
+            groessenname(l, anderes)
+        })
+        .collect();
+    an.sort_unstable();
+    assert_eq!(an, ["L_z", "d"]);
+}
+
 /// Die Anordnung folgt allein aus dem Text und den Beziehungen und springt nicht: Eine neue
 /// Größe ohne Verbindung lässt alle anderen Kästen an ihrem Platz; ein neuer Block an einer
 /// Größe rückt Kästen nur wenig.
