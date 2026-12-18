@@ -279,12 +279,28 @@ pub fn titelzeilen(
     hoechstens: usize,
 ) -> (Vec<String>, String) {
     let b = kuerze(beschreibung, |b| {
-        zeilen(&mit_beschreibung(b, zeichen), breite).len() <= hoechstens
+        zeilen_getrennt(&mit_beschreibung(b, zeichen), breite).len() <= hoechstens
     });
     (
-        zeilen(&mit_beschreibung(&b, zeichen), breite),
+        zeilen_getrennt(&mit_beschreibung(&b, zeichen), breite),
         mit_beschreibung(beschreibung.trim(), zeichen),
     )
+}
+
+/// Wie [`zeilen`], aber ein Wort, das allein nicht in eine Zeile passt, wird mit Trennstrich
+/// auf mehrere Zeilen verteilt, damit nichts über den Rand ragt.
+fn zeilen_getrennt(text: &str, breite: usize) -> Vec<String> {
+    let breite = breite.max(3);
+    let mut aus: Vec<String> = Vec::new();
+    for z in zeilen(text, breite) {
+        let mut rest: Vec<char> = z.chars().collect();
+        while rest.len() > breite {
+            let kopf: String = rest.drain(..breite - 1).collect();
+            aus.push(format!("{kopf}-"));
+        }
+        aus.push(rest.into_iter().collect());
+    }
+    aus
 }
 
 /// Bricht einen Text an Leerzeichen in Zeilen von höchstens etwa `breite` Zeichen.
@@ -343,8 +359,16 @@ mod tests {
             voll,
             "sehr lange Beschreibung einer Größe im Getriebe sigH1"
         );
+        // Ein Wort, das nicht in eine Zeile passt, wird getrennt statt abgeschnitten.
+        let (z, _) = titelzeilen("Flächenträgheitsmoment", "I", 14, 4);
+        assert!(z.iter().all(|l| l.chars().count() <= 14), "{z:?}");
+        assert_eq!(z.join("").replace('-', ""), "FlächenträgheitsmomentI");
+        // Das Zeichen selbst wird nie gekürzt.
         let (z, _) = titelzeilen("", "einsehrlangeszeichen_ohne_ende", 15, 1);
-        assert_eq!(z, vec!["einsehrlangeszeichen_ohne_ende".to_owned()]);
+        assert_eq!(
+            z.join("").replace('-', ""),
+            "einsehrlangeszeichen_ohne_ende"
+        );
     }
 
     #[test]
