@@ -47,6 +47,7 @@ macro_rules! formatiere {
     };
 }
 
+mod abbruch;
 pub mod abgleich;
 pub mod anschlussart;
 pub mod antwort;
@@ -94,6 +95,7 @@ pub mod wertangabe;
 pub mod zeilenname;
 pub mod zusatz;
 
+pub use abbruch::{Abbruchflag, Abgebrochen, mit_abbruch};
 pub use abgleich::{
     ANTEIL_UNBESTIMMT, Abgleich, AbgleichFehler, Abgleichsfrage, Begrenzung, Festlegung,
     FreierWert, Freiheit, GRENZE_FEST, Halt, Rolle, SCHWELLE_UNBESTIMMT, Stand, Vergleich, Vorgabe,

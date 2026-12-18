@@ -49,3 +49,4 @@ pub use bestes::FRIST;
 pub use editor::editor_schluessel;
 pub use ordner::{Ablage, KeineAblage, Ordner};
 pub use varianten::FRIST_VARIANTEN;
+pub use wirknetz_kern::{Abbruchflag, Abgebrochen, mit_abbruch};

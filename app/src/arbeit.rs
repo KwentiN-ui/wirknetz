@@ -29,6 +29,33 @@ pub async fn im_hintergrund<T: Send + 'static>(
     empfangen.await.ok()
 }
 
+/// Ein frisches Abbruchflag.
+fn neues_flag() -> dienst::Abbruchflag {
+    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))
+}
+
+/// Wie [`im_hintergrund`], aber setzt jemand `flag`, hört die Rechnung an der nächsten
+/// Prüfstelle des Kerns auf (nach einer Lösung) und das Ergebnis ist `Err(Verworfen::Abbruch)`.
+async fn im_hintergrund_abbrechbar<T: Send + 'static>(
+    flag: dienst::Abbruchflag,
+    arbeit: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Verworfen> {
+    match im_hintergrund(move || dienst::mit_abbruch(&flag, arbeit)).await {
+        Some(Ok(t)) => Ok(t),
+        Some(Err(dienst::Abgebrochen)) => Err(Verworfen::Abbruch),
+        None => Err(Verworfen::Ausgefallen),
+    }
+}
+
+/// Warum eine Rechnung kein Ergebnis hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verworfen {
+    /// Eine neuere Anfrage hat sie überholt und sie aufhören lassen.
+    Abbruch,
+    /// Der Arbeitsfaden ist ausgefallen.
+    Ausgefallen,
+}
+
 /// Wie viele Rechnungen gerade auf Arbeitsfäden laufen (Wahrheit; das Signal spiegelt es).
 static LAUFENDE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -257,16 +284,33 @@ where
     let schluessel = use_memo(schluessel);
     let mut ergebnis = use_signal(|| Abfrage::Laeuft);
     let folge = use_hook(Folge::default);
+    // Das Flag der laufenden Rechnung: Ein neuer Schlüssel oder das Ende des Bauteils
+    // lässt sie aufhören.
+    let flag = use_hook(|| Rc::new(std::cell::RefCell::new(neues_flag())));
+    {
+        let flag = Rc::clone(&flag);
+        use_drop(move || {
+            flag.borrow()
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
     use_effect(move || {
         let k = schluessel();
         let marke = folge.neu();
         let folge = folge.clone();
+        let mein_flag = neues_flag();
+        flag.replace(std::sync::Arc::clone(&mein_flag))
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         spawn(async move {
             let wachter = Beschaeftigt::neu();
-            let antwort = im_hintergrund(move || arbeit(k)).await;
+            let antwort = im_hintergrund_abbrechbar(mein_flag, move || arbeit(k)).await;
             drop(wachter);
             if folge.ist_neueste(marke) {
-                ergebnis.set(antwort.map_or(Abfrage::Ausgefallen, Abfrage::Da));
+                match antwort {
+                    Ok(t) => ergebnis.set(Abfrage::Da(t)),
+                    Err(Verworfen::Ausgefallen) => ergebnis.set(Abfrage::Ausgefallen),
+                    Err(Verworfen::Abbruch) => {}
+                }
             }
         });
     });
@@ -423,6 +467,10 @@ pub fn use_rechnung_in_wenn<K, T>(
     );
 }
 
+/// Ab wann eine laufende Rechnung, die eine neuere Anfrage überholt, abgebrochen wird:
+/// Kürzere laufen zu Ende, damit Ziehen und Tippen jeden Zwischenstand zeigen.
+const ABBRUCH_NACH: std::time::Duration = std::time::Duration::from_millis(300);
+
 /// Was bei einer wartenden Anfrage die laufende Rechnung abbricht.
 type Abbruchhaken<K> = Box<dyn Fn(&K)>;
 
@@ -444,12 +492,26 @@ fn rechnung_kern<K, T>(
         mut rechnet,
     } = ziel;
     let schlange = use_hook(|| Rc::new(Schlange::<K>::default()));
-    // Verschwindet das Bauteil mitten in einer Rechnung, bricht sie mit ihm ab.
-    use_drop(move || rechnet.set(false));
+    // Das Flag der laufenden Rechnung: Eine neue Anfrage hinter ihr, oder das Ende des
+    // Bauteils, lässt sie aufhören, statt sie zu Ende rechnen zu lassen.
+    let flag = use_hook(neues_flag);
+    let seit = use_hook(|| Rc::new(Cell::new(None::<std::time::Instant>)));
+    {
+        let flag = std::sync::Arc::clone(&flag);
+        use_drop(move || {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            rechnet.set(false);
+        });
+    }
     use_effect(move || {
         let k = schluessel();
         let Some(k) = schlange.anfrage(k.clone()) else {
-            // Eine Rechnung läuft: Sie soll aufhören, damit die neue nicht wartet.
+            // Eine Rechnung läuft. Ist sie überholt und schon länger unterwegs, soll sie
+            // aufhören, damit die neue nicht wartet; kurze laufen zu Ende, so zeigt die
+            // Ansicht beim Ziehen weiter jeden Zwischenstand.
+            if seit.get().is_some_and(|t| t.elapsed() > ABBRUCH_NACH) {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             if let Some(abbrechen) = &*abbrechen {
                 abbrechen(&k);
             }
@@ -457,24 +519,37 @@ fn rechnung_kern<K, T>(
         };
         rechnet.set(true);
         let schlange = Rc::clone(&schlange);
+        let flag = std::sync::Arc::clone(&flag);
+        let seit = Rc::clone(&seit);
         spawn(async move {
             let mut k = k;
             loop {
+                seit.set(Some(std::time::Instant::now()));
+                // Jede Rechnung beginnt ohne Abbruch; die, die hier wartete, ist die neueste.
+                flag.store(false, std::sync::atomic::Ordering::Relaxed);
                 let antwort = if let Some(t) = groesse.and_then(|_| nachschlagen(arbeit, &k)) {
-                    Some(t)
+                    Ok(t)
                 } else {
                     let wachter = Beschaeftigt::neu();
                     let k2 = k.clone();
-                    let neu = im_hintergrund(move || arbeit(k2)).await;
+                    let neu =
+                        im_hintergrund_abbrechbar(std::sync::Arc::clone(&flag), move || arbeit(k2))
+                            .await;
                     drop(wachter);
-                    if let (Some(t), Some(groesse)) = (&neu, groesse)
+                    if let (Ok(t), Some(groesse)) = (&neu, groesse)
                         && vollstaendig(&k, t)
                     {
                         ablegen(arbeit, k, t.clone(), groesse(t));
                     }
                     neu
                 };
-                ergebnis.set(antwort.map_or(Abfrage::Ausgefallen, Abfrage::Da));
+                match antwort {
+                    Ok(t) => ergebnis.set(Abfrage::Da(t)),
+                    Err(Verworfen::Ausgefallen) => ergebnis.set(Abfrage::Ausgefallen),
+                    // Überholt: Die neuere Anfrage rechnet gleich, das alte Ergebnis bleibt.
+                    Err(Verworfen::Abbruch) => {}
+                }
+                seit.set(None);
                 match schlange.fertig() {
                     Some(naechste) => k = naechste,
                     None => break,

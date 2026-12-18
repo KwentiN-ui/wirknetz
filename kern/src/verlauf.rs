@@ -1705,8 +1705,9 @@ fn zugleich<A: Send, B: Send>(
     a: impl FnOnce() -> A + Send,
     b: impl FnOnce() -> B + Send,
 ) -> (A, B) {
+    let flagge = crate::abbruch::flagge();
     std::thread::scope(|s| {
-        let h = s.spawn(a);
+        let h = s.spawn(|| crate::abbruch::mit_flagge(flagge.as_ref(), a));
         let rb = b();
         match h.join() {
             Ok(ra) => (ra, rb),
@@ -1809,7 +1810,9 @@ fn loese_teilungen(
     oben: &Seite,
     abschnitte: &[Abschnitt],
 ) -> Vec<Option<Teilung>> {
+    let flagge = crate::abbruch::flagge();
     std::thread::scope(|s| {
+        let flagge = &flagge;
         let faeden: Vec<_> = abschnitte
             .iter()
             .map(|ab| {
@@ -1820,7 +1823,9 @@ fn loese_teilungen(
                     .and_then(|i| seite.staende.get(i))
                     .unwrap_or(ort);
                 let aussen = seite.staende.get(ab.aussen);
-                s.spawn(move || teile(rechner, innen, aussen?))
+                s.spawn(move || {
+                    crate::abbruch::mit_flagge(flagge.as_ref(), || teile(rechner, innen, aussen?))
+                })
             })
             .collect();
         faeden
