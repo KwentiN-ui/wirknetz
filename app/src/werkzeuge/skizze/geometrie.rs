@@ -569,6 +569,7 @@ mod tests {
             abtastungen: Vec::new(),
             wege: Vec::new(),
             offen: false,
+            anmerkungen: Vec::new(),
         };
         let l = [[10.0, 10.0], [20.0, 20.0]];
         let k = umfang(&bild, &l);

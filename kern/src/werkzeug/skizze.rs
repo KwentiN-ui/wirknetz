@@ -21,6 +21,9 @@
 //! - `circle M P`: Kreis um `M` durch `P` (der Randpunkt trägt den Radius; so sind alle
 //!   Unbekannten Punktkoordinaten).
 //! - `construction` vor einem Element: Hilfselement, es zählt nicht zur Fläche.
+//! - `note P "Text" ne`: eine Anmerkung am Punkt `P` mit eigenem Text; der Anker sagt, auf
+//!   welcher Seite des Punkts der Text steht (`n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw`,
+//!   `center`; ohne Anker `ne`). Sie ist keine Bedingung und zählt nicht zur Fläche.
 //! - `path Weg A B C`: ein benannter Weg durch die Punkte der Reihe nach; zwischen zwei
 //!   Punkten muss genau ein Element (auch `construction`) liegen. Gibt es mehrere, nennt
 //!   `B (M) C` den Bogen um `M`. Der Weg ist ein Name der Skizze (`S.Weg`) mit der
@@ -143,6 +146,84 @@ pub struct Skizzenelement {
     pub zeile: usize,
 }
 
+/// Wo der Text einer Anmerkung zu seinem Punkt steht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Anker {
+    /// Über dem Punkt.
+    N,
+    /// Rechts oberhalb.
+    NO,
+    /// Rechts.
+    O,
+    /// Rechts unterhalb.
+    SO,
+    /// Unter dem Punkt.
+    S,
+    /// Links unterhalb.
+    SW,
+    /// Links.
+    W,
+    /// Links oberhalb.
+    NW,
+    /// Auf dem Punkt, zentriert.
+    Mitte,
+}
+
+impl Anker {
+    /// Alle Anker in der Reihenfolge der Wörter.
+    pub const ALLE: [Self; 9] = [
+        Self::N,
+        Self::NO,
+        Self::O,
+        Self::SO,
+        Self::S,
+        Self::SW,
+        Self::W,
+        Self::NW,
+        Self::Mitte,
+    ];
+
+    /// Der Anker ohne Angabe.
+    pub const STANDARD: Self = Self::NO;
+
+    /// Das Wort im Text (`ne`, `center` …).
+    #[must_use]
+    pub fn wort(self) -> &'static str {
+        match self {
+            Self::N => "n",
+            Self::NO => "ne",
+            Self::O => "e",
+            Self::SO => "se",
+            Self::S => "s",
+            Self::SW => "sw",
+            Self::W => "w",
+            Self::NW => "nw",
+            Self::Mitte => "center",
+        }
+    }
+
+    /// Der Anker zu einem Wort.
+    #[must_use]
+    pub fn von(wort: &str) -> Option<Self> {
+        Self::ALLE
+            .into_iter()
+            .find(|a| a.wort().eq_ignore_ascii_case(wort))
+    }
+}
+
+/// Eine Anmerkung an einem Punkt (`note P "Text" ne`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Anmerkung {
+    /// Der Punkt.
+    pub punkt: PunktNr,
+    /// Der Text, ohne Anführungszeichen.
+    pub text: String,
+    /// Wo der Text zum Punkt steht.
+    pub anker: Anker,
+    /// Zeile im Abschnitt, ab 0.
+    pub zeile: usize,
+}
+
 /// Ein Stück eines Wegs: ein Element und ob der Weg es in seiner Richtung durchläuft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wegstueck {
@@ -176,6 +257,7 @@ pub struct Skizze {
     offene: Vec<flaeche::OffeneKette>,
     offene_randpunkte: Vec<Randpunkt>,
     wege: Vec<Weg>,
+    anmerkungen: Vec<Anmerkung>,
     /// Die Skizze hat je Achse eine eigene Einheit (`sketch Last [m, N/m]`).
     zwei_einheiten: bool,
 }
@@ -197,6 +279,12 @@ impl Skizze {
     #[must_use]
     pub fn wege(&self) -> &[Weg] {
         &self.wege
+    }
+
+    /// Die Anmerkungen an Punkten in der Reihenfolge des Texts.
+    #[must_use]
+    pub fn anmerkungen(&self) -> &[Anmerkung] {
+        &self.anmerkungen
     }
 
     /// Der Weg mit diesem Namen.
@@ -437,6 +525,15 @@ pub enum SkizzenFehler {
         /// Der Text der Klammer.
         text: String,
     },
+    /// `note` ohne Punkt.
+    AnmerkungOhnePunkt,
+    /// Nach dem Punkt einer Anmerkung fehlt der Text in Anführungszeichen.
+    AnmerkungOhneText,
+    /// Hinter dem Text einer Anmerkung steht kein Anker.
+    AnmerkungAnker {
+        /// Der Text hinter dem Text.
+        text: String,
+    },
     /// Bögen und Kreise gibt es in einer Skizze mit zwei Einheiten nicht.
     RundMitZweiEinheiten {
         /// Das Wort des Elements.
@@ -456,6 +553,10 @@ pub enum SkizzenFehler {
 }
 
 impl fmt::Display for SkizzenFehler {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "ein Satz je Fehler, deutsch und englisch"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PunktOhneName => schreibe!(
@@ -535,6 +636,21 @@ impl fmt::Display for SkizzenFehler {
                 f,
                 "\"{text}\" steht falsch im Weg; die Klammer nennt den Mittelpunkt eines Bogens zwischen zwei Punkten: B (M) C",
                 "\"{text}\" is misplaced in the path; the parenthesis names the centre of an arc between two points: B (M) C"
+            ),
+            Self::AnmerkungOhnePunkt => schreibe!(
+                f,
+                "nach note fehlt der Punkt: note P \"Text\" ne",
+                "note needs a point: note P \"text\" ne"
+            ),
+            Self::AnmerkungOhneText => schreibe!(
+                f,
+                "nach dem Punkt der Anmerkung fehlt der Text in Anführungszeichen: note P \"Text\" ne",
+                "the note needs its text in quotes after the point: note P \"text\" ne"
+            ),
+            Self::AnmerkungAnker { text } => schreibe!(
+                f,
+                "\"{text}\" ist kein Anker; erlaubt sind n, ne, e, se, s, sw, w, nw und center",
+                "\"{text}\" is not an anchor; allowed are n, ne, e, se, s, sw, w, nw and center"
             ),
             Self::RundMitZweiEinheiten { wort } => schreibe!(
                 f,
@@ -654,6 +770,54 @@ fn lies_element<'a>(
         _ => return Ok(None),
     };
     Ok(Some(form))
+}
+
+/// Liest die Zeile `note P "Text" ne`.
+fn lies_anmerkung<'a>(
+    namen: &HashMap<String, PunktNr>,
+    (zeile, rest): (&'a str, &'a str),
+    nr: usize,
+) -> Result<Anmerkung, Werkzeugfehler<'a>> {
+    let (name, nach) = erstes_wort(rest);
+    if name.is_empty() {
+        return Err(fehler(zeile, SkizzenFehler::AnmerkungOhnePunkt));
+    }
+    let punkt = namen.get(gefaltet(name).as_ref()).copied().ok_or_else(|| {
+        fehler(
+            name,
+            SkizzenFehler::PunktUnbekannt {
+                name: name.to_owned(),
+            },
+        )
+    })?;
+    let Some(innen) = nach.strip_prefix('"') else {
+        return Err(fehler(
+            if nach.is_empty() { zeile } else { nach },
+            SkizzenFehler::AnmerkungOhneText,
+        ));
+    };
+    let Some((text, hinten)) = innen.split_once('"') else {
+        return Err(fehler(nach, SkizzenFehler::AnmerkungOhneText));
+    };
+    let hinten = hinten.trim();
+    let anker = if hinten.is_empty() {
+        Anker::STANDARD
+    } else {
+        Anker::von(hinten).ok_or_else(|| {
+            fehler(
+                hinten,
+                SkizzenFehler::AnmerkungAnker {
+                    text: hinten.to_owned(),
+                },
+            )
+        })?
+    };
+    Ok(Anmerkung {
+        punkt,
+        text: text.to_owned(),
+        anker,
+        zeile: nr,
+    })
 }
 
 /// Liest die Zeile `path Weg A B (M) C`.
@@ -803,6 +967,7 @@ impl Werkzeug for Skizze {
         "circle",
         "construction",
         "path",
+        "note",
         "fix",
         "coincident",
         "on",
@@ -932,6 +1097,17 @@ impl Werkzeug for Skizze {
             }
             match lies_weg(&skizze, &namen, (zeile, rest), i) {
                 Ok(weg) => skizze.wege.push(weg),
+                Err(f) => fehlerliste.push(f),
+            }
+        }
+        // Die Anmerkungen nennen Punkte.
+        for (i, zeile) in zeilen.iter().enumerate() {
+            let (wort, rest) = erstes_wort(zeile);
+            if wort != "note" {
+                continue;
+            }
+            match lies_anmerkung(&namen, (zeile, rest), i) {
+                Ok(a) => skizze.anmerkungen.push(a),
                 Err(f) => fehlerliste.push(f),
             }
         }

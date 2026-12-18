@@ -686,6 +686,16 @@ fn skizzenbild(
         abtastungen: abtastungen(modell, eintrag, skizze, x, belegung),
         wege: wege(skizze, &lagen),
         offen: !skizze.offene_ketten().is_empty(),
+        anmerkungen: skizze
+            .anmerkungen()
+            .iter()
+            .map(|a| protokoll::Skizzenanmerkung {
+                punkt: a.punkt.nummer(),
+                text: a.text.clone(),
+                anker: a.anker.wort().to_owned(),
+                zeile: a.zeile,
+            })
+            .collect(),
     }
 }
 
@@ -1091,6 +1101,13 @@ fn mitzuentfernen(q: &Quelltext, werkzeug: &str, zeilen: &[usize]) -> Vec<usize>
                 weg_punkte
                     .iter()
                     .filter_map(|&p| s.punkt(p).map(|p| p.zeile)),
+            );
+            // Eine Anmerkung an einem entfernten Punkt geht mit.
+            alle.extend(
+                s.anmerkungen()
+                    .iter()
+                    .filter(|a| weg_punkte.contains(&a.punkt))
+                    .map(|a| a.zeile),
             );
             alle.extend(
                 s.elemente()

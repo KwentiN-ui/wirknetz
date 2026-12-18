@@ -92,3 +92,8 @@
 .skizze-weg.gewaehlt .skizze-weg-zahl { fill: var(--orange); }
 .skizze-weg-leiste { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 8px; align-items: center; padding: 4px 8px; background: var(--flaeche, var(--grund)); border: 1px solid var(--kante); border-radius: 4px; z-index: 2; }
 .skizze-weg-name-feld { width: 9em; }
+.skizze-anmerkung { font-size: 11px; fill: var(--kante); pointer-events: none; }
+.skizze-anmerkung-feld { width: 14em; }
+.skizze-anker { display: grid; grid-template-columns: repeat(3, 1.6em); gap: 1px; }
+.skizze-anker-knopf { padding: 0; line-height: 1.5; }
+.skizze-anker-knopf.aktiv { background: var(--orange); color: var(--grund); }
