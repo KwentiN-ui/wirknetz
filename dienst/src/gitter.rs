@@ -137,7 +137,13 @@ impl Bestand {
         let alle = m.groessen().len() + m.auswahlen().len();
         let klein = alle <= GITTER_ALLE_BIS;
         let mut liste: Vec<Gitterzeile> = Vec::new();
-        for (id, _) in m.groessen().iter() {
+        for (id, g) in m.groessen().iter() {
+            // Die innere Hilfsgröße einer Abtastung (`max_x(Skizze)`) ist nur der Weg zur
+            // Zahl der Formel darüber: keine eigene Zeile.
+            if g.ist_innen() && g.name().contains('(') {
+                werte.remove(&id);
+                continue;
+            }
             let zellen = werte.remove(&id);
             // Verläufe und Laufgrößen haben keinen Wert in einem Punkt: keine Zeile.
             if zellen.is_none() && (!klein || m.feldrolle(id).is_some()) {
@@ -463,6 +469,7 @@ impl Bestand {
     ) {
         let beginn = std::time::Instant::now();
         let n = m.punkte().len();
+        let mut leere: Option<Vec<(protokoll::GroesseName, f64)>> = None;
         for (i, p) in m.punkte().iter().enumerate() {
             if beginn.elapsed() > FOLGT_FRIST {
                 return;
@@ -475,7 +482,27 @@ impl Bestand {
                     Gitterart::Auswahl(_) => None,
                 })
                 .collect();
-            if gesucht.is_empty() || p.werte().is_empty() && p.wahlen().is_empty() {
+            if gesucht.is_empty() {
+                continue;
+            }
+            // Ein Punkt ohne Werte hat dieselbe Antwort wie jeder andere: einmal rechnen. Was
+            // das Modell allein bestimmt (etwa eine voll bestimmte Skizze), ist auch dort schon
+            // bekannt.
+            let leer = p.werte().is_empty() && p.wahlen().is_empty();
+            if leer && let Some(erste) = leere.as_ref() {
+                for (name, wert) in erste {
+                    let zeile = liste
+                        .iter_mut()
+                        .find(|z| matches!(&z.art, Gitterart::Groesse(g) if g.name == *name));
+                    if let Some(z) = zeile {
+                        if z.folgt.is_empty() {
+                            z.folgt = vec![None; n];
+                        }
+                        if let Some(f) = z.folgt.get_mut(i) {
+                            *f = Some(*wert);
+                        }
+                    }
+                }
                 continue;
             }
             let Ok(rollen) = struktur.rollen(p, &[]) else {
@@ -510,6 +537,14 @@ impl Bestand {
             let Ok(antwort) = self.frage(&frage) else {
                 continue;
             };
+            if leer {
+                leere = Some(
+                    antwort
+                        .mit_zahl()
+                        .map(|e| (e.gesucht.clone(), e.wert))
+                        .collect(),
+                );
+            }
             for e in antwort.mit_zahl() {
                 let zeile = liste
                     .iter_mut()

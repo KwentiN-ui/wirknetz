@@ -567,3 +567,31 @@ fn freie_spaltenzelle_steht_im_gitter_und_ist_grau_wo_die_zeile_setzt() {
     assert_eq!(namen.get(w + 1), Some(&"rho"), "{namen:?}");
     assert_eq!(zelle(&g, "rho", 1).map(|c| c.0).as_deref(), Some("600"));
 }
+
+/// Eine voll bestimmte Skizze macht ihre Größen schon im Punkt ohne Werte bekannt (Quentin,
+/// 2026-12-18): Der Punkt braucht keine eigenen Eingänge, damit „folgt“ gerechnet wird.
+#[test]
+fn skizzengroesse_folgt_schon_im_leeren_punkt() {
+    let skizze = include_str!("gitter_drehskizze.wn");
+    for punkte in ["point Leer:\n", "point Mit: F = 5[N]\n"] {
+        let ord = ordner_mit(&format!("quantity F [N] 0.. \"Kraft\"\n{skizze}\n{punkte}"));
+        let g = gitter(&ord);
+        let l = g
+            .zeilen
+            .iter()
+            .find(|z| z.art.name() == "L_z")
+            .unwrap_or_else(|| panic!("keine Zeile L_z"));
+        let w = l.folgt.first().copied().flatten();
+        assert!(
+            w.is_some_and(|w| (w - 85.0).abs() < 1e-6),
+            "{punkte}: {w:?}"
+        );
+    }
+    let namen: Vec<_> = gitter(&ordner_mit(&format!("{skizze}\npoint Leer:\n")))
+        .zeilen
+        .iter()
+        .map(|z| z.art.name().to_owned())
+        .collect();
+    assert!(namen.iter().any(|n| n == "L_z"));
+    assert!(!namen.iter().any(|n| n.contains('(')), "{namen:?}");
+}
