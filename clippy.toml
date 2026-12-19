@@ -3,3 +3,12 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
+
+# Doppeltes Ausleihen wäre eine Panik: try_borrow*, Cell (take/set) oder Mutex nehmen.
+disallowed-methods = [
+    { path = "std::cell::RefCell::borrow", reason = "panics bei laufendem borrow_mut; try_borrow nutzen" },
+    { path = "std::cell::RefCell::borrow_mut", reason = "panics bei laufender Ausleihe; try_borrow_mut nutzen" },
+    { path = "std::cell::RefCell::replace", reason = "panics bei laufender Ausleihe; Cell nutzen" },
+    { path = "std::cell::RefCell::replace_with", reason = "panics bei laufender Ausleihe" },
+    { path = "std::cell::RefCell::swap", reason = "panics bei laufender Ausleihe" },
+]
