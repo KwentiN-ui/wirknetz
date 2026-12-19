@@ -38,9 +38,67 @@ pub struct Paraszene {
     pub ende: Option<(f64, f64)>,
     px: (f64, f64),
     py: (f64, f64),
+    /// Die Punkte der Kurve in Pixeln mit ihrer Nummer in den Reihen (nur endliche).
+    punkte: Vec<(usize, (f64, f64))>,
+}
+
+/// Der Punkt der Kurve, der einem Zeiger am nächsten liegt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Treffer {
+    /// Nummer des Punkts davor in den Reihen.
+    pub index: usize,
+    /// Anteil auf dem Weg zum nächsten Punkt (0 bis 1).
+    pub anteil: f64,
+    /// Lage des Treffers in Pixeln.
+    pub pixel: (f64, f64),
 }
 
 impl Paraszene {
+    /// Der Punkt der Kurve nahe dem Zeiger bei `(x, y)` Pixeln: auf den Strecken zwischen
+    /// benachbarten Punkten, nicht weiter als `reichweite` Pixel entfernt.
+    #[must_use]
+    pub fn naechster(&self, x: f64, y: f64, reichweite: f64) -> Option<Treffer> {
+        let mut bester: Option<(f64, Treffer)> = None;
+        let mut pruefe = |abstand: f64, t: Treffer| {
+            if abstand <= reichweite && bester.is_none_or(|(a, _)| abstand < a) {
+                bester = Some((abstand, t));
+            }
+        };
+        for (&(i, a), &(j, b)) in self.punkte.iter().zip(self.punkte.iter().skip(1)) {
+            if j != i + 1 {
+                continue;
+            }
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let laenge2 = dx * dx + dy * dy;
+            let u = if laenge2 > 0.0 {
+                (((x - a.0) * dx + (y - a.1) * dy) / laenge2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let q = (a.0 + u * dx, a.1 + u * dy);
+            pruefe(
+                (x - q.0).hypot(y - q.1),
+                Treffer {
+                    index: i,
+                    anteil: u,
+                    pixel: q,
+                },
+            );
+        }
+        // Ein einzelner Punkt (oder ein Punkt ohne Nachbarn) zählt auch.
+        for (i, a) in &self.punkte {
+            pruefe(
+                (x - a.0).hypot(y - a.1),
+                Treffer {
+                    index: *i,
+                    anteil: 0.0,
+                    pixel: *a,
+                },
+            );
+        }
+        bester.map(|(_, t)| t)
+    }
+
     /// Unterkante des Zeichenbereichs.
     #[must_use]
     pub fn unten(&self) -> f64 {
@@ -155,6 +213,13 @@ pub fn paraszene(
             .collect(),
         null_x: (x0 < 0.0 && x1 > 0.0).then_some(px.0),
         null_y: (y0 < 0.0 && y1 > 0.0).then_some(py.0),
+        punkte: xs
+            .iter()
+            .zip(ys)
+            .enumerate()
+            .filter(|(_, (x, y))| x.is_finite() && y.is_finite())
+            .map(|(i, (x, y))| (i, umrechnen(*x, *y)))
+            .collect(),
         start: endlich().next().map(|(x, y)| umrechnen(*x, *y)),
         ende: endlich().next_back().map(|(x, y)| umrechnen(*x, *y)),
         px,
@@ -181,6 +246,20 @@ mod tests {
         assert!(s.pixel(0.0, 1.0).1 < s.pixel(0.0, 0.0).1);
         assert_eq!(s.pfad.matches('M').count(), 1);
         assert!(s.null_x.is_some() && s.null_y.is_some());
+    }
+
+    #[test]
+    fn zeiger_findet_die_naechste_stelle() {
+        let xs = [0.0, 10.0, 20.0];
+        let ys = [0.0, 0.0, 0.0];
+        let s = paraszene(&xs, &ys, 400.0, 300.0, false).expect("Szene");
+        let (a, b) = s.pixel(5.0, 0.0);
+        // Knapp daneben: trifft die Mitte der ersten Strecke.
+        let t = s.naechster(a, b + 3.0, 10.0).expect("Treffer");
+        assert_eq!(t.index, 0);
+        assert!((t.anteil - 0.5).abs() < 1e-6);
+        // Weit weg: kein Treffer.
+        assert!(s.naechster(a, b + 100.0, 10.0).is_none());
     }
 
     #[test]
